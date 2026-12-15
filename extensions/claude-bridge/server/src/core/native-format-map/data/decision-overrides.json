@@ -834,16 +834,25 @@
         },
         "app-server::ThreadItem::imageGeneration": {
           "action": "show",
-          "reason": "Unmapped ThreadItem surfaced as visible item.unsupported warning system entry",
-          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
-          "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
-          "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
+          "reason": "Completed inline Codex images appear in assistant messages when this event is supplied",
+          "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
+          "chatRef": "webview/src/components/common/ChatImage.tsx:ChatImage",
+          "defaultField": {
+            "action": "skip",
+            "reason": "No path or file lookup required for inline images"
+          },
           "fields": {
             "id": {
               "action": "process",
-              "reason": "Attached to item.unsupported event",
-              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+              "reason": "Correlates repeated completions",
+              "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
             },
+            "status": {
+              "action": "process",
+              "reason": "Require completed generation",
+              "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
+            },
+            "result": null,
             "type": null
           }
         },
@@ -1123,17 +1132,41 @@
         },
         "codex-rs/protocol/src/models.rs::ResponseItem": {
           "action": "show",
-          "reason": "Native Codex Responses API item union written on cross-engine transfer via thread/inject_items",
-          "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems",
+          "reason": "Cross-engine transfer items and inline image completions from raw events",
+          "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems, server/src/core/codex/generated-images.ts:GeneratedImages",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
           "defaultField": {
             "action": "skip",
-            "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+            "reason": "Other live items use app-server::ThreadItem"
           },
           "fields": {
+            "ImageGenerationCall": null,
             "Message": null,
             "FunctionCall": null,
             "FunctionCallOutput": null
+          }
+        },
+        "codex-rs/protocol/src/models.rs::ResponseItem::ImageGenerationCall": {
+          "action": "show",
+          "reason": "Completed inline Codex images appear in assistant messages when this event is supplied",
+          "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
+          "chatRef": "webview/src/components/common/ChatImage.tsx:ChatImage",
+          "defaultField": {
+            "action": "skip",
+            "reason": "No path or file lookup required for inline images"
+          },
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Correlates repeated completions",
+              "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
+            },
+            "status": {
+              "action": "process",
+              "reason": "Require completed generation",
+              "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
+            },
+            "result": null
           }
         },
         "codex-rs/protocol/src/models.rs::ResponseItem::Message": {

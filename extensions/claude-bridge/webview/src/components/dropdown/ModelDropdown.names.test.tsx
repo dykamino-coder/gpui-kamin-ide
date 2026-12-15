@@ -54,7 +54,7 @@ const sol: CodexModelInfo = {
   isDefault: true, defaultReasoningEffort: 'high', reasoningEfforts: ['high'],
 }
 
-function trigger(engine: 'codex' | 'antigravity', model: string): { label: string; row: string | null } {
+function trigger(engine: 'claude' | 'codex' | 'antigravity', model: string): { label: string; row: string | null } {
   tabs.value = [{ id: 't1', engine, model, status: 'disconnected' } as unknown as TabInfo]
   activeTabId.value = 't1'
   f.cursor = 0
@@ -90,6 +90,19 @@ beforeEach(() => {
 })
 
 describe('a model is named by its engine, connected or not', () => {
+  it('names cold selections without offering unavailable models or changing engine identity', () => {
+    const model = 'gpt-6.3-astra'
+    expect(trigger('codex', model)).toEqual({ label: 'GPT-6.3-Astra', row: 'GPT-6.3-Astra' })
+    expect(divider('codex', model)).toContain('→ GPT-6.3-Astra')
+    expect(trigger('antigravity', model).label).toBe(model)
+    expect(trigger('antigravity', 'gemini-4-hydrogen-high').label).toBe('Gemini 4 Hydrogen')
+    expect(engineCatalogs.value).toEqual({})
+    keepModelNames({ codex: [{ id: model, model, displayName: 'Saved Astra' }] }, () => {})
+    expect(trigger('codex', model).label).toBe('Saved Astra')
+    receiveEngineModels({ engine: 'codex', models: [{ ...sol, id: model, model, displayName: 'Live Astra' }] })
+    expect(trigger('codex', model).label).toBe('Live Astra')
+  })
+
   it('names the model of a reopened chat from the lists the host kept', () => {
     // KaminIDE restarted: the host's settings hold the lists last received.
     keepModelNames({ antigravity: [hydrogen], codex: [sol] }, (names) => f.saved.push(names))
@@ -108,6 +121,62 @@ describe('a model is named by its engine, connected or not', () => {
     expect(f.saved.at(-1)).toEqual({
       antigravity: [{ id: hydrogen.id, model: hydrogen.model, displayName: hydrogen.displayName, efforts: hydrogen.efforts }],
     })
+  })
+
+  it('prefers the last server label to a built-in default and saves a fast reply received before startup', () => {
+    keepModelNames({ claude: [{ id: 'opus', model: 'claude-opus-5-5', displayName: 'Server Opus' }] }, () => {})
+    expect(trigger('claude', 'claude-opus-5-5').label).toBe('Server Opus')
+    receiveEngineModels({ engine: 'codex', models: [sol] })
+    keepModelNames({}, names => f.saved.push(names))
+    expect(f.saved.at(-1)).toMatchObject({ codex: [{ displayName: sol.displayName }] })
+    receiveEngineModels({ engine: 'codex', models: [sol] })
+    expect(f.saved).toHaveLength(1)
+  })
+
+  it('retains omitted labels across a partial reply and restart without offering old models', () => {
+    const retired = { ...sol, id: 'private-v1', model: 'private-v1', displayName: 'Archived model' }
+    keepModelNames({ codex: [retired] }, names => f.saved.push(names))
+    receiveEngineModels({ engine: 'codex', models: [sol] })
+    expect(trigger('codex', retired.model).label).toBe('Archived model')
+    expect(divider('codex', retired.model)).toContain('→ Archived model')
+    expect(engineCatalogs.value.codex?.models).toEqual([sol])
+    lastModelNames.value = {}
+    engineCatalogs.value = {}
+    receiveEngineModels({ engine: 'codex', models: [sol] })
+    keepModelNames(f.saved[0], () => {})
+    expect(trigger('codex', retired.model).row).toBe('Archived model')
+    receiveEngineModels({ engine: 'claude', models: [] })
+    expect(trigger('claude', retired.model).label).toBe(retired.model)
+  })
+
+  it('bounds past names without truncating a live catalog or saving the same reply twice', () => {
+    const large = Array.from({ length: 80 }, (_, i) => ({ ...sol, id: 'm' + i, model: 'm' + i, displayName: 'M ' + i }))
+    keepModelNames({}, names => f.saved.push(names))
+    receiveEngineModels({ engine: 'codex', models: large })
+    expect(lastModelNames.value.codex).toHaveLength(80)
+    receiveEngineModels({ engine: 'codex', models: [sol] })
+    receiveEngineModels({ engine: 'codex', models: [sol] })
+    expect(lastModelNames.value.codex).toHaveLength(65)
+    expect(f.saved).toHaveLength(2)
+  })
+
+  it('keeps old variant labels across a catalog change without restoring a retired effort', () => {
+    const old = { ...hydrogen, displayName: 'Server Hydrogen', efforts: { high: 'custom-2026-high' } }
+    const current = { ...hydrogen, efforts: { high: 'custom-2027-high' } }
+    keepModelNames({ antigravity: [old] }, names => f.saved.push(names))
+    receiveEngineModels({ engine: 'antigravity', models: [current] })
+    expect(trigger('antigravity', 'custom-2026-high').label).toBe('Server Hydrogen')
+    expect(engineCatalogs.value.antigravity?.models).toEqual([current])
+    receiveEngineModels({ engine: 'antigravity', models: [current] })
+    expect(f.saved).toHaveLength(1)
+    lastModelNames.value = {}
+    engineCatalogs.value = {}
+    keepModelNames(f.saved[0], () => {})
+    expect(divider('antigravity', 'custom-2026-high')).toContain('→ Server Hydrogen')
+    expect(trigger('antigravity', 'custom-2027-high').label).toBe('Gemini 4 Hydrogen')
+    const revived = { ...current, efforts: old.efforts, displayName: 'Current family' }
+    receiveEngineModels({ engine: 'antigravity', models: [revived] })
+    expect(trigger('antigravity', 'custom-2026-high').label).toBe('Current family')
   })
 
   it('shows the id only for a model no list ever named', () => {

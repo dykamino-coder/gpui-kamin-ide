@@ -342,7 +342,7 @@ describe('engine switch: plan and commit', () => {
     expect(manifest.segments[0]).toMatchObject({ engine: 'claude', nativeId: NATIVE, logStart: 0 })
     const log = fs.readFileSync(unifiedLogPath(plan.ref), 'utf8').trim().split('\n')
     expect(log).toHaveLength(3)
-    expect(JSON.parse(log[2]!)).toMatchObject({ subtype: 'engine_switch', parentUuid: 'a1', content: '→ gpt-6-luna' })
+    expect(JSON.parse(log[2]!)).toMatchObject({ subtype: 'engine_switch', parentUuid: 'a1', content: '→ GPT-6-Luna' })
     expect(activeSegment(manifest).logStart).toBe(Buffer.byteLength(log.slice(0, 2).join('\n') + '\n'))
   })
 

@@ -5,6 +5,8 @@
 //
 // A resumed session can still use a model absent from its engine's list;
 // it is shown as it is and never changed implicitly.
+export { historyModel } from '../../../server/src/shared/model-label'
+import { bundledModelName, entryOf } from '../../../server/src/shared/model-label'
 import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo, type CodexModelInfo } from '../../shared/types'
 
 /** The model of a chat on the legacy engine that names none. */
@@ -50,24 +52,7 @@ export function modelsOf(engine: AgentEngine, listed: readonly CodexModelInfo[] 
   return listed ?? (engine === LEGACY_ENGINE ? FALLBACK_MODELS : [])
 }
 
-/** The model the chat's own history last answered on. A dormant chat (its CLI
- *  not started) has no connection to report its model, and showing the
- *  engine's default for it named a model the chat never used. */
-export function historyModel(entries: readonly { type?: string; message?: { model?: string } }[] | undefined): string | undefined {
-  if (!entries) return undefined
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i]!
-    const model = entry.type === 'assistant' ? entry.message?.model : undefined
-    if (model && model !== '<synthetic>') return model
-  }
-  return undefined
-}
-
-/** The entry `modelId` belongs to: the entry itself or one of its variants. */
-export function entryOf(modelId: string, models: readonly CodexModelInfo[]): CodexModelInfo | undefined {
-  return models.find(m => m.model === modelId || m.id === modelId) ??
-    models.find(m => !!m.efforts && Object.values(m.efforts).includes(modelId))
-}
+export { bundledModelName, entryOf }
 
 /** Level names as the Effort menu shows them. */
 const LEVEL_NAMES: Record<string, string> = { xhigh: 'Extra high' }
@@ -88,13 +73,29 @@ export function modelOption(entry: CodexModelInfo, engine: AgentEngineInfo): Mod
   return {
     value: entry.model,
     icon: entry.icon ?? engine.icon,
-    name: entry.displayName || entry.model,
+    name: entry.displayName?.trim() || bundledModelName(engine.id, entry.model) || entry.model,
     description: modelDescription(entry, engine),
   }
 }
 
+// Menu priority only. Keep provider order within a tier and for unknown models.
+const families = new Map<string, readonly string[][]>([
+  ['claude', [['opus'], ['fable'], ['sonnet'], ['haiku']]],
+  ['codex', [['sol'], ['astra', 'gpt'], ['terra', 'mini'], ['luna', 'nano']]],
+  ['antigravity', [['neon'], ['carbon', 'argon'], ['hydrogen', 'flash'], ['flash-lite']]],
+])
+
+function menuTier(engine: string, model: string): number {
+  const family = /^gpt-\d+(?:\.\d+)?$/.test(model) ? 'gpt'
+    : /^(?:claude-|gpt-[\d.]+-|gemini-[\d.]+-)(flash-lite|[a-z]+)(?:-|$)/.exec(model)?.[1]
+  const tier = family ? families.get(engine)?.findIndex(group => group.includes(family)) : undefined
+  return tier == null || tier < 0 ? 4 : tier
+}
+
 export function modelOptions(models: readonly CodexModelInfo[], engine: AgentEngineInfo): ModelOption[] {
-  return models.filter(m => typeof m.model === 'string' && m.model).map(m => modelOption(m, engine))
+  return models.filter(m => typeof m.model === 'string' && m.model)
+    .sort((a, b) => menuTier(engine.id, a.model) - menuTier(engine.id, b.model))
+    .map(m => modelOption(m, engine))
 }
 
 /** The selected entry of a chat: its model's entry, or the id as it is. */
@@ -104,7 +105,7 @@ export function selectedOption(modelId: string | null | undefined, models: reado
   return {
     value: modelId || '',
     icon: modelId ? 'fa-circle-question' : engine.icon,
-    name: modelId || engine.name,
+    name: modelId ? bundledModelName(engine.id, modelId) ?? modelId : engine.name,
     description: modelId ? 'Current session model; select another model to change it' : `${engine.name} default model`,
   }
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../shared/agent-events'
+import { followActivity } from './follow-activity'
 import { CodexHost } from './codex-host'
 import { CodexAgentSession } from './codex-session'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
@@ -62,6 +63,97 @@ describe('ChatGPT subagents belong to the session that spawned them', () => {
     said('g1', 'grandchild')
     await flush()
     expect(texts('g1')).toEqual(['grandchild'])
+    await host.close()
+  })
+
+  it('reports owned active to idle transitions once and keeps status frames out of transcripts', async () => {
+    const { proc, host, session, seen, childStarted } = await started()
+    const idle: unknown[] = []
+    const off = followActivity(
+      session,
+      () => {},
+      () => {},
+      (info) => idle.push(info),
+    )
+    const status = (threadId: string, type: string) =>
+      proc.notify('thread/status/changed', { threadId, status: { type, activeFlags: [] } })
+    proc.notify('thread/started', {
+      thread: { id: 'c1', parentThreadId: 't1', agentRole: 'reader', agentNickname: 'Ada' },
+    })
+    for (const id of ['t1', 'foreign']) {
+      status(id, 'active')
+      status(id, 'idle')
+    }
+    for (const state of ['idle', 'active', 'systemError', 'idle', 'active', 'notLoaded', 'idle']) status('c1', state)
+    await flush()
+    expect(idle).toEqual([])
+    for (const state of ['active', 'active', 'idle', 'idle']) status('c1', state)
+    await flush()
+    expect(idle).toEqual([{ agentId: 'c1', teammateName: 'Ada', agentType: 'reader', teamName: 't1' }])
+    childStarted('c2', 'c1')
+    for (const id of ['c1', 'c2']) {
+      status(id, 'active')
+      status(id, 'idle')
+    }
+    await flush()
+    expect(idle).toHaveLength(3)
+    expect(idle[2]).toEqual({ agentId: 'c2', teammateName: 'c2', agentType: 'default', teamName: 'c1' })
+    expect(seen).toEqual([])
+    off()
+    status('c1', 'active')
+    status('c1', 'idle')
+    await flush()
+    expect(idle).toHaveLength(3)
+    await host.close()
+  })
+
+  it('releases a child already closed when its spawn receipt arrives', async () => {
+    const { proc, host, session, said, texts } = await started()
+    said('early', 'before receipt')
+    proc.notify('thread/closed', { threadId: 'early' })
+    said('early', 'after close')
+    proc.notify('item/completed', {
+      threadId: 't1',
+      turnId: 'u1',
+      item: { type: 'subAgentActivity', id: 's', kind: 'started', agentThreadId: 'early' },
+    })
+    await flush()
+    expect(session.subagents.ids).toEqual([])
+    expect(host.isAttached('early')).toBe(false)
+    expect(texts('early')).toEqual(['before receipt'])
+    await host.close()
+  })
+
+  it('ignores late receipts for retired children and children of a different parent', async () => {
+    const { proc, host, session, childStarted, said, texts } = await started()
+    childStarted('gone')
+    proc.notify('thread/closed', { threadId: 'gone' })
+    childStarted('other', 't2')
+    said('other', 'different conversation')
+    for (const agentThreadId of ['gone', 'other']) {
+      proc.notify('item/completed', {
+        threadId: 't1',
+        turnId: 'u1',
+        item: { type: 'subAgentActivity', id: agentThreadId, kind: 'started', agentThreadId },
+      })
+    }
+    await flush()
+    expect(session.subagents.ids).toEqual([])
+    expect(texts('other')).toEqual([])
+    await host.close()
+  })
+
+  it.each(['wait', 'sendInput', 'closeAgent'])('does not claim a thread mentioned by %s', async (tool) => {
+    const { proc, host, session, said, texts } = await started()
+    said('other', 'different conversation')
+    proc.notify('item/completed', {
+      threadId: 't1',
+      turnId: 'u1',
+      item: { type: 'collabAgentToolCall', id: 's', tool, status: 'completed', receiverThreadIds: ['other'] },
+    })
+    await flush()
+    expect(session.subagents.ids).toEqual([])
+    expect(texts('other')).toEqual([])
     await host.close()
   })
 

@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   tabs: { value: [] as { id: string; engine: string }[] },
   active: { value: "" },
   bridge: {
+    onWorkspaceFolderChanged: vi.fn((_callback: () => void) => vi.fn()),
     listSkills: vi.fn(
       async (_tabId: string) => [] as { name: string; description: string }[],
     ),
@@ -82,6 +83,27 @@ it.each([
     expect(state.bridge.listSkills).not.toHaveBeenCalled();
   },
 );
+
+it("shares an in-flight lookup and never shows late commands from another folder", async () => {
+  state.tabs.value = [{ id: "one", engine: "claude" }];
+  state.active.value = "one";
+  type Rows = { name: string; description: string }[];
+  let old!: (rows: Rows) => void;
+  let current!: (rows: Rows) => void;
+  state.bridge.listSkills
+    .mockImplementationOnce(() => new Promise<Rows>(resolve => { old = resolve }))
+    .mockImplementationOnce(() => new Promise<Rows>(resolve => { current = resolve }));
+  await act(async () => render(<Probe />, root));
+  await act(async () => hook[1].onInput("/folder"));
+  expect(state.bridge.listSkills).toHaveBeenCalledTimes(1);
+  await act(async () => state.bridge.onWorkspaceFolderChanged.mock.calls.at(-1)![0]());
+  await act(async () => hook[1].onInput("/folder"));
+  await act(async () => old([{ name: "folder-old", description: "old" }]));
+  expect(hook[0].matches).toEqual([]);
+  await act(async () => current([{ name: "folder-new", description: "new" }]));
+  expect(hook[0].matches.map(c => c.name)).toEqual(["/folder-new"]);
+  expect(state.bridge.listSkills).toHaveBeenCalledTimes(2);
+});
 
 it("switches catalogs and fetches user commands for the active tab only", async () => {
   state.tabs.value = [

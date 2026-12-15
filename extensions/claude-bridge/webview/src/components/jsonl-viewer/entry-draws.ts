@@ -20,14 +20,16 @@ export function assistantHasVisibleContent(entry: JsonlEntryData): boolean {
   if (typeof stop === 'string' && NOTICE_STOP_REASONS.has(stop)) return true
   const content = entry.message?.content
   if (!Array.isArray(content)) return true
-  return (content as ContentBlock[]).some((b) => {
-    if (!b || !(b as { type?: string }).type) return false
-    if (b.type === 'thinking') return !!(b.thinking && b.thinking.trim())
-    if (b.type === 'text') return !!(b.text && b.text.trim())
-    // tool_use, tool_result, and any NEW/unknown Anthropic block type render
-    // something (ContentBlocks routes unknowns to a labelled fallback).
-    return true
-  })
+  return content.some(assistantBlockDraws)
+}
+
+/** Keep the standalone renderer, history filter and tool grouping in sync. */
+export function assistantBlockDraws(block: ContentBlock): boolean {
+  if (!block?.type) return false
+  if (block.type === 'thinking') return !!block.thinking?.trim()
+  if (block.type === 'text') return !!block.text?.trim()
+  // Media, tool blocks and ContentBlocks' labelled fallback are visible.
+  return true
 }
 
 /** SystemEntry's own null conditions. */

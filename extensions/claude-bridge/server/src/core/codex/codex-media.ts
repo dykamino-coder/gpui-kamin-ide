@@ -6,16 +6,17 @@
 // the entry: the page cannot open a server path and showed a chip with the
 // path), or a remote URL. A remote picture is fetched by the server before the
 // entry is written (inlineRemoteImages, the same read Antigravity's journal
-// uses: conversation/media.ts mediaData); the page never loads one itself.
+// uses: conversation/remote-media.ts); the page never loads one itself.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AgentEvent, AgentToolOutput } from '../../shared/agent-events'
 import type { ContentBlock } from '../../shared/jsonl-types'
-import { imageMime, mediaData } from '../conversation/media'
+import { imageMime } from '../conversation/media'
+import { remoteMedia } from '../conversation/remote-media'
 
 /** Larger pictures stay out of the journal (each entry is sent to the page). */
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 const REMOTE = /^https?:\/\//i
 
@@ -114,10 +115,9 @@ export async function inlineRemoteImages(event: AgentEvent): Promise<AgentEvent>
   const fetched = new Map<string, string>()
   for (const url of new Set(remoteUrls(event))) {
     try {
-      const data = await mediaData({ type: 'image', source: { type: 'url', url } } as never)
-      const bytes = Buffer.from(data.data, 'base64')
-      if (bytes.length <= MAX_IMAGE_BYTES && imageMime(bytes))
-        fetched.set(url, `data:${imageMime(bytes)};base64,${data.data}`)
+      const { bytes } = await remoteMedia(url, MAX_IMAGE_BYTES)
+      const mime = imageMime(bytes)
+      if (mime) fetched.set(url, `data:${mime};base64,${bytes.toString('base64')}`)
     } catch {
       // Unreachable: named as not loaded.
     }

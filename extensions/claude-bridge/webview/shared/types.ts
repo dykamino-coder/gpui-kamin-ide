@@ -1,3 +1,9 @@
+import type { PluginContents } from '../../extension/src/shared/plugin-contents'
+export type { PluginContentCounts, PluginContents } from '../../extension/src/shared/plugin-contents'
+import type { PermissionDecision } from '../../server/src/shared/permission-policy'
+import type { MonitorLine, MonitorError } from '../../extension/src/shared/monitor-log'
+import type { StreamingTextDelta } from '../../extension/src/shared/streaming-delta'
+import type { HistoryRange } from './history-range'
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../server/src/shared/antigravity-chat-commands'
 import { SLASH_COMMANDS } from '../../server/src/shared/claude-chat-commands'
 import { CODEX_CHAT_COMMANDS } from '../../server/src/shared/codex-chat-commands'
@@ -49,11 +55,7 @@ export type KnownAgentEngine = (typeof AGENT_ENGINES)[number]
  *  what it can do comes from its description, never from its name. */
 export type AgentEngine = KnownAgentEngine | (string & {})
 
-/** Engine ids are short lowercase tokens (the server registry's keys). */
-const ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/
-export function isAgentEngine(value: unknown): value is AgentEngine {
-  return typeof value === 'string' && ENGINE_ID.test(value)
-}
+export { isAgentEngine } from './agent-preferences'
 
 /** A GPT model from the server's codex `model/list`. */
 export interface CodexModelInfo {
@@ -279,6 +281,7 @@ export interface ConnectionState {
   /** Which attempt the pending retry will be. Retries never stop, so this is
    *  what shows the loop is alive. */
   retryAttempt?: number
+  transportFailure?: import('./transport-failure').TransportFailure
   /** Why the server keeps refusing this tab, from an allowlisted close code
    *  (BR-05B). Stays set across retries until the tab connects. */
   refusal?: ConnectionRefusal
@@ -314,10 +317,7 @@ export interface TabInfo {
     requested?: string
     reason?: string
   }
-  codexCollaboration?: {
-    selected: 'default' | 'plan'
-    available: ('default' | 'plan')[]
-  }
+  codexCollaboration?: import('../../server/src/shared/collaboration').CollaborationState
   id: string
   cwd: string
   label: string // "#1", "#2", etc.
@@ -336,6 +336,7 @@ export interface TabInfo {
    *  pending reconnect (see ConnectionStatusBadge). */
   nextRetryAt?: number
   retryAttempt?: number
+  transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
   effort?: string // current effort level (high, low, medium, default)
   model?: string // current model (opus, sonnet, haiku)
@@ -361,8 +362,23 @@ export interface PersistedTabState {
   topOrder?: number
 }
 
+export interface LayoutState {
+  sidebarWidth?: number
+  sidebarWidthRatio?: number
+  filePanelVisible?: boolean
+  filePanelWidth?: number
+  filePanelWidthRatio?: number
+  filePanelBottomVisible?: boolean
+  filePanelSplit?: number
+  hideSystemLines?: boolean
+  /** How a turn's intermediate steps show (signals/turn-steps.ts). */
+  turnSteps?: 'folded' | 'expanded'
+  engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
+}
+
 /** A page's start in one reply: the reads that gate its first screen. */
 export interface StartState {
+  layout?: LayoutState
   config: ConnectionConfig
   tabs: TabInfo[]
   /** Saved pins and order; null when they could not be read. */
@@ -381,6 +397,12 @@ export interface McpToolCall {
   timestamp: number
 }
 
+export interface McpActivity extends McpToolCall {
+  status: 'pending' | 'completed' | 'denied' | 'failed'
+  result?: unknown
+  durationMs?: number
+}
+
 // MCP tool result to send back
 export interface McpToolResult {
   requestId: string
@@ -388,8 +410,7 @@ export interface McpToolResult {
   durationMs: number
 }
 
-// Permission decision
-export type PermissionDecision = 'allow_once' | 'allow_session' | 'always' | 'deny'
+export type { PermissionDecision }
 
 export interface PermissionRequest {
   requestId: string
@@ -592,33 +613,8 @@ export interface KaminBridgeApi {
   disconnect(): void
   getConnectionState(): Promise<ConnectionState>
   onConnectionStateChange(callback: (tabId: string, state: ConnectionState) => void): () => void
-  getLayout(): Promise<{
-    sidebarWidth?: number
-    sidebarWidthRatio?: number
-    filePanelVisible?: boolean
-    filePanelWidth?: number
-    filePanelWidthRatio?: number
-    filePanelBottomVisible?: boolean
-    filePanelSplit?: number
-    hideSystemLines?: boolean
-    /** How a turn's intermediate steps show (signals/turn-steps.ts). */
-    turnSteps?: 'folded' | 'expanded'
-    /** The last model list of each engine, as far as it names models (signals/agent.ts). */
-    engineModelNames?: unknown
-  }>
-  setLayout(patch: {
-    sidebarWidth?: number
-    sidebarWidthRatio?: number
-    filePanelVisible?: boolean
-    filePanelWidth?: number
-    filePanelWidthRatio?: number
-    filePanelBottomVisible?: boolean
-    filePanelSplit?: number
-    hideSystemLines?: boolean
-    /** How a turn's intermediate steps show (signals/turn-steps.ts). */
-    turnSteps?: 'folded' | 'expanded'
-    engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
-  }): void
+  getLayout(): Promise<LayoutState>
+  setLayout(patch: LayoutState): void
 
   getNotifications(): Promise<{ backgroundToasts: boolean }>
   setNotifications(patch: { backgroundToasts?: boolean }): void
@@ -644,25 +640,10 @@ export interface KaminBridgeApi {
   readClipboard(): Promise<string>
 
   // ─── App log collector (Customize → Logs) ─────────────
-  listLogs(): Promise<
-    Array<{
-      ts: number
-      level: 'error' | 'warn' | 'info'
-      source: string
-      message: string
-      stack?: string
-    }>
-  >
+  listLogs(): Promise<import('./bridge-log').LogEntry[]>
   clearLogs(): Promise<void>
-  onLogEntry(
-    callback: (entry: {
-      ts: number
-      level: 'error' | 'warn' | 'info'
-      source: string
-      message: string
-      stack?: string
-    }) => void,
-  ): () => void
+  onLogEntry(callback: (entry: import('./bridge-log').LogEntry) => void): () => void
+  onLogsCleared(callback: (through: number) => void): () => void
 
   // ─── PTY (per-tab) ────────────────────────────────────
   sendInput(tabId: string, data: string): void
@@ -670,13 +651,14 @@ export interface KaminBridgeApi {
   interruptSession(tabId: string, dismissedQueueIds?: string[]): void
   /** Escape: stop the turn and return every message no engine has taken yet
    *  (each as a refusal its sending view returns to its draft, once). */
-  escapeSession(tabId: string, dismissedQueueIds?: string[]): void
+  escapeSession(tabId: string, dismissedQueueIds?: string[], mode?: 'restore'): void
   /** Take back the drafts (text and attachments) of this tab's refused
    *  messages, all or these ids; the host hands each out once. */
   claimRefusalRestores(
     tabId: string,
     ids?: string[],
-  ): Promise<Array<{ id: string; draft: import('./workspace-draft').WorkspaceDraft }>>
+  ): Promise<import('./workspace-draft').RefusalRestore[]>
+  resolveKeptRefusal(tabId: string, id: string, action: 'restore' | 'discard'): Promise<'done' | 'missing'>
   /** A message's whole draft by id: a view gets only a preview of a long one. */
   submissionDraft(tabId: string, id: string): Promise<import('./workspace-draft').WorkspaceDraft | null>
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
@@ -733,15 +715,7 @@ export interface KaminBridgeApi {
   respondPermission(requestId: string, decision: PermissionDecision, tabId?: string): void
 
   // ─── MCP activity (per-tab) ───────────────────────────
-  onMcpActivity(
-    callback: (
-      tabId: string,
-      call: McpToolCall & {
-        status: 'pending' | 'completed' | 'denied' | 'failed'
-        result?: unknown
-      },
-    ) => void,
-  ): () => void
+  onMcpActivity(callback: (tabId: string, call: McpActivity) => void): () => void
 
   // ─── JSONL Viewer (per-tab) ──────────────────────────
   onJsonlEntries(cb: (tabId: string, entries: any[]) => void): () => void
@@ -751,17 +725,7 @@ export interface KaminBridgeApi {
   // ─── Live MITM streaming (replaces by message.id) ────
   onStreamingEntry?(cb: (tabId: string, entry: any) => void): () => void
   /** Incremental text/thinking append between boundary snapshots (protocol>=1). */
-  onStreamingDelta?(
-    cb: (
-      tabId: string,
-      d: {
-        msgId: string
-        blockIdx: number
-        appendText: string
-        kind: 'text' | 'thinking'
-      },
-    ) => void,
-  ): () => void
+  onStreamingDelta?(cb: (tabId: string, delta: StreamingTextDelta) => void): () => void
   /** Rate-limit / overload surfaced from the proxy while the CLI retries. */
   onStreamingStatus?(cb: (tabId: string, info: { code: number; retryAfterMs?: number }) => void): () => void
 
@@ -771,21 +735,17 @@ export interface KaminBridgeApi {
   requestJsonlReplay(tabId?: string): void
   /** Report which tab the chat is actually SHOWING (the switch-sync gap signal). */
   reportBoundTab?(tabId: string): void
-  /** Ask for the page of records just older than `beforePos` (the oldest byte
-   *  offset the webview currently holds) — the scroll-up path for the windowed
-   *  store. The answer arrives on `onOlderPage`. */
-  loadOlderPage(tabId: string, beforePos: number, count: number): void
-  /** The older page requested via loadOlderPage: records entirely older than
-   *  `beforePos`, in file order — the renderer prepends them as-is. Empty
-   *  `records` means the start of the transcript was reached. */
-  onOlderPage(cb: (tabId: string, p: { beforePos: number; records: any[]; unavailable?: boolean }) => void): () => void
-  /** Ask for the FULL compact-segment index (all segments incl. out-of-window +
-   *  per-segment record counts), built from the disk mirror by timestamp. Answer
-   *  on `onBoundaries`. */
+  /** Read backwards from an exclusive byte offset. Each view supplies its own
+   *  archive range, omitted for live history. Offline reads use the live mirror. */
+  loadOlderPage(tabId: string, beforePos: number, count: number, range?: HistoryRange): void
+  /** Rows in file order. Empty pages may advance nextPos past skipped lines.
+   *  An unavailable page can be retried at the same cursor. */
+  onOlderPage(cb: (tabId: string, p: Partial<HistoryRange> & { beforePos: number; nextPos?: number; records: any[]; unavailable?: boolean }) => void): () => void
+  /** Ask for the cached server index, including segments outside the live window. */
   requestBoundaries(tabId: string): void
   onBoundaries(cb: (tabId: string, p: { boundaries: { ts: string }[]; counts: number[] }) => void): () => void
   /** Load one archived compact segment by TIMESTAMP range [fromTs, toTs) from the
-   *  mirror (empty toTs = to newest). Answer on `onSegmentPage`; the renderer
+   *  server (empty toTs = to newest). Answer on `onSegmentPage`; the renderer
    *  REPLACES its window with these records. */
   loadSegment(tabId: string, fromTs: string, toTs: string): void
   selectSubagent(tabId: string, agentId: string | null): void
@@ -841,18 +801,16 @@ export interface KaminBridgeApi {
   // ─── Clipboard image ─────────────────────────────────
   saveClipboardImage(base64Data: string, mimeType: string): Promise<string>
   openImageDialog(): Promise<Array<{ path: string; base64: string; mimeType: string }>>
-  openFileDialog(): Promise<
-    Array<{
-      path: string
-      name: string
-      ext: string
-      base64: string
-      mimeType: string
-      isImage: boolean
-    }>
-  >
-  /** Не-image drop/paste: байты файла → temp с исходным именем → путь
-   *  (замена getDroppedFilePath Electron-эпохи, аудит #70 A3). */
+  openFileDialog(): Promise<Array<{
+    path: string
+    name: string
+    ext: string
+    base64: string
+    mimeType: string
+    isImage: boolean
+  }>>
+  transferFolder(request: import('../../extension/src/shared/folder-transfer').FolderRequest): Promise<string>
+  readUploadImage(path: string): Promise<string | null>
   saveDroppedFile(base64Data: string, name: string, operationId?: string): Promise<string>
   readFileAsBase64(filePath: string): Promise<{
     ok: boolean
@@ -913,6 +871,7 @@ export interface KaminBridgeApi {
   hooksInstallTemplate(templateId: string): Promise<{ ok: boolean; error?: string }>
   hooksDelete(event: string, matcherIdx: number, handlerIdx: number): Promise<{ ok: boolean; error?: string }>
   hooksSave(draft: {
+    original?: { event: string; matcher?: string; handler: Record<string, unknown> }
     event: string
     matcher?: string
     handler: Record<string, unknown>
@@ -964,7 +923,7 @@ export interface KaminBridgeApi {
       approvedHashes?: string[]
     }) => void,
   ): () => void
-  openExternal(url: string): Promise<void>
+  openExternal(url: string): Promise<boolean>
 
   // ─── Voice input (Whisper) ──────────────────────────
   whisperTranscribe(audioBase64: string, mimeType: string): Promise<{ text?: string; error?: string }>
@@ -1056,7 +1015,7 @@ export interface KaminBridgeApi {
         model?: string
         inPlace?: boolean
         engine?: AgentEngine
-        /** The requested engine is signed out; this chat runs the other one. */
+        engineSwitch?: import('../../extension/src/shared/engine-switch-timing').EngineSwitchTiming
         engineNotice?: string
       },
     ) => void,
@@ -1108,7 +1067,8 @@ export interface KaminBridgeApi {
     name: string,
     args?: Record<string, unknown>,
   ): Promise<{ ok: boolean; result?: unknown; error?: string }>
-  listMcpRegistry(): Promise<{ ok: boolean; servers: any[]; error?: string }>
+  listMcpRegistry(): Promise<{ ok: boolean; servers: McpRegistryEntry[]; error?: string }>
+  onMcpElicitationResolved(callback: (requestId: string) => void): () => void
   onMcpElicitation(
     callback: (req: {
       requestId: string
@@ -1132,7 +1092,7 @@ export interface KaminBridgeApi {
   onMcpServersChanged(callback: (servers: ExternalMcpServerInfo[]) => void): () => void
 
   // ─── Skills ─────────────────────────────────────────
-  listSkills(tabId?: string): Promise<{ name: string; fileName: string; description: string; path: string }[]>
+  listSkills(tabId?: string): Promise<import('./skill-item').SkillItem[]>
   listAgents(): Promise<
     Array<{
       name: string
@@ -1172,13 +1132,7 @@ export interface KaminBridgeApi {
       isCached: boolean
     }[]
   >
-  getPluginContents(pluginDir: string): Promise<{
-    skills: { name: string; description?: string }[]
-    agents: { name: string; description?: string }[]
-    commands: { name: string; description?: string }[]
-    mcpServers: string[]
-    hooks: { event: string; matcher?: string; type: string; summary: string }[]
-  } | null>
+  getPluginContents(pluginDir: string): Promise<PluginContents | null>
   syncPluginCache(pluginName: string, marketplace: string): Promise<{ version: string; cacheDir: string }>
   getPluginSourcePath(pluginName: string, marketplace: string): Promise<string | null>
   openFolder(folderPath: string): void
@@ -1239,10 +1193,9 @@ export interface KaminBridgeApi {
       exitCode?: number | null
     }>
   >
-  getMonitorLog(id: string): Promise<Array<{ ts: number; stream: 'stdout' | 'stderr' | 'meta'; text: string }>>
-  onMonitorOutput(
-    cb: (payload: { id: string; entry: { ts: number; stream: string; text: string } }) => void,
-  ): () => void
+  getMonitorLog(id: string): Promise<MonitorLine[]>
+  onMonitorError(cb: (payload: MonitorError) => void): () => void
+  onMonitorOutput(cb: (payload: { id: string; entry: MonitorLine }) => void): () => void
   onMonitorStarted(
     cb: (payload: {
       id: string
@@ -1316,7 +1269,7 @@ export interface KaminBridgeApi {
   // ─── FilePanel file viewer ───────────────────────────
   fileViewerRead(filePath: string): Promise<{ content: string; mtimeMs: number; size: number }>
   fileViewerReadBinary(filePath: string): Promise<{ base64: string; mtimeMs: number; size: number }>
-  fileViewerWrite(filePath: string, content: string): Promise<{ mtimeMs: number; size: number }>
+  fileViewerWrite(filePath: string, content: string, expected?: { content: string; mtimeMs: number; size: number }): Promise<{ mtimeMs: number; size: number }>
   fileViewerWatch(filePath: string): void
   fileViewerUnwatch(filePath: string): void
   onFileViewerExternalChange(callback: (e: { path: string; content: string; mtimeMs: number }) => void): () => void

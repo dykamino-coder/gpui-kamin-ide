@@ -2,33 +2,54 @@ import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 
+const MAX_STEP_BYTES = 4 * 1024 * 1024
+
+const validConversation = /^[a-f0-9-]{36}$/i
+
+function openConversation(appDir: string, nativeId: string) {
+  if (!validConversation.test(nativeId)) return
+  // The native writer may hold an exclusive lock. Optional UI metadata
+  // must never stall the Bridge event loop while waiting for that writer.
+  return new Database(path.join(appDir, 'conversations', nativeId + '.db'), {
+    readonly: true,
+    fileMustExist: true,
+    timeout: 0,
+  })
+}
+
 /** The native CortexStep protobuf (agy 1.5.20): planner_response=20,
- * thinking_duration=11 (google.protobuf.Duration). No elapsed-time estimate. */
-function fields(bytes: Buffer): Map<number, Buffer | bigint> {
-  const result = new Map<number, Buffer | bigint>()
+ * thinking_duration=11 (google.protobuf.Duration). Keep at most two fields.
+ * Tags, lengths and accepted durations all fit exactly in 32 bits. */
+function fields(bytes: Buffer, first: number, second?: number): Map<number, Buffer | number> {
+  const result = new Map<number, Buffer | number>()
   let at = 0
   const varint = () => {
-    let value = 0n
-    for (let shift = 0n; shift < 70n && at < bytes.length; shift += 7n) {
+    const head = bytes[at++]!
+    if (head < 128) return head
+    let value = head & 127
+    for (let factor = 128; factor < 2 ** 70 && at < bytes.length; factor *= 128) {
       const byte = bytes[at++]!
-      value |= BigInt(byte & 127) << shift
+      value += (byte & 127) * factor
       if (!(byte & 128)) return value
     }
     throw new Error('Invalid protobuf varint')
   }
   while (at < bytes.length) {
-    const tag = Number(varint())
+    const tag = varint()
     const field = tag >>> 3
-    if (!field) throw new Error('Invalid protobuf field')
+    if (!field || tag > 0xffffffff) throw new Error('Invalid protobuf field')
+    const wanted = field === first || field === second
     switch (tag & 7) {
-      case 0:
-        result.set(field, varint())
+      case 0: {
+        const value = varint()
+        if (wanted) result.set(field, value)
         break
+      }
       case 2: {
-        const size = Number(varint())
+        const size = varint()
         if (!Number.isSafeInteger(size) || size < 0 || size > bytes.length - at)
           throw new Error('Invalid protobuf size')
-        result.set(field, bytes.subarray(at, at + size))
+        if (wanted) result.set(field, bytes.subarray(at, at + size))
         at += size
         break
       }
@@ -48,16 +69,16 @@ function fields(bytes: Buffer): Map<number, Buffer | bigint> {
 
 export function nativeThinkingDuration(bytes: Buffer): number | undefined {
   try {
-    if (bytes.length > 4 * 1024 * 1024) return
-    const planner = fields(bytes).get(20)
+    if (bytes.length > MAX_STEP_BYTES) return
+    const planner = fields(bytes, 20).get(20)
     if (!Buffer.isBuffer(planner)) return
-    const duration = fields(planner).get(11)
+    const duration = fields(planner, 11).get(11)
     if (!Buffer.isBuffer(duration)) return
-    const parts = fields(duration)
-    const seconds = parts.get(1) ?? 0n
-    const nanos = parts.get(2) ?? 0n
-    if (typeof seconds !== 'bigint' || typeof nanos !== 'bigint' || seconds > 86400n || nanos >= 1000000000n) return
-    return Number(seconds) * 1000 + Number(nanos) / 1000000
+    const parts = fields(duration, 1, 2)
+    const seconds = parts.get(1) ?? 0
+    const nanos = parts.get(2) ?? 0
+    if (typeof seconds !== 'number' || typeof nanos !== 'number' || seconds > 86400 || nanos >= 1000000000) return
+    return seconds * 1000 + nanos / 1000000
   } catch {
     return
   }
@@ -72,44 +93,76 @@ export interface AntigravityPlannerPreview {
 /** agy 1.5.20 updates its last planner row while generating (status 8), but
  * appends the transcript only on completion. Read that row without creating or
  * changing the native database; the journal remains the durable authority. */
-export function antigravityPlannerPreview(appDir: string, nativeId: string): AntigravityPlannerPreview | undefined {
-  let db: Database.Database | undefined
-  try {
-    if (!/^[a-f0-9-]{36}$/i.test(nativeId)) return
-    db = new Database(path.join(appDir, 'conversations', `${nativeId}.db`), {
-      readonly: true,
-      fileMustExist: true,
-      timeout: 0,
-    })
-    const row = db.prepare('SELECT idx, step_type, status, step_payload FROM steps ORDER BY idx DESC LIMIT 1').get() as
-      { idx: number; step_type: number; status: number; step_payload: Buffer } | undefined
-    if (
-      !row ||
-      row.step_type !== 15 ||
-      row.status !== 8 ||
-      !Number.isSafeInteger(row.idx) ||
-      row.idx < 0 ||
-      !Buffer.isBuffer(row.step_payload) ||
-      row.step_payload.length > 4 * 1024 * 1024
-    )
+function preparePreview(db: Database.Database) {
+  // Filtering in WHERE would revive an older unfinished step. Inspect only
+  // the newest row and let SQLite omit irrelevant or oversized blobs.
+  return db.prepare(`
+    SELECT idx, CASE WHEN step_type = 15 AND status = 8
+      AND typeof(step_payload) = 'blob' AND length(step_payload) <= ?
+      THEN step_payload END AS step_payload
+    FROM steps ORDER BY idx DESC LIMIT 1
+  `)
+}
+
+function readPreview(query: Database.Statement): AntigravityPlannerPreview | undefined {
+  const row = query.get(MAX_STEP_BYTES) as { idx: number; step_payload: Buffer | null } | undefined
+  if (!row || !Number.isSafeInteger(row.idx) || row.idx < 0 || !Buffer.isBuffer(row.step_payload)) return
+  const planner = fields(row.step_payload, 20).get(20)
+  if (!Buffer.isBuffer(planner)) return
+  const parts = fields(planner, 1, 3)
+  const content = parts.get(1)
+  const thinking = parts.get(3)
+  if (content !== undefined && !Buffer.isBuffer(content)) return
+  if (thinking !== undefined && !Buffer.isBuffer(thinking)) return
+  return {
+    step_index: row.idx,
+    content: content?.toString('utf8') ?? '',
+    thinking: thinking?.toString('utf8') ?? '',
+  }
+}
+
+/** Own one read-only statement during a turn. A rewind may swap the file
+ * under the same conversation ID. Never cache the row itself (mutable idx). */
+export class PlannerReader {
+  private db?: Database.Database
+  private query?: Database.Statement
+  private identity?: string
+
+  constructor(private readonly appDir: string) {}
+
+  read(nativeId: string, keepOpen: boolean): AntigravityPlannerPreview | undefined {
+    try {
+      if (!validConversation.test(nativeId)) {
+        this.close()
+        return
+      }
+      if (keepOpen) {
+        const file = path.join(this.appDir, 'conversations', nativeId + '.db')
+        const { dev, ino } = fs.statSync(file, { bigint: true })
+        const identity = `${nativeId}:${dev}:${ino}`
+        if (this.identity !== identity || !ino) this.close()
+        this.identity = identity
+      } else this.close()
+      if (!this.query) {
+        this.db = openConversation(this.appDir, nativeId)
+        if (!this.db) return
+        this.query = preparePreview(this.db)
+      }
+      return readPreview(this.query)
+    } catch {
+      // Locked, missing or incomplete native DB. Retry on the next tick.
+      this.close()
       return
-    const planner = fields(row.step_payload).get(20)
-    if (!Buffer.isBuffer(planner)) return
-    const parts = fields(planner)
-    const content = parts.get(1)
-    const thinking = parts.get(3)
-    if (content !== undefined && !Buffer.isBuffer(content)) return
-    if (thinking !== undefined && !Buffer.isBuffer(thinking)) return
-    return {
-      step_index: row.idx,
-      content: content?.toString('utf8') ?? '',
-      thinking: thinking?.toString('utf8') ?? '',
+    } finally {
+      if (!keepOpen) this.close()
     }
-  } catch {
-    // An incomplete write, locked/missing DB or unknown schema supplies no preview.
-    return
-  } finally {
-    db?.close()
+  }
+
+  close(): void {
+    this.query = undefined
+    this.identity = undefined
+    this.db?.close()
+    this.db = undefined
   }
 }
 
@@ -127,10 +180,17 @@ export function antigravityThinking(
   const metadata: { thinkingDurationMs?: number; thinkingExpanded?: boolean } = {}
   metadata.thinkingExpanded = antigravityThinkingExpanded(appDir)
   try {
-    if (!/^[a-f0-9-]{36}$/i.test(nativeId) || !Number.isSafeInteger(index) || index < 0) return metadata
-    db = new Database(path.join(appDir, 'conversations', `${nativeId}.db`), { readonly: true, fileMustExist: true })
-    const row = db.prepare('SELECT step_payload FROM steps WHERE idx = ? AND step_type = 15').get(index) as
-      { step_payload?: Buffer } | undefined
+    if (!Number.isSafeInteger(index) || index < 0) return metadata
+    db = openConversation(appDir, nativeId)
+    if (!db) return metadata
+    const row = db
+      .prepare(
+        `
+      SELECT step_payload FROM steps WHERE idx = ? AND step_type = 15
+        AND typeof(step_payload) = 'blob' AND length(step_payload) <= ?
+    `,
+      )
+      .get(index, MAX_STEP_BYTES) as { step_payload?: Buffer } | undefined
     if (Buffer.isBuffer(row?.step_payload)) {
       const duration = nativeThinkingDuration(row.step_payload)
       if (duration !== undefined) metadata.thinkingDurationMs = duration

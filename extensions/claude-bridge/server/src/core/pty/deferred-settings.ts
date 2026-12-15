@@ -1,3 +1,4 @@
+import { nextPrompt, acceptsInput } from './prompt-wait'
 import type { EngineDriver, SettingsChange, SettingsOutcome } from './engine-driver'
 import { sessionCliControl } from './session-cli-control'
 import type { PtySession } from '../types/pty'
@@ -8,7 +9,7 @@ interface Desired {
   effort?: string
   resolving?: boolean
   revision: number
-  timer?: ReturnType<typeof setTimeout>
+  waiting?: boolean
   owns: () => boolean
   apply: (outcome: SettingsOutcome) => Promise<void>
 }
@@ -39,20 +40,20 @@ export function deferSettings(
   } else next.effort = change.effort
   next.revision++
   desired.set(session, next)
-  if (next.timer || next.resolving) return true
+  if (next.waiting || next.resolving) return true
   const schedule = () => {
-    next.timer = setTimeout(
-      () =>
-        void flush().catch((err) => {
-          warnLog('Deferred settings failed', { sessionId: session.id, error: String(err) })
-        }),
-      100,
-    )
-    next.timer.unref?.()
+    next.waiting = true
+    // A receipt may settle without a prompt event. Keep the fallback for that case.
+    void nextPrompt(session, 100)
+      .then(flush)
+      .catch((err) => {
+        if (desired.get(session) === next) desired.delete(session)
+        warnLog('Deferred settings failed', { sessionId: session.id, error: String(err) })
+      })
   }
-  const valid = () => next.owns() && session.state === 'running' && !session.isRestarting
+  const valid = () => acceptsInput(session) && next.owns() && !session.isRestarting
   const flush = async () => {
-    next.timer = undefined
+    next.waiting = false
     if (desired.get(session) !== next) return
     if (!valid()) {
       desired.delete(session)
@@ -74,8 +75,11 @@ export function deferSettings(
         if (outcome.kind === 'refused') break
         if (outcome.kind === 'restart') Object.assign(shadow, { model: outcome.model, effort: outcome.effort })
       }
-      if (outcome.kind !== 'refused')
-        outcome = { kind: 'restart', model: shadow.model ?? null, effort: shadow.effort ?? null }
+      if (outcome.kind !== 'refused') {
+        const unchanged = shadow.model === session.model && shadow.effort === session.effort
+        if (next.model !== undefined || !unchanged || outcome.kind !== 'applied')
+          outcome = { kind: 'restart', model: shadow.model ?? null, effort: shadow.effort ?? null }
+      }
     } catch (err) {
       outcome = { kind: 'refused', reason: err instanceof Error ? err.message : String(err) }
     }

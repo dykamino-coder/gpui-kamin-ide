@@ -270,12 +270,12 @@ export interface AntigravitySubagent {
   prompt: string
 }
 
-/** The subagents an `invoke_subagent` call launches, from hook arguments (an
- *  object) or transcript arguments (each value JSON-encoded); null: another
- *  tool, or arguments without a typed subagent list. */
+/** CLI 1.5.30 sends a single agent directly. Older versions batch Subagents. */
 export function antigravitySubagents(call: unknown): AntigravitySubagent[] | null {
   if (!object(call) || call.name !== 'invoke_subagent') return null
-  const list = toolArgs(call.args).Subagents
+  const args = toolArgs(call.args)
+  if ('Subagents' in args && 'TypeName' in args) return null
+  const list = 'Subagents' in args ? args.Subagents : [args]
   if (!Array.isArray(list) || !list.length) return null
   const subagents: AntigravitySubagent[] = []
   for (const entry of list) {

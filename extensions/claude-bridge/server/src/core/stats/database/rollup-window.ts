@@ -64,16 +64,31 @@ export interface Window {
 const quote = (s: string): string => `'${s.replace(/'/g, "''")}'`
 const BUCKET = (ts: string) => `strftime(time_bucket(INTERVAL 15 MINUTE, ${ts}), '%Y-%m-%d %H:%M:%S')`
 
-/** Up to `limit` pending windows that are not also queued for a whole recompute. */
-export async function pendingWindows(db: DuckDBConnection, limit: number): Promise<Window[]> {
+type SessionKey = { session_id: string; h: string }
+
+/** Sample both queues in one snapshot under the write lock. Limit each arm
+ * independently: UNION ALL has no ordering guarantee. Whole sessions always
+ * win, even if a different session's window is returned first. */
+export async function pendingRollup(
+  db: DuckDBConnection,
+  limit: number,
+): Promise<{ whole: SessionKey[] } | { windows: Window[] }> {
   const rows = (
     await db.runAndReadAll(
-      `SELECT w.session_id, CAST(hash(w.session_id) AS VARCHAR) AS h, ${BUCKET('w.from_ts')} AS cut
-       FROM ${WINDOW_TABLE} w WHERE NOT EXISTS (SELECT 1 FROM stats_rollup_dirty d WHERE d.session_id = w.session_id)
-       LIMIT ${limit}`,
+      `SELECT session_id, CAST(hash(session_id) AS VARCHAR) AS h, ${BUCKET('from_ts')} AS cut FROM (
+         (SELECT session_id, NULL::TIMESTAMP AS from_ts FROM stats_rollup_dirty LIMIT ${limit})
+         UNION ALL
+         (SELECT session_id, from_ts FROM ${WINDOW_TABLE} LIMIT ${limit})
+       )`,
     )
-  ).getRowObjects() as Array<{ session_id: string; h: string; cut: string }>
-  return rows.map((r) => ({ sessionId: r.session_id, h: r.h, cut: r.cut }))
+  ).getRowObjects() as Array<SessionKey & { cut: string | null }>
+  const whole: SessionKey[] = []
+  const windows: Window[] = []
+  for (const row of rows) {
+    if (row.cut === null) whole.push(row)
+    else windows.push({ sessionId: row.session_id, h: row.h, cut: row.cut })
+  }
+  return whole.length ? { whole } : { windows }
 }
 
 /** Raw-event predicate (jsonl_events or proxy_usage, unqualified columns) for

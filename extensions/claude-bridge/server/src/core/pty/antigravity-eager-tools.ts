@@ -10,13 +10,34 @@
 // tools the large built-in ones (Read, Edit, Glob, Grep, Bash, PowerShell) were
 // the ones dropped, and the chat could not touch a file.
 //
-// So only the tools the client host declared, and Bridge's plan/skills tools,
-// are loaded up front; every other gateway tool stays on demand: agy lists its
+// Reserve up-front space for common client tools and Bridge's plan/skills
+// tools. Specialist tools use the same discovery as external tools: agy lists each
 // name to the model, which reads its schema from <appDir>/mcp/bridge/<tool>.json
 // and calls it with `call_mcp_tool` (both pass antigravity-tool-gate.ts).
-import { GATEWAY_PLAN_TOOLS } from './plan-mode-gateway'
+import { open } from 'node:fs/promises'
+import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
 import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
+
+const ON_DEMAND_BUILTINS = new Set([
+  'preview_mount',
+  'preview_update',
+  'preview_unmount',
+  'LspDefinition',
+  'LspReferences',
+  'LspHover',
+  'LspDiagnostics',
+  'EnterWorktree',
+  'ExitWorktree',
+  'NotebookEdit',
+  'ShowWidget',
+  'PushNotification',
+])
+
+// Only check for dropped declarations among tools requested at startup.
+export function eagerBuiltin(tool: { name: string }): boolean {
+  return !ON_DEMAND_BUILTINS.has(tool.name)
+}
 
 const ALWAYS_LOADED = new Set([...GATEWAY_PLAN_TOOLS.map((tool) => tool.name), WORKSPACE_SKILLS_TOOL.name])
 
@@ -29,7 +50,7 @@ export interface AntigravityToolLoading {
 
 export function antigravityToolLoading(source: CatalogSource): AntigravityToolLoading {
   const { tools, builtinTools } = sessionToolCatalog(source)
-  const always = new Set([...builtinTools.map((tool) => tool.name), ...ALWAYS_LOADED])
+  const always = new Set([...builtinTools.filter(eagerBuiltin).map((tool) => tool.name), ...ALWAYS_LOADED])
   const eager: string[] = []
   const onDemand: string[] = []
   for (const tool of tools) (always.has(tool.name) ? eager : onDemand).push(tool.name)
@@ -49,10 +70,45 @@ function marker(description: string): string {
  * 83 dropped absent). Undefined when the store shows no built-in at all, so an
  * unreadable or changed format never raises a false warning.
  */
-export function undeclaredBuiltins(
-  store: Buffer,
+export async function undeclaredBuiltins(
+  file: string,
   builtins: readonly { name: string; description: string }[],
-): string[] | undefined {
-  const missing = builtins.filter((tool) => !store.includes(marker(tool.description))).map((tool) => tool.name)
-  return missing.length === builtins.length ? undefined : missing
+  signal?: AbortSignal,
+): Promise<string[] | undefined> {
+  if (!builtins.length || signal?.aborted) return
+  const pending = new Map(builtins.map((tool) => [tool.name, Buffer.from(marker(tool.description))]))
+  // Descriptions are UTF-8. Keep enough bytes for a marker split across
+  // reads, but never join unrelated bytes from the database and its WAL.
+  const overlap = Math.max(1, ...Array.from(pending.values(), (bytes) => bytes.length)) - 1
+  const buffer = Buffer.allocUnsafe(128 * 1024 + overlap)
+  try {
+    for (const part of [file, file + '-wal']) {
+      const handle = await open(part, 'r').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' || part === file) throw error
+      })
+      if (!handle) continue
+      try {
+        // Bound work even if a live writer keeps extending the file.
+        let remaining = (await handle.stat()).size
+        let carry = 0
+        while (remaining > 0) {
+          if (signal?.aborted) return
+          const { bytesRead } = await handle.read(buffer, carry, Math.min(remaining, buffer.length - carry))
+          if (!bytesRead) return
+          remaining -= bytesRead
+          const chunk = buffer.subarray(0, carry + bytesRead)
+          for (const [name, bytes] of pending) if (chunk.includes(bytes)) pending.delete(name)
+          if (!pending.size) return []
+          carry = Math.min(overlap, chunk.length)
+          if (remaining) chunk.copy(buffer, 0, chunk.length - carry)
+        }
+      } finally {
+        await handle.close()
+      }
+    }
+  } catch {
+    // An unavailable or changing journal must never turn a successful Stop into an error.
+    return
+  }
+  return pending.size === builtins.length ? undefined : [...pending.keys()]
 }

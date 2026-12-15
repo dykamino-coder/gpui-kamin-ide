@@ -16,6 +16,45 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('keeps local typing when an incomplete acknowledgement triggers a stale read', async () => {
+    let saved = state(0, '')
+    let writes = 0
+    const client = new WorkspaceDraftClient({ get: async () => saved,
+      update: async () => {
+        writes++
+        return { accepted: true, state: { revision: 1, value: { text: 'local' }, manifest: 'unknown' } }
+      } })
+    const rendered: string[] = []
+    client.watch('tab', draft => rendered.push(draft.text))
+    await tick()
+    client.save('tab', value('local'))
+    await tick()
+    expect(rendered).toEqual([''])
+    expect(client.status('tab')).not.toBe('saved')
+    client.watch('tab', draft => rendered.push(draft.text))
+    expect(rendered.at(-1)).toBe('local')
+    saved = state(1, 'local')
+    client.refresh('tab')
+    await tick()
+    expect(client.status('tab')).toBe('saved')
+    expect(writes).toBe(1)
+  })
+  it('does not send a second copy of uploaded image bytes over the draft limit', async () => {
+    const updates: WorkspaceDraftUpdate[] = []
+    const client = new WorkspaceDraftClient({ get: async () => state(0, ''),
+      update: async (_id, base, draft) => {
+        updates.push(draft)
+        return { accepted: true, state: { revision: base + 1, value: { ...draft, attachments: draft.attachments! } } }
+      } })
+    client.watch('tab', () => {})
+    await tick()
+    const ref = { name: 'shot.png', ext: 'png', path: '/tmp/bridge-upload-' + 'a'.repeat(64) + '/payload/shot.png' }
+    const dataUri = 'data:image/png;base64,' + 'A'.repeat(9 * 1024 * 1024)
+    client.save('tab', { text: 'keep this text', attachments: [{ ...ref, dataUri }] })
+    await tick()
+    expect(updates).toEqual([{ text: 'keep this text', attachments: [ref] }])
+    expect(client.status('tab')).toBe('saved')
+  })
   it('restores a navigation original only through a fresh durable CAS and recovers a lost reply', async () => {
     const f = fixture()
     await tick()

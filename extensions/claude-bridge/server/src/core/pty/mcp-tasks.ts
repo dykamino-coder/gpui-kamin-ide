@@ -4,6 +4,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import type { PtySession } from '../types/pty'
+import { offerTaskPermission } from '../hooks/permission-request'
 import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
@@ -88,6 +89,7 @@ async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
       await mcpTasks.offerLegacy(task.owner, task.taskId, (offered) => {
         const sent = sendToClient(session.ws, {
           type: 'mcp:call',
+          ...offerTaskPermission(session, offered.taskId, offered.toolName),
           requestId: offered.taskId,
           toolName: offered.toolName,
           input: offered.input,
@@ -122,6 +124,7 @@ async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
             }
           : {
               type: 'mcp:call',
+              ...offerTaskPermission(session, offered.taskId, offered.toolName),
               requestId: offered.taskId,
               toolName: offered.toolName,
               input: offered.input,

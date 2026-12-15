@@ -15,7 +15,17 @@ export type SubagentListener = (agentId: string, event: AgentEvent, role?: strin
 /** Live subagents one session holds; the model's own limits are lower. */
 export const MAX_SUBAGENTS = 64
 
+export type ChildIdleListener = (info: {
+  agentId: string
+  agentType: string
+  teammateName: string
+  teamName: string
+}) => void
+
 interface Child {
+  readonly parent: string
+  nickname?: string
+  active?: boolean
   readonly normalizer: CodexEventNormalizer
   activeTurnId: string | null
   role?: string | null
@@ -25,13 +35,18 @@ interface Child {
 export class CodexSubagents {
   private readonly children = new Map<string, Child>()
   private readonly listeners = new Set<SubagentListener>()
+  private readonly idleListeners = new Set<ChildIdleListener>()
   private closed = false
 
   constructor(private readonly host: CodexHost) {}
 
-  subscribe(listener: SubagentListener): () => void {
+  subscribe(listener: SubagentListener, onIdle?: ChildIdleListener): () => void {
     this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+    if (onIdle) this.idleListeners.add(onIdle)
+    return () => {
+      this.listeners.delete(listener)
+      if (onIdle) this.idleListeners.delete(onIdle)
+    }
   }
 
   /** The subagents this session holds now. */
@@ -42,23 +57,32 @@ export class CodexSubagents {
   /** Claims a thread the session's thread spawned: from the child's own start
    *  or from the parent's spawn call naming it, whichever comes first. A thread
    *  another Bridge session owns stays with it. */
-  adopt(threadId: string): void {
-    if (this.closed || this.children.has(threadId) || this.host.isAttached(threadId)) return
+  adopt(threadId: string, parent: string | null): void {
+    if (typeof threadId !== 'string' || !threadId || this.closed || this.children.has(threadId)) return
+    if (!parent || !this.host.canAdoptChild(threadId, parent)) return
     if (this.children.size >= MAX_SUBAGENTS) {
       warnLog('Codex subagent not followed: session holds the maximum', { threadId, max: MAX_SUBAGENTS })
       return
     }
-    const child: Child = { normalizer: new CodexEventNormalizer(), activeTurnId: null }
+    const child: Child = { normalizer: new CodexEventNormalizer(), activeTurnId: null, parent }
     this.children.set(threadId, child)
     const sink: ThreadSink = {
-      onNotification: (method, params, at) => this.onChild(threadId, child, method, params, at),
-      onGap: (droppedEvents) => this.emit(threadId, { kind: 'stream.gap', threadId, at: Date.now(), droppedEvents }),
+      onNotification: (method, params, at) => {
+        if (this.children.get(threadId) === child) this.onChild(threadId, child, method, params, at)
+      },
+      onGap: (droppedEvents) => {
+        child.active = false
+        this.emit(threadId, { kind: 'stream.gap', threadId, at: Date.now(), droppedEvents })
+      },
       onExit: (exit) => this.release(threadId, child, 'codex app-server exited', exit.code, exit.signal),
       // A subagent's own subagents belong to the same session.
-      onChildThread: (id) => this.adopt(id),
+      onChildThread: (id) => this.adopt(id, threadId),
     }
     try {
-      child.detach = this.host.attach(threadId, sink)
+      // attach replays buffered events synchronously, including thread/closed.
+      const detach = this.host.attach(threadId, sink)
+      if (this.children.get(threadId) === child) child.detach = detach
+      else detach()
     } catch (error) {
       this.children.delete(threadId)
       warnLog('Codex subagent could not be followed', { threadId, error: String(error) })
@@ -69,8 +93,26 @@ export class CodexSubagents {
     const turnId = (params as { turn?: { id?: string } } | undefined)?.turn?.id
     if (method === 'turn/started' && turnId) child.activeTurnId = turnId
     if (method === 'thread/started') {
-      const role = (params as { thread?: { agentRole?: unknown } } | undefined)?.thread?.agentRole
-      if (typeof role === 'string' && role) child.role = role
+      const thread = (params as { thread?: { agentRole?: unknown; agentNickname?: unknown } } | undefined)?.thread
+      if (typeof thread?.agentRole === 'string' && thread.agentRole) child.role = thread.agentRole
+      if (typeof thread?.agentNickname === 'string' && thread.agentNickname) child.nickname = thread.agentNickname
+    }
+    // Status belongs to the live thread, not the transcript. An initial idle
+    // snapshot, a repeated idle or a turn completion alone is not a transition.
+    if (method === 'thread/status/changed') {
+      const status = (params as { status?: { type?: unknown } } | undefined)?.status?.type
+      const becameIdle = child.active && status === 'idle'
+      child.active = status === 'active'
+      if (becameIdle && !this.closed) {
+        for (const report of this.idleListeners)
+          report({
+            agentId: threadId,
+            agentType: child.role || 'default',
+            teammateName: child.nickname || threadId,
+            teamName: child.parent,
+          })
+      }
+      return
     }
     for (const event of child.normalizer.normalize(method, params, at)) this.emit(threadId, event, child.role)
     if (method === 'turn/completed' && turnId === child.activeTurnId) child.activeTurnId = null

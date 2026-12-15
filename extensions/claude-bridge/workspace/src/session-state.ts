@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { permissionSelection, type PermissionSelection } from '../../server/src/shared/permission-policy.js'
+import { workspaceScope } from './workspace-credentials.js'
 
 export interface OpenSession {
   id: string
@@ -54,6 +55,7 @@ export class WorkspaceSessionState {
   readonly recovery = { skipped: 0, reasons: {} as Record<string, number>, notices: [] as string[] }
   private readonly file: string
   private readonly scope: string
+  private last?: { key: string; stamp?: string }
   private checked = false
   private writable = true
 
@@ -61,7 +63,7 @@ export class WorkspaceSessionState {
     private readonly report: (message: string) => void = message => console.warn(`[workspace sessions] ${message}`)) {
     this.file = path.join(storage, 'workspace-sessions.json')
     // Neither connection credentials nor a reusable bearer are written to disk.
-    this.scope = createHash('sha256').update(JSON.stringify([root, serverUrl, token])).digest('hex')
+    this.scope = workspaceScope(root, serverUrl, token)
   }
 
   recordSkippedSession(id: string, reason: string): void {
@@ -76,6 +78,7 @@ export class WorkspaceSessionState {
   }
 
   load(): Pick<SessionState, 'active' | 'tabs'> {
+    this.last = undefined
     this.recovery.skipped = 0
     this.recovery.reasons = {}
     this.recovery.notices = []
@@ -117,19 +120,40 @@ export class WorkspaceSessionState {
     return empty
   }
 
+  private stamp(bytes: number): string | undefined {
+    const main = fs.statSync(this.file, { throwIfNoEntry: false })
+    const backup = fs.statSync(this.file + '.bak', { throwIfNoEntry: false })
+    if (main?.size !== bytes || backup?.size !== bytes) return
+    return [main, backup].map(s => [s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':')).join('/')
+  }
+
   save(tabs: OpenSession[], active: string | null): void {
     if (tabs.length > 500 || tabs.some(tab => !validTab(tab)) || new Set(tabs.map(tab => tab.id)).size !== tabs.length ||
         (active !== null && !tabs.some(tab => tab.id === active))) throw new Error('Invalid session snapshot; existing data preserved')
     const state: SessionState = { version: 1, scope: this.scope, active, tabs: tabs.map(project) }
     const serialized = JSON.stringify(state)
-    if (Buffer.byteLength(serialized) > MAX_BYTES) throw new Error('Session snapshot exceeds 1 MiB; existing data preserved')
+    const bytes = Buffer.byteLength(serialized)
+    if (bytes > MAX_BYTES) throw new Error('Session snapshot exceeds 1 MiB; existing data preserved')
     if (!this.checked) this.load()
     if (!this.writable) throw new Error('Unreadable session snapshot; refusing to overwrite recovery data')
+    // List and selection events often project to the same durable state.
+    // Verify on the first repeat, so actual tab switches need no extra I/O.
+    const key = bytes <= 32768 ? serialized : createHash('sha256').update(serialized).digest('base64url')
+    if (this.last?.key === key) {
+      const stamp = this.stamp(bytes)
+      if (stamp && this.last.stamp === stamp) return
+      if (stamp && fs.readFileSync(this.file, 'utf8') === serialized && fs.readFileSync(this.file + '.bak', 'utf8') === serialized) {
+        this.last.stamp = stamp
+        return
+      }
+    }
+    this.last = undefined
     const temporary = `${this.file}.tmp`
     // Keep a readable recovery point even if a later write/file edit is corrupt.
     fs.writeFileSync(`${this.file}.bak.tmp`, serialized, { mode: 0o600 })
     fs.renameSync(`${this.file}.bak.tmp`, `${this.file}.bak`)
     fs.writeFileSync(temporary, serialized, { mode: 0o600 })
     fs.renameSync(temporary, this.file)
+    this.last = { key }
   }
 }

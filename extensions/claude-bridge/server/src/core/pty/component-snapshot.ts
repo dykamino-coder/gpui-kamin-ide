@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { ComponentResources } from './component-resources'
+import { componentIndex, isSkill } from './component-index'
 import { parseUserFrontmatter } from '../user-frontmatter'
 import { userConfigSnapshot } from './user-config-snapshot'
 import type { PtySession } from '../types/pty'
@@ -12,7 +14,6 @@ import {
   COMPONENT_MAX_ENTRIES,
   COMPONENT_MAX_FILE_BYTES,
   SYNC_MAX_NODES,
-  isPublishableResource,
 } from '../../shared/component-limits'
 
 export const COMPONENT_URI = 'bridge-component://'
@@ -51,24 +52,10 @@ const IGNORED_SETTINGS = [
   'model',
   'effort',
 ]
-const snapshots = new WeakMap<PtySession, ComponentSnapshot[]>()
+const resources = new ComponentResources()
 // Sync replaces these roots atomically. A publication identity, not a lookup count,
 // invalidates the cache. Sessions retain issued immutable resources until disposal.
 const published = new Map<string, ComponentSnapshot>()
-const allocations: Array<{ reference: WeakRef<ComponentSnapshot>; bytes: number }> = []
-const sizes = new WeakMap<ComponentSnapshot, number>()
-function admit(snapshot: ComponentSnapshot, bytes: number) {
-  let total = bytes
-  for (let i = allocations.length - 1; i >= 0; i--) {
-    if (!allocations[i]!.reference.deref()) allocations.splice(i, 1)
-    else total += allocations[i]!.bytes
-  }
-  // Never evict an issued URI. Refuse a new publication if live sessions hold
-  // the process budget; unchanged publications share the same immutable object.
-  if (total > 12 * CATALOG_MAX_BYTES) throw new Error('Component resource budget exceeded; close inactive sessions')
-  sizes.set(snapshot, bytes)
-  allocations.push({ reference: new WeakRef(snapshot), bytes })
-}
 function publicationKey(roots: string[]): string {
   return JSON.stringify(
     roots.map((root) => {
@@ -81,18 +68,6 @@ function publicationKey(roots: string[]): string {
     }),
   )
 }
-function retain(session: PtySession, snapshot: ComponentSnapshot): ComponentSnapshot {
-  const retained = snapshots.get(session) ?? []
-  if (!retained.includes(snapshot)) {
-    const bytes = [...retained, snapshot].reduce((sum, entry) => sum + (sizes.get(entry) ?? 0), 0)
-    if (bytes > 12 * CATALOG_MAX_BYTES)
-      throw new Error('Session component resource budget exceeded; start a new session')
-    retained.push(snapshot)
-    snapshots.set(session, retained)
-  }
-  return snapshot
-}
-
 /** Only synchronized, authenticated roots; never discover the server user's home.
  *  Isolation is per component: a link, an escape, a limit or an unreadable file
  *  skips only that component (or resource) with one diagnostic, never the catalog. */
@@ -101,7 +76,7 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
   const roots = userConfigSnapshot(session.bearerHash, session.cwd)
   const version = publicationKey([roots.user, ...(roots.project ? [roots.project] : []), roots.pluginRoot])
   const cached = published.get(version)
-  if (cached) return retain(session, cached)
+  if (cached) return resources.retain(session, cached)
   const result: ComponentSnapshot = { components: [], files: new Map(), sourcePaths: new Map(), diagnostics: [] }
   const skip = (what: string, reason: unknown) =>
     result.diagnostics.push(`${what}: ${reason instanceof Error ? reason.message : String(reason)}`)
@@ -183,16 +158,7 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
     for (const kind of ['commands', 'skills'] as const) {
       const root = path.join(source.root, kind)
       const files = walk(root)
-      const isSkill = (file: string) => path.basename(file).toLowerCase() === 'skill.md'
-      // A SKILL.md inside another skill's folder is that skill's resource, not a skill.
-      const skillDirs = files.filter(isSkill).map((file) => path.dirname(file))
-      const nested = (file: string) =>
-        skillDirs.some((dir) => dir !== path.dirname(file) && path.dirname(file).startsWith(dir + path.sep))
-      const candidates = files.filter((file) =>
-        kind === 'commands'
-          ? file.endsWith('.md') && isPublishableResource(path.relative(root, file).split(path.sep).join('/'))
-          : (isSkill(file) && !nested(file)) || (path.dirname(file) === root && file.endsWith('.md')),
-      )
+      const { candidates, resourcesByFolder } = componentIndex(root, files, kind)
       for (const file of candidates) {
         const relative = path.relative(root, file).split(path.sep).join('/')
         const directory = kind === 'skills' && isSkill(file)
@@ -230,17 +196,15 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
         const ignored = IGNORED_SETTINGS.filter((key) => metadata?.[key] !== undefined)
         if (/!`|```!/.test(body)) ignored.push('executable substitution')
         const folder = path.dirname(file)
-        const resourceFiles = directory
-          ? files.filter(
-              (other) =>
-                other === file ||
-                (other.startsWith(folder + path.sep) &&
-                  isPublishableResource(path.relative(folder, other).split(path.sep).join('/'))),
-            )
-          : [file]
+        const resourceFiles = directory ? resourcesByFolder.get(folder)! : [file]
         if (resourceFiles.length > COMPONENT_MAX_ENTRIES) throw new Error(`more than ${COMPONENT_MAX_ENTRIES} files`)
         const texts = new Map<string, string>([[file, body]])
         let own = Buffer.byteLength(raw)
+        const checkSize = () => {
+          if (own > COMPONENT_MAX_BYTES) throw new Error(`more than ${COMPONENT_MAX_BYTES} bytes of text`)
+          if (bytes + own > CATALOG_MAX_BYTES) throw new Error('catalog byte budget exhausted')
+        }
+        checkSize()
         for (const other of resourceFiles) {
           if (other === file) continue
           try {
@@ -250,9 +214,8 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
           } catch (error) {
             skip(other, error) // The same files the client leaves on the machine.
           }
+          checkSize()
         }
-        if (own > COMPONENT_MAX_BYTES) throw new Error(`more than ${COMPONENT_MAX_BYTES} bytes of text`)
-        if (bytes + own > CATALOG_MAX_BYTES) throw new Error('catalog byte budget exhausted')
         bytes += own
         const prefix = `${COMPONENT_URI}${randomUUID()}/`
         const resources = [...texts].map(([other, text]) => {
@@ -281,32 +244,16 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
   }
   result.components = result.components.filter((component) => !ambiguous.has(`${component.kind}/${component.name}`))
   if (result.diagnostics.length) logger.warn('User components skipped', { diagnostics: result.diagnostics })
-  admit(result, bytes)
+  resources.admit(result, bytes)
   published.set(version, result)
   while (
     published.size > 32 ||
-    [...published.values()].reduce((sum, entry) => sum + (sizes.get(entry) ?? 0), 0) > 2 * CATALOG_MAX_BYTES
+    [...published.values()].reduce((sum, entry) => sum + resources.size(entry), 0) > 2 * CATALOG_MAX_BYTES
   )
     published.delete(published.keys().next().value!)
-  return retain(session, result)
+  return resources.retain(session, result)
 }
 
-export function componentText(session: PtySession, uri: string): string {
-  if (!/^bridge-component:\/\/[\w-]+\/(?!.*(?:^|\/)\.\.?(?:\/|$))[^?#]+$/.test(uri))
-    throw new Error('Invalid component URI')
-  for (const snapshot of snapshots.get(session) ?? []) {
-    const text = snapshot.files.get(uri)
-    if (text !== undefined) return text
-  }
-  throw new Error('Unknown or expired component URI for this session; discover skills again')
-}
-
-/** Policy always sees the authenticated publisher's path, never a model-supplied footer. */
-export function componentSourcePath(session: PtySession, uri: string): string {
-  componentText(session, uri)
-  for (const snapshot of snapshots.get(session) ?? []) {
-    const original = snapshot.sourcePaths.get(uri)
-    if (original) return original
-  }
-  throw new Error('Component has no authenticated source path; synchronize configuration again')
+export function componentResource(session: PtySession, uri: string) {
+  return resources.lookup(session, uri)
 }

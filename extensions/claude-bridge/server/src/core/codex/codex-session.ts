@@ -1,56 +1,25 @@
-// ============================================================================
-// AgentSession over one codex thread in the server's shared app-server.
-//
-// The session owns its thread, not the process: stop() unsubscribes the
-// thread and the host closes the process once no thread is left. The
-// per-session Bridge MCP endpoint travels as the thread's `config`, so it is
-// re-sent on resume.
-// ============================================================================
+// A session owns one thread in the shared app-server. Resume resends its MCP endpoint.
+import type { CodexPrompt } from './prompt-input'
 
 import { randomUUID } from 'node:crypto'
+import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import { codexWorkspacePermissions } from './workspace-permissions'
 import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine/agent-session'
 import { agentEventStream } from '../engine/event-stream'
 import type { CodexExit } from './app-server'
-import type { TomlTable } from './config-toml'
+import type { CodexSessionOptions } from './session-options'
+export type { CodexSessionOptions } from './session-options'
 import type { CodexHost, RetireReason, ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
 import { CodexSubagents } from './codex-subagents'
-import { CodexElicitations, type AskChat } from './codex-elicitation'
+import { CodexElicitations } from './codex-elicitation'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
-import type {
-  AskForApproval,
-  RequestId,
-  SandboxMode,
-  ThreadStartResponse,
-  TurnStartResponse,
-  TurnSteerResponse,
-  UserInput,
-} from './protocol'
+import { textInput } from './protocol'
+import type { RequestId, ThreadStartResponse, TurnStartResponse, TurnSteerResponse, UserInput } from './protocol'
 
 /** Reasoning summary requested on every turn: what the chat shows as thinking. */
 export const CODEX_REASONING_SUMMARY = 'auto' as const
-
-export interface CodexSessionOptions {
-  host: CodexHost
-  id?: string
-  cwd: string
-  model?: string
-  effort?: string
-  /** Resume this thread (rollout in the same CODEX_HOME) instead of starting one. */
-  resumeThreadId?: string
-  /** Thread-scoped config, e.g. bridgeMcpThreadConfig(); re-sent on resume. */
-  threadConfig?: TomlTable
-  developerInstructions?: string
-  collaborationMode?: CollaborationMode
-  availableModes?: CollaborationMode[]
-  approvalPolicy?: AskForApproval
-  sandbox?: SandboxMode
-  /** Asks the chat's question card (an MCP server's question, codex-elicitation.ts). */
-  elicit?: AskChat
-}
-
-const textInput = (text: string): UserInput[] => [{ type: 'text', text, text_elements: [] }]
 
 /** Text a new turn carries in front of the user's message (Bridge session
  *  context the thread has not seen yet); `delivered` runs once codex took it. */
@@ -93,6 +62,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   private currentModel: string | null = null
   private effort: string | undefined
   private collaborationMode: CollaborationMode | undefined
+  private workspacePermission: ChatPermissionPolicy | undefined
   private readonly idleWaiters = new Set<() => void>()
   private compaction:
     | {
@@ -119,6 +89,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     this.subagents = new CodexSubagents(options.host)
     this.elicitations = new CodexElicitations(options.elicit)
     this.effort = options.effort
+    this.workspacePermission = options.workspacePermission
     this.collaborationMode =
       options.collaborationMode === 'default' && !options.availableModes?.includes('default')
         ? undefined
@@ -133,11 +104,12 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   private async openThread(): Promise<void> {
     const o = this.options
+    const policy = this.workspacePermission && codexWorkspacePermissions(this.workspacePermission)
     const common = {
       model: o.model ?? null,
       cwd: o.cwd,
-      approvalPolicy: o.approvalPolicy ?? 'never',
-      sandbox: o.sandbox ?? 'read-only',
+      approvalPolicy: policy ? policy.approvalPolicy : (o.approvalPolicy ?? 'never'),
+      sandbox: policy ? policy.sandbox : (o.sandbox ?? 'read-only'),
       ...(o.threadConfig ? { config: o.threadConfig } : {}),
       ...(o.developerInstructions ? { developerInstructions: o.developerInstructions } : {}),
     }
@@ -233,7 +205,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     }
     if (method === 'serverRequest/resolved') this.elicitations.resolved(params)
     this.claimSubagents(method, params)
-    for (const event of this.normalizer.normalize(method, params, emittedAtMs)) this.events.emit(event)
+    for (const event of this.normalizer.normalize(method, params, emittedAtMs)) {
+      if (event.kind === 'context.compacting' || event.kind === 'context.compaction')
+        event.trigger = compact?.turnId === event.turnId ? 'manual' : 'auto'
+      this.events.emit(event)
+    }
     if (method === 'turn/completed' && turnId) {
       this.completed.delete(turnId)
       this.completed.add(turnId)
@@ -252,17 +228,17 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   /** A subagent thread of this one started (host routing by parentThreadId). */
   onChildThread(threadId: string): void {
-    if (!this.stopped) this.subagents.adopt(threadId)
+    if (!this.stopped) this.subagents.adopt(threadId, this.threadId)
   }
 
   /** The parent's spawn call or a subagent's activity names the child threads. */
   private claimSubagents(method: string, params: unknown): void {
     if (this.stopped || (method !== 'item/started' && method !== 'item/completed')) return
     const item = (params as { item?: Record<string, unknown> } | undefined)?.item
-    if (item?.type === 'collabAgentToolCall' && Array.isArray(item.receiverThreadIds))
-      for (const id of item.receiverThreadIds) if (typeof id === 'string') this.subagents.adopt(id)
+    if (item?.type === 'collabAgentToolCall' && item.tool === 'spawnAgent' && item.status === 'completed')
+      for (const id of Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : []) this.onChildThread(id)
     if (item?.type === 'subAgentActivity' && typeof item.agentThreadId === 'string' && item.kind === 'started')
-      this.subagents.adopt(item.agentThreadId)
+      this.onChildThread(item.agentThreadId)
   }
 
   onGap(droppedEvents: number): void {
@@ -298,14 +274,17 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   /** A running turn is steered; otherwise a new turn starts. Calls are
    *  serialized, so quick successive messages become one turn plus steers. */
-  send(text: string, submissionId?: string, context?: () => TurnContext | null): Promise<void> {
-    const next = this.sending.then(() => this.deliver(text, submissionId, context))
+  send(text: CodexPrompt, submissionId?: string, context?: () => TurnContext | null): Promise<void> {
+    const next = this.sending.then(async () => {
+      this.requireThread()
+      return this.deliver(typeof text === 'string' ? textInput(text) : await text(), submissionId, context)
+    })
     this.sending = next.catch(() => undefined)
     return next
   }
 
-  private async deliver(text: string, submissionId?: string, context?: () => TurnContext | null): Promise<void> {
-    if (this.activeTurnId) return this.steerNow(text, submissionId, context)
+  private async deliver(input: UserInput[], submissionId?: string, context?: () => TurnContext | null): Promise<void> {
+    if (this.activeTurnId) return this.steerNow(input, submissionId, context)
     const threadId = this.requireThread()
     // Only a new turn carries the context: a steer joins a turn that already has it.
     const extra = context?.() ?? null
@@ -317,9 +296,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     }
     // Counted from the attempt: a turn codex took before failing still saved it.
     this.turnsStarted = true
+    const policy = this.workspacePermission && codexWorkspacePermissions(this.workspacePermission)
     const response = await this.options.host.rpc.request<TurnStartResponse>('turn/start', {
       threadId,
-      input: extra ? [...textInput(extra.text), ...textInput(text)] : textInput(text),
+      ...(policy ? { approvalPolicy: policy.approvalPolicy, sandboxPolicy: policy.sandboxPolicy } : {}),
+      input: extra ? [...textInput(extra.text), ...input] : input,
       ...(submissionId ? { clientUserMessageId: submissionId } : {}),
       ...(this.nextModel ? { model: this.nextModel } : {}),
       ...(requestedEffort ? { effort: requestedEffort } : {}),
@@ -358,10 +339,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return this.send(text, submissionId)
   }
 
-  /** Compact the thread's context (`thread/compact/start`) — what codex's own
-   *  `/compact` does — instead of sending the text as a model turn. Runs after
-   *  the current turn ends, in order with queued messages; the compaction then
-   *  runs as its own turn (turn/started … contextCompaction … turn/completed). */
+  /** Run /compact as a separate turn after queued messages and the active turn. */
   compact(): Promise<void> {
     const next = this.sending.then(async () => {
       await this.waitForIdle()
@@ -380,8 +358,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         const timer = setTimeout(() => finish(new Error('codex compaction completion timed out')), 120_000)
         timer.unref?.()
       })
-      // Notifications can arrive before the RPC acknowledgement (or its error).
-      // Observe rejection immediately while still waiting for that acknowledgement.
+      // A failed turn can precede the RPC acknowledgement.
       void receipt.catch(() => undefined)
       this.compaction = { recorded: false, finish }
       try {
@@ -394,14 +371,14 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return next
   }
 
-  private async steerNow(text: string, submissionId?: string, context?: () => TurnContext | null): Promise<void> {
+  private async steerNow(input: UserInput[], submissionId?: string, context?: () => TurnContext | null): Promise<void> {
     const turnId = this.activeTurnId
-    if (!turnId) return this.deliver(text, submissionId, context)
+    if (!turnId) return this.deliver(input, submissionId, context)
     const threadId = this.requireThread()
     try {
       const response = await this.options.host.rpc.request<TurnSteerResponse>('turn/steer', {
         threadId,
-        input: textInput(text),
+        input,
         expectedTurnId: turnId,
         ...(submissionId ? { clientUserMessageId: submissionId } : {}),
       })
@@ -416,7 +393,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     } catch (error) {
       // The turn ended between our check and codex's: the text starts a new one.
       if (error instanceof JsonRpcError && this.activeTurnId !== turnId)
-        return this.deliver(text, submissionId, context)
+        return this.deliver(input, submissionId, context)
       throw error
     }
   }
@@ -502,6 +479,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     if (!this.currentModel || !this.options.availableModes?.includes(mode)) return false
     this.collaborationMode = mode
     return true
+  }
+
+  /** Apply the host's current policy to the next and later turns. */
+  setWorkspacePermission(mode: ChatPermissionPolicy): void {
+    this.workspacePermission = mode
   }
 
   /** Reasoning effort for the next and later turns (turn/start.effort). */

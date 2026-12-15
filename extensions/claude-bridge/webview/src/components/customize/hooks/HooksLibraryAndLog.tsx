@@ -225,21 +225,21 @@ export function LogPane(): JSX.Element {
     <div style="flex:1;display:flex;flex-direction:column;min-height:0">
       <div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--bg-surface);font-size:var(--fs-sm);color:var(--text-muted);flex-shrink:0">
         <span>{entries.length} entries</span>
-        <button
-          type="button"
-          onClick={refresh}
+        <button type="button" onClick={refresh}
           style="background:transparent;border:none;color:var(--accent-primary);cursor:pointer;padding:2px 6px"
-        >
-          <i class="fas fa-rotate" /> Refresh
+        ><i class="fas fa-rotate" /> Refresh
         </button>
-        <button
-          type="button"
-          onClick={async () => {
-            const ok = await customConfirm('Clear hook log?', 'Erase the entire hook execution log? This cannot be undone.', { confirmLabel: 'Clear', isDanger: true })
-            if (!ok) return
-            await bridge.hooksClearLog()
+        <button type="button" onClick={async () => {
+          const ok = await customConfirm('Clear hook log?', 'Erase the entire hook execution log? This cannot be undone.', { confirmLabel: 'Clear', isDanger: true })
+          if (!ok) return
+          try {
+            const result = await bridge.hooksClearLog()
+            if (!result.ok) throw new Error(result.error ?? 'Could not clear the hook log')
             refresh()
-          }}
+          } catch (error) {
+            showToast({ type: 'error', title: 'Clear failed', message: String(error), duration: 5000 })
+          }
+        }}
           style="margin-left:auto;background:transparent;border:none;color:var(--accent-red);cursor:pointer;padding:2px 6px"
         >
           <i class="fas fa-trash" /> Clear

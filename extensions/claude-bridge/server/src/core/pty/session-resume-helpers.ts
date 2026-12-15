@@ -13,6 +13,7 @@ import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from '.
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
 import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { projectOwner, type ProjectOwner } from '../conversation/project-owner'
 import { MANIFEST_FILE } from '../conversation/manifest'
 import {
   computeProjectSlug,
@@ -44,47 +45,41 @@ export function xbasename(p: string): string {
  */
 export async function findOrRecreateSettingsDir(conversationId: string, tokenId: string): Promise<string | null> {
   const projectsDir = cliProjectsDir()
-  const found = await locateSettingsDir(projectsDir, conversationId, tokenId)
+  const owner = await projectOwner(SESSIONS_BASE, tokenId)
+  const found = await locateSettingsDir(projectsDir, conversationId, tokenId, owner)
   if (found) return found
   // Never restore another token's transcript just because its id was named.
   const archived = readArchiveMeta(conversationId)
-  if (!archived || !slugOwnedBy(archived.slug, tokenId)) return null
+  if (!archived || !owner.owns(archived.slug)) return null
 
   // Nothing under projects/ holds this conversation. Claude Code sweeps that
   // tree by `cleanupPeriodDays`, so an idle conversation Bridge still lists can
   // simply have expired. Put our durable copy back and look once more — without
   // it the only outcome is a fresh session and a lost history (INC-2026-0054).
   if ((await restoreArchivedTranscript(projectsDir, conversationId)) === null) return null
-  return locateSettingsDir(projectsDir, conversationId, tokenId)
+  return locateSettingsDir(projectsDir, conversationId, tokenId, owner)
 }
 
-/**
- * A projects/ slug directory belongs to the token iff the settings dir it was
- * built from sits in that token's own directory: the slug then holds
- * `-<tokenId>-` (token ids are UUIDs, so no other token can match). The same
- * rule the transcript export uses; legacy underscored token dirs slug the same.
- */
-export function slugOwnedBy(slug: string, tokenId: string): boolean {
-  const tokenSlug = tokenId.replace(/[^a-zA-Z0-9]/g, '-')
-  return tokenSlug.replace(/-/g, '').length > 0 && slug.includes(`-${tokenSlug}-`)
-}
-
-async function locateSettingsDir(projectsDir: string, conversationId: string, tokenId: string): Promise<string | null> {
+async function locateSettingsDir(
+  projectsDir: string,
+  conversationId: string,
+  tokenId: string,
+  owner: ProjectOwner,
+): Promise<string | null> {
   const jsonlFilename = `${conversationId}.jsonl`
 
   try {
-    if (!fs.existsSync(projectsDir)) return null
-    const slugDirs = fs.readdirSync(projectsDir, { withFileTypes: true })
+    const slugDirs = await fsp.readdir(projectsDir, { withFileTypes: true })
     for (const slugDir of slugDirs) {
       if (!slugDir.isDirectory()) continue
       // Resume by id is the caller's own conversations only: another token's
       // transcript with this id is treated exactly like a missing one.
-      if (!slugOwnedBy(slugDir.name, tokenId)) continue
+      if (!owner.owns(slugDir.name)) continue
       const jsonlPath = path.join(projectsDir, slugDir.name, jsonlFilename)
       if (!fs.existsSync(jsonlPath)) continue
 
       const slug = slugDir.name
-      const existing = scanForSettingsDirBySlug(slug)
+      const existing = await owner.settingsDir(slug)
       // A multi-engine conversation's log is Bridge's own (conversation/
       // unified-log.ts): no CLI resumes it, and the Claude repair would read
       // its codex segments as broken entries and cut them.
@@ -112,27 +107,6 @@ async function locateSettingsDir(projectsDir: string, conversationId: string, to
         fs.mkdirSync(reconstructed, { recursive: true })
         debugLog('Resume: recreated settingsDir from slug', { slug, path: reconstructed })
         return reconstructed
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return null
-}
-
-/** Scan SESSIONS_BASE for a directory matching the given slug. */
-export function scanForSettingsDirBySlug(slug: string): string | null {
-  try {
-    if (!fs.existsSync(SESSIONS_BASE)) return null
-    const tokenDirs = fs.readdirSync(SESSIONS_BASE, { withFileTypes: true })
-    for (const tokenDir of tokenDirs) {
-      if (!tokenDir.isDirectory()) continue
-      const tokenPath = path.join(SESSIONS_BASE, tokenDir.name)
-      const sessionDirs = fs.readdirSync(tokenPath, { withFileTypes: true })
-      for (const sessionDir of sessionDirs) {
-        if (!sessionDir.isDirectory()) continue
-        const candidate = path.join(tokenPath, sessionDir.name)
-        if (computeProjectSlug(candidate) === slug) return candidate
       }
     }
   } catch {

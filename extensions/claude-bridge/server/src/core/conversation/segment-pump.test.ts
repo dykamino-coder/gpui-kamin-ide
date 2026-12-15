@@ -64,6 +64,27 @@ describe('segment pump faults (audit A1)', () => {
     pump.stop()
   })
 
+  it('drains a rotated transcript at stop even when directory mtime did not change', () => {
+    const root = tmp()
+    const log = new UnifiedLog(path.join(tmp(), 'L.jsonl'))
+    const first = path.join(root, 'A.jsonl')
+    const second = path.join(root, 'B.jsonl')
+    const time = Date.now() - 10000
+    fs.writeFileSync(first, line('a'))
+    setMtime(first, time)
+    setMtime(root, time)
+    const pump = new SegmentPump({ dir: root, log, from: { file: null, pos: 0 }, since: 0, now: () => time })
+    pump.start()
+    try {
+      fs.writeFileSync(second, line('b'))
+      setMtime(second, time + 1000)
+      setMtime(root, time)
+    } finally {
+      pump.stop()
+    }
+    expect(uuids(log.file)).toEqual(['a', 'b'])
+  })
+
   it('stop() reports a failing last copy instead of throwing', () => {
     const root = tmp()
     fs.writeFileSync(path.join(root, 'A.jsonl'), line('a1'))
@@ -87,6 +108,7 @@ describe('segment pump successors (audit A5)', () => {
     const a = path.join(native, 'A.jsonl')
     fs.writeFileSync(a, line('a1'))
     setMtime(a, t)
+    setMtime(native, t)
     const log = new UnifiedLog(path.join(root, 'L.jsonl'))
     const pump = new SegmentPump({ dir: native, log, from: { file: null, pos: 0 }, since: 0 })
     pump.flush()
@@ -97,6 +119,7 @@ describe('segment pump successors (audit A5)', () => {
     fs.writeFileSync(c, line('c1'))
     setMtime(b, t + 1_000)
     setMtime(c, t + 2_000)
+    setMtime(native, t)
     pump.flush()
     expect(uuids(log.file)).toEqual(['a1', 'b1', 'c1'])
     expect(pump.at.file).toBe(c)
@@ -146,32 +169,33 @@ describe('segment pump idle cost (audit C2)', () => {
     fs.writeFileSync(a, line('a1') + '{"uuid":"a2","pad":"' + 'x'.repeat(200_000))
     // The log lives elsewhere: creating it must not change the watched directory.
     const log = new UnifiedLog(path.join(tmp(), 'L.jsonl'))
+    // Timer-driven polling uses a finite budget.
     let clock = 0
     const pump = new SegmentPump({ dir: root, log, from: { file: null, pos: 0 }, since: 0, now: () => clock })
-    pump.flush()
+    pump.flush(1024 * 1024)
     expect(uuids(log.file)).toEqual(['a1'])
     const readdir = vi.spyOn(fs, 'readdirSync')
     const read = vi.spyOn(fs, 'readSync')
     for (let i = 0; i < 10; i++) {
       clock += 250
-      pump.flush()
+      pump.flush(1024 * 1024)
     }
     expect(readdir).not.toHaveBeenCalled()
     expect(read).not.toHaveBeenCalled()
     // The line grows: only the new bytes are read.
     fs.appendFileSync(a, 'y'.repeat(1_000))
     clock += 250
-    pump.flush()
+    pump.flush(1024 * 1024)
     const requested = read.mock.calls.reduce((n, c) => n + Number((c as unknown[])[3] ?? 0), 0)
     expect(requested).toBeLessThanOrEqual(64 * 1024)
     fs.appendFileSync(a, '"}\n')
     clock += 250
-    pump.flush()
+    pump.flush(1024 * 1024)
     expect(uuids(log.file)).toEqual(['a1', 'a2'])
     // A periodic reconciliation still looks for rotations.
     readdir.mockClear()
     clock += 10_000
-    pump.flush()
+    pump.flush(1024 * 1024)
     expect(readdir).toHaveBeenCalled()
   })
 })

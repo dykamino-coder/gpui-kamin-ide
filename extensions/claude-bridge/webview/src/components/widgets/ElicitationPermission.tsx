@@ -1,5 +1,5 @@
 import type { ElicitationRequest } from '../../../shared/types'
-import { markAnswered } from '../../signals/widgets'
+import { submitQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -20,8 +20,8 @@ export function ElicitationPermission({ tabId, request, answered }: ElicitationP
   // Sent once; the card stays, disabled, until the tab's host confirms it.
   function answer(action: 'accept' | 'deny', content?: Record<string, unknown>) {
     if (answered) return
-    bridge.respondElicitation(request.requestId, action, content, tabId)
-    markAnswered(tabId, 'elicitation', request.requestId)
+    submitQuestion(tabId, 'elicitation', request.requestId, () =>
+      bridge.respondElicitation(request.requestId, action, content, tabId))
   }
   return (
     <div class={styles.card}>

@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({ transcribe: vi.fn(), port: undefined as import('../lib/input-draft-port').InputDraftPort | undefined }))
 vi.mock('../lib/input-draft-port', () => ({ inputDraftPort: () => f.port }))
 vi.mock('./useBridge', () => ({ useBridge: () => ({ whisperTranscribe: f.transcribe }) }))
-vi.mock('../lib/storage', () => ({ storage: { getItem: () => null, setItem() {}, removeItem() {} } }))
+vi.mock('../lib/storage', () => ({ storage: { batch: (apply: () => void) => apply(), getItem: () => null, setItem() {}, removeItem() {} } }))
 import { useVoiceInput, type VoiceInputHandlers, type VoiceInputState } from './useVoiceInput'
 import { draftOperations, draftOwner, draftValue, startDraftOperation } from '../lib/draft-owner'
 import { activeTabId, tabs } from '../signals/tabs'

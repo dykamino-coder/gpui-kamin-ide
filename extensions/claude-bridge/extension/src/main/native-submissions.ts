@@ -11,7 +11,8 @@
 // filed by chat, and a chat's receipts come back when a tab is bound to it.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { HostFrame, ClientFrame } from '../../../workspace/src/protocol'
+import type { DeliveryScope, HostFrame, ClientFrame } from '../../../workspace/src/protocol'
+import { boundClaims } from '../../../workspace/src/transcript-claims'
 import { WorkspacePresentation } from '../../../workspace/src/presentation'
 import {
   WorkspaceSubmissionState,
@@ -33,7 +34,7 @@ export interface NativeSubmissionsContext {
   publish: (channel: string, ...args: unknown[]) => void
   /** The tab's transcript rows the receipts are settled against. */
   entries: (tabId: string) => readonly QueueEntry[]
-  /** The chat a tab shows now (the drafts' key). */
+  returned?: import('../../../workspace/src/draft-recovery').Returned
   chat: (tabId: string) => string
   /** The scope the state is filed under besides server and token. */
   root?: string
@@ -119,24 +120,20 @@ class ChatFiledStorage implements SubmissionStorage {
 
   save(state: SubmissionState): void {
     const dormant = this.stored()
-    const chat = (tabId: string) => this.ctx.chat(tabId)
-    const held = new Set<string>()
-    const submissions = state.submissions.map((item) => {
-      held.add(chat(item.tabId))
-      return { ...item, tabId: chat(item.tabId) }
-    })
+    // Session keys are hashed. Resolve once per tab, only for this write.
+    const keys = new Map<string, string>()
+    const chat = (tabId: string) => {
+      if (!keys.has(tabId)) keys.set(tabId, this.ctx.chat(tabId))
+      return keys.get(tabId)!
+    }
+    const submissions = state.submissions.map(item => ({ ...item, tabId: chat(item.tabId) }))
     const consumedRows = state.consumedRows.map(([tabId, rows]): [string, string[]] => [chat(tabId), rows])
-    const settled = (state.settled ?? []).map(([tabId, id, digest]): [string, string, string] => [
-      chat(tabId),
-      id,
-      digest,
-    ])
-    for (const [key] of consumedRows) held.add(key)
-    for (const [key] of settled) held.add(key)
+    const settled = (state.settled ?? []).map(([tabId, id, digest]): [string, string, string] => [chat(tabId), id, digest])
+    const held = new Set(keys.values())
     const other = (key: string) => !held.has(key)
     this.file().save({
       submissions: [...submissions, ...dormant.submissions.filter((item) => other(item.tabId))],
-      consumedRows: [...consumedRows, ...dormant.consumedRows.filter(([key]) => other(key))],
+      consumedRows: boundClaims([...dormant.consumedRows.filter(([key]) => other(key)), ...consumedRows]),
       settled: [...settled, ...(dormant.settled ?? []).filter(([key]) => other(key))],
     })
   }
@@ -152,7 +149,7 @@ export class NativeSubmissions {
 
   constructor(private readonly ctx: NativeSubmissionsContext) {
     this.storage = ctx.storage ? undefined : new ChatFiledStorage(ctx)
-    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, ctx.storage ?? this.storage)
+    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, ctx.storage ?? this.storage, undefined, ctx.returned)
   }
 
   /** The embedder's tabs are back (its own storage): their state comes back. */
@@ -164,7 +161,7 @@ export class NativeSubmissions {
 
   private settleFromDisk(tabId: string): void {
     const read = this.ctx.transcriptOnDisk
-    if (!read) return
+    if (!read || !this.presentation.awaitsDisk(tabId)) return
     const settle = (entries: readonly QueueEntry[]) => {
       this.presentation.settleRestored(tabId, entries)
       // What the transcript does not show is settled by the server's list:
@@ -181,7 +178,7 @@ export class NativeSubmissions {
     void pending.then(settle, () => settle([]))
   }
 
-  /** The question cards still waiting for an answer, oldest first. */
+  keptDraft(tabId: string, id: string) { return this.presentation.keptDraft(tabId, id) }
   openQuestions(): HostFrame[] {
     return this.presentation.openQuestions()
   }
@@ -192,8 +189,8 @@ export class NativeSubmissions {
   }
 
   /** Every frame the host sends its views. */
-  observe(frame: HostFrame): void {
-    this.presentation.observe(frame)
+  observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): void }): false | void {
+    return this.presentation.observe(frame, drafts)
   }
 
   /** A frame a view sends, before it is handled: false when it must not go on
@@ -235,14 +232,12 @@ export class NativeSubmissions {
     return drafts
   }
 
-  /** What a view that lost everything (opened, reloaded) gets back. */
-  /** A message's whole draft by id (views hold only a preview of a long one). */
-  submissionDraft(tabId: string, id: string): ReturnType<WorkspacePresentation['submissionDraft']> {
-    return this.presentation.submissionDraft(tabId, id)
+  submissionDraft(tabId: string, id: string, queuedOnly = false): ReturnType<WorkspacePresentation['submissionDraft']> {
+    return this.presentation.submissionDraft(tabId, id, queuedOnly)
   }
 
-  snapshot(): HostFrame[] {
-    return this.presentation.snapshot()
+  snapshot(scope?: DeliveryScope): HostFrame[] {
+    return this.presentation.snapshot(scope)
   }
 
   /** Writes what is pending now (shutdown). */

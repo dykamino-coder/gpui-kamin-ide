@@ -15,12 +15,95 @@ function manager(tab: string) {
     { webContents: { send: publish } } as unknown as BrowserWindow, tab)
   managers.push(manager)
   const frames: string[] = []
-  const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(frame), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  const policies: unknown[] = []
+  const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => {
+    const message = JSON.parse(frame)
+    if (message.type === 'session:workspace-permission') policies.push(message)
+    else frames.push(frame)
+  }, removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
   const internal = manager as any
   internal.ws = socket
   internal.dispatchMessage({ type: 'session:created', sessionId: tab })
+  expect(policies).toEqual([{ type: 'session:workspace-permission', sessionId: tab, mode: 'bypassPermissions' }])
   return { manager, internal, frames, socket, publish }
 }
+
+describe('legacy renderer results', () => {
+  function waiting() {
+    const m = manager('chat')
+    m.manager.setPermissionMode('ask')
+    m.internal.permissionManager = { getToolCategory: () => 'shell', checkPermission: () => 'ask' }
+    m.internal.dispatchMessage({ type: 'mcp:call', requestId: 'r', toolName: 'Write', input: { file_path: 'file.txt' } })
+    expect(m.manager.hasPendingPermission('r')).toBe(true)
+    return m
+  }
+
+  it.each(['response', 'denied'])('retires the question once before acknowledging a %s', async type => {
+    const m = waiting()
+    if (type === 'response') m.manager.respondMcp('r', { content: [] })
+    else m.manager.denyMcp('r', 'declined')
+    expect(m.manager.hasPendingPermission('r')).toBe(false)
+    m.manager.respondMcp('r', 'late')
+    m.manager.denyMcp('r', 'late')
+    m.manager.respondPermission('r', 'allow_once')
+    expect(m.frames).toHaveLength(1)
+    expect(JSON.parse(m.frames[0]!).type).toBe('mcp:' + type)
+    expect(m.manager.hasPendingMcp('r')).toBe(true)
+    m.internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: 'chat', requestId: 'r', accepted: true })
+    await vi.waitFor(() => expect(m.manager.hasPendingMcp('r')).toBe(false))
+    expect(execute).not.toHaveBeenCalled()
+    expect(m.publish.mock.calls.find(call => call[2]?.status === (type === 'response' ? 'completed' : 'denied'))?.[2])
+      .toMatchObject({ toolName: 'Write', input: { file_path: 'file.txt' } })
+    expect(m.publish.mock.calls.filter(([name]) => name === 'permission-resolved')).toHaveLength(1)
+  })
+
+  it('reports an acknowledged client error as failed', async () => {
+    const m = waiting()
+    m.manager.respondMcp('r', { isError: true, content: [] })
+    m.internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: 'chat', requestId: 'r', accepted: true })
+    await vi.waitFor(() => expect(m.manager.hasPendingMcp('r')).toBe(false))
+    expect(m.publish.mock.calls.filter(([name]) => name === 'mcp-activity').map(call => call[2].status))
+      .toEqual(['pending', 'failed'])
+  })
+
+  it('rejects an unknown permission decision without executing', async () => {
+    const m = waiting()
+    m.manager.respondPermission('r', 'unknown' as never)
+    await vi.waitFor(() => expect(m.frames).toHaveLength(1))
+    expect(JSON.parse(m.frames[0]!)).toMatchObject({ type: 'mcp:denied', reason: 'Invalid permission decision' })
+    m.internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: 'chat', requestId: 'r', accepted: true })
+    await vi.waitFor(() => expect(m.manager.hasPendingMcp('r')).toBe(false))
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('does not settle a durable task from the renderer', () => {
+    const m = waiting()
+    m.internal.pendingMcpCalls.get('r').executorId = 'durable'
+    m.manager.respondMcp('r', 'late')
+    m.manager.denyMcp('r', 'late')
+    expect(m.frames).toHaveLength(0)
+    expect(m.manager.hasPendingPermission('r')).toBe(true)
+    delete m.internal.pendingMcpCalls.get('r').executorId
+  })
+
+  it('keeps ownership with the executor from approval through acknowledgement', async () => {
+    let finish!: (result: unknown) => void
+    execute.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const m = waiting()
+    m.manager.respondPermission('r', 'allow_once')
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce())
+    m.manager.respondMcp('r', 'late')
+    m.manager.denyMcp('r', 'late')
+    expect(m.frames).toHaveLength(0)
+    finish({ content: [{ type: 'text', text: 'real' }] })
+    await vi.waitFor(() => expect(m.frames).toHaveLength(1))
+    expect(JSON.parse(m.frames[0]!).result.content[0].text).toBe('real')
+    m.manager.denyMcp('r', 'late')
+    m.internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: 'chat', requestId: 'r', accepted: true })
+    await vi.waitFor(() => expect(m.manager.hasPendingMcp('r')).toBe(false))
+    expect(m.frames).toHaveLength(1)
+  })
+})
 
 describe('INC-2026-0057 manager lifecycle', () => {
   it.each(['response', 'denied'] as const)('delivers cold resume Read %s before session binding exactly once', async (kind) => {

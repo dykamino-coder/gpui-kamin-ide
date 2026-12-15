@@ -1,5 +1,6 @@
-import { useSignal } from '@preact/signals'
-import { markAnswered } from '../../signals/widgets'
+import { questionTitle } from './question-title'
+import { choiceDraft } from './question-draft'
+import { submitQuestion } from '../../signals/widgets'
 import { PLAN_APPROVED, PLAN_REJECTED } from '../../../shared/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
@@ -19,6 +20,7 @@ interface MultiQuestion {
 }
 
 interface AskUserWidgetProps {
+  card?: object
   tabId: string
   data: {
     requestId: string
@@ -31,32 +33,28 @@ interface AskUserWidgetProps {
   answered?: boolean
 }
 
-export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
+export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProps) {
   const bridge = useBridge()
   // Multi-question: array of {selectedIndex, text} per question; otherwise
   // single-question path uses items[0].
   const items: MultiQuestion[] = (data.questions && data.questions.length > 0)
     ? data.questions
     : [{ question: data.question, options: data.options }]
-  const activeTab = useSignal(0)
-  // `selected` — одиночный выбор (радио), `picked` — множественный (multiSelect).
-  const answers = useSignal<Array<{ selected: number | null; picked: number[]; text: string }>>(
-    items.map(() => ({ selected: null, picked: [], text: '' }))
-  )
+  const { activeTab, answers } = choiceDraft(card ?? data, items.length)
 
   const isPlan = !!data.isPlanApproval
   const isMulti = items.length > 1
 
   const icon = isPlan ? 'fas fa-clipboard-list' : 'fas fa-circle-question'
-  const title = isPlan ? 'Plan Review' : 'Claude is asking'
+  const title = questionTitle(tabId, isPlan)
   const typeBadge = isPlan ? 'Plan' : isMulti ? `${items.length} questions` : 'Question'
 
   // Sent once; the card stays, disabled, until the host confirms the answer
   // reached its tab (ask-user-resolved).
   function respond(answer: string) {
     if (answered) return
-    bridge.respondAskUser(data.requestId, answer, tabId)
-    markAnswered(tabId, 'askUser', data.requestId)
+    submitQuestion(tabId, 'askUser', data.requestId, () =>
+      bridge.respondAskUser(data.requestId, answer, tabId))
   }
 
   function updateAnswer(idx: number, patch: { selected?: number | null; picked?: number[]; text?: string }) {
@@ -91,14 +89,6 @@ export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
     return parts.join('\n')
   }
 
-  function handleApprove() {
-    respond(PLAN_APPROVED)
-  }
-
-  function handleReject() {
-    respond(PLAN_REJECTED)
-  }
-
   function handleSubmit() {
     const answer = collectAnswer()
     if (!answer) return
@@ -111,6 +101,7 @@ export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
 
   const current = items[activeTab.value]!
   const currentAnswer = answers.value[activeTab.value]!
+  const feedback = isPlan ? currentAnswer.text.trim() : ''
   const optionDone = (q: MultiQuestion, a: { selected: number | null; picked: number[] }) =>
     !!q.options && (q.multiSelect ? a.picked.length > 0 : a.selected !== null)
   const allAnswered = items.every((q, i) => {
@@ -149,7 +140,7 @@ export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
 
         {data.plan && <PlanToggle plan={data.plan} />}
 
-        {current.options && current.options.length > 0 && (
+        {!isPlan && current.options && current.options.length > 0 && (
           <AskUserOptions
             key={`opts-${activeTab.value}`}
             options={current.options}
@@ -166,7 +157,7 @@ export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
 
         <AskUserTextInput
           key={`text-${activeTab.value}`}
-          placeholder={current.options && current.options.length > 0 ? 'Or type a custom answer...' : 'Type your answer...'}
+          placeholder={isPlan ? 'Describe changes to the plan...' : current.options && current.options.length > 0 ? 'Or type a custom answer...' : 'Type your answer...'}
           value={currentAnswer.text}
           onChange={val => updateAnswer(activeTab.value, { text: val })}
         />
@@ -174,8 +165,14 @@ export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
       <WidgetActions>
         {isPlan ? (
           <>
-            <button class="widget-btn accept" onClick={handleApprove} disabled={answered}>Approve</button>
-            <button class="widget-btn deny" onClick={handleReject} disabled={answered}>Reject</button>
+            {feedback ? (
+              <button class="widget-btn" onClick={() => respond('Requested changes: ' + feedback)} disabled={answered}>Request changes</button>
+            ) : (
+              <>
+                <button class="widget-btn accept" onClick={() => respond(PLAN_APPROVED)} disabled={answered}>Approve</button>
+                <button class="widget-btn deny" onClick={() => respond(PLAN_REJECTED)} disabled={answered}>Reject</button>
+              </>
+            )}
           </>
         ) : (
           <>

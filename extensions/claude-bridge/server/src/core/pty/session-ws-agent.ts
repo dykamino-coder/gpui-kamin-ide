@@ -22,6 +22,7 @@ import {
   type EngineDescriptor,
 } from '../engine/engines'
 import { lastEngineModels, rememberEngineModels } from '../engine/model-names'
+import type { EngineModel, EngineModelCatalog } from './engine-driver'
 import { sendToClient } from './session-io'
 
 export type AgentWsMessage =
@@ -41,9 +42,15 @@ async function sendEngineModels(ws: WS, engine: unknown): Promise<void> {
     return
   }
   try {
-    const catalog = driver.modelCatalog ? await driver.modelCatalog() : { models: await driver.listModels!() }
-    rememberEngineModels(engine, catalog.models)
-    sendToClient(ws, { type: 'engine:models', engine, ...catalog })
+    let sent: EngineModel[] | undefined
+    const publish = (catalog: EngineModelCatalog) => {
+      if (sent === catalog.models) return
+      sent = catalog.models
+      rememberEngineModels(engine, catalog.models)
+      sendToClient(ws, { type: 'engine:models', engine, ...catalog })
+    }
+    if (driver.modelCatalog) publish(await driver.modelCatalog())
+    else publish({ models: await driver.listModels!((models) => publish({ models })) })
   } catch (error) {
     // A failed read does not take the names away: the last list read goes with
     // the error (model-names.ts), so the chat keeps naming its models.

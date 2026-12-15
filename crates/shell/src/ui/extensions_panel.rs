@@ -108,9 +108,7 @@ pub fn extensions_panel(
         .flex_col()
         .flex_1()
         .min_h(px(0.))
-        .overflow_y_scrollbar()
-        .px(px(m::SPACE_2))
-        .pb(px(m::SPACE_2));
+        .overflow_y_scrollbar();
     if sorted.is_empty() {
         list = list.child(
             div()

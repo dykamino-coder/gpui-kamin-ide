@@ -1,14 +1,9 @@
-import type { CheckedDraft, WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
+import type { CheckedDraft, RefusalRestore } from '../../../../webview/shared/workspace-draft'
 
 /** Unclaimed refused drafts one tab keeps; the oldest go first. */
 export const MAX_REFUSAL_RESTORES = 64
 
-export interface RefusalRestore {
-  id: string
-  draft: WorkspaceDraft
-  /** Attachments the draft check could not keep, for the draft notice. */
-  unrestored: string[]
-}
+export type { RefusalRestore } from '../../../../webview/shared/workspace-draft'
 
 /** The one owner of a refused message's way back. The view that sent it may be
  *  gone when the refusal arrives (reload, another window); the draft waits here

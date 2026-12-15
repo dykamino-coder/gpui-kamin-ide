@@ -69,6 +69,25 @@ test('zero-page FilePanel recovery retains chat mapping, order, active editor, c
   assert.deepEqual(f.forwarded.map(frame => 'channel' in frame && frame.channel), ['workspace:sync', 'workspace:sync', 'workspace:sync'])
 })
 
+test('a fresh page adopts the last detached panel in either closing order', async t => {
+  const f = await fileFixture(t)
+  for (const reverse of [true, false]) {
+    const first = f.client(), second = f.client()
+    await first.send('workspace:sync')
+    await second.send('workspace:sync')
+    const [early, late] = reverse ? [second, first] : [first, second]
+    await early.send('workspace:file-panel', panel(f.root))
+    await late.send('workspace:file-panel', { ...panel(f.root), attachActiveFile: false })
+    early.attachment.dispose()
+    late.attachment.dispose()
+    const fresh = f.client()
+    await fresh.send('workspace:sync')
+    assert.equal(snapshot(fresh).id, snapshot(late).id)
+    assert.equal(snapshot(fresh).panel.attachActiveFile, false)
+    fresh.attachment.dispose()
+  }
+})
+
 test('concurrent pages clone independent controls; invalid frames preserve the previous host state', async t => {
   const f = await fileFixture(t), first = f.client(), original = panel(f.root)
   await first.send('workspace:file-panel', original)

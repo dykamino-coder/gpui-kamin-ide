@@ -48,6 +48,8 @@ export interface JsonlEntryData {
   /** A sent message whose delivery Bridge could not confirm: it is shown at the
    *  time it was sent, among the stored rows, not as the newest one. */
   unconfirmedSubmission?: boolean
+  /** Last known store position before a locally accepted message. */
+  submissionAfterOrd?: number
   localResponseKind?: 'session-help'
   localResponseTitle?: string
   submissionId?: string
@@ -131,6 +133,7 @@ export interface JsonlEntryData {
   /** Live marker of the CLI's compaction request (no content): drives the
    *  Compacting indicator, never stored as a chat row. See signals/compaction.ts. */
   __compaction?: boolean
+  __imageGeneration?: boolean
   /** Client-stamped time the streaming stub was first seen (ms epoch). Used by
    *  the TTL sweep to retire an orphaned stub whose canonical entry never came. */
   __streamStartedAt?: number
@@ -153,7 +156,8 @@ export interface JsonlEntryData {
   retryAttempt?: number
   maxRetries?: number
   cause?: { code?: string; path?: string; [k: string]: unknown }
-  error?: { type?: string; cause?: { code?: string; path?: string; [k: string]: unknown } }
+  isApiErrorMessage?: boolean
+  error?: string | { type?: string; cause?: { code?: string; path?: string; [k: string]: unknown } }
   // system/model_fallback: the CLI switched models mid-session (e.g. Opus→Sonnet
   // under load). Carries a human `content` line plus the two model ids.
   originalModel?: string

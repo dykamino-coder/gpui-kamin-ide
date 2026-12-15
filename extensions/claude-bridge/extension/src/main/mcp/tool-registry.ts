@@ -1,3 +1,4 @@
+import type { ClientToolName } from '../../../../server/src/shared/client-tools'
 import { readFile, writeFile, editFile, globSearch, grepSearch } from './tools/file-system'
 import { bashExecute, powerShellExecute, readBackgroundOutput, killBackgroundShell } from './tools/shell'
 import { notebookEdit } from './tools/notebook'
@@ -13,17 +14,13 @@ import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './tools/
 
 import type { McpResult } from './tool-result'
 export type { McpResult } from './tool-result'
-export interface ToolContext { tabId?: string | null; signal?: AbortSignal }
-export type ToolHandler = (input: Record<string, unknown>, context?: ToolContext) => Promise<McpResult>
+import type { ToolCallContext } from './tool-context'
+export type { ToolCallContext as ToolContext } from './tool-context'
+export type ToolHandler = (input: Record<string, unknown>, context?: ToolCallContext) => Promise<McpResult>
 
-/**
- * Map of tool name to handler function.
- * Each handler receives input parameters and returns MCP-formatted result.
- *
- * Only tools that match CLI's built-in tool names are registered here.
- * LS, NotebookRead, MultiEdit — NOT real CLI tools, removed.
- */
-export const toolRegistry: Map<string, ToolHandler> = new Map<string, ToolHandler>([
+// Keep the map extensible for synthetic handlers while checking built-in
+// names at compile time. The contract test also verifies completeness.
+export const toolRegistry: Map<string, ToolHandler> = new Map<ClientToolName, ToolHandler>([
   // ── File system ─────────────────────────────────────
   ['Read', readFile],
   ['ListWorkspaceSkills', listWorkspaceSkills],

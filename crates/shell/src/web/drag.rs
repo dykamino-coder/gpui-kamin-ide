@@ -11,6 +11,7 @@
 //! а дерево файлов тащит `DraggedFile` — оба приходят сюда одним путём.
 
 use cef::{CefString, DragOperationsMask, ImplBrowserHost, ImplDragData, MouseEvent};
+use std::sync::Arc;
 
 /// Что сделать с вью на очередном шаге перетаскивания.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,28 +28,30 @@ static OVER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 /// Переход по движению: `inside` — курсор над вью `id`. Вход в другую вью
 /// сначала закрывает прежнюю, как у ОС при переходе между окнами.
 pub(crate) fn on_move(over: &mut Option<String>, id: &str, inside: bool) -> Vec<Step> {
-    match (over.clone(), inside) {
-        (Some(cur), true) if cur == id => vec![Step::Over(id.to_owned())],
-        (prev, true) => {
-            *over = Some(id.to_owned());
-            prev.map(Step::Leave)
-                .into_iter()
-                .chain([Step::Enter(id.to_owned())])
-                .collect()
-        }
-        (Some(cur), false) if cur == id => {
-            *over = None;
-            vec![Step::Leave(id.to_owned())]
-        }
-        _ => Vec::new(),
+    if over.as_deref() == Some(id) {
+        return if inside {
+            vec![Step::Over(id.to_owned())]
+        } else {
+            on_exit(over)
+        };
     }
+    if !inside {
+        return Vec::new();
+    }
+    over.replace(id.to_owned())
+        .map(Step::Leave)
+        .into_iter()
+        .chain([Step::Enter(id.to_owned())])
+        .collect()
 }
 
 /// Отпускание над вью: без входа (drop пришёл раньше первого движения) вход
 /// отдаётся тут же — CEF принимает drop только после enter.
 pub(crate) fn on_drop(over: &mut Option<String>, id: &str) -> Vec<Step> {
+    if over.as_deref() == Some(id) {
+        return over.take().map(Step::Drop).into_iter().collect();
+    }
     let mut steps = on_move(over, id, true);
-    steps.retain(|s| !matches!(s, Step::Over(_)));
     *over = None;
     steps.push(Step::Drop(id.to_owned()));
     steps
@@ -64,7 +67,7 @@ fn copy() -> DragOperationsMask {
 }
 
 /// Выполнить шаги: `paths` нужны только входу, `x/y` — в CSS px вью.
-fn run(steps: Vec<Step>, paths: &[String], x: f32, y: f32) {
+pub(super) fn run(steps: Vec<Step>, paths: impl Fn() -> Arc<[String]>, x: f32, y: f32) {
     let at = || MouseEvent {
         x: x.round() as i32,
         y: y.round() as i32,
@@ -74,12 +77,12 @@ fn run(steps: Vec<Step>, paths: &[String], x: f32, y: f32) {
         let event = at();
         match step {
             Step::Enter(id) => {
-                let paths = paths.to_vec();
+                let paths = paths();
                 super::input::on_browser(&id, move |host| {
                     let Some(mut data) = cef::drag_data_create() else {
                         return;
                     };
-                    for p in &paths {
+                    for p in paths.iter() {
                         let name = std::path::Path::new(p)
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
@@ -108,7 +111,7 @@ fn run(steps: Vec<Step>, paths: &[String], x: f32, y: f32) {
 }
 
 /// Курсор с drag'ом двигается: `inside` — над вью `id`.
-pub(crate) fn moved(id: &str, inside: bool, paths: &[String], x: f32, y: f32) {
+pub(crate) fn moved(id: &str, inside: bool, paths: impl Fn() -> Arc<[String]>, x: f32, y: f32) {
     let steps = match OVER.lock() {
         Ok(mut over) => on_move(&mut over, id, inside),
         Err(_) => return,
@@ -117,7 +120,7 @@ pub(crate) fn moved(id: &str, inside: bool, paths: &[String], x: f32, y: f32) {
 }
 
 /// Отпустили над вью `id`.
-pub(crate) fn dropped(id: &str, paths: &[String], x: f32, y: f32) {
+pub(crate) fn dropped(id: &str, paths: impl Fn() -> Arc<[String]>, x: f32, y: f32) {
     let steps = match OVER.lock() {
         Ok(mut over) => on_drop(&mut over, id),
         Err(_) => return,
@@ -131,11 +134,11 @@ pub(crate) fn exited() {
         Ok(mut over) => on_exit(&mut over),
         Err(_) => return,
     };
-    run(steps, &[], 0.0, 0.0);
+    run(steps, Arc::default, 0.0, 0.0);
 }
 
 /// Пути внешнего drag'а строками для `DragData`.
-fn external_paths(paths: &gpui::ExternalPaths) -> Vec<String> {
+fn external_paths(paths: &gpui::ExternalPaths) -> Arc<[String]> {
     paths
         .paths()
         .iter()
@@ -166,7 +169,7 @@ impl AcceptDrag for gpui::Stateful<gpui::Div> {
                 let pos = ev.event.position;
                 let (x, y) = local(pos, ev.bounds.origin);
                 let inside = ev.bounds.contains(&pos);
-                moved(id, inside, &external_paths(ev.drag(cx)), x, y);
+                moved(id, inside, || external_paths(ev.drag(cx)), x, y);
             }
         })
         .on_drag_move::<DraggedFile>({
@@ -175,7 +178,13 @@ impl AcceptDrag for gpui::Stateful<gpui::Div> {
                 let id = id.as_str();
                 let pos = ev.event.position;
                 let (x, y) = local(pos, ev.bounds.origin);
-                moved(id, ev.bounds.contains(&pos), &ev.drag(cx).paths, x, y);
+                moved(
+                    id,
+                    ev.bounds.contains(&pos),
+                    || ev.drag(cx).paths.clone(),
+                    x,
+                    y,
+                );
             }
         })
         .on_drop::<ExternalPaths>({
@@ -183,14 +192,14 @@ impl AcceptDrag for gpui::Stateful<gpui::Div> {
             move |paths, w, _cx| {
                 let id = id.as_str();
                 let (x, y) = super::element::view_point(id, w.mouse_position());
-                dropped(id, &external_paths(paths), x, y);
+                dropped(id, || external_paths(paths), x, y);
             }
         })
         .on_drop::<DraggedFile>({
             move |file, w, _cx| {
                 let id = id.as_str();
                 let (x, y) = super::element::view_point(id, w.mouse_position());
-                dropped(id, &file.paths, x, y);
+                dropped(id, || file.paths.clone(), x, y);
             }
         })
         .on_file_drop_exit(|_, _, _| exited())

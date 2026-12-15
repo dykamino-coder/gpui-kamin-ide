@@ -88,6 +88,12 @@ describe('runTaskShellTool', () => {
     expect(done?.isError).toBeUndefined()
   })
 
+  it('keeps the output produced before a confirmed stop', async () => {
+    const d = deps(task({ status: 'cancelled', result: { content: [{ type: 'text', text: 'before stop' }] } }))
+    const reply = await runTaskShellTool(session, 'BashOutput', { bash_id: TASK_ID }, d)
+    expect(reply?.content[0]?.text).toContain('was stopped.\n\nbefore stop')
+  })
+
   it('does not cancel a task that already ended', async () => {
     const d = deps(task({ status: 'cancelled' }))
     const r = await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, d)

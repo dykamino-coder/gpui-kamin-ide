@@ -1,124 +1,134 @@
-import { randomUUID } from 'crypto'
+import { randomUUID } from 'node:crypto'
+import { TranscriptFile } from '../transcript-file'
 
-// One transcript download per connection. The request carries a transfer id
-// the server echoes on every frame of its answer, so frames of an earlier
-// transfer (one that timed out) never land in a later one; a server that does
-// not echo it is served as before. The chunks are joined once at the end, a
-// transfer larger than one string can hold fails instead of crashing the host,
-// and nothing of a transfer is kept once it has ended either way.
+export interface DownloadResult { error?: string }
 
-export interface DownloadResult {
-  content: string | null
-  fileName: string | null
-  error?: string
-}
-
-/** V8's longest string: a download is materialised as one. */
-export const MAX_DOWNLOAD_CHARS = 2 ** 29 - 24
 export const DOWNLOAD_TIMEOUT_MS = 30_000
+
+type Frame = { transferId?: unknown; total?: number; sent?: number }
+interface Flow { pause(): void; resume(): void }
 
 interface Transfer {
   id: string
-  resolve: (result: DownloadResult) => void
+  file: TranscriptFile
+  flow?: Flow
+  paused: boolean
+  ended: boolean
+  bytes: number
+  sent: number
+  total?: number
+  error?: string
   timer: ReturnType<typeof setTimeout>
-  parts: string[] | null
-  chars: number
+  resolve(result: DownloadResult): void
 }
 
-type Frame = { transferId?: unknown }
-
+// The destination is never opened for writing. Only a complete, closed file
+// can replace it. Server-provided file names never choose a local path.
 export class TranscriptDownload {
   private active: Transfer | null = null
-  private readonly timeoutMs: number
-  private readonly maxChars: number
-  private readonly mintId: () => string
 
   constructor(
     private readonly send: (msg: Record<string, unknown>) => void,
     private readonly progress: (p: { received: number; total: number }) => void,
-    options: { timeoutMs?: number; maxChars?: number; mintId?: () => string } = {},
-  ) {
-    this.timeoutMs = options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS
-    this.maxChars = options.maxChars ?? MAX_DOWNLOAD_CHARS
-    this.mintId = options.mintId ?? randomUUID
-  }
+    private readonly options: { timeoutMs?: number; mintId?: () => string } = {},
+  ) {}
 
-  /** Characters held for the running transfer (0 when none runs). */
-  get heldChars(): number {
-    return this.active?.chars ?? 0
-  }
-
-  request(agentId?: string): Promise<DownloadResult> {
-    if (this.active)
-      return Promise.resolve({ content: null, fileName: null, error: 'Another transcript download is already in progress' })
-    return new Promise((resolve) => {
-      const id = this.mintId()
-      // If this fires, the answer never came at all: the transport is fast
-      // (36MB in ~2s), so a timeout means a fault, not a slow file.
-      const timer = setTimeout(() => {
-        this.finish(id, {
-          content: null,
-          fileName: null,
-          error: `No response from the server (${Math.round(this.timeoutMs / 1000)}s) — the session may have no active JSONL watcher`,
-        })
-      }, this.timeoutMs)
-      this.active = { id, resolve, timer, parts: null, chars: 0 }
-      this.send({ type: 'jsonl:download-request', agentId, transferId: id })
+  request(target: string, agentId?: string, flow?: Flow): Promise<DownloadResult> {
+    if (this.active) return Promise.resolve({ error: 'Another transcript download is already in progress' })
+    const id = this.options.mintId?.() ?? randomUUID()
+    return new Promise(resolve => {
+      const file = new TranscriptFile(target)
+      const { stream } = file
+      const timer = setTimeout(() => this.fail(t, 'No response from the server or file writer'), this.options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS)
+      const t: Transfer = { id, file, flow, timer, resolve,
+        bytes: 0, sent: 0, paused: false, ended: false }
+      this.active = t
+      stream.on('drain', () => this.resume(t))
+      stream.once('error', error => this.fail(t, error.message))
+      stream.once('close', () => { void this.closed(t) })
+      try { this.send({ type: 'jsonl:download-request', agentId, transferId: id }) }
+      catch (error) { this.fail(t, String(error)) }
     })
   }
 
-  /** The frame belongs to the running transfer: its id, or no id (an older server). */
-  private current(frame: Frame): Transfer | null {
+  private current(frame: Frame): Transfer | undefined {
     const t = this.active
-    if (!t) return null
-    return frame.transferId === undefined || frame.transferId === t.id ? t : null
+    if (!t || t.error || t.ended) return
+    // Older servers omit the id. Never accept a mismatched one.
+    if (frame.transferId === undefined || frame.transferId === t.id) return t
   }
 
-  response(frame: Frame & DownloadResult): void {
-    const t = this.current(frame)
-    if (t) this.finish(t.id, { content: frame.content ?? null, fileName: frame.fileName ?? null, ...(frame.error ? { error: frame.error } : {}) })
-  }
-
-  begin(frame: Frame & { total?: number }): void {
+  response(frame: Frame & { content: string | null; fileName?: string | null; error?: string }): void {
     const t = this.current(frame)
     if (!t) return
-    t.parts = []
-    t.chars = 0
-    this.progress({ received: 0, total: Number(frame.total) || 0 })
+    if (frame.error || !frame.content || typeof frame.content !== 'string') return this.fail(t, frame.error || 'No content')
+    if (t.total !== undefined) return this.fail(t, 'Unexpected single-frame response')
+    t.ended = true
+    t.bytes = Buffer.byteLength(frame.content)
+    t.file.stream.end(frame.content)
   }
 
-  chunk(frame: Frame & { chunk?: string; sent?: number; total?: number }): void {
+  begin(frame: Frame): void {
     const t = this.current(frame)
-    if (!t?.parts || typeof frame.chunk !== 'string') return
-    t.chars += frame.chunk.length
-    if (t.chars > this.maxChars) {
-      this.finish(t.id, {
-        content: null,
-        fileName: null,
-        error: `The transcript is too large to download in one piece (over ${Math.floor(this.maxChars / 2 ** 20)} M characters)`,
-      })
-      return
+    if (!t) return
+    if (t.total !== undefined || !Number.isSafeInteger(frame.total) || frame.total! <= 0)
+      return this.fail(t, 'Invalid transcript size or duplicate start')
+    t.total = frame.total!
+    t.timer.refresh()
+    this.progress({ received: 0, total: t.total })
+  }
+
+  chunk(frame: Frame & { chunk?: string }): void {
+    const t = this.current(frame)
+    if (!t) return
+    if (!t.total || typeof frame.chunk !== 'string' || (frame.total !== undefined && frame.total !== t.total))
+      return this.fail(t, 'Invalid transcript chunk')
+    const bytes = Buffer.from(frame.chunk)
+    t.bytes += bytes.length
+    // sent counts source bytes. StringDecoder may still hold up to three
+    // bytes of a UTF-8 character until the next frame.
+    const sent = frame.sent ?? t.bytes
+    if (!Number.isSafeInteger(sent) || sent <= t.sent || sent > t.total || sent < t.bytes || sent - t.bytes > 3)
+      return this.fail(t, 'Invalid transcript offset')
+    t.sent = sent
+    t.timer.refresh()
+    if (!t.file.stream.write(bytes) && !t.paused && t.flow) {
+      t.paused = true
+      t.flow.pause()
     }
-    t.parts.push(frame.chunk)
-    this.progress({ received: Number(frame.sent) || 0, total: Number(frame.total) || 0 })
+    this.progress({ received: sent, total: t.total })
   }
 
   end(frame: Frame & { fileName?: string | null }): void {
     const t = this.current(frame)
     if (!t) return
-    this.finish(t.id, { content: t.parts ? t.parts.join('') : null, fileName: frame.fileName ?? null })
+    if (!t.total || t.bytes !== t.total || (frame.total !== undefined && frame.total !== t.total) ||
+        (frame.sent !== undefined && frame.sent !== t.total)) return this.fail(t, 'Incomplete transcript')
+    t.ended = true
+    t.file.stream.end()
   }
 
-  /** The connection is going away: the running transfer ends with an error. */
   dispose(): void {
-    if (this.active) this.finish(this.active.id, { content: null, fileName: null, error: 'The connection closed during the download' })
+    if (this.active && !this.active.ended) this.fail(this.active, 'The connection closed during the download')
   }
 
-  private finish(id: string, result: DownloadResult): void {
-    const t = this.active
-    if (!t || t.id !== id) return
+  private resume(t: Transfer): void {
+    if (t.paused) {
+      t.paused = false
+      t.flow?.resume()
+    }
+  }
+
+  private fail(t: Transfer, error: string): void {
+    t.error ??= error
+    t.file.stream.destroy()
+  }
+
+  private async closed(t: Transfer): Promise<void> {
     clearTimeout(t.timer)
-    this.active = null // parts go with it
+    this.resume(t)
+    const result = await t.file.finish(t.bytes, t.error)
+    this.active = null
     t.resolve(result)
   }
 }

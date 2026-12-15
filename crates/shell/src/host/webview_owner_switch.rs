@@ -41,7 +41,7 @@ pub(in crate::host) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) 
         owner.project = Some(root);
         first
     };
-    // The first folder publishes every view; a switch only the folder views.
+    // Publish all owners for routing, but only reconnect requested providers.
     refresh(tx, first);
     request_active(first);
 }
@@ -52,13 +52,16 @@ pub(super) fn request_active(with_window: bool) {
         if owner.project.is_none() {
             return;
         }
-        owner
-            .descriptors
-            .keys()
-            .filter(|id| with_window || !owner.window.contains(*id))
-            .cloned()
+        super::super::connect::open_views()
+            .into_iter()
+            .filter(|id| {
+                owner.descriptors.contains_key(id) && (with_window || !owner.window.contains(id))
+            })
             .collect()
     };
+    if ids.is_empty() {
+        return;
+    }
     std::thread::spawn(move || {
         if let Some(client) = crate::host_link::client() {
             for id in ids {

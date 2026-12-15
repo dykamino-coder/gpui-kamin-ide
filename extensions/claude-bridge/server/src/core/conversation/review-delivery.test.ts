@@ -191,7 +191,7 @@ it.each(engines)(
         )
         expect(retry).toEqual(delivery)
         expect(persisted).toBe(1)
-        const resolved = await nativeMedia(media, path.join(dir, 'log.jsonl'), dir)
+        const resolved = await nativeMedia(media, { log: path.join(dir, 'log.jsonl'), conversationId: 'chat' })
         const carrier = JSON.stringify(resolved)
         expect(carrier).toContain(image.source.data)
         expect(carrier).not.toContain('bridge-media://')
@@ -207,12 +207,12 @@ it.each(engines)(
     const entries = [item('pixels', [{ type: 'image', source: { type: 'url', url: file } }], 0)]
     const context = { conversationId: 'c', log: path.join(dir, 'log.jsonl') }
     const write = async () => {
-      await nativeMedia(entries, context.log)
+      await nativeMedia(entries, context)
       return { kind: 'delivered' as const }
     }
     const target = { engine, nativeId: 'target', settingsDir: dir, model: null }
     expect(await syncNative({ sync: write }, target, entries, context)).toEqual({ kind: 'delivered' })
-    expect(JSON.stringify(await nativeMedia(entries, context.log))).toContain('Attachment unavailable:')
+    expect(JSON.stringify(await nativeMedia(entries, context))).toContain('Attachment unavailable:')
     await expect(
       seedNative(
         {
@@ -228,7 +228,7 @@ it.each(engines)(
     ).resolves.toEqual({ kind: 'seeded', nativeId: 'target' })
     fs.writeFileSync(file, 'original pixels')
     expect(await syncNative({ sync: write }, target, entries, context)).toEqual({ kind: 'delivered' })
-    expect(JSON.stringify(await nativeMedia(entries, context.log))).toContain(
+    expect(JSON.stringify(await nativeMedia(entries, context))).toContain(
       Buffer.from('original pixels').toString('base64'),
     )
     const blocked = path.join(dir, 'not-a-directory')
@@ -240,6 +240,8 @@ it.each(engines)(
         0,
       ),
     ]
-    expect(JSON.stringify(await nativeMedia(attachment, context.log, blocked))).toContain('Attachment unavailable:')
+    expect(JSON.stringify(await nativeMedia(attachment, { ...context, conversationDir: blocked }))).toContain(
+      'Attachment unavailable:',
+    )
   },
 )

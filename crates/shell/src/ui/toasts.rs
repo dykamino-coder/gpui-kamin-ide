@@ -154,10 +154,6 @@ fn toast_card(
         // проваливаться в элементы под ним (кликался титлбар сквозь тост).
         .occlude()
         .relative()
-        .debug_selector({
-            let id = t.id.clone();
-            move || format!("toast-card-{id}")
-        })
         .max_w(px(TOAST_MAX_W))
         .flex()
         .items_start()
@@ -274,7 +270,7 @@ pub fn toasts(
     timers: &HashMap<String, Arc<ToastTimer>>,
     tx: &Sender<ShellEvent>,
     p: &Palette,
-) -> AnyElement {
+) -> gpui::Div {
     // Позицию задаёт overlay-обёртка (absolute у нулевого anchor сжимал
     // карты в интринсик-ширину)
     let mut stack = div()
@@ -289,7 +285,7 @@ pub fn toasts(
     for t in items {
         stack = stack.child(toast_card(t, timers.get(&t.id), tx, p));
     }
-    stack.into_any_element()
+    stack
 }
 
 #[cfg(test)]

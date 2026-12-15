@@ -97,7 +97,7 @@ function walk(dir: string, visit: (file: string, relative: string) => void, pref
 /** Orchestration stays native; every child tool still passes the shared relay. */
 export function configuredAntigravityAgentTool(settingsDir: string, call: unknown): boolean {
   const subagents = antigravitySubagents(call)
-  if (!subagents) return false
+  if (!subagents || subagents.some((agent) => agent.typeName === 'image-generator')) return false
   const names = new Set<unknown>()
   const visit = (file: string) => {
     if (file.endsWith('.md')) names.add(markdown(fs.readFileSync(file, 'utf8'), file).meta.name)

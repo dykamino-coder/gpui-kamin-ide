@@ -30,10 +30,9 @@ import { classifyCodexError, type CodexErrorInfo } from './codex-errors'
 import { codexLockdownConfig, toConfigOverrides } from './config-toml'
 import { buildPatchedCatalog, type ModelCatalog } from './model-catalog'
 import { probeCodexNetwork, type CodexNetworkReport } from './network-probe'
-import { currentModels } from './model-list-filter'
+import { fetchModelList, type CodexModelOption, type ModelObservation } from './model-list'
 import { parseCodexRateLimits } from './codex-rate-limits'
 import { observationTime } from '../engine/observation'
-import { catalogCapacity } from '../engine/native-capacity'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 
 export interface CodexAccountStatus {
@@ -91,16 +90,7 @@ export function codexUnavailableReason(error: unknown): string {
   return `codex does not start on this Bridge server: ${first.slice(0, 200)}`
 }
 
-export interface CodexModelOption {
-  id: string
-  model: string
-  displayName: string
-  description: string
-  isDefault: boolean
-  defaultReasoningEffort: string | null
-  reasoningEfforts: string[]
-  capacity?: import('../engine/native-capacity').NativeCapacity
-}
+export type { CodexModelOption } from './model-list'
 
 export interface CodexRuntimeOptions {
   env?: NodeJS.ProcessEnv
@@ -168,6 +158,7 @@ export class CodexRuntime {
   private readonly env: NodeJS.ProcessEnv
   private readonly registry: CodexHostRegistry
   private catalog: Promise<ModelCatalog> | undefined
+  subagents?: ReturnType<typeof prepareCodexHome>['subagents']
   private account: { value: CodexAccountStatus; at: number } | undefined
   private limits: EngineRateLimits | undefined
   private readingLimits: Promise<EngineRateLimits> | undefined
@@ -214,9 +205,8 @@ export class CodexRuntime {
       this.catalog = undefined
       throw error
     })
-    const prepared = prepareCodexHome(home, await this.catalog)
-    // Never two Bridge processes on one thread store; within this process a
-    // replaced app-server shares the lock with its successor.
+    const prepared = prepareCodexHome(home, await this.catalog, this.env.BRIDGE_CODEX_SUBAGENTS_TOKEN_ID)
+    this.subagents = prepared.subagents
     const lock = this.holdHomeLock(home)
     infoLog('codex app-server starting', { home })
     try {
@@ -310,8 +300,7 @@ export class CodexRuntime {
     } else if (method !== 'account/updated') {
       return
     }
-    this.limits = undefined
-    this.readingLimits = undefined
+    this.invalidateAccountData()
     this.account = undefined
     // A failed login ("device code request failed with status 403") names no
     // cause; the probe tells the proxy from OpenAI before the card refreshes.
@@ -467,8 +456,7 @@ export class CodexRuntime {
     }
     this.pending = null
     this.lastError = null
-    this.limits = undefined
-    this.readingLimits = undefined
+    this.invalidateAccountData()
     await this.accountStatus({ fresh: true })
   }
 
@@ -499,11 +487,20 @@ export class CodexRuntime {
     return async () => {
       if (released) return
       released = true
-      this.signInChanged()
-      if (--this.consoles === 0) this.stopWatchingAuth()
+      const identity = codexAuthIdentity(this.home)
+      this.signInChanged(identity)
+      if (--this.consoles === 0) {
+        this.stopWatchingAuth(identity)
+        // A same-size rewrite can finish before watchFile takes its first stat.
+        // Recheck once even if there is no filesystem notification.
+        if (this.unwatchWhenRead) {
+          clearTimeout(this.authRecheck)
+          this.authRecheck = setTimeout(this.onAuthFile, this.options.authWatchMs ?? 1_000)
+          this.authRecheck.unref()
+        }
+      }
       this.account = undefined
-      this.limits = undefined
-      this.readingLimits = undefined
+      this.invalidateAccountData()
       const status = await this.accountStatus({ fresh: true })
       for (const listener of this.accountListeners) listener(status)
     }
@@ -516,19 +513,22 @@ export class CodexRuntime {
   /** The last console closed: stop watching auth.json once it reads whole. A
    *  read mid-write would otherwise end the watch on a sign-in not yet seen. */
   private unwatchWhenRead = false
-  private stopWatchingAuth(): void {
-    if (codexAuthIdentity(this.home) === 'unreadable') {
+  private authRecheck?: NodeJS.Timeout
+  private stopWatchingAuth(identity: string): void {
+    if (identity === 'unreadable') {
       this.unwatchWhenRead = true
       return
     }
     this.unwatchWhenRead = false
+    clearTimeout(this.authRecheck)
     fs.unwatchFile(this.authFile(), this.onAuthFile)
     this.identity = undefined
   }
 
   private readonly onAuthFile = (): void => {
-    const changed = this.signInChanged()
-    if (this.unwatchWhenRead && this.consoles === 0) this.stopWatchingAuth()
+    const identity = codexAuthIdentity(this.home)
+    const changed = this.signInChanged(identity)
+    if (this.unwatchWhenRead && this.consoles === 0) this.stopWatchingAuth(identity)
     if (!changed) return
     void this.accountStatus({ fresh: true })
       .then((status) => {
@@ -539,9 +539,8 @@ export class CodexRuntime {
 
   /** auth.json names another sign-in than the app-server for new threads was
    *  started on: replace that app-server. */
-  private signInChanged(): boolean {
+  private signInChanged(now: string): boolean {
     if (this.identity === undefined) return false
-    const now = codexAuthIdentity(this.home)
     // Read while codex rewrites the file: the next check reads it whole.
     if (now === this.identity || now === 'unreadable') return false
     // Opened while the file was being rewritten: the first whole read is the
@@ -558,8 +557,7 @@ export class CodexRuntime {
       now === 'signed-out' ? 'signed-out' : 'account-changed',
     )
     this.account = undefined
-    this.limits = undefined
-    this.readingLimits = undefined
+    this.invalidateAccountData()
     return true
   }
 
@@ -573,62 +571,33 @@ export class CodexRuntime {
     return (await this.readModels()).list
   }
 
-  private async readModels(): Promise<NonNullable<CodexRuntime['modelList']>> {
-    const host = await this.host()
-    const catalog = await this.catalog
-    const out: Array<
-      CodexModelOption & { hidden: boolean; upgrade: string | null; upgradeInfo: { model?: string | null } | null }
-    > = []
-    let cursor: string | null = null
-    for (let page = 0; page < 20; page++) {
-      const res = (await host.rpc.request('model/list', { cursor, includeHidden: false })) as {
-        data: Array<{
-          id: string
-          model: string
-          displayName: string
-          description: string
-          hidden: boolean
-          upgrade?: string | null
-          upgradeInfo?: { model?: string | null } | null
-          isDefault: boolean
-          defaultReasoningEffort?: string | null
-          supportedReasoningEfforts?: Array<{ reasoningEffort?: string } | string>
-        }>
-        nextCursor: string | null
-      }
-      for (const m of res.data) {
-        out.push({
-          hidden: m.hidden,
-          upgrade: m.upgrade ?? null,
-          upgradeInfo: m.upgradeInfo ?? null,
-          id: m.id,
-          model: m.model,
-          displayName: m.displayName,
-          description: m.description,
-          isDefault: m.isDefault,
-          defaultReasoningEffort: m.defaultReasoningEffort ?? null,
-          reasoningEfforts: (m.supportedReasoningEfforts ?? [])
-            .map((e) => (typeof e === 'string' ? e : e.reasoningEffort))
-            .filter((e): e is string => typeof e === 'string'),
-          capacity: catalogCapacity(catalog?.models.find((entry) => entry.slug === m.model || entry.slug === m.id)),
-        })
-      }
-      cursor = res.nextCursor
-      if (!cursor) break
+  private modelList?: ModelObservation
+  private readingModels?: Promise<ModelObservation>
+
+  private async readModels(): Promise<ModelObservation> {
+    if (this.readingModels) return this.readingModels
+    const read = this.host().then(async (host) => {
+      const list = await fetchModelList(host, await this.catalog)
+      // A reply from an earlier sign-in must not repopulate the selector.
+      if (this.readingModels !== read) throw new Error('Codex account changed while loading models')
+      return (this.modelList = { at: Date.now(), observedAt: observationTime(), list })
+    })
+    this.readingModels = read
+    try {
+      return await read
+    } finally {
+      if (this.readingModels === read) this.readingModels = undefined
     }
-    // Current generation only (model-list-filter); the selector and model
-    // changes all read this list.
-    const list = currentModels(out).map(
-      ({ hidden: _hidden, upgrade: _upgrade, upgradeInfo: _info, ...option }) => option,
-    )
-    const observation = { at: Date.now(), observedAt: observationTime(), list }
-    this.modelList = observation
-    return observation
   }
 
-  private modelList: { at: number; observedAt: string; list: CodexModelOption[] } | undefined
+  private invalidateAccountData(): void {
+    this.limits = undefined
+    this.readingLimits = undefined
+    this.modelList = undefined
+    this.readingModels = undefined
+  }
 
-  async recentModelObservation(maxAgeMs = 10 * 60_000): Promise<NonNullable<CodexRuntime['modelList']>> {
+  async recentModelObservation(maxAgeMs = 10 * 60_000): Promise<ModelObservation> {
     if (this.modelList && Date.now() - this.modelList.at < maxAgeMs) return this.modelList
     return this.readModels()
   }
@@ -645,9 +614,10 @@ export class CodexRuntime {
     return this.modelList?.list.find((m) => m.model === model || m.id === model)
   }
 
-  async close(): Promise<void> {
+  async close(options?: { shutdown: boolean }): Promise<void> {
+    clearTimeout(this.authRecheck)
     fs.unwatchFile(this.authFile(), this.onAuthFile)
-    await this.registry.closeAll()
+    await this.registry.closeAll(options)
   }
 }
 
@@ -666,7 +636,7 @@ export function setCodexRuntimeForTests(runtime: CodexRuntime | undefined): void
 /** Server shutdown: closes the shared app-server if it was ever started. */
 export async function shutdownCodexRuntime(): Promise<void> {
   const runtime = shared
-  if (runtime) await runtime.close().catch(() => undefined)
+  if (runtime) await runtime.close({ shutdown: true }).catch(() => undefined)
 }
 
 /** codex in this image: the version Bridge launches and the image pin. Never

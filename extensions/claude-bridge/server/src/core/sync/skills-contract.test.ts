@@ -79,6 +79,27 @@ describe("skills sync wire contract", () => {
     ).toBe("old-client");
   });
 
+  it("detects removed paths without loading their contents", async () => {
+    const skillsDir = tempDir();
+    write(skillsDir, "removed/SKILL.md", "stale");
+    const read = vi.spyOn(fs.promises, "readFile");
+    try {
+      expect((await syncSkillsSnapshot(skillsDir, {})).changed).toBe(true);
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("compares nested paths, empty text and additional entries", async () => {
+    const skillsDir = tempDir();
+    const files = { "empty/SKILL.md": "", "other/SKILL.md": "same" };
+    await syncSkillsSnapshot(skillsDir, files);
+    expect((await syncSkillsSnapshot(skillsDir, files)).changed).toBe(false);
+    expect((await syncSkillsSnapshot(skillsDir, { ...files, "new.md": "" })).changed).toBe(true);
+    expect((await syncSkillsSnapshot(skillsDir, { ...files, "new.md": "edited" })).changed).toBe(true);
+  });
+
   it("treats an explicit empty map as an exact empty snapshot", async () => {
     const skillsDir = tempDir();
     write(skillsDir, "removed/SKILL.md", "stale");

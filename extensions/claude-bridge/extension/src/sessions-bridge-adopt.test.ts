@@ -48,7 +48,7 @@ vi.mock('kaminide', () => {
   }
   return { sessions }
 })
-vi.mock('@kaminide/host-compat', () => ({ ipcMain: { on: vi.fn() } }))
+vi.mock('@kaminide/host-compat', async () => ({ ipcMain: new (await import('node:events')).EventEmitter() }))
 vi.mock('./main/ws/connection-manager', () => ({
   ConnectionManager: class {
     status = 'disconnected'
@@ -67,6 +67,9 @@ vi.mock('./main/ws/connection-manager', () => ({
 }))
 vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 import * as kaminide from 'kaminide'
+import { ipcMain } from '@kaminide/host-compat'
+import { ConnectionManager } from './main/ws/connection-manager'
+import { activateSessionForTab } from './session-activation'
 import { TabManager } from './main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
 
@@ -91,6 +94,83 @@ beforeEach(() => {
   vi.mocked(kaminide.sessions.setActiveSession).mockClear()
 })
 afterEach(() => bridge.dispose())
+
+it('coalesces native status broadcasts and gives hooks precedence over spinner noise', async () => {
+  const id = host().getActiveTabId()!
+  const update = vi.mocked(kaminide.sessions.updateSession)
+  update.mockClear()
+  ConnectionManager.onStatus!(id, 'connected')
+  ConnectionManager.onActivity!(id, true, true)
+  ConnectionManager.onActivity!(id, false, false)
+  await settle()
+  expect(update).toHaveBeenCalledExactlyOnceWith('native-a', {
+    metadata: { bridgeWorking: true, bridgeStatus: 'connected' },
+  })
+  ConnectionManager.onStatus!(id, 'connected')
+  ConnectionManager.onActivity!(id, true, true)
+  await settle()
+  expect(update).toHaveBeenCalledTimes(1)
+})
+
+it('forgets closed tab indicators, ignores late hooks and publishes to a new owner', async () => {
+  const id = host().getActiveTabId()!
+  ConnectionManager.onStatus!(id, 'connected')
+  ConnectionManager.onActivity!(id, true, true)
+  await settle()
+  bridge.noteTabClosed(id)
+  ConnectionManager.onActivity!(id, false, true)
+  const update = vi.mocked(kaminide.sessions.updateSession)
+  ;(bridge as any).bind('native-b', id)
+  update.mockClear()
+  ConnectionManager.onStatus!(id, 'connected')
+  ConnectionManager.onActivity!(id, true, false)
+  await settle()
+  expect(update).toHaveBeenCalledExactlyOnceWith('native-b', {
+    metadata: { bridgeWorking: true, bridgeStatus: 'connected' },
+  })
+})
+
+it('detaches native listeners and drops queued adoptions on disposal', async () => {
+  const previous = ConnectionManager.onSessionTitle
+  const tm = host()
+  const id = tm.getActiveTabId()!
+  tm.createTab({ ...cfg })
+  bridge.dispose()
+  await settle()
+  expect(k.created).toBe(0)
+  expect(activateSessionForTab(id)).toBe(false)
+  expect(ipcMain.listenerCount('set-config')).toBe(0)
+  expect(ipcMain.listenerCount('agent:new-session')).toBe(0)
+  expect(ConnectionManager.onSessionTitle).toBe(previous)
+  expect(tm.onTabCreated).toBeNull()
+  expect(tm.onTabClosing).toBeNull()
+})
+
+it('clears working state on close even if a pending idle update never ran', async () => {
+  const id = host().getActiveTabId()!
+  ConnectionManager.onStatus!(id, 'connected')
+  ConnectionManager.onActivity!(id, true, true)
+  await settle()
+  expect(k.active.metadata.bridgeWorking).toBe(true)
+  ConnectionManager.onActivity!(id, false, true)
+  bridge.noteTabClosed(id)
+  await settle()
+  expect(k.active.metadata).toMatchObject({ bridgeWorking: false, bridgeStatus: 'disconnected' })
+})
+
+it('retries an unchanged indicator after a rejected native update', async () => {
+  const id = host().getActiveTabId()!
+  const update = vi.mocked(kaminide.sessions.updateSession)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    update.mockRejectedValueOnce(new Error('busy'))
+    ConnectionManager.onStatus!(id, 'connected')
+    await settle()
+    ConnectionManager.onStatus!(id, 'connected')
+    await settle()
+    expect(k.active.metadata.bridgeStatus).toBe('connected')
+  } finally { warn.mockRestore() }
+})
 
 it('a chat created in the chat view gets its KaminIDE session and becomes the active one', async () => {
   const tm = host()

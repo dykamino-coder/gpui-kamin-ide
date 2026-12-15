@@ -167,3 +167,23 @@
 .stream-stderr .text { color: var(--accent-orange); }
 .stream-meta   .stream { color: var(--accent-primary); }
 .stream-meta   .text { color: var(--accent-primary); opacity: 0.8; }
+
+.failure {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: var(--accent-yellow);
+  background: var(--bg-mantle);
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+}
+
+.failure button {
+  margin-left: auto;
+  background: transparent;
+  color: inherit;
+  border: none;
+  cursor: pointer;
+}

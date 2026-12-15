@@ -10,6 +10,7 @@
 // explicit stub instead of being retried forever.
 
 import fs from 'fs'
+import { replacedTranscript, rewrittenRevision, subagentRevision, transcriptStat, type TranscriptStat } from './subagent-revision'
 import fsp from 'fs/promises'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
@@ -53,6 +54,8 @@ export class SubagentJsonlWatcher {
   private deadlinePassed = false
   private tailing = false
   private lastOffset = 0
+  lastStat?: TranscriptStat
+  revision?: string
   private reading = false
   // Last time this file grew (or was first read). The parent watcher retires
   // watchers idle past a threshold so completed subagents don't accumulate live
@@ -71,11 +74,13 @@ export class SubagentJsonlWatcher {
     agentToolUseId: string,
     filePath: string,
     sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome,
-    private options: { startOffset?: number; tailOnly?: boolean } = {},
+    private options: { startOffset?: number; tailOnly?: boolean; prior?: { stat: TranscriptStat; revision?: string } } = {},
   ) {
     this.filePath = filePath
     this.sendEntries = sendEntries
     this.lastOffset = options.startOffset ?? 0
+    this.lastStat = options.prior?.stat
+    this.revision = options.prior?.revision
   }
 
   async start(): Promise<void> {
@@ -182,7 +187,9 @@ export class SubagentJsonlWatcher {
     this.tailing = true
     if (this.options.tailOnly && this.options.startOffset === undefined) {
       try {
-        const { size } = await fsp.stat(this.filePath)
+        const stat = await fsp.stat(this.filePath)
+        const { size } = stat
+        this.observe(stat)
         if (this.stopped) return
         const page = await readHistoryPage(this.filePath, size)
         if (this.stopped) return
@@ -270,6 +277,8 @@ export class SubagentJsonlWatcher {
 
   /** Try one batch; true when it was delivered (or explicitly stubbed). */
   private deliver(batch: Tagged[]): boolean {
+    // One stamp per wire batch, including split frames and retries.
+    Object.assign(batch[0]!, { _agentRev: this.revision })
     const r = normalizeOutcome(this.sendEntries(batch))
     if (r === 'sent') return true
     if (r !== 'oversized') return false
@@ -280,17 +289,29 @@ export class SubagentJsonlWatcher {
     }
     const e = batch[0]!
     const stub = oversizedStub(e, (e._posEnd ?? 0) - (e._pos ?? 0))
+    Object.assign(stub, { _agentRev: this.revision })
     const s = normalizeOutcome(this.sendEntries([stub]))
     return s === 'sent' || s === 'oversized'
+  }
+
+  private observe(stat: fs.Stats): void {
+    if (stat.size < this.lastOffset || (this.lastStat && replacedTranscript(this.lastStat, stat))) {
+      const revision = subagentRevision(stat)
+      this.revision = this.lastStat && subagentRevision(this.lastStat) === revision ? rewrittenRevision() : revision
+      this.lastOffset = 0
+    }
+    this.revision ??= subagentRevision(stat)
+    this.lastStat = transcriptStat(stat)
   }
 
   private async checkForNew(): Promise<void> {
     if (this.stopped || this.reading) return
     this.reading = true
     try {
-      const size = (await fsp.stat(this.filePath)).size
+      const stat = await fsp.stat(this.filePath)
       if (this.stopped) return
-      if (size < this.lastOffset) this.lastOffset = 0 // rewritten/truncated: start over
+      const { size } = stat
+      this.observe(stat)
       if (size <= this.lastOffset) return
       this.lastActivityAt = Date.now()
       let batch: Tagged[] = []

@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computeProjectSlug } from '../conversation/native-paths'
 
 /**
  * Deleting a conversation removes everything the server keeps of it in the
@@ -62,7 +63,7 @@ describe('conversation deletion is complete in the Claude home', { timeout: 0 },
   it('removes backups, subagent files, session-env, its team and its prompts; keeps every other conversation', async () => {
     const settingsDir = claude('bridge-sessions', TOKEN, 'sess-1')
     fs.mkdirSync(settingsDir, { recursive: true })
-    const slugDir = claude('projects', path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const slugDir = claude('projects', computeProjectSlug(settingsDir))
     write(path.join(slugDir, `${CONV}.jsonl`), '{"type":"user","uuid":"u1"}\n')
     write(path.join(slugDir, `${CONV}.jsonl.bak-1796295379931-tail-42`), '{"type":"user","uuid":"u0"}\n')
     write(path.join(slugDir, `${CONV}.jsonl.navigation-state.records`), '{}')
@@ -125,7 +126,6 @@ describe('conversation deletion is complete in the Claude home', { timeout: 0 },
     // stayed (live UI check, a workspace under a long home path).
     const settingsDir = claude('bridge-sessions', `${TOKEN}-${'w'.repeat(80)}`, 'b'.repeat(64))
     fs.mkdirSync(settingsDir, { recursive: true })
-    const { computeProjectSlug } = await import('../conversation/native-paths')
     const slug = computeProjectSlug(settingsDir)
     expect(slug).not.toBe(path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
     const slugDir = claude('projects', slug)
@@ -142,7 +142,7 @@ describe('conversation deletion is complete in the Claude home', { timeout: 0 },
   it('removes the slug directory a deleted conversation leaves empty', async () => {
     const settingsDir = claude('bridge-sessions', TOKEN, 'sess-2')
     fs.mkdirSync(settingsDir, { recursive: true })
-    const slugDir = claude('projects', path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const slugDir = claude('projects', computeProjectSlug(settingsDir))
     write(path.join(slugDir, `${CONV}.jsonl`), '{"type":"user","uuid":"u1"}\n')
     write(path.join(slugDir, `${CONV}.jsonl.bak-1-tail-1`), '{}\n')
     const { deleteSessionByConversationId } = await import('./session-core')
@@ -185,7 +185,7 @@ describe('a deletion that fails part-way is finished by its repeat', () => {
     const settingsDir = claude('bridge-sessions', TOKEN, 'sess-3')
     fs.mkdirSync(settingsDir, { recursive: true })
     write(path.join(settingsDir, 'settings.json'), '{}')
-    const slugDir = claude('projects', path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const slugDir = claude('projects', computeProjectSlug(settingsDir))
     const jsonl = path.join(slugDir, `${CONV}.jsonl`)
     write(jsonl, '{"type":"user","uuid":"u1"}\n')
     write(`${jsonl}.bak-1-tail-1`, '{}\n')
@@ -266,7 +266,7 @@ describe('the chat being deleted is open', () => {
   async function liveSession(teardown: boolean) {
     const settingsDir = claude('bridge-sessions', TOKEN, 'sess-4')
     fs.mkdirSync(settingsDir, { recursive: true })
-    const slugDir = claude('projects', path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const slugDir = claude('projects', computeProjectSlug(settingsDir))
     write(path.join(slugDir, `${CONV}.jsonl`), '{"type":"user","uuid":"u1"}\n')
     const core = await import('./session-core')
     const session = {

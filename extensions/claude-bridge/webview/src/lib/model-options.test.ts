@@ -27,6 +27,20 @@ describe('model picker choices', () => {
     expect(modelsOf(second!.id, undefined)).toEqual([])
   })
 
+  it('orders menu families without changing the catalog, default or effort variants', () => {
+    for (const [engine, ids] of [
+      [first!, ['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5']],
+      [second!, ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna']],
+      [third!, ['gemini-4-neon-high', 'gemini-4-carbon-medium', 'gemini-4-argon-low', 'gemini-4-hydrogen-low']],
+    ] as const) {
+      const unordered = [ids.at(-1)!, 'custom', ...ids.slice(1, -1), ids[0]]
+      const catalog = Object.freeze(unordered.map(id => entry(id, id, { isDefault: id === ids[1] })))
+      expect(modelOptions(catalog, engine).map(o => o.value)).toEqual([...ids, 'custom'])
+      expect(catalog.find(m => m.isDefault)?.model).toBe(ids[1])
+    }
+    expect(modelOptions(FALLBACK_MODELS, first!).map(o => o.name)).toEqual(['Opus 5.5', 'Fable 5.2', 'Sonnet 5.5', 'Haiku 5.5'])
+  })
+
   it('keeps a session already running on a model its engine does not list', () => {
     // Убранный из списка выбор не стирает модель идущей сессии: она
     // показывается как есть и молча не подменяется.
@@ -43,6 +57,15 @@ describe('an engine list in the picker', () => {
     entry('gpt-5.4-mini', 'gpt-5.4-mini', { displayName: '' }),
     entry('broken', '', { displayName: 'broken' }),
   ]
+
+  it('uses the Astra catalog label and sends its slug while preserving older sessions', () => {
+    const model = 'gpt-6.3-astra'
+    const list = [entry('astra', model, { displayName: 'GPT-6.3-Astra', isDefault: true })]
+    const option = selectedOption('astra', list, second!)
+    expect(option).toMatchObject({ name: 'GPT-6.3-Astra', value: model })
+    expect(planModelSelection(second!.id, option.value, second!.id)).toEqual({ kind: 'change', model })
+    expect(selectedOption('gpt-6.2-astra', list, second!).value).toBe('gpt-6.2-astra')
+  })
 
   it('lists the models by display name and skips empty ids, with the engine icon', () => {
     expect(modelOptions(models, second!).map(o => [o.value, o.name, o.icon])).toEqual([

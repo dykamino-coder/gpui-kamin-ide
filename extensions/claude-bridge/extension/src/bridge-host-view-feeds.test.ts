@@ -18,7 +18,6 @@ vi.mock('./main/plugin-monitors', () => ({}))
 vi.mock('./main/plugin-lsp', () => ({}))
 vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
-vi.mock('./main/mcp/tools/ui-tools', () => ({ updateUiToolsWindow: () => {} }))
 vi.mock('./main/notifications/toast-window', () => ({}))
 vi.mock('./main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
@@ -93,21 +92,46 @@ it('a replay goes to the page that asked, not to every panel', async () => {
   expect(f.seen.get('tools')!.filter((m) => m.channel === 'jsonl-entries')).toHaveLength(0)
 })
 
-it('tools panels get the projection of a transcript batch, computed once; the chat gets it whole', async () => {
+it('projects each role once and keeps full tool bodies out of the chat transport', async () => {
   const f = host()
   const chat = f.view('chat'), plan = f.view('plan'), usage = f.view('usage')
+  f.bridge.attach(f.view('second') as never, 'chat')
   f.bridge.attach(chat as never, 'chat')
   f.bridge.attach(plan as never, 'tools')
   f.bridge.attach(usage as never, 'tools')
   f.bridge.broadcast('jsonl-entries', 'tab', transcript)
   await settle()
   const got = (name: string) => f.seen.get(name)!.find((m) => m.channel === 'jsonl-entries')!
-  expect(got('chat').args[1]).toEqual(transcript)
+  const rows = got('chat').args[1] as typeof transcript
+  expect(rows).toBe(got('second').args[1])
+  expect(rows.slice(0, 2)).toEqual(transcript.slice(0, 2))
+  expect(rows[2]?.message.content[0]).toMatchObject({ content: 'R'.repeat(16_384), _fullLen: 100_000 })
+  expect(transcript[2]?.message.content[0]).toMatchObject({ content: 'R'.repeat(100_000) })
   // Computed once: both panels get the same projected batch.
   expect(got('plan').args[1]).toBe(got('usage').args[1])
   const slim = got('plan').args[1] as Array<{ uuid: string }>
   expect(slim.map((entry) => entry.uuid)).toEqual(['a2', 'u1'])
   expect(JSON.stringify(got('plan')).length).toBeLessThan(1024)
+})
+
+it('keeps late task notifications for tools and images intact across catch-up', async () => {
+  const f = host()
+  const chat = f.view('chat'), tools = f.view('tools')
+  f.bridge.attach(chat as never, 'chat')
+  f.bridge.attach(tools as never, 'tools')
+  const text = 'я'.repeat(400_000) + ' Task #42 created successfully'
+  const image = { type: 'image', source: { data: 'A'.repeat(40_000) } }
+  const content = [{ type: 'text', text }, image]
+  const row = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content }] } }
+  f.bridge.catchUpSink([chat, tools] as never)('jsonl-entries', 'tab', [row])
+  await settle()
+  const result = (name: string) => {
+    const batch = f.seen.get(name)!.find(m => m.channel === 'jsonl-entries')!.args[1] as typeof row[]
+    return batch[0]!.message.content[0]!
+  }
+  expect(result('chat')).toMatchObject({ _fullLen: text.length, content: [{ text: text.slice(0, 16_384) }, image] })
+  expect(result('tools').content[0]).toMatchObject({ text })
+  expect(content[0]).toMatchObject({ text })
 })
 
 it('subagent transcripts go to the chat and the Agents panel only', async () => {

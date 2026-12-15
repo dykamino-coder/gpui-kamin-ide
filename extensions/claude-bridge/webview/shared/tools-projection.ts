@@ -12,26 +12,34 @@
 // webview test feeds both the full and the projected transcript to the real
 // readers and compares what each panel would show.
 
+import { stripMcpPrefix } from './mcp-tool-name'
+
 /** Tool calls whose input a panel reads (plan, todos, agent tree). */
-const INPUT_TOOLS = new Set(['Agent', 'Task', 'TaskCreate', 'TaskUpdate', 'TodoWrite', 'TeamCreate', 'TeamDelete', 'SendMessage'])
+const AGENT_TOOLS = new Set(['Agent', 'TeamCreate', 'TeamDelete', 'SendMessage'])
+const INPUT_TOOLS = new Set([...AGENT_TOOLS, 'Task', 'TaskCreate', 'TaskUpdate', 'TodoWrite'])
 /** Text a tools panel reads in a user record or a tool result. */
-const MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/
+const MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i
 
 type Block = { type?: string; name?: unknown; input?: unknown; content?: unknown; text?: unknown; [key: string]: unknown }
 type Entry = { type?: string; message?: { content?: unknown; [key: string]: unknown }; toolUseResult?: unknown; [key: string]: unknown }
 
-const bareName = (name: unknown): string => String(name ?? '').replace(/^mcp__.+?__/, '')
-
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content.map((b: Block) => (typeof b?.text === 'string' ? b.text : '')).join('\n')
+function hasMarker(content: unknown): boolean {
+  if (typeof content === 'string') return MARKERS.test(content)
+  return Array.isArray(content) && content.some((b: Block) => typeof b?.text === 'string' && MARKERS.test(b.text))
 }
 
-function assistant(entry: Entry, content: Block[]): Entry | undefined {
-  const calls = content.filter((b) => b?.type === 'tool_use')
+function assistant(entry: Entry, content: Block[], agentsOnly = false): Entry | undefined {
+  const calls = content.filter((b) => b?.type === 'tool_use' && (!agentsOnly || AGENT_TOOLS.has(String(b.name))))
   if (!calls.length) return undefined
-  const slim = calls.map((b) => (INPUT_TOOLS.has(bareName(b.name)) ? b : { ...b, input: {} }))
+  const slim = calls.map((b) => {
+    const tool = stripMcpPrefix(String(b.name ?? ''))
+    if (!INPUT_TOOLS.has(tool)) return { ...b, input: {} }
+    if ((tool === 'Agent' || tool === 'Task') && b.input && typeof b.input === 'object') {
+      const { name, description, team_name, subagent_type } = b.input as Record<string, unknown>
+      return { ...b, input: { name, description, team_name, subagent_type } }
+    }
+    return b
+  })
   return { ...entry, message: { ...entry.message, content: slim } }
 }
 
@@ -42,7 +50,13 @@ function user(entry: Entry, content: unknown): Entry | undefined {
   for (const b of content as Block[]) {
     if (b?.type === 'tool_result') {
       const { content: result, ...rest } = b
-      kept.push(MARKERS.test(textOf(result)) ? b : rest)
+      if (!hasMarker(result)) kept.push(rest)
+      else if (Array.isArray(result)) {
+        // Preserve text boundaries for agent notices, never forward adjacent image bytes.
+        const content = result.map((part) => typeof part?.text === 'string'
+          ? { type: part.type, text: part.text } : { type: part?.type })
+        kept.push({ ...rest, content })
+      } else kept.push(b)
     } else if (b?.type === 'text' && typeof b.text === 'string' && MARKERS.test(b.text)) kept.push(b)
   }
   if (!kept.length) return undefined
@@ -53,6 +67,33 @@ function user(entry: Entry, content: unknown): Entry | undefined {
     : undefined
   const { toolUseResult: _drop, ...base } = entry
   return { ...base, ...(stats ? { toolUseResult: stats } : {}), message: { ...entry.message, content: kept } }
+}
+
+/** The local mirror paints only the chat. An empty host also needs the page
+ * that seeds the Agents panel when the visible tail contains agent calls. */
+export function hasAgentCalls(records: readonly unknown[]): boolean {
+  return records.some(raw => {
+    const entry = raw as Entry
+    const content = entry?.message?.content
+    return entry?.type === 'assistant' && Array.isArray(content) &&
+      content.some(b => b?.type === 'tool_use' && AGENT_TOOLS.has(b.name))
+  })
+}
+
+/** Keep ordering links through ordinary messages without retaining their payloads. */
+export function projectAgentReplayRow(raw: unknown) {
+  const entry = (raw ?? {}) as Entry
+  const { uuid, parentUuid, __uuids, __streaming, timestamp, _ord, _pos } = entry
+  const order = { uuid, parentUuid, __uuids, __streaming, timestamp, _ord, _pos }
+  const content = entry.message?.content
+  if (entry.type === 'system' && (entry.subtype === 'task_started' || entry.subtype === 'task_notification')) {
+    const { type, subtype, task_type, task_id, description, status } = entry
+    return { ...order, type, subtype, task_type, task_id, description, status }
+  }
+  const row = entry.type === 'assistant' && Array.isArray(content) ? assistant(entry, content, true)
+    : entry.type === 'user' ? user(entry, content) : undefined
+  if (!row) return { ...order, type: undefined }
+  return { ...order, type: row.type, message: { content: row.message?.content }, toolUseResult: row.toolUseResult }
 }
 
 /** The part of these records a tools panel reads; records it reads nothing of

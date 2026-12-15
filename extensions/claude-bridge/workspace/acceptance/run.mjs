@@ -3,8 +3,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
-import { check, scenarios, outcome, exitStatus, markdown, CheckFailure, assertImageSource, completionReceipt } from './report.mjs'
-import { command, OwnedResources, imageProbe, issueToken, upstreamHealth } from './resources.mjs'
+import { check, scenarios, outcome, exitStatus, markdown, CheckFailure, assertImageSource, completionReceipt, recordContract } from './report.mjs'
+import { command, endRunSessions, OwnedResources, imageProbe, issueToken, upstreamHealth } from './resources.mjs'
+import { requested } from './engine.mjs'
 import { heap } from './browser.mjs'
 import { liveScenarios } from './scenarios.mjs'
 
@@ -32,15 +33,16 @@ async function main() {
   check(/^[a-f0-9]{40}$/.test(process.env.BRIDGEWEB_ACC_SOURCE ?? ''), 'SOURCE_REVISION_REQUIRED')
   const report = { started: new Date().toISOString(), source: process.env.BRIDGEWEB_ACC_SOURCE,
     sourceDirty: process.env.BRIDGEWEB_ACC_SOURCE_DIRTY === '1',
-    results: [], metrics: {}, cleanup: [] }
+    results: [], metrics: { requested }, cleanup: [] }
   const record = async (name, fn, blockedReason) => {
     const started = Date.now()
-    let error
-    try { await fn() } catch (e) { error = e }
+    let error, proof
+    try { proof = await fn() } catch (e) { error = e }
     const result = { ...outcome(name, error, values.strict), durationMs: Date.now() - started }
     if (error && blockedReason) { result.status = 'BLOCKED'; result.reason = blockedReason }
+    recordContract(result, proof)
     report.results.push(result)
-    process.stdout.write(`${name}: ${result.status}\n`)
+    process.stdout.write(`${name}: ${result.status}${error instanceof CheckFailure ? ` (${error.code})` : ''}\n`)
     return !error
   }
   let browser, token, imageReady = false, cliReady = false, credentialsReady = false
@@ -100,6 +102,8 @@ async function main() {
     try { await browser?.close() } catch { report.cleanup.push('BROWSER_CLOSE') }
     report.cleanup.push(...await owned.cleanup())
     if (token) {
+      try { await endRunSessions(server, owned.name, token.id) }
+      catch { report.cleanup.push('OWN_SESSION_END') }
       try {
         const response = await fetch(new URL(`/api/dashboard/tokens/${encodeURIComponent(token.id)}`, server), {
           method: 'DELETE', signal: AbortSignal.timeout(10_000), redirect: 'error',

@@ -107,12 +107,32 @@ describe('retired subagent transcripts', () => {
     expect(vi.getTimerCount()).toBe(timers)
   })
 
+  function revision(index: number) {
+    return (send.mock.calls[index]?.[1][0] as { _agentRev?: string })?._agentRev
+  }
+
+  it('detects a same-size replacement while active and retries the same revision', async () => {
+    await discover()
+    expect(revision(0)).toMatch(/^[0-9a-f]{16}$/)
+    renameSync(file, join(dir, 'previous.jsonl'))
+    writeFileSync(file, line('NEW'))
+    send.mockReturnValueOnce(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    await waitForSends(2)
+    expect(revision(1)).not.toBe(revision(0))
+    await vi.advanceTimersByTimeAsync(400)
+    await waitForSends(3)
+    expect(send.mock.calls[2]).toEqual(send.mock.calls[1])
+    expect(send.mock.calls[2]?.[1][0]).toMatchObject({ uuid: 'NEW', _pos: 0 })
+  })
+
   it('sends only appended lines after retirement', async () => {
     await discover()
     await retire()
     appendFileSync(file, line('new'))
     await recheck()
     expect(send).toHaveBeenCalledTimes(2)
+    expect(revision(1)).toBe(revision(0))
     expect(send.mock.calls[1]?.[1]).toEqual([
       expect.objectContaining({ uuid: 'new', _pos: Buffer.byteLength(line('old')) }),
     ])
@@ -131,6 +151,7 @@ describe('retired subagent transcripts', () => {
     }
     await recheck()
     expect(send).toHaveBeenCalledTimes(2)
+    expect(revision(1)).not.toBe(revision(0))
     expect(send.mock.calls[1]?.[1]).toEqual([
       expect.objectContaining({ uuid: kind === 'replace' ? 'NEW' : 's', _pos: 0 }),
     ])

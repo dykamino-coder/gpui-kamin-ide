@@ -4,7 +4,15 @@ const mock = vi.hoisted(() => ({ pending: new Map(), tasks: [] as any[], send: v
 vi.mock('./session-mcp-call', () => ({ pendingMcpCalls: mock.pending, redeliverCallsMissingFromReport: vi.fn() }))
 vi.mock('./mcp-tasks', () => ({
   mcpTasks: {
-    working: async () => mock.tasks,
+    working: vi.fn(async () => mock.tasks),
+    workingIds: vi.fn(
+      async (owner: string, ids: string[]) =>
+        new Set(
+          mock.tasks
+            .filter((t) => t.owner === owner && ids.includes(t.taskId) && t.status === 'working')
+            .map((t) => t.taskId),
+        ),
+    ),
     commands: async (owner: string) => mock.tasks.filter((t) => t.owner === owner && !t.hiddenFromCommands),
     clearCommands: async (owner: string) => {
       for (const task of mock.tasks)
@@ -17,14 +25,61 @@ vi.mock('./mcp-tasks', () => ({
 }))
 vi.mock('./session-io', () => ({ sendToClient: mock.send }))
 import { acceptCommandReport, commandSnapshot, commandOutput, stopCommand, clearCompletedCommands } from './commands'
+import { mcpTasks } from './mcp-tasks'
 const session = { id: 'pty-a', mcpEndpoint: { id: 'owner-a' }, ws: {} } as PtySession
 const other = { id: 'pty-b', mcpEndpoint: { id: 'owner-b' }, ws: {} } as PtySession
 beforeEach(() => {
   mock.pending.clear()
   mock.tasks.length = 0
-  mock.send.mockClear()
+  vi.clearAllMocks()
 })
 describe('session commands projection', () => {
+  it('skips the task queue for empty and foreground reports and checks only unresolved ids', async () => {
+    mock.pending.set('fg', { sessionId: session.id })
+    mock.tasks.push({ owner: 'owner-a', taskId: 'bg', status: 'working' })
+    mock.tasks.push({ owner: 'owner-b', taskId: 'foreign', status: 'working' })
+    const calls = [{ id: 'fg', output: 'first' }]
+    await acceptCommandReport(session, { calls: [], shells: [] })
+    await acceptCommandReport(session, { calls, shells: [] })
+    expect(mcpTasks.working).not.toHaveBeenCalled()
+    expect(mcpTasks.workingIds).not.toHaveBeenCalled()
+    expect(await commandOutput(session, 'fg')).toBe('first')
+    calls.push({ id: 'bg', output: 'mine' }, { id: 'foreign', output: 'wrong' })
+    await acceptCommandReport(session, { calls, shells: [] })
+    expect(mcpTasks.workingIds).toHaveBeenCalledWith('owner-a', ['bg', 'foreign'])
+    expect(await commandOutput(session, 'bg')).toBe('mine')
+    expect(await commandOutput(session, 'foreign')).toBe('')
+  })
+  it('keeps newer output when an older report finishes late', async () => {
+    const delayed = Promise.withResolvers<Set<string>>()
+    vi.mocked(mcpTasks.workingIds).mockReturnValueOnce(delayed.promise)
+    mock.tasks.push({ owner: 'owner-a', taskId: 'late', status: 'working', input: {} })
+    const report = (output: string) => ({
+      calls: [{ id: 'late', output }],
+      shells: [{ id: 'shell:9', tool: 'Bash', command: output, startedAt: 1, running: true, output }],
+    })
+    const old = acceptCommandReport(session, report('old'))
+    await acceptCommandReport(session, report('new'))
+    delayed.resolve(new Set(['late']))
+    await old
+    expect(await commandOutput(session, 'late')).toBe('new')
+    expect(await commandOutput(session, 'shell:9')).toBe('new')
+    expect((await commandSnapshot(session)).commands.find((c) => c.id === 'shell:9')?.command).toBe('new')
+  })
+  it('does not claim a successful exit after losing the executor', async () => {
+    mock.tasks.push({
+      owner: 'owner-a',
+      taskId: 'lost',
+      toolName: 'Bash',
+      command: 'build',
+      input: {},
+      status: 'indeterminate',
+      createdAt: new Date(1).toISOString(),
+      lastUpdatedAt: new Date(2).toISOString(),
+    })
+    const rows = (await commandSnapshot(session)).commands
+    expect(rows.find((c) => c.id === 'lost')).toMatchObject({ status: 'indeterminate', finishedAt: undefined })
+  })
   it('sorts background first and excludes another conversation', async () => {
     mock.pending.set('foreground', { sessionId: session.id, toolName: 'Grep', input: { command: 'fg' }, createdAt: 1 })
     mock.pending.set('foreign', { sessionId: other.id, toolName: 'Bash', input: {}, createdAt: 1 })

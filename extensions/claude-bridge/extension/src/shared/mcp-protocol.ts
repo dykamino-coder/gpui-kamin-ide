@@ -1,7 +1,12 @@
 import type { CommandReport, CommandSnapshot } from './commands'
+import type { SessionCreateMessage } from './session-create-message'
+import type { ChatPermissionPolicy } from '../../../server/src/shared/permission-policy'
 import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, SubmissionContext, SubmissionUpdate, TabInfo } from './types'
 // VSIX bridge host → Server
 export type ClientMessage =
+  | { type: 'mcp:permission-check'; requestId: string }
+  | { type: 'mcp:todo-check'; requestId: string; ids: string[]; createdIds?: string[] }
+  | { type: 'mcp:progress'; requestId: string; step: number }
   | { type: 'mcp:executor-ready'; executorId: string }
   | {
       type: 'mcp:receipt'
@@ -17,17 +22,7 @@ export type ClientMessage =
   | { type: 'commands:output'; id: string }
   | { type: 'commands:report'; report: CommandReport }
   | { type: 'jsonl:subagent-select'; agentId: string | null }
-  | {
-      type: 'session:create'
-      hookSyncFailed?: boolean
-      codexHookProtocol?: 1
-      token: string
-      cwd?: string
-      cols?: number
-      rows?: number
-      protocolVersion?: number
-      engine?: AgentEngine
-    }
+  | SessionCreateMessage
   | { type: 'agent:set-default-engine'; engine: AgentEngine }
   | { type: 'codex:models' }
   | {
@@ -66,7 +61,7 @@ export type ClientMessage =
       requestId: string
       result: unknown
       /** Durations on this host, read by the server's per-call trace. */
-      timing?: { queuedMs: number; toolMs: number; totalMs: number }
+      timing?: import('../../../server/src/shared/mcp-timing').ClientTiming
     }
   | {
       type: 'mcp:denied'
@@ -84,6 +79,7 @@ export type ClientMessage =
     }
   | {
       type: 'session:resume'
+      workspacePermission?: ChatPermissionPolicy
       hookSyncFailed?: boolean
       codexHookProtocol?: 1
       noSpawnOnNotFound?: boolean
@@ -98,9 +94,10 @@ export type ClientMessage =
       /** The hook upload is still running: history now, the CLI after
        *  `session:config-ready`. */
       configPending?: true
+      configOnAttach?: true
     }
   /** The hook upload of a `configPending` resume finished. */
-  | { type: 'session:config-ready'; hookSyncFailed: boolean; codexHookProtocol: 1 }
+  | { type: 'session:config-ready'; attachId?: string; hookSyncFailed: boolean; codexHookProtocol: 1 }
   | {
       type: 'session:change-claude-permission-mode'
       sessionId: string
@@ -111,6 +108,7 @@ export type ClientMessage =
       sessionId: string
       mode: 'default' | 'plan'
     }
+  | { type: 'session:workspace-permission'; sessionId: string; mode: ChatPermissionPolicy }
   | { type: 'session:change-effort'; effort: string }
   | { type: 'session:change-model'; model: string; basePrompt?: string }
   | {
@@ -184,6 +182,8 @@ export type ServerMessage =
     }
   | { type: 'commands:output'; id: string; output: string }
   | { type: 'commands:stop-shell'; id: string; owner: string }
+  | { type: 'mcp:todo-result'; requestId: string; allowed: boolean; reason?: string }
+  | { type: 'mcp:permission-result'; requestId: string; ask: boolean; reason?: string }
   | { type: 'mcp:cancel'; requestId: string; taskOwner?: string }
   | {
       type: 'mcp:task-status'
@@ -208,6 +208,7 @@ export type ServerMessage =
       accepted: boolean
     }
   | { type: 'session:resume-not-found' }
+  | { type: 'session:config-request'; attachId: string }
   | {
       type: 'session:codex-collaboration'
       sessionId: string
@@ -268,8 +269,12 @@ export type ServerMessage =
     }
   | {
       type: 'mcp:call'
-      /** Bounded Read during cold resume, before session binding. */
-      preparation?: boolean
+      permissionHook?: boolean
+      taskCompletionHook?: boolean
+      taskCreationHook?: boolean
+      progress?: boolean
+      serverSkillCatalog?: boolean
+      preparation?: boolean // Bounded Read during cold resume, before session binding.
       executorId?: string
       cancelRequested?: boolean
       taskDeadlineMs?: number
@@ -339,11 +344,7 @@ export type ServerMessage =
       model?: string
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
-      engineSwitch?: {
-        prepareMs: number
-        startMs: number
-        contextBytes?: number
-      }
+      engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }
@@ -374,12 +375,7 @@ export type ServerMessage =
       conversationId: string
       revision?: number
     }
-  | {
-      type: 'session:activity'
-      sessionId: string
-      rawTitle: string
-      isWorking: boolean
-    }
+  | import('../../../webview/shared/session-activity').SessionActivityFrame
   | {
       type: 'jsonl:download-response'
       content: string | null

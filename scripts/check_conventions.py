@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from html_source_inventory import texts, PREFIX
 from html_guard_paths import logical_path, normalize
+from git_blobs import read_blob
 
 
 def git(*args):
@@ -114,25 +115,30 @@ def production_ts(path, source):
 
 def bridge_size_debt(base, head):
     """Read committed changes only; renames retain inherited production debt."""
-    changes = iter(git("diff", "--name-status", "--find-renames", "-z",
+    changes = iter(git("diff", "--raw", "--no-abbrev", "--find-renames", "-z",
                        "--diff-filter=AMR", f"{base}..{head}", "--", *BRIDGE_ROOTS)
                    .decode("utf-8").rstrip("\0").split("\0"))
-    for status in changes:
-        if not status:
-            continue
-        old_path = path = next(changes)
-        if status.startswith("R"):
-            path = next(changes)
-        if not path.endswith((".ts", ".tsx")):
-            continue
-        source = git("show", f"{head}:{path}").decode("utf-8")
-        if not production_ts(path, source):
-            continue
-        old = "" if status == "A" else git("show", f"{base}:{old_path}").decode("utf-8")
-        old_size = len(old.splitlines()) if production_ts(old_path, old) else 0
-        size = len(source.splitlines())
-        if size > 250 and size > old_size:
-            yield ("5 file over 250 lines (grew)", path, f"{old_size} -> {size}")
+    with subprocess.Popen(["git", "-C", str(REPO), "cat-file", "--batch"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as reader:
+        for record in changes:
+            if not record:
+                continue
+            _, _, before, after, status = record.split()
+            old_path = next(changes)
+            path = next(changes) if status.startswith("R") else old_path
+            if not path.endswith((".ts", ".tsx")):
+                continue
+            source = read_blob(reader, after)
+            if not production_ts(path, source):
+                continue
+            old = "" if status == "A" else read_blob(reader, before)
+            old_size = len(old.splitlines()) if production_ts(old_path, old) else 0
+            size = len(source.splitlines())
+            if size > 250 and size > old_size:
+                yield ("5 file over 250 lines (grew)", path, f"{old_size} -> {size}")
+    if reader.returncode:
+        raise subprocess.CalledProcessError(reader.returncode, reader.args)
+
 
 
 def windows(src):

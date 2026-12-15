@@ -23,3 +23,23 @@ it('advertises only executable capabilities and returns structured failures for 
     expect(result.content[0].text, name).toMatch(/Error:/)
   }
 })
+
+it('rejects unavailable client tools even when arguments claim availability', async () => {
+  const name = 'preview_mount'
+  const original = toolRegistry.get(name)!
+  const handler = vi.fn(async () => ({ content: [] }))
+  toolRegistry.set(name, handler)
+  try {
+    for (const availableTools of [[], ['Read']]) {
+      const result = await executeTool(name, { availableTools: [name] }, { availableTools })
+      expect(result.isError).toBe(true)
+      expect(result.content[0]?.text).toContain('preview_mount is not available')
+    }
+    expect(handler).not.toHaveBeenCalled()
+    await executeTool(name, {}, { availableTools: [name] })
+    await executeTool(name, {})
+    expect(handler).toHaveBeenCalledTimes(2)
+  } finally {
+    toolRegistry.set(name, original)
+  }
+})

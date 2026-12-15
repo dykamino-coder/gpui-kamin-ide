@@ -63,6 +63,19 @@ fn debug_shader_bytecode_is_independent_of_the_source_directory() {
         for target in [ShaderTarget::Vertex, ShaderTarget::Fragment] {
             let shader = RawShaderBytes::new(module, target).unwrap();
             let bytes = shader.as_bytes();
+            #[cfg(gpui_baked_shaders)]
+            {
+                let reference = super::shader_compilation::compile_shader(
+                    module.as_str(),
+                    target == ShaderTarget::Vertex,
+                )
+                .unwrap();
+                assert_eq!(
+                    super::shader_identity::executable(bytes).unwrap(),
+                    super::shader_identity::executable(&reference).unwrap(),
+                    "{module:?}/{target:?} has stale or mismatched bytecode",
+                );
+            }
             assert!(!bytes.is_empty(), "{module:?}/{target:?}");
             for path in [directory.replace('\\', "/"), directory.replace('/', "\\")] {
                 let wide: Vec<_> = path.encode_utf16().flat_map(u16::to_le_bytes).collect();

@@ -7,7 +7,7 @@ import { DIGEST_STRIDE, digestOf, type Digest } from '../engine/transcript-diges
 import { intArg } from './args'
 import { openTranscript, readLines } from './line-reader'
 import { redact } from './redact'
-import { assistantText, classify, parseEntry, promptText, timestampOf, type Entry, type Kind } from './render'
+import { assistantText, classify, oneLine, parseEntry, promptText, timestampOf, type Entry, type Kind } from './render'
 import type { CallerContext } from './scope'
 import { resolveTarget } from './target'
 import type { ToolOutput } from './types'
@@ -43,11 +43,6 @@ function logMap(d: Digest | null): Record<string, unknown> | null {
 }
 type Block = Record<string, unknown>
 
-function oneLine(s: string, max: number): string {
-  const flat = s.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? flat.slice(0, max) + '…' : flat
-}
-
 function toolUses(entry: Entry): Block[] {
   const content = (entry.message as { content?: unknown } | undefined)?.content
   return Array.isArray(content) ? (content as Block[]).filter((b) => b?.type === 'tool_use') : []
@@ -74,11 +69,13 @@ function bump(map: Map<string, number>, key: string, cap: number): void {
 export async function outlineSession(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
   const target = await resolveTarget(ctx, args)
   const kinds: Record<string, number> = {}
-  const types: Record<string, number> = {}
+  const types: Record<string, number> = Object.create(null)
+  let typeCount = 0
   const tools = new Map<string, number>()
   const files = new Map<string, number>()
   const models = new Map<string, number>()
   const branches = new Set<string>()
+  const usageIds = new Set<string>()
   const compacts: Array<Record<string, unknown>> = []
   const firstPrompts: Array<{ index: number; text: string }> = []
   const lastPrompts: Array<{ index: number; text: string }> = []
@@ -93,7 +90,7 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
   let last: string | null = null
   const fh = await openTranscript(target.file)
   try {
-    for await (const line of readLines(fh)) {
+    for await (const line of readLines(fh, 0, 0, undefined, ctx.signal)) {
       lines++
       if (line.text === null) {
         oversized++
@@ -107,7 +104,11 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
       const kind: Kind = classify(entry)
       kinds[kind] = (kinds[kind] ?? 0) + 1
       const type = typeof entry.type === 'string' ? entry.type : '(none)'
-      if (Object.keys(types).length < 100 || type in types) types[type] = (types[type] ?? 0) + 1
+      if (types[type] !== undefined) types[type]++
+      else if (typeCount < 100) {
+        types[type] = 1
+        typeCount++
+      }
       const ts = timestampOf(entry)
       if (ts) {
         first ??= ts
@@ -140,7 +141,7 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
           if (typeof b.name === 'string') bump(tools, b.name, MAX_TOOLS)
           for (const p of touchedPaths(b)) bump(files, p, MAX_FILES)
         }
-        const msg = entry.message as { id?: unknown; model?: unknown; usage?: Record<string, number> }
+        const msg = (entry.message ?? {}) as { id?: unknown; model?: unknown; usage?: Record<string, number> }
         const id = typeof msg.id === 'string' ? msg.id : null
         // A codex item is not a response: its `api_usage` line counts it.
         if (!isUsagelessItemLine(entry) && (id === null || id !== lastMsgId)) {
@@ -156,6 +157,10 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
           }
         }
       } else if (isEngineUsageLine(entry)) {
+        if (typeof entry.uuid === 'string' && entry.uuid) {
+          if (usageIds.has(entry.uuid)) continue
+          usageIds.add(entry.uuid)
+        }
         const e = entry as { model?: unknown; usage?: Record<string, number> }
         usage.assistant_messages++
         if (typeof e.model === 'string') bump(models, e.model, 50)
@@ -226,7 +231,7 @@ export async function briefSession(ctx: CallerContext, args: Record<string, unkn
   let last: string | null = null
   const fh = await openTranscript(target.file)
   try {
-    for await (const line of readLines(fh)) {
+    for await (const line of readLines(fh, 0, 0, undefined, ctx.signal)) {
       const entry = parseEntry(line.text)
       if (!entry) continue
       const kind = classify(entry)

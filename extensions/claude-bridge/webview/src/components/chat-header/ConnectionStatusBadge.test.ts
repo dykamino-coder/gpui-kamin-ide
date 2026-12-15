@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { refusalLabel, retryLabel } from './ConnectionStatusBadge'
+import { refusalLabel } from '../../lib/connection-refusal'
+import { retryLabel } from './ConnectionStatusBadge'
 
 describe('retryLabel', () => {
   it('says when the next attempt is and that retries do not stop', () => {

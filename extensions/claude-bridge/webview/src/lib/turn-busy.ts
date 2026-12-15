@@ -18,7 +18,7 @@ const IN_FLIGHT = new Set(['queued', 'sending', 'native'])
  *  turn busy across that gap instead of flipping Stop to Send and back. */
 export function submissionInFlight(items: readonly Submission[] | undefined): boolean {
   return !!items?.some(
-    (item) => IN_FLIGHT.has(item.state ?? '') && !item.committed && !item.rejected,
+    (item) => !item.committed && !item.rejected && item.localResponse === undefined && IN_FLIGHT.has(item.state ?? ''),
   )
 }
 

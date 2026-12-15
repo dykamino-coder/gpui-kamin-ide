@@ -2,8 +2,12 @@
 // transport as the bundled browser UI, plus a typed facade over the channels
 // an embedding chat UI needs. Raw invoke/send/on remain available for the rest
 // (see the channel tables in webview/src/lib/bridge-channels.ts).
-import { createBrowserSocket, type BridgeSocket, type BridgeSocketLike, type ConnectionState } from './socket'
+import { createBrowserSocket, type BridgeSocket, type BridgeSocketLike, type BridgeSocketOptions, type ConnectionState } from './socket'
 import { createBridgeTransport, type BridgeTransport, type Dispose } from './transport'
+import { sessionStorageIdentity } from './file-view'
+import { deferred } from './deferred'
+import { workspaceSync } from './workspace-sync'
+import { mintTabId, openTab } from './tab-open'
 import { hostAddresses, type HostBase } from './address'
 import type {
   Agent,
@@ -65,7 +69,7 @@ export interface BridgeClientOptions {
   base?: HostBase
   createSocket?: (url: string) => BridgeSocketLike
   /** Keeps the host's logical file view across reloads; sessionStorage by default. */
-  fileViewIdentity?: { get(): string | undefined; set(id: string): void }
+  fileViewIdentity?: BridgeSocketOptions['fileViewIdentity']
   /** Re-send `workspace:sync` after a reconnect so subscriptions receive a fresh snapshot. Default true. */
   syncOnReconnect?: boolean
   fetch?: typeof fetch
@@ -115,12 +119,12 @@ export interface BridgeClient {
 
   /** Approval of the workspace tools the agent calls (depends on setToolPermissionMode). */
   onPermissionRequest(listener: (tab: TabId, request: PermissionRequest) => void): Dispose
-  respondPermission(requestId: string, decision: PermissionDecision): void
+  respondPermission(requestId: string, decision: PermissionDecision, tab?: TabId): void
   onQuestion(listener: (tab: TabId, question: UserQuestion) => void): Dispose
-  answerQuestion(requestId: string, answer: string): void
+  answerQuestion(requestId: string, answer: string, tab?: TabId): void
   /** MCP elicitations and other structured prompts. */
   onElicitation(listener: (tab: TabId, request: ElicitationRequest) => void): Dispose
-  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>): void
+  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>, tab?: TabId): void
 
   /** CLI model alias or id, e.g. 'haiku', 'opus', 'default'. Applied when the session is idle. */
   setModel(tab: TabId, model: string): void
@@ -233,25 +237,6 @@ export interface BridgeClient {
   }
 }
 
-function sessionStorageIdentity(): BridgeClientOptions['fileViewIdentity'] {
-  return {
-    get() {
-      try {
-        return sessionStorage.getItem('workspace-file-view') ?? undefined
-      } catch {
-        return undefined
-      }
-    },
-    set(id) {
-      try {
-        sessionStorage.setItem('workspace-file-view', id)
-      } catch {
-        /* host adopts detached views */
-      }
-    },
-  }
-}
-
 export function createBridgeClient(options: BridgeClientOptions = {}): BridgeClient {
   const origin = new URL(options.origin ?? location.origin).origin
   const addresses = hostAddresses(options.base, origin)
@@ -262,7 +247,7 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   let socket: BridgeSocket | undefined
   let transport: BridgeTransport | undefined
   let connected = false
-  let waiters: { resolve(): void; reject(error: Error): void }[] = []
+  let opening: ReturnType<typeof deferred<void>> | undefined
   let tabs: Tab[] = []
   let active: TabId | null = null
   let preview: PreviewState | null = null
@@ -283,15 +268,15 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       subscriptions.delete(id)
     }
   }
-  function mintTabId(): TabId {
-    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
-    return c?.randomUUID ? c.randomUUID() : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
-  }
   function live(): BridgeTransport {
     if (!transport || !connected) throw new Error('Workspace disconnected; command was not sent')
     return transport
   }
+  const snapshots = workspaceSync(syncId => live().snd('workspace:sync', { syncId }), options.syncTimeoutMs ?? 15_000)
   function detach(): void {
+    tabs = []
+    active = null
+    preview = null
     const current = socket
     socket = undefined
     transport = undefined
@@ -302,16 +287,17 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     current?.dispose()
   }
   function setState(state: ConnectionState): void {
+    if (state !== 'connected') snapshots.disconnect()
     connectionState = state
     connected = state === 'connected'
     // Terminal states: the next connect() opens a new socket (after sign-in).
     if (state === 'authentication-required' || (state === 'closed' && socket)) detach()
-    if (state === 'connected') {
-      for (const waiter of waiters.splice(0)) waiter.resolve()
-    }
-    if (state === 'authentication-required' || state === 'closed') {
-      const error = new Error(state === 'closed' ? 'Workspace connection closed' : 'Workspace sign-in required')
-      for (const waiter of waiters.splice(0)) waiter.reject(error)
+    if (connected) {
+      opening?.resolve()
+      opening = undefined
+    } else if (state === 'authentication-required' || state === 'closed') {
+      opening?.reject(new Error(state === 'closed' ? 'Workspace connection closed' : 'Workspace sign-in required'))
+      opening = undefined
     }
     for (const listener of [...stateListeners]) {
       try {
@@ -324,21 +310,23 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
 
   // Internal state followers; registered once, re-attached with every transport.
   on('workspace:snapshot-start', (list, current) => {
-    if (Array.isArray(list)) tabs = list as Tab[]
+    tabs = Array.isArray(list) ? structuredClone(list as Tab[]) : []
     active = typeof current === 'string' ? current : null
+    snapshots.start({ tabs, active })
   })
+  on('workspace:snapshot-end', snapshots.end)
   on('tab:list-changed', (list) => {
-    if (Array.isArray(list)) tabs = list as Tab[]
+    if (Array.isArray(list)) tabs = structuredClone(list as Tab[])
   })
   // The host owns the active tab: `null` is its "no tab" (the last one closed).
   on('tab:switched', (id) => {
     if (typeof id === 'string' || id === null) active = id
   })
   on('workspace:preview-state', (state) => {
-    if (state && typeof state === 'object') preview = state as PreviewState
+    if (state && typeof state === 'object') preview = structuredClone(state as PreviewState)
   })
   on('bridge:reconnected', () => {
-    if (options.syncOnReconnect !== false) transport?.snd('workspace:sync')
+    if (options.syncOnReconnect !== false) snapshots.refresh()
   })
 
   const client: BridgeClient = {
@@ -353,17 +341,17 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     },
     connect() {
       if (connected) return Promise.resolve()
-      const ready = new Promise<void>((resolve, reject) => {
-        waiters.push({ resolve, reject })
-      })
+      if (opening) return opening.promise
+      opening = deferred<void>()
+      const ready = opening.promise
       if (!socket) {
         socket = createBrowserSocket({
           url: socketUrl.href,
           createSocket: options.createSocket,
-          fileViewIdentity: options.fileViewIdentity ?? sessionStorageIdentity(),
+          fileViewIdentity: options.fileViewIdentity ?? sessionStorageIdentity(socketUrl),
           onState: setState,
         })
-        transport = createBridgeTransport(socket)
+        transport = createBridgeTransport(snapshots.port(socket))
         for (const entry of subscriptions.values()) entry.dispose = transport.sub(entry.channel, entry.listener)
         socket.connect()
       }
@@ -385,80 +373,21 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     },
     on,
 
-    sync() {
-      return new Promise<WorkspaceSnapshot>((resolve, reject) => {
-        let snapshot: WorkspaceSnapshot | undefined
-        const stop = () => {
-          clearTimeout(timer)
-          start()
-          end()
-        }
-        const timer = setTimeout(() => {
-          stop()
-          reject(new Error('Workspace snapshot timed out'))
-        }, options.syncTimeoutMs ?? 15_000)
-        const start = on('workspace:snapshot-start', (list, current) => {
-          snapshot = {
-            tabs: Array.isArray(list) ? (list as Tab[]) : [],
-            active: typeof current === 'string' ? current : null,
-          }
-        })
-        const end = on('workspace:snapshot-end', () => {
-          if (snapshot) {
-            stop()
-            resolve(snapshot)
-          }
-        })
-        try {
-          live().snd('workspace:sync')
-        } catch (error) {
-          stop()
-          reject(error)
-        }
-      })
-    },
+    sync: snapshots.sync,
     tabs: () => structuredClone(tabs),
     activeTabId: () => active,
-    // Same contract as the KaminIDE webview (webview/src/lib/tab-create.ts): the
-    // caller names the tab, so the result is that id or a failure after which
-    // the tab is closed; a create never completes later behind the caller.
     async createTab(tabOptions = {}) {
-      const tabId = mintTabId()
-      try {
-        const id = await client.invoke<TabId | null>('tab:create', { ...tabOptions, tabId })
-        if (id !== tabId) throw new Error('The workspace did not create a session')
-        return tabId
-      } catch (error) {
-        try {
-          live().snd('tab:close', tabId)
-        } catch {
-          /* disconnected: the host never saw the create, or retires the socket's tabs */
-        }
-        throw error
-      }
+      return openTab(live(), 'tab:create', tabOptions, mintTabId(), 'The workspace did not create a session')
     },
     async resumeSession(conversationId, resumeOptions = {}) {
-      // createTab's contract; the host may answer with the tab already holding
-      // this conversation, which is success and is not undone.
       const { label, ...rest } = resumeOptions
-      const tabId = mintTabId()
-      try {
-        const id = await client.invoke<TabId | null>('session:resume', {
-          ...rest,
-          conversationId,
-          tabId,
-          ...(label ? { sessionLabel: label } : {}),
-        })
-        if (typeof id !== 'string' || !id) throw new Error('The workspace did not resume the session')
-        return id
-      } catch (error) {
-        try {
-          live().snd('tab:close', tabId)
-        } catch {
-          /* disconnected */
-        }
-        throw error
-      }
+      return openTab(
+        live(),
+        'session:resume',
+        { ...rest, conversationId, ...(label ? { sessionLabel: label } : {}) },
+        mintTabId(),
+        'The workspace did not resume the session',
+      )
     },
     switchTab(id) {
       // Not applied here: the host may refuse it; its `tab:switched` sets it.
@@ -498,18 +427,18 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
 
     onPermissionRequest: (listener) =>
       on('permission-request', (tab, request) => listener(tab as TabId, request as PermissionRequest)),
-    respondPermission(requestId, decision) {
-      live().snd('permission-response', requestId, decision)
+    respondPermission(requestId, decision, tab) {
+      live().snd('permission-response', requestId, decision, ...(tab === undefined ? [] : [tab]))
     },
     onQuestion: (listener) =>
       on('ask-user-question', (tab, question) => listener(tab as TabId, question as UserQuestion)),
-    answerQuestion(requestId, answer) {
-      live().snd('ask-user-response', requestId, answer)
+    answerQuestion(requestId, answer, tab) {
+      live().snd('ask-user-response', requestId, answer, ...(tab === undefined ? [] : [tab]))
     },
     onElicitation: (listener) =>
       on('elicitation-request', (tab, request) => listener(tab as TabId, request as ElicitationRequest)),
-    respondElicitation(requestId, action, content) {
-      live().snd('elicitation-response', requestId, action, ...(content ? [content] : []))
+    respondElicitation(requestId, action, content, tab) {
+      live().snd('elicitation-response', requestId, action, ...(tab !== undefined ? [content, tab] : content ? [content] : []))
     },
 
     setModel(tab, model) {

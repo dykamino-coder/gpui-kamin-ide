@@ -74,3 +74,18 @@ test('desktop default retains existing persisted credential behavior', () => {
   store.set({ serverUrl: 'ws://fixture.invalid', token: 'synthetic-desktop-token' })
   expect(new ConfigStore(root).get().token).toBe('synthetic-desktop-token')
 })
+
+test('notification preferences accept only booleans and persist no unrelated fields', () => {
+  const { root, file } = fixture()
+  fs.writeFileSync(file, JSON.stringify({ notifications: { backgroundToasts: 'false', unknown: true } }))
+  const store = new ConfigStore(root)
+  expect(store.getNotifications()).toEqual({ backgroundToasts: true })
+  const writes = vi.spyOn(fs, 'writeFileSync')
+  store.setNotifications({ backgroundToasts: 'false' } as never)
+  store.setNotifications({})
+  expect(writes).not.toHaveBeenCalled()
+  const patch = { backgroundToasts: false, unknown: true }
+  store.setNotifications(patch)
+  expect(JSON.parse(fs.readFileSync(file, 'utf8')).notifications).toEqual({ backgroundToasts: false })
+  expect(new ConfigStore(root).getNotifications().backgroundToasts).toBe(false)
+})

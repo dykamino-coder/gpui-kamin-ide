@@ -82,3 +82,28 @@ it('reports a count that started again (a restarted CLI) without waiting for a s
   r.sent(100)
   expect(reports).toEqual([3 * STEP, 100])
 })
+
+it('keeps partial acknowledgements aligned across compaction and a slow view closing', () => {
+  const { relay: r, reports } = relay()
+  r.drawn('fast', 0)
+  r.drawn('slow', 0)
+  for (let i = 1; i <= 50000; i++) r.sent(i * 3)
+  r.drawn('fast', 50000)
+  r.drawn('slow', 30000)
+  const tail = r.sent(200000)
+  r.drawn('slow', 45000)
+  r.forget('slow')
+  r.drawn('fast', tail)
+  expect(reports).toEqual([90000, 135000, 200000])
+})
+
+it('does not register a departed view again on a late report from the old connection', () => {
+  const { relay: r, reports } = relay()
+  r.drawn('old', 0)
+  const mark = r.sent(100)
+  r.forget('old')
+  r.reset()
+  r.drawn('old', mark)
+  r.sent(STEP)
+  expect(reports).toEqual([STEP])
+})

@@ -1,14 +1,13 @@
 // B9 persistence — globalState/workspaceState Memento semantics, per-folder
 // workspaceState isolation, secrets + change events, and the storage dirs.
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { beforeEach, describe, expect, it } from "vitest"
 import { JsonStore } from "../json-store.js"
+import { testDirectories } from "../test-directories.js"
 import * as storage from "./storage.js"
 import { initWorkspace, setWorkspaceFolder } from "./workspace.js"
 
-const tmp = (): string => mkdtempSync(join(tmpdir(), "kamin-storage-"))
+const tmp = testDirectories()
+
 const EXT = "pub.ext"
 
 describe("storage (B9)", () => {

@@ -6,7 +6,7 @@ import { SEND } from '../../lib/bridge-channels'
 import { WidgetActions } from '../widgets/WidgetActions'
 import { WidgetButton } from '../widgets/WidgetButton'
 
-vi.mock('preact/hooks', () => ({ useRef: () => ({ current: null }), useEffect: vi.fn() }))
+vi.mock('preact/hooks', () => ({ useRef: () => ({ current: null }), useEffect: vi.fn(), useState: (value: boolean) => [value, vi.fn()] }))
 afterEach(() => { tabs.value = []; activeTabId.value = null })
 
 it('disables only the missing-conversation composer and links its recovery notice', () => {

@@ -4,6 +4,8 @@
 // incoming webhook back to the correct hook implementation.
 
 import { randomUUID } from 'crypto'
+import { capabilitiesOf } from '../../shared/engine-capabilities'
+import type { PtySession } from '../types/pty'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource, RegisteredHook } from './types'
 import { hookBlockedReason } from './hook-capabilities'
 import { resolveHost } from './host-resolver'
@@ -21,6 +23,14 @@ export function getHook(sessionId: string, hookId: string): RegisteredHook | und
 
 export function listSession(sessionId: string): RegisteredHook[] {
   return Array.from(bySession.get(sessionId)?.values() ?? [])
+}
+
+/** Which engine registered a declaration (codex-tool-hooks.ts,
+ * antigravity-hooks.ts, proxy-rewriter.ts). One session ID hosts the
+ * registrations of every engine the chat moved through. */
+export function registeredBy(session: PtySession, hook: RegisteredHook): boolean {
+  const mark = hook.antigravityHook ? 'antigravityHook' : hook.codexToolHook ? 'codexToolHook' : null
+  return mark === (capabilitiesOf(session.engine)?.hookMark ?? null)
 }
 
 export function removeSessionHooks(sessionId: string, predicate: (hook: RegisteredHook) => boolean): void {

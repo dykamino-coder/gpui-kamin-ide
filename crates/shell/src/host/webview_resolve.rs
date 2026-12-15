@@ -10,11 +10,18 @@ pub fn resolve_webview(id: String) {
     if id == crate::native_acceptance::VIEW {
         return;
     }
+    super::connect::mark_open(&id);
     std::thread::spawn(move || {
         if let Some(client) = client() {
             request_view(&client, &id);
         }
     });
+}
+
+pub(super) fn request_open_views(client: &WsClient) {
+    for id in super::connect::open_views() {
+        request_view(client, &id);
+    }
 }
 
 pub(crate) fn request_view(client: &WsClient, id: &str) {

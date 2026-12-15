@@ -40,6 +40,7 @@ export interface ThreadSink {
 
 type Frame = { method: string; params: unknown; emittedAtMs: unknown; order: number }
 type EarlyThread = {
+  parent?: string
   frames: Frame[]
   dropped: number
   historyLost: boolean
@@ -165,16 +166,17 @@ export class CodexHost {
     return this.exitedUnexpectedly
   }
 
-  /** A Bridge session already owns this thread, on this app-server or on a
-   *  replaced one of the same home that still serves it (codex would refuse
-   *  the second writer as "already has an active writer"). */
+  /** A delayed spawn receipt must not reopen a closed child or override its declared parent. */
+  canAdoptChild(id: string, parent: string): boolean {
+    const declared = this.early.get(id)?.parent
+    return (!declared || declared === parent) && !this.retired.has(id) && !this.isAttached(id)
+  }
+
   isAttached(threadId: string): boolean {
     return this.owner(threadId) !== undefined
   }
 
-  /** The live app-server that serves this thread for a Bridge session: this
-   *  one or a replaced one of the same home. Requests about the thread go to
-   *  it — another app-server of the home has not loaded the thread. */
+  /** A replaced host can still own a thread of the same home. */
   owner(threadId: string): CodexHost | undefined {
     if (this.sinks.has(threadId) || this.admissions.has(threadId)) return this
     for (const peer of this.peers())
@@ -182,7 +184,6 @@ export class CodexHost {
     return undefined
   }
 
-  /** The registry names the other live hosts of this home. */
   setPeers(peers: () => Iterable<CodexHost>): void {
     this.peers = peers
   }
@@ -271,11 +272,11 @@ export class CodexHost {
       if (pending[boundary]) pending.dropped++
       pending[boundary] = frame
     } else pending.dropped++
-    // A subagent's thread names its parent (v2 Thread.parentThreadId): the
-    // session that owns the parent owns the child, and attaching it replays
-    // what was buffered, this start included.
     const parent = method === 'thread/started' ? (params as any)?.thread?.parentThreadId : undefined
-    if (typeof parent === 'string') this.sinks.get(parent)?.onChildThread?.(id)
+    if (typeof parent === 'string') {
+      pending.parent ??= parent
+      this.sinks.get(parent)?.onChildThread?.(id)
+    }
   }
 
   /** Routes the thread's notifications to `sink`, replaying any that arrived first. */
@@ -283,8 +284,7 @@ export class CodexHost {
     return this.attachOwned(threadId, sink)
   }
 
-  /** Own the notification interval before thread/resume is sent. A retired
-   * thread otherwise discards precisely the events needed by its new session. */
+  /** Reserve before thread/resume so a retired thread keeps early events. */
   reserveResume(threadId: string): { attach(sink: ThreadSink): () => void; dispose(): void } {
     if (!this.alive) throw new Error('codex host is closed')
     if (this.owner(threadId)) throw new CodexThreadBusyError(threadId)
@@ -408,7 +408,8 @@ export const RETIRE_GRACE_MS = 30_000
  *  restart policy. A replaced host keeps its threads until they detach. */
 export class CodexHostRegistry {
   private readonly hosts = new Map<string, Promise<CodexHost>>()
-  /** Replaced hosts still serving their threads, per home. */
+  private readonly live = new Set<Promise<CodexHost>>() // includes pending replacements
+  private stopping = false
   private readonly draining = new Map<string, Set<CodexHost>>()
   private readonly history = new Map<
     string,
@@ -421,6 +422,7 @@ export class CodexHostRegistry {
   ) {}
 
   acquire(home: string): Promise<CodexHost> {
+    if (this.stopping) return Promise.reject(new Error('Codex is shutting down'))
     const existing = this.hosts.get(home)
     if (existing)
       return existing.then((host) => {
@@ -434,12 +436,8 @@ export class CodexHostRegistry {
     return this.launch(home)
   }
 
-  /** Another process changed the home's sign-in (an interactive Codex CLI):
-   *  the app-server keeps the account it loaded (codex 0.170.0 reloads auth
-   *  from disk only for the same account id, login/src/auth/manager.rs
-   *  `reload_if_account_id_matches`). New threads and account reads get a new
-   *  app-server at once; the old one keeps its threads and closes after the
-   *  last one detaches (CodexHost.retire). A busy host is never closed here. */
+  /** A CLI sign-in can change accounts without updating the running app-server.
+   *  Route new calls to a fresh host and retire the old one after its last thread. */
   replace(home: string, graceMs = RETIRE_GRACE_MS, reason: RetireReason = 'account-changed'): void {
     const current = this.hosts.get(home)
     if (!current) return
@@ -459,7 +457,6 @@ export class CodexHostRegistry {
       .catch(() => undefined)
   }
 
-  /** The live hosts of `home`: the current one and any replaced one. */
   private homeHosts(home: string, current: CodexHost): CodexHost[] {
     return [current, ...(this.draining.get(home) ?? [])]
   }
@@ -499,23 +496,24 @@ export class CodexHostRegistry {
     const started = this.startHost(home).then((host) => {
       host.setPeers(() => this.homeHosts(home, host))
       host.onClose(() => {
+        this.live.delete(started)
         if (host.crashed) this.noteCrash(home)
         if (this.hosts.get(home) === started) this.hosts.delete(home)
       })
       return host
     })
     this.hosts.set(home, started)
+    this.live.add(started)
     started.catch(() => {
+      this.live.delete(started)
       if (this.hosts.get(home) === started) this.hosts.delete(home)
     })
     return started
   }
 
-  async closeAll(): Promise<void> {
-    const all = [
-      ...this.hosts.values(),
-      ...[...this.draining.values()].flatMap((set) => [...set].map((h) => Promise.resolve(h))),
-    ]
+  async closeAll({ shutdown = false } = {}): Promise<void> {
+    if (shutdown) this.stopping = true
+    const all = [...this.live]
     this.hosts.clear()
     this.draining.clear()
     await Promise.all(all.map((p) => p.then((h) => h.close()).catch(() => undefined)))

@@ -2,8 +2,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { assertValidName, assertValidGitUrl } from '../validators'
-import { silentRm } from '../fs-helpers'
-import { applyAuthToUrl, redactUrl } from './url-auth'
+import { publishCheckout } from './checkout'
+import { applyAuthToUrl, displaySource, redactUrlsInText } from './url-auth'
 import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
 import { runGit } from '../lib/git-async'
 
@@ -23,6 +23,7 @@ export interface CloneResult {
 
 export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Promise<CloneResult> {
   assertValidName(name, 'marketplace name')
+  if (Object.hasOwn(readKnownMarketplaces(), name)) throw new Error('Marketplace already registered')
   if (typeof rawInput !== 'string') throw new Error('Invalid repository input')
   const input = rawInput.trim()
   if (!input) throw new Error('Repository is required')
@@ -76,24 +77,15 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
   }
 
   if (cloneUrl) {
-    // If a stale dir from a previous failed clone is in the way, git refuses.
-    // Remove it only if empty / not a git repo to avoid wiping a live worktree.
-    if (fs.existsSync(installLocation)) {
-      const gitDir = path.join(installLocation, '.git')
-      if (!fs.existsSync(gitDir)) {
-        silentRm(installLocation)
-      } else {
-        throw new Error(`Marketplace "${name}" already cloned at ${installLocation}`)
-      }
-    }
-
     try {
-      await runGit(['clone', '--', authedUrl!, installLocation], { timeoutMs: 60_000 })
+      await publishCheckout(installLocation, async temporary => {
+        await runGit(['clone', '--', authedUrl!, temporary], { timeoutMs: 60_000 })
+      })
     } catch (err: any) {
       const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
-      const stderr = redactUrl(stderrRaw).slice(0, 2000)
+      const stderr = redactUrlsInText(stderrRaw).slice(0, 2000)
       const stdoutRaw = typeof err?.stdout === 'string' ? err.stdout : ''
-      const stdout = redactUrl(stdoutRaw).slice(0, 1000)
+      const stdout = redactUrlsInText(stdoutRaw).slice(0, 1000)
       let hint = ''
       if (/authentication failed|could not read (Username|Password)|fatal: unable to access/i.test(stderrRaw)) {
         hint = hasToken
@@ -108,11 +100,12 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
         stderr && `--- git stderr ---\n${stderr}`,
         stdout && `--- git stdout ---\n${stdout}`,
       ].filter(Boolean).join('\n')
-      throw new Error(message)
+      throw new Error(redactUrlsInText(message))
     }
   }
 
   const known = readKnownMarketplaces()
+  if (Object.hasOwn(known, name)) throw new Error('Marketplace already registered')
   const now = new Date().toISOString()
   known[name] = {
     source: sourceBlock,
@@ -123,7 +116,7 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
 
   return {
     name,
-    source: sourceBlock,
+    source: displaySource(sourceBlock),
     installLocation,
     lastUpdated: now,
     isAnthropicOfficial: name.includes('anthropic') || name === 'claude-plugins-official',

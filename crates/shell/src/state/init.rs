@@ -162,6 +162,7 @@ impl RootView {
             quick_pick: None,
             pending_focus_step: None,
             pending_keyboard_view: None,
+            saving_for_quit: None,
             pending_quit: false,
             layout_booted: false,
             update_progress: None,
@@ -189,11 +190,7 @@ impl RootView {
                 logs_scroll: gpui::ScrollHandle::new(),
                 ..Default::default()
             },
-            ed: crate::state::model_editor::EditorState {
-                // usize::MAX — «кэш пуст»: 0 совпал бы с первой видимой строкой
-                sticky_cache: (String::new(), usize::MAX, Vec::new()),
-                ..Default::default()
-            },
+            ed: Default::default(),
             term: crate::state::model_term::TerminalState {
                 // Persist-дефолтный шелл («звёздочка» в пикере)
                 term_default_shell: crate::layout_store::load_raw_key("defaultShellId")

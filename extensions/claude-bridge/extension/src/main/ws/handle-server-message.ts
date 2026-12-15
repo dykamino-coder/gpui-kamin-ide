@@ -1,13 +1,10 @@
-// Server-message dispatcher extracted from connection-manager.ts
-// (Sprint 5 / Stage E1). The switch was the largest single block in the
-// file (~244 LOC). We move it here, taking a thin context bag so the
-// handler can poke back into the manager (callbacks, state setters,
-// batcher, IPC channel).
-
+import { isCollaborationState } from '../../../../server/src/shared/collaboration'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { switchTimingFields } from '../../shared/engine-switch-timing'
 import type { ServerMessage } from '../../shared/mcp-protocol'
+import { SessionActivity } from './session-activity'
 import type { JsonlBatcher } from './jsonl-batcher'
-import { cacheFileOrder } from '../../shared/jsonl-cache-order'
+import { cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
 import type { ExtendedConnectionState } from './connection-manager'
 import { isAgentEngine, type AgentEngine, type AgentEngineInfo } from '../../shared/types'
 
@@ -15,9 +12,9 @@ export interface HandlerCtx {
   window: BrowserWindow
   tabId: string
   batcher: JsonlBatcher
+  activity?: SessionActivity
 
   setState: (s: ExtendedConnectionState) => void
-  setLastModel: (m: string) => void
   setSettingsDir: (d: string) => void
   /** Returns false when the tab keeps its stored identity (INC-2026-0070
    *  hold): the id must then not be persisted as the tab's conversation. */
@@ -45,9 +42,7 @@ export interface HandlerCtx {
    *  недосланный промежуток навсегда отфильтруется как «дубль». */
   pushJsonlCache: (entries: any[], replay?: boolean) => void
   getCachedJsonl: () => any[]
-  setCachedStreamingEntry: (entry: any) => void
-  getCachedStreamingEntry?: () => any
-  appendCachedStreamingDelta?: (delta: import('../../shared/streaming-delta').StreamingTextDelta) => void
+  streams: import('./live-stream-cache').LiveStreamCache
   pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: any[]) => void
   setCachedJsonlStatus: (status: any) => void
   /** Server's authoritative compact-segment index (arrives with replayComplete).
@@ -78,7 +73,7 @@ export interface HandlerCtx {
   noteClaudePermissions?: (value: import('../../shared/types').TabInfo['claudePermissions'], sessionId?: string) => void
   /** The server's outcome of session:delete-data. */
   settleDeletion?: (conversationId: string, ok: boolean, error?: string) => void
-  noteCollaboration?: (value: import('../../shared/types').TabInfo['codexCollaboration'], sessionId?: string) => void
+  noteCollaboration?: (value: import('../../shared/types').TabInfo['codexCollaboration']) => void
   noteSessionEngine?: (engine: AgentEngine | undefined, model: string | undefined) => void
   /** An engine switch was reported: done, or refused (the tab's request is undone). */
   settleEngineSwitch?: (ok: boolean) => void
@@ -112,16 +107,16 @@ const JSONL_CACHE_SLACK = 1_000
 export function trimJsonlCache(cached: { _ord?: number; _pos?: number }[]): void {
   const over = cached.length - JSONL_CACHE_MAX
   if (over < JSONL_CACHE_SLACK) return
-  // Drop exactly the `over` oldest rows. A cutoff VALUE is not enough: untagged
-  // live rows used to share the key 0, so a cutoff of 0 dropped all of them at
-  // once (see jsonl-cache-order.ts).
+  const order = cacheReorderIfNeeded(cached)
+  if (!order) {
+    cached.splice(0, over)
+    return
+  }
   const drop = new Uint8Array(cached.length)
-  const order = cacheFileOrder(cached)
   for (let i = 0; i < over; i++) drop[order[i]!] = 1
-  const kept = cached.filter((_, i) => drop[i] === 0)
-  // Не push(...kept): spread на ~20k элементов упирается в лимит аргументов V8.
-  cached.length = kept.length
-  for (let i = 0; i < kept.length; i++) cached[i] = kept[i]
+  let kept = 0
+  for (let i = 0; i < cached.length; i++) if (!drop[i]) cached[kept++] = cached[i]!
+  cached.length = kept
 }
 
 export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
@@ -162,7 +157,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // state, so the new engine's values must be recorded after the engine update.
       ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
-      ctx.noteCollaboration?.(msg.codexCollaboration)
+      ctx.noteCollaboration?.(isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : undefined)
       ctx.notifySessionInfo(msg.effort, msg.model)
       ctx.notifyAuthenticated()
       break
@@ -183,7 +178,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       })
       ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
-      ctx.noteCollaboration?.(msg.codexCollaboration)
+      ctx.noteCollaboration?.(isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : undefined)
       ctx.notifySessionInfo(msg.effort, msg.model)
       break
     }
@@ -269,11 +264,9 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       if (entry) {
         // Background (warm-pool) tab: nobody renders its live stream — keep the
         // pipe free (the cached stub still replays on activation).
-        if (!ctx.isRendererMuted?.()) ctx.window.webContents.send('streaming-entry', ctx.tabId, entry)
-        // Cache the in-flight stub so a webview reload mid-turn can re-show it
-        // (replayJsonlToRenderer re-emits it). Clear on the final non-streaming
-        // entry so a completed turn's stub isn't resurrected.
-        ctx.setCachedStreamingEntry?.(entry.__streaming ? entry : null)
+        const muted = !!ctx.isRendererMuted?.()
+        ctx.streams?.set(entry, muted)
+        if (!muted) ctx.window.webContents.send('streaming-entry', ctx.tabId, entry)
       }
       break
     }
@@ -283,8 +276,9 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // protocol). Forward immediately — same latency rationale as entry.
       const d = msg as any
       // The client owns the live turn even with no renderer (or a muted tab).
-      ctx.appendCachedStreamingDelta?.(d)
-      if (ctx.isRendererMuted?.()) break // background tab: no live render target
+      const muted = !!ctx.isRendererMuted?.()
+      ctx.streams?.append(d, muted)
+      if (muted) break
       ctx.window.webContents.send('streaming-delta', ctx.tabId, {
         msgId: d.msgId, blockIdx: d.blockIdx, appendText: d.appendText, kind: d.kind,
       })
@@ -310,19 +304,9 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // realistic single-session conversation while keeping the cache
       // <50MB on assistant-heavy streams.
       ctx.pushJsonlCache(entries, (msg as any).replay === true)
-      // A compaction marker whose final snapshot was lost must not come back
-      // on the next renderer replay once the compaction result is in.
-      if (ctx.getCachedStreamingEntry?.()?.__compaction && entries.some(e => (e.type === 'system' && e.subtype === 'compact_boundary') || e.isCompactSummary))
-        ctx.setCachedStreamingEntry?.(null)
+      ctx.streams?.reconcile(entries)
       trimJsonlCache(ctx.getCachedJsonl())
       ctx.batcher.queueMain(entries)
-      // Cache last model from assistant entries
-      for (let i = entries.length - 1; i >= 0; i--) {
-        if (entries[i].type === 'assistant' && entries[i].model) {
-          ctx.setLastModel(entries[i].model)
-          break
-        }
-      }
       break
     }
 
@@ -421,6 +405,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       const agentName = (msg as any).agentName as string
       const agentId = (msg as any).agentId as string | undefined
       const subEntries = (msg as any).entries as any[]
+      // One revision per WS frame. IPC may split or coalesce frames and
+      // snapshots may slice off the first record, so retain it on each row.
+      const revision = subEntries[0]?._agentRev
+      if (typeof revision === 'string') {
+        for (let i = 1; i < subEntries.length; i++) subEntries[i]._agentRev = revision
+      }
       // Cache subagent entries by agentId (unique per file) to avoid
       // collisions when multiple agents have the same name (e.g. two bobs
       // in different teams).
@@ -514,29 +504,11 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
 
     case 'session:activity': {
-      const m = msg as any
-      const rawTitle = m.rawTitle as string | undefined
-      const isWorking = !!m.isWorking
-      const hookDriven = m.hookDriven === true
-      // Forward the FULL payload. bridge-status-hooks push session:activity with
-      // hookDriven/promptReady/waiting as the AUTHORITATIVE working+waiting state
-      // (UserPromptSubmit/Stop/Notification/…). The old forward sent only
-      // rawTitle+isWorking, so the webview never saw hookDriven → it stayed on
-      // the flappy OSC-spinner heuristic (the unreliable-spinner bug). Passing
-      // hookDriven to notifyActivity makes the native session-row dot
-      // hook-authoritative too (see SessionsBridge.onActivity).
-      ctx.window.webContents.send('session:activity', ctx.tabId, {
-        rawTitle, isWorking, hookDriven,
-        ...(typeof m.promptReady === 'boolean' ? { promptReady: m.promptReady } : {}),
-        ...(typeof m.waiting === 'boolean' ? { waiting: m.waiting } : {}),
-        ...(typeof m.lastMessage === 'string' ? { lastMessage: m.lastMessage } : {}),
-        ...(typeof m.hibernation === 'string' ? { hibernation: m.hibernation } : {}),
-      })
-      // A CLI sleeping or waking is not a turn: no idle notification, no
-      // working/finished edge on the session row.
-      if (typeof m.hibernation === 'string') break
-      ctx.trackActivityForIdle(rawTitle, isWorking, hookDriven)
-      ctx.notifyActivity(isWorking, hookDriven)
+      const activity = (ctx.activity ??= new SessionActivity()).read(msg)
+      ctx.window.webContents.send('session:activity', ctx.tabId, activity)
+      if (activity.hibernation || typeof msg.isWorking !== 'boolean') break
+      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven)
+      ctx.notifyActivity(msg.isWorking, activity.hookDriven)
       break
     }
 
@@ -560,7 +532,8 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
     }
 
     case 'session:codex-collaboration':
-      ctx.noteCollaboration?.(msg.codexCollaboration, msg.sessionId)
+      if (typeof msg.sessionId !== 'string' || !msg.sessionId || !isCollaborationState(msg.codexCollaboration)) break
+      ctx.noteCollaboration?.(msg.codexCollaboration)
       ctx.notifySessionInfo()
       break
 
@@ -568,15 +541,15 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // Горячая смена модели (/model в живой PTY): sessionId прежний, реплей
       // и JSONL-кэш НЕ трогаем — обновляем только UI-плашки.
       ctx.window.webContents.send('session-restarted', ctx.tabId, {
-        sessionId: (msg as any).sessionId,
-        effort: (msg as any).effort,
-        model: (msg as any).model,
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
         // PTY не перезапускался — консоль чистить нечего. Признак несёт
         // сервер; его отсутствие (сервер старого образца) читается как
         // настоящий перезапуск, то есть прежнее поведение (INC-2026-0053).
-        inPlace: (msg as any).inPlace === true,
+        inPlace: msg.inPlace === true,
       })
-      ctx.notifySessionInfo((msg as any).effort, (msg as any).model)
+      ctx.notifySessionInfo(msg.effort, msg.model)
       break
 
     case 'session:restarted': {
@@ -590,13 +563,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
         effort: msg.effort,
         model: msg.model,
         ...(engine ? { engine } : {}),
+        ...switchTimingFields(msg.engineSwitch),
         ...(msg.engineNotice ? { engineNotice: msg.engineNotice } : {}),
       })
-      // Engine first: switching engines resets engine-owned permission/collaboration
-      // state, so the new engine's values must be recorded after the engine update.
       if (engine) ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
-      ctx.noteCollaboration?.(msg.codexCollaboration)
+      ctx.noteCollaboration?.(isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : undefined)
       if (msg.engineSwitch) ctx.settleEngineSwitch?.(true)
       ctx.notifySessionInfo(msg.effort, msg.model)
       break

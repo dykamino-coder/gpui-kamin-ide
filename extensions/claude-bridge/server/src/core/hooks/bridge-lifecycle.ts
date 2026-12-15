@@ -5,7 +5,7 @@
 // on an engine with the callback the report runs nothing.
 import type { PtySession } from '../types/pty'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
-import { listSession } from './registry'
+import { listSession, registeredBy } from './registry'
 import { dispatchHook } from './dispatcher'
 import { flushHookNotices, queueHookExecutionNotice } from './hook-notices'
 import { matcherAccepts } from './tool-names'
@@ -25,6 +25,7 @@ export type ObservedLifecycle =
   | { event: 'PreCompact' | 'PostCompact'; trigger: 'manual' | 'auto' }
   // A subagent the engine started, and its end. The matcher is its type.
   | { event: 'SubagentStart' | 'SubagentStop'; agentId: string; agentType: string; lastMessage?: string }
+  | { event: 'TeammateIdle'; agentId: string; agentType: string; teammateName: string; teamName: string }
   // Bridge waits for the user. The matcher is the notification type.
   | { event: 'Notification'; notificationType: NotificationType; message: string }
 
@@ -70,6 +71,13 @@ function eventInput(observed: ObservedLifecycle): Record<string, unknown> {
         stop_hook_active: false,
         ...(observed.lastMessage ? { last_assistant_message: observed.lastMessage } : {}),
       }
+    case 'TeammateIdle':
+      return {
+        agent_id: observed.agentId,
+        agent_type: observed.agentType,
+        teammate_name: observed.teammateName,
+        team_name: observed.teamName,
+      }
     case 'Notification':
       return { message: observed.message, notification_type: observed.notificationType }
   }
@@ -77,7 +85,8 @@ function eventInput(observed: ObservedLifecycle): Record<string, unknown> {
 
 function bridgeHooks(session: PtySession, event: string, value: string): RegisteredHook[] {
   return listSession(session.id).filter(
-    (hook) => hook.bridgeHook && hook.event === event && matcherAccepts(hook.matcher, value),
+    (hook) =>
+      hook.bridgeHook && hook.event === event && registeredBy(session, hook) && matcherAccepts(hook.matcher, value),
   )
 }
 
@@ -93,9 +102,33 @@ async function run(session: PtySession, hook: RegisteredHook, payload: HookInput
   }
 }
 
+/** Report missing startup files consistently without copying a process dump into chat. */
+export function reportMissingStartupFile(
+  session: PtySession,
+  hook: RegisteredHook | undefined,
+  result: HookExecutionResult,
+): boolean {
+  if (hook?.event !== 'SessionStart' || result.outcome !== 'error' || result.exitCode === 2) return false
+  if (
+    !/\b(?:MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|ENOENT)\b|no such file or directory|cannot find module/i.test(
+      result.stderr,
+    )
+  )
+    return false
+  queueHookExecutionNotice(
+    session.id,
+    hook,
+    'failed (error)',
+    'A startup file or dependency was not found. Check the hook log for details',
+  )
+  flushHookNotices(session)
+  return true
+}
+
 /** One notice per hook and kind of failure, flushed to the chat. */
 function noticeFailure(session: PtySession, hook: RegisteredHook, result: HookExecutionResult): void {
   if (result.outcome === 'success' && result.exitCode === 0) return
+  if (reportMissingStartupFile(session, hook, result)) return
   const unknown = result.receipt === 'unacknowledged'
   queueHookExecutionNotice(
     session.id,
@@ -106,6 +139,9 @@ function noticeFailure(session: PtySession, hook: RegisteredHook, result: HookEx
   flushHookNotices(session)
 }
 
+// Reserve once handlers before the first await, including simultaneous child notifications.
+const observedOnce = new WeakSet<RegisteredHook>()
+
 /** A user command must not hold the turn or the start: runs in background,
  * settles once, and reports only a failure (one notice per hook and kind).
  * `null` is an observation that runs no hook (an interrupted turn). Decisions
@@ -115,9 +151,17 @@ export function runObservedLifecycle(session: PtySession, observed: ObservedLife
   const hooks = bridgeHooks(session, observed.event, matchValue(observed))
   if (!hooks.length) return Promise.resolve()
   const payload: HookInputPayload = { ...basePayload(session, observed.event), ...eventInput(observed) }
-  return Promise.all(hooks.map(async (hook) => noticeFailure(session, hook, await run(session, hook, payload)))).then(
-    () => {},
-  )
+  return Promise.all(
+    hooks.map(async (hook) => {
+      if (hook.handler.once) {
+        if (observedOnce.has(hook)) return
+        observedOnce.add(hook)
+      }
+      const result = await run(session, hook, payload)
+      if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
+      noticeFailure(session, hook, result)
+    }),
+  ).then(() => {})
 }
 
 export interface PromptSubmitOutcome {

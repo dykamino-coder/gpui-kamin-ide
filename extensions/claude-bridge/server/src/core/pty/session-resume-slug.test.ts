@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { projectOwner } from '../conversation/project-owner'
+import { computeProjectSlug } from '../conversation/native-paths'
 
 /**
  * INC-2026-0070 side issue: a cold resume whose settings directory is gone
@@ -30,10 +32,11 @@ async function freshHelpers(): Promise<typeof import('./session-resume-helpers')
   return import('./session-resume-helpers')
 }
 
-const slugOf = (p: string): string => path.resolve(p).replace(/[^a-zA-Z0-9]/g, '-')
-
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'inc-0070-slug-'))
+  // Reversing a slug after settings disappear requires an uncut CLI name.
+  // long-session-path.test.ts covers the irreversible, hashed variant.
+  const parent = os.tmpdir().length > 50 ? os.homedir() : os.tmpdir()
+  home = fs.mkdtempSync(path.join(parent, 'inc-0070-slug-'))
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home
@@ -57,10 +60,10 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
     fs.mkdirSync(path.join(SESSIONS_BASE, tokenDir, 'other-session'), { recursive: true })
     const original = path.join(SESSIONS_BASE, tokenDir, SESSION)
 
-    const rebuilt = helpers.reverseSlugToPath(slugOf(original), TOKEN)
+    const rebuilt = helpers.reverseSlugToPath(computeProjectSlug(original), TOKEN)
 
     expect(rebuilt).toBe(original)
-    expect(slugOf(rebuilt!)).toBe(slugOf(original))
+    expect(computeProjectSlug(rebuilt!)).toBe(computeProjectSlug(original))
   })
 
   it('restores the caller token id literally when no token directory survives', async () => {
@@ -68,7 +71,7 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
     const { SESSIONS_BASE } = await import('./session-settings')
     const original = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_cmscompilation`, SESSION)
 
-    const rebuilt = helpers.reverseSlugToPath(slugOf(original), TOKEN)
+    const rebuilt = helpers.reverseSlugToPath(computeProjectSlug(original), TOKEN)
 
     expect(rebuilt).toBe(original)
   })
@@ -78,11 +81,11 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
     const { SESSIONS_BASE } = await import('./session-settings')
     const original = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_x`, SESSION)
 
-    const rebuilt = helpers.reverseSlugToPath(slugOf(original))
+    const rebuilt = helpers.reverseSlugToPath(computeProjectSlug(original))
 
     expect(rebuilt).toBe(path.join(SESSIONS_BASE, `${TOKEN.replace(/-/g, '_')}_C_Projects_x`, SESSION))
     // The slug — what the CLI uses to find the transcript — is preserved anyway.
-    expect(slugOf(rebuilt!)).toBe(slugOf(original))
+    expect(computeProjectSlug(rebuilt!)).toBe(computeProjectSlug(original))
   })
 
   it('a cold resume after the settings dir vanished creates no duplicate token directory', async () => {
@@ -90,7 +93,7 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
     const { SESSIONS_BASE } = await import('./session-settings')
     const tokenDir = `${TOKEN}-C_Projects_cmscompilation`
     const settingsDir = path.join(SESSIONS_BASE, tokenDir, SESSION)
-    const slugDir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    const slugDir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(slugDir, { recursive: true })
     fs.writeFileSync(path.join(slugDir, `${CONV}.jsonl`), '{"type":"user","uuid":"u1"}\n')
     // The token's other sessions survived; this session's own directory did not.
@@ -107,7 +110,7 @@ describe('independent Antigravity conversations stay resumable', () => {
     async (engine) => {
       const helpers = await freshHelpers()
       const settingsDir = path.join(home, 'settings')
-      const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+      const dir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
       fs.mkdirSync(dir, { recursive: true })
       const previous = path.join(dir, 'previous.jsonl')
       const current = path.join(dir, 'current.jsonl')
@@ -137,7 +140,7 @@ describe('resume by id stays within the caller token', () => {
   it.each([false, true])('rejects a newer sibling sharing only an ancestor (compacted=%s)', async (compacted) => {
     const helpers = await freshHelpers()
     const settingsDir = path.join(home, 'settings')
-    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    const dir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(dir, { recursive: true })
     const root = { type: 'user', uuid: CONV, parentUuid: null }
     const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
@@ -169,7 +172,7 @@ describe('resume by id stays within the caller token', () => {
   it('follows the requested tip through five compact boundaries, not the newest sibling', async () => {
     const helpers = await freshHelpers()
     const settingsDir = path.join(home, 'settings')
-    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    const dir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(dir, { recursive: true })
     const root = { type: 'user', uuid: CONV, parentUuid: null }
     const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
@@ -206,7 +209,7 @@ describe('resume by id stays within the caller token', () => {
   async function chain(files: Record<string, object[]>): Promise<string | null> {
     const helpers = await freshHelpers()
     const settingsDir = path.join(home, 'settings')
-    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    const dir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(dir, { recursive: true })
     for (const [i, [name, records]] of Object.entries(files).entries()) {
       const file = path.join(dir, `${name}.jsonl`)
@@ -359,7 +362,7 @@ describe('resume by id stays within the caller token', () => {
   it('cannot prove ancestry from identical invalid or empty UUIDs', async () => {
     const helpers = await freshHelpers()
     const settingsDir = path.join(home, 'settings')
-    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    const dir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(dir, { recursive: true })
     for (const uuid of ['', 'not-a-uuid']) {
       for (const [index, id] of ['base', 'newest'].entries()) {
@@ -376,7 +379,7 @@ describe('resume by id stays within the caller token', () => {
       const helpers = await freshHelpers()
       const { SESSIONS_BASE } = await import('./session-settings')
       const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_app`, SESSION)
-      const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+      const dir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
       fs.mkdirSync(dir, { recursive: true })
       const base = { type: 'assistant', uuid: CONV, timestamp: '2026-12-03T02:00:00Z' }
       const candidate =
@@ -407,7 +410,7 @@ describe('resume by id stays within the caller token', () => {
     const { SESSIONS_BASE } = await import('./session-settings')
     const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_app`, SESSION)
     fs.mkdirSync(settingsDir, { recursive: true })
-    const slugDir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    const slugDir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(slugDir, { recursive: true })
     const jsonl = path.join(slugDir, `${CONV}.jsonl`)
     fs.writeFileSync(jsonl, '{"type":"user","uuid":"u1"}\n')
@@ -424,7 +427,7 @@ describe('resume by id stays within the caller token', () => {
     const archive = await import('./transcript-archive')
     const { SESSIONS_BASE } = await import('./session-settings')
     const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_app`, SESSION)
-    const slugDir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    const slugDir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(slugDir, { recursive: true })
     const jsonl = path.join(slugDir, `${CONV}.jsonl`)
     fs.writeFileSync(jsonl, '{"type":"user","uuid":"u1","message":{"role":"user","content":"hi"}}\n')
@@ -436,16 +439,19 @@ describe('resume by id stays within the caller token', () => {
     expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
   })
 
-  it('slugOwnedBy matches the token segment only', async () => {
-    const helpers = await freshHelpers()
+  it('matches the token segment only', async () => {
+    await freshHelpers()
     const { SESSIONS_BASE } = await import('./session-settings')
-    const mine = slugOf(path.join(SESSIONS_BASE, `${TOKEN}-C_x`, SESSION))
-    const bare = slugOf(path.join(SESSIONS_BASE, TOKEN, SESSION))
-    const legacy = slugOf(path.join(SESSIONS_BASE, `${TOKEN.replace(/-/g, '_')}_C_x`, SESSION))
-    expect(helpers.slugOwnedBy(mine, TOKEN)).toBe(true)
-    expect(helpers.slugOwnedBy(bare, TOKEN)).toBe(true)
-    expect(helpers.slugOwnedBy(legacy, TOKEN)).toBe(true)
-    expect(helpers.slugOwnedBy(mine, OTHER)).toBe(false)
-    expect(helpers.slugOwnedBy(mine, '')).toBe(false)
+    const mine = computeProjectSlug(path.join(SESSIONS_BASE, `${TOKEN}-C_x`, SESSION))
+    const bare = computeProjectSlug(path.join(SESSIONS_BASE, TOKEN, SESSION))
+    const legacy = computeProjectSlug(path.join(SESSIONS_BASE, `${TOKEN.replace(/-/g, '_')}_C_x`, SESSION))
+    const owner = await projectOwner(SESSIONS_BASE, TOKEN)
+    expect(owner.owns(mine)).toBe(true)
+    expect(owner.owns(bare)).toBe(true)
+    expect(owner.owns(legacy)).toBe(true)
+    expect((await projectOwner(SESSIONS_BASE, OTHER)).owns(mine)).toBe(false)
+    expect((await projectOwner(SESSIONS_BASE, '')).owns(mine)).toBe(false)
+    const unrelated = computeProjectSlug(path.join(SESSIONS_BASE, OTHER, TOKEN, SESSION))
+    expect(owner.owns(unrelated)).toBe(false)
   })
 })

@@ -10,6 +10,7 @@ import { PermissionGroupRow } from "./PermissionGroupRow";
 import { useBridge } from "../../hooks/useBridge";
 import { activeTabId, tabs } from "../../signals/tabs";
 import { engineInfo } from "../../signals/agent";
+import { canChooseCollaboration } from "../../../../server/src/shared/collaboration";
 import { PERMISSION_OPTIONS } from "../../../../server/src/shared/permission-policy";
 import {
   BRIDGE_TOOLS_DESCRIPTIONS,
@@ -26,9 +27,7 @@ import {
 
 type PermissionGroup = "console" | "bridge-tools";
 
-/** Unified two-level permissions selector (analogous to ModelDropdown):
- *  level 1 lists Console (CLI) and Bridge tools with their current values;
- *  level 2 lists each group's options and engine-specific controls. */
+/** The console and Bridge tools each have their own permission options. */
 export function PermissionsDropdown(): JSX.Element {
   const [openedFor, setOpenedFor] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<PermissionGroup | null>(null);
@@ -42,9 +41,8 @@ export function PermissionsDropdown(): JSX.Element {
   const native = info.modes === "session" ? tab?.claudePermissions : undefined;
   const consolePolicy = consoleTabPermission(tab);
   const toolsPolicy = bridgeToolsTabPermission(tab);
-  const effectivePolicy = effectiveTabPermission(tab);
   const toolsOption = permissionOptionFor(toolsPolicy);
-  const triggerIcon = permissionOptionFor(effectivePolicy).icon;
+  const triggerIcon = permissionOptionFor(effectiveTabPermission(tab)).icon;
   const pendingPolicy = pendingTabPermission(tab);
   const triggerLabel = permissionTriggerLabel(
     consolePolicy,
@@ -73,7 +71,9 @@ export function PermissionsDropdown(): JSX.Element {
       onToggle={toggle}
       align="left"
       trigger={
-        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open} />
+        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open}
+          compactPrefix={!pendingPolicy && consolePolicy === toolsPolicy ? permissionShortName(consolePolicy) : undefined}
+        />
       }
     >
       <MenuKeys
@@ -185,9 +185,8 @@ export function PermissionsDropdown(): JSX.Element {
                     }
                     selected={(collaboration?.selected ?? "default") === mode}
                     disabled={
-                      !tab?.sessionId ||
-                      tab.status !== "connected" ||
-                      !collaboration?.available.includes(mode)
+                      !tab?.sessionId || tab.status !== "connected" ||
+                      !canChooseCollaboration(collaboration, mode)
                     }
                     onClick={() => {
                       close();

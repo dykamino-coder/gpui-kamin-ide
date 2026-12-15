@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   networkErrorDetail,
   networkRowsByHost,
@@ -178,16 +178,21 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
       if (alive.current) setRequesting(false)
     }
   }
+  const close = () => {
+    // Close while the dialog is still mounted so the browser can return
+    // focus to the opener before Preact removes the element.
+    dialog.current?.close()
+    onClose()
+  }
+  useLayoutEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
   useEffect(() => {
     alive.current = true
-    const previous = document.activeElement as HTMLElement | null
-    dialog.current?.showModal()
     void request()
-    return () => {
-      alive.current = false
-      dialog.current?.close()
-      previous?.focus()
-    }
+    return () => { alive.current = false }
   }, [])
   useEffect(() => {
     if (!snapshot?.running || error) return
@@ -215,12 +220,12 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
       }}
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        close()
       }}
     >
       <div class={styles.heading}>
         <h2 id="network-check-title">Network check</h2>
-        <button class={styles.close} onClick={onClose} aria-label="Close network check">
+        <button class={styles.close} onClick={close} aria-label="Close network check">
           <i class="fa-solid fa-xmark" />
         </button>
       </div>
@@ -273,7 +278,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
             ? `${count.filter((row) => row.state === 'done').length} of ${count.length} checked`
             : snapshot?.finishedAt
               ? `Last run: ${new Date(snapshot.finishedAt).toLocaleString()}`
-              : 'Last run: Not checked'}
+              : snapshot && 'Last run: Not checked'}
         </span>
         <button
           class={styles.check}

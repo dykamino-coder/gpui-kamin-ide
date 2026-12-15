@@ -18,15 +18,27 @@ pub struct TextHit {
     pub match_end: usize,
     pub snippet: String,
 }
-/// Безопасно нарезать сниппет на (до, совпадение, после) по байт-оффсетам.
-fn split3(s: &str, a: usize, b: usize) -> (String, String, String) {
-    let a = a.min(s.len());
-    let b = b.min(s.len());
-    if a > b || !s.is_char_boundary(a) || !s.is_char_boundary(b) {
-        return (s.to_string(), String::new(), String::new());
+/// Хост возвращает позиции в кодовых единицах UTF-16 (String.indexOf).
+fn byte_offset(s: &str, units: usize) -> Option<usize> {
+    let mut pos = 0;
+    for (byte, ch) in s.char_indices() {
+        if pos == units {
+            return Some(byte);
+        }
+        pos += ch.len_utf16();
     }
-    (s[..a].to_string(), s[a..b].to_string(), s[b..].to_string())
+    (pos == units).then_some(s.len())
 }
+
+fn split3(s: &str, a: usize, b: usize) -> (String, String, String) {
+    match (byte_offset(s, a), byte_offset(s, b)) {
+        (Some(a), Some(b)) if a <= b => {
+            (s[..a].to_string(), s[a..b].to_string(), s[b..].to_string())
+        }
+        _ => (s.to_string(), String::new(), String::new()),
+    }
+}
+
 pub(crate) fn hit_row(
     row_index: usize,
     h: &TextHit,
@@ -127,4 +139,19 @@ pub(crate) fn hit_row(
                 ),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split3;
+
+    #[test]
+    fn search_highlight_uses_host_utf16_offsets() {
+        let (before, found, after) = split3("🌲тест ещё", 2, 6);
+        assert_eq!(before, "🌲");
+        assert_eq!(found, "тест");
+        assert_eq!(after, " ещё");
+        assert_eq!(split3("xёж", 1, 3).1, "ёж");
+        assert_eq!(split3("🌲", 1, 2).0, "🌲");
+    }
 }

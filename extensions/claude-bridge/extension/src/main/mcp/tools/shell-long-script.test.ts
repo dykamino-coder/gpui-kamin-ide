@@ -3,10 +3,12 @@
 // it after about 8 K characters.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findBashExecutable, findPowerShellExecutable } from '../../utils/command-runtime'
+import { disposeShellSnapshot } from './shell-snapshot'
 import { scriptDirectory } from '../../utils/script-file'
 
+afterAll(disposeShellSnapshot)
 vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
 
 const { bashExecute, powerShellExecute, localBackgroundShellSnapshot, readBackgroundOutput } = await import('./shell')
@@ -102,7 +104,7 @@ describe.skipIf(!bash)('Bash: long scripts', () => {
       timeout: 30_000,
     })
     const shell = localBackgroundShellSnapshot(tab).at(-1)!
-    const status = text(await readBackgroundOutput({ bash_id: shell.id.slice(6) }))
+    const status = text(await readBackgroundOutput({ bash_id: shell.id.slice(6) }, { tabId: tab }))
     expect(status).toContain('exited (code 0)')
     expect(status).toContain(TAIL)
     await removed()

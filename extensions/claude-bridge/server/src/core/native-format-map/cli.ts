@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { clientVersion, inspectClient, type Config } from './inspect-client.js'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
@@ -14,19 +14,12 @@ import {
   emptyCoverage,
   engines,
   hash,
-  type Engine,
   type Mapping,
   type Snapshot,
   type Source,
 } from './model.js'
 
-export interface Config {
-  image: string
-  clients: Record<Engine, { binary: string; command?: string; args?: string[] }>
-  codexSource: string
-  codexArchive: string
-  corpus?: string
-}
+export type { Config } from './inspect-client.js'
 const json = async <T>(path: string): Promise<T> =>
   JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, '')) as T
 const save = async (path: string, value: unknown) => writeFile(path, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
@@ -63,46 +56,7 @@ export async function bridgeSources(): Promise<Source[]> {
   return sources.sort((a, b) => a.id.localeCompare(b.id))
 }
 export async function capture(config: Config): Promise<Snapshot> {
-  const [{ extractClaude }, { extractCodex }, { extractCodexAppServerFromBinary }, { extractProtobuf }] =
-    await Promise.all([
-      import('./claude.js'),
-      import('./codex.js'),
-      import('./codex-app-server.js'),
-      import('./protobuf.js'),
-    ])
-  const clients = Object.fromEntries(
-    await Promise.all(
-      engines.map(async (engine) => {
-        const client = config.clients[engine],
-          bytes = await readFile(client.binary)
-        const output = execFileSync(client.command ?? client.binary, [...(client.args ?? []), '--version'], {
-          encoding: 'utf8',
-          timeout: 30000,
-          maxBuffer: 1024 * 1024,
-        })
-        const version = output.match(/\b\d+\.\d+\.\d+\b/)?.[0]
-        if (!version) throw new Error(`${engine}: runtime version not found`)
-        return [engine, { bytes, version, fingerprint: hash(bytes) }]
-      }),
-    ),
-  ) as Record<Engine, { bytes: Buffer; version: string; fingerprint: string }>
-  const claude = clients.claude,
-    codex = clients.codex,
-    agy = clients.antigravity
-  const codexCapture = await extractCodex(
-    config.codexSource,
-    codex.version,
-    codex.fingerprint,
-    await readFile(config.codexArchive),
-  )
-  const codexAppServer = extractCodexAppServerFromBinary(
-    config.clients.codex.binary,
-    config.clients.codex.command,
-    config.clients.codex.args,
-  )
-  Object.assign(codexCapture.definitions, codexAppServer.definitions)
-  codexCapture.roots = Object.keys(codexCapture.definitions).sort()
-  codexCapture.sources = [...codexCapture.sources, ...codexAppServer.sources].sort((a, b) => a.id.localeCompare(b.id))
+  // A native client can be hundreds of MB. Release its bytes before reading the next.
   const snapshot: Snapshot = {
     schemaVersion: 1,
     extractorVersion: 1,
@@ -110,9 +64,9 @@ export async function capture(config: Config): Promise<Snapshot> {
     bridgeSources: await bridgeSources(),
     coverage: emptyCoverage(),
     engines: {
-      claude: extractClaude(claude.bytes, claude.version, claude.fingerprint),
-      codex: codexCapture,
-      antigravity: extractProtobuf(agy.bytes, agy.version, agy.fingerprint),
+      claude: await inspectClient(config, 'claude'),
+      codex: await inspectClient(config, 'codex'),
+      antigravity: await inspectClient(config, 'antigravity'),
     },
   }
   if (config.corpus) await addCorpus(snapshot, config.corpus)
@@ -163,6 +117,7 @@ export async function main(argv: string[]): Promise<number> {
     } else positional.push(value)
   }
   const allowed: Record<string, string[]> = {
+    inspect: ['--engine', '--config', '--out'],
     check: ['--config', '--check', '--mapping'],
     snapshot: ['--config', '--out', '--check', '--mapping', '--mapping-out'],
     diff: ['--capture-before', '--capture-after', '--before-out', '--after-out', '--mapping', '--out', '--json'],
@@ -177,6 +132,17 @@ export async function main(argv: string[]): Promise<number> {
     if (!value) throw new Error(`Required: ${name}`)
     return value
   }
+  if (command === 'inspect') {
+    const name = required('--engine')
+    const engine = engines.find((id) => id === name)
+    if (!engine) throw new Error('Unknown engine: ' + name)
+    const out = required('--out')
+    const result = await inspectClient(await json<Config>(required('--config')), engine)
+    await save(out, result)
+    const { version, roots, boundaries } = result
+    console.log(JSON.stringify({ engine, version, types: roots.length, boundaries: boundaries.length }))
+    return 0
+  }
   if (command === 'check') {
     // Explicit diagnostic task, independent of the production Docker build.
     const config = await json<Config>(required('--config')),
@@ -184,11 +150,7 @@ export async function main(argv: string[]): Promise<number> {
     const problems: string[] = []
     for (const engine of engines) {
       const client = config.clients[engine]
-      const output = execFileSync(client.command ?? client.binary, [...(client.args ?? []), '--version'], {
-        encoding: 'utf8',
-        timeout: 30000,
-      })
-      if (output.match(/\b\d+\.\d+\.\d+\b/)?.[0] !== pinned.engines[engine].version)
+      if (clientVersion(config, engine) !== pinned.engines[engine].version)
         problems.push(`${engine}: client version differs`)
       if (hash(await readFile(client.binary)) !== pinned.engines[engine].fingerprint)
         problems.push(`${engine}: client fingerprint differs`)
@@ -280,6 +242,6 @@ export async function main(argv: string[]): Promise<number> {
     return problems.length ? 1 : 0
   }
   throw new Error(
-    'Usage: native-format-map snapshot --config capture.json --out snapshot.json [--check baseline.json] [--mapping mapping.json] [--mapping-out candidate.json]; diff A.json B.json --mapping mapping.json --out diff.md [--json diff.json] [--capture-before config.json --capture-after config.json]; check --config image.json --check baseline.json [--mapping mapping.json]; decisions [--snapshot data/managed-cli.json] [--overrides data/decision-overrides.json] [--out-dir data/decisions] [--verify]',
+    'Usage: native-format-map inspect --engine ENGINE --config capture.json --out client.json; snapshot --config capture.json --out snapshot.json [--check baseline.json] [--mapping mapping.json] [--mapping-out candidate.json]; diff A.json B.json --mapping mapping.json --out diff.md [--json diff.json] [--capture-before config.json --capture-after config.json]; check --config image.json --check baseline.json [--mapping mapping.json]; decisions [--snapshot data/managed-cli.json] [--overrides data/decision-overrides.json] [--out-dir data/decisions] [--verify]',
   )
 }

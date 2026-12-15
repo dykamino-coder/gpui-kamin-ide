@@ -16,7 +16,7 @@ afterEach(() => {
 
 function context(mode: string) {
   const delivered: any[] = []
-  const pendingPermissions = new Map<string, (decision: any) => void>()
+  const pendingPermissions: McpCallCtx['pendingPermissions'] = new Map()
   const ctx = {
     window: { webContents: { send: vi.fn() } }, tabId: 'tab', pendingMcpCalls: new Map(), pendingPermissions,
     permissionMode: () => mode, permissionManager: new PermissionManager(), denyMcp: vi.fn(),
@@ -32,7 +32,7 @@ it("a call that waited on the person's card reports the wait with its result", a
   const call = handleMcpCall(ctx, { requestId: 'asked', toolName: 'Bash', input: { command: 'echo hi' } })
   await vi.waitFor(() => expect(pendingPermissions.has('asked')).toBe(true))
   vi.advanceTimersByTime(42_000)
-  pendingPermissions.get('asked')!('allow')
+  pendingPermissions.get('asked')!('allow_once')
   await call
   expect(delivered[0].result).toEqual({
     content: [{ type: 'text', text: 'done' }],

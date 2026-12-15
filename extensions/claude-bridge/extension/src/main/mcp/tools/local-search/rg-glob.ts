@@ -1,22 +1,12 @@
-// ripgrep's glob meaning (gitignore-style: `--glob` overrides and ignore-file
-// lines), compiled to a JS RegExp over a `/`-separated path relative to the
-// glob's root. A port of the `ignore` crate's `GitignoreBuilder::add_line` and
-// of `globset`'s parser and regex generation (literal separator, backslash
-// escapes). Whatever differs between the ripgrep versions in use (nested or
-// empty alternates, `**` inside alternates, an unclosed class, a `\/` before
-// the trailing slash) or is a glob error returns null, and the caller hands
-// the whole search to ripgrep, so the in-process search never matches
-// "almost like" ripgrep.
-
-/** A compiled gitignore-style glob. */
+// Compile gitignore-style paths using ripgrep's globset semantics. Return null
+// for unsupported or version-dependent syntax so ripgrep decides the result.
 export interface RgGlob {
   /** Matches the root-relative path (no leading `/`). */
   regex: RegExp
   /** The line ended with `/`: it matches directories only. */
   dirOnly: boolean
-  /** globset matches bytes: `?` and classes see one byte of a non-ASCII
-   *  character, so the regex is exact only on ASCII paths. */
-  asciiOnly: boolean
+  /** A question mark or character class consumes one UTF-8 byte. */
+  bytewise: boolean
 }
 
 /** One gitignore-style line: the glob and whether it began with `!`. */
@@ -183,6 +173,12 @@ function toRegex(tokens: Token[]): string {
 const byteSensitive = (tokens: Token[]): boolean =>
   tokens.some((t) => t.k === 'any' || t.k === 'class' || (t.k === 'alt' && t.branches.some(byteSensitive)))
 
+// Latin-1 maps each UTF-8 byte to one JS character. ASCII regex syntax and
+// class ranges survive this conversion; non-ASCII class members are refused above.
+function asBytes(text: string): string {
+  return /[^\x00-\x7f]/.test(text) ? Buffer.from(text).toString('latin1') : text
+}
+
 /** globset's `Glob` for an already rewritten gitignore glob, or null. */
 function buildGlob(actual: string, dirOnly: boolean): RgGlob | null {
   let tokens: Token[]
@@ -194,14 +190,16 @@ function buildGlob(actual: string, dirOnly: boolean): RgGlob | null {
   }
   const body = tokens.length === 1 && tokens[0]!.k === 'rprefix' ? `${ANY}*` : toRegex(tokens)
   try {
-    return { regex: new RegExp(`^${body}$`, 'u'), dirOnly, asciiOnly: byteSensitive(tokens) }
+    const bytewise = byteSensitive(tokens)
+    const regex = new RegExp(`^${bytewise ? asBytes(body) : body}$`, 'u')
+    return { regex, dirOnly, bytewise }
   } catch {
     return null
   }
 }
 
-const TRAILING_WS = /\p{White_Space}+$/u
-
+// Start once per whitespace run, even for a long run before a literal.
+const TRAILING_WS = /(?<!\p{White_Space})\p{White_Space}+$/u
 /**
  * One gitignore-style line as `GitignoreBuilder::add_line` reads it: 'skip'
  * for a comment or a blank line, null when ripgrep must decide.
@@ -247,8 +245,6 @@ export function compileRgGlob(raw: string): RgGlob | null {
   return r && r !== 'skip' && !r.bang ? r.glob : null
 }
 
-/** Whether `rel` matches `g`; undefined when only ripgrep can tell. */
-export function rgGlobMatch(g: RgGlob, rel: string): boolean | undefined {
-  if (g.asciiOnly && /[^\x00-\x7f]/.test(rel)) return undefined
-  return g.regex.test(rel)
+export function rgGlobMatch(g: RgGlob, rel: string): boolean {
+  return g.regex.test(g.bytewise ? asBytes(rel) : rel)
 }

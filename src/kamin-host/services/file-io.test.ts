@@ -1,13 +1,13 @@
 // #15 — deletePath honors the recursive flag (vscode workspace.fs.delete
 // semantics): recursive:false removes files + EMPTY dirs but throws on a
 // non-empty directory; recursive (default) removes the whole tree.
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { mkdirSync, writeFileSync, existsSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { deletePath } from "./file-io.js"
+import { testDirectories } from "../test-directories.js"
+import { deletePath, listDir } from "./file-io.js"
 
-const tmp = (): string => mkdtempSync(join(tmpdir(), "kamin-fileio-"))
+const tmp = testDirectories()
 
 describe("deletePath — recursive flag (#15)", () => {
   it("recursive:false deletes a file", async () => {
@@ -43,4 +43,20 @@ describe("deletePath — recursive flag (#15)", () => {
     await deletePath(sub)
     expect(existsSync(sub)).toBe(false)
   })
+})
+
+it("lists directories first and sorts files and links by name together", async () => {
+  const dir = tmp()
+  const folder = join(dir, "subfolder")
+  mkdirSync(folder)
+  const names = ["Zoo.txt", "Ålink", "plain.txt", "élink", "bravo.txt"]
+  for (const name of names) {
+    const child = join(dir, name)
+    if (name.endsWith("link")) symlinkSync(folder, child, "junction")
+    else writeFileSync(child, "x")
+  }
+  const entries = await listDir(dir)
+  const sorted = names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+  expect(entries.map(e => e.name)).toEqual(["subfolder", ...sorted])
+  expect(entries.find(e => e.name === "élink")?.type).toBe("symlink")
 })

@@ -51,15 +51,22 @@ export function createPreviewView(options: PreviewViewOptions): PreviewView {
   async function mount(value: PreviewDescriptor, build: string): Promise<void> {
     clear()
     const generation = epoch
+    const initialProps = props
     set('mounting')
+    if (generation !== epoch) return
     const target = document.createElement('div')
     element.append(target)
     try {
-      const result = await options.render(target, value, build, fail, () => {},
-        () => { if (generation === epoch && descriptor) void mount(descriptor, fingerprint) })
+      const result = await options.render(target, value, build,
+        failure => { if (generation === epoch) fail(failure) }, () => {},
+        () => { if (generation === epoch && available && descriptor) void mount(descriptor, fingerprint) })
       if (disposed || generation !== epoch) { result.unmount(); return }
       mounted = result
-      set('ready')
+      if (descriptor && initialProps !== props) {
+        if (!result.update) return void mount(descriptor, fingerprint)
+        result.update(descriptor.props)
+      }
+      if (generation === epoch && status === 'mounting') set('ready')
     } catch (failure) { if (generation === epoch) { target.replaceChildren(); fail(failure) } }
   }
   function cancelRebuild(): void { clearTimeout(rebuild); rebuild = undefined }
@@ -97,7 +104,8 @@ export function createPreviewView(options: PreviewViewOptions): PreviewView {
     if (props !== nextProps) {
       props = nextProps
       if (mounted?.update) { try { mounted.update(descriptor.props) } catch (failure) { fail(failure) } }
-      else void mount(descriptor, state.build)
+      // A pending render consumes the latest props when its module resolves.
+      else if (status !== 'mounting') void mount(descriptor, state.build)
     }
     if (status === 'unavailable') {
       // Back: what was mounted is still valid; a mount that was abandoned runs now.

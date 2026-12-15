@@ -34,10 +34,10 @@ describe('forceSync', () => {
     })
 
     expect(mocks.resetSyncTimers).toHaveBeenCalledOnce()
-    expect(mocks.syncUserData).toHaveBeenCalledWith('ws://bridge:3456', 'owner-secret')
+    expect(mocks.syncUserData).toHaveBeenCalledWith('ws://bridge:3456', 'owner-secret', { force: true })
     expect(mocks.syncProjectData.mock.calls).toEqual([
-      ['ws://bridge:3456', 'owner-secret', 'C:\\repo'],
-      ['ws://bridge:3456', 'owner-secret', 'D:\\other'],
+      ['ws://bridge:3456', 'owner-secret', 'C:\\repo', { force: true }],
+      ['ws://bridge:3456', 'owner-secret', 'D:\\other', { force: true }],
     ])
     expect(result).toEqual({ ok: true, projectPath: 'C:\\repo' })
   })

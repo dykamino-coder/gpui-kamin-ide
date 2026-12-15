@@ -25,6 +25,8 @@ export interface ToolUseBlock {
 }
 
 export interface ToolResultBlock {
+  /** The tool returned a launch receipt. A task_notification ends this child. */
+  asyncAgentId?: string
   type: 'tool_result'
   tool_use_id: string
   content: string | ContentBlock[]

@@ -36,6 +36,22 @@ const task = {
   background: true,
   status: 'running' as const,
 }
+it('deduplicates reordered fields but publishes a terminal transition exactly once', () => {
+  fixture.shells.mockReturnValue([])
+  const publish = vi.fn()
+  const client = new ClientCommands('a', publish)
+  try {
+    client.receive({ sessionId: 's', commands: [task] })
+    client.receive({ sessionId: 's', commands: [Object.assign({ status: task.status }, task)] })
+    expect(publish).toHaveBeenCalledTimes(1)
+    client.receive({ sessionId: 's', commands: [{ ...task, status: 'completed', exitCode: 0 }] })
+    client.list('s')
+    expect(publish).toHaveBeenCalledTimes(2)
+  } finally {
+    client.dispose()
+  }
+})
+
 it('lists, reads and stops local legacy shells without any server snapshot', () => {
   fixture.shells.mockImplementation((tab) => (tab === 'a' ? [shell] : []))
   const publish = vi.fn()
@@ -102,7 +118,7 @@ it('clears only finished records from both sources without losing active tasks o
   const commands = new ClientCommands('a', publish)
   commands.receive({
     sessionId: 's',
-    commands: [task, { ...task, id: 'done', status: 'stopped', finishedAt: 8000 }],
+    commands: [task, { ...task, id: 'lost', status: 'indeterminate' }, { ...task, id: 'done', status: 'stopped', finishedAt: 8000 }],
   })
   expect(publish.mock.lastCall?.[1].commands[0]).toMatchObject({
     description: 'Legacy job',
@@ -119,7 +135,7 @@ it('clears only finished records from both sources without losing active tasks o
   commands.clear()
   commands.list('s')
   expect(fixture.clear).toHaveBeenCalledWith('a')
-  expect(publish.mock.lastCall?.[1].commands.map((item: { id: string }) => item.id)).toEqual(['shell:2', task.id])
+  expect(publish.mock.lastCall?.[1].commands.map((item: { id: string }) => item.id)).toEqual(['shell:2', task.id, 'lost'])
   expect(commands.localAction('output', shell.id)).toBe(true)
   expect(publish).toHaveBeenLastCalledWith('commands:output', {
     id: shell.id,
@@ -194,6 +210,27 @@ it('republishes a server snapshot that went stale and asks the server again', ()
     vi.advanceTimersByTime(20_000)
     expect(ask).toHaveBeenCalledTimes(1)
   } finally {
+    vi.useRealTimers()
+  }
+})
+it('drops the stale server timer on disconnect and skips shell output for list updates', () => {
+  vi.useFakeTimers()
+  const publish = vi.fn()
+  const ask = vi.fn()
+  const commands = new ClientCommands('a', publish, ask)
+  try {
+    fixture.shells.mockReturnValue([shell])
+    commands.receive({ sessionId: 'old', commands: [task] })
+    expect(fixture.shells).toHaveBeenCalledWith('a', false)
+    commands.reset()
+    vi.advanceTimersByTime(16000)
+    expect(ask).not.toHaveBeenCalled()
+    expect(publish).toHaveBeenCalledTimes(1)
+    commands.localAction('output', shell.id)
+    expect(publish).toHaveBeenLastCalledWith('commands:output', { id: shell.id, output: shell.output })
+    expect(fixture.shells).toHaveBeenLastCalledWith('a', true, shell.id)
+  } finally {
+    commands.dispose()
     vi.useRealTimers()
   }
 })

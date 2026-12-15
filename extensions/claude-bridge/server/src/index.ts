@@ -161,7 +161,7 @@ async function startup(): Promise<void> {
   // Install central upgrade handler AFTER all WS routes are registered
   installUpgradeHandler(nodeServer as any)
 
-  // Start the JSONL → SQLite sweeper. Catches up missed entries from
+  // Start the JSONL → DuckDB sweeper. Catches up missed entries from
   // ~/.claude/projects/ on boot and runs every 5 min thereafter.
   try {
     const { startJsonlSweeper } = await import('./core/stats/jsonl-sweeper')
@@ -317,10 +317,10 @@ async function shutdown(): Promise<void> {
   // Clean up standalone terminal
   cleanupTerminal()
 
-  // Close SQLite database
+  // Close the DuckDB connection pool
   try {
     const { closeDb } = await import('./core/stats/database/lifecycle')
-    closeDb()
+    await closeDb()
   } catch {}
 
   if (server) {

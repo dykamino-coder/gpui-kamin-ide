@@ -26,10 +26,32 @@ export function isBrowserHost(): boolean {
   return browserInstalled
 }
 
+// Console focus belongs to this page. A compact layout must not activate
+// the console in another window that happens to show the same chat.
+let showConsole: ((tabId: string) => void) | undefined
+export function onBrowserConsoleRequest(show: (tabId: string) => void): () => void {
+  showConsole = show
+  return () => { if (showConsole === show) showConsole = undefined }
+}
+
 /** Called by the browser entry before importing the shared renderer. */
 export function installBrowserApi(api: WebviewApi): void {
   if (typeof acquire === 'function' || browserInstalled) throw new Error('Bridge API already installed')
   if (!api.onHostMessage || !api.onDisconnect) throw new Error('Browser API requires a private receive path')
   browserInstalled = true
-  vscodeApi = api
+  vscodeApi = {
+    getState: () => api.getState(),
+    setState: state => api.setState(state),
+    onHostMessage: api.onHostMessage.bind(api),
+    onDisconnect: api.onDisconnect.bind(api),
+    postMessage(message) {
+      const frame = message as { kind?: string; channel?: string; args?: unknown[] } | null
+      if (frame?.kind === 'send' && frame.channel === 'bridge:open-console') {
+        const id = frame.args?.[0]
+        if (typeof id === 'string' && id) showConsole?.(id)
+        return
+      }
+      api.postMessage(message)
+    },
+  }
 }

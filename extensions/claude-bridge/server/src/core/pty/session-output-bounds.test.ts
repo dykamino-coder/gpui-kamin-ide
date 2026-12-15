@@ -59,6 +59,15 @@ it('does not replay 20 MiB of detached output from the private debounce buffer',
     compress: false,
   })
 })
+it('ignores the plain Claude startup title without masking real work or announcing a false stop', () => {
+  const activity = () => ws.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((f) => f.type === 'session:activity')
+  emit('\x1b]0;Claude Code\x07')
+  expect(activity()).toEqual([])
+  emit('\x1b]2;⠂ Claude Code\x1b\\')
+  emit('\x1b]0;Claude Code\x07')
+  emit('\x1b]0;✳ Claude Code\x07')
+  expect(activity().map((frame) => frame.isWorking)).toEqual([true, false])
+})
 it('bounds a synchronous output burst even before timers can run', () => {
   const chunk = 'я'.repeat(4095) + '😀'
   for (let i = 0; i < 512; i++) emit(chunk)

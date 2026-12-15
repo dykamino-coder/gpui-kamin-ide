@@ -5,10 +5,11 @@ import { hasCliXmlTags } from './utils'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { engineInfo, namingModels } from '../../signals/agent'
-import { entryOf, modelOption } from '../../lib/model-options'
+import { bundledModelName, entryOf, modelOption } from '../../lib/model-options'
 import { engineName } from '../../lib/engine-icon'
 import { EngineIcon } from '../common/EngineIcon'
 import { HookSummary } from './HookSummary'
+import './system-divider.css'
 
 function formatNumber(n: number | undefined): string {
   if (n === undefined || n === null) return '—'
@@ -38,21 +39,18 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
 
   return (
     <div
-      class="jsonl-entry"
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:var(--fs-xs)"
+      class="jsonl-entry system-divider"
     >
-      <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
       <i class="fas fa-compress" style="font-size:10px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary);font-weight:600">Conversation compacted</span>
       {parts.length > 0 && (
-        <span style="display:inline-flex;gap:10px;align-items:center;font-size:var(--fs-xs)">
+        <span class="system-divider-metrics">
           {parts.map((p, i) => <span key={i} style="color:var(--text-muted)">{p}</span>)}
         </span>
       )}
       {entry.timestamp && (
-        <span style="font-size:var(--fs-xs);color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
-      <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
   )
 }
@@ -68,20 +66,18 @@ function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const listed = typeof model === 'string' ? entryOf(model, namingModels(info.id)) : undefined
   const known = listed ? modelOption(listed, info) : undefined
   const fallback = typeof entry.content === 'string' ? entry.content.replace(/^→\s*/, '') : ''
-  const label = known?.name ?? (fallback || engineName(engine))
+  const cold = typeof model === 'string' && (!fallback || fallback === model) ? bundledModelName(info.id, model) : undefined
+  const label = known?.name ?? cold ?? (fallback || engineName(engine))
   return (
     <div
-      class="jsonl-entry"
+      class="jsonl-entry system-divider"
       data-engine-switch={typeof engine === 'string' ? engine : undefined}
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:var(--fs-xs)"
     >
-      <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
       <EngineIcon engine={engine} size={10} />
-      <span style="color:var(--text-secondary);font-weight:600">→ {label}</span>
+      <span class="system-divider-model" title={label}>→ {label}</span>
       {entry.timestamp && (
-        <span style="font-size:var(--fs-xs);color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
-      <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
   )
 }
@@ -90,8 +86,9 @@ function ApiErrorBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const retryIn = typeof entry.retryInMs === 'number' ? Math.round(entry.retryInMs) : null
   const attempt = entry.retryAttempt
   const maxRetries = entry.maxRetries
-  const cause = entry.cause ?? entry.error?.cause ?? {}
-  const code = cause.code ?? entry.error?.type ?? 'error'
+  const error = entry.error
+  const cause = entry.cause ?? (typeof error === 'string' ? undefined : error?.cause) ?? {}
+  const code = cause.code ?? (typeof error === 'string' ? error : error?.type) ?? 'error'
   const path = cause.path
   return (
     <div class="jsonl-entry jsonl-entry-system">
@@ -163,17 +160,14 @@ function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
 function PermissionsResetLine({ entry }: { entry: JsonlEntryData }): JSX.Element {
   return (
     <div
-      class="jsonl-entry"
+      class="jsonl-entry system-divider"
       data-permissions-reset=""
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:var(--fs-xs)"
     >
-      <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
       <i class="fas fa-shield-halved" style="font-size:10px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary)">{entry.content}</span>
       {entry.timestamp && (
-        <span style="font-size:var(--fs-xs);color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
-      <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
   )
 }

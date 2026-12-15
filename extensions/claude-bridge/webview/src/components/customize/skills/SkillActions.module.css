@@ -50,3 +50,9 @@
 .danger:hover {
   background: var(--tint-red-soft);
 }
+
+.error {
+  flex-basis: 100%;
+  color: var(--accent-red);
+  overflow-wrap: anywhere;
+}

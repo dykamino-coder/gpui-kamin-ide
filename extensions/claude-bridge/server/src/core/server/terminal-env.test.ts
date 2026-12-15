@@ -37,8 +37,18 @@ describe('admin terminal Antigravity sign-in', () => {
     expect(command).toContain('HOME="$BRIDGE_ANTIGRAVITY_HOME"')
     expect(command).toContain('ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli"')
     expect(command).toMatch(
-      /AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=true "\$\{BRIDGE_AGY_CLI:-agy\}"$/,
+      /AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=true "\$\{BRIDGE_AGY_CLI:-agy\}" login --no-browser$/,
     )
+  })
+  it.each([
+    ['login', 'login --no-browser'],
+    ['status', 'login --status'],
+    ['logout', 'logout'],
+  ] as const)('uses the native %s command without typing into the TUI', async (action, args) => {
+    const engine = engineDescriptor('antigravity')
+    const launch = await engine.terminal[action]!()
+    expect(launch.args.at(-1)?.endsWith(' ' + args)).toBe(true)
+    expect(launch.typeWhenReady).toBeUndefined()
   })
   it.skipIf(process.platform === 'win32')(
     'runs the pinned agy from the console when PATH finds a self-updated one first',

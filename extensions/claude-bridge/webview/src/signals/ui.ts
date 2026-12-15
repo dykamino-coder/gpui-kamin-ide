@@ -18,6 +18,7 @@ export const initFailure = signal<{ stage: string; reason: string; retry: () => 
 export const sidebarMode = signal<SidebarMode>('sessions')
 export const activeCustomizePanel = signal<CustomizePanel>(null)
 export const currentEffort = signal('high')
+export const pickedEffortByTab = signal(new Map<string, string>())
 // Default model for fresh sessions (matches the server's DEFAULT_SESSION_MODEL).
 // Opus 5.5: 1M контекст нативно (как Fable 5) — [1m]-вариантов больше нет.
 // Старые сессии сохраняют свою доступную модель, даже если её нет в picker.
@@ -87,10 +88,6 @@ export const viewerVisible = signal<boolean>(_initialViewerVisible)
 // JSONL viewer panel visibility — independent toggle.
 const _initialJsonlVisible = storage.getItem('jsonl-panel-visible') !== 'false'
 export const jsonlVisible = signal<boolean>(_initialJsonlVisible)
-
-// Installed Claude CLI skills — populated on init. Feeds slash-command autocomplete.
-export interface SkillInfo { name: string; description: string }
-export const installedSkills = signal<SkillInfo[]>([])
 
 // Server path + conversation IDs row visibility (persisted).
 // First-run default is OFF — power-user diagnostic, not needed by default.

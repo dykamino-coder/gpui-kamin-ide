@@ -72,7 +72,9 @@ function raw(items: Wire[]): Json {
   }))
 }
 export function extractProtobuf(data: Buffer, version: string, fingerprint: string): Capture {
-  const paths = new Set<string>()
+  // Keep every descriptor offset. Rescanning the entire binary for each path
+  // costs hundreds of full passes over an agy release.
+  const paths = new Map<string, number[]>()
   let dot = -1
   while ((dot = data.indexOf('.proto', dot + 1)) >= 0)
     for (let back = 1; back <= 240 && dot >= back; back++) {
@@ -81,8 +83,12 @@ export function extractProtobuf(data: Buffer, version: string, fingerprint: stri
       try {
         const [length, begin] = varint(data, at + 1)
         if (begin + length !== dot + 6) continue
-        const path = data.subarray(begin, begin + length).toString('ascii')
-        if (/^[\w./-]+\.proto$/.test(path)) paths.add(path)
+        const path = data.subarray(begin, begin + length).toString('latin1')
+        if (/^[\w./-]+\.proto$/.test(path)) {
+          const offsets = paths.get(path)
+          if (offsets) offsets.push(at)
+          else paths.set(path, [at])
+        }
       } catch {
         /* A byte sequence outside a descriptor is not a descriptor. */
       }
@@ -140,23 +146,8 @@ export function extractProtobuf(data: Buffer, version: string, fingerprint: stri
     for (const child of repeated(items, 3)) message(child.value as Buffer, `${id}.`, source)
     for (const child of repeated(items, 4)) enumeration(child.value as Buffer, `${id}.`, source)
   }
-  for (const path of [...paths].sort()) {
-    const name = Buffer.from(path)
-    let at = -1
-    while ((at = data.indexOf(name, at + 1)) >= 0) {
-      // Descriptor filename length is a varint, not a single byte.
-      let begin = -1
-      for (let back = 2; back <= 4 && at >= back; back++) {
-        const p = at - back
-        if (data[p] !== 10) continue
-        try {
-          const [length, offset] = varint(data, p + 1)
-          if (length === name.length && offset === at) begin = p
-        } catch {
-          /* not a header */
-        }
-      }
-      if (begin < 0) continue
+  for (const path of [...paths.keys()].sort()) {
+    for (const begin of paths.get(path)!) {
       try {
         const top: Wire[] = []
         for (const item of wire(data.subarray(begin, begin + 2000000), true)) {

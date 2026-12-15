@@ -9,7 +9,7 @@ import type { LogItem } from '../conversation/unified-log'
 import {
   antigravityDatabase,
   hasAntigravitySteps,
-  importedAntigravityStep,
+  antigravityImports,
   repairAntigravityJournal,
 } from './antigravity-journal'
 import { warnLog as warnLogImport } from '../logging'
@@ -148,6 +148,7 @@ it('repairs deprecated text fields in existing imports once, retaining media, re
   const seeded = await antigravityDriver.continuation!.seed!(target, foreign, context)
   if (seeded.kind !== 'seeded') throw new Error('not seeded')
   const db = new Database(antigravityDatabase(seeded.nativeId)!)
+  const imports = antigravityImports(seeded.nativeId)
   try {
     // Reproduce the old writer exactly: the text only in deprecated query=1.
     const originals = db.prepare('SELECT idx,step_payload FROM steps ORDER BY idx').all() as Array<{
@@ -180,8 +181,9 @@ it('repairs deprecated text fields in existing imports once, retaining media, re
     expect(repaired.has(1)).toBe(false)
     expect(repaired.get(9)).toEqual(fields(fields(before[0]!.step_payload).get(19)![0]!).get(9))
     expect(after.slice(1)).toEqual(before.slice(1))
-    expect(importedAntigravityStep(seeded.nativeId, 0)).toBe(true)
+    expect(imports.has(0)).toBe(true)
   } finally {
+    imports.close()
     db.close()
   }
 })
@@ -300,6 +302,7 @@ it.each([false, true])(
     )
     if (result.kind !== 'seeded') throw new Error('not seeded')
     const db = new Database(path.join(home, '.gemini', 'antigravity-cli', 'conversations', `${result.nativeId}.db`))
+    const imports = antigravityImports(result.nativeId)
     try {
       // agy 1.5.20 rejects version 0 as "conversation not found" before
       // reading any steps; version 1 resumes these same bytes (live CLI probe).
@@ -315,26 +318,20 @@ it.each([false, true])(
       expect(rows[1]!.p.includes(Buffer.from('mcp_bridge_Read'))).toBe(true)
       expect(rows.at(-1)!.p.includes(Buffer.from('FULL_RESULT_' + 'x'.repeat(70_000)))).toBe(true)
       expect(rows.at(-1)!.p.includes(Buffer.from('hello'))).toBe(true)
-      expect(importedAntigravityStep(result.nativeId, 0)).toBe(true)
+      expect(imports.has(0)).toBe(true)
       const input = path.join(home, 'transcript.jsonl'),
         output = path.join(home, 'projection.jsonl')
       fs.writeFileSync(
         input,
         JSON.stringify({ step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'look' }) + '\n',
       )
-      new AntigravityTranscript(
-        input,
-        output,
-        result.nativeId,
-        () => {},
-        [],
-        (index) => importedAntigravityStep(result.nativeId, index),
-      ).drain()
+      new AntigravityTranscript(input, output, result.nativeId, () => {}, [], imports).drain()
       expect(fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '').toBe('')
       // A rewind replaces a native row at the same index: it is a new real turn.
       db.prepare('UPDATE steps SET metadata=? WHERE idx=0').run(Buffer.from('changed'))
-      expect(importedAntigravityStep(result.nativeId, 0)).toBe(false)
+      expect(imports.has(0)).toBe(false)
     } finally {
+      imports.close()
       db.close()
     }
   },

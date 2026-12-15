@@ -5,7 +5,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { countPluginContents, countPluginLspServers, listPluginContents } from './content-scan'
+import { countPluginContents, listPluginContents } from './content-scan'
 
 export function registerContentHandlers(): void {
   ipcMain.handle('plugins:get-contents', (_event: IpcMainInvokeEvent, pluginDir: string) => {
@@ -73,8 +73,7 @@ export function registerContentHandlers(): void {
               if (fs.existsSync(candidate)) { contentDir = candidate; break }
             }
           }
-          const counts = countPluginContents(contentDir)
-          counts.lspServers = countPluginLspServers(name, marketplace || '', contentDir)
+          const counts = countPluginContents(contentDir, { name, marketplace })
 
           const depList: Array<{ name: string; requested: string; installed: boolean; enabled: boolean }> = []
           if (Array.isArray(rawDeps)) {

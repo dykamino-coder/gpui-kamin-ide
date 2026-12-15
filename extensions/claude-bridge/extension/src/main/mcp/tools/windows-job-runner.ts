@@ -45,7 +45,8 @@ let cached: string | null | undefined
 
 /** Resolved once per extension host: the install does not change under it. */
 export function windowsJobRunner(): string | null {
-  cached ??= findWindowsJobRunner({
+  if (cached !== undefined) return cached
+  cached = findWindowsJobRunner({
     platform: process.platform,
     env: process.env,
     execPath: process.execPath,

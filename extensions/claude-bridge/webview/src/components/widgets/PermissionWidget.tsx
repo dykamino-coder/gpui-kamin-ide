@@ -1,5 +1,5 @@
 import type { PermissionDecision, PermissionRequest } from '../../../shared/types'
-import { markAnswered } from '../../signals/widgets'
+import { submitQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -34,21 +34,21 @@ export function PermissionWidget({ tabId, request, answered }: PermissionWidgetP
   // (permission-resolved); a lost answer is not a vanished request.
   function answer(decision: PermissionDecision) {
     if (answered) return
-    bridge.respondPermission(request.requestId, decision, tabId)
-    markAnswered(tabId, 'permission', request.requestId)
+    submitQuestion(tabId, 'permission', request.requestId, () =>
+      bridge.respondPermission(request.requestId, decision, tabId))
   }
   const handleAllowOnce = () => answer('allow_once')
   const handleAllowSession = () => answer('allow_session')
   const handleDeny = () => answer('deny')
 
   return (
-    <div class={styles.card}>
+    <div class={styles.card} role="group" aria-label={`Permission for ${request.toolName}`} data-request-id={request.requestId}>
       <WidgetHeader icon="fas fa-shield-halved" title="Permission Required" typeBadge={categoryLabel} />
       <WidgetBody>
         <div class="widget-message" style="font-weight:600;margin-bottom:0;">
           {request.toolName}
         </div>
-        <PermissionInputSummary input={request.input} />
+        <PermissionInputSummary key={request.requestId} input={request.input} />
       </WidgetBody>
       <WidgetActions>
         <button class="widget-btn accept" onClick={handleAllowOnce} disabled={answered}>Allow</button>

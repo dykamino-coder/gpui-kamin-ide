@@ -1,14 +1,17 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./ripgrep-path', async (importOriginal) => {
   const original = await importOriginal<typeof import('./ripgrep-path')>()
   return { ...original, ripgrepPath: vi.fn(original.ripgrepPath) }
 })
 import { ripgrepPath } from './ripgrep-path'
-import { globQuery, listGlob, newestFirst, ripgrepListArgs } from './glob-tool'
+import { newestPaths } from './file-order'
+import { globQuery, listGlob, ripgrepListArgs } from './glob-tool'
+import * as local from './local-search/local-glob'
+import { warmSearch } from './warm-search'
 import { globSearch } from './file-system'
 
 const text = (r: { content: Array<{ text?: string }> }): string => r.content.map((c) => c.text ?? '').join('')
@@ -64,30 +67,35 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const rel = (files: string[]): string[] => files.map((f) => path.relative(dir, f).replace(/\\/g, '/'))
 
-for (const engine of ['ripgrep', 'fast-glob'] as const) {
+for (const engine of ['default', 'ripgrep', 'fast-glob'] as const) {
   describe(`Glob listing with ${engine}`, () => {
-    beforeAll(() => {
+    beforeEach(async (ctx) => {
+      if (engine === 'default') return
+      if (engine === 'ripgrep' && !(await ripgrepPath())) {
+        if (process.env.CI) throw new Error('ripgrep is required for Glob tests in CI')
+        return ctx.skip('ripgrep is unavailable')
+      }
+      // Small trees normally finish before either fallback is reached.
+      vi.spyOn(local, 'localGlobFiles').mockReturnValue(null)
+      vi.spyOn(warmSearch(), 'run').mockResolvedValue(null)
       if (engine === 'fast-glob') vi.mocked(ripgrepPath).mockResolvedValue(null)
     })
-    afterAll(async () => {
-      const actual = await vi.importActual<typeof import('./ripgrep-path')>('./ripgrep-path')
-      vi.mocked(ripgrepPath).mockImplementation(actual.ripgrepPath)
+    afterEach(() => {
+      vi.restoreAllMocks()
+      vi.mocked(ripgrepPath).mockReset()
     })
 
     const list = async (pattern: string, base = dir) => {
-      if (engine === 'ripgrep' && !(await ripgrepPath())) return null
-      return rel(await newestFirst((await listGlob(globQuery(pattern, base))).files))
+      return rel(await newestPaths((await listGlob(globQuery(pattern, base))).files, 0))
     }
 
     it('matches a slashless pattern at any depth, newest first, with hidden and build folders', async () => {
       const out = await list('*.ts')
-      if (!out) return
       expect(out).toEqual(['src/deep/b.ts', 'dist/e.ts', '.hidden/d.ts', 'src/a.ts', 'top.ts', 'bin/[x].ts'])
     })
 
     it('anchors a pattern with a folder and an absolute pattern to their base', async () => {
       const a = await list('src/*.ts')
-      if (!a) return
       expect(a).toEqual(['src/a.ts'])
       expect(await list(`${dir.replace(/\\/g, '/')}/src/deep/*.ts`)).toEqual(['src/deep/b.ts'])
       expect(await list('**/*.{md,ts}', path.join(dir, 'src'))).toEqual(['src/deep/c.md', 'src/deep/b.ts', 'src/a.ts'])
@@ -95,12 +103,10 @@ for (const engine of ['ripgrep', 'fast-glob'] as const) {
 
     it('lists node_modules when the pattern names it', async () => {
       const out = await list('node_modules/**/*.ts')
-      if (!out) return
       expect(out).toEqual(['node_modules/pkg/f.ts'])
     })
 
     it('stops at the listing cap', async () => {
-      if (engine === 'ripgrep' && !(await ripgrepPath())) return
       const r = await listGlob(globQuery('**/*.ts', dir), 2)
       expect(r.capped).toBe(true)
       expect(r.files).toHaveLength(2)
@@ -109,6 +115,19 @@ for (const engine of ['ripgrep', 'fast-glob'] as const) {
 }
 
 describe('Glob tool', () => {
+  it('does not retry a timed-out listing or report a partial answer as complete', async () => {
+    const noLocal = vi.spyOn(local, 'localGlobFiles').mockReturnValue(null)
+    const run = vi.spyOn(warmSearch(), 'run').mockResolvedValueOnce({
+      stdout: Buffer.from('partial.ts\0'), code: 0, stderr: '', timedOut: true, truncated: false,
+    })
+    try {
+      await expect(listGlob(globQuery('**/*.ts', dir), 1)).rejects.toThrow('Glob search timed out')
+    } finally {
+      noLocal.mockRestore()
+      run.mockRestore()
+    }
+  })
+
   it('reports a missing folder instead of an empty match', async () => {
     const r = await globSearch({ pattern: '*.ts', path: path.join(dir, 'nope') })
     expect(r.isError).toBe(true)

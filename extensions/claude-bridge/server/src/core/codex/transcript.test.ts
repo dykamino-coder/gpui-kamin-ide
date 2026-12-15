@@ -144,7 +144,7 @@ describe('CodexTranscriptProjector', () => {
   it('marks failures, interrupts, compaction and reroutes as system entries', () => {
     const entries = project(
       { ...base, kind: 'model.rerouted', turnId: 'u', from: 'a', to: 'b', reason: 'capacity' },
-      { ...base, kind: 'context.compaction', turnId: 'u', id: 'c1' },
+      { ...base, kind: 'context.compaction', turnId: 'u', id: 'c1', trigger: 'manual' },
       { ...base, kind: 'turn.completed', turnId: 'u', status: 'interrupted' },
       { ...base, kind: 'turn.completed', turnId: 'v', status: 'failed', error: { message: 'usage limit reached' } },
       { ...base, kind: 'turn.completed', turnId: 'w', status: 'completed' },
@@ -158,7 +158,7 @@ describe('CodexTranscriptProjector', () => {
       ['system', undefined, 'error', 'usage limit reached', undefined],
       ['system', undefined, 'warning', 'Unsupported codex item: plan', undefined],
     ])
-    expect(entries[1]!.compactMetadata).toEqual({ trigger: 'auto', contextExport: 'unavailable' })
+    expect(entries[1]!.compactMetadata).toEqual({ trigger: 'manual', contextExport: 'unavailable' })
   })
 
   it('renders web search as WebSearch, commandExecution as Bash, and failed tools with their error', () => {

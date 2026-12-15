@@ -1,0 +1,54 @@
+import type { IPty } from 'node-pty'
+import { warnLog } from '../logging'
+
+export const TERMINAL_STOP_GRACE_MS = 5000
+
+/** Own the stop deadline until the PTY exits or the server shuts down.
+ * Windows kill already closes the console. Calling it again can reach a
+ * recycled process ID. POSIX gets at most one escalation to SIGKILL. */
+export function terminalStop(pty: Pick<IPty, 'kill' | 'pid'>, platform = process.platform) {
+  let phase: 'running' | 'waiting' | 'forced' | 'done' = 'running'
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  function finish() {
+    phase = 'done'
+    clearTimeout(timer)
+    timer = undefined
+  }
+
+  function send(force: boolean) {
+    try {
+      if (force && platform !== 'win32') pty.kill('SIGKILL')
+      else pty.kill()
+    } catch {
+      // Exit may already be in flight. Only onExit releases the account.
+    }
+  }
+
+  function request(force: boolean) {
+    phase = force || platform === 'win32' ? 'forced' : 'waiting'
+    // Arm first: kill can synchronously deliver onExit and clear this timer.
+    timer = setTimeout(() => {
+      if (phase === 'waiting') {
+        warnLog('Terminal process ignored the stop request; killing it', { pid: pty.pid })
+        request(true)
+      } else if (phase === 'forced') {
+        warnLog('Terminal exit not confirmed after forced termination', { pid: pty.pid })
+      }
+    }, TERMINAL_STOP_GRACE_MS)
+    timer.unref?.()
+    send(force)
+  }
+
+  return {
+    finish,
+    disconnect() {
+      if (phase === 'running') request(false)
+    },
+    shutdown() {
+      const needsKill = phase === 'running' || phase === 'waiting'
+      finish()
+      if (needsKill) send(true)
+    },
+  }
+}

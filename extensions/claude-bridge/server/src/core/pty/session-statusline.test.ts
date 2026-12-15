@@ -159,8 +159,12 @@ describe('status-line script', () => {
     readSessionStatus(session, result, previous)
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ type: 'session:usage', sessionId: 's1', usage: { contextPercent: 12 } })
+    recordAccountLimits([{ ...WINDOWS[1]!, percent: 100 }], '2026-10-13T15:02:00.000Z')
     resendSessionUsage(session)
     expect(sent).toHaveLength(2)
+    expect(sent[1]).toMatchObject({
+      usage: { contextPercent: 12, windows: [{ id: 'seven_day', percent: 100 }] },
+    })
     fs.writeFileSync(result, 'x'.repeat(5000))
     readSessionStatus(session, result, previous)
     expect(sent).toHaveLength(2)
@@ -189,6 +193,54 @@ describe('account-wide limits (CLI has no rate_limits before its first response)
     ])
     expect(shown.limitsObservedAt).toBe('2026-10-14T09:00:00.000Z')
     expect(shown.contextPercent).toBe(65)
+  })
+
+  it('replaces older session limits with the newer account report while keeping local context', () => {
+    const own = parseSessionStatus({
+      ...ctxOnly(42),
+      observedAt: '2026-10-14T08:00:00.000Z',
+      rate_limits: PAYLOAD.rate_limits,
+    })!
+    const reported = '2026-10-14T09:00:00.000Z'
+    const exhausted = [{ ...WINDOWS[1]!, percent: 100 }]
+    recordAccountLimits(exhausted, reported)
+    expect(withAccountLimits(own)).toMatchObject({
+      windows: exhausted,
+      limitsObservedAt: reported,
+      contextPercent: 42,
+    })
+  })
+
+  it('does not replay expired session limits after reset', () => {
+    const own = parseSessionStatus({ ...ctxOnly(42), rate_limits: PAYLOAD.rate_limits })!
+    expect(withAccountLimits(own, WEEK * 1000)).toMatchObject({ windows: [], limitsObservedAt: null })
+  })
+
+  it('does not write an identical status file notification twice', () => {
+    const observed = new Date().toISOString()
+    recordAccountLimits(WINDOWS, observed)
+    const write = vi.spyOn(fs, 'writeFileSync')
+    try {
+      expect(recordAccountLimits(WINDOWS, observed)).toBe(false)
+      expect(write).not.toHaveBeenCalled()
+    } finally {
+      write.mockRestore()
+    }
+  })
+
+  it('retries an identical report after a failed disk write', () => {
+    const observed = new Date().toISOString()
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => {
+      throw new Error('disk full')
+    })
+    try {
+      recordAccountLimits(WINDOWS, observed)
+    } finally {
+      write.mockRestore()
+    }
+    expect(recordAccountLimits(WINDOWS, observed)).toBe(false)
+    resetAccountLimitsForTests(path.join(store, 'statusline-limits.json'))
+    expect(currentAccountLimits()?.windows).toEqual(WINDOWS)
   })
 
   it('prefers the own fresh windows of the session', () => {

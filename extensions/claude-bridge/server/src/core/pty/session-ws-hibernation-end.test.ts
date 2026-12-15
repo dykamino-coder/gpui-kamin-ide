@@ -41,7 +41,7 @@ vi.mock('../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
 vi.mock('../storage/user-storage', () => ({ resolveUserProjectPath: vi.fn((_u: string, p: string) => p) }))
 vi.mock('./claude-permissions', () => ({ publishClaudePermissions: vi.fn() }))
 vi.mock('./session-cli-control', () => ({
-  sessionCliControl: () => ({ inputReady: () => true, noteActivity: vi.fn() }),
+  sessionCliControl: () => ({ inputReady: () => true, authoritative: () => true, snapshot: vi.fn() }),
 }))
 vi.mock('./session-codex', () => ({ codexBinding: () => undefined, saveCodexChoice: vi.fn() }))
 vi.mock('./session-io', () => ({

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { inventoryReader } from './capability-sources.js'
 import { capabilityInventory } from './capability-inventory.js'
 import { assertBrowserHostReady, assertCapabilityMatrix, bridgeRoot, readMatrix } from './capability-matrix.js'
 import { MCP_TOOL_NAMES } from '../../server/src/core/pty/mcp-tools-defs.js'
@@ -57,13 +58,26 @@ test('new source APIs, channels, dynamic dispatchers and unregistered handlers f
       filter: file => fs.statSync(file).isDirectory() || /\.tsx?$/.test(file) && !/\.(test|spec)\./.test(file),
     })
   }
+  const read = inventoryReader()
+  const scan = () => capabilityInventory(fixture, read)
   const api = path.join(fixture, 'webview/shared/types.ts')
   const original = fs.readFileSync(api, 'utf8')
   fs.writeFileSync(api, original.replace('export interface KaminBridgeApi {', 'export interface KaminBridgeApi {\n futureApi(): void'))
-  assert.throws(() => assertCapabilityMatrix(capabilityInventory(fixture), matrix, fixture), /api:futureApi/)
+  assert.throws(() => assertCapabilityMatrix(scan(), matrix, fixture), /api:futureApi/)
   fs.writeFileSync(api, original.replace('export interface KaminBridgeApi {', 'export interface KaminBridgeApi extends FutureApi {'))
-  assert.throws(() => capabilityInventory(fixture), /Unclassified inherited API members/)
+  assert.throws(() => scan(), /Unclassified inherited API members/)
   fs.writeFileSync(api, original)
+  const sessions = path.join(fixture, 'extension/src/sessions-bridge.ts')
+  const desktop = fs.readFileSync(sessions, 'utf8')
+  const inject = (arg: string) => fs.writeFileSync(sessions, desktop.replace('install(): void {',
+    `install(): void { this.onIpc(${arg}, () => {})`))
+  inject("'future-session-channel'")
+  const extra = scan()
+  assert.equal(extra.find(item => item.id === 'send:future-session-channel')?.sources[0]?.shared, false)
+  assert.throws(() => assertCapabilityMatrix(extra, matrix, fixture), /future-session-channel/)
+  inject('unknownChannel')
+  assert.throws(() => scan(), /Unclassified dynamic IPC registration/)
+  fs.writeFileSync(sessions, desktop)
   const probe = path.join(fixture, 'extension/src/main/mcp/tools/capability-probe.ts')
   fs.writeFileSync(probe, `
     import { ipcMain } from '@kaminide/host-compat'
@@ -74,14 +88,14 @@ test('new source APIs, channels, dynamic dispatchers and unregistered handlers f
     export async function futureHandler(input: Record<string, unknown>): Promise<McpResult> { return { content: [] } }
     export const futureArrow: ToolHandler = async input => ({ content: [] })
   `)
-  const changed = capabilityInventory(fixture)
+  const changed = scan()
   for (const id of ['invoke:future-invoke', 'send:future-send', 'event:future-event', 'handler:futureHandler', 'handler:futureArrow',
     'forward:extension/src/main/mcp/tools/capability-probe.ts#dynamicChannel']) {
     assert.ok(changed.some(item => item.id === id), `Inventory omitted ${id}`)
   }
   assert.throws(() => assertCapabilityMatrix(changed, matrix, fixture), /future-invoke/)
   fs.writeFileSync(probe, `ipcMain.handle(unknownChannel, () => true)`)
-  assert.throws(() => capabilityInventory(fixture), /Unclassified dynamic IPC registration/)
+  assert.throws(() => scan(), /Unclassified dynamic IPC registration/)
   fs.writeFileSync(probe, '')
   const adapter = path.join(fixture, 'workspace/src/capability-probe.ts')
   fs.writeFileSync(adapter, `
@@ -89,7 +103,7 @@ test('new source APIs, channels, dynamic dispatchers and unregistered handlers f
     const SENDS = new Set(['future-adapter-send'])
     const EVENTS = new Set(['future-adapter-event'])
   `)
-  const adapters = capabilityInventory(fixture)
+  const adapters = scan()
   for (const id of ['invoke:future-adapter-invoke', 'send:future-adapter-send', 'event:future-adapter-event']) {
     assert.ok(adapters.some(item => item.id === id), `Inventory omitted dispatch set ${id}`)
   }
@@ -101,13 +115,17 @@ test('new source APIs, channels, dynamic dispatchers and unregistered handlers f
       default: break
     }
   `)
-  const routes = capabilityInventory(fixture)
+  const routes = scan()
   for (const id of ['route:future-reversed-route', 'route:future-switch-route']) {
     assert.ok(routes.some(item => item.id === id), `Inventory omitted dispatcher ${id}`)
   }
   assert.throws(() => assertCapabilityMatrix(routes, matrix, fixture), /future-reversed-route/)
+  fs.writeFileSync(adapter, fs.readFileSync(adapter, 'utf8').replace('future-switch-route', 'edited-switch-route'))
+  const edited = scan()
+  assert.ok(edited.some(item => item.id === 'route:edited-switch-route'))
+  assert.ok(!edited.some(item => item.id === 'route:future-switch-route'))
   fs.writeFileSync(adapter, 'switch (frame.channel) { case unknownChannel: break }')
-  assert.throws(() => capabilityInventory(fixture), /Unclassified channel case/)
+  assert.throws(() => scan(), /Unclassified channel case/)
 })
 
 test('declared readiness rejects pending adapters and cannot be bypassed by deleting requirements', () => {

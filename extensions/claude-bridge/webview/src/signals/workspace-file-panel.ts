@@ -17,8 +17,7 @@ export function installWorkspaceFilePanel(): () => void {
     const modes = previewModeByPath.value
     const attach = attachActiveFile.value
     if (!ready || applying) return
-    const state: FilePanelState = { version: 1, tabs: Object.fromEntries([...files].map(([id, list]) => {
-      const paths = list.map(f => f.path)
+    const state: FilePanelState = { version: 1, tabs: Object.fromEntries([...files].map(([id, paths]) => {
       const selected = active.get(id)
       const path = selected && paths.includes(selected) ? selected : null
       const selection = selections.get(id)
@@ -41,10 +40,7 @@ export function installWorkspaceFilePanel(): () => void {
       batch(() => {
         if (retained?.panel !== undefined) {
           const state = readFilePanelState(retained.panel)
-          // Retain transient mtime/dirty indicators for mounted editors. They
-          // are refreshed from disk and are not file content or host drafts.
-          openFilesByTab.value = new Map(Object.entries(state.tabs).map(([id, tab]) => [id, tab.files.map(path =>
-            getOpenFiles(id).find(f => f.path === path) ?? { path, mtimeMs: 0, dirty: false })]))
+          openFilesByTab.value = new Map(Object.entries(state.tabs).map(([id, tab]) => [id, tab.files]))
           activeFileByTab.value = new Map(Object.entries(state.tabs).map(([id, tab]) => [id, tab.active]))
           activeSelectionByTab.value = new Map(Object.entries(state.tabs).map(([id, tab]) => [id, tab.selection]))
           previewModeByPath.value = new Map(state.previewModes)

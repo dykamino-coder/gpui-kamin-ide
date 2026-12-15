@@ -58,6 +58,8 @@ it('admits a full workspace burst alongside long history and visibly explains ev
   let rows = 0
   const unsubscribe = sub('jsonl-entries', (_id, entries) => { rows += (entries as unknown[]).length })
   for (let i = 0; i < 1000; i++) host.receive({ kind: 'event', channel: 'jsonl-entries', args: ['tab-0', Array(100).fill({ type: 'assistant' })] })
+  expect(100_000 - rows).toBeLessThan(600) // fewer than six frames may await paint
+  vi.advanceTimersByTime(40)
   expect(rows).toBe(100_000)
   expect(frames).toHaveLength(1500)
   expect(showToast).not.toHaveBeenCalled()

@@ -17,9 +17,10 @@ import {
 } from '../utils/command-runtime'
 import { resolveWorkingDirectory } from '../utils/working-directory'
 import { scriptInvocation, type ScriptInvocation } from '../utils/script-file'
-import { startWarmShell, takeWarmShell, warmKey } from '../mcp/tools/warm-shell'
+import { tryWarmShell, warmKey } from '../mcp/tools/warm-shell'
 import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from './direct-node'
-import { endProcessTree } from '../../../../server/src/shared/process-tree'
+import { collectHookResult, type HookProcessResult } from '../../../../server/src/shared/hook-process'
+export { HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS } from '../../../../server/src/shared/hook-process'
 
 export interface HookExecuteRequest {
   type: 'hook:execute'
@@ -40,37 +41,11 @@ export interface HookExecuteRequest {
 export interface HookExecuteResponse {
   type: 'hook:response'
   requestId: string
-  result: {
-    stdout: string
-    stderr: string
-    exitCode: number
-    outcome: 'success' | 'error' | 'timeout' | 'cancelled'
-    jsonOutput?: Record<string, unknown>
-    durationMs: number
-  }
+  result: HookProcessResult
 }
 
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 minutes.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
-/** Characters kept per hook stream; a runaway hook must not grow them unbounded. */
-export const HOOK_OUTPUT_CAP = 1024 * 1024
-/** How long an exited hook's result waits for its output pipes to end. */
-export const HOOK_OUTPUT_DRAIN_MS = 1000
-
-/** Keeps the first HOOK_OUTPUT_CAP characters and counts what it dropped. */
-function boundedText(): { text: string; dropped: number; add(chunk: string): void } {
-  const state = {
-    text: '',
-    dropped: 0,
-    add(chunk: string): void {
-      const room = HOOK_OUTPUT_CAP - state.text.length
-      if (room > 0) state.text += chunk.slice(0, room)
-      state.dropped += Math.max(0, chunk.length - Math.max(0, room))
-    },
-  }
-  return state
-}
-
 function portableBasename(value: string): string {
   return value.split(/[\\/]/).filter(Boolean).at(-1) ?? value
 }
@@ -129,20 +104,13 @@ function powerShellEnvPlaceholders(command: string): string {
     .replace(/\$\{CLAUDE_PROJECT_DIR\}/g, '${env:CLAUDE_PROJECT_DIR}')
 }
 
-/** A timed-out hook ends with everything it started, bounded even when the
- *  host's WMI does not answer (server/src/shared/process-tree.ts). */
-async function killProcessTree(proc: ChildProcess): Promise<void> {
-  await endProcessTree(proc)
-}
-
 /** A Bash hook runs in a shell started after the previous run of the same
  *  hook environment, like the Bash tool's warm shell: the hook fires around
  *  every tool call, and a cold Git Bash costs ~100 ms on Windows each time.
  *  The script still starts fresh in its own process; stdin carries the input. */
 function warmHookShell(shell: ResolvedShell, scriptPath: string, cwd: string, env: NodeJS.ProcessEnv): ChildProcess | null {
-  if (shell.kind !== 'bash' || process.env.KAMIN_WARM_SHELL === '0') return null
-  const child = takeWarmShell(warmKey(shell.bin, shell.args, env), shell.bin, shell.args, 'bash-hook', env)
-  return child && startWarmShell(child, toPosixShellPath(cwd), toPosixShellPath(scriptPath), true)
+  if (shell.kind !== 'bash') return null
+  return tryWarmShell('bash-hook', shell.bin, shell.args, env, toPosixShellPath(cwd), toPosixShellPath(scriptPath))
 }
 
 export async function executeHook(
@@ -170,12 +138,7 @@ export async function executeHook(
   let command = req.command
   let args = req.args
   const pluginEnv: Record<string, string> = {}
-  if (execForm) {
-    command = command.replace(/\$\{CLAUDE_PROJECT_DIR\}/g, cwd)
-    args = args?.map(arg => arg.replace(/\$\{CLAUDE_PROJECT_DIR\}/g, cwd))
-  } else if (shell?.kind === 'powershell') {
-    command = powerShellEnvPlaceholders(command)
-  }
+  if (shell?.kind === 'powershell') command = powerShellEnvPlaceholders(command)
   if (req.pluginId) {
     const pluginRoot = execution.verifiedPluginRoot ?? (await loadInstalledPluginsMap()).get(req.pluginId)?.installPath
     if (!pluginRoot || !fs.existsSync(pluginRoot)) {
@@ -201,13 +164,7 @@ export async function executeHook(
     // quoting remains the plugin author's responsibility instead of ours.
     if (execForm) {
       command = substituteUserConfig(command, options)
-        .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot)
-        .replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, dataDir)
-        .replace(/\$\{CLAUDE_PROJECT_DIR\}/g, cwd)
-      args = args?.map(arg => substituteUserConfig(arg, options)
-        .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot)
-        .replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, dataDir)
-        .replace(/\$\{CLAUDE_PROJECT_DIR\}/g, cwd))
+      args = args?.map(arg => substituteUserConfig(arg, options))
     }
     for (const [key, value] of Object.entries(options)) {
       pluginEnv[`CLAUDE_PLUGIN_OPTION_${key.toUpperCase()}`] = String(value)
@@ -236,123 +193,46 @@ export async function executeHook(
     if (env) direct = { args: nodeArgs, env }
     else captureEnv(key, () => executeHook({ ...req, command: ENV_PROBE_COMMAND, payload: {} }, fallbackCwd, { ...execution, shellOnly: true }))
   }
-  if (execForm) command = nativeNodeCommand(command)
-  else command = shellNodeShim(shell!) + command
+  if (execForm) {
+    const expand = (value: string) => value.replace(/\$\{(CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT|CLAUDE_PLUGIN_DATA)\}/g,
+      (match, key) => pluginEnv[key] ?? match)
+    command = nativeNodeCommand(expand(command))
+    args = args?.map(expand)
+  } else command = shellNodeShim(shell!) + command
 
   // The hook reads the directory it really runs in, not a container path.
   const payload = {
     ...localizeHookPayload(req.payload, req.env?.KAMIN_CACHE_DIR ?? process.env.KAMIN_CACHE_DIR),
     cwd,
   }
-  return new Promise((resolve) => {
-    let proc: import('node:child_process').ChildProcess
-    let settled = false
-    let script: ScriptInvocation | undefined
-    const finish = (result: HookExecuteResponse['result']): void => {
-      if (settled) return
-      settled = true
-      resolve(result)
-    }
-    try {
-      // A shell-form command of any length runs from a file: Git Bash cuts
-      // long command-line arguments without an error.
-      if (!execForm && !direct) script = scriptInvocation(shell!.kind, shell!.args, command)
-      const spawnOptions = (env: NodeJS.ProcessEnv) => ({
-        cwd,
-        env,
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'],
-        detached: process.platform !== 'win32',
-      })
-      proc = direct
-        ? spawn(process.execPath, direct.args, spawnOptions(direct.env))
-        : execForm
-          ? spawn(command, args ?? [], spawnOptions(hookEnv))
-          : warmHookShell(shell!, script!.file.path, cwd, hookEnv) ?? spawn(shell!.bin, script!.args, spawnOptions(hookEnv))
-    } catch (err) {
-      script?.file.dispose()
-      finish({
-        stdout: '', stderr: `spawn failed: ${err instanceof Error ? err.message : String(err)}`,
-        exitCode: 127, outcome: 'error', durationMs: Date.now() - start,
-      })
-      return
-    }
-    if (script) {
-      const dispose = script.file.dispose
-      proc.once('exit', dispose)
-      proc.once('error', dispose)
-    }
-
-    const stdoutCap = boundedText()
-    const stderrCap = boundedText()
-    // setEncoding decodes across chunk boundaries; per-chunk toString split
-    // multi-byte characters into U+FFFD.
-    proc.stdout?.setEncoding('utf8')
-    proc.stderr?.setEncoding('utf8')
-    proc.stdout?.on('data', (d: string) => stdoutCap.add(d))
-    proc.stderr?.on('data', (d: string) => stderrCap.add(d))
-    const streams = (): { stdout: string; stderr: string } => ({
-      stdout: stdoutCap.text,
-      // A cut stdout is reported, never passed on as the hook's whole output.
-      stderr: stderrCap.text +
-        (stdoutCap.dropped ? `\n[hook stdout exceeded ${HOOK_OUTPUT_CAP} characters; ${stdoutCap.dropped} were dropped]` : '') +
-        (stderrCap.dropped ? `\n[hook stderr exceeded ${HOOK_OUTPUT_CAP} characters; ${stderrCap.dropped} were dropped]` : ''),
+  let proc: ChildProcess
+  let script: ScriptInvocation | undefined
+  try {
+    // A shell-form command of any length runs from a file: Git Bash cuts
+    // long command-line arguments without an error.
+    if (!execForm && !direct) script = scriptInvocation(shell!.kind, shell!.args, command)
+    const spawnOptions = (env: NodeJS.ProcessEnv) => ({
+      cwd,
+      env,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
     })
-
-    const killer = setTimeout(() => {
-      void killProcessTree(proc)
-      const { stdout, stderr } = streams()
-      finish({
-        stdout, stderr: stderr + `\n[hook killed after ${timeoutMs}ms]`,
-        exitCode: 124, outcome: 'timeout', durationMs: Date.now() - start,
-      })
-    }, timeoutMs)
-
-    // `exit` can arrive before the last output: only `close` means the pipes
-    // have ended (BR-18B). A background child of the hook may keep them open,
-    // so after `exit` the result waits for `close` only for a short window.
-    let drain: ReturnType<typeof setTimeout> | undefined
-    const report = (code: number | null): void => {
-      clearTimeout(killer)
-      clearTimeout(drain)
-      const { stdout, stderr } = streams()
-      let jsonOutput: Record<string, unknown> | undefined
-      if (code === 0 && !stdoutCap.dropped) {
-        try {
-          const trimmed = stdout.trim()
-          if (trimmed.startsWith('{')) jsonOutput = JSON.parse(trimmed)
-        } catch { /* not JSON, keep raw stdout */ }
-      }
-      finish({
-        stdout, stderr,
-        exitCode: code ?? 0,
-        outcome: code === 0 ? 'success' : 'error',
-        jsonOutput,
-        durationMs: Date.now() - start,
-      })
+    proc = direct
+      ? spawn(process.execPath, direct.args, spawnOptions(direct.env))
+      : execForm
+        ? spawn(command, args ?? [], spawnOptions(hookEnv))
+        : warmHookShell(shell!, script!.file.path, cwd, hookEnv) ?? spawn(shell!.bin, script!.args, spawnOptions(hookEnv))
+  } catch (err) {
+    script?.file.dispose()
+    return {
+      stdout: '', stderr: `spawn failed: ${err instanceof Error ? err.message : String(err)}`,
+      exitCode: 127, outcome: 'error', durationMs: Date.now() - start,
     }
-    let exitCode: number | null = null
-    proc.on('exit', (code) => {
-      clearTimeout(killer)
-      exitCode = code
-      drain = setTimeout(() => report(code), HOOK_OUTPUT_DRAIN_MS)
-    })
-    proc.on('close', (code) => report(code ?? exitCode))
-
-    proc.on('error', (err) => {
-      clearTimeout(killer)
-      clearTimeout(drain)
-      const { stdout, stderr } = streams()
-      finish({
-        stdout, stderr: stderr + `\nspawn error: ${err.message}`,
-        exitCode: 127, outcome: 'error', durationMs: Date.now() - start,
-      })
-    })
-
-    proc.stdin?.on('error', () => { /* ignore EPIPE when the hook exits without reading stdin */ })
-    try {
-      proc.stdin?.write(JSON.stringify(payload))
-      proc.stdin?.end()
-    } catch { /* ignore EPIPE */ }
-  })
+  }
+  if (script) {
+    proc.once('exit', script.file.dispose)
+    proc.once('error', script.file.dispose)
+  }
+  return collectHookResult(proc, payload, start, timeoutMs)
 }

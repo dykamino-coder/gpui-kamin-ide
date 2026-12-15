@@ -97,6 +97,26 @@ describe('ending a process tree on Windows', () => {
   })
 })
 
+it.each([true, false])('checks POSIX group exit promptly and respects short deadlines (exit=%s)', async (exits) => {
+  vi.useFakeTimers()
+  const start = Date.now()
+  const kill = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+    if (pid === -4242 && signal === 0 && exits && Date.now() > start) {
+      throw Object.assign(new Error('gone'), { code: 'ESRCH' })
+    }
+    return true
+  })
+  try {
+    const ended = endProcessTree(root(), { platform: 'linux', deadlineMs: 9 })
+    await vi.runAllTimersAsync()
+    expect(await ended).toMatchObject({ tree: exits, via: 'tree' })
+    expect(Date.now() - start).toBeLessThanOrEqual(exits ? 3 : 9)
+    if (!exits) expect(Date.now() - start).toBe(9)
+  } finally {
+    kill.mockRestore()
+  }
+})
+
 describe.skipIf(process.platform === 'win32')('ending a process tree on POSIX', () => {
   it('kills the group and confirms it empty', async () => {
     const child = realSpawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {

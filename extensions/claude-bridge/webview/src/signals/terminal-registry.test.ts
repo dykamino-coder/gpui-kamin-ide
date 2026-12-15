@@ -127,3 +127,13 @@ it('a hidden document stops counting: no CLI waits for it, and what piles up is 
   expect(writes[1]!.data).toContain('skipped')
   expect(reports.at(-1), 'shown again, it reports what it drew').toEqual(['t', 41])
 })
+it('drains many small frames and reports only complete ones at a chunk boundary', () => {
+  for (let i = 1; i <= 50000; i++) queueTerminalOutput('t', entry, 'abcdef', i)
+  frame()
+  writes[0]!.done!()
+  expect(reports).toEqual([['t', 43690]])
+  writes[1]!.done!()
+  expect(reports).toEqual([['t', 43690], ['t', 50000]])
+  expect(writes.map(w => w.data).join('')).toBe('abcdef'.repeat(50000))
+  expect(entry.pendingBytes).toBe(0)
+})

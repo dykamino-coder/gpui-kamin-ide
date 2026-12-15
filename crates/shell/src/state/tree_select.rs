@@ -32,12 +32,20 @@ impl RootView {
         });
     }
 
-    pub(crate) fn run_modal_action(&mut self, modal: Modal, input: Option<String>) {
+    pub(crate) fn run_modal_action(
+        &mut self,
+        modal: Modal,
+        input: Option<String>,
+        cx: &mut gpui::Context<Self>,
+    ) {
         let tx = self.tx.clone();
         match modal.action {
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
+            ModalAction::QuitWithoutSaving => self.finish_quit(cx),
+            ModalAction::OverwriteEditor { editor, disk } => self.save_revision(editor, disk, cx),
+            ModalAction::DiscardEditorTabs(tabs) => self.finish_editor_close(&tabs),
             ModalAction::RemoveLegacyBridge => {
                 // Порядок оригинала: СНАЧАЛА реимпорт сессий (пока конфиг жив),
                 // затем uninstall. Блокирующий `cmd /C <uninstaller>` уводим в

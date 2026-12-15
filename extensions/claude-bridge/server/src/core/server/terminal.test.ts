@@ -1,34 +1,9 @@
 import { EventEmitter } from 'node:events'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createServer, type Server } from 'node:http'
+import { describe, expect, it, vi } from 'vitest'
+import { connect, mocks } from './terminal-fixture'
+import { createServer } from 'node:http'
 import { WebSocket } from 'ws'
-
-const mocks = vi.hoisted(() => ({
-  route: null as any,
-  spawn: vi.fn(),
-  release: vi.fn(async () => {}),
-  acquire: vi.fn(),
-}))
-vi.mock('./ws', () => ({
-  registerWsRoute: (_path: string, wss: unknown) => {
-    mocks.route = wss
-  },
-}))
-vi.mock('node-pty', () => ({ spawn: mocks.spawn }))
-vi.mock('../codex/codex-runtime', () => ({
-  codexRuntime: () => ({ home: '/bridge/account', acquireTerminal: mocks.acquire }),
-}))
-// The host's real launcher (for example node + codex.js on Windows) would prefix the argv under test.
-vi.mock('../codex/binary', () => ({ resolveCodexCommand: () => ({ command: 'codex', args: [] }) }))
-import { attachTerminalWebSocket, cleanupTerminal, getTerminalSessionCount, TERMINAL_STOP_GRACE_MS } from './terminal'
-
-afterEach(() => {
-  cleanupTerminal()
-  vi.clearAllTimers()
-  vi.useRealTimers()
-  vi.unstubAllEnvs()
-  vi.clearAllMocks()
-})
+import { attachTerminalWebSocket } from './terminal'
 
 describe('terminal output at process exit', () => {
   it('delivers the pending tail to a real WebSocket client before exit', async () => {
@@ -92,6 +67,24 @@ describe('terminal output at process exit', () => {
       else expect(mocks.acquire).not.toHaveBeenCalled()
     },
   )
+
+  it('reuses two timers across a burst and flushes at the original deadline', async () => {
+    const { ws, process } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    const timer = vi.spyOn(globalThis, 'setTimeout')
+    try {
+      for (let i = 0; i < 32; ++i) {
+        process.emit('data', 'x')
+        expect(ws.send).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(1)
+      }
+      expect(timer).toHaveBeenCalledTimes(2)
+      expect(ws.send.mock.calls.map(([frame]) => JSON.parse(frame))).toEqual([{ type: 'output', data: 'x'.repeat(32) }])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      timer.mockRestore()
+    }
+  })
 
   it('does not repeat output already sent by the debounce timer', async () => {
     const { ws, process } = await connect('?engine=claude&command=interactive')
@@ -204,232 +197,6 @@ describe('terminal redraw', () => {
   })
 })
 
-describe('a console whose browser left', () => {
-  it('stays counted until its process really exits', async () => {
-    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
-    vi.useFakeTimers()
-    expect(getTerminalSessionCount()).toBe(1)
-    ws.emit('close')
-    expect(pty.kill).toHaveBeenCalledOnce()
-    expect(getTerminalSessionCount()).toBe(1)
-    process.emit('exit', { exitCode: 0 })
-    expect(getTerminalSessionCount()).toBe(0)
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it('kills a process that ignores the stop request and reports one that survives even that', async () => {
-    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
-    vi.useFakeTimers()
-    ws.emit('close')
-    ws.emit('close')
-    vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS - 1)
-    expect(pty.kill).toHaveBeenCalledOnce()
-    vi.advanceTimersByTime(1)
-    expect(pty.kill).toHaveBeenCalledTimes(2)
-    if (globalThis.process.platform !== 'win32') expect(pty.kill).toHaveBeenLastCalledWith('SIGKILL')
-    vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS)
-    expect(pty.kill).toHaveBeenCalledTimes(2)
-    expect(getTerminalSessionCount()).toBe(1)
-    process.emit('exit', { exitCode: 137 })
-    expect(getTerminalSessionCount()).toBe(0)
-    expect(mocks.release).toHaveBeenCalledOnce()
-  })
-
-  it('is ended without grace when the server shuts down', async () => {
-    const { ws, pty } = await connect('?engine=codex&command=interactive')
-    vi.useFakeTimers()
-    ws.emit('close')
-    cleanupTerminal()
-    expect(pty.kill).toHaveBeenCalledTimes(2)
-    expect(getTerminalSessionCount()).toBe(0)
-  })
-})
-
-async function connect(query = '') {
-  const process = new EventEmitter()
-  const pty = {
-    kill: vi.fn(),
-    write: vi.fn(),
-    resize: vi.fn(),
-    pause: vi.fn(),
-    resume: vi.fn(),
-    onData: (fn: (...args: any[]) => void) => process.on('data', fn),
-    onExit: (fn: (...args: any[]) => void) => process.on('exit', fn),
-  }
-  mocks.spawn.mockReturnValue(pty)
-  mocks.acquire.mockResolvedValue(mocks.release)
-  const ws = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn(), close: vi.fn() })
-  attachTerminalWebSocket(null as unknown as Server)
-  mocks.route.emit('connection', ws, { url: `/ws/terminal${query}` })
-  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
-  return { ws, pty, process }
-}
-
-describe('terminal launch contract', () => {
-  it.each([
-    '',
-    'engine=unknown&command=interactive',
-    'engine=claude&command=unknown',
-    'engine=codex',
-    'command=interactive',
-  ])('closes an unknown or incomplete pair without spawning a shell: %s', async (query) => {
-    const ws = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() })
-    attachTerminalWebSocket(null as unknown as Server)
-    mocks.route.emit('connection', ws, { url: `/ws/terminal?${query}` })
-    await vi.waitFor(() => expect(ws.close).toHaveBeenCalledOnce())
-    expect(mocks.spawn).not.toHaveBeenCalled()
-    expect(mocks.acquire).not.toHaveBeenCalled()
-    expect(JSON.parse(ws.send.mock.calls[0]![0])).toMatchObject({
-      type: 'error',
-      data: expect.stringContaining('Unknown'),
-    })
-  })
-  it.each(['interactive', 'usage'])('launches Codex %s in the leased foreground process', async (command) => {
-    await connect(`?engine=codex&command=${command}`)
-    expect(mocks.acquire).toHaveBeenCalledOnce()
-    expect(mocks.spawn.mock.calls[0]![1]).toEqual(['--no-daemon'])
-  })
-  it('keeps the read-only Codex login status invocation unchanged', async () => {
-    await connect('?engine=codex&command=status')
-    expect(mocks.spawn.mock.calls[0]![1]).toEqual(['login', 'status'])
-  })
-  it('passes the actual shared runtime CODEX_HOME to the Codex driver, overriding inherited personal settings', async () => {
-    vi.stubEnv('CODEX_HOME', '/personal/account')
-    await connect('?engine=codex&command=interactive')
-    expect(mocks.spawn.mock.calls[0]![2].env.CODEX_HOME).toBe('/bridge/account')
-  })
-  it('launches resume directly under an exclusive lease, held past disconnect until process exit', async () => {
-    const { ws, pty, process } = await connect('?engine=codex&command=resume')
-    expect(mocks.acquire).toHaveBeenCalledOnce()
-    expect(mocks.spawn.mock.calls[0]![1]).toEqual(['--no-daemon', 'resume', '--last'])
-    expect(mocks.spawn.mock.calls[0]![2].env.CODEX_HOME).toBe('/bridge/account')
-    ws.emit('close')
-    expect(pty.kill).toHaveBeenCalledOnce()
-    expect(mocks.release).not.toHaveBeenCalled()
-    process.emit('exit', { exitCode: 0 })
-    await vi.waitFor(() => expect(mocks.release).toHaveBeenCalledOnce())
-  })
-  it('never spawns a CLI when another account writer owns the home', async () => {
-    mocks.acquire.mockRejectedValueOnce(new Error('home is busy'))
-    const ws = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() })
-    attachTerminalWebSocket(null as unknown as Server)
-    mocks.route.emit('connection', ws, { url: '/ws/terminal?engine=codex&command=interactive' })
-    await vi.waitFor(() => expect(ws.close).toHaveBeenCalledOnce())
-    expect(mocks.spawn).not.toHaveBeenCalled()
-    expect(JSON.parse(ws.send.mock.calls[0]![0]).data).toContain('home is busy')
-  })
-})
-
-describe('a console action that types a TUI command', () => {
-  /** The Antigravity Usage console with a fake CLI; `frames` — what the browser got. */
-  async function usageConsole(write = vi.fn()) {
-    const events = new EventEmitter()
-    mocks.spawn.mockReturnValue({
-      kill: vi.fn(),
-      write,
-      onData: (fn: (...args: any[]) => void) => events.on('data', fn),
-      onExit: (fn: (...args: any[]) => void) => events.on('exit', fn),
-    })
-    const server = createServer()
-    attachTerminalWebSocket(server)
-    const route = mocks.route
-    server.on('upgrade', (request, socket, head) => {
-      route.handleUpgrade(request, socket, head, (ws: WebSocket) => route.emit('connection', ws, request))
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const port = (server.address() as { port: number }).port
-    const client = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal?engine=antigravity&command=usage`)
-    const frames: { type: string; data?: string }[] = []
-    client.on('message', (raw) => frames.push(JSON.parse(String(raw))))
-    await new Promise<void>((resolve, reject) => client.once('open', resolve).once('error', reject))
-    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
-    const close = async () => {
-      client.terminate()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-      route.close()
-    }
-    return { events, write, client, frames, close }
-  }
-  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-  it('types the command once after the prompt, the text and Enter apart', async () => {
-    const cli = await usageConsole()
-    try {
-      cli.events.emit('data', 'Signing in...')
-      await pause(400)
-      expect(cli.write).not.toHaveBeenCalled()
-      cli.events.emit('data', '\x1b[2m? for \x1b[0mshortcuts')
-      cli.events.emit('data', '? for shortcuts')
-      await vi.waitFor(() => expect(cli.write.mock.calls).toEqual([['/usage'], ['\r']]))
-      await pause(400)
-      expect(cli.write).toHaveBeenCalledTimes(2)
-    } finally {
-      await cli.close()
-    }
-  })
-
-  it('finds a prompt drawn with cursor moves and window titles instead of spaces', async () => {
-    const cli = await usageConsole()
-    try {
-      cli.events.emit('data', '\x1b]0;agy\x07\x1b[3;1H?\x1b[1Cfor\x1b')
-      cli.events.emit('data', '[1Cshort\x1b[0Kcuts')
-      await vi.waitFor(() => expect(cli.write.mock.calls).toEqual([['/usage'], ['\r']]))
-    } finally {
-      await cli.close()
-    }
-  })
-
-  it('leaves the command to the user who typed first', async () => {
-    const cli = await usageConsole()
-    try {
-      cli.client.send(JSON.stringify({ type: 'input', data: 'x', user: true }))
-      await vi.waitFor(() => expect(cli.write).toHaveBeenCalledWith('x'))
-      cli.events.emit('data', '? for shortcuts')
-      await pause(800)
-      expect(cli.write.mock.calls).toEqual([['x']])
-    } finally {
-      await cli.close()
-    }
-  })
-
-  it("keeps typing after the terminal answers the CLI's queries by itself", async () => {
-    const cli = await usageConsole()
-    try {
-      // xterm.js replies to device-attributes and colour queries and reports focus.
-      for (const data of ['\x1b[?1;2c', '\x1b]11;rgb:0a0a/0c0c/0f0f\x1b\\', '\x1b[I'])
-        cli.client.send(JSON.stringify({ type: 'input', data }))
-      await vi.waitFor(() => expect(cli.write).toHaveBeenCalledTimes(3))
-      cli.events.emit('data', '? for shortcuts')
-      await vi.waitFor(() => expect(cli.write.mock.calls.slice(3)).toEqual([['/usage'], ['\r']]))
-    } finally {
-      await cli.close()
-    }
-  })
-
-  it('shows "Type /usage" when the console cannot take the command', async () => {
-    const write = vi.fn(() => {
-      throw new Error('EIO: pty closed')
-    })
-    const cli = await usageConsole(write)
-    try {
-      cli.events.emit('data', '? for shortcuts')
-      // A frame of its own: written into the stream, the TUI's next redraw would erase it.
-      await vi.waitFor(() =>
-        expect(cli.frames.filter((f) => f.type === 'notice')).toEqual([{ type: 'notice', data: 'Type /usage' }]),
-      )
-      expect(
-        cli.frames
-          .filter((f) => f.type === 'output')
-          .map((f) => f.data)
-          .join(''),
-      ).not.toContain('Type /usage')
-      expect(write).toHaveBeenCalledOnce()
-    } finally {
-      await cli.close()
-    }
-  })
-})
-
 describe('terminal output flow', () => {
   const say = (ws: EventEmitter, message: unknown) => ws.emit('message', JSON.stringify(message))
   it('pauses the CLI while the page has not drawn its output and lets it run when the page reports', async () => {
@@ -454,6 +221,7 @@ describe('terminal output flow', () => {
       expect(pty.pause).toHaveBeenCalledTimes(2)
       // Only the stop deadline is left after the page goes, and nothing after the exit.
       ws.emit('close')
+      expect(pty.resume).toHaveBeenCalledTimes(2)
       expect(vi.getTimerCount()).toBe(1)
       process.emit('exit', { exitCode: 0 })
       expect(vi.getTimerCount()).toBe(0)

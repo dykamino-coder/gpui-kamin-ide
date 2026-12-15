@@ -1,3 +1,5 @@
+import { hasImageDataPrefix } from '../../../shared/workspace-draft'
+import { HistoryImage } from './HistoryImage'
 import type { JSX } from 'preact'
 import { useMemo } from 'preact/hooks'
 import type { ContentBlock } from '../../types/jsonl'
@@ -8,7 +10,7 @@ import { JsonlToolResult } from './JsonlToolResult'
 /** Match a bare base64 image URI. Structured results are parsed as a whole. */
 function extractDataUri(raw: string): string | null {
   const s = raw.trim()
-  if (s.startsWith('data:image/')) {
+  if (hasImageDataPrefix(s)) {
     const m = s.match(/^data:image\/[\w+.-]+;base64,[A-Za-z0-9+/=\s]+$/)
     return m ? s.replace(/\s+/g, '') : null
   }
@@ -18,15 +20,6 @@ function extractDataUri(raw: string): string | null {
 interface AttachmentSummary {
   label: string
   detail?: string
-}
-
-/** Only an inline picture is drawn. The server puts every engine's picture
- *  into its journal entry; a remote URL (an older journal) is named, never
- *  loaded by the page. */
-function safeImageUrl(url: string): string | null {
-  const s = url.trim()
-  if (s.startsWith('data:image/')) return extractDataUri(s)
-  return null
 }
 
 function attachmentSummary(src: any): AttachmentSummary {
@@ -55,14 +48,15 @@ function splitStructuredContent(
   const toolRefs: string[] = []
   for (const b of blocks) {
     const anyB = b as any
-    if (anyB.type === 'image' && anyB.source) {
+    if ((anyB.type === 'image' || (anyB.type === 'attachment' &&
+        (anyB.source?.media_type?.startsWith?.('image/') || hasImageDataPrefix(anyB.source?.url)))) && anyB.source) {
       if (anyB.source.type === 'base64' && typeof anyB.source.data === 'string') {
         const media = anyB.source.media_type || 'image/png'
         images.push(`data:${media};base64,${anyB.source.data}`)
         continue
       }
       if (anyB.source.type === 'url' && typeof anyB.source.url === 'string') {
-        const safe = safeImageUrl(anyB.source.url)
+        const safe = extractDataUri(anyB.source.url)
         if (safe) { images.push(safe); continue }
         attachments.push({ label: 'Image', detail: anyB.source.url })
         continue
@@ -153,16 +147,7 @@ export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element
         </div>
       )}
       {images.map((src, i) => (
-        <img
-          key={i}
-          src={src}
-          alt="tool result"
-          style={`max-width:100%;max-height:420px;margin:4px 0;border-radius:var(--radius-sm);display:block;border:1px solid ${block.is_error ? 'var(--accent-red)' : 'var(--bg-surface)'};cursor:pointer;`}
-          onClick={(e) => {
-            const img = e.currentTarget as HTMLImageElement
-            img.style.maxHeight = img.style.maxHeight === 'none' ? '420px' : 'none'
-          }}
-        />
+        <HistoryImage key={i} src={src} alt="Chat image" />
       ))}
       {text && (hasCliXmlTags(text)
         ? <CliXmlContent text={text} />

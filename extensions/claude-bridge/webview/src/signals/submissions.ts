@@ -1,7 +1,9 @@
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time.
+import { obsoleteSubmission } from '../../shared/submission-order'
 import { signal } from '@preact/signals'
+import { missingSubmissionUuids } from './submission-rows'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
 import { tabs } from './tabs'
@@ -13,7 +15,7 @@ import {
   mergeFallbackQueue,
   queueRowIdentity,
   queueWatermark,
-  unresolvedReceipt,
+  needsTextMatch,
 } from '../../shared/submission-queue'
 import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
@@ -21,7 +23,7 @@ import { jsonlEntriesByTab } from './jsonl'
 import { withoutBridgeContext } from '../utils/bridge-context'
 import { returnToDraft } from '../lib/draft-owner'
 import type { WorkspaceDraft } from '../../shared/workspace-draft'
-import { noteKept } from './kept-refusals'
+import { dropKept, noteKept } from './kept-refusals'
 
 // A submission's states and who moves them:
 //   draft -> queued        the composer (optimisticSubmission), which keeps the
@@ -44,6 +46,8 @@ export interface Submission extends SubmissionUpdate {
   matchedRow?: string
   /** Only an optimistic send from this view can return text to its composer. */
   originatedHere?: boolean
+  /** The first send from an idle Codex composer can race the first reply. */
+  sentWhileReady?: boolean
   /** What the composer held when this view sent it; returned if refused. */
   draft?: WorkspaceDraft
 }
@@ -122,12 +126,15 @@ function updateSubmission(
   }
   // The input could not take this refusal back: the host keeps it, the
   // composer offers it (KeptRefusalNotice). Nothing else changes.
+  if (data.kept === null) {
+    dropKept(tabId, data.id)
+    return
+  }
   if (data.kept) {
     noteKept(tabId, { id: data.id, bytes: data.kept.bytes, warning: data.warning ?? '' })
     return
   }
-  // A final refusal cannot be undone by an older queued receipt arriving late.
-  if (existing?.rejected || existing?.state === 'cancelled') return
+  if (obsoleteSubmission(existing, data)) return
 
   if (data.rejected) {
     // Duplicate IPC must neither duplicate the draft nor revive a cancelled send.
@@ -161,11 +168,26 @@ function updateSubmission(
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
   }
   item.originatedHere = existing?.originatedHere || originatedHere
+  if (originatedHere && item.engine === 'codex' && tabPromptReady.value.get(tabId) &&
+      !tabActivity.value.get(tabId)?.isWorking && !item.text.trimStart().startsWith('/')) item.sentWhileReady = true
   if (draft) item.draft = { text: draft.text, attachments: draft.attachments.map((a) => ({ ...a })) }
   if (existing?.committed) item.committed = true
-  // An engine without a CLI mod (codex) reports 'read' without the stored UUID;
-  // its transcript row is the message itself, so the receipt adds no row.
-  if (item.state === 'read' && !item.uuid && modCapabilities.peek().get(tabId) !== true) item.committed = true
+  // Codex acknowledges delivery before the transcript reaches this view.
+  // Even the server's stored UUID can precede the corresponding JSONL batch.
+  if (item.state === 'read' && item.originatedHere && item.engine === 'codex' &&
+      !item.rejected && item.localResponse === undefined && !item.text.trimStart().startsWith('/')) {
+    item.committed = !!existing?.committed
+  } else if (item.state === 'read' && !item.uuid && modCapabilities.peek().get(tabId) !== true) item.committed = true
+  // History can arrive before the UUID. Resolve it before deciding whether
+  // to enqueue a fallback, and stop at the first match from the newest end.
+  if (item.uuid && !item.committed) {
+    const rows = jsonlEntriesByTab.peek().get(tabId) ?? []
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i]!.uuid !== item.uuid) continue
+      item.committed = true
+      break
+    }
+  }
   item.fallbackQueue = mergeFallbackQueue(existing?.fallbackQueue, data.fallbackQueue)
   if (
     item.committed ||
@@ -187,21 +209,13 @@ function updateSubmission(
     // settles items directly even when the matching row is outside the replay window.
     reconcileQueueWithEntries(tabId)
   }
-  if (
-    item.uuid &&
-    jsonlEntriesByTab
-      .peek()
-      .get(tabId)
-      ?.some((row) => row.uuid === item.uuid)
-  )
-    item.committed = true
   // The outcome is known: nothing can be returned to the composer any more.
   if (isFinal(item)) delete item.draft
   const next = existing ? current.map((old) => (old.id === item.id ? item : old)) : [...current, item]
   // Receipt retention is bounded independently of the transcript window.
   const retained = new Set(next.slice(-DISPLAY).map((item) => item.id))
   const keep = (item: Submission): boolean =>
-    retained.has(item.id) || (!!item.originatedHere && !item.committed && !item.rejected && item.state !== 'cancelled')
+    retained.has(item.id) || (!!item.originatedHere && !isFinal(item))
   settle(tabId, next.filter((item) => !keep(item)))
   submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId, next.filter(keep)))
   const prompt = optimisticPrompts.get(item.id)
@@ -256,7 +270,7 @@ function isLiveDeliveryOutcome(data: SubmissionUpdate, shown: Submission | undef
 
   if (!data.id) return true
   if (!shown?.originatedHere) return false
-  if (data.rejected || data.state === 'cancelled') return !shown.rejected && shown.state !== 'cancelled'
+  if (data.rejected || data.state === 'cancelled') return !shown.committed && !shown.rejected && shown.state !== 'cancelled'
   return shown.warning !== data.warning
 }
 
@@ -276,70 +290,23 @@ export function optimisticSubmission(tabId: string, text: string, draft?: Worksp
   return id
 }
 
-export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submission[]): JsonlEntryData[] {
-  const uuids = new Set(entries.map((entry) => entry.uuid))
-  return items
-    .filter(
-      (item) =>
-        item.localResponse !== undefined ||
-        (item.state !== 'cancelled' &&
-          item.state !== 'fallback' &&
-          !item.committed &&
-          (!item.uuid || !uuids.has(item.uuid))),
-    )
-    .flatMap<JsonlEntryData>((item) => {
-      const user: JsonlEntryData = {
-        type: 'user',
-        uuid: item.uuid ?? item.id,
-        timestamp: item.timestamp,
-        message: { role: 'user', content: item.text },
-        submissionId: item.id,
-        localCommand: item.localResponse !== undefined,
-        ...(item.state === 'uncertain' ? { unconfirmedSubmission: true } : {}),
-      }
-      return item.localResponse === undefined
-        ? [user]
-        : [
-            user,
-            {
-              type: 'assistant',
-              engine: item.engine,
-              uuid: `${item.id}:local`,
-              timestamp: item.timestamp,
-              localCommand: true,
-              localResponseKind: item.localResponseKind,
-              localResponseTitle: item.localResponseTitle,
-              navigation: item.navigation,
-              message: { role: 'assistant', content: item.localResponse },
-            },
-          ]
-    })
-}
+export { pendingSubmissionRows, mergeSubmissionRows } from './submission-rows'
 
-/** Insert local CLI replies and unconfirmed sends in time order without
- *  reordering stored CLI rows. A message still waiting to be delivered stays
- *  last: it has not reached the CLI, so nothing stored can follow it yet. */
-export function mergeSubmissionRows(committed: JsonlEntryData[], pending: JsonlEntryData[]): JsonlEntryData[] {
-  const timed = (row: JsonlEntryData) => row.localCommand || row.unconfirmedSubmission
-  const local = pending
-    .filter(timed)
-    .sort((a, b) => (a.timestamp ?? '').localeCompare(b.timestamp ?? ''))
-  const merged: JsonlEntryData[] = []
-  let index = 0
-  for (const row of committed) {
-    while (index < local.length && (local[index]!.timestamp ?? '') <= (row.timestamp ?? ''))
-      merged.push(local[index++]!)
-    merged.push(row)
-  }
-  return [...merged, ...local.slice(index), ...pending.filter((row) => !timed(row))]
+/** The transcript settled the submission without a final host update. */
+function confirmedSubmission(tabId: string, item: Submission, matchedRow?: string): Submission {
+  if (item.state === 'fallback') removeLocalQueueItem(tabId, item.id)
+  optimisticPrompts.delete(item.id)
+  const { draft: _draft, ...rest } = item
+  return matchedRow ? { ...rest, committed: true, matchedRow } : { ...rest, committed: true }
 }
 
 export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): void {
   const current = submissions.peek().get(tabId)
   if (!current) return
-  const uuids = new Set(entries.map((row) => row.uuid))
-  const byUuid = current.some((item) => !item.committed && item.uuid && uuids.has(item.uuid))
-    ? current.map((item) => (item.uuid && uuids.has(item.uuid) ? { ...item, committed: true } : item))
+  const missing = missingSubmissionUuids(entries, current)
+  const confirmed = (item: Submission) => !item.committed && item.uuid && !missing?.has(item.uuid)
+  const byUuid = missing && current.some(confirmed)
+    ? current.map(item => confirmed(item) ? confirmedSubmission(tabId, item) : item)
     : current
   const next = settleFromTranscript(tabId, byUuid)
   if (next !== current) submissions.value = new Map(submissions.peek()).set(tabId, next)
@@ -347,7 +314,7 @@ export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): vo
 
 /** Commit receipts the transcript already answers (see submission-queue.ts). */
 function settleFromTranscript(tabId: string, list: Submission[]): Submission[] {
-  if (!list.some(unresolvedReceipt)) return list
+  if (!list.some(item => needsTextMatch(item, 'view'))) return list
   const entries = jsonlEntriesByTab.peek().get(tabId) ?? []
   if (entries.length === 0) return list
   const consumed = new Set<string>()
@@ -355,15 +322,11 @@ function settleFromTranscript(tabId: string, list: Submission[]): Submission[] {
     if (item.uuid) consumed.add(`uuid:${item.uuid}`)
     if (item.matchedRow) consumed.add(item.matchedRow)
   }
-  const matches = matchReceiptsToTranscript(
-    list.map((item) => ({ ...item, afterOrd: item.afterOrd ?? -1 })),
-    entries,
-    consumed,
-  )
+  const matches = matchReceiptsToTranscript(list, entries, consumed, 'view')
   if (matches.length === 0) return list
   const rowById = new Map(matches.map(({ id, entry }) => [id, queueRowIdentity(entry)]))
   return list.map((item) =>
-    rowById.has(item.id) ? { ...item, committed: true, matchedRow: rowById.get(item.id) } : item,
+    rowById.has(item.id) ? confirmedSubmission(tabId, item, rowById.get(item.id)) : item,
   )
 }
 

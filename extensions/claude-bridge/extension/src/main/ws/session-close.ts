@@ -15,6 +15,7 @@ export function waitForSessionClosed(
   runHook: (msg: unknown, send: (reply: unknown) => void) => Promise<void>,
   onMessage: (msg: unknown) => void = () => {},
   onClosed: () => void = () => {},
+  handoffSession?: string,
 ): void {
   let closed = false
   const finish = () => {
@@ -32,10 +33,11 @@ export function waitForSessionClosed(
   sock.on('close', finish)
   sock.on('message', (raw: WebSocket.RawData) => {
     if (closed) return
-    let msg: { type?: string }
+    let msg: { type?: string; sessionId?: string }
     try { msg = JSON.parse(raw.toString()) as typeof msg } catch { return }
     if (msg.type === 'hook:execute') void runHook(msg, send).catch(() => {})
-    else if (msg.type === 'session:closed') finish()
+    else if (msg.type === 'session:closed' ||
+      (msg.type === 'session:handoff' && handoffSession && msg.sessionId === handoffSession)) finish()
     else onMessage(msg)
   })
   closing.add(finish)

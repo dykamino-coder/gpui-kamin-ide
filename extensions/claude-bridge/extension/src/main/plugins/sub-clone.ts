@@ -7,9 +7,9 @@
 
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
-import { randomUUID } from 'crypto'
-import { redactUrl } from '../marketplace/url-auth'
+import { publishPlugin } from './publish'
+import { readJsonObject } from '../json-settings'
+import { redactUrlsInText } from '../marketplace/url-auth'
 import { runGit } from '../lib/git-async'
 
 export interface SubClonePullResult {
@@ -26,6 +26,7 @@ export interface SubClonePullResult {
  *  Auth is already baked into `.git/config` from the initial clone.
  *  Async via spawn so the main-process event loop keeps responding. */
 export async function pullSubClone(baseDir: string, pluginName: string): Promise<SubClonePullResult> {
+  if (!pluginName || /[\\/:]/.test(pluginName) || /^[. ]+$/.test(pluginName)) return { pluginName, ok: false, error: 'Invalid plugin name' }
   const pluginDir = path.join(baseDir, 'plugins', pluginName)
   if (!fs.existsSync(pluginDir)) {
     return { pluginName, ok: true, skipped: 'not-present' }
@@ -44,7 +45,7 @@ export async function pullSubClone(baseDir: string, pluginName: string): Promise
     return { pluginName, ok: true, changed, revision }
   } catch (err: any) {
     const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
-    return { pluginName, ok: false, error: redactUrl(stderrRaw).slice(0, 500) || (err instanceof Error ? err.message : String(err)) }
+    return { pluginName, ok: false, error: redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 500) }
   }
 }
 
@@ -58,7 +59,7 @@ export async function pullAllSubClones(baseDir: string): Promise<SubClonePullRes
   let entries: string[] = []
   try {
     entries = fs.readdirSync(pluginsDir, { withFileTypes: true })
-      .filter(e => e.isDirectory())
+      .filter(e => e.isDirectory() && !e.name.startsWith('.bridge-clone-'))
       .map(e => e.name)
   } catch { return [] }
   const results: SubClonePullResult[] = []
@@ -68,98 +69,21 @@ export async function pullAllSubClones(baseDir: string): Promise<SubClonePullRes
   return results
 }
 
-/** After a sub-clone pulls new commits, refresh the installed cache copy for
- *  that plugin (if it's installed) so the running session sees the new
- *  version on next session spawn. Mirrors `plugins:sync-cache`. */
-export function syncPluginCacheFromSubClone(pluginName: string, marketplace: string, baseDir: string, sourceRevision?: string): { ok: boolean; version?: string; changed?: boolean; error?: string } {
-  const pluginSourcePath = path.join(baseDir, 'plugins', pluginName)
-  if (!fs.existsSync(pluginSourcePath)) {
-    return { ok: false, error: 'plugin source not found' }
-  }
-  let version = '1.0.0'
+// An unchanged pull can still need a repair after a failed previous copy.
+// A missing revision must never turn a background refresh into a new install.
+export async function syncPluginCacheFromSubClone(
+  pluginName: string, marketplace: string, baseDir: string, revision?: string,
+) {
   try {
-    const pj = path.join(pluginSourcePath, '.claude-plugin', 'plugin.json')
-    if (fs.existsSync(pj)) {
-      const manifest = JSON.parse(fs.readFileSync(pj, 'utf-8'))
-      if (manifest.version) version = manifest.version
-    } else {
-      const mktJsonPath = path.join(baseDir, '.claude-plugin', 'marketplace.json')
-      if (fs.existsSync(mktJsonPath)) {
-        const mktData = JSON.parse(fs.readFileSync(mktJsonPath, 'utf-8'))
-        const found = mktData.plugins?.find((p: any) => p.name === pluginName)
-        if (found?.version) version = found.version
-      }
-    }
-  } catch { /* ignore */ }
-
-  const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-  let data: any = { version: 2, plugins: {} }
-  if (fs.existsSync(installedFile)) {
-    try { data = JSON.parse(fs.readFileSync(installedFile, 'utf-8')) } catch {}
+    if (!revision) throw new Error('Missing plugin revision')
+    const source = path.join(baseDir, 'plugins', pluginName)
+    const manifest = readJsonObject(path.join(source, '.claude-plugin', 'plugin.json'))
+    const market = manifest.version ? undefined : readJsonObject(path.join(baseDir, '.claude-plugin', 'marketplace.json'))
+    const entry = market?.plugins?.find((p: { name: string }) => p.name === pluginName)
+    const version = String(manifest.version ?? entry?.version ?? '1.0.0')
+    const publication = await publishPlugin({ name: pluginName, marketplace, version, source, preserveEnabled: true, update: { revision, manifest } })
+    return { ok: true as const, changed: !!publication, version, publication }
+  } catch (error) {
+    return { ok: false as const, changed: false, error: error instanceof Error ? error.message : String(error) }
   }
-  const key = `${pluginName}@${marketplace}`
-  // Only refresh cache if the plugin is actually installed — otherwise
-  // we'd create a phantom cache entry.
-  if (!data.plugins?.[key]) {
-    return { ok: true, version, changed: false }
-  }
-
-  const pluginCacheParent = path.join(os.homedir(), '.claude', 'plugins', 'cache', marketplace, pluginName)
-  const existingEntry = data.plugins[key]?.[0]
-  const installedPath = existingEntry?.installPath
-  if (sourceRevision && existingEntry?.sourceRevision === sourceRevision && existingEntry?.version === version
-      && typeof installedPath === 'string' && path.dirname(installedPath) === pluginCacheParent
-      && fs.existsSync(installedPath)) {
-    return { ok: true, version, changed: false }
-  }
-  // Publish immutable generations: the metadata rename is the commit point.
-  // In particular, a same-version repair never renames/deletes a working tree
-  // (which may also be locked by a running Windows session).
-  const generation = randomUUID()
-  const cacheDir = path.join(pluginCacheParent, `cache-${generation}`)
-  const metadataTemp = `${installedFile}.${generation}.tmp`
-  let staging = ''
-  let published = false
-  try {
-    fs.mkdirSync(pluginCacheParent, { recursive: true })
-    staging = fs.mkdtempSync(path.join(pluginCacheParent, '.staging-'))
-    const skipDirs = new Set(['node_modules', '.git', '__pycache__', '.venv'])
-    function copyDir(src: string, dest: string): void {
-      fs.mkdirSync(dest, { recursive: true })
-      for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-        if (skipDirs.has(entry.name)) continue
-        const srcPath = path.join(src, entry.name)
-        const destPath = path.join(dest, entry.name)
-        if (entry.isDirectory()) copyDir(srcPath, destPath)
-        else fs.copyFileSync(srcPath, destPath)
-      }
-    }
-    copyDir(pluginSourcePath, staging)
-    const now = new Date().toISOString()
-    data.plugins[key] = [{
-      scope: existingEntry?.scope || 'user',
-      installPath: cacheDir,
-      version,
-      installedAt: existingEntry?.installedAt || now,
-      lastUpdated: now,
-      ...(sourceRevision ? { sourceRevision } : {}),
-    }]
-    // A short/failed write affects only the new file. A locked destination
-    // makes rename fail with the previous metadata and payload still intact.
-    fs.writeFileSync(metadataTemp, JSON.stringify(data, null, 2), { encoding: 'utf-8', flag: 'wx' })
-    fs.renameSync(staging, cacheDir)
-    staging = ''
-    fs.renameSync(metadataTemp, installedFile)
-    published = true
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
-  } finally {
-    // Remove only unpublished files owned by this attempt. Keep prior installed
-    // generations for running consumers; cache retirement is a separate policy.
-    for (const candidate of [staging, metadataTemp, published ? '' : cacheDir]) {
-      if (!candidate) continue
-      try { fs.rmSync(candidate, { recursive: true, force: true }) } catch { /* Windows lock: leave for later cleanup */ }
-    }
-  }
-  return { ok: true, version, changed: true }
 }

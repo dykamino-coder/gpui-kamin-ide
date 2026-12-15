@@ -23,6 +23,7 @@ import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
 import { ADMIN_ENGINES } from '../../engine/engines'
 import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
+import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-window'
 import type { CardData } from '../../stats/database/cards-overview'
 import { warnLog } from '../../logging'
 import { forgetDigest } from '../../engine/transcript-digest'
@@ -38,32 +39,17 @@ async function sessionOwner(sessionId: string): Promise<string | undefined> {
   return row?.user_name
 }
 
-// In-memory cache for the Usage chart timeseries — see /timeseries
-// handler. Key = `${period}|${days}`, TTL ~30s. Avoids re-running the
-// DuckDB scan on every dashboard refresh.
-const timeseriesCache: Map<string, { at: number; data: unknown }> = new Map()
-
-// Same idea for /stats/overview — with many users each panel mount fired
-// 4 DuckDB scans; concurrent dashboards saturated the connection pool and
-// the panel sat on "Loading…" forever. Key = range|token|agg|tz.
-const overviewCache: Map<string, { at: number; data: unknown }> = new Map()
-const OVERVIEW_CACHE_TTL_MS = 30_000
-const OVERVIEW_CACHE_MAX = 128
-
-/** Bounded insert: keys carry the rollup revision, so old ones go stale. */
-function cachePut(cache: Map<string, { at: number; data: unknown }>, key: string, data: unknown): void {
-  cache.delete(key)
-  cache.set(key, { at: Date.now(), data })
-  while (cache.size > OVERVIEW_CACHE_MAX) cache.delete(cache.keys().next().value!)
-}
+// Coalesce concurrent cold reads and bound both caches, including arbitrary
+// chart ranges. After 30 seconds wait for a new result on these routes.
+const dashboardCache = { max: 128, maxStaleMs: 0, ttlMs: 30_000 }
+const timeseriesCache = createRevisionCache<Awaited<ReturnType<typeof getUserTimeSeries>>>(dashboardCache)
+const overviewCache = createRevisionCache<Record<string, unknown>>(dashboardCache)
 
 // Batched user cards: served stale-while-revalidate across rollup revisions.
-const cardsCache = createRevisionCache<Record<string, CardData>>({ max: OVERVIEW_CACHE_MAX, maxStaleMs: 60_000 })
+const cardsCache = createRevisionCache<Record<string, CardData>>({ max: dashboardCache.max, maxStaleMs: 60_000 })
 
 /** Bench/test hook: drop cached overview answers. */
-/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function clearOverviewCache(): void {
-  overviewCache.clear()
   clearRevisionCaches()
 }
 
@@ -272,13 +258,9 @@ export function registerStatsRoutes(api: Hono): void {
     const period = (c.req.query('period') || 'day') as 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
     const days = parseInt(c.req.query('days') || '0', 10)
     const engine = parseEngineFilter(c.req.query('engine'))
-    const cacheKey = `${period}|${days}|${engine ?? ''}`
-    const cached = timeseriesCache.get(cacheKey)
-    const now = Date.now()
-    if (cached && now - cached.at < 30_000) return c.json(cached.data)
-    const data = await getUserTimeSeries(period, days, engine)
-    timeseriesCache.set(cacheKey, { at: now, data })
-    return c.json(data)
+    const key = JSON.stringify([period, days, engine])
+    const hit = await timeseriesCache.get(key, '', () => getUserTimeSeries(period, days, engine))
+    return c.json(hit.data)
   })
 
   // GET /api/dashboard/stats/overview?range=all|30d|7d&token=<userName>
@@ -309,7 +291,6 @@ export function registerStatsRoutes(api: Hono): void {
       return c.json({ error: `Statistics are being prepared (${building.pct}%)`, building }, 503)
     }
 
-    const db = await getDb()
     const range = (c.req.query('range') || 'all') as 'all' | '30d' | '7d'
     // API-token callers are pinned to their own userName by the auth
     // middleware; admin/session callers may pass ?token to slice by user.
@@ -319,22 +300,17 @@ export function registerStatsRoutes(api: Hono): void {
     // JS getTimezoneOffset() semantics: UTC − local, minutes. Clamped to
     // the real-world range so the interpolated INTERVAL stays a plain int.
     const tzRaw = parseInt(c.req.query('tz') || '0', 10)
-    const tzOffsetMin = Math.max(-840, Math.min(840, Number.isFinite(tzRaw) ? tzRaw : 0))
+    const tzOffsetMin = zoneOffset(Number.isFinite(tzRaw) ? tzRaw : 0)
     const engine = parseEngineFilter(c.req.query('engine'))
     // Keyed by the rollup revision: a refresh of any session invalidates it.
     const { rollupRevision } = await import('../../stats/database/rollup')
-    const cacheKey = `${rollupRevision()}|${range}|${tokenId ?? ''}|${compact ? 'hm' : 'v1'}|${tzOffsetMin}|${engine ?? ''}`
-    const cachedOverview = overviewCache.get(cacheKey)
-    if (cachedOverview && Date.now() - cachedOverview.at < OVERVIEW_CACHE_TTL_MS) {
-      return c.json(cachedOverview.data)
-    }
-
-    // Read model over the incremental rollup (stats-queries.ts) — same
-    // formulas as the former raw jsonl_events scans.
-    const { legacyOverview } = await import('../../stats/database/stats-queries')
-    const payload = await legacyOverview(db, { range, tokenId, compact, tzOffsetMin, engine })
-    cachePut(overviewCache, cacheKey, payload)
-    return c.json(payload)
+    const { legacyOverview, rangeStart } = await import('../../stats/database/stats-queries')
+    const now = Date.now()
+    const key = JSON.stringify([rollupRevision(), range, rangeStart(range, now), tokenId, compact, tzOffsetMin, engine])
+    const hit = await overviewCache.get(key, '', async () =>
+      legacyOverview(await getDb(), { range, tokenId, compact, tzOffsetMin, engine, now }),
+    )
+    return c.json(hit.data)
   })
 
   // GET /api/dashboard/stats/users-overview?range=&tz=<IANA>&tzOffset=<min>&subject=<user|*>&rev=
@@ -361,10 +337,13 @@ export function registerStatsRoutes(api: Hono): void {
     const ready = rollupReady()
     const building = await rollupBuilding()
     if (building) return c.json({ revision: rollupRevision(), ready, range, building })
+    const query = { range, tz, tzOffsetMin, subject, engine, now: Date.now() }
+    const zone = cardZone(query)
+    const window = cardWindow(range, query.now, zone)
     const hit = await cardsCache.get(
-      `${range}|${tz ?? tzOffsetMin}|${subject ?? ''}|${engine ?? ''}`,
-      rollupRevision(),
-      async () => cardsOverview(await getDb(), { range, tz, tzOffsetMin, subject, engine }),
+      JSON.stringify([range, zone, subject, engine, window]),
+      rollupRevision() + '.' + window,
+      async () => cardsOverview(await getDb(), query),
     )
     if (c.req.query('rev') === hit.revision) return c.json({ unchanged: true, revision: hit.revision })
     return c.json({ revision: hit.revision, ready, range, cards: hit.data })

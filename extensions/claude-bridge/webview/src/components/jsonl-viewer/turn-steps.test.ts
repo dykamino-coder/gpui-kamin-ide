@@ -24,6 +24,18 @@ const say = (id: string, s: number, text: string): JsonlEntryData => ({
 const keys = (rows: JsonlEntryData[]): string[] => rows.map((r) => (isTurnSteps(r) ? `[${r._stepEntries.map((s) => s.uuid).join(',')}]` : String(r.uuid)))
 
 describe('turn steps fold', () => {
+  it('keeps generated media visible when the assistant follows up with another tool', () => {
+    for (const type of ['image', 'attachment'] as const) {
+      const image: JsonlEntryData = { type: 'assistant', uuid: 'image', timestamp: at(4),
+        message: { role: 'assistant', content: [{ type }] } }
+      const rows = [prompt('p', 0), tools('generate', 1, 'Agent'), image, tools('verify', 5), say('answer', 7, 'Done')]
+      const folded = foldTurnSteps(rows, { working: false })
+      expect(keys(folded.rows)).toEqual(['p', '[tool-group-generate]', 'image', '[tool-group-verify]', 'answer'])
+      expect(foldHolding(folded.folds, 'image')).toBeUndefined()
+      expect(foldTurnSteps(rows.slice(0, -1), { working: true }).rows).toContain(image)
+    }
+  })
+
   it('folds everything between the prompt and the answer into one row with its worked time', () => {
     const rows = [prompt('p', 0), say('n1', 2, 'Looking.'), tools('a', 3), tools('b', 10), say('ans', 192, 'Done.')]
     const { rows: out } = foldTurnSteps(rows, { working: false })

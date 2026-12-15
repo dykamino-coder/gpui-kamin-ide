@@ -20,6 +20,41 @@ function request(overrides: Partial<HookExecuteRequest>): HookExecuteRequest {
 }
 
 describe('client hook executor', () => {
+  it.each(['script', 'executable'])('reports a missing SessionStart %s without waiting for the hook timeout', async kind => {
+    const missing = path.join(os.tmpdir(), 'missing-startup-' + process.pid + '.cjs')
+    const result = await executeHook(request({
+      command: kind === 'script' ? 'node' : missing,
+      args: kind === 'script' ? [missing] : [],
+      event: 'SessionStart',
+      payload: { hook_event_name: 'SessionStart', source: 'startup' },
+      timeoutMs: 10000,
+    }))
+    expect(result.outcome).toBe('error')
+    expect(result.stderr).toContain(kind === 'script' ? 'MODULE_NOT_FOUND' : 'ENOENT')
+    expect(result.durationMs).toBeLessThan(2000)
+  }, 3500)
+
+  it('keeps dollar sequences in the project directory literal in exec arguments', async () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-$&-$$-'))
+    try {
+      const result = await executeHook(request({
+        cwd, command: 'node', args: ['-p', 'process.argv[1]', '${CLAUDE_PROJECT_DIR}'],
+      }))
+      expect(result.stdout.trim()).toBe(cwd)
+    } finally {
+      fs.rmdirSync(cwd)
+    }
+  })
+
+  it('does not relay success for a hook terminated by a signal', async () => {
+    const result = await executeHook(request({
+      command: 'node', args: ['-e', 'process.kill(process.pid, "SIGTERM")'],
+    }))
+    expect(result.outcome).toBe('error')
+    expect(result.exitCode).not.toBe(0)
+    if (process.platform !== 'win32') expect(result.stderr).toContain('SIGTERM')
+  })
+
   it('uses the packaged Node runtime for exec-form node hooks', async () => {
     const result = await executeHook(
       request({

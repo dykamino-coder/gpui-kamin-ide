@@ -70,6 +70,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('binds cached history at DOM commit without waiting for a background frame', () => {
+  activeTabId.value = TAB
+  jsonlEntriesByTab.value = new Map([[TAB, [
+    { type: 'user', uuid: 'cached', _pos: 1, timestamp: '2026-12-01T00:00:00Z', message: { role: 'user', content: 'visible history' } },
+  ] as never]])
+  render(<JsonlViewer />, root)
+  expect(root.textContent).toContain('visible history')
+  expect(boundTabId.value).toBe(TAB)
+})
+
 it('a replay that never answers shows the failure but does not let Send act on an unseen history', () => {
   activeTabId.value = TAB
   act(() => render(<JsonlViewer />, root))
@@ -95,11 +105,13 @@ it('a lost older page is asked for again instead of blocking every later approac
   hostSays({ replayComplete: true })
   act(() => { vi.advanceTimersByTime(50) })
   expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(1)
-  expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 1000, expect.any(Number))
+  expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 1000, expect.any(Number), undefined)
 
+  // Another view got the same cursor from the first archive, not the live page.
+  act(() => { for (const fn of bridgeMock.pageListeners) fn(TAB, { beforePos: 1000, fromTs: '', toTs: 'end', records: [] }) })
   // The reply is lost. The same page is asked for again once the request expires.
   act(() => { vi.advanceTimersByTime(30_000) })
   act(() => { vi.advanceTimersByTime(50) })
   expect(bridgeMock.loadOlderPage.mock.calls.length).toBeGreaterThanOrEqual(2)
-  expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 1000, expect.any(Number))
+  expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 1000, expect.any(Number), undefined)
 })

@@ -4,7 +4,7 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { AssistantEntry } from './AssistantEntry'
-import { installedSkills } from '../../signals/ui'
+import { MessageActions } from './MessageActions'
 import { stripBridgeContext } from '../../utils/bridge-context'
 import { withoutBridgeContextWhileStreaming } from '../../../shared/bridge-context'
 
@@ -16,10 +16,23 @@ function strings(node: unknown, out: string[] = []): string[] {
   if (typeof node === 'string') out.push(node)
   else if (Array.isArray(node)) for (const n of node) strings(n, out)
   else if (node && typeof node === 'object' && 'props' in node) {
-    for (const v of Object.values((node as { props: Record<string, unknown> }).props)) strings(v, out)
+    const props = (node as { props: Record<string, unknown> }).props
+    if ('type' in node && node.type === MessageActions && typeof props.text === 'function') out.push(props.text())
+    for (const v of Object.values(props)) strings(v, out)
   }
   return out
 }
+
+it('marks a provider limit only on a structured API failure and keeps the reset time', () => {
+  const text = "You've hit your weekly limit · resets 7am (UTC)"
+  const row = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } } as JsonlEntryData
+  const failure = { ...row, isApiErrorMessage: true, error: 'rate_limit' }
+  const shown = strings(AssistantEntry({ entry: failure }))
+  expect(shown).toContain('Usage limit')
+  expect(shown).toContain(text)
+  expect(strings(AssistantEntry({ entry: row }))).not.toContain('Usage limit')
+  expect(strings(AssistantEntry({ entry: { ...failure, isApiErrorMessage: false } }))).not.toContain('Usage limit')
+})
 
 function stub(text: string): JsonlEntryData {
   return {
@@ -31,7 +44,6 @@ function stub(text: string): JsonlEntryData {
 }
 
 it('renders the captured conversation help with an engine title, bounded height and no stripe', () => {
-  installedSkills.value = [{ name: '/different-project', description: 'Must not replace captured help' }]
   const entry = {
     type: 'assistant', localCommand: true, localResponseKind: 'session-help',
     localResponseTitle: 'Claude � Session help',
@@ -41,10 +53,21 @@ it('renders the captured conversation help with an engine title, bounded height 
   const shown = strings(card).join('\n')
   expect(shown).toContain('Claude � Session help')
   expect(shown).toContain('/my-project-command')
-  expect(shown).not.toContain('/different-project')
   expect(shown).toContain('max-height:320px;overflow:auto')
   expect(shown).not.toContain('Usage: claude')
   expect(card.props.style).not.toContain('border-left')
+})
+
+it('serializes image-only replies only when copy or save needs their text', () => {
+  let serialized = 0
+  const image = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: 'abcd' },
+    toJSON() { serialized++; return { type: this.type, source: this.source } } }
+  const entry: JsonlEntryData = { type: 'assistant', message: { role: 'assistant', content: [image] } }
+  const card = AssistantEntry({ entry })
+  expect(serialized).toBe(0)
+  const payloads = strings(card)
+  expect(serialized).toBe(1)
+  expect(payloads).toContain(JSON.stringify([image], null, 2))
 })
 
 it('never shows the hidden block at any point of the stream', () => {

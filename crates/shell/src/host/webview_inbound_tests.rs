@@ -166,28 +166,6 @@ fn a_refused_frame_ends_the_document_visibly_and_leaves_the_journal() {
 }
 
 #[test]
-fn capacity_is_held_only_by_undelivered_frames() {
-    let _serial = view_resolution::serial_test();
-    let a = Document::new("inbound-capacity-a");
-    let b = Document::new("inbound-capacity-b");
-    let c = Document::new("inbound-capacity-c");
-    // Two frames per owner fill the shared budget (each stays under one WS frame).
-    let large = "x".repeat(MAX_BODY / 2 - 256 * 1024);
-    for n in 1..=2 {
-        assert_eq!(submit(a.body(n, &large)), "ok");
-        assert_eq!(submit(b.body(n, &large)), "ok");
-    }
-    let small = "x".repeat(2 * 1024 * 1024);
-    assert_eq!(submit(c.body(1, &small)), "busy");
-    let receiver = Receiver::new();
-    tick();
-    for _ in 0..2 {
-        settle(&receiver);
-    }
-    assert_eq!(submit(c.body(1, &small)), "ok");
-}
-
-#[test]
 fn a_restart_replays_what_the_host_never_answered_once_the_page_is_ready() {
     let _serial = view_resolution::serial_test();
     let doc = Document::new("inbound-replay");

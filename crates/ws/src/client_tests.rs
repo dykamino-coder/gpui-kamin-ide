@@ -1,7 +1,8 @@
 //! Transport tests against a real loopback WebSocket host.
 use super::*;
-use crate::HostReply;
+use crate::{HostReply, RpcFrame};
 use std::net::TcpListener;
+use tungstenite::Message;
 
 #[test]
 fn disconnect_closes_socket_fails_pending_and_owner_reconnects_once() {
@@ -146,4 +147,55 @@ fn timed_out_request_keeps_no_pending_entry() {
     assert_eq!(client.endpoint.pending_count(), 0);
     client.disconnect();
     server.join().unwrap();
+}
+
+#[test]
+fn slow_host_gets_each_frame_once_across_batches_and_automatic_pong() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let frames = WRITES_PER_TICK * 3 + 1;
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        // Force backpressure before consuming the large first frame.
+        std::thread::sleep(Duration::from_millis(100));
+        ws.send(Message::Ping(vec![42].into())).unwrap();
+        let mut seen = 0;
+        let mut pong = false;
+        while seen < frames || !pong {
+            match ws.read().unwrap() {
+                Message::Text(text) => {
+                    let RpcFrame::Req { params, .. } = serde_json::from_str(&text).unwrap() else {
+                        panic!("expected request");
+                    };
+                    assert_eq!(params[0], seen);
+                    if seen == 0 {
+                        assert_eq!(params[1].as_str().unwrap().len(), 8 * 1024 * 1024);
+                    }
+                    seen += 1;
+                }
+                Message::Pong(bytes) => {
+                    assert!(!pong);
+                    assert_eq!(&bytes[..], &[42]);
+                    pong = true;
+                }
+                _ => panic!("unexpected frame"),
+            }
+        }
+        assert_eq!(seen, frames);
+        ws.send(Message::Close(None)).unwrap();
+    });
+    let client = client(port);
+    client.send(
+        "frame",
+        vec![Value::from(0), Value::String("x".repeat(8 * 1024 * 1024))],
+    );
+    for n in 1..frames {
+        client.send("frame", vec![Value::from(n)]);
+    }
+    server.join().unwrap();
+    assert_eq!(client.endpoint.queued_bytes().load(Ordering::Acquire), 0);
 }

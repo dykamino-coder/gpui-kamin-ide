@@ -94,7 +94,7 @@ async function rawCtx(userFilter = '') {
 
 async function checkUsers(): Promise<void> {
   const totals = (await q.userTotals(db)).sort((a, b) => a.user_name.localeCompare(b.user_name))
-  expect(totals.map(({ tokens_7d: _a, tokens_30d: _b, ...r }) => r)).toEqual(await rawUserTotals())
+  expect(totals.map(({ tokens_7d: _a, tokens_30d: _b, context_tokens: _c, ...r }) => r)).toEqual(await rawUserTotals())
   const cost = (await q.userCostRows(db)).sort(
     (a, b) =>
       a.user_name.localeCompare(b.user_name) ||
@@ -104,7 +104,7 @@ async function checkUsers(): Promise<void> {
       +a.long_context - +b.long_context,
   )
   expect(cost).toEqual(await rawCost())
-  const ctx = await q.userContextTokens(db)
+  const ctx = new Map(totals.map((r) => [r.user_name, r.context_tokens]))
   for (const r of await rawCtx()) expect(ctx.get(String(r.u))).toBe(r.ctx)
 }
 

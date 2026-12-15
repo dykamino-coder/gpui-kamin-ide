@@ -8,6 +8,7 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+import { SESSIONS_BASE } from './session-paths'
 import { config } from '../config'
 import { debugLog, warnLog } from '../logging'
 import { getUserSyncDir, getProjectSyncDir } from '../sync/storage'
@@ -34,23 +35,10 @@ import {
 
 export { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 
-export const SESSIONS_BASE = path.join(os.homedir(), '.claude', 'bridge-sessions')
+export { SESSIONS_BASE, sanitizeDirName } from './session-paths'
 
 /** The session's .mcp.json server that carries the Bridge tools. */
 export const USER_TOOLS_SERVER = 'user-tools'
-
-/**
- * Convert a user path like "C:\Users\alice\Projects\my-app" into a safe dir name suffix.
- * Result: "C_Users_alice_Projects_my-app" (truncated to 80 chars max).
- */
-export function sanitizeDirName(userPath: string): string {
-  return userPath
-    .replace(/^[A-Za-z]:/, (m) => m.charAt(0)) // C: → C
-    .replace(/[\\/:*?"<>|]+/g, '_') // unsafe chars → underscore
-    .replace(/_+/g, '_') // collapse multiple underscores
-    .replace(/^_|_$/g, '') // trim leading/trailing underscores
-    .slice(0, 80)
-}
 
 /**
  * Ensure trust flags are set in ~/.claude.json for the settingsDir.

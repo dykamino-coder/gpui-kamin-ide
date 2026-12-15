@@ -33,6 +33,7 @@ export function localGlobFiles(q: LocalGlobQuery, budget: WalkBudget = defaultBu
   if (!overrides) return null
   const files: string[] = []
   const done = walk(q.base, budget, {
+    route: 'glob:' + JSON.stringify(q.skipped),
     dir: (_abs, rel) => overrides.verdict(rel, true) !== 'ignore',
     file: (abs, rel) => {
       if (overrides.verdict(rel, false) === 'whitelist') files.push(abs)

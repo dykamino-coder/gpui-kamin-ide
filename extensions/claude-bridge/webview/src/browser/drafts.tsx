@@ -52,7 +52,12 @@ export function connectDrafts(): void {
   sub('bridge:reconnected', () => client.refresh())
   sub('tab:list-changed', list => {
     const ids = (list as { id: string }[]).map(tab => tab.id)
-    client.retain(ids)
+    const keep = client.retain(ids)
+    for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
+    const current = notices.peek()
+    if (!current.size) return
+    const retained = new Map([...current].filter(([id]) => keep.has(id)))
+    if (retained.size !== current.size) notices.value = retained
   })
   vscodeApi.onDisconnect?.(() => client.disconnected())
 }
@@ -63,16 +68,17 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const id = activeTabId.value
   if (!id) return null
   const notice = notices.value.get(id)
-  if (notice) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">{notice}
-    <button onClick={() => setNotice(id, undefined)}>Dismiss</button></div>
+  if (notice) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status"><span>{notice}</span>
+    <button type="button" onClick={() => setNotice(id, undefined)}>Dismiss</button></div>
   const status = client.status(id)
   if (problemsOnly && status !== 'conflict' && status !== 'unsaved') return null
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
     unsaved: 'Draft could not be saved. Keep this page open.' }[status]
-  return <div role="status" data-workspace-draft={status} class="ws-draft-status">{text}
-    {status === 'conflict' && <><button onClick={() => client.resolve(id, false)}>Use workspace draft</button>
-      <button onClick={() => client.resolve(id, true)}>Keep this draft</button></>}
-    {status === 'unsaved' && <button onClick={() => client.refresh()}>Check saved draft</button>}
+  return <div role="status" data-workspace-draft={status} class="ws-draft-status">
+    <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}{text}</span>
+    {status === 'conflict' && <><button type="button" onClick={() => client.resolve(id, false)}>Use workspace draft</button>
+      <button type="button" onClick={() => client.resolve(id, true)}>Keep this draft</button></>}
+    {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Check saved draft</button>}
   </div>
 }

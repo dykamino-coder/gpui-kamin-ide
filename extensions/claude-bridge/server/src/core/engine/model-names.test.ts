@@ -67,7 +67,9 @@ describe("a model's name is its engine's", () => {
   })
 
   it('uses the id only for a model no list names, and the engine without a model', () => {
-    expect(engineLabel('codex', 'gpt-6.2-sol')).toBe('gpt-6.2-sol')
+    expect(engineLabel('codex', 'gpt-6.2-sol')).toBe('GPT-6.2-Sol')
+    expect(engineLabel('codex', 'gpt-6.3-astra')).toBe('GPT-6.3-Astra')
+    expect(engineLabel('codex', 'gpt-9-unlisted')).toBe('gpt-9-unlisted')
     expect(engineLabel('codex', null)).toBe('ChatGPT')
     rememberEngineModels('codex', codexModels)
     expect(engineModelName('codex', 'gpt-9-unlisted')).toBeNull()

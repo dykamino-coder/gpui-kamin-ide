@@ -36,7 +36,7 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
     working &&
     !waiting &&
     tabJsonlLive.value.has(tabId) &&
-    !archivedViewTs(tabId) &&
+    archivedViewTs(tabId) === undefined &&
     !activeSegmentTsByTab.value.has(tabId)
   useEffect(() => {
     if (!live) return

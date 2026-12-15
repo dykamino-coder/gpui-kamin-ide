@@ -4,8 +4,10 @@
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import fs from 'fs'
+import { editHook, type HookDraft } from './hook-edit'
 import os from 'os'
 import path from 'path'
+import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
@@ -38,12 +40,11 @@ interface MinimalSettings { hooks?: Record<string, MinimalMatcher[]> }
 const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json')
 
 function readSettings(): MinimalSettings {
-  try {
-    if (!fs.existsSync(USER_SETTINGS)) return {}
-    return JSON.parse(fs.readFileSync(USER_SETTINGS, 'utf-8'))
-  } catch {
-    return {}
+  const settings = readJsonObject(USER_SETTINGS)
+  if (settings.hooks !== undefined && (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks))) {
+    throw new Error('Expected a hooks object in settings.json')
   }
+  return settings
 }
 
 interface FlatHook {
@@ -56,9 +57,7 @@ interface FlatHook {
 
 function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | null {
   try {
-    if (!fs.existsSync(filePath)) return null
-    const raw = fs.readFileSync(filePath, 'utf-8')
-    const parsed = JSON.parse(raw) as MinimalSettings
+    const parsed = readJsonObject(filePath) as MinimalSettings
     return parsed.hooks ?? null
   } catch {
     return null
@@ -152,6 +151,7 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
     for (const [event, matchers] of Object.entries(hooks)) {
       if (!Array.isArray(matchers)) continue
       matchers.forEach((m, mi) => {
+        if (!Array.isArray(m?.hooks)) return
         m.hooks.forEach(h => {
           flat.push({ event, matcherIdx: mi, matcher: m.matcher, handler: h, source })
         })
@@ -180,17 +180,13 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   return { hooks: flat }
 }
 
-function writeSettings(settings: MinimalSettings): void {
-  fs.mkdirSync(path.dirname(USER_SETTINGS), { recursive: true })
-  fs.writeFileSync(USER_SETTINGS, JSON.stringify(settings, null, 2))
-}
-
 async function bridgeFetch(ctx: HooksIpcContext, suffix: string, init?: RequestInit): Promise<Response> {
   const cfg = ctx.configStore.get()
   if (!cfg?.serverUrl || !cfg?.token) throw new Error('Server URL or token not configured')
   // ws://… → http://… for HTTP API
   const httpBase = cfg.serverUrl.replace(/^wss?:\/\//, m => m === 'wss://' ? 'https://' : 'http://').replace(/\/ws.*$/, '')
   return fetch(`${httpBase}${suffix}`, {
+    signal: AbortSignal.timeout(15_000),
     ...init,
     headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${cfg.token}` },
   })
@@ -245,7 +241,8 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
 
   ipcMain.handle('hooks:clear-log', async () => {
     try {
-      await bridgeFetch(ctx, '/api/hooks/log/clear', { method: 'POST' })
+      const response = await bridgeFetch(ctx, '/api/hooks/log/clear', { method: 'POST' })
+      if (!response.ok) throw new Error('Bridge returned ' + response.status)
       return { ok: true }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -287,7 +284,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
         matcher: tmpl.matcher,
         hooks: [tmpl.handler],
       })
-      writeSettings(settings)
+      writeJsonAtomic(USER_SETTINGS, settings)
       await syncHookConfig()
       return { ok: true, restartRequired: true }
     } catch (err) {
@@ -296,22 +293,12 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   })
 
   // ── Create a new hook in user settings (HookEditor "Save"). ──
-  ipcMain.handle('hooks:save', async (_e, draft: { event: string; matcher?: string; handler: MinimalHookCmd; index?: { matcherIdx: number; handlerIdx: number } }) => {
+  ipcMain.handle('hooks:save', async (_e, draft: HookDraft<MinimalHookCmd>) => {
     try {
       const settings = readSettings()
       settings.hooks = settings.hooks ?? {}
-      settings.hooks[draft.event] = settings.hooks[draft.event] ?? []
-      const matchers = settings.hooks[draft.event]!
-      if (draft.index && matchers[draft.index.matcherIdx]?.hooks[draft.index.handlerIdx]) {
-        // Update existing
-        const m = matchers[draft.index.matcherIdx]!
-        m.matcher = draft.matcher
-        m.hooks[draft.index.handlerIdx] = draft.handler
-      } else {
-        // Append
-        matchers.push({ matcher: draft.matcher, hooks: [draft.handler] })
-      }
-      writeSettings(settings)
+      editHook(settings.hooks, draft)
+      writeJsonAtomic(USER_SETTINGS, settings)
       await syncHookConfig()
       return { ok: true, restartRequired: true }
     } catch (err) {
@@ -340,7 +327,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
           sessionId: '__test__local__',
           hookId: '__test__',
           event: draft.event,
-          command: handler.command,
+          command: handler.command, args: handler.args,
           shell: (handler as any).shell,
           payload,
           timeoutMs: (handler.timeout ?? 60) * 1000,
@@ -356,6 +343,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(draft),
+        signal: AbortSignal.timeout(Math.min(2_147_483_647, Math.ceil((handler.timeout ?? 60) * 1000) + 5000)),
       })
       if (!r.ok) {
         return { ok: false, error: `Bridge returned ${r.status}` }
@@ -383,12 +371,10 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   ipcMain.handle('hooks:set-plugin-approval', async (_e, pluginId: string, hashes: string[]) => {
     try {
       const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
-      fs.mkdirSync(path.dirname(approvalsFile), { recursive: true })
-      let parsed: Record<string, string[]> = {}
-      try { if (fs.existsSync(approvalsFile)) parsed = JSON.parse(fs.readFileSync(approvalsFile, 'utf-8')) } catch { /* ignore */ }
       const reviewMarker = await getHookApprovalReviewMarker(pluginId)
+      const parsed = readJsonObject(approvalsFile)
       parsed[pluginId] = [...new Set([...hashes, ...(reviewMarker ? [reviewMarker] : [])])]
-      fs.writeFileSync(approvalsFile, JSON.stringify(parsed, null, 2))
+      writeJsonAtomic(approvalsFile, parsed)
       await syncHookConfig()
       return { ok: true, restartRequired: true }
     } catch (err) {
@@ -401,11 +387,13 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     try {
       const settings = readSettings()
       const matchers = settings.hooks?.[event]
-      if (!matchers || !matchers[matcherIdx]) return { ok: false, error: 'Not found' }
+      if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
+        throw new Error('Hook not found. Refresh the list before deleting.')
+      }
       matchers[matcherIdx]!.hooks.splice(handlerIdx, 1)
       if (matchers[matcherIdx]!.hooks.length === 0) matchers.splice(matcherIdx, 1)
       if (matchers.length === 0) delete settings.hooks![event]
-      writeSettings(settings)
+      writeJsonAtomic(USER_SETTINGS, settings)
       await syncHookConfig()
       return { ok: true, restartRequired: true }
     } catch (err) {

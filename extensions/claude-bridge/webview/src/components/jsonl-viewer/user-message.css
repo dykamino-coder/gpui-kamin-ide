@@ -1,0 +1,20 @@
+.jsonl-entry-user.user-message {
+  padding: 0;
+  background: transparent;
+}
+.user-message .entry-role {
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.user-message .msg-actions { order: -1; margin: 0; }
+.user-bubble {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(92%, max(18rem, 72%), 46rem);
+  margin-left: auto;
+  padding: 10px clamp(12px, 3vw, 20px);
+  border-radius: 20px;
+  background: var(--vscode-input-background, var(--bg-base));
+  text-align: left;
+  overflow-wrap: anywhere;
+}

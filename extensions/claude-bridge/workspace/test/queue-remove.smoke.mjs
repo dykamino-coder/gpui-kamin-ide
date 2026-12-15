@@ -27,12 +27,7 @@ test('Remove dismisses one host queue item across pages and reconnect without in
   async function open() {
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     return page
   }
   const a = await open()

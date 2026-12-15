@@ -17,6 +17,7 @@
 import { observeClaudePermission } from '../pty/claude-permissions'
 import { Hono } from 'hono'
 import { dispatchHook } from './dispatcher'
+import { reportMissingStartupFile } from './bridge-lifecycle'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
 import { isSessionTearingDown } from '../pty/session-core'
@@ -247,12 +248,8 @@ export function createHooksRoutes(): Hono {
         bashHome: c.req.header(BASH_HOME_HEADER),
       })
     const result = await (event === 'SessionEnd' ? nativeSessionEnd(session, hookId, run, payload.reason) : run())
+    if (event === 'SessionStart') reportMissingStartupFile(session, getHook(sessionId, hookId), result)
     c.header('X-Bridge-Hook-Exit-Code', String(result.exitCode))
-
-    // The SessionEnd this window was held open for has been served, so close it
-    // instead of waiting out the timeout. Idempotent: a duplicate callback finds
-    // the window already finalized and the session already gone. A SessionEnd
-    // from a running CLI (`/clear`, `/resume`) opens no window and ends nothing.
 
     if (commandRelay) {
       return c.json({ result }, 200)

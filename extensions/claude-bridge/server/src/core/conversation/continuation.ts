@@ -31,7 +31,20 @@ export interface NativeSession {
   model: string | null
 }
 
+/** Optional subphases of deliveryMs, accumulated across native batches. */
+export interface NativeDeliveryTimings {
+  nativePrepareMs?: number
+  nativeReadMs?: number
+  nativeIndexMs?: number
+  /** Wall time through native RPC completion, including any timeout recovery. */
+  nativeWriteMs?: number
+  nativeDispatchMs?: number
+  nativeAckMs?: number
+  nativeRecoveryMs?: number
+}
+
 export interface ContinuationContext {
+  timings?: NativeDeliveryTimings
   readAttachment?: AttachmentReader
   conversationId: string
   /** The unified log the items come from. */
@@ -93,6 +106,9 @@ export interface ConversationContinuation {
   /** A native file/database writer needs the prepared target closed for a
    * write, followed by resume of the SAME native ID. The transaction owns it. */
   openWrite?: 'restart'
+  /** Opening an idle session establishes a network connection. Let the
+   * background timer combine a question with its reply before opening it. */
+  batchUntilReply?: boolean
   /** Append the log items (in order; a tool call may still wait for its
    *  result at the end) to the idle native session, natively. */
   sync?(target: NativeSession, items: readonly LogItem[], context: ContinuationContext): Promise<ContinuationOutcome>

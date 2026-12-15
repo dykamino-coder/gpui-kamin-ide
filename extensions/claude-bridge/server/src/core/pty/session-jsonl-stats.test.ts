@@ -26,6 +26,16 @@ const codexUsage = (uuid: string, input: number, cached: number, output: number)
   }) as unknown as JsonlEntry
 
 describe('live session counters of a mixed Claude + codex chat', () => {
+  it('counts distinct reports within a turn once across replay and tail', () => {
+    const s = {} as PtySession
+    for (let pass = 0; pass < 2; pass++) {
+      resetJsonlStats(s)
+      for (const id of ['usage:u:127', 'usage:u:254', 'usage:u:127', 'usage:u:254'])
+        accumulateJsonlStats(s, codexUsage(id, 118, 0, 9))
+      expect(s.assistantMessages).toBe(2)
+      expect(s.totalTokens).toBe(254)
+    }
+  })
   it('rev59-10 replays the old untagged CHECKPOINT without inventing an answer or context', () => {
     const s = {} as PtySession
     resetJsonlStats(s)

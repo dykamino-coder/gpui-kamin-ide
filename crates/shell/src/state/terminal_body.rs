@@ -47,14 +47,9 @@ impl RootView {
                 &self.tx,
             );
             return Some(
-                // `.root { margin: 0 6 6 }` — отступы даёт ОБЁРТКА
-                // (padding), иначе `size_full` + margin выносит карту
-                // за правый край панели
                 div()
                     .size_full()
                     .min_h(px(0.))
-                    .px(px(6.0))
-                    .pb(px(6.0))
                     .child(
                         div()
                             .flex()
@@ -104,13 +99,8 @@ impl RootView {
         );
         Some(
             div()
-                // `.root { margin: 0 6 6 }` — отступы даёт обёртка через
-                // padding: `size_full` + margin выносил карту за правый
-                // край панели (замер: +31.2 px)
                 .size_full()
                 .min_h(px(0.))
-                .px(px(6.0))
-                .pb(px(6.0))
                 .child(
                     div()
                         .id("terminal-body")

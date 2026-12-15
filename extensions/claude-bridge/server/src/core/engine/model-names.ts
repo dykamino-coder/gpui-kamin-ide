@@ -7,6 +7,7 @@
 // The server keeps each engine's last list it read; a read that fails later
 // does not take the names away. A model of a family with effort variants is
 // named by its family (the level is the chat's effort, shown beside it).
+import { bundledModelName, entryOf } from '../../shared/model-label'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { EngineModel } from '../pty/engine-driver'
 import { CLAUDE_MODELS } from '../pty/claude-models'
@@ -23,14 +24,11 @@ export function lastEngineModels(engine: AgentEngineId): readonly EngineModel[] 
   return lists.get(engine) ?? null
 }
 
-/** The engine's name of `model`; null when its list does not name it. */
+/** The engine's name of `model`; null for unknown IDs. */
 export function engineModelName(engine: AgentEngineId, model: string | null | undefined): string | null {
   if (!model) return null
-  const list = lists.get(engine) ?? []
-  const entry =
-    list.find((m) => m.model === model || m.id === model) ??
-    list.find((m) => !!m.efforts && Object.values(m.efforts).includes(model))
-  return entry?.displayName?.trim() || null
+  const entry = entryOf(model, lists.get(engine) ?? [])
+  return entry?.displayName?.trim() || bundledModelName(engine, model) || null
 }
 
 export function resetEngineModelsForTests(): void {

@@ -14,7 +14,11 @@ vi.mock('./ws/connection-manager', () => ({ ConnectionManager: class {
   getEngine = () => 'claude' as const
   setRendererMuted = vi.fn()
   getExtendedState = () => ({ status: 'authenticated' })
+  hasPendingMcp = (id: string) => this.pending.has(id)
+  respondMcp = vi.fn()
+  denyMcp = vi.fn()
   hasPendingPermission = (id: string) => this.pending.has(id)
+  hasPendingElicitation = (id: string) => this.pending.has(id)
   respondPermission = vi.fn((id: string) => { this.pending.delete(id) })
   respondElicitation = vi.fn((id: string) => this.pending.delete(id) ? 'answered' : 'unknown')
   sendInput = vi.fn(() => this.open)
@@ -64,4 +68,30 @@ it('an answer the named tab no longer holds settles that card', () => {
   expect(f.send).toHaveBeenCalledWith('permission-resolved', f.a, { requestId: 'gone' })
   expect(f.send).toHaveBeenCalledWith('elicitation-resolved', f.b, { requestId: 'gone' })
   expect(f.send).toHaveBeenCalledWith('permission-resolved', 'closed-tab', { requestId: 'lost' })
+})
+
+it.each(['respondMcp', 'denyMcp'] as const)('requires one owner for %s', handler => {
+  const f = fixture()
+  f.tabs[handler]('same', 'value')
+  for (const id of [f.a, f.b]) expect(f.conn(id)[handler]).not.toHaveBeenCalled()
+  f.conn(f.a).pending.delete('same')
+  f.tabs[handler]('same', 'value')
+  expect(f.conn(f.b)[handler]).toHaveBeenCalledWith('same', 'value')
+})
+
+it.each(['permission', 'elicitation'])('requires one owner for a legacy %s response', kind => {
+  const f = fixture()
+  const respond = () => kind === 'permission'
+    ? f.tabs.respondPermission('same', 'allow_once')
+    : f.tabs.respondElicitation('same', 'accept', { response: 'ok' })
+  const handler = kind === 'permission' ? 'respondPermission' : 'respondElicitation'
+  respond()
+  for (const id of [f.a, f.b]) {
+    expect(f.conn(id)[handler]).not.toHaveBeenCalled()
+    expect(f.conn(id).pending.has('same')).toBe(true)
+  }
+  f.conn(f.a).pending.delete('same')
+  respond()
+  expect(f.conn(f.a)[handler]).not.toHaveBeenCalled()
+  expect(f.conn(f.b)[handler]).toHaveBeenCalledTimes(1)
 })

@@ -14,11 +14,11 @@ const VALID_NAME = /^[A-Za-z0-9._-]{1,64}$/
 const VALID_GIT_URL = /^(https?:\/\/|git@|ssh:\/\/|git:\/\/)[A-Za-z0-9._\-\/:@+%~]{4,512}(\.git)?$/
 
 export function assertValidName(s: string, field: string): void {
-  if (typeof s !== 'string' || !VALID_NAME.test(s)) throw new Error(`Invalid ${field}: ${s}`)
+  if (typeof s !== 'string' || /^\.+$/.test(s) || !VALID_NAME.test(s)) throw new Error(`Invalid ${field}: ${s}`)
 }
 
 export function assertValidGitUrl(u: string): void {
-  if (typeof u !== 'string' || !VALID_GIT_URL.test(u)) throw new Error(`Invalid git URL: ${u}`)
+  if (typeof u !== 'string' || !VALID_GIT_URL.test(u)) throw new Error('Invalid git URL')
 }
 
 export function assertAbsolutePath(p: string, field: string): void {

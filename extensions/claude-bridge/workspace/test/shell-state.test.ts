@@ -44,6 +44,8 @@ test('host serializes concurrent view operations, broadcasts commits and restore
     second.receive(request(2, { type: 'move', panel: 'agents', slot: 'bottom' })),
   ])
   for (const frames of [a, b]) assert.deepEqual(frames.filter(f => f.kind === 'event').map(f => (f.args as any)[0].revision), [1, 2])
+  assert.equal((a.find(frame => frame.kind === 'invoke-reply')?.result as any).revision, 1)
+  assert.equal((b.find(frame => frame.kind === 'invoke-reply')?.result as any).revision, 2)
   first.dispose(); second.dispose()
   const restored = withWorkspaceShell(inner, file)
   const frames: HostFrame[] = []

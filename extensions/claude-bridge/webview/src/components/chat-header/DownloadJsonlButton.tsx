@@ -6,6 +6,7 @@ import { setHostBusy } from '../../lib/host-ready'
 
 interface DownloadJsonlButtonProps {
   /** Resolves with the outcome — the button OWNS reporting it. */
+  menu?: boolean
   label?: string
   onDownload: () => Promise<{ success: boolean; error?: string }>
 }
@@ -27,7 +28,7 @@ const RESULT_LINGER_MS = 4000
  *  a 30s timeout), the button did nothing at all: no file, no error, no hint.
  *  The user's report was literally "the jsonl of this chat never downloaded to
  *  the folder". A control that can fail must be able to say so. */
-export function DownloadJsonlButton({ onDownload, label = 'Download session log' }: DownloadJsonlButtonProps): JSX.Element {
+export function DownloadJsonlButton({ onDownload, menu, label = 'Download session log' }: DownloadJsonlButtonProps): JSX.Element {
   const [phase, setPhase] = useState<Phase>({ k: 'idle' })
   const bridge = useBridge()
 
@@ -52,6 +53,9 @@ export function DownloadJsonlButton({ onDownload, label = 'Download session log'
     let res: { success: boolean; error?: string }
     try {
       res = await onDownload()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Download failed'
+      res = { success: false, error: message === 'Browser action cancelled' ? 'Cancelled' : message }
     } finally {
       setHostBusy(false)
     }
@@ -82,6 +86,7 @@ export function DownloadJsonlButton({ onDownload, label = 'Download session log'
       {phase.k === 'busy' && phase.pct !== undefined
         ? <span class="download-pct">{phase.pct}%</span>
         : <i class={icon} />}
+      {menu && <span>{tooltip}</span>}
     </button>
   )
 }

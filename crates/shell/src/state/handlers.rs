@@ -39,14 +39,7 @@ impl RootView {
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleFindInFiles, _, cx| {
-            this.sov.fif_open = !this.sov.fif_open;
-            if !this.sov.fif_open {
-                this.sov.fif_input = None;
-                this.sov.fif_sub = None;
-                this.sov.fif_results.clear();
-                this.sov.fif_query_len = 0;
-                this.sov.fif_busy = false;
-            }
+            this.sov.toggle_find();
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleWorkspaceSymbols, _, cx| {
@@ -129,12 +122,7 @@ impl RootView {
                 this.sov.ws_open = false;
                 this.close_ws();
             } else if this.sov.fif_open {
-                this.sov.fif_open = false;
-                this.sov.fif_input = None;
-                this.sov.fif_sub = None;
-                this.sov.fif_results.clear();
-                this.sov.fif_query_len = 0;
-                this.sov.fif_busy = false;
+                this.sov.close_find();
             } else if this.sov.quickopen_open {
                 this.sov.quickopen_open = false;
                 this.sov.quickopen_input = None;

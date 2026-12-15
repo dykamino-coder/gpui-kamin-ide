@@ -43,19 +43,18 @@ export function MemoryInfoButton(): JSX.Element {
   const toggle = (): void => { setSnap((cur) => (cur ? null : snapshot())) }
 
   return (
-    <div style="position:relative;display:inline-flex">
+    <div class="session-memory">
       <button
         class="header-btn"
         data-tooltip="Memory: renderer heap + retained chat entries"
         type="button"
-        onClick={toggle}
+        aria-expanded={!!snap} onClick={toggle}
       >
-        <i class="fas fa-circle-info" />
+        <i class="fas fa-circle-info" />Memory usage
       </button>
       {snap && (
         <div
           role="dialog"
-          style="position:absolute;top:100%;right:0;margin-top:6px;z-index:var(--z-titlebar-popover,10001);min-width:230px;padding:10px 12px;background:var(--bg-surface);border:1px solid var(--divider-soft);border-radius:var(--radius-sm);box-shadow:var(--shadow-md);font-size:var(--fs-xs);color:var(--text-secondary);line-height:1.5"
         >
           <div style={`${row};margin-bottom:5px`}>
             <span>Renderer heap (shared)</span>

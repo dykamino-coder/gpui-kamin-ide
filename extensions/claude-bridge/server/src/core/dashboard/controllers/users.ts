@@ -6,11 +6,12 @@ import type { Hono } from 'hono'
 import { getDb } from '../../stats/database/lifecycle'
 import {
   engineRollupStats,
-  userContextTokens,
+  rangeStart,
   userCostRows,
   userTotals,
   type UserTotalsRow,
 } from '../../stats/database/stats-queries'
+import { ADMIN_ENGINES } from '../../engine/engines'
 import { createRevisionCache } from '../../stats/database/revision-cache'
 import { getAllSessions } from '../../pty/session-manager'
 import { denyApiToken, denyForeignUser } from '../authz'
@@ -25,9 +26,8 @@ export { tierForModel } from './engine-spend'
 const usersCache = createRevisionCache<{
   aggRows: UserTotalsRow[]
   spend: SpendBook
-  ctxByUser: Map<string, number>
   enginesByUser: Map<string, Record<string, unknown>>
-}>({ max: 3, maxStaleMs: 60_000 })
+}>({ max: ADMIN_ENGINES.length + 1, maxStaleMs: 60_000 })
 
 /** Every engine's spend per user: the registry's price table over the
  *  per-(user, model) totals, and, for the sessions an engine priced itself
@@ -40,16 +40,13 @@ export async function userSpend(db: Awaited<ReturnType<typeof getDb>>, engine: E
   return spend
 }
 
-async function loadUserStats(engine: EngineFilter) {
+async function loadUserStats(engine: EngineFilter, now: number) {
   const db = await getDb()
   // Same formulas as the former raw jsonl_events scans.
-  const aggRows = await userTotals(db, Date.now(), engine)
+  const aggRows = await userTotals(db, now, engine)
   const spend = await userSpend(db, engine)
-  // Sum of per-session real-text Context (last-assistant effective
-  // input). Matches the per-session Context column in Sessions modal.
-  const ctxByUser = await userContextTokens(db, engine)
   const enginesByUser = new Map<string, Record<string, unknown>>()
-  for (const [user, stats] of Object.entries(await engineRollupStats(db, { engine }))) {
+  for (const [user, stats] of Object.entries(await engineRollupStats(db, { engine, rosterOnly: true }))) {
     if (user === '*') continue
     enginesByUser.set(
       user,
@@ -66,7 +63,7 @@ async function loadUserStats(engine: EngineFilter) {
       ),
     )
   }
-  return { aggRows, spend, ctxByUser, enginesByUser }
+  return { aggRows, spend, enginesByUser }
 }
 
 async function loadRoster() {
@@ -81,13 +78,13 @@ async function loadRoster() {
     cache_creation: 0,
     first_seen: r.first_seen,
     last_seen: r.last_seen,
+    context_tokens: 0,
     tokens_7d: 0,
     tokens_30d: 0,
   }))
   return {
     aggRows,
     spend: new SpendBook(),
-    ctxByUser: new Map<string, number>(),
     enginesByUser: new Map<string, Record<string, unknown>>(),
   }
 }
@@ -125,8 +122,11 @@ export function registerUserRoutes(api: Hono): void {
     const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup')
     const build = rollupBuildStatus()
     if (!build.ready) c.header('X-Stats-Building', String(build.pct))
-    const { aggRows, spend, ctxByUser, enginesByUser } = build.ready
-      ? (await usersCache.get(engine ?? 'all', rollupRevision(), () => loadUserStats(engine))).data
+    const now = Date.now()
+    const window = rangeStart('7d', now)
+    const { aggRows, spend, enginesByUser } = build.ready
+      ? (await usersCache.get(JSON.stringify([engine, window]), rollupRevision(), () => loadUserStats(engine, now)))
+          .data
       : await loadRoster()
     const aggMap = new Map(aggRows.map((r) => [r.user_name, r]))
     const ptySessions = getAllSessions().filter((s) => !engine || s.engine === engine)
@@ -154,7 +154,7 @@ export function registerUserRoutes(api: Hono): void {
             cacheCreation: r?.cache_creation ?? 0,
           },
           // Sum of per-session real-text Context (matches Sessions modal).
-          contextTokens: ctxByUser.get(userName) ?? 0,
+          contextTokens: r?.context_tokens ?? 0,
           // Every engine's spend by engine id, one shape for all of them:
           // its registry table's price, or its own reported figure.
           costs,

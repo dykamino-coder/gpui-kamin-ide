@@ -1,6 +1,5 @@
 //! Встроенные исходники debug-шейдеров и их общего HLSL include.
 
-use super::shader_resources::{ShaderModule, ShaderTarget};
 use anyhow::Result;
 use std::ffi::c_void;
 use windows::{
@@ -9,7 +8,7 @@ use windows::{
         Graphics::Direct3D::{
             D3D_INCLUDE_TYPE,
             Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompile},
-            ID3DBlob, ID3DInclude, ID3DInclude_Impl,
+            ID3DInclude, ID3DInclude_Impl,
         },
     },
     core::{PCSTR, s},
@@ -46,9 +45,9 @@ impl ID3DInclude_Impl for EmbeddedIncludes {
     }
 }
 
-pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
+pub(super) fn compile_shader(module: &str, vertex: bool) -> Result<Vec<u8>> {
     // Rooted virtual names stop D3DCompiler from prefixing the worktree in debug info.
-    let (source, name): (&[u8], PCSTR) = if matches!(entry, ShaderModule::EmojiRasterization) {
+    let (source, name): (&[u8], PCSTR) = if module == "emoji_rasterization" {
         (
             include_bytes!("../color_text_raster.hlsl"),
             s!("/gpui/color_text_raster.hlsl"),
@@ -56,18 +55,9 @@ pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Re
     } else {
         (include_bytes!("../shaders.hlsl"), s!("/gpui/shaders.hlsl"))
     };
-    let entry = format!(
-        "{}_{}\0",
-        entry.as_str(),
-        match target {
-            ShaderTarget::Vertex => "vertex",
-            ShaderTarget::Fragment => "fragment",
-        }
-    );
-    let target = match target {
-        ShaderTarget::Vertex => s!("vs_4_1"),
-        ShaderTarget::Fragment => s!("ps_4_1"),
-    };
+    let suffix = if vertex { "vertex" } else { "fragment" };
+    let entry = format!("{module}_{suffix}\0");
+    let target = if vertex { s!("vs_4_1") } else { s!("ps_4_1") };
     let includes = EmbeddedIncludes;
     let include_handler = ID3DInclude::new(&includes);
     let mut compile_blob = None;
@@ -97,8 +87,13 @@ pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Re
         let error_string = unsafe {
             std::ffi::CStr::from_ptr(error_blob.GetBufferPointer() as *const i8).to_string_lossy()
         };
-        log::error!("Shader compile error: {}", error_string);
         return Err(anyhow::anyhow!("Compile error: {}", error_string));
     }
-    Ok(compile_blob.unwrap())
+    let blob = compile_blob.ok_or_else(|| anyhow::anyhow!("No bytecode for {module}"))?;
+    // SAFETY: a successful compiler call owns this buffer until blob drops.
+    // Copy before returning so callers never borrow storage from a released COM object.
+    Ok(unsafe {
+        std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())
+            .to_vec()
+    })
 }

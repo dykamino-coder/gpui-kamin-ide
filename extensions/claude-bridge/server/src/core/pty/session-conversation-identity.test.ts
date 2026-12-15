@@ -32,8 +32,10 @@ describe('versioned conversation declaration', () => {
         const context = {
           original: { text: 'look', attachments: [{ path: '/workspace/image.png', name: 'image.png', ext: 'png' }] },
         }
+        declareConversationIdentity(session, 'shared')
         registerSubmission(session, 'first', 'first /workspace/image.png', context)
         declareConversationIdentity(session, 'native')
+        declareConversationIdentity(session, 'shared')
         registerSubmission(session, 'second', 'second /workspace/image.png', context)
         for (const text of ['first /workspace/image.png', 'second /workspace/image.png']) {
           expect(submittedAttachments(engine, 'native', text)).toEqual(['/workspace/image.png'])

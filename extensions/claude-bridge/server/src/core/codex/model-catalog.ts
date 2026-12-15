@@ -17,6 +17,7 @@ export interface CatalogModel {
   shell_type?: string
   experimental_supported_tools?: string[]
   multi_agent_version?: string | null
+  supported_reasoning_levels?: Array<{ effort: string }>
   [key: string]: unknown
 }
 
@@ -99,6 +100,13 @@ function cloneCatalog(value: unknown, strings: Map<string, string>): unknown {
 export function patchModelCatalog(catalog: ModelCatalog): ModelCatalog {
   const copy = cloneCatalog(validateCatalog(catalog), new Map()) as ModelCatalog
   for (const model of copy.models) {
+    // Persistent is a long-running mode, not a per-turn effort. In 0.177.3
+    // it adds sleep and clock tools even with the Bridge tool patch below.
+    if (Array.isArray(model.supported_reasoning_levels)) {
+      model.supported_reasoning_levels = model.supported_reasoning_levels.filter(
+        (level) => level.effort !== 'persistent',
+      )
+    }
     model.apply_patch_tool_type = CATALOG_TOOL_PATCH.apply_patch_tool_type
     model.shell_type = CATALOG_TOOL_PATCH.shell_type
     model.experimental_supported_tools = [...CATALOG_TOOL_PATCH.experimental_supported_tools]

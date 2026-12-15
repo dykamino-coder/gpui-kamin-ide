@@ -49,6 +49,73 @@ describe('foreground shell deadline', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('returns the shell exit code after inherited pipes go idle and preserves late output', async () => {
+    vi.useFakeTimers()
+    const proc = child()
+    spawn.mockReturnValue(proc)
+    const pending = runForegroundCommand('synthetic', 'synthetic-shell', 245000, [], {})
+    Object.assign(proc, { exitCode: 7 })
+    proc.emit('exit', 7, null)
+    await vi.advanceTimersByTimeAsync(1200)
+    proc.stdout.write('tail')
+    await vi.advanceTimersByTimeAsync(1200)
+    proc.stderr.write(' late')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(vi.getTimerCount()).toBe(0)
+    const result = await pending
+    expect(result.exitCode).toBe(7)
+    expect(result.content[0]?.text).toContain('tail late')
+    expect(result.content[0]?.text).toContain('output pipes')
+    expect(result.content[0]?.text).not.toContain('timed out')
+    expect(proc.kill).not.toHaveBeenCalled()
+  })
+
+  it('bounds the pipe wait when a signal ended the shell without a numeric code', async () => {
+    vi.useFakeTimers()
+    const proc = child()
+    spawn.mockReturnValue(proc)
+    const pending = runForegroundCommand('synthetic', 'synthetic-shell', 60000, [], {})
+    Object.assign(proc, { signalCode: 'SIGTERM' })
+    proc.emit('exit', null, 'SIGTERM')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(vi.getTimerCount()).toBe(0)
+    const result = await pending
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('signal SIGTERM')
+    expect(result.content[0]?.text).not.toContain('timed out')
+  })
+
+  it.each([true, false])('keeps the first termination cause when cancellation comes first = %s', async cancelFirst => {
+    vi.useFakeTimers()
+    vi.spyOn(process, 'kill').mockReturnValue(true)
+    windowsJobRunner.mockReturnValueOnce('synthetic-runner')
+    const proc = child()
+    spawn.mockReturnValue(proc)
+    const controller = new AbortController()
+    const pending = runForegroundCommand('synthetic', 'synthetic-shell', 100, [], {}, controller.signal)
+    if (cancelFirst) controller.abort()
+    await vi.advanceTimersByTimeAsync(150)
+    if (!cancelFirst) controller.abort()
+    proc.emit('close', null)
+    const result = await pending
+    expect(result.cancelled === true).toBe(cancelFirst)
+    expect(result.content[0]?.text).toContain(cancelFirst ? 'cancelled' : 'timed out')
+    expect(result.content[0]?.text).not.toContain(cancelFirst ? 'timed out' : 'cancelled')
+    await vi.runAllTimersAsync()
+  })
+
+  it('drains ordinary post-exit output until close without a warning', async () => {
+    vi.useFakeTimers()
+    const proc = child()
+    spawn.mockReturnValue(proc)
+    const pending = runForegroundCommand('synthetic', 'synthetic-shell', 60000, [], {})
+    proc.emit('exit', 0, null)
+    proc.stdout.write('complete')
+    proc.emit('close', 0)
+    expect((await pending).content[0]?.text).toBe('complete')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('cleans up the deadline on ordinary completion', async () => {
     vi.useFakeTimers()
     vi.spyOn(process, 'kill').mockReturnValue(true)

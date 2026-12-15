@@ -38,12 +38,7 @@ impl RootView {
                 self.sov.quickopen_input = None;
                 self.sov.quickopen_sub = None;
                 self.sov.quickopen_results.clear();
-                self.sov.fif_open = false;
-                self.sov.fif_input = None;
-                self.sov.fif_sub = None;
-                self.sov.fif_results.clear();
-                self.sov.fif_query_len = 0;
-                self.sov.fif_busy = false;
+                self.sov.close_find();
                 self.sov.ws_open = false;
                 self.close_ws();
             }
@@ -120,12 +115,12 @@ impl RootView {
             }
             ShellEvent::ConfirmModal => {
                 if let Some(modal) = self.modal.take() {
-                    self.run_modal_action(modal, None);
+                    self.run_modal_action(modal, None, cx);
                 }
             }
             ShellEvent::ConfirmModalInput(value) => {
                 if let Some(modal) = self.modal.take() {
-                    self.run_modal_action(modal, Some(value));
+                    self.run_modal_action(modal, Some(value), cx);
                 }
             }
             ShellEvent::CloseModal => self.modal = None,

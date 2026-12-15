@@ -198,8 +198,10 @@ export interface EngineDriver {
    *  for every driver before the directories go; a driver acts only on a
    *  conversation its own record in `settingsDir` names. */
   forgetNative?(settingsDir: string, nativeId: string): Promise<void>
-  /** The engine's models for the chat's model selector (ws `engine:models`). */
-  listModels?(): Promise<EngineModel[]>
+  /** The engine's models for the chat's model selector (ws `engine:models`).
+   *  A driver may preview the available list while discovering its default.
+   *  Return that same array if unchanged to avoid a duplicate reply. */
+  listModels?(preview?: (models: EngineModel[]) => void): Promise<EngineModel[]>
   /** The selector list together with whether this server can run the engine
    *  at all; takes precedence over listModels. */
   modelCatalog?(): Promise<EngineModelCatalog>

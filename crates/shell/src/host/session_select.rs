@@ -60,7 +60,10 @@ fn send_all() {
         let Some((generation, id)) = next else { return };
         let answer = match crate::host_link::client() {
             Some(client) => client
-                .request("kamin:sessions:setActive", vec![json!(id)])
+                .request(
+                    "kamin:sessions:setActive",
+                    vec![json!(id), json!("active-only")],
+                )
                 .map(|snapshot| active_of(&snapshot)),
             None => Err("kamin-host is not connected".to_string()),
         };
@@ -86,6 +89,8 @@ mod tests {
     fn the_answer_names_the_hosts_active_session() {
         let answer = serde_json::json!({ "activeSessionId": "a", "sessions": [] });
         assert_eq!(super::active_of(&answer), Some("a".to_string()));
+        let compact = serde_json::json!({ "activeSessionId": "b" });
+        assert_eq!(super::active_of(&compact), Some("b".to_string()));
         let none = serde_json::json!({ "activeSessionId": null });
         assert_eq!(super::active_of(&none), None);
     }

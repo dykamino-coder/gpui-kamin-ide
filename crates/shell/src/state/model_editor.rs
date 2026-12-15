@@ -8,8 +8,7 @@ pub struct EditorState {
     pub(crate) panels: super::editor_panels::Panels,
     /// RMB-меню файл-таба редактора.
     pub editor_tab_menu: Option<crate::ui::editor_tabs::EditorTabMenu>,
-    /// Sticky-scroll кэш: (path, first_visible, липкие (idx, текст)).
-    pub sticky_cache: (String, usize, Vec<(usize, String)>),
+    pub(crate) sticky_cache: crate::ui::sticky_scroll::Cache,
     /// Drag-reorder файл-таба: (src, start, started, over-таб).
     pub tab_drag: Option<TabDrag>,
     /// Поповер «N ▾» скрытых файл-табов.
@@ -33,7 +32,7 @@ pub struct EditorState {
     /// Отложенные наборы табов других сессий: id → (tabs, active).
     pub(crate) editor_tabs_stash: std::collections::HashMap<String, (Vec<EditorTab>, usize)>,
     /// Файл, ждущий создания редактора (нужен window): (path, text).
-    pub pending_editor: Option<(String, String)>,
+    pub pending_editor: Option<(String, crate::editor_file::Document)>,
     /// Скролл стрипа файл-табов (стрип прокручивается, а не
     /// только режется overflow'ом).
     pub tabs_scroll: gpui::ScrollHandle,

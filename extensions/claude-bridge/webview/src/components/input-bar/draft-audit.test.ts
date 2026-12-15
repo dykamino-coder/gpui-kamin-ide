@@ -5,7 +5,7 @@ const f = vi.hoisted(() => ({ cleanups: [] as (() => void)[], storage: new Map<s
 vi.mock('preact/hooks', () => ({ useCallback: (fn: unknown) => fn, useRef: (current: unknown) => ({ current }),
   useLayoutEffect: (fn: () => (() => void) | undefined) => { const dispose = fn(); if (dispose) f.cleanups.push(dispose) } }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
-vi.mock('../../lib/storage', () => ({ storage: {
+vi.mock('../../lib/storage', () => ({ storage: { batch: (apply: () => void) => apply(),
   getItem: (k: string) => f.storage.get(k) ?? null,
   setItem: (k: string, v: string) => f.storage.set(k, v), removeItem: (k: string) => f.storage.delete(k),
 } }))

@@ -60,6 +60,40 @@ Evidence, checked against installed clients on 2026-12-05:
   UserPromptSubmit for ChatGPT before Bridge hands the prompt to codex: exit 2,
   `decision: "block"` or `continue: false` keep it from the model (the chat
   shows why), `additionalContext` or the plain stdout goes to the model with it.
+  PermissionRequest runs before a workspace permission card or ExitPlanMode approval.
+  Codex and Antigravity apply `if` to the original tool and arguments before
+  consuming a one-time handler. Tool names can use the native name, the user-tools
+  alias or the active engine's MCP name. Unrelated tools skip the extra round trip.
+  The client sends only a request ID for calls marked with `permissionHook`.
+  The server resolves the original tool and input, then runs matching synchronous
+  commands on the authenticated client with a shared ten-second budget.
+  A denial, failure, timeout or requested rewrite blocks execution. A successful
+  check still requires the usual human confirmation. Automatically allowed or
+  denied workspace calls skip this event. The workspace path requires both a
+  client and server with this protocol. Claude keeps its native permission hook.
+  For synced Claude commands such as `Bash(git *)`, the CLI matches the tool
+  name and the Bridge dispatcher checks its arguments before running the command.
+  TaskCreated and TaskCompleted compare the confirmed local list after TodoWrite approval.
+  TaskCreated requires taskCreationProtocol 1. An explicit ID absent from the previous
+  list (including the first write) signals creation, even if already completed.
+  A rename or reorder preserves identity. Creation ignores continue=false alone.
+  The client sends only transitioned IDs. The server validates them against
+  the pending replacement and supplies the subjects. Both peers need this
+  protocol. No second TodoList request or permission card is issued.
+  TaskCompleted requires the same explicit taskId on both versions and a transition
+  from pending or in_progress to completed. Exit 2, a block decision, failure or
+  timeout stops the whole replacement. No inference from task text, positions,
+  transcript replay, background processes or engine-native plans. Clients that
+  discard IDs cannot supply this event. Claude keeps native task handling.
+  PermissionDenied requires an auto-mode classifier denial. Rejecting a user
+  prompt or blocking PreToolUse is not such a verdict.
+  TeammateIdle is informational. Codex 0.177.3 app-server schema
+  ThreadStatusChangedNotification distinguishes active and idle. Bridge observes
+  that transition on an owned child thread. Antigravity reports a child Stop
+  with fullyIdle after a creation receipt. Errors, cancelled jobs and legacy
+  batch completions do not produce that Antigravity event. team_name is the
+  parent conversation ID and teammate_name is the child nickname or child ID.
+  A command cannot resume the child or veto its idle state.
   Decisions of the other observed events are not applied. Bridge does not infer
   idle_prompt or model lifecycle from terminal text.
 
@@ -77,17 +111,17 @@ Evidence, checked against installed clients on 2026-12-05:
 | Stop                   | Native `Stop` [C]                | Bridge (`turn/completed`; decision not applied) [B]                     | Native `Stop` [A,B]                                          |
 | StopFailure            | Native `StopFailure` [C]         | Bridge (`turn/completed` failed) [B]                                    | Native `Stop` (ERROR) [A,B]                                  |
 | SubagentStart          | Native `SubagentStart` [C]       | Bridge (a subagent thread's turn started) [B]                           | Bridge (`invoke_subagent` allowed in agy's PreToolUse) [A,B] |
-| SubagentStop           | Native `SubagentStop` [C]        | Bridge (its turn ended, or its thread ended mid-turn) [B]               | Bridge (`invoke_subagent` in agy's PostToolUse) [A,B]        |
+| SubagentStop           | Native `SubagentStop` [C]        | Bridge (its turn ended, or its thread ended mid-turn) [B]               | Bridge (child Stop for asynchronous calls, PostToolUse for blocking calls) [A,B]        |
 | PreCompact             | Native `PreCompact` [C]          | Bridge (`/compact`; codex's compaction item started) [B]                | Bridge (`/compact` delivered; manual only) [B]               |
 | PostCompact            | Native `PostCompact` [C]         | Bridge (codex's compaction item completed) [B]                          | Bridge (agy's compaction step) [B]                           |
-| PermissionRequest      | Native `PermissionRequest` [C]   | Unavailable (CLI `PermissionRequest`; transport unconnected) [X,B]      | Unavailable [A,B]                                            |
+| PermissionRequest      | Native `PermissionRequest` [C]   | Bridge workspace prompt and plan approval [X,B]                         | Bridge workspace prompt and plan approval [A,B]               |
 | PermissionDenied       | Native `PermissionDenied` [C]    | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
 | MessageDisplay         | Native `MessageDisplay` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
 | Elicitation            | Native `Elicitation` [C]         | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
 | ElicitationResult      | Native `ElicitationResult` [C]   | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| TaskCreated            | Native `TaskCreated` [C]         | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| TaskCompleted          | Native `TaskCompleted` [C]       | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| TeammateIdle           | Native `TeammateIdle` [C]        | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
+| TaskCreated            | Native `TaskCreated`   [C]       | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                     |
+| TaskCompleted          | Native `TaskCompleted` [C]       | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                     |
+| TeammateIdle           | Native `TeammateIdle` [C]        | Owned child thread active to idle [X,B]                                  | Owned child Stop with fullyIdle [A,B]                         |
 | Setup                  | Native `Setup` [C]               | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
 | DirectoryAdded         | Native `DirectoryAdded` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
 | InstructionsLoaded     | Native `InstructionsLoaded` [C]  | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |

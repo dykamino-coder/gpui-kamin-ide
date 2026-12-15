@@ -49,15 +49,22 @@ export class FileViews {
         }
       } catch (error) { view.watches.dispose(); this.views.delete(view.id); throw error }
     }
+    try { view.watches.resume() }
+    catch (error) {
+      view.watches.suspend()
+      throw error
+    }
     view.sockets.add(socket)
-    view.watches.resume()
     return view
   }
 
   /** A page leaves its view; with no page left the view stops watching. */
   detach(view: FileView, socket: ClientView): void {
     view.sockets.delete(socket)
-    if (view.sockets.size === 0) view.watches.suspend()
+    if (view.sockets.size !== 0) return
+    view.watches.suspend()
+    // Map order tracks detach order. Never resurrect a view during clear().
+    if (this.views.delete(view.id)) this.views.set(view.id, view)
   }
 
   clear(): void {

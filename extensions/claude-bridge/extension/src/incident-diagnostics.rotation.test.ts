@@ -71,10 +71,7 @@ function generations(dir: string): { name: string; text: string }[] {
     .map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") }))
 }
 
-// Each fill writes thousands of records through the real synchronous rotation:
-// its duration is the machine's load, so no wall-clock limit (the result is
-// checked, not the time).
-describe("INC-2026-0026: запись инцидента не рвётся ротацией", { timeout: 0 }, () => {
+describe("INC-2026-0026: запись инцидента не рвётся ротацией", { timeout: 30_000 }, () => {
   it("каждое удержанное поколение разбирается построчно", async () => {
     process.env.KAMIN_APP_VERSION = APP_VERSION
     const dir = tempDir()

@@ -46,8 +46,6 @@ const countOf = (text: string): number => chatView(TAB).all.filter((l) => l === 
 
 /** History, then a user prompt whose answer is about to stream. */
 function setup(): { b: TranscriptBuilder; mark: number } {
-  // A fresh id prefix per test: message ids must be unique like real API ids
-  // (the interrupt freeze-set is keyed by message.id across tabs).
   const b = conversation(3, TAB)
   b.user('stream me an answer')
   deliver(asPaged(b.recs))

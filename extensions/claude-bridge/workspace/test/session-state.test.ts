@@ -62,3 +62,33 @@ test('restart disk state is atomic, credential-free, scoped and rejects corrupt 
   store().save([], null)
   assert.deepEqual(store().load(), empty)
 })
+
+test('duplicate events skip both writes, but a missing or edited copy and partial saves are repaired', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-state-'))
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  const state = new WorkspaceSessionState(dir, '/workspace', 'ws://fixture', 'synthetic')
+  const tabs = [{ id: 'first', label: '#1', createdAt: new Date().toISOString(), cwd: '/workspace', connectionRevision: 1 }]
+  const file = path.join(dir, 'workspace-sessions.json')
+  const writes = t.mock.method(fs, 'renameSync')
+  state.save(tabs, 'first')
+  const original = fs.readFileSync(file, 'utf8')
+  for (let i = 0; i < 10; i++) {
+    tabs[0].connectionRevision++
+    state.save(tabs, 'first')
+  }
+  assert.equal(writes.mock.callCount(), 2)
+  fs.unlinkSync(file + '.bak')
+  state.save(tabs, 'first')
+  assert.equal(fs.readFileSync(file + '.bak', 'utf8'), original)
+  fs.writeFileSync(file, original.replace('#1', '#2'))
+  state.save(tabs, 'first')
+  assert.equal(fs.readFileSync(file, 'utf8'), original)
+  assert.equal(writes.mock.callCount(), 6)
+  fs.mkdirSync(file + '.tmp')
+  assert.throws(() => state.save(tabs, null))
+  fs.rmdirSync(file + '.tmp')
+  state.save(tabs, 'first')
+  assert.equal(fs.readFileSync(file + '.bak', 'utf8'), original)
+  state.save(tabs, null)
+  assert.equal(state.load().active, null)
+})

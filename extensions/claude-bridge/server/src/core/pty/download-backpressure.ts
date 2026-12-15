@@ -84,6 +84,7 @@ export async function streamFileChunks(
   chunkBytes: number,
   drain: DrainOptions,
   extra: Record<string, unknown> = {},
+  onSent?: (sent: number) => void,
 ): Promise<StreamOutcome | null> {
   const decoder = new StringDecoder('utf8')
   const fh = typeof file === 'string' ? await fsp.open(file, 'r') : file
@@ -99,6 +100,7 @@ export async function streamFileChunks(
       let chunk = decoder.write(buf.subarray(0, bytesRead))
       if (sent >= total) chunk += decoder.end()
       ws.send(JSON.stringify({ type: 'jsonl:download-chunk', ...extra, chunk, sent, total }))
+      onSent?.(sent)
     }
     return null
   } finally {
@@ -153,19 +155,7 @@ export async function sendTranscriptDownload(ws: ChunkSocket, filePath: string, 
       }
       ws.send(JSON.stringify({ type: 'jsonl:download-begin', transferId, fileName, total }))
       let sent = 0
-      const counting: ChunkSocket = {
-        get readyState() {
-          return ws.readyState
-        },
-        get bufferedAmount() {
-          return ws.bufferedAmount
-        },
-        send: (data: string) => {
-          sent = (JSON.parse(data) as { sent: number }).sent
-          ws.send(data)
-        },
-      }
-      const outcome = await streamFileChunks(counting, fh, total, opts.chunkBytes, opts.drain, { transferId })
+      const outcome = await streamFileChunks(ws, fh, total, opts.chunkBytes, opts.drain, { transferId }, n => { sent = n })
       if (outcome === null) ws.send(JSON.stringify({ type: 'jsonl:download-end', transferId, fileName, total, sent }))
       else if (outcome === 'truncated') fail(incomplete(sent, total))
       // Молчания быть не должно: клиент обязан узнать, что файл неполон.

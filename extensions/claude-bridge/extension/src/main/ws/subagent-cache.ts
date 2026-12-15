@@ -1,3 +1,4 @@
+import { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from '../../../../server/src/shared/agent-retention'
 import { EntryKeyIndex } from './entry-key-index'
 
 // Subagent transcripts the host keeps for a renderer reload. Every resync
@@ -16,31 +17,88 @@ export interface SubagentCacheLimits {
   maxSlots: number
   maxRecords: number
   maxPerSlot: number
+  slotBytes?: number
+  totalBytes?: number
 }
 
-export const SUBAGENT_CACHE_LIMITS: SubagentCacheLimits = { maxSlots: 64, maxRecords: 50_000, maxPerSlot: 5_000 }
+export const SUBAGENT_CACHE_LIMITS: SubagentCacheLimits = {
+  maxSlots: AGENT_RETENTION.slots,
+  maxPerSlot: AGENT_RETENTION.entries,
+  maxRecords: AGENT_RETENTION.entries * AGENT_RETENTION.slots,
+  slotBytes: AGENT_RETENTION.slotBytes,
+  totalBytes: AGENT_RETENTION.totalBytes,
+}
 
 export class SubagentCache implements Iterable<[string, SubagentSlot]> {
   // Map order is recency: a slot is moved to the end when it hears records.
-  private slots = new Map<string, { slot: SubagentSlot; index: EntryKeyIndex }>()
+  private slots = new Map<string, { slot: SubagentSlot; index: EntryKeyIndex; sizes: number[]; bytes: number }>()
   private records = 0
+  private bytes = 0
 
   constructor(private readonly limits: SubagentCacheLimits = SUBAGENT_CACHE_LIMITS) {}
 
   push(key: string, agentName: string, agentId: string | undefined, entries: readonly unknown[]): void {
-    const held = this.slots.get(key) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex() }
+    const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords)
+    if (limit <= 0 || this.limits.maxSlots <= 0 || !entries.length) return
+    const existing = this.slots.get(key)
+    const revision = (entries[0] as { _agentRev?: string } | null)?._agentRev
+    if (existing && revision && existing.slot.entries[0]?._agentRev !== revision) {
+      this.slots.delete(key)
+      this.records -= existing.slot.entries.length
+      this.bytes -= existing.bytes
+    }
+    const held = this.slots.get(key) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [] as number[], bytes: 0 }
+    const rows = held.slot.entries
+    const before = rows.length
+    const floor = agentReplayFloor(rows, limit)
+    let last = rows[before - 1]
+    let unordered = false
+    const previous = held.bytes
+    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes
+    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes)
+    // Charge only new rows. Keep sizes parallel to the records so eviction
+    // never serializes retained messages a second time.
+    const added = held.index.appendNew(rows, entries, Infinity, row => {
+      if (typeof row?._pos === 'number' && row._pos < floor) return false
+      const size = Buffer.byteLength(JSON.stringify(row) ?? '')
+      if (size > budget) return false
+      if (compareAgentRows(last, row) > 0) unordered = true
+      last = row
+      held.sizes.push(size)
+      held.bytes += size
+      return true
+    })
+    if (!added.length) return
+    // Only late pages need a merge. The key set is independent of row order.
+    let lastNew = rows.length - 1
+    if (unordered) {
+      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i]!, fresh: i >= before }))
+      ordered.sort((a, b) => compareAgentRows(a.row, b.row))
+      for (let i = 0; i < ordered.length; i++) {
+        if (ordered[i]!.fresh) lastNew = i
+        rows[i] = ordered[i]!.row
+        held.sizes[i] = ordered[i]!.size
+      }
+    }
+    let drop = 0
+    while (held.bytes > budget || held.sizes.length - drop > limit) {
+      held.bytes -= held.sizes[drop++]!
+    }
+    if (drop) {
+      held.sizes.splice(0, drop)
+      held.index.dropPrefix(held.slot.entries, drop)
+    }
+    if (lastNew < drop) return
     this.slots.delete(key)
     this.slots.set(key, held)
-    const before = held.slot.entries.length
-    held.index.appendNew(held.slot.entries, entries as any[])
-    const over = held.slot.entries.length - this.limits.maxPerSlot
-    if (over > 0) held.slot.entries.splice(0, over)
+    this.bytes += held.bytes - previous
     this.records += held.slot.entries.length - before
-    for (const [oldest, { slot }] of this.slots) {
-      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords) break
+    for (const [oldest, { slot, bytes }] of this.slots) {
+      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break
       if (oldest === key) break // never the agent that is speaking now
       this.slots.delete(oldest)
       this.records -= slot.entries.length
+      this.bytes -= bytes
     }
   }
 
@@ -52,6 +110,7 @@ export class SubagentCache implements Iterable<[string, SubagentSlot]> {
   clear(): void {
     this.slots.clear()
     this.records = 0
+    this.bytes = 0
   }
 
   *[Symbol.iterator](): IterableIterator<[string, SubagentSlot]> {

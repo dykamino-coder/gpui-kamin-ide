@@ -3,12 +3,12 @@
 // passes a `MessageHandlerCtx` (slim view of its mutable state) so these
 // remain pure functions over per-server state.
 
-import { randomUUID } from 'crypto'
-import type { BrowserWindow, IpcMainEvent } from '@kaminide/host-compat'
+import { elicit, CANCELLED } from './server-elicitation'
+import type { BrowserWindow } from '@kaminide/host-compat'
 import type { McpResourceInfo, McpResourceTemplateInfo, McpPromptInfo } from '../../shared/types'
 import type { McpServerState } from './transports/context'
 import { collectMcpList } from './pagination'
-import { MCP_ELICITATION_TIMEOUT_MS, noteMcpActivity, noteMcpProgress } from './transports/request-deadline'
+import { noteMcpProgress } from './transports/request-deadline'
 
 export interface MessageHandlerCtx {
   servers: Map<string, McpServerState>
@@ -28,13 +28,15 @@ export function handleServerMessage(
   serverId: string,
   msg: any,
   sendResponse: (response: Record<string, unknown>) => void,
+  signal?: AbortSignal,
 ): void {
   const state = ctx.servers.get(serverId)
   if (!state) return
 
   // Server → client request (needs a response)
   if (msg.id !== undefined && typeof msg.method === 'string') {
-    handleServerRequest(ctx, serverId, msg).then(result => {
+    handleServerRequest(ctx, serverId, msg, signal).then(result => {
+      if (result === CANCELLED) return
       sendResponse({ jsonrpc: '2.0', id: msg.id, result })
     }).catch(err => {
       sendResponse({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } })
@@ -69,49 +71,12 @@ export function handleServerMessage(
  *  - `ping` → echo
  *  - everything else → reject as unimplemented
  */
-async function handleServerRequest(ctx: MessageHandlerCtx, serverId: string, msg: any): Promise<any> {
+async function handleServerRequest(ctx: MessageHandlerCtx, serverId: string, msg: any, signal?: AbortSignal): Promise<any> {
   const method = msg.method as string
   const state = ctx.servers.get(serverId)!
 
   if (method === 'elicitation/create') {
-    // Ask the renderer for user input. The renderer responds via IPC.
-    const requestId = randomUUID()
-    const params = msg.params ?? {}
-    const { ipcMain } = await import('@kaminide/host-compat')
-    return await new Promise<any>((resolve) => {
-      const responseChannel = `mcp-elicitation-response:${requestId}`
-      let settled = false
-      let timer: ReturnType<typeof setTimeout> | null = null
-      // A running tool call is waiting on this dialog; its idle clock must
-      // cover the whole dialog and restart once the person answers.
-      noteMcpActivity(state)
-      const settle = (value: any): void => {
-        if (settled) return
-        settled = true
-        noteMcpActivity(state)
-        try { ipcMain.removeListener(responseChannel, listener) } catch { /* noop */ }
-        if (timer) { clearTimeout(timer); timer = null }
-        try { ctx.window.webContents.send('mcp-elicitation-resolved', requestId) } catch { /* view may be gone */ }
-        resolve(value)
-      }
-      const listener = (_event: IpcMainEvent, payload: any) => settle(payload)
-      ipcMain.on(responseChannel, listener)
-      try {
-        ctx.window.webContents.send('mcp-elicitation-request', {
-          requestId,
-          serverId,
-          serverName: state.config.name,
-          message: params.message,
-          requestedSchema: params.requestedSchema,
-        })
-      } catch {
-        settle({ action: 'dismiss' })
-        return
-      }
-      // Auto-dismiss after 10 minutes. Guarded by `settled` so a prompt user
-      // answer cancels the timeout and prevents a second resolve / leak.
-      timer = setTimeout(() => settle({ action: 'dismiss' }), MCP_ELICITATION_TIMEOUT_MS)
-    })
+    return elicit(ctx, serverId, state, msg, signal)
   }
 
   if (method === 'sampling/createMessage') {
@@ -170,6 +135,11 @@ function reportCatalog(ctx: MessageHandlerCtx, state: McpServerState, kind: Cata
 function handleServerNotification(ctx: MessageHandlerCtx, serverId: string, msg: any): void {
   const method = msg.method as string
   const state = ctx.servers.get(serverId)!
+
+  if (method === 'notifications/cancelled') {
+    state.elicitations?.get(msg.params?.requestId)?.()
+    return
+  }
 
   if (method === 'notifications/progress') {
     // A tool that reports progress is alive: restart its idle deadline.

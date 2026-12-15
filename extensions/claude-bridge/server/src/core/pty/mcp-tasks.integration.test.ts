@@ -23,6 +23,7 @@ vi.mock('./session-io', () => ({ sendToClient: mock.send }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 let tasks: typeof import('./mcp-tasks')
+let deliveryTick: () => void
 let app: Hono
 let session: PtySession
 const executorId = '11111111-1111-4111-8111-111111111111'
@@ -62,11 +63,13 @@ function rpcResult(text: string) {
     .map((line) => JSON.parse(line.slice(6)))
   return data.length ? data[data.length - 1].result : JSON.parse(text).result
 }
+const defaultForegroundGrace = TASK_LIMITS.foregroundGraceMs
+afterEach(() => {
+  TASK_LIMITS.foregroundGraceMs = defaultForegroundGrace
+})
 async function create(command = 'synthetic long command') {
-  const grace = TASK_LIMITS.foregroundGraceMs
   TASK_LIMITS.foregroundGraceMs = 0
   const response = await request('tools/call', { name: 'Bash', arguments: { command } })
-  TASK_LIMITS.foregroundGraceMs = grace
   expect(response.status).toBe(200)
   const handle = rpcResult(await response.text())
   expect(handle).toMatchObject({ resultType: 'task', status: 'working', ttlMs: 86_400_000 })
@@ -88,7 +91,16 @@ beforeAll(async () => {
   } as unknown as PtySession
   mock.sessions = [session]
   mock.send.mockReturnValue(true)
-  tasks.startMcpTaskDelivery(() => mock.sessions)
+  // Keep the real interval running, but also let the offline cases trigger
+  // its actual callback without depending on the phase of the wall clock.
+  const interval = vi.spyOn(globalThis, 'setInterval')
+  try {
+    tasks.startMcpTaskDelivery(() => mock.sessions)
+    expect(interval).toHaveBeenCalledWith(expect.any(Function), 1000)
+    deliveryTick = interval.mock.calls[0]![0] as () => void
+  } finally {
+    interval.mockRestore()
+  }
   tasks.registerMcpExecutor(session, executorId)
   mock.call.mockResolvedValue('ordinary result')
 })
@@ -159,7 +171,6 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     async ({ name, background, offline }) => {
       session.ws = { readyState: offline ? 0 : 1 } as PtySession['ws']
       mock.call.mockClear()
-      const grace = TASK_LIMITS.foregroundGraceMs
       TASK_LIMITS.foregroundGraceMs = 0
       try {
         const response = await request('tools/call', {
@@ -169,10 +180,11 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
         const handle = rpcResult(await response.text())
         expect(handle).toMatchObject({ resultType: 'task', status: 'working', taskId: expect.any(String) })
         expect((await (await request('tasks/get', { taskId: handle.taskId })).json()).result.status).toBe('working')
-        // A previously persisted, unoffered task also drains to an old host.
-        if (offline) session.ws = { readyState: 1 } as PtySession['ws']
-        // Offline recovery runs on a 1 s tick, followed by durable delivery
-        // bookkeeping. The assertion must allow a full tick plus that I/O.
+        if (offline) {
+          expect(mock.send.mock.calls.some(([, frame]) => frame.requestId === handle.taskId)).toBe(false)
+          session.ws = { readyState: 1 } as PtySession['ws']
+          deliveryTick()
+        }
         await vi.waitFor(
           () =>
             expect(mock.send).toHaveBeenCalledWith(
@@ -206,7 +218,6 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
         })
         expect(mock.call).not.toHaveBeenCalled()
       } finally {
-        TASK_LIMITS.foregroundGraceMs = grace
         ready()
       }
     },
@@ -876,11 +887,9 @@ describe('durable admission and issued retention through the actual HTTP handler
       TASK_LIMITS.retained = 3
       mock.call.mockClear()
       const owner = session.mcpEndpoint!.id
+      TASK_LIMITS.foregroundGraceMs = 0
       for (let i = 0; i < 5; i++) {
-        const grace = TASK_LIMITS.foregroundGraceMs
-        TASK_LIMITS.foregroundGraceMs = 0
         const response = await request('tools/call', { name, arguments: { command: 'synthetic' } })
-        TASK_LIMITS.foregroundGraceMs = grace
         expect(response.status).toBe(200)
         const id = rpcResult(await response.text()).taskId
         await tasks.mcpTasks.settle(owner, id, 'issued-' + i, undefined, executorId)

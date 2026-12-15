@@ -96,39 +96,30 @@ export interface SegmentPumpOptions {
   maxLineBytes?: number
 }
 
-interface Candidate {
-  file: string
-  mtime: number
-}
-
-/** (mtime, name) order: the transcript that continues `after`. */
-const later = (a: Candidate, b: Candidate) => a.mtime > b.mtime || (a.mtime === b.mtime && a.file > b.file)
-
-/** The oldest transcript of `dir` written after `after` (or the oldest one of
- *  the segment when there is no current file). */
-function nextTranscript(dir: string, since: number, after: Candidate | null): string | null {
+/** Snapshot once per pass, ordered by modification time and then by filename. */
+function successors(dir: string, since: number, current: string | null, cursor: number) {
+  const files: { file: string; time: number }[] = []
   let names: string[]
   try {
     names = fs.readdirSync(dir)
-  } catch {
-    return null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
   }
-  let best: Candidate | null = null
   for (const name of names) {
     if (!name.endsWith('.jsonl')) continue
     const file = path.join(dir, name)
-    let st: fs.Stats
+    if (file === current) continue
     try {
-      st = fs.statSync(file)
-    } catch {
-      continue
+      const st = fs.statSync(file)
+      const time = st.mtimeMs
+      if (!st.isFile() || time < since || time < cursor || (current && time === cursor && file < current)) continue
+      files.push({ file, time })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    if (!st.isFile() || st.mtimeMs < since) continue
-    const candidate = { file, mtime: st.mtimeMs }
-    if (after && (file === after.file || !later(candidate, after))) continue
-    if (!best || later(best, candidate)) best = candidate
   }
-  return best?.file ?? null
+  return files.sort((a, b) => a.time - b.time || (a.file < b.file ? -1 : 1))
 }
 
 export class SegmentPump {
@@ -138,12 +129,13 @@ export class SegmentPump {
   /** Bytes of the current file after `position.pos` known to hold no newline. */
   private scanned = 0
   private seenSize = -1
+  private seenMtime = -Infinity
+  private seenCtime = -1
   private dirMtime: number | null = null
   private scannedAt = -Infinity
   private fault: { since: number; delay: number; nextAt: number } | null = null
   /** Source bytes the running flush may still copy. */
   private budget = Infinity
-  /** A directory listing was due when the last pass ran out of budget. */
   private listingOwed = false
   private readonly reported = new Set<string>()
   /** Skipped lines already kept next to the log (file:from). */
@@ -225,37 +217,19 @@ export class SegmentPump {
     this.copying = true
     this.budget = budget
     try {
-      // Once the directory is due for a listing, this flush follows every
-      // successor it finds, one file after another; a pass that runs out of
-      // budget hands that listing on to the next pass.
-      let listing = this.listingOwed
-      this.listingOwed = false
-      const mayList = () => listing || (listing = this.directoryChanged())
-      for (let guard = 0; guard < 64; guard++) {
-        if (!this.position.file) {
-          if (!mayList()) return
-          const first = nextTranscript(this.options.dir, this.options.since, null)
-          if (!first) return
-          this.adopt(first)
-        }
-        const file = this.position.file!
-        // Out of budget: the rest of this file, and its successors, next pass.
-        if (!this.copyTail()) {
-          this.listingOwed = listing
-          return
-        }
-        // Compaction: a newer file continues the session.
-        if (!mayList()) return
-        let mtime = -Infinity
-        try {
-          mtime = fs.statSync(file).mtimeMs
-        } catch {
-          /* gone: look for its successor */
-        }
-        const next = nextTranscript(this.options.dir, this.options.since, { file, mtime })
-        if (!next) return
-        this.adopt(next)
+      // Drain the current file first. Timer passes only scan on changes or reconciliation.
+      if (this.position.file && !this.copyTail()) return
+      if (budget !== Infinity && !this.listingOwed && !this.directoryChanged()) return
+      this.listingOwed = true
+      const files = successors(this.options.dir, this.options.since, this.position.file, this.seenMtime)
+      let remaining = budget === Infinity ? Infinity : this.budget < budget ? 63 : 64
+      for (const { file, time } of files) {
+        if (remaining-- <= 0 || this.budget <= 0) return
+        this.seenMtime = time
+        this.adopt(file)
+        if (!this.copyTail()) return
       }
+      this.listingOwed = false
     } finally {
       this.copying = false
     }
@@ -267,7 +241,8 @@ export class SegmentPump {
     let mtime: number
     try {
       mtime = fs.statSync(this.options.dir).mtimeMs
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       return false
     }
     const now = this.now()
@@ -298,8 +273,12 @@ export class SegmentPump {
       throw error
     }
     try {
-      const size = fs.fstatSync(fd).size
-      if (size === this.seenSize) return true
+      const { size, mtimeMs, ctimeMs } = fs.fstatSync(fd)
+      if (size === this.seenSize && mtimeMs === this.seenMtime && ctimeMs === this.seenCtime) return true
+      if (size <= this.seenSize) this.scanned = this.position.pos
+      this.seenSize = -1
+      this.seenMtime = mtimeMs
+      this.seenCtime = ctimeMs
       // The copied part was rewritten (a resume-time repair): find the copied
       // line again before reading on, or records after it are lost.
       const pos = this.position.pos

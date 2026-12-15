@@ -11,7 +11,7 @@ export const WARM_TERMINALS = 3
 export const COLD_OUTPUT_LIMIT = 1024 * 1024
 
 export interface ColdChunk { data: string; mark?: number }
-interface Cold { chunks: ColdChunk[]; chars: number; lost: boolean; pendingClear: boolean }
+interface Cold { chunks: ColdChunk[]; chars: number; lost: boolean; pendingClear: boolean; fragments: number }
 export interface ColdOutput { chunks: ColdChunk[]; lost: boolean; needsClear?: true }
 
 const cold = new Map<string, Cold>()
@@ -45,7 +45,7 @@ export function warmTerminalTabs(active: string | null, tabIds: readonly string[
 
 function coldOf(tabId: string): Cold {
   let entry = cold.get(tabId)
-  if (!entry) cold.set(tabId, entry = { chunks: [], chars: 0, lost: false, pendingClear: false })
+  if (!entry) cold.set(tabId, entry = { chunks: [], chars: 0, lost: false, pendingClear: false, fragments: 0 })
   return entry
 }
 
@@ -55,6 +55,7 @@ export function holdColdOutput(tabId: string, data: string, mark?: number): void
   if (entry.pendingClear) {
     // A new process owns the screen: nothing before it is drawn again.
     entry.pendingClear = false
+    entry.fragments = 0
     entry.chunks = []
     entry.chars = 0
     entry.lost = false
@@ -68,8 +69,24 @@ export function holdColdOutput(tabId: string, data: string, mark?: number): void
     terminalSnapshots.reset(tabId)
     return
   }
-  entry.chunks.push(mark === undefined ? { data } : { data, mark })
+  const chunks = entry.chunks
+  const last = chunks.at(-1)
+  if (!data && last) {
+    if (mark !== undefined) last.mark = mark
+    return
+  }
+  chunks.push(mark === undefined ? { data } : { data, mark })
   entry.chars += data.length
+  // The character limit alone permits a million tiny frame objects. Fold
+  // each group once. Acknowledgements are cumulative, so the final mark
+  // covers every preceding frame after xterm has parsed the combined text.
+  if (++entry.fragments === 128) {
+    const group = chunks.splice(-entry.fragments)
+    const data = group.map(chunk => chunk.data).join('')
+    const mark = group.reverse().find(chunk => chunk.mark !== undefined)?.mark
+    chunks.push(mark === undefined ? { data } : { data, mark })
+    entry.fragments = 0
+  }
 }
 
 /** The session's process ended or is replaced: `notice` shows under the old

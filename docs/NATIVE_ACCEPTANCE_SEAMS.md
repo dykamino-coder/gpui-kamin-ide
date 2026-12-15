@@ -119,7 +119,7 @@ gh workflow run native-windows-smoke.yml -f candidate="$candidate" \
 Сборка со включённым default feature `probe` обязательна для команд ниже.
 
 WARP и device loss включаются **внутри debug-сборки**, без D3DConfig и любых
-системных настроек DirectX/графики. Launcher передаёт только переменные
+системных настроек DirectX/графики. Launcher передаёт переменные
 окружения процесса: `-Warp` → `KAMIN_DEBUG_D3D_DEVICE=warp` (GPUI создаёт
 своё D3D11-устройство на WARP-адаптере своей же DXGI factory,
 `EnumWarpAdapter`), `-DeviceLoss` → `KAMIN_DEBUG_D3D_DEVICE=d3d11on12` (GPUI
@@ -154,7 +154,18 @@ Chromium `force-prefers-reduced-motion`. Фактическое OS значен�
 debug override. `-Warp` дополнительно задаёт software policy shell, а реальный
 GPUI adapter выводится в `[acceptance] adapter=... vendor=...`. Утверждать WARP
 только после наблюдения `Microsoft Basic Render Driver` / Microsoft adapter.
-`-SoftwareCef` отдельно включает существующий CEF software fallback.
+`-SoftwareCef` переключает способ передачи кадров CEF. Растеризация страницы
+при этом может выполняться на GPU.
+
+Для проверки отрисовки на CPU запустите тот же скрипт с `-CpuOnly`.
+Он объединяет `-Warp` и `-SoftwareCef` и передаёт Chromium параметры
+`--disable-gpu --disable-gpu-rasterization --use-angle=swiftshader`.
+В манифесте `cpu_only_requested` отражает запрос. Проверьте выбранный адаптер
+GPUI в журнале и отдельно `SystemInfo.getInfo` в браузерной сессии CDP.
+При успешном прогоне видны Microsoft Basic Render Driver, SwiftShader
+и `disabled_software` у `gpu_compositing` и `rasterization`.
+Параметр действует на тестовый экземпляр. Ограничения всей гостевой ОС описаны
+в [плане приёмки на слабом ПК](CPU_ONLY_ACCEPTANCE.md).
 
 ## #183 / INC-2026-0017
 

@@ -168,7 +168,8 @@ export class CodexConsoleRenderer {
       case 'message.assistant': {
         const streamed = this.streamed.get(event.id)
         this.streamed.delete(event.id)
-        const tail = streamed && event.text.startsWith(streamed) ? event.text.slice(streamed.length) : event.text
+        const text = event.image ? '[image]' : event.text
+        const tail = streamed && text.startsWith(streamed) ? text.slice(streamed.length) : text
         if (!tail) return this.streaming === 'message:' + event.id ? this.close() : ''
         const header =
           this.streaming === 'message:' + event.id

@@ -51,7 +51,7 @@ vi.mock('kaminide', () => {
   return { sessions }
 })
 vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
+  ipcMain: { removeListener: vi.fn(), on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
 }))
 vi.mock('./main/ws/connection-manager', () => ({
   ConnectionManager: class {

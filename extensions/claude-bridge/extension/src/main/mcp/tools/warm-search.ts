@@ -9,37 +9,10 @@
 // three deaths within a minute it stays off for this host.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
-export interface WarmSearchOptions {
-  cwd: string
-  timeoutMs: number
-  /** Output bytes kept; the answer says `truncated` past it. */
-  maxBytes?: number
-  /** Output records (lines, or NUL-terminated paths) kept. */
-  maxRecords?: number
-  signal?: AbortSignal
-}
-
-export interface WarmSearchResult {
-  stdout: Buffer
-  stderr: string
-  code: number
-  truncated: boolean
-  timedOut: boolean
-}
-
-/** The header line of an answer; `stdoutLen` raw bytes follow it. */
-interface Answer {
-  id: number
-  unsupported?: string
-  code?: number
-  stdoutLen: number
-  stderr?: string
-  truncated?: boolean
-  timedOut?: boolean
-  stdout?: Buffer
-}
+import { validAnswer, type Answer, type WarmSearchOptions, type WarmSearchResult } from './warm-search-protocol'
+export type { WarmSearchOptions, WarmSearchResult } from './warm-search-protocol'
 
 /** The binary next to the bundled `rg.exe`; Windows only unless configured. */
 export function findWarmSearch(env: NodeJS.ProcessEnv = process.env, execPath = process.execPath, platform = process.platform): string | null {
@@ -56,14 +29,19 @@ export function findWarmSearch(env: NodeJS.ProcessEnv = process.env, execPath = 
 const DEATHS_ALLOWED = 3
 const DEATH_WINDOW_MS = 60_000
 
+const HEADER_LIMIT = 1_048_576 // 1 MiB
+const NEWLINE = 10
+const MAX_DELIVERY_MS = 100
+const DELIVERY_FRACTION = 0.01
+
 export class WarmSearch {
   private child: ChildProcess | null = null
-  private pending = new Map<number, (a: Answer | null) => void>()
+  private retired = false
+  private readonly pending = new Map<number, { settle: (a: Answer | null) => void; progress?: () => void; maxBytes?: number }>()
   private nextId = 1
-  private buffer: Buffer = Buffer.alloc(0)
   private header: Answer | null = null
   private chunks: Buffer[] = []
-  /** Bytes in `buffer` and `chunks`. */
+  /** Bytes consumed in the current header or body, including discarded replies. */
   private buffered = 0
   private deaths: number[] = []
 
@@ -80,25 +58,30 @@ export class WarmSearch {
     return this.binary !== null && this.deaths.length < DEATHS_ALLOWED
   }
 
+  private assertActive(): void {
+    if (this.retired) throw new Error('Search host closed')
+  }
+
   private start(): ChildProcess {
-    const child = spawn(this.binary!, this.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
-    child.stdout!.on('data', (d: Buffer) => this.onData(d))
-    child.stdin!.on('error', () => {
-      /* the process ended; 'exit' settles the requests */
+    if (!this.binary) throw new Error('Search worker unavailable')
+    // Windows locks the worker's current directory until exit. The search
+    // root travels in each request, so the idle worker can live beside Node.
+    const windows = process.platform === 'win32'
+    const child = spawn(windows ? resolve(this.binary) : this.binary, this.args, {
+      cwd: windows ? dirname(process.execPath) : undefined,
+      stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
+    })
+    child.stdout.on('data', (d: Buffer) => {
+      if (this.child === child) this.onData(d)
+    })
+    child.stdin.on('error', () => {
+      /* the process ended; 'close' settles the requests */
     })
     const ended = (): void => {
-      if (this.child !== child) return
-      this.child = null
-      this.buffer = Buffer.alloc(0)
-      this.header = null
-      this.chunks = []
-      this.buffered = 0
-      // Exit while requests were open is a death; an idle exit is not.
-      if (this.pending.size) this.deaths.push(Date.now())
-      for (const settle of this.pending.values()) settle(null)
-      this.pending.clear()
+      if (this.child === child) this.reset(true)
     }
-    child.on('exit', ended)
+    child.on('close', ended)
     child.on('error', ended)
     // The host's lifetime must not depend on this helper.
     child.unref()
@@ -107,63 +90,110 @@ export class WarmSearch {
     return child
   }
 
-  private onData(chunk: Buffer): void {
-    // A large body arrives in many chunks: join them once it is complete,
-    // not at every chunk.
-    if (this.header && this.buffered + chunk.length < this.header.stdoutLen) {
-      this.chunks.push(chunk)
-      this.buffered += chunk.length
-      return
-    }
-    this.buffer = Buffer.concat([this.buffer, ...this.chunks, chunk])
+  private reset(unexpected: boolean): void {
+    this.child = null
+    this.header = null
     this.chunks = []
-    this.buffered = this.buffer.length
-    for (;;) {
+    this.buffered = 0
+    if (unexpected && this.pending.size) this.deaths.push(Date.now())
+    for (const { settle } of this.pending.values()) settle(null)
+    this.pending.clear()
+  }
+
+  private invalidFrame(): void {
+    this.child?.kill()
+    this.reset(true)
+  }
+
+  private onData(chunk: Buffer): void {
+    let offset = 0
+    while (offset < chunk.length) {
       if (!this.header) {
-        const i = this.buffer.indexOf(0x0a)
-        if (i === -1) return
-        const line = this.buffer.subarray(0, i).toString('utf8')
-        this.buffer = this.buffer.subarray(i + 1)
-        this.buffered = this.buffer.length
+        const end = chunk.indexOf(NEWLINE, offset)
+        const part = chunk.subarray(offset, end < 0 ? chunk.length : end)
+        this.buffered += part.length
+        // stderr is capped at 64 KiB before JSON escaping in kamin-search.
+        if (this.buffered > HEADER_LIMIT) {
+          this.invalidFrame()
+          return
+        }
+        if (end < 0) {
+          this.chunks.push(part)
+          return
+        }
+        const line = this.chunks.length ? Buffer.concat([...this.chunks, part], this.buffered) : part
+        this.chunks = []
+        this.buffered = 0
+        offset = end + 1
         try {
-          this.header = JSON.parse(line) as Answer
+          const h = JSON.parse(line.toString('utf8')) as Answer | null
+          if (!h || !Number.isSafeInteger(h.id) || h.id < 1 || h.id >= this.nextId ||
+              !validAnswer(h, this.pending.get(h.id)?.maxBytes)) {
+            this.invalidFrame()
+            return
+          }
+          this.header = h
         } catch {
-          // Not a frame of this protocol: the stream cannot be trusted.
-          this.child?.kill()
+          this.invalidFrame()
           return
         }
       }
       const answer = this.header
-      if (this.buffer.length < answer.stdoutLen) return
-      answer.stdout = Buffer.from(this.buffer.subarray(0, answer.stdoutLen))
-      this.buffer = this.buffer.subarray(answer.stdoutLen)
-      this.buffered = this.buffer.length
+      const pending = this.pending.get(answer.id)
+      const count = Math.min(chunk.length - offset, answer.stdoutLen - this.buffered)
+      if (pending && count) this.chunks.push(chunk.subarray(offset, offset + count))
+      offset += count
+      this.buffered += count
+      if (this.buffered < answer.stdoutLen) return
+
+      // Copy only the completed body, once. Cancelled IDs still consume their
+      // exact wire length so concurrent replies remain aligned.
+      if (pending && answer.stdoutLen) answer.stdout = Buffer.concat(this.chunks, answer.stdoutLen)
+      this.chunks = []
+      this.buffered = 0
       this.header = null
-      const settle = this.pending.get(answer.id)
-      if (!settle) continue
+      if (!pending) continue
+      if (answer.progress === true) {
+        pending.progress?.()
+        continue
+      }
       this.pending.delete(answer.id)
-      settle(answer)
+      pending.settle(answer)
     }
   }
 
   /** ripgrep's output for `args`, or null when ripgrep must run. */
   async run(args: string[], o: WarmSearchOptions): Promise<WarmSearchResult | null> {
+    this.assertActive()
     if (!this.available || o.signal?.aborted) return null
     this.child ??= this.start()
     const child = this.child
     const id = this.nextId++
-    const onAbort = (): void => void child.stdin?.write(`${JSON.stringify({ id, cancel: true })}\n`)
+    // A blocked filesystem read can prevent the worker from observing cancellation.
+    // Settle this ID locally without interrupting other searches sharing the pipe.
+    const stop = (timedOut: boolean): void => {
+      const pending = this.pending.get(id)
+      if (!pending) return
+      this.pending.delete(id)
+      child.stdin?.write(`${JSON.stringify({ id, cancel: true })}\n`)
+      pending.settle({ id, code: timedOut ? 2 : 1, stdoutLen: 0, timedOut })
+      if (timedOut && !this.pending.size && this.child === child) this.dispose()
+    }
+    const onAbort = (): void => { stop(false) }
+    const deadline = setTimeout(() => { stop(true) }, o.timeoutMs)
     const answer = await new Promise<Answer | null>((resolve) => {
-      this.pending.set(id, resolve)
+      this.pending.set(id, { settle: resolve, progress: o.onProgress, maxBytes: o.maxBytes })
       o.signal?.addEventListener('abort', onAbort, { once: true })
-      // An answer settles the request; so does the end of the process.
-      const request = { id, args, cwd: o.cwd, timeoutMs: o.timeoutMs, maxBytes: o.maxBytes, maxRecords: o.maxRecords }
+      // Leave time for a partial result to cross the pipe before the host deadline.
+      const timeoutMs = Math.max(1, o.timeoutMs - Math.min(MAX_DELIVERY_MS, Math.floor(o.timeoutMs * DELIVERY_FRACTION)))
+      const request = { id, args, cwd: o.cwd, timeoutMs, maxBytes: o.maxBytes, maxRecords: o.maxRecords, newest: o.newest, progress: o.onProgress ? true : undefined }
       ;(child as unknown as { ref?: () => void }).ref?.()
       ;(child.stdout as unknown as { ref?: () => void }).ref?.()
       if (!child.stdin?.write(`${JSON.stringify(request)}\n`)) {
         /* backpressure only delays the request */
       }
     }).finally(() => {
+      clearTimeout(deadline)
       // A long-lived signal (the session's) must not collect a listener per call.
       o.signal?.removeEventListener('abort', onAbort)
       if (!this.pending.size && this.child === child) {
@@ -171,8 +201,11 @@ export class WarmSearch {
         ;(child.stdout as unknown as { unref?: () => void }).unref?.()
       }
     })
+    // null normally launches ripgrep. Never start a fallback during teardown.
+    this.assertActive()
     if (!answer || answer.unsupported !== undefined || answer.code === undefined) return null
     return {
+      ...(o.newest && answer.newest === o.newest ? { newest: o.newest } : {}),
       stdout: answer.stdout ?? Buffer.alloc(0),
       stderr: answer.stderr ?? '',
       code: answer.code,
@@ -181,10 +214,16 @@ export class WarmSearch {
     }
   }
 
-  /** Ends the process (host shutdown, tests). */
+  /** Final host shutdown. A process reset alone permits another search. */
+  shutdown(): void {
+    this.retired = true
+    this.dispose()
+  }
+
+  /** Ends the current process, allowing reuse after a timeout. */
   dispose(): void {
     this.child?.kill()
-    this.child = null
+    this.reset(false)
   }
 
   /** Test hook: the running process. */
@@ -194,6 +233,11 @@ export class WarmSearch {
 }
 
 let shared: WarmSearch | undefined
+
+export function disposeWarmSearch(): void {
+  shared?.shutdown()
+  shared = undefined
+}
 
 /** The host's search process client. */
 export function warmSearch(): WarmSearch {

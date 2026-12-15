@@ -1,8 +1,9 @@
 import { dispatchHook } from './dispatcher'
+import { reportMissingStartupFile } from './bridge-lifecycle'
 import { mergeClientHooks } from './source-merger'
 import { listSession, registerSessionHooks, removeSessionHooks } from './registry'
 import { matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
-import { conditionHolds, parseRule } from './hook-condition'
+import { relayCondition } from './hook-condition'
 import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
 import type { PtySession } from '../types/pty'
@@ -107,7 +108,6 @@ export function registerAntigravityHooks(
     for (const hook of registered.values()) {
       hook.antigravityHook = true
       if (hookCapability('antigravity', hook.event).mode === 'bridge') hook.bridgeHook = true
-      // Reuse the existing client declaration verifier and wire capability.
       hook.codexToolHook = true
       if (consumed.has(identity(hook))) executedOnce.add(hook)
     }
@@ -210,8 +210,7 @@ export async function antigravityUserHooks(
   }
   const answer: Record<string, unknown> = {}
   const contexts: string[] = [...queued]
-  // What this turn owes the model from Bridge (changed instructions) goes with
-  // the hooks' own context, as one system message step.
+  // Deliver updated instructions with the hook context.
   const update =
     event === 'UserPromptSubmit'
       ? peekInstructionUpdate(session, typeof native.lastUserInput === 'string' ? native.lastUserInput : '')
@@ -227,11 +226,8 @@ export async function antigravityUserHooks(
     if (matchValue !== undefined && hook.matcher && !matcherAccepts(hook.matcher, String(matchValue))) continue
     if (!hook.blockedReason && hook.handler.if !== undefined) {
       if (!toolEvent) continue
-      const rule = parseRule(hook.handler.if)
-      if (!rule || ![bareName, rawName, toolName].includes(rule.tool)) continue
       if (
-        rule.content !== undefined &&
-        !conditionHolds({ tool: bareName, content: rule.content }, payload, {
+        !relayCondition(hook.handler.if, bareName, [rawName, toolName], call.args, {
           cwd: session.cwd,
           home: session.host?.home,
           bashHome: session.host?.home,
@@ -278,6 +274,7 @@ export async function antigravityUserHooks(
       return { terminationBehavior: 'terminate' }
     }
     if (event === 'StopFailure') continue // output and exit code are ignored, as in Claude Code
+    if (event === 'SessionStart') reportMissingStartupFile(session, hook, result)
     const data = output(result)
     const specific = record(data.hookSpecificOutput) ? data.hookSpecificOutput : {}
     const blocked =

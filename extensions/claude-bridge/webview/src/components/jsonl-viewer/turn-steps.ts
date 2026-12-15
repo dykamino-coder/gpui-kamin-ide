@@ -134,10 +134,12 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   let promptIndex = -1
   let turnEnd = 0
   let lastTool = -1
+  let timing: Pick<TurnSteps, 'startMs' | 'endMs' | 'waitMs' | 'waitingSince'> | undefined
   // One pass per turn: where it ends and its last tool row (the answer comes
   // after it). A turn without any tool call has no steps to fold.
   // `own`: the turn's first row when it is a step itself (no prompt row).
   const bounds = (from: number, own = -1) => {
+    timing = undefined
     turnEnd = from
     lastTool = -1
     while (turnEnd < rows.length && (turnEnd === own || !starts[turnEnd])) {
@@ -188,17 +190,20 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
         ? `unprompted-${String(rows[promptIndex]!.uuid ?? promptIndex)}`
         : 'continued'
     const key = `steps-${String(steps[0]!.uuid ?? `${turn}-${i}`)}`
+    if (!timing) {
+      const turnRows = rows.slice(Math.max(0, promptIndex), turnEnd)
+      timing = {
+        startMs: prompt ? timeOf(prompt)
+          : promptIndex >= 0 ? earliestTime(turnRows) : continuedStart(rows, turnEnd, options),
+        endMs: latestTime(turnRows),
+        ...userWait(turnRows),
+      }
+    }
     const info: TurnSteps = {
       turn,
       steps: calls.length || steps.length,
       failed: calls.filter((b) => b.id && options.toolResults?.get(b.id)?.isError).length,
-      startMs: prompt
-        ? timeOf(prompt)
-        : promptIndex >= 0
-          ? earliestTime(rows.slice(promptIndex, turnEnd))
-          : continuedStart(rows, turnEnd, options),
-      endMs: latestTime(rows.slice(Math.max(0, promptIndex), turnEnd)),
-      ...userWait(rows.slice(Math.max(0, promptIndex), turnEnd)),
+      ...timing,
       running,
       current: stepLabel(steps),
     }

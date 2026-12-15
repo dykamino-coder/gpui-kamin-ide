@@ -67,9 +67,14 @@ function waitedFor(entry: TerminalEntry): boolean {
 
 /** Report the last stamped frame that ends at or before `upTo`. */
 function settleMarks(tabId: string, entry: TerminalEntry, upTo: number): void {
-  let last: number | undefined
-  while (entry.marks.length && entry.marks[0]!.end <= upTo) last = entry.marks.shift()!.mark
-  if (last !== undefined && !documentHidden) reportDrawn?.(tabId, last)
+  const { marks } = entry
+  let count = 0
+  while (count < marks.length && marks[count]!.end <= upTo) count++
+  if (!count) return
+  const last = marks[count - 1]!.mark
+  if (count === marks.length) marks.length = 0
+  else marks.splice(0, count)
+  if (!documentHidden) reportDrawn?.(tabId, last)
 }
 
 function tabOf(entry: TerminalEntry): string | undefined {
@@ -78,13 +83,15 @@ function tabOf(entry: TerminalEntry): string | undefined {
 }
 
 function shed(entry: TerminalEntry): void {
-  while (entry.pendingBytes > OUTPUT_LOW_WATER && entry.pendingOutput.length > 1) {
-    const dropped = entry.pendingOutput.shift()!
+  let count = 0
+  while (entry.pendingBytes > OUTPUT_LOW_WATER && count + 1 < entry.pendingOutput.length) {
+    const dropped = entry.pendingOutput[count++]!
     entry.pendingBytes -= dropped.length
     entry.skipped += dropped.length
     // Skipped output is consumed: its frames are done with.
     entry.parsed += dropped.length
   }
+  entry.pendingOutput.splice(0, count)
 }
 
 function describeSkipped(chars: number): string {
@@ -95,12 +102,16 @@ function describeSkipped(chars: number): string {
 /** Take up to WRITE_CHUNK characters off the front of the queue. */
 function takeChunk(entry: TerminalEntry): string {
   let out = ''
-  while (entry.pendingOutput.length && out.length < WRITE_CHUNK) {
-    const head = entry.pendingOutput[0]!
+  const queue = entry.pendingOutput
+  let count = 0
+  while (count < queue.length && out.length < WRITE_CHUNK) {
+    const head = queue[count]!
     const room = WRITE_CHUNK - out.length
-    if (head.length <= room) { out += head; entry.pendingOutput.shift() }
-    else { out += head.slice(0, room); entry.pendingOutput[0] = head.slice(room) }
+    if (head.length <= room) { out += head; count++ }
+    else { out += head.slice(0, room); queue[count] = head.slice(room) }
   }
+  if (count === queue.length) queue.length = 0
+  else if (count) queue.splice(0, count)
   entry.pendingBytes -= out.length
   return out
 }

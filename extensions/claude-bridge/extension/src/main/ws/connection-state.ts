@@ -24,6 +24,7 @@ export function toRendererConnectionState(
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    transportFailure: state.transportFailure,
     // Diagnostics classify a disconnect by this number when the server closed
     // without a reason text — dropping it here turned every such close into an
     // unknown cause downstream (INC-2026-0027).

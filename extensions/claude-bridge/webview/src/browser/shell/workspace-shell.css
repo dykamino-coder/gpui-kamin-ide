@@ -72,6 +72,8 @@
 .ws-content-main { grid-area:2 / 1; }
 .ws-content-bottom { grid-area:5 / 1; }
 .ws-content-right { grid-area:2 / 3 / -1 / 4; }
+.ws-agent-sections { overflow-x:auto; flex:none; }
+.ws-agent-sections [role=tab] { flex:1; justify-content:center; --panel-tab-padding:4px; }
 .ws-agents { padding:8px; overflow:auto; flex:1; }
 .ws-dock-split { touch-action:none; }
 .ws-bottom-split { grid-area:3 / 1; cursor:row-resize; }
@@ -98,3 +100,14 @@
 .ws-notices > div { position:relative; background:var(--bg-surface); border:1px solid var(--bg-overlay); border-radius:8px; padding:12px 32px 12px 12px; box-shadow:0 4px 16px #0004; }
 .ws-notices p { margin-top:4px; line-height:1.5; }
 .ws-notices button { position:absolute; right:8px; top:8px; border:0; background:transparent; color:inherit; cursor:pointer; }
+
+/* One visible tool, with both navigation rails above it. */
+.ws-compact .ws-body { display:grid; grid-template:36px minmax(0,1fr) / 1fr 1fr; }
+.ws-compact :is(.ws-rail,.ws-right-rail) { width:auto; flex-direction:row; gap:4px; padding:0 4px; }
+.ws-compact .ws-right-rail { justify-content:flex-end; }
+.ws-compact .ws-more-menu { top:34px; left:8px; }
+.ws-compact :is(.ws-main,.ws-sidebar-frame) { grid-area:2 / 1 / 3 / -1; width:auto; min-width:0; padding:0; }
+.ws-compact :is(.ws-dock,.ws-dock.has-right,.ws-dock.has-bottom) { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.ws-compact .ws-panel-content { grid-area:1 / 1; }
+.ws-compact :is(.ws-sidebar-resize,.ws-dock-split,.ws-slot-header,.ws-command-search,.ws-logo) { display:none; }
+.ws-compact .ws-topbar { padding-inline:4px; gap:4px; }

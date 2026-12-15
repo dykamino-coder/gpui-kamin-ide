@@ -342,6 +342,26 @@ it('reserves worst-case terminal bytes across restart so admitted results can se
   expect((await store.get('b', b.taskId))?.result?.content).toEqual([{ type: 'text', text: output }])
 })
 
+it('keeps confirmed cancellation metadata after releasing output and restarting', async () => {
+  const task = await store.create('owner', 'Bash', {})
+  await store.update('owner', task.taskId, (record) => {
+    record.cancelRequested = true
+  })
+  await store.settle('owner', task.taskId, {
+    isError: true,
+    cancelled: true,
+    content: [{ type: 'text', text: 'partial output' }],
+  })
+  await store.issue('owner', task.taskId, true)
+  store = new McpTaskStore(directory, () => clock)
+  const commands = await store.commands('owner')
+  expect(commands).toHaveLength(1)
+  for (const record of [await store.get('owner', task.taskId), ...commands]) {
+    expect(record).toMatchObject({ status: 'cancelled', result: { isError: true, cancelled: true } })
+    expect(record?.result).not.toHaveProperty('content')
+  }
+})
+
 it('keeps terminal payloads out of the RAM projection and preserves them when history is cleared', async () => {
   const task = await store.create('owner', 'Bash', {})
   await store.settle('owner', task.taskId, {

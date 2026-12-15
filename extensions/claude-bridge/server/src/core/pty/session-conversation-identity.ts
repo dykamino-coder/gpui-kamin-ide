@@ -1,6 +1,6 @@
 import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
-import { rememberSubmissionIdentity } from './submission-receipts'
+import { rememberSubmissionIdentity, submissionNativeId } from './submission-receipts'
 import { fileConversationTitle } from './session-title'
 
 interface ConversationIdentity {
@@ -11,7 +11,6 @@ interface ConversationIdentity {
 }
 
 const identities = new WeakMap<PtySession, ConversationIdentity>()
-const nativeIdentities = new WeakMap<PtySession, string>()
 /** The session that last declared an identity on each client socket. An
  *  engine switch or restart hands the socket to a new session while the
  *  retired one keeps `state: 'running'` (its exit handler is suppressed, and
@@ -28,7 +27,7 @@ function canAnnounce(session: PtySession): boolean {
 
 /** The engine's journal id remains distinct from the public shared chat id. */
 export function nativeConversationIdentity(session: PtySession): string | null {
-  return nativeIdentities.get(session) ?? session.launchConfig?.resumeConversationId ?? session.cliConversationId
+  return submissionNativeId(session) ?? session.cliConversationId
 }
 
 export function conversationIdentityStamp(session: PtySession) {
@@ -62,9 +61,8 @@ export function declareConversationIdentity(
   // The chat's shared id (one conversation across engines, conversation/
   // manifest.ts) names no engine journal: the watcher of the unified log
   // declares it too, after the driver declared its native id.
-  if (conversationId !== session.conversation?.id) nativeIdentities.set(session, conversationId)
   if (session.ws) socketOwners.set(session.ws, session)
-  rememberSubmissionIdentity(session, conversationId)
+  if (conversationId !== session.conversation?.id) rememberSubmissionIdentity(session, conversationId)
   conversationId = session.conversation?.id ?? conversationId
   const previous = session.cliConversationId
   if (successor && previous && previous !== conversationId) {

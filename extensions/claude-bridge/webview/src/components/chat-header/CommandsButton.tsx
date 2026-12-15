@@ -7,7 +7,7 @@ import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
-export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
+export function CommandsButton({ tabId, visible = true }: { tabId: string; visible?: boolean }): JSX.Element {
   const bridge = useBridge()
   const root = useRef<HTMLDivElement>(null)
   const popover = useRef<HTMLDivElement>(null)
@@ -28,7 +28,8 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
     setOpen(false)
     root.current?.querySelector('button')?.focus()
   }
-  useEscapeLayer(open, escapePriority.panel, close, () => popover.current)
+  useEffect(() => { if (!visible) setOpen(false) }, [visible])
+  useEscapeLayer(open, escapePriority.dialog, close, () => popover.current)
   useEffect(() => {
     setCommands([])
     setOpen(false)
@@ -57,9 +58,10 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
     }
   }, [bridge, tabId])
   // Running tasks show how long they have run: a local clock, no host request.
-  const ticking = commands.some(isCommandActive)
+  const ticking = visible && open && commands.some(isCommandActive)
   useEffect(() => {
     if (!ticking) return
+    setNow(Date.now())
     const timer = setInterval(() => {
       if (!document.hidden) setNow(Date.now())
     }, 1000)
@@ -103,7 +105,8 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
     if (open) popover.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
   }, [open])
   const running = commands.filter(isCommandActive)
-  const completed = commands.filter((command) => !isCommandActive(command))
+  const unresolved = commands.filter(command => command.status === 'indeterminate')
+  const completed = commands.filter(command => !isCommandActive(command) && command.status !== 'indeterminate')
   return (
     <div class="commands-control" ref={root}>
       <button
@@ -115,7 +118,7 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
         aria-haspopup="dialog"
         onClick={() => setOpen(!open)}
       >
-        <i class="fas fa-terminal" aria-hidden="true" />
+        <i class="fas fa-terminal" aria-hidden="true" />Background tasks
         {running.length > 0 && <span class="commands-badge">{running.length}</span>}
       </button>
       {open &&
@@ -187,6 +190,12 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
                     <p class="commands-empty">No running tasks</p>
                   ))}
               </section>
+              {unresolved.length > 0 && (
+                <section class="commands-section" aria-label="Unresolved tasks">
+                  <p class="commands-note">The executor lost track of these tasks. Check their output before retrying.</p>
+                  {unresolved.map(command => <CommandCard key={command.id} command={command} tabId={tabId} now={now} />)}
+                </section>
+              )}
               <section class="commands-section" aria-label="Completed tasks">
                 <button
                   type="button"

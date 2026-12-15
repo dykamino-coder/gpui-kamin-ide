@@ -5,43 +5,17 @@
 import type { WebSocket as WS } from 'ws'
 import type { PendingElicitation } from './elicitation'
 import type { AgentEngineId } from '../../shared/agent-events'
+import type { ChatPermissionPolicy } from '../../shared/permission-policy'
 
-/** Input side of a session driven by a non-PTY engine (codex app-server).
- *  session-io delegates to it instead of writing a terminal. */
-export interface SessionAgentInput {
-  /** A whole user message; the engine sends receipts itself, carrying
-   *  `userText` (what the user wrote, without Bridge's hidden context). */
-  submit(text: string, submissionId?: string, userText?: string, accepted?: () => void): void
-  /** Show cached engine status without submitting a model turn. */
-  showStatus?(text: string, submissionId?: string): void
-  /** Raw terminal input. Only Ctrl+C (interrupt) has a meaning; false = ignored. */
-  input(data: string): boolean
-  /** Re-send the engine's live turn state to a newly attached client: an edge
-   *  sent while no client was attached is otherwise lost for good. */
-  replay?(): void
-  /** Work in progress that keeps the chat awake (idle hibernation); null = idle. */
-  liveWork?(): 'turn' | 'submission' | null
-  /** The chat's action on a message that waits for the turn's end (steer, cancel). */
-  action?(id: string, action: string): void
-  /** Escape: the messages that still wait go back to their senders (their ids). */
-  returnQueue?(): string[]
-}
+import type { SessionAgentInput } from './session-agent-input'
+export type { SessionAgentInput } from './session-agent-input'
 
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
 
-/** What a client host declared about itself at session create/resume (INC-2026-0097). */
-export interface HostDeclaration {
-  /** Built-in tool names the host can execute. */
-  tools: string[]
-  /** Node-style platform id: win32, darwin, linux or another short token. */
-  platform: string
-  /** Noun phrase naming where the tools run, e.g. "the user's machine". */
-  place: string
-  /** Client home used by hook path conditions rooted at `~/`. */
-  home?: string
-}
+import type { HostDeclaration } from '../../shared/client-tools'
+export type { HostDeclaration } from '../../shared/client-tools'
 
 export type SessionState = 'starting' | 'running' | 'exiting' | 'exited'
 
@@ -71,8 +45,8 @@ export interface ConversationBinding {
 
 export interface PtySession {
   id: string
-  /** Agent engine; the core sets it when it registers the session
-   *  (session-core.ts). Optional only for sessions built by tests. */
+  generatingImage?: boolean
+  /** Set during registration. Optional for test sessions. */
   engine?: AgentEngineId
   /** Present when the engine is not a PTY CLI (see SessionAgentInput). */
   agentInput?: SessionAgentInput
@@ -127,10 +101,10 @@ export interface PtySession {
    *  (session-io.ts writeInputToSession): a driver whose engine reports no
    *  end for an interrupted turn ends it on its next idle state. */
   onUserInterrupt?: () => void
-  /** The driver's word that a menu, panel or picker of the CLI has the keys:
-   *  an arrow typed in the console moves its selection and recalls no draft
-   *  into the prompt (session-input-coordinator.ts). */
+  /** Native panel arrows navigate options rather than recalling drafts. */
   arrowsNavigate?: () => boolean
+  /** Current row of a previously confirmed editor during a partial redraw. */
+  readPasteRow?: () => string | undefined
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else
@@ -314,6 +288,8 @@ export interface SessionConfig {
   /** The chat's permission mode for an engine whose driver declares its modes
    *  (PtySession.permissionModes); the driver turns it into launch flags. */
   permissionMode?: string
+  /** Independent host workspace policy, retained across engine switches. */
+  workspacePermission?: ChatPermissionPolicy
   /** Working directory for Claude CLI */
   cwd?: string
   /** Initial terminal dimensions */
@@ -349,11 +325,7 @@ export interface SessionConfig {
   /** `continued`: the client already got this history from the opening's
    *  preview (session-history-preview.ts); the watcher goes on from `cursor`
    *  without announcing a new search. */
-  history?: {
-    mode?: 'paged'
-    cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string }
-    continued?: true
-  }
+  history?: import('./history').HistoryRequest & { continued?: true }
   /** Absolute dir on the CLIENT machine where the full transcript is mirrored.
    *  Surfaced in the system prompt so Claude can read its own history (the
    *  user-tools file MCP runs on that same machine). */

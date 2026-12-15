@@ -227,7 +227,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
     expect(marker).toMatchObject({
       fromModel: 'gemini-4-carbon-medium',
       model: 'gemini-4-neon-high',
-      content: '→ gemini-4-neon-high',
+      content: '→ Gemini 4 Neon',
     })
     expect(readAgyStepTexts(nativeId).at(-1)).toContain(
       'Model switched from Antigravity (gemini-4-carbon-medium) to Antigravity (gemini-4-neon-high)',

@@ -7,6 +7,13 @@
   margin-left: auto;
 }
 
+@container composer (max-width: 460px) {
+  .controls > :last-child {
+    flex-shrink: 0;
+    max-width: 60%;
+  }
+}
+
 /* The middle may shrink to nothing: its content never adds a row. */
 .middle {
   display: flex;
@@ -42,4 +49,16 @@
 
 .steer:focus-visible {
   outline: 1px solid var(--accent-primary);
+}
+
+@container composer (max-width: 310px) {
+  .controls :global(.perm-trigger-suffix) { display: none; }
+  .controls > :first-child :global(.perm-chevron) { display: none; }
+  .controls > .middle:empty { display: none; }
+}
+
+@container composer (max-width: 260px) {
+  .controls:global(#input-controls) { padding-inline: 4px; gap: 2px; }
+  .controls:global(#input-controls) :global(.perm-trigger) { padding-inline: 2px; }
+  .controls > :last-child { max-width: 68%; }
 }

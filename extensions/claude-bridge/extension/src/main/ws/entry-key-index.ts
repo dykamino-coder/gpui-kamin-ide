@@ -18,7 +18,7 @@ export class EntryKeyIndex {
   /** How many times the key set was rebuilt from a cache (for tests). */
   rebuilds = 0
 
-  appendNew<T>(cache: T[], entries: readonly T[]): T[] {
+  appendNew<T>(cache: T[], entries: readonly T[], limit = Infinity, accept?: (row: T) => boolean): T[] {
     if (this.of !== cache || this.length !== cache.length) {
       this.keys = new Set()
       for (const row of cache) {
@@ -31,16 +31,26 @@ export class EntryKeyIndex {
     const added: T[] = []
     for (const row of entries) {
       const key = entryKey(row)
-      if (key !== undefined) {
-        if (this.keys.has(key)) continue
-        this.keys.add(key)
-      }
+      if (key !== undefined && this.keys.has(key)) continue
+      if (accept && !accept(row)) continue
+      if (key !== undefined) this.keys.add(key)
       added.push(row)
     }
     // Not push(...added): a large batch would exceed V8's argument limit.
     for (const row of added) cache.push(row)
+    // A rolling window evicts a prefix on each append at capacity. Forget
+    // only that prefix, otherwise the next append rebuilds the entire set.
     this.length = cache.length
+    if (cache.length > limit) this.dropPrefix(cache, cache.length - limit)
     return added
+  }
+
+  dropPrefix(cache: unknown[], count: number): void {
+    for (const row of cache.splice(0, count)) {
+      const key = entryKey(row)
+      if (key !== undefined) this.keys.delete(key)
+    }
+    this.length = cache.length
   }
 
   reset(): void {

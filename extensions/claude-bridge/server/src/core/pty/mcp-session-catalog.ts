@@ -3,27 +3,42 @@
 // client's external tools. tools/list and engine permission hooks read this one
 // list, so an engine never denies a tool the gateway itself advertised.
 
+import { clientTool, isCatalogRelay } from '../../shared/client-tools'
 import type { PtySession } from '../types/pty'
 import { MCP_TOOLS } from './mcp-tools-defs'
-import { hasWorkspaceSkills, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
-import { PROJECT_SESSION_TOOLS, projectSessionToolsEnabled } from '../project-sessions/tools'
+import { hasWorkspaceSkills, hostHasTool, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
+import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
-import { GATEWAY_PLAN_TOOLS } from './plan-mode-gateway'
+import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
 
 /** What the catalog reads of a session; a driver can ask before the session
  *  exists, from its launch config. */
 export type CatalogSource = Pick<PtySession, 'registeredTools' | 'host' | 'engine'>
 
-export function sessionToolCatalog(session: CatalogSource) {
-  const serverTools = [
+function serverToolsFor(session: CatalogSource) {
+  return [
     ...(projectSessionToolsEnabled() ? PROJECT_SESSION_TOOLS : []),
     ...(engineDriver(engineOrLegacy(session.engine)).planModeGateway ? GATEWAY_PLAN_TOOLS : []),
   ]
-  const builtinNames = new Set<string>([...MCP_TOOLS, ...serverTools, WORKSPACE_SKILLS_TOOL].map((t) => t.name))
+}
+
+// External registrations cannot shadow a client handler or a private relay,
+// even when the current engine or client does not advertise that handler.
+function externalName(name: string): boolean {
+  return typeof name === 'string' && !!name.trim() && !clientTool(name) && !isCatalogRelay(name) && !isProjectSessionTool(name)
+}
+
+export function sessionToolCatalog(session: CatalogSource) {
+  const serverTools = serverToolsFor(session)
+  const seen = new Set<string>()
   const externalTools = session.registeredTools
-    .filter((t) => !builtinNames.has(t.name))
-    .map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))
+    .filter(({ name }) => {
+      if (!externalName(name) || seen.has(name)) return false
+      seen.add(name)
+      return true
+    })
+    .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
   // Built-in tools are the ones the client host declared it can execute
   // (INC-2026-0097); a session without a declaration gets the full list.
   const builtinTools = mcpToolsFor(session.host)
@@ -31,9 +46,19 @@ export function sessionToolCatalog(session: CatalogSource) {
   return { builtinTools, externalTools, tools: [...builtinTools, ...skillTools, ...serverTools, ...externalTools] }
 }
 
-/** Whether the gateway offers `name` (unprefixed) to this session. */
-export function sessionOffersTool(session: PtySession, name: string): boolean {
-  return sessionToolCatalog(session).tools.some((tool) => tool.name === name)
+const builtins = new Map<string, (typeof MCP_TOOLS)[number]>(MCP_TOOLS.map((tool) => [tool.name, tool]))
+
+/** The permission gate needs only membership and the internal hint. Do not
+ * render descriptions or schemas here. Registrations and host capabilities
+ * can change on resume, so only the static definitions are indexed. */
+export function sessionToolAccess(session: CatalogSource, name: string): 'read' | 'write' | undefined {
+  const builtin = builtins.get(name)
+  if (builtin && !hostHasTool(session.host, name)) return undefined
+  if (name === WORKSPACE_SKILLS_TOOL.name) return hasWorkspaceSkills(session.engine, session.host) ? 'read' : undefined
+  const tool = builtin ?? serverToolsFor(session).find((entry) => entry.name === name)
+  if (tool) return 'annotations' in tool && tool.annotations?.readOnlyHint === true ? 'read' : 'write'
+  // The gateway never trusts external read-only claims.
+  return externalName(name) && session.registeredTools.some((entry) => entry.name === name) ? 'write' : undefined
 }
 
 /** A catalog tool as tools/list announces it. The read-only mark stays a
@@ -50,7 +75,5 @@ export function advertisedTool<T extends object>(tool: T): T {
  *  kept inside the gateway). A tool without the mark, such as an external
  *  tool, is treated as one that changes something. */
 export function sessionToolReadOnly(session: PtySession, name: string): boolean {
-  const tool = sessionToolCatalog(session).tools.find((t) => t.name === name) as
-    { annotations?: { readOnlyHint?: boolean } } | undefined
-  return tool?.annotations?.readOnlyHint === true
+  return sessionToolAccess(session, name) === 'read'
 }

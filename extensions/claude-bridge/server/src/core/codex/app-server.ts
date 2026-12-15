@@ -10,8 +10,10 @@
 // ============================================================================
 
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import type { CodexCommand } from './binary'
-import { JsonRpcClosedError, JsonRpcConnection } from './jsonrpc'
+import { JsonRpcClosedError, JsonRpcConnection, JsonRpcTimeoutError } from './jsonrpc'
 import type { ClientInfo, InitializeParams, InitializeResponse } from './protocol'
 import { endProcessTree } from '../../shared/process-tree'
 
@@ -52,6 +54,20 @@ export const BRIDGE_CLIENT_INFO: ClientInfo = { name: 'kamin_bridge', title: 'Ka
  *  terminated (shared/process-tree.ts). */
 export function killProcessTree(child: ChildProcessWithoutNullStreams): void {
   void endProcessTree(child)
+}
+
+// Codex indexes existing rollouts before it answers initialize. Killing it
+// mid-backfill leaves a lease that can block the next start as well. Inspect
+// file metadata only on slow starts, never the index or transcript contents.
+async function indexModified(dir: string, since: number): Promise<number> {
+  const files = await fs.readdir(dir).catch(() => [])
+  let latest = since
+  for (const name of files) {
+    if (!/^state_\d+\.sqlite(?:-wal)?$/.test(name)) continue
+    const stat = await fs.stat(path.join(dir, name)).catch(() => undefined)
+    if (stat && stat.mtimeMs > latest) latest = stat.mtimeMs
+  }
+  return latest
 }
 
 export class CodexAppServer {
@@ -116,9 +132,39 @@ export class CodexAppServer {
       clientInfo: this.options.clientInfo ?? BRIDGE_CLIENT_INFO,
       capabilities: { experimentalApi: true, requestAttestation: false },
     }
-    this.initializeResult = await this.rpc.request<InitializeResponse>('initialize', params, {
-      timeoutMs: this.options.initializeTimeoutMs ?? 20_000,
-    })
+    const { env, initializeTimeoutMs } = this.options
+    const dir = env.CODEX_SQLITE_HOME || env.CODEX_HOME
+    const idleMs = 20_000
+    const watch = dir && initializeTimeoutMs === undefined
+    const controller = new AbortController()
+    const started = Date.now()
+    let lastWrite = started
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const check = async () => {
+      if (!dir) return
+      const latest = await indexModified(dir, lastWrite)
+      if (!timer) return
+      if (latest === lastWrite) {
+        controller.abort(new JsonRpcTimeoutError('initialize', Date.now() - started))
+        return
+      }
+      lastWrite = latest
+      schedule()
+    }
+    const schedule = () => {
+      timer = setTimeout(check, idleMs)
+      timer.unref?.()
+    }
+    if (watch) schedule()
+    try {
+      this.initializeResult = await this.rpc.request<InitializeResponse>('initialize', params, {
+        signal: controller.signal,
+        timeoutMs: initializeTimeoutMs ?? (watch ? 180_000 : idleMs),
+      })
+    } finally {
+      clearTimeout(timer)
+      timer = undefined
+    }
     this.rpc.notify('initialized')
   }
 

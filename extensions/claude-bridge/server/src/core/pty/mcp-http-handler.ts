@@ -23,17 +23,12 @@ import { requestTaskCancellation, runTaskShellTool } from './mcp-task-shell-tool
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
 import { debugLog, warnLog, errorLog } from '../logging'
 import { getSession, sendMcpCall } from './session-manager'
+import { mcpProgress } from './mcp-progress'
 import { traceEnd, traceStart, type McpPhases } from './mcp-trace'
 import { eventBus } from '../events/bus'
 import type { PtySession } from '../types/pty'
 import { getSessionWs } from './session-ws'
-import { MCP_TOOLS } from './mcp-tools-defs'
-import {
-  hasWorkspaceSkills,
-  isUndeclaredBuiltin,
-  undeclaredToolMessage,
-  WORKSPACE_SKILLS_TOOL,
-} from './host-declaration'
+import { isUndeclaredBuiltin, undeclaredToolMessage } from './host-declaration'
 import { mcpInstructions } from './mcp-instructions'
 import { matchesResourceTemplate } from './resource-template'
 import { deliveredByteStream, openToolNotificationStream, type DeliveryFrame } from './mcp-tool-notify'
@@ -41,10 +36,11 @@ import { isProjectSessionTool, projectSessionToolsEnabled } from '../project-ses
 import { runForSession } from '../project-sessions/session-glue'
 import { observeMcpCatalog, observeMcpCall } from '../stats/mcp-catalog'
 import { noteMcpToolsListed } from './mcp-tools-listed'
-import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
+import { advertisedTool, sessionToolAccess, sessionToolCatalog } from './mcp-session-catalog'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
-import { GATEWAY_PLAN_TOOLS, runPlanModeTool } from './plan-mode-gateway'
+import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
+import { runPlanModeTool } from './plan-mode-gateway'
 import { askInChat } from './chat-elicitation'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
@@ -137,20 +133,6 @@ function logMcpRequest(
 }
 
 // ---------------------------------------------------------------------------
-// MCP Tool definitions live in `mcp-tools-defs.ts` (extracted in Sprint 2 /
-// Stage C, C5). MCP_TOOL_NAMES stays here as the dependency-free derivation
-// other modules import — keeping it next to the JSON-RPC handler also makes
-// it the natural pickup point for tools/list responses.
-// ---------------------------------------------------------------------------
-
-/** Names of every tool we advertise via tools/list. Derived from MCP_TOOLS so
- *  there's only one source of truth — when you add a tool to MCP_TOOLS it
- *  automatically appears here, and `getDisallowedBuiltinTools()` (session-env.ts)
- *  picks it up to deny the matching CLI native (so the model uses our MCP
- *  version instead of the CLI's own implementation). */
-export const MCP_TOOL_NAMES: readonly string[] = MCP_TOOLS.map((t) => t.name)
-
-// ---------------------------------------------------------------------------
 // JSON-RPC helpers
 // ---------------------------------------------------------------------------
 
@@ -190,6 +172,7 @@ export interface ToolsCallRequest extends JsonRpcEnvelope {
   params?: {
     name: string
     arguments?: Record<string, unknown>
+    _meta?: { progressToken?: unknown }
   }
 }
 
@@ -366,24 +349,11 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     return res
   }
 
-  /**
-   * Return an SSE response that flushes headers immediately and streams the
-   * final JSON-RPC response when `work()` settles. Use this for any handler
-   * branch that may exceed CLI's hardcoded 60-second per-POST fetch timeout
-   * (`wrapFetchWithTimeout` in `services/mcp/client.ts`). Without this,
-   * `Bash`/`Grep`/`Glob` runs that exceed 60s die with "The operation timed
-   * out" on the client because `fetch()` aborts before our `c.json()` can
-   * write headers.
-   *
-   * Per the MCP Streamable HTTP spec, servers MAY respond to a POST with
-   * `Content-Type: text/event-stream`, deliver the JSON-RPC response as a
-   * `message` SSE event, and close the stream. CLI's
-   * `StreamableHTTPClientTransport` parses this exactly the same way as a
-   * plain JSON response from the caller's perspective.
-   */
+  /** Flush headers before the CLI fetch timeout. Send progress only for
+   * an opted-in tool call whose executor has reported new work. */
   function sseStreamResponse(
     jsonRpcId: string | number | null,
-    work: () => Promise<unknown>,
+    work: (onProgress?: (step: number) => void) => Promise<unknown>,
     abortOnDisconnect = false,
     delivered?: () => Promise<void>,
   ): Response {
@@ -434,10 +404,19 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         // (CLI's 60s wrapper) is cleared.
         safeEnqueue(encoder.encode(': open\n\n'))
 
-        heartbeat = setInterval(() => safeEnqueue(encoder.encode(': keepalive\n\n')), HEARTBEAT_MS)
+        const progress =
+          body.method === 'tools/call' && body.id != null
+            ? mcpProgress((body.params as ToolsCallRequest['params'])?._meta?.progressToken)
+            : undefined
+        heartbeat = setInterval(() => {
+          const update = progress?.take()
+          safeEnqueue(
+            encoder.encode(update ? `event: message\ndata: ${JSON.stringify(update)}\n\n` : ': keepalive\n\n'),
+          )
+        }, HEARTBEAT_MS)
 
         try {
-          const payload = await work()
+          const payload = await work(progress?.update)
           const line = `event: message\ndata: ${JSON.stringify(payload)}\n\n`
           safeEnqueue(encoder.encode(line), delivered)
         } catch (err) {
@@ -474,6 +453,19 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         ...(!modern ? { 'Mcp-Session-Id': sid } : {}),
       },
     })
+  }
+
+  function foregroundResponse(work: (signal: AbortSignal) => Promise<unknown>) {
+    const execute = async () => {
+      const stopped = new AbortController()
+      const release = trackForegroundCall(sid, body.id, () => stopped.abort(new McpCallInterrupted()))
+      try {
+        return await work(AbortSignal.any([c.req.raw.signal, disconnected.signal, stopped.signal]))
+      } finally {
+        release()
+      }
+    }
+    return sseStreamResponse(body.id ?? null, execute, true)
   }
 
   async function beforeTool(hooks: NonNullable<ReturnType<typeof codexToolCall>>) {
@@ -661,13 +653,13 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     case 'tools/call': {
       // The CLI records the tool_use in its transcript before calling the tool.
       session.jsonlWatcher?.poke?.()
-      const params = body.params as { name?: string; arguments?: Record<string, unknown> } | undefined
+      const params = body.params as ToolsCallRequest['params']
       const toolName = params?.name
       if (params?.arguments !== undefined && !record(params.arguments))
         return jsonResponse(jsonRpcError(body.id, -32602, 'Tool arguments must be an object'), 400)
       const toolInput = params?.arguments ?? {}
 
-      if (!toolName) {
+      if (typeof toolName !== 'string' || !toolName.trim()) {
         logMcpRequest(session, 'tools/call', 'error', 'Missing tool name')
         return jsonResponse(jsonRpcError(body.id, -32602, 'Missing tool name'), 400)
       }
@@ -675,28 +667,12 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       const serverTool = isProjectSessionTool(toolName) && projectSessionToolsEnabled()
       const driver = engineDriver(engineOrLegacy(session.engine))
       if (driver.planModeGateway && GATEWAY_PLAN_TOOLS.some((tool) => tool.name === toolName)) {
-        return sseStreamResponse(
-          body.id ?? null,
-          async () => {
-            const interrupted = new AbortController()
-            const release = trackForegroundCall(session.id, body.id, () => interrupted.abort(new McpCallInterrupted()))
-            try {
-              const result = await runPlanModeTool(
-                session,
-                driver,
-                toolName,
-                toolInput,
-                AbortSignal.any([c.req.raw.signal, disconnected.signal, interrupted.signal]),
-              )
-              observeMcpCall(session, toolName)
-              logMcpRequest(session, `tools/call:${toolName}`, result.isError ? 'error' : 'ok')
-              return jsonRpcResponse(body.id, result)
-            } finally {
-              release()
-            }
-          },
-          true,
-        )
+        return foregroundResponse(async (signal) => {
+          const result = await runPlanModeTool(session, driver, toolName, toolInput, signal)
+          observeMcpCall(session, toolName)
+          logMcpRequest(session, `tools/call:${toolName}`, result.isError ? 'error' : 'ok')
+          return jsonRpcResponse(body.id, result)
+        })
       }
       // A built-in tool the client host did not declare is never forwarded: the
       // host has no executor for it, so the call ends here with the reason.
@@ -706,13 +682,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         return jsonResponse(jsonRpcError(body.id, -32602, message), 400)
       }
 
-      // Check tool exists in built-in tools OR registered external tools
-      const skillCatalog = toolName === WORKSPACE_SKILLS_TOOL.name
-      const isBuiltin = skillCatalog
-        ? hasWorkspaceSkills(session.engine, session.host)
-        : MCP_TOOLS.some((t) => t.name === toolName)
-      const isExternal = !skillCatalog && session.registeredTools.some((t) => t.name === toolName)
-      if (!isBuiltin && !isExternal && !serverTool) {
+      if (!sessionToolAccess(session, toolName)) {
         logMcpRequest(session, `tools/call:${toolName}`, 'error', `Unknown tool: ${toolName}`)
         return jsonResponse(
           jsonRpcError(
@@ -733,13 +703,11 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         return jsonRpcResponse(body.id, output)
       }
 
-      // Project session tools read Bridge-side transcripts, so they run here and
-      // never reach the client host. Same SSE envelope and size cap as forwarded
-      // tools; scope comes from the authenticated session, not the arguments.
+      // Server-local history calls also stop on CLI cancellation and SSE disconnect.
       if (serverTool) {
         observeMcpCall(session, toolName)
-        return sseStreamResponse(body.id ?? null, async () => {
-          const result = await runForSession(session, toolName, toolInput)
+        return foregroundResponse(async (signal) => {
+          const result = await runForSession(session, toolName, toolInput, signal)
           logMcpRequest(
             session,
             `tools/call:${toolName}`,
@@ -863,7 +831,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
                   cancellation = await stopping
                   task = undefined
                 }
-                if (task?.status === 'completed' && task.result) {
+                if ((task?.status === 'completed' || task?.status === 'cancelled') && task.result) {
                   const result = truncateMcpResult(task.result, toolName)
                   const response = await finish(result, () => {
                     if (result === task!.result) directOutcome = task
@@ -905,13 +873,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         }
       }
 
-      // Stream the response as SSE so the headers reach the CLI within
-      // milliseconds. Without this, CLI's `wrapFetchWithTimeout` (60s hard
-      // ceiling, hardcoded in services/mcp/client.ts) aborts the fetch for
-      // any tool that takes longer than 60s — Bash/Grep/Glob runs that
-      // legitimately take minutes show up as "The operation timed out" on
-      // the client, even though our bridge happily finishes the work.
-      return sseStreamResponse(body.id ?? null, async () => {
+      return sseStreamResponse(body.id ?? null, async (onProgress) => {
         // A user interrupt or the CLI's `notifications/cancelled` stops the call
         // on the client host; without it the command ran on (INC-2026-0096).
         const interrupted = new AbortController()
@@ -925,6 +887,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
             toolInput,
             requestSignal ? AbortSignal.any([requestSignal, interrupted.signal]) : interrupted.signal,
             traceId,
+            ...(onProgress ? [onProgress] : []),
           )
           const dur = Date.now() - reqStart
           logMcpRequest(session, `tools/call:${toolName}`, 'ok', undefined, dur, true, traceEnd(traceId))

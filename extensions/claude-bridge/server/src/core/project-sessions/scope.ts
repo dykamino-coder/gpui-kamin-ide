@@ -23,6 +23,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import { MANIFEST_FILE, readManifest, type ConversationManifest } from '../conversation/manifest'
 import { warnLog } from '../logging'
 import { computeProjectSlug } from '../conversation/native-paths'
+import { isPlainDir, isPlainFile, plainFileStat } from './plain-files'
 
 export const CONVERSATION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 const AGENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -39,6 +40,7 @@ export interface LiveConversation {
 /** Everything a tool may know about its caller. Built by the MCP glue from the
  *  authenticated PtySession; tests build it directly over temp directories. */
 export interface CallerContext {
+  signal?: AbortSignal
   tokenId: string
   /** The caller's client project directory ('' when the session has none). */
   cwd: string
@@ -68,24 +70,6 @@ export const NOT_FOUND = 'Conversation not found in this project'
 
 /** The CLI's project folder name of a settings directory (native-paths owns the rule). */
 export const slugOf = computeProjectSlug
-
-export function isPlainDir(p: string): boolean {
-  try {
-    const st = fs.lstatSync(p)
-    return st.isDirectory() && !st.isSymbolicLink()
-  } catch {
-    return false
-  }
-}
-
-export function isPlainFile(p: string): boolean {
-  try {
-    const st = fs.lstatSync(p)
-    return st.isFile() && !st.isSymbolicLink()
-  } catch {
-    return false
-  }
-}
 
 function inside(root: string, file: string): boolean {
   const rel = path.relative(root, file)
@@ -207,6 +191,7 @@ export function resolveScope(ctx: CallerContext): ProjectScope {
 }
 
 export interface TranscriptRef {
+  stat: fs.Stats
   conversationId: string
   file: string
   source: 'live' | 'archive'
@@ -237,7 +222,8 @@ export function listTranscripts(ctx: CallerContext, scope: ProjectScope, include
       const id = name.slice(0, -'.jsonl'.length)
       if (!CONVERSATION_ID_RE.test(id) || out.has(id) || scope.aliases.has(id)) continue
       const file = path.join(slugDir, name)
-      if (isPlainFile(file)) out.set(id, withMixed(scope, { conversationId: id, file, source: 'live', slugDir }))
+      const stat = plainFileStat(file)
+      if (stat) out.set(id, withMixed(scope, { conversationId: id, file, stat, source: 'live', slugDir }))
     }
   }
   if (includeArchived && ctx.archiveRoot && isPlainDir(ctx.archiveRoot)) {
@@ -262,14 +248,15 @@ function archiveRef(ctx: CallerContext, scope: ProjectScope, id: string): Transc
   if (!isPlainDir(dir)) return null
   const metaFile = path.join(dir, 'meta.json')
   const file = path.join(dir, 'transcript.jsonl')
-  if (!isPlainFile(metaFile) || !isPlainFile(file)) return null
+  const stat = plainFileStat(file)
+  if (!stat || !isPlainFile(metaFile)) return null
   try {
     const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as { slug?: unknown }
     if (typeof meta.slug !== 'string' || !scope.slugs.has(meta.slug)) return null
   } catch {
     return null
   }
-  return withMixed(scope, { conversationId: id, file, source: 'archive', slugDir: null })
+  return withMixed(scope, { conversationId: id, file, stat, source: 'archive', slugDir: null })
 }
 
 function withMixed(scope: ProjectScope, ref: TranscriptRef): TranscriptRef {
@@ -289,8 +276,9 @@ export async function locateTranscript(
   for (const slug of scope.slugs) {
     const slugDir = path.join(ctx.projectsDir, slug)
     const file = path.join(slugDir, `${conversationId}.jsonl`)
-    if (isPlainDir(slugDir) && isPlainFile(file) && (await containedIn(ctx.projectsDir, file))) {
-      return withMixed(scope, { conversationId, file, source: 'live', slugDir })
+    const stat = isPlainDir(slugDir) && plainFileStat(file)
+    if (stat && (await containedIn(ctx.projectsDir, file))) {
+      return withMixed(scope, { conversationId, file, stat, source: 'live', slugDir })
     }
   }
   const ref = archiveRef(ctx, scope, conversationId)

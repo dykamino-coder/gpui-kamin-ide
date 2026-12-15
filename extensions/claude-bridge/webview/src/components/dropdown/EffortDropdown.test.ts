@@ -39,7 +39,7 @@ it('keeps High for a Claude chat without a level: its CLI starts with --effort h
   expect(effortShown({ effort: 'max' }, 'low').value).toBe('max')
 })
 
-it('lists the levels advertised by each Codex model and marks Recommended on catalog default', () => {
+it('lists the levels advertised by each Codex model and recommends Medium independently of the catalog default', () => {
   expect(reportedEffortOptions(['low', 'medium']).map((option) => option.value)).toEqual(['low', 'medium'])
   expect(reportedEffortOptions(['xhigh', 'max', 'ultra']).map((option) => option.name)).toEqual([
     'Extra high',
@@ -49,12 +49,18 @@ it('lists the levels advertised by each Codex model and marks Recommended on cat
   expect(effortShown({ engine: 'codex', effort: 'ultra' }, null).value).toBe('ultra')
 
   const opts = effortMenuOptions(
-    { reasoningEfforts: ['low', 'medium', 'high'], defaultReasoningEffort: 'medium' },
+    { reasoningEfforts: ['low', 'medium', 'high'], defaultReasoningEffort: 'high' },
     { reportsEffort: true },
     effortShown({ engine: 'codex', effort: null }, null),
   )
   expect(opts.map((o) => o.value)).toEqual(['auto', 'low', 'medium', 'high'])
-  expect(opts.find((o) => o.value === 'medium')?.recommended).toBe(true)
+  expect(opts.filter((o) => o.recommended).map((o) => o.value)).toEqual(['medium'])
+  const limited = effortMenuOptions(
+    { reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'high' },
+    { reportsEffort: true },
+    effortShown({ engine: 'codex', effort: 'high' }, null),
+  )
+  expect(limited.some((o) => o.recommended)).toBe(false)
 })
 
 it('a level picked in one tab is never shown on another tab after a switch', () => {

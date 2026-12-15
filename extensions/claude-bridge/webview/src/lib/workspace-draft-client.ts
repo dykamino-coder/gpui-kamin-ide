@@ -1,9 +1,11 @@
 // CAS-клиент черновиков: неподтверждённые записи не воспроизводятся после reconnect.
-import { emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../shared/workspace-draft'
+import { canRestorePreview } from './upload-reference'
+import { sentAttachment, emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../shared/workspace-draft'
 export type DraftStatus = 'loading' | 'saved' | 'saving' | 'conflict' | 'unsaved'
 interface Entry {
   state: WorkspaceDraftState; loaded: boolean; desired?: WorkspaceDraft; serial: number
   flight?: { base: number; value: WorkspaceDraft }; blocked: boolean; status: DraftStatus
+  reading?: { promise: Promise<void> }
   listeners: Set<(value: WorkspaceDraft) => void>
 }
 interface Calls {
@@ -25,7 +27,9 @@ export class WorkspaceDraftClient {
   private snapshot(value: WorkspaceDraft): WorkspaceDraft {
     let attachments = this.manifests.get(value.attachments)
     if (!attachments) {
-      attachments = value.attachments.map(item => Object.freeze({ ...item }))
+      // Uploaded images already have a verified client copy. Keep large base64
+      // previews out of the draft budget and the cross-view update.
+      attachments = value.attachments.map(item => Object.freeze(canRestorePreview(item) ? sentAttachment(item) : { ...item }))
       Object.freeze(attachments)
       this.manifests.set(value.attachments, attachments)
       this.manifests.set(attachments, attachments)
@@ -60,11 +64,12 @@ export class WorkspaceDraftClient {
     if (!entry || incoming.revision <= entry.state.revision) return
     const attachments = incoming.value.attachments ??
       (incoming.manifest !== undefined && incoming.manifest === entry.state.manifest ? entry.state.value.attachments : undefined)
-    if (!attachments) { void this.read(id); return }
+    if (!attachments) { entry.reading = undefined; void this.read(id); return }
     const state: WorkspaceDraftState = { ...incoming, value: this.snapshot({ text: incoming.value.text, attachments }) }
     const own = entry.flight && state.revision === entry.flight.base + 1 && equal(state.value, entry.flight.value)
     if (own) state.value.attachments = entry.flight!.value.attachments
     entry.state = state
+    entry.loaded = true
     if (entry.desired === undefined) { this.emit(entry); entry.status = 'saved' }
     else if (!own) { entry.blocked = true; entry.status = 'conflict' }
     this.changed()
@@ -84,6 +89,7 @@ export class WorkspaceDraftClient {
   async edit(id: string, change: (value: WorkspaceDraft) => WorkspaceDraft): Promise<void> {
     const entry = this.entry(id)
     if (!entry.loaded) await this.read(id)
+    if (this.entries.get(id) !== entry) return
     const value = change(structuredClone(entry.desired ?? entry.state.value))
     this.save(id, value)
     for (const listener of entry.listeners) listener(structuredClone(value))
@@ -105,6 +111,7 @@ export class WorkspaceDraftClient {
       if (state.value.text || state.value.attachments.length) { this.emit(entry); return false }
       entry.flight = { base: state.revision, value }
       const result = await this.calls.update(id, state.revision, value)
+      if (this.entries.get(id) !== entry || entry.flight?.value !== value) return false
       this.observe(id, result.state)
       return result.accepted
     } catch { return false }
@@ -126,7 +133,7 @@ export class WorkspaceDraftClient {
     this.changed()
   }
   private async pump(id: string, entry: Entry): Promise<void> {
-    if (!entry.loaded || entry.flight || entry.blocked || entry.desired === undefined) return
+    if (this.entries.get(id) !== entry || !entry.loaded || entry.flight || entry.blocked || entry.desired === undefined) return
     const serial = entry.serial
     const flight = { base: entry.state.revision, value: entry.desired }
     entry.flight = flight
@@ -134,7 +141,16 @@ export class WorkspaceDraftClient {
       const patch: WorkspaceDraftUpdate = { text: flight.value.text }
       if (!equalAttachments(flight.value.attachments, entry.state.value.attachments)) patch.attachments = flight.value.attachments
       const result = await this.calls.update(id, flight.base, patch)
+      if (this.entries.get(id) !== entry || entry.flight !== flight) return
       this.observe(id, result.state)
+      // An unknown attachment manifest starts a full read in observe().
+      // Until that read confirms the draft, keep local typing and don't
+      // send another patch against the previous revision.
+      if (entry.state.revision < result.state.revision) {
+        entry.blocked = true
+        entry.status = 'unsaved'
+        return
+      }
       // Refused, but the store already holds this value (the host cleared the
       // draft of an accepted message first): nothing conflicts.
       const holds = entry.state.revision >= result.state.revision && equal(entry.state.value, flight.value)
@@ -143,34 +159,62 @@ export class WorkspaceDraftClient {
         entry.desired = undefined
         entry.status = 'saved'
       }
-    } catch { entry.blocked = true; entry.status = 'unsaved' }
-    finally {
-      entry.flight = undefined
-      this.changed()
-      if (!entry.blocked && entry.desired !== undefined) void this.pump(id, entry)
+    } catch {
+      if (entry.flight === flight) { entry.blocked = true; entry.status = 'unsaved' }
+    } finally {
+      if (entry.flight === flight) {
+        entry.flight = undefined
+        this.changed()
+        if (!entry.blocked && entry.desired !== undefined) void this.pump(id, entry)
+      }
     }
   }
-  private async read(id: string): Promise<void> {
+  private read(id: string): Promise<void> {
     const entry = this.entry(id)
+    if (entry.reading) return entry.reading.promise
+    const request = { promise: Promise.resolve() }
+    entry.reading = request
+    request.promise = this.load(id, entry, () => this.entries.get(id) === entry && entry.reading === request)
+    return request.promise
+  }
+  private async load(id: string, entry: Entry, current: () => boolean): Promise<void> {
+    const revision = entry.state.revision
     try {
       const state = await this.calls.get(id)
-      if (this.entries.get(id) !== entry) return
+      if (!current()) return
+      // An ordinary read may have started before a keystroke. Only an
+      // advanced host revision can invalidate the outstanding write.
+      if (entry.flight) { this.observe(id, state); return }
       if (state.revision >= entry.state.revision) entry.state = { ...state, value: this.snapshot(state.value) }
       entry.loaded = true
       if (entry.desired === undefined || equal(entry.desired, entry.state.value)) {
         entry.desired = undefined; entry.blocked = false; entry.status = 'saved'; this.emit(entry)
       } else { entry.blocked = true; entry.status = 'conflict' }
-    } catch { entry.status = 'unsaved'; entry.blocked = true }
-    this.changed()
+    } catch {
+      if (current() && !entry.flight && entry.state.revision === revision) {
+        entry.status = 'unsaved'
+        entry.blocked = true
+      }
+    } finally {
+      if (current()) { entry.reading = undefined; this.changed() }
+    }
   }
-  refresh(): void { for (const id of this.entries.keys()) void this.read(id) }
-  retain(ids: string[]): void {
+  refresh(id?: string): void {
+    if (id !== undefined) { if (this.entries.has(id)) void this.read(id); return }
+    for (const key of this.entries.keys()) void this.read(key)
+  }
+  retain(ids: string[]): ReadonlySet<string> {
     const keep = new Set(ids)
     this.retained = keep
     for (const [id, entry] of this.entries) if (!keep.has(id) && !entry.listeners.size) this.entries.delete(id)
+    return keep
   }
   disconnected(): void {
     for (const entry of this.entries.values()) {
+      // A later connection reconciles by reading. Never resend an uncertain write.
+      entry.serial++
+      entry.reading = undefined
+      entry.flight = undefined
       if (entry.desired !== undefined) { entry.blocked = true; entry.status = 'unsaved' }
     }
     this.changed()

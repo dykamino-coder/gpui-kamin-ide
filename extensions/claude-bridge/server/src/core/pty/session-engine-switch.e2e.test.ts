@@ -6,6 +6,7 @@
 // what was said there comes back. Only identity and DuckDB are stubbed.
 import 'reflect-metadata'
 import fs from 'node:fs'
+import { removeSessionHome } from '../../../test-support/session-home'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AddressInfo } from 'node:net'
@@ -152,11 +153,7 @@ afterAll(async () => {
   await runtimeMod.shutdownCodexRuntime()
   await new Promise((r) => server.close(r))
   vi.unstubAllEnvs()
-  try {
-    fs.rmSync(state.home, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 })
-  } catch (err) {
-    if (process.platform !== 'win32') throw err
-  }
+  await removeSessionHome(state.home)
 }, 30_000)
 
 async function say(client: Client, message: string, id: string): Promise<number> {

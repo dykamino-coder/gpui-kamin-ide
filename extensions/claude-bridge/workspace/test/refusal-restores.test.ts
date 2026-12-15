@@ -27,7 +27,28 @@ function fixture(t: TestContext, held: Record<string, WorkspaceDraft> = {}) {
     args: ['tab', { id, text: 'wire text', state: 'cancelled', rejected: true, ...extra }] })
   return { drafts, restores, broadcasts, claimed, refusal }
 }
+test('a reused tab ID starts a fresh return block and can reuse submission IDs', t => {
+  const f = fixture(t)
+  f.restores.observe(f.refusal('one', { text: 'prior' }))
+  f.restores.observe({ kind: 'event', channel: 'tab:closed', args: ['tab'] })
+  f.restores.observe(f.refusal('one', { text: 'fresh' }))
+  f.restores.observe(f.refusal('one', { text: 'duplicate' }))
+  assert.equal(f.drafts.get('tab').value.text, 'fresh\nprior')
+  assert.deepEqual(f.claimed, ['one', 'one'])
+})
+
 const file = (name: string) => ({ path: `/workspace/${name}`, name, ext: 'png' })
+
+test('returning text or a duplicate file does not broadcast the current preview again', t => {
+  const f = fixture(t)
+  const image = { ...file('mine.png'), dataUri: 'data:image/png;base64,' + 'A'.repeat(1024 * 1024) }
+  const first = f.drafts.update('tab', 0, { text: 'later', attachments: [image] })
+  f.restores.observe(f.refusal('one', { text: 'first' }))
+  assert.ok(f.restores.returnQueue('tab', [{ text: 'second', attachments: [file('mine.png')] }], ['two']))
+  assert.deepEqual(f.broadcasts, ['first\nlater', 'first\nsecond\nlater'].map((text, i) =>
+    ['workspace:draft:state', 'tab', { revision: i + 2, manifest: first.state.manifest, value: { text } }]))
+  assert.deepEqual(f.drafts.get('tab').value.attachments, [image])
+})
 
 test('a refusal goes back into the stored draft with its attachments, once, before newer typing', t => {
   const f = fixture(t, { one: { text: 'first', attachments: [file('a.png')] }, two: { text: 'second', attachments: [file('b.png')] } })

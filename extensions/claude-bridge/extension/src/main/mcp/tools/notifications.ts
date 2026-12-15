@@ -5,7 +5,8 @@
 
 import { spawnToast } from '../../notifications/toast-window'
 import type { McpResult, ToolContext } from '../tool-registry'
-import { errorResult } from '../tool-result'
+import { errorResult, textResult } from '../tool-result'
+import { parseTodos, serializeTodos } from '../../../../../webview/shared/todos'
 
 export async function pushNotification(
   input: Record<string, unknown>,
@@ -19,62 +20,54 @@ export async function pushNotification(
     return errorResult('no active tab to attach the notification to')
   }
   const title = typeof input.title === 'string' && input.title ? input.title : 'Claude'
-  spawnToast({
+  const sent = spawnToast({
     kind: 'finished',
     tabId: context.tabId,
     title,
     message,
     sticky: false,
   })
-  return { content: [{ type: 'text', text: 'Notification sent.' }] }
+  return textResult(sent ? 'Notification sent.' : 'Notification skipped: background notifications are disabled.')
 }
 
-// TodoWrite — minimal handler so the CLI's reminder system stops complaining
-// about "tool not registered". Persists the most recent todo list per tab in
-// memory (`todoStore`). Surfacing this list in the UI is left for a follow-up;
-// for now it just round-trips back to the model without erroring.
-
-export interface TodoItem {
-  content: string
-  status: 'pending' | 'in_progress' | 'completed'
-  activeForm?: string
+// Commit only after every item passes the same contract as tools/list.
+// Store just the serialized response so a caller cannot mutate a saved list.
+export async function todoWrite(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
+  if (!Array.isArray(input.todos)) return errorResult('todos must be an array')
+  if (!context?.todos) return errorResult('No active session for todos')
+  const items = parseTodos(input.todos)
+  if (typeof items === 'string') return errorResult(items)
+  if (context.checkTaskChanges) {
+    const before = context.todos.json
+    const revision = context.todos.revision
+    let previous
+    try {
+      previous = parseTodos(before === undefined ? [] : JSON.parse(before))
+    } catch {
+      return errorResult('Invalid previous TodoList')
+    }
+    if (typeof previous === 'string') return errorResult(previous)
+    const known = new Map(previous.map(item => [item.taskId, item.status]))
+    const completed: string[] = []
+    const created: string[] = []
+    for (const { taskId, status } of items) {
+      if (!taskId) continue
+      if (!known.has(taskId)) created.push(taskId)
+      else if (status === 'completed' && known.get(taskId) !== 'completed') completed.push(taskId)
+    }
+    if (created.length || completed.length) {
+      const reason = await context.checkTaskChanges(completed, created)
+      if (reason) return errorResult(reason)
+      if (context.signal?.aborted || context.todos.revision !== revision || context.todos.json !== before)
+        return errorResult('TodoList changed during task check')
+    }
+  }
+  const summary = items.map((item, i) => `${i + 1}. [${item.status}] ${item.content}`).join('\n')
+  context.todos.json = serializeTodos(items)
+  return textResult(`Todo list updated (${items.length} item${items.length === 1 ? '' : 's'}):\n${summary}`)
 }
 
-const todoStore: Map<string, TodoItem[]> = new Map()
-
-export async function todoWrite(
-  input: Record<string, unknown>,
-  context?: ToolContext,
-): Promise<McpResult> {
-  const todos = input.todos
-  if (!Array.isArray(todos)) {
-    return errorResult('todos must be an array')
-  }
-  const key = context?.tabId || '__global__'
-  todoStore.set(key, todos as TodoItem[])
-  const summary = (todos as TodoItem[]).map((t, i) => `${i + 1}. [${t.status}] ${t.content}`).join('\n')
-  return {
-    content: [
-      {
-        type: 'text',
-        text: `Todo list updated (${todos.length} item${todos.length === 1 ? '' : 's'}):\n${summary}`,
-      },
-    ],
-  }
-}
-
-// CLI 2.1.121's matching read tool is named `TodoList` (not TodoRead).
-// Returns the most recent list as JSON. Source of truth lives in the
-// session JSONL — this in-memory store is just a fast path; on PTY restart
-// the renderer's `activeTodos` signal re-derives from the JSONL transcript.
-export async function todoList(
-  _input: Record<string, unknown>,
-  context?: ToolContext,
-): Promise<McpResult> {
-  const key = context?.tabId || '__global__'
-  const list = todoStore.get(key) ?? []
-  if (list.length === 0) {
-    return { content: [{ type: 'text', text: 'No todos.' }] }
-  }
-  return { content: [{ type: 'text', text: JSON.stringify(list, null, 2) }] }
+export async function todoList(_input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
+  if (!context?.todos) return errorResult('No active session for todos')
+  return textResult(context.todos.json ?? 'No todos.')
 }

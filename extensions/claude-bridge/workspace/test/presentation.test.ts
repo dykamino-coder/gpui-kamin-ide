@@ -55,7 +55,7 @@ test('host retains prompts and receipts, resolves them across views and never re
     { id: 'identity', text: 'once', state: 'native', cancelable: true, snapshot: true,
       createdAt: (events[0].args[1] as any).fallbackQueue.enqueuedAt,
       fallbackQueue: { afterOrd: -1, enqueuedAt: (events[0].args[1] as any).fallbackQueue.enqueuedAt } })
-  assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'allow'] }), true)
+  assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'allow_once' satisfies import('../../server/src/shared/permission-policy.js').PermissionDecision] }), true)
   assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'deny'] }), false)
   assert.equal(state.snapshot().some(frame => frame.channel === 'permission-request'), false)
   // The card stays until its recipient settles it.
@@ -301,10 +301,14 @@ test('question cards are kept per tab until the recipient settles them, and a cl
   state.observe({ kind: 'event', channel: 'elicitation-request', args: ['b', { requestId: 'q' }] })
   assert.deepEqual(pending(), [['ask-user-question', 'a', 'q'], ['ask-user-question', 'a', 'second'],
     ['ask-user-question', 'b', 'q'], ['elicitation-request', 'b', 'q']])
+  // An old client without a tab must not pick an arbitrary owner.
+  assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'ambiguous'] }), false)
+  assert.equal(pending().length, 4)
   // The first answer goes to the tab that asked; a second one from another page does not.
   assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'yes', 'b'] }), true)
   assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'no', 'b'] }), false)
   assert.deepEqual(resolved(), [])
+  assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'duplicate'] }), false)
   assert.deepEqual(pending(), [['ask-user-question', 'a', 'q'], ['ask-user-question', 'a', 'second'], ['elicitation-request', 'b', 'q']])
   state.observe({ kind: 'event', channel: 'ask-user-resolved', args: ['b', { requestId: 'q' }] })
   assert.deepEqual(resolved(), [['q', 'b', 'ask-user-question']])

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV, rewriteHooksForCli } from './proxy-rewriter'
+import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
+import { rewriteHooksForCli } from './proxy-rewriter'
 import { clearSession } from './registry'
 import type { HookSettings } from './types'
 

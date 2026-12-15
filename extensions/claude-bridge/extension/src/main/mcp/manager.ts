@@ -6,6 +6,9 @@
 // Auto-discovery (plugins / ~/.claude.json / project .mcp.json) lives in ./discovery.ts.
 // Test-log ring buffer helpers live in ./test-log.ts.
 
+import { contentCatalog, exposedToolName, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
+export type { ExternalContentCatalog } from './content-catalog'
+
 import { randomUUID } from 'crypto'
 import path from 'path'
 import os from 'os'
@@ -45,11 +48,12 @@ import {
   getTestLog as getTestLogShared,
   type McpTestLogEntry,
 } from './test-log'
-import { connectStdio, callStdioTool, stdioJsonRpc, stdioWorkingDirectory } from './transports/stdio'
-import { retryableHttpHandshake, connectHttp, callHttpTool, httpJsonRpcAuth } from './transports/http'
+import { connectStdio, callStdioTool, stdioWorkingDirectory } from './transports/stdio'
+import { retryableHttpHandshake, connectHttp, callHttpTool } from './transports/http'
 import { connectSseLegacy, sseJsonRpcRequest } from './transports/sse-legacy'
-import { connectWs, callWsTool, wsJsonRpc } from './transports/ws'
+import { connectWs, callWsTool } from './transports/ws'
 import type { McpServerState, TransportContext } from './transports/context'
+import { errorResult, externalToolResult } from './tool-result'
 import { collectMcpList } from './pagination'
 
 export type { McpTestLogEntry } from './test-log'
@@ -60,12 +64,6 @@ export interface ExternalToolSchema {
   description: string
   inputSchema: Record<string, unknown>
   serverName: string
-}
-
-export interface ExternalContentCatalog {
-  resources: Array<{ uri: string; name: string; description?: string; mimeType?: string; serverId: string; rawUri: string }>
-  resourceTemplates: Array<{ uriTemplate: string; name: string; description?: string; mimeType?: string; serverId: string; rawUriTemplate: string }>
-  prompts: Array<{ name: string; description?: string; arguments?: unknown[]; serverId: string; rawName: string }>
 }
 
 /** Auto-reconnect budget for a flapping/failing server. Module-scoped so the
@@ -99,22 +97,6 @@ function isStdio(c: ExternalMcpServerConfig): boolean {
   return c.type !== 'http' && c.type !== 'sse' && c.type !== 'ws'
 }
 
-function toolScopePart(value: string): string {
-  return value.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'server'
-}
-
-function exposedToolName(state: McpServerState, rawToolName: string): string {
-  const c = state.config
-  const server = toolScopePart(c.pluginServerName ?? c.name)
-  if (c.sourceType === 'plugin' && c.pluginName) {
-    return `plugin_${toolScopePart(c.pluginName)}_${server}__${rawToolName}`
-  }
-  // Preserve the bridge's long-standing public name for user/project MCP
-  // servers. Only plugin tools require namespacing to match Claude's plugin
-  // contract and avoid collisions between marketplaces.
-  return rawToolName
-}
-
 export class McpServerManager {
   private disposed = false
   private readonly shutdown = new AbortController()
@@ -133,7 +115,7 @@ export class McpServerManager {
   private lazySchemaCache: Record<string, CachedToolSchema[]> = loadToolSchemaCache()
 
   /** Идущие подключения по id сервера — дедуп для connectServer. */
-  private connectInFlight = new Map<string, Promise<void>>()
+  private connectInFlight = new Map<string, { done: Promise<void>; cancel: AbortController }>()
 
   // Coalesce `mcp-servers-changed` broadcasts. 20 call sites fire this, each
   // sending the FULL server list; startup (N servers connecting) and a broken
@@ -179,21 +161,21 @@ export class McpServerManager {
   /** Build a fresh TransportContext snapshot. We rebuild per call rather than
    *  caching because `onToolsChanged` may be reassigned by the caller after
    *  construction. */
-  private ctx(): TransportContext {
+  private ctx(signal?: AbortSignal): TransportContext {
     const self = this
     return {
-      shutdownSignal: this.shutdown.signal,
+      shutdownSignal: signal ? AbortSignal.any([this.shutdown.signal, signal]) : this.shutdown.signal,
       window: this.window,
       servers: this.servers,
       appendLog: (id, level, msg) => self.appendLog(id, level, msg),
       notifyChanged: () => self.notifyChanged(),
       get onToolsChanged() { return self.onToolsChanged ? () => self.publishTools() : null },
-      handleServerMessage: (serverId, msg, sendResponse) => self.handleServerMessage(serverId, msg, sendResponse),
+      handleServerMessage: (...args) => self.handleServerMessage(...args),
       buildHttpHeaders: (id) => self.buildHttpHeaders(id),
       tryRefreshTokens: (id) => self.tryRefreshTokens(id),
       saveConfigs: () => self.saveConfigs(),
       setDiscoveredOAuthMetadata: (id, asUrl, scopes) => self.setDiscoveredOAuthMetadata(id, asUrl, scopes),
-      onUnexpectedDisconnect: (id, reason) => self.scheduleReconnect(id, reason),
+      onUnexpectedDisconnect: (id, reason, kind) => self.scheduleReconnect(id, reason, kind),
     }
   }
 
@@ -203,7 +185,7 @@ export class McpServerManager {
    *  doesn't churn forever. Manager.disconnectServer cancels the timer
    *  + clears the attempt counter so toggling "enabled" off-then-on
    *  starts fresh. */
-  private scheduleReconnect(id: string, reason: string): void {
+  private scheduleReconnect(id: string, reason: string, kind?: 'stderr-flood'): void {
     if (this.disposed) return
     const state = this.servers.get(id)
     if (!state) return
@@ -228,8 +210,9 @@ export class McpServerManager {
       this.notifyChanged()
       return
     }
-    // 2s → 4s → 8s → 16s → 32s → 60s (cap). Cumulative ~5 min before hitting cap.
-    const delayMs = Math.min(2000 * Math.pow(2, attempts), 60000)
+    // A noisy process already retried internally. Give its dependency time to start.
+    const maxDelayMs = 60_000
+    const delayMs = kind === 'stderr-flood' ? maxDelayMs : Math.min(2000 * 2 ** attempts, maxDelayMs)
     state.reconnectAttempts = attempts + 1
     this.appendLog(id, 'warn', `[reconnect] scheduled in ${Math.round(delayMs / 1000)}s (attempt ${attempts + 1}/${MAX_RECONNECT_ATTEMPTS}) — reason: ${reason}`)
     if (state.reconnectTimer) clearTimeout(state.reconnectTimer)
@@ -531,61 +514,20 @@ export class McpServerManager {
   /** Flatten external MCP resources/prompts into the bridge's single MCP
    * server namespace while retaining enough routing metadata for read/get. */
   getExternalContentCatalog(): ExternalContentCatalog {
-    const resources: ExternalContentCatalog['resources'] = []
-    const resourceTemplates: ExternalContentCatalog['resourceTemplates'] = []
-    const prompts: ExternalContentCatalog['prompts'] = []
-    for (const [serverId, state] of this.servers) {
-      if (state.status !== 'connected') continue
-      const scope = state.config.sourceType === 'plugin' && state.config.pluginName
-        ? `plugin_${toolScopePart(state.config.pluginName)}_${toolScopePart(state.config.pluginServerName ?? state.config.name)}`
-        : toolScopePart(state.config.name)
-      for (const resource of state.resources) {
-        resources.push({
-          uri: `bridge-mcp://resource/${encodeURIComponent(serverId)}/${Buffer.from(resource.uri).toString('base64url')}`,
-          name: `${scope}: ${resource.name}`,
-          description: resource.description,
-          mimeType: resource.mimeType,
-          serverId,
-          rawUri: resource.uri,
-        })
-      }
-      for (const template of state.resourceTemplates) {
-        resourceTemplates.push({
-          // Keep the upstream URI template intact so the MCP client can expand
-          // RFC 6570 expressions. Reads carry serverId back through the bridge,
-          // avoiding any need to reverse or re-encode the expansion.
-          uriTemplate: template.uriTemplate,
-          name: `${scope}: ${template.name}`,
-          description: template.description,
-          mimeType: template.mimeType,
-          serverId,
-          rawUriTemplate: template.uriTemplate,
-        })
-      }
-      for (const prompt of state.prompts) {
-        prompts.push({
-          name: `${scope}__${prompt.name}`,
-          description: prompt.description,
-          arguments: prompt.arguments,
-          serverId,
-          rawName: prompt.name,
-        })
-      }
-    }
-    return { resources, resourceTemplates, prompts }
+    return contentCatalog(this.servers)
   }
 
-  async readCatalogResource(uri: string, templateServerId?: string): Promise<any> {
-    if (templateServerId) return this.readResource(templateServerId, uri)
-    const item = this.getExternalContentCatalog().resources.find(resource => resource.uri === uri)
+  async readCatalogResource(uri: string, templateServerId?: string, signal?: AbortSignal): Promise<unknown> {
+    if (templateServerId) return this.readResource(templateServerId, uri, signal)
+    const item = publishedResource(this.servers, uri)
     if (!item) throw new Error(`External MCP resource not found: ${uri}`)
-    return this.readResource(item.serverId, item.rawUri)
+    return this.readResource(item.serverId, item.rawUri, signal)
   }
 
-  async getCatalogPrompt(name: string, args?: Record<string, unknown>): Promise<any> {
-    const item = this.getExternalContentCatalog().prompts.find(prompt => prompt.name === name)
+  async getCatalogPrompt(name: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    const item = publishedPrompt(this.servers, name)
     if (!item) throw new Error(`External MCP prompt not found: ${name}`)
-    return this.getPromptContent(item.serverId, item.rawName, args)
+    return this.getPromptContent(item.serverId, item.rawName, args, signal)
   }
 
   /** Кэш схем для сервера, который сейчас обслуживается ЛЕНИВО (enabled
@@ -631,33 +573,17 @@ export class McpServerManager {
     return this.servers.get(id)?.prompts ?? []
   }
 
-  /** Read the content of a named MCP resource. Returns the raw result object. */
-  async readResource(id: string, uri: string): Promise<any> {
-    const state = this.servers.get(id)
-    if (!state || state.status !== 'connected') throw new Error('Server not connected')
-    if (state.config.type === 'ws') {
-      return wsJsonRpc(this.ctx(), id, { jsonrpc: '2.0', id: state.nextRequestId++, method: 'resources/read', params: { uri } })
-    }
-    if (state.config.type === 'http' || state.config.type === 'sse') {
-      const res = await httpJsonRpcAuth(this.ctx(), id, { jsonrpc: '2.0', id: state.nextRequestId++, method: 'resources/read', params: { uri } })
-      if (res.error) throw new Error(res.error.message)
-      return res.result
-    }
-    return stdioJsonRpc(this.ctx(), id, 'resources/read', { uri })
+  private async catalogRequest(id: string, method: string, params: Record<string, unknown>, signal?: AbortSignal) {
+    if (this.servers.get(id)?.status !== 'connected') throw new Error('Server not connected')
+    return dispatchRpcRequest(this.ctx(signal), id, method, params)
   }
 
-  /** Get a specific prompt (e.g. fill template with arguments). */
-  async getPromptContent(id: string, name: string, args?: Record<string, unknown>): Promise<any> {
-    const state = this.servers.get(id)
-    if (!state || state.status !== 'connected') throw new Error('Server not connected')
-    const body = { jsonrpc: '2.0', id: state.nextRequestId++, method: 'prompts/get', params: { name, ...(args ? { arguments: args } : {}) } }
-    if (state.config.type === 'ws') return wsJsonRpc(this.ctx(), id, body)
-    if (state.config.type === 'http' || state.config.type === 'sse') {
-      const res = await httpJsonRpcAuth(this.ctx(), id, body)
-      if (res.error) throw new Error(res.error.message)
-      return res.result
-    }
-    return stdioJsonRpc(this.ctx(), id, 'prompts/get', body.params)
+  readResource(id: string, uri: string, signal?: AbortSignal): Promise<unknown> {
+    return this.catalogRequest(id, 'resources/read', { uri }, signal)
+  }
+
+  getPromptContent(id: string, name: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return this.catalogRequest(id, 'prompts/get', { name, ...(args ? { arguments: args } : {}) }, signal)
   }
 
   /** Add a new external MCP server */
@@ -819,9 +745,17 @@ export class McpServerManager {
     this.clearTestLog(id)
     this.appendLog(id, 'info', '[test] starting connection test')
     try {
-      await this.connectServer(id)
+      // Probe the existing transport without replacing its live process or
+      // interrupting tool calls. Initial discovery is itself a connection test.
+      const current = this.servers.get(id)
+      if (current?.status === 'connected') {
+        this.appendLog(id, 'info', '[test] ping existing connection')
+        await this.rpcRequest(id, 'ping', {})
+      } else {
+        await this.connectServer(id)
+      }
       const state = this.servers.get(id)
-      const ok = state?.status === 'connected'
+      const ok = state === current && state?.status === 'connected'
       if (ok) {
         this.appendLog(id, 'info', `[test] ok — ${state?.tools.length ?? 0} tools discovered`)
       } else {
@@ -857,7 +791,7 @@ export class McpServerManager {
   }
 
   /** Execute a tool on an external server */
-  async callTool(toolName: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<McpResult> {
+  async callTool(toolName: string, input: Record<string, unknown>, signal?: AbortSignal, onProgress?: () => void): Promise<McpResult> {
     if (this.disposed) throw new Error('MCP manager is disposed')
     signal?.throwIfAborted()
     // Ленивый сервер: тул значится в диск-кэше, процесс ещё не поднят —
@@ -883,10 +817,8 @@ export class McpServerManager {
         }
       }
     }
-    const ctx = this.ctx()
-    // A session can terminate while other sessions still use this manager.
-    // Abort that call's HTTP request/body without disposing shared transports.
-    if (signal) ctx.shutdownSignal = AbortSignal.any([this.shutdown.signal, signal])
+    const ctx = this.ctx(signal)
+    ctx.onProgress = onProgress
     ctx.shutdownSignal?.throwIfAborted()
     for (const [id, state] of this.servers) {
       const rawToolName = state.status === 'connected'
@@ -899,9 +831,8 @@ export class McpServerManager {
             id: state.nextRequestId++,
             method: 'tools/call',
             params: { name: rawToolName, arguments: input },
-          }) as any
-          if (result?.content && Array.isArray(result.content)) return result
-          return { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }] }
+          })
+          return externalToolResult(result)
         } else if (state.config.type === 'http') {
           return callHttpTool(ctx, id, rawToolName, input)
         } else if (state.config.type === 'ws') {
@@ -911,7 +842,7 @@ export class McpServerManager {
         }
       }
     }
-    return { content: [{ type: 'text', text: `Error: No external server has tool "${toolName}"` }] }
+    return errorResult('No external server has tool "' + toolName + '"')
   }
 
   /** Disconnect all servers */
@@ -940,17 +871,28 @@ export class McpServerManager {
   private connectServer(id: string): Promise<void> {
     if (this.disposed) return Promise.resolve()
     const inFlight = this.connectInFlight.get(id)
-    if (inFlight) return inFlight
-    const p = this.doConnectServer(id).finally(() => { this.connectInFlight.delete(id) })
-    this.connectInFlight.set(id, p)
-    return p
+    if (inFlight) {
+      if (!inFlight.cancel.signal.aborted) return inFlight.done
+      // An immediate re-enable must wait for the old transport to release its
+      // handles, but must not mistake its cancellation for a successful start.
+      const requested = this.servers.get(id)
+      return inFlight.done.then(() => {
+        if (requested?.config.enabled && this.servers.get(id) === requested) return this.connectServer(id)
+      })
+    }
+    if (this.servers.get(id)?.status === 'connected') return Promise.resolve()
+    const cancel = new AbortController()
+    const done = this.doConnectServer(id, cancel.signal).finally(() => { this.connectInFlight.delete(id) })
+    this.connectInFlight.set(id, { done, cancel })
+    return done
   }
 
-  private async doConnectServer(id: string): Promise<void> {
+  private async doConnectServer(id: string, signal: AbortSignal): Promise<void> {
     const state = this.servers.get(id)
     if (!state) return
 
     state.status = 'connecting'
+    state.expectedDisconnect = false
     state.error = undefined
     // Явный connect = юзер мог починить путь/конфиг — даём один честный шанс.
     state.permanentFailure = undefined
@@ -978,7 +920,7 @@ export class McpServerManager {
       } else {
         await connectStdio(c, id)
       }
-      if (this.disposed) { this.disconnectServer(id); return }
+      if (signal.aborted || this.disposed) { teardownServer(state); return }
       state.status = 'connected'
       // NOT a counter reset. Connecting only proves the transport came up, not
       // that the server works — and resetting here made the backoff unreachable:
@@ -992,7 +934,7 @@ export class McpServerManager {
       state.connectedAt = Date.now()
       try {
         const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
-        if (this.disposed) return
+        if (signal.aborted || this.disposed) return
         emitBridgeHookEvent('ConnectorStatusChanged', { name: state.config.name, status: 'connected' })
       } catch { /* ignore */ }
       // Fetch auxiliary capabilities (resources, prompts) if the server advertised
@@ -1003,15 +945,16 @@ export class McpServerManager {
         console.warn(`[MCP] Failed to fetch resources/prompts for "${state.config.name}":`, m)
         this.appendLog(id, 'warn', `[connect] resources/prompts fetch failed: ${m}`)
       })
-      if (this.disposed) return
+      if (signal.aborted || this.disposed) return
       this.appendLog(id, 'info', `[connect] done — ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`)
       console.log(`[MCP] Connected to "${state.config.name}" — ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`)
     } catch (err) {
-      if (this.disposed) { this.disconnectServer(id); return }
+      if (signal.aborted || this.disposed) { teardownServer(state); return }
+      if (state.process || state.config.type === 'ws' || state.config.type === 'sse') teardownServer(state)
       state.status = 'error'
       try {
         const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
-        if (this.disposed) return
+        if (signal.aborted || this.disposed) return
         emitBridgeHookEvent('ConnectorStatusChanged', { name: state.config.name, status: 'error', error: err instanceof Error ? err.message : String(err) })
       } catch { /* ignore */ }
       const baseMsg = err instanceof Error ? err.message : String(err)
@@ -1074,6 +1017,7 @@ export class McpServerManager {
   }
 
   private disconnectServer(id: string): void {
+    this.connectInFlight.get(id)?.cancel.abort()
     const state = this.servers.get(id)
     if (state) {
       // Tell the transport-side exit handler that this teardown is on
@@ -1239,10 +1183,10 @@ export class McpServerManager {
    *  Implementation lives in `server-message-handlers.ts`. */
   private handleServerMessage(
     serverId: string,
-    msg: any,
-    sendResponse: (response: Record<string, unknown>) => void,
+    msg: any, sendResponse: (response: Record<string, unknown>) => void,
+    signal?: AbortSignal,
   ): void {
-    handleServerMessageImpl(this.msgCtx(), serverId, msg, sendResponse)
+    handleServerMessageImpl(this.msgCtx(), serverId, msg, sendResponse, signal)
   }
 
   // ─── Persistence ────────────────────────────────────

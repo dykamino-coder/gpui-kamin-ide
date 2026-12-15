@@ -47,6 +47,28 @@ fn drop_without_a_move_enters_first_and_ends_the_session() {
 }
 
 #[test]
+fn paths_are_materialized_only_on_entry_even_for_a_fast_drop() {
+    let calls = std::cell::Cell::new(0);
+    let paths = || {
+        calls.set(calls.get() + 1);
+        std::sync::Arc::from(["sample.txt".to_owned()])
+    };
+    let mut over = None;
+    for _ in 0..100 {
+        run(on_move(&mut over, "test-chat", true), paths, 1.0, 1.0);
+        run(on_move(&mut over, "test-tools", false), paths, 1.0, 1.0);
+    }
+    run(on_drop(&mut over, "test-chat"), paths, 1.0, 1.0);
+    assert_eq!(calls.get(), 1);
+    run(on_drop(&mut over, "test-tools"), paths, 1.0, 1.0);
+    assert_eq!(calls.get(), 2);
+    run(on_move(&mut over, "test-chat", true), paths, 1.0, 1.0);
+    run(on_move(&mut over, "test-tools", true), paths, 1.0, 1.0);
+    run(on_exit(&mut over), paths, 1.0, 1.0);
+    assert_eq!(calls.get(), 4);
+}
+
+#[test]
 fn leaving_the_window_leaves_the_view() {
     let mut over = None;
     on_move(&mut over, "chat", true);

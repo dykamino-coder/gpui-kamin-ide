@@ -60,7 +60,7 @@ mod texture_pool;
 mod gpu_memory;
 pub(crate) use gpu_memory::texture_bytes;
 mod shader_identity;
-#[cfg(debug_assertions)]
+#[cfg(any(not(gpui_baked_shaders), all(debug_assertions, test)))]
 mod shader_compilation;
 mod present_gate;
 mod quad_clear;
@@ -3295,9 +3295,6 @@ const BUFFER_COUNT: usize = 3;
 pub(crate) mod shader_resources {
     use anyhow::Result;
 
-    #[cfg(debug_assertions)]
-    use windows::Win32::Graphics::Direct3D::ID3DBlob;
-
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
     pub(crate) enum ShaderModule {
         Quad,
@@ -3325,39 +3322,32 @@ pub(crate) mod shader_resources {
         Fragment,
     }
 
-    pub(crate) struct RawShaderBytes<'t> {
-        inner: &'t [u8],
-
-        #[cfg(debug_assertions)]
-        _blob: ID3DBlob,
+    pub(crate) struct RawShaderBytes {
+        #[cfg(gpui_baked_shaders)]
+        inner: &'static [u8],
+        #[cfg(not(gpui_baked_shaders))]
+        inner: Vec<u8>,
     }
 
-    impl<'t> RawShaderBytes<'t> {
+    impl RawShaderBytes {
         pub(crate) fn new(module: ShaderModule, target: ShaderTarget) -> Result<Self> {
-            #[cfg(not(debug_assertions))]
-            {
-                Ok(Self::from_bytes(module, target))
-            }
-            #[cfg(debug_assertions)]
-            {
-                let blob = build_shader_blob(module, target)?;
-                let inner = unsafe {
-                    std::slice::from_raw_parts(
-                        blob.GetBufferPointer() as *const u8,
-                        blob.GetBufferSize(),
-                    )
-                };
-                Ok(Self { inner, _blob: blob })
-            }
+            #[cfg(gpui_baked_shaders)]
+            let inner = Self::from_bytes(module, target);
+            #[cfg(not(gpui_baked_shaders))]
+            let inner = super::shader_compilation::compile_shader(
+                module.as_str(),
+                target == ShaderTarget::Vertex,
+            )?;
+            Ok(Self { inner })
         }
 
-        pub(crate) fn as_bytes(&'t self) -> &'t [u8] {
-            self.inner
+        pub(crate) fn as_bytes(&self) -> &[u8] {
+            self.inner.as_ref()
         }
 
-        #[cfg(not(debug_assertions))]
-        fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
-            let bytes = match module {
+        #[cfg(gpui_baked_shaders)]
+        fn from_bytes(module: ShaderModule, target: ShaderTarget) -> &'static [u8] {
+            match module {
                 ShaderModule::Quad => match target {
                     ShaderTarget::Vertex => QUAD_VERTEX_BYTES,
                     ShaderTarget::Fragment => QUAD_FRAGMENT_BYTES,
@@ -3410,19 +3400,14 @@ pub(crate) mod shader_resources {
                     ShaderTarget::Vertex => GROUP_TILES_VERTEX_BYTES,
                     ShaderTarget::Fragment => GROUP_TILES_FRAGMENT_BYTES,
                 },
-            };
-            Self { inner: bytes }
+            }
         }
     }
 
-    // KaminIDE patch: compile embedded HLSL without a runtime worktree path.
-    #[cfg(debug_assertions)]
-    use super::shader_compilation::build_shader_blob;
-
-    #[cfg(not(debug_assertions))]
+    #[cfg(gpui_baked_shaders)]
     include!(concat!(env!("OUT_DIR"), "/shaders_bytes.rs"));
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(not(gpui_baked_shaders), all(debug_assertions, test)))]
     impl ShaderModule {
         pub fn as_str(self) -> &'static str {
             match self {

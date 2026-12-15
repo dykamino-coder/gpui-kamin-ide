@@ -41,6 +41,7 @@ export function TurnStepsButton(): JSX.Element {
       onClick={toggle}
     >
       <i class={`fas ${expanded ? 'fa-compress' : 'fa-list-check'}`} aria-hidden="true" />
+      {expanded ? 'Collapse all steps' : 'Expand all steps'}<kbd>Ctrl+Shift+E</kbd>
     </button>
   )
 }

@@ -4,49 +4,23 @@
 // дублей. Битые строки и неизвестные статусы — в диагностике.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
-import { antigravityMedia } from './antigravity-media'
+import { hash } from 'node:crypto'
+import type { AntigravityImports } from './antigravity-import-reader'
+import { finishImage, ownsGeneratedImage } from './antigravity-generator'
+import { StepMediaReader } from './antigravity-media'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
-import type { ContentBlock } from '../../shared/jsonl-types'
-import { mediaData } from '../conversation/media'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import { AntigravityStepStream } from './antigravity-step-stream'
 import { StepLedger, stepRecordLine } from './antigravity-step-ledger'
 import {
   projectStep,
-  stepMedia,
   type AntigravityEntry,
   type NoteLevel as Level,
   type PendingCall,
 } from './antigravity-step-entries'
 
-/** turnError/turnInterrupted — the turn already shows that note (from a step or
- *  a hook), so it shows once. */
-type Cursor = {
-  source?: string
-  ordinal?: number
-  input: number
-  output: number
-  parent: string | null
-  calls?: PendingCall[]
-  turnError?: boolean
-  turnInterrupted?: boolean
-  gaps?: number[]
-  /** The conversation's total cost agy reported last (Status `cost.total_usd`). */
-  costUsd?: number
-  costInput?: number
-  /** The context tokens agy counted last (Status `context_window`: used_percentage × context_window_size). */
-  contextTokens?: number
-  contextInput?: number
-  title?: string
-  thinkingExpanded?: boolean
-  /** How many times agy's /rewind forked the conversation: the entries of a
-   *  step index written again get new uuids. */
-  branch?: number
-  /** The last bytes read before `input` (base64): a rewritten file of any
-   *  length no longer has them there. */
-  seal?: string
-}
+import { validChildren, type Cursor } from './antigravity-cursor'
+
 /** Enough of the last consumed line (its timestamp and content end) that a
  *  rewritten file cannot repeat it at the same offset by chance. */
 const SEAL_BYTES = 64
@@ -61,7 +35,7 @@ export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
   private pending: Buffer[] = []
-  private readonly media = new Map<string, { blocks?: ContentBlock[]; retryAt: number }>()
+  private readonly media = new StepMediaReader()
   /** Projected steps on disk in `${output}.steps`, read in pages: step_index →
    *  digest of its line and the chat's last entry before it (its parent; null:
    *  the root), where a /rewind to that step continues from. */
@@ -77,7 +51,6 @@ export class AntigravityTranscript {
   bytesRead = 0
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'
-  /** Native history replaced an earlier turn, rather than merely closing a picker. */
   rewound?: () => void
 
   constructor(
@@ -87,7 +60,7 @@ export class AntigravityTranscript {
     private readonly diagnostic: (reason: string) => void,
     /** The slash commands agy puts before a request in one of its modes. */
     private readonly modeCommands: readonly string[] = [],
-    private readonly importedStep: (index: number) => boolean = () => false,
+    private readonly imports?: AntigravityImports,
     private readonly replay?: { legacyOffsets?: boolean; origins: Map<string, string> },
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
@@ -109,6 +82,8 @@ export class AntigravityTranscript {
         Number(saved.input) < 0 ||
         Number(saved.output) < 0 ||
         !(saved.parent === null || typeof saved.parent === 'string') ||
+        !validChildren(saved.children) ||
+        !validChildren(saved.finishedImages) ||
         !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall))) ||
         !(saved.gaps === undefined || (Array.isArray(saved.gaps) && saved.gaps.every(Number.isSafeInteger))) ||
         !(saved.branch === undefined || Number.isSafeInteger(saved.branch)) ||
@@ -153,10 +128,8 @@ export class AntigravityTranscript {
       : path.basename(this.input) === 'transcript_full.jsonl'
   }
 
-  /** Rebuild native entries by logical turn identity, preserving everything
-   * absent from the native source at its original anchor. The old checkpoint
-   * remains authoritative until the replacement and its step ledger exist;
-   * either projection can therefore be recognised after an interrupted rename. */
+  /** Keep non-native entries at their anchors. The old checkpoint remains
+   * authoritative until the new projection and ledger both exist. */
   private migrateSource(): void {
     const read = (file: string): AntigravityEntry[] =>
       fs
@@ -185,7 +158,7 @@ export class AntigravityTranscript {
         this.nativeId,
         this.diagnostic,
         this.modeCommands,
-        this.importedStep,
+        this.imports,
         {
           origins,
           legacyOffsets,
@@ -306,6 +279,15 @@ export class AntigravityTranscript {
     return this.ledger.resident + (this.previous?.resident ?? 0)
   }
 
+  get generatingImage(): boolean {
+    return !!this.cursor.children?.length || !!this.cursor.calls?.some((call) => call.image)
+  }
+  ownsGeneratedImage(file: unknown) {
+    return ownsGeneratedImage(this.cursor, file)
+  }
+  ownsGenerator(id: unknown) {
+    return typeof id === 'string' && this.cursor.children?.includes(id) === true
+  }
   get caughtUp(): boolean {
     try {
       return this.position === fs.statSync(this.input).size && !this.pending.length
@@ -319,10 +301,8 @@ export class AntigravityTranscript {
     const fd = fs.openSync(this.input, 'r')
     let output: number | undefined
     try {
-      // agy rewrote the file (a rewind): read it again from the start; steps
-      // already projected are recognised by step_index and content. A
-      // rewritten file is not always shorter: the new message can make it as
-      // long as before, and reading on from the old offset lost that message.
+      // A rewind can grow the file. Check the seal too and deduplicate
+      // replayed steps by index and content.
       const size = fs.fstatSync(fd).size
       if (size < this.position || !this.sealHolds(fd)) this.restart(size)
       if (size === this.position) return
@@ -350,9 +330,7 @@ export class AntigravityTranscript {
         for (let i = 0; i < n; i++) {
           if (buffer[i] !== 10) continue
           const part = buffer.subarray(start, i)
-          const line = Buffer.concat([...this.pending, part])
-            .toString('utf8')
-            .trim()
+          const line = (this.pending.length ? Buffer.concat([...this.pending, part]) : part).toString('utf8').trim()
           if (line && this.consume(line, this.position + i + 1, emit) === false) {
             // The media bytes must exist before this row is acknowledged.
             this.position = this.cursor.input
@@ -374,13 +352,12 @@ export class AntigravityTranscript {
       this.ledger.flush()
       if (!this.previous) fs.rmSync(`${this.output}.steps.prev`, { force: true })
     } finally {
+      this.imports?.close()
       if (output !== undefined) fs.closeSync(output)
       fs.closeSync(fd)
     }
   }
 
-  /** A new turn began (the PreInvocation hook): its error and interruption
-   *  notes are not yet shown. */
   turnStarted(): void {
     this.cursor.turnError = false
     this.cursor.turnInterrupted = false
@@ -392,7 +369,7 @@ export class AntigravityTranscript {
    *  it came before or comes after; placed after what the CLI wrote. */
   note(kind: string, level: Level, text: string, interruptedByUser = false): void {
     this.drain()
-    const uuid = createHash('sha256').update(`${this.nativeId}:note:${kind}:${this.cursor.input}`).digest('hex')
+    const uuid = hash('sha256', `${this.nativeId}:note:${kind}:${this.cursor.input}`)
     if (!this.claimTurnNote(level, interruptedByUser)) return
     const encoded = `${JSON.stringify(this.noteEntry(uuid, text, level, interruptedByUser))}\n`
     fs.appendFileSync(this.output, encoded)
@@ -401,64 +378,49 @@ export class AntigravityTranscript {
     this.saveCursor()
   }
 
-  /** Native thinking preference is bookkeeping and does not advance the chain. */
+  private appendObservation(kind: string, fields: Record<string, unknown>): void {
+    const entry = {
+      uuid: hash('sha256', `${this.nativeId}:${kind}:${this.cursor.output}`),
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      timestamp: new Date().toISOString(),
+      ...fields,
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
+    this.saveCursor()
+  }
+
+  childStopped(id: string, status: 'completed' | 'failed' | 'stopped'): void {
+    this.drain()
+    finishImage(this.cursor, id)
+    this.appendObservation('child-stop', { type: 'system', subtype: 'task_notification', task_id: id, status })
+  }
+
   thinkingDisplay(expanded: boolean): void {
     if (this.cursor.thinkingExpanded === expanded) return
     this.drain()
     this.cursor.thinkingExpanded = expanded
-    const entry = {
+    this.appendObservation('thinking', {
       type: 'system',
       subtype: 'engine_thinking_display',
       thinkingExpanded: expanded,
-      uuid: createHash('sha256').update(`${this.nativeId}:thinking:${this.cursor.output}:${expanded}`).digest('hex'),
-      parentUuid: this.cursor.parent,
-      sessionId: this.nativeId,
-      engine: 'antigravity',
-      timestamp: new Date().toISOString(),
-    }
-    const encoded = `${JSON.stringify(entry)}\n`
-    fs.appendFileSync(this.output, encoded)
-    this.cursor.output += Buffer.byteLength(encoded)
-    this.saveCursor()
+    })
   }
 
-  /** The CLI's generated title is bookkeeping and does not advance the chain. */
   title(title: string): void {
     if (!title || this.cursor.title === title) return
     this.drain()
     this.cursor.title = title
-    const entry = {
-      type: 'ai-title',
-      uuid: createHash('sha256').update(`${this.nativeId}:title:${this.cursor.output}:${title}`).digest('hex'),
-      parentUuid: this.cursor.parent,
-      sessionId: this.nativeId,
-      engine: 'antigravity',
-      aiTitle: title,
-      timestamp: new Date().toISOString(),
-    }
-    const encoded = `${JSON.stringify(entry)}\n`
-    fs.appendFileSync(this.output, encoded)
-    this.cursor.output += Buffer.byteLength(encoded)
-    this.saveCursor()
+    this.appendObservation('title', { type: 'ai-title', aiTitle: title })
   }
 
-  /** Record an explicit user /rename title in the projected transcript. */
   customTitle(title: string): void {
     if (!title) return
     this.drain()
-    const entry = {
-      type: 'custom-title',
-      uuid: createHash('sha256').update(`${this.nativeId}:custom-title:${this.cursor.output}:${title}`).digest('hex'),
-      parentUuid: this.cursor.parent,
-      sessionId: this.nativeId,
-      engine: 'antigravity',
-      customTitle: title,
-      timestamp: new Date().toISOString(),
-    }
-    const encoded = `${JSON.stringify(entry)}\n`
-    fs.appendFileSync(this.output, encoded)
-    this.cursor.output += Buffer.byteLength(encoded)
-    this.saveCursor()
+    this.appendObservation('custom-title', { type: 'custom-title', customTitle: title })
   }
 
   /** Preserve native observations; all consumers fold the same conversation
@@ -471,7 +433,7 @@ export class AntigravityTranscript {
     this.cursor.costUsd = totalUsd
     this.cursor.costInput = this.cursor.input
     {
-      const uuid = createHash('sha256').update(`${this.nativeId}:cost:${this.cursor.output}:${totalUsd}`).digest('hex')
+      const uuid = hash('sha256', `${this.nativeId}:cost:${this.cursor.output}:${totalUsd}`)
       const entry = {
         type: 'system',
         subtype: ENGINE_COST_SUBTYPE,
@@ -502,7 +464,7 @@ export class AntigravityTranscript {
     if (this.cursor.contextTokens === tokens && this.cursor.contextInput === this.cursor.input) return
     this.cursor.contextTokens = tokens
     this.cursor.contextInput = this.cursor.input
-    const uuid = createHash('sha256').update(`${this.nativeId}:context:${this.cursor.output}:${tokens}`).digest('hex')
+    const uuid = hash('sha256', `${this.nativeId}:context:${this.cursor.output}:${tokens}`)
     const entry = {
       type: 'system',
       subtype: ENGINE_CONTEXT_SUBTYPE,
@@ -559,6 +521,7 @@ export class AntigravityTranscript {
   private restart(size: number): void {
     this.diagnostic('native transcript rewritten')
     this.cursor.seal = undefined
+    this.media.reset()
     this.rewindUntil = size
     // Only the steps the rewritten file still holds stay projected. The old
     // ledger stays readable aside until the new one replaces it.
@@ -572,10 +535,8 @@ export class AntigravityTranscript {
     this.pending = []
   }
 
-  /** agy rewound the conversation to the message at `index`: the new message
-   *  continues from that message's parent, as a Claude rewind writes a second
-   *  prompt under the same parent (the chat then shows only the new branch).
-   *  The steps from `index` on belong to the branch left behind. */
+  /** On rewind, continue from the replaced message's parent. Steps from
+   * `index` onward belong to the abandoned branch. */
   private fork(index: number, parent = this.ledger.get(index)?.parent): void {
     this.stream.clear()
     this.diagnostic('native conversation rewound')
@@ -593,39 +554,16 @@ export class AntigravityTranscript {
     fs.renameSync(`${this.output}.cursor.tmp`, `${this.output}.cursor`)
   }
 
-  /** Whether the step at `index` was projected already: a repeated line, or a
-   *  rewritten file read again. In a rewritten file the first changed step is
-   *  where the conversation was rewound to: it and the later steps are new. */
-  private seen(index: number, digest: string): boolean {
-    const previous = this.previous
-    if (previous) {
-      const old = previous.get(index)
-      // Kept with the parent it had, also when agy writes the kept steps after
-      // its first (shorter) write.
-      if (old?.digest === digest) {
-        this.ledger.set(index, old)
-        return true
-      }
-      this.previous = null
-      // The first step the chat showed with other content, in the rewritten
-      // part or written after it: the conversation was rewound to it. The
-      // new branch continues from the parent that step had, the last step
-      // left unchanged, as the append-mode fork and a Claude rewind do.
-      if (old) this.fork(index, old.parent)
-      else {
-        this.cursor.calls = []
-        this.cursor.gaps = []
-      }
-    }
-    return this.ledger.has(index)
-  }
-
   /** Native DB snapshots use the same identities/projection as journal steps,
    * but cannot advance the durable cursor, parent chain or tool-call state. */
   preview(step: { step_index: number; content: string; thinking: string }): void {
-    this.consume(JSON.stringify({ ...step, type: 'PLANNER_RESPONSE', status: 'GENERATING' }), 0, () => {
-      throw new Error('A native planner preview cannot write durable history')
-    })
+    try {
+      this.consume(JSON.stringify({ ...step, type: 'PLANNER_RESPONSE', status: 'GENERATING' }), 0, () => {
+        throw new Error('A native planner preview cannot write durable history')
+      })
+    } finally {
+      this.imports?.close()
+    }
   }
 
   private consume(line: string, offset: number, emit: (encoded: string) => void): false | void {
@@ -651,53 +589,37 @@ export class AntigravityTranscript {
       this.diagnostic(`unknown step status ${status.slice(0, 40)}`)
       return
     }
-    if (index !== null && this.importedStep(index)) return
-    let media: ContentBlock[]
-    const mediaKey = createHash('sha256').update(line).digest('hex')
-    try {
-      const cached = this.media.get(mediaKey)
-      if (cached?.blocks) media = cached.blocks
-      else {
-        if (cached && Date.now() < cached.retryAt) return false
-        media = Array.isArray(row.media)
-          ? row.media.flatMap((item) =>
-              object(item) && typeof item.uri === 'string' && (item.uri.startsWith('file:') || item.uri.startsWith('/'))
-                ? antigravityMedia(this.input, { ...row, media: [item] }, this.diagnostic, true)
-                : stepMedia({ ...row, media: [item] }),
-            )
-          : []
-        if (media.some((b) => (b.type === 'image' || b.type === 'attachment') && b.source.type === 'url')) {
-          this.media.set(mediaKey, { retryAt: Infinity })
-          void Promise.all(
-            media.map(async (b) =>
-              b.type === 'image' || b.type === 'attachment' ? { ...b, source: await mediaData(b) } : b,
-            ),
-          ).then(
-            (blocks) => this.media.set(mediaKey, { blocks, retryAt: 0 }),
-            () => {
-              this.media.set(mediaKey, { retryAt: Date.now() + 5000 })
-              this.diagnostic('media data unavailable; native row not acknowledged')
-            },
-          )
-          return false
-        }
-      }
-    } catch {
-      this.diagnostic('media data unavailable; native row not acknowledged')
-      return false
+    if (index !== null && this.imports?.has(index)) return
+    const hasMedia = Array.isArray(row.media) && row.media.length > 0
+    const mediaKey = hasMedia || (index !== null && !unfinished) ? hash('sha256', line) : ''
+    const digest = mediaKey.slice(0, 16)
+    // A duplicate can outlive its offloaded file. Never block later rows on it.
+    const old = index !== null && !unfinished ? this.previous?.get(index) : undefined
+    const known = index !== null && !unfinished ? this.ledger.get(index) : undefined
+    const rewritten = !!this.previous && offset <= this.rewindUntil
+    const fork = !rewritten && known && known.digest !== digest && row.type === 'USER_INPUT'
+    if (index !== null && !fork && (this.previous ? old?.digest === digest : known)) {
+      this.stream.finish(index)
+      if (old) this.ledger.set(index, old)
+      return
     }
-    this.media.delete(mediaKey)
+    const media = hasMedia ? this.media.read(this.input, row, mediaKey, this.diagnostic) : []
+    if (!media) return false
     if (index !== null && !unfinished) {
       this.stream.finish(index)
-      const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
-      // agy's /rewind (live 1.5.20, 02.12) keeps the file and appends the new
-      // message at the step_index of the message rewound to, then numbers on
-      // from there. A user message at a projected index with other content is
-      // that fork; any other repeated index stays a repeated line.
-      const rewritten = !!this.previous && offset <= this.rewindUntil
-      const known = this.ledger.get(index)?.digest
-      if (!rewritten && known !== undefined && known !== digest && row.type === 'USER_INPUT') this.fork(index)
-      else if (this.seen(index, digest)) return
+      // A different user message at a known index marks agy's /rewind fork.
+      if (fork || this.previous) Object.assign(this.cursor, { children: [], renderedFiles: [], finishedImages: [] })
+      if (fork) this.fork(index, known.parent)
+      else if (this.previous) {
+        // Only commit a changed branch once its first row's media is ready.
+        this.previous = null
+        if (old) this.fork(index, old.parent)
+        else {
+          this.cursor.calls = []
+          this.cursor.gaps = []
+          if (known) return
+        }
+      }
       this.ledger.set(index, { digest, parent: this.cursor.parent })
     }
     // Entries of a step written again after a fork get their own uuids.
@@ -719,6 +641,8 @@ export class AntigravityTranscript {
     if (index !== null && row.type === 'PLANNER_RESPONSE') Object.assign(step, this.thinking?.(index))
     const context = {
       nativeId: this.nativeId,
+      jobs: this.cursor,
+      input: this.input,
       modeCommands: this.modeCommands,
       resolvedMedia: media,
       key,
@@ -736,7 +660,6 @@ export class AntigravityTranscript {
       },
       compactTrigger: () => this.compactTrigger?.() ?? 'auto',
       diagnostic: this.diagnostic,
-      media: (step) => antigravityMedia(this.input, step, this.diagnostic),
     } satisfies import('./antigravity-step-entries').StepContext
     if (unfinished) {
       if (index !== null && !this.ledger.has(index) && this.streaming)

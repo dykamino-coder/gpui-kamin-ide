@@ -1,5 +1,5 @@
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
-import { captureComponents, componentText, COMPONENT_URI } from './component-snapshot'
+import { captureComponents, componentResource, COMPONENT_URI } from './component-snapshot'
 import type { PtySession } from '../types/pty'
 import { logger } from '../logger'
 import { CONTEXT_TAG, withLeadingContextBlock } from '../engine/handoff'
@@ -114,13 +114,27 @@ export function listComponentSkills(session: PtySession) {
 
 export function readComponent(session: PtySession, uri: string, input: Record<string, unknown>) {
   if (!usesCatalog(session)) throw new Error('No component catalog for this session')
-  const text = componentText(session, uri)
+  const { text, source } = componentResource(session, uri)
+  return { source, content: [{ type: 'text', text: componentPage(text, input) }] }
+}
+
+/** Slice at LF boundaries without allocating one string per line. */
+export function componentPage(text: string, input: Record<string, unknown>): string {
   const offset = typeof input.offset === 'number' ? Math.max(1, Math.floor(input.offset)) : 1
   const limit = typeof input.limit === 'number' ? Math.max(0, Math.floor(input.limit)) : undefined
-  const lines = text.split('\n')
-  return {
-    content: [
-      { type: 'text', text: lines.slice(offset - 1, limit === undefined ? undefined : offset - 1 + limit).join('\n') },
-    ],
+  if (limit === 0) return ''
+  let start = 0
+  for (let i = 1; i < offset; i++) {
+    const newline = text.indexOf('\n', start)
+    if (newline < 0) return ''
+    start = newline + 1
   }
+  if (limit === undefined) return text.slice(start)
+  let end = start
+  for (let i = 0; i < limit; i++) {
+    end = text.indexOf('\n', end)
+    if (end < 0) return text.slice(start)
+    end++
+  }
+  return text.slice(start, end - 1)
 }

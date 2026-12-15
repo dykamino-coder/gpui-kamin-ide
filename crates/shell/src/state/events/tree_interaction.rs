@@ -167,9 +167,9 @@ impl RootView {
                 self.reveal_file_panel();
                 host_link::request_read_file(self.tx.clone(), path, Some((line, column)));
             }
-            ShellEvent::Ed(EdEvent::FileOpened(path, text, target)) => {
+            ShellEvent::Ed(EdEvent::FileOpened(path, document, target)) => {
                 // Успешное чтение снимает прежнюю карточку ошибки
-                if !text.is_empty() {
+                if document.base.is_some() || !document.text.is_empty() {
                     self.ed.editor_errors.remove(&path);
                 }
                 // Уже открыт → просто активировать таб (как оригинал);
@@ -182,7 +182,7 @@ impl RootView {
                     self.ed.editor_active = i;
                     self.ed.tabs_reveal_active = true;
                 } else {
-                    self.ed.pending_editor = Some((path, text));
+                    self.ed.pending_editor = Some((path, document));
                 }
             }
             ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow) => {

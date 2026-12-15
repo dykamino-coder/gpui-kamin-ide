@@ -60,7 +60,7 @@ export async function readConversation(ctx: CallerContext, args: Record<string, 
   }
   const fh = await openTranscript(target.file)
   try {
-    const start = await startPosition(target.file, fh, cursor, fromIndex, tail, matches)
+    const start = await startPosition(target.file, fh, cursor, fromIndex, tail, matches, ctx.signal)
     let out = ''
     let entries = 0
     let firstIndex: number | null = null
@@ -69,7 +69,7 @@ export async function readConversation(ctx: CallerContext, args: Record<string, 
     let next: Cursor | null = null
     const budget = maxChars - 600
     if (start) {
-      for await (const line of readLines(fh, start.byte, start.index)) {
+      for await (const line of readLines(fh, start.byte, start.index, undefined, ctx.signal)) {
         if (toIndex !== null && line.index >= toIndex) break
         let piece: string
         if (line.text === null) {
@@ -134,7 +134,7 @@ export async function readRaw(ctx: CallerContext, args: Record<string, unknown>)
   const target = await resolveTarget(ctx, args)
   const fh = await openTranscript(target.file)
   try {
-    const start = await startPosition(target.file, fh, cursor, fromIndex, tail, null)
+    const start = await startPosition(target.file, fh, cursor, fromIndex, tail, null, ctx.signal)
     let out = ''
     let lines = 0
     let firstIndex: number | null = null
@@ -160,7 +160,7 @@ export async function readRaw(ctx: CallerContext, args: Record<string, unknown>)
       }
     }
     if (resume) {
-      for await (const line of readLines(fh, resume.byte, resume.index)) {
+      for await (const line of readLines(fh, resume.byte, resume.index, undefined, ctx.signal)) {
         if (toIndex !== null && line.index >= toIndex) break
         const offset = line.index === resume.index ? resume.offset : 0
         firstIndex ??= line.index

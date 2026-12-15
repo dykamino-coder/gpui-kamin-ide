@@ -7,7 +7,7 @@ beforeEach(() => {
   const proc = new EventEmitter() as any
   proc.stdout = new EventEmitter()
   proc.stderr = new EventEmitter()
-  proc.stdin = { write: vi.fn() }
+  proc.stdin = Object.assign(new EventEmitter(), { write: vi.fn() })
   proc.kill = vi.fn()
   fake.process = proc
 })
@@ -80,5 +80,40 @@ it('rejects control errors without exposing arbitrary subprocess output', async 
     ),
   )
   await expect(result).rejects.toThrow('Claude usage control request failed')
+  expect(fake.process.kill).toHaveBeenCalledOnce()
+})
+
+it('drains a split UTF-8 usage reply after process exit without killing the old PID', async () => {
+  const { captureControlUsage } = await import('./usage-control')
+  const result = captureControlUsage('claude', {})
+  reply('initialize', {})
+  const model = 'Модель'
+  const usage = {
+    rate_limits_available: true,
+    rate_limits: { model_scoped: [{ display_name: model, utilization: 12 }] },
+  }
+  const frame = Buffer.from(
+    JSON.stringify({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: 'usage', response: usage },
+    }) + '\n',
+  )
+  const split = frame.indexOf(model) + 1
+  fake.process.stdout.emit('data', frame.subarray(0, split))
+  fake.process.emit('exit', 0)
+  fake.process.stdout.emit('data', frame.subarray(split))
+  fake.process.emit('close', 0)
+  expect((await result).windows[0]?.model).toBe(model)
+  expect(fake.process.kill).not.toHaveBeenCalled()
+})
+
+it('stops a failed output stream once and discards late replies', async () => {
+  const { captureControlUsage } = await import('./usage-control')
+  const result = captureControlUsage('claude', {})
+  fake.process.stdout.emit('error', new Error('private-pipe-details'))
+  reply('initialize', {})
+  fake.process.emit('close', 1)
+  await expect(result).rejects.toThrow('Claude usage control request failed')
+  expect(fake.process.stdin.write).toHaveBeenCalledOnce()
   expect(fake.process.kill).toHaveBeenCalledOnce()
 })

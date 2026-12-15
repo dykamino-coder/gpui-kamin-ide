@@ -15,6 +15,7 @@ import { activeSegment, loadManifest, saveManifest } from '../conversation/manif
 import { unifiedLogPath, type ConversationRef } from '../conversation/conversation'
 import {
   hasTurns,
+  isTurnEntry,
   idleNativeSessions,
   nativeSerialized,
   readNativeDelta,
@@ -76,15 +77,15 @@ export function holdConversationSync(ref: ConversationRef): () => void {
  *  once it is quiet. */
 export function scheduleConversationSync(ref: ConversationRef, quietMs = SYNC_QUIET_MS): void {
   retries.delete(ref.id)
-  armSync(ref, quietMs)
+  armSync(ref, quietMs, true)
 }
 
-function armSync(ref: ConversationRef, quietMs: number): void {
+function armSync(ref: ConversationRef, quietMs: number, allowBatch = false): void {
   const prev = timers.get(ref.id)
   if (prev) clearTimeout(prev)
   const timer = setTimeout(() => {
     timers.delete(ref.id)
-    void syncConversation(ref).catch((err) =>
+    void syncConversation(ref, allowBatch).catch((err) =>
       warnLog('Conversation: background sync failed', { id: ref.id, error: String(err) }),
     )
   }, quietMs)
@@ -93,7 +94,7 @@ function armSync(ref: ConversationRef, quietMs: number): void {
 }
 
 /** Bring every idle native session of the conversation up to the log. */
-export function syncConversation(ref: ConversationRef): Promise<void> {
+export function syncConversation(ref: ConversationRef, allowBatch = false): Promise<void> {
   return serialized(ref.id, async () => {
     if (held.has(ref.id)) return // the release schedules it again
     const manifest = loadManifest(ref.dir)
@@ -105,6 +106,7 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
     const running = activeSegment(manifest)
     const snapshotEnd = UnifiedLog.sizeOf(log)
     let retry = false
+    let waitingForReply = false
     for (const { segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
       const driver = withWorkspaceAttachments(engineDriver(segment.engine), async (file) => {
         // Resolve only on a cache miss. A resumed conversation can read media
@@ -139,6 +141,19 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
               from = through
               continue
             }
+            break
+          }
+          // A switch marker and the next user prompt can arrive seconds apart.
+          // Keep the cursor untouched until the reply, a switch, or one final
+          // quiet flush. Never delay an explicit sync or a saved delivery cut.
+          if (
+            allowBatch &&
+            continuation.batchUntilReply &&
+            !segment.syncDelivery &&
+            hasTurns(items) &&
+            !items.some(({ entry }) => entry.type === 'assistant' && isTurnEntry(entry))
+          ) {
+            waitingForReply = true
             break
           }
           const delivery = prepareSegmentDelivery(
@@ -205,7 +220,10 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
       const attempt = Math.min(4, (retries.get(ref.id) ?? 0) + 1)
       retries.set(ref.id, attempt)
       armSync(ref, Math.min(30_000, SYNC_QUIET_MS * 2 ** (attempt - 1)))
-    } else if (!retry) retries.delete(ref.id)
+    } else if (!retry) {
+      retries.delete(ref.id)
+      if (waitingForReply && !timers.has(ref.id)) armSync(ref, 30_000)
+    }
   })
 }
 

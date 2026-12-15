@@ -1,6 +1,6 @@
 import { signal, computed } from '@preact/signals'
 import { activeTabId } from './tabs'
-import { jsonlEntriesByTab } from './jsonl'
+import { jsonlEntriesByTab } from './jsonl-store'
 import { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueueItem } from '../../shared/submission-queue'
 
 // Claude CLI writes queue-operation entries in JSONL but *without* `content`
@@ -21,11 +21,11 @@ export function consumedRowCount(tabId: string): number {
   return consumedRows.get(tabId)?.size ?? 0
 }
 
-function pruneConsumed(tabId: string): void {
+function pruneConsumed(tabId: string, pending: readonly LocalQueueItem[]): void {
   const used = consumedRows.get(tabId)
   if (!used) return
-  const pending = (localQueue.peek().get(tabId) ?? []).filter(item => !item.hostOwned)
-  const oldest = pending.reduce((min, item) => Math.min(min, item.afterOrd), Number.POSITIVE_INFINITY)
+  let oldest = Number.POSITIVE_INFINITY
+  for (const item of pending) if (!item.hostOwned) oldest = Math.min(oldest, item.afterOrd)
   for (const [key, ord] of used) if (ord <= oldest && Number.isFinite(ord)) used.delete(key)
   if (used.size === 0) consumedRows.delete(tabId)
 }
@@ -37,7 +37,7 @@ export function enqueueLocal(tabId: string, content: string, identity?: Partial<
   const id = identity?.id ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   if (list.some(item => item.id === id)) return
   list.push({ id, content, enqueuedAt: identity?.enqueuedAt ?? Date.now(),
-    afterOrd: identity?.afterOrd ?? queueWatermark(jsonlEntriesByTab.value.get(tabId) ?? []),
+    afterOrd: identity?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
     ...(identity?.hostOwned ? { hostOwned: true } : {}) })
   next.set(tabId, list)
   localQueue.value = next
@@ -50,12 +50,14 @@ export function removeLocalQueueItem(tabId: string, id: string): void {
   const kept = list.filter(item => item.id !== id)
   if (kept.length) next.set(tabId, kept)
   else next.delete(tabId)
+  pruneConsumed(tabId, kept)
   localQueue.value = next
 }
 
 export function clearLocalQueue(tabId: string): void {
   consumedRows.delete(tabId)
-  const next = new Map(localQueue.value)
+  if (!localQueue.peek().has(tabId)) return
+  const next = new Map(localQueue.peek())
   next.delete(tabId)
   localQueue.value = next
 }
@@ -76,21 +78,40 @@ export function dropQueueOnEngineSwitch(tabId: string): void {
   localQueue.value = next
 }
 
+const scheduled = new Set<string>()
+
+/** Read the final transcript once after a burst of synchronous batches. */
+export function scheduleQueueReconciliation(tabId: string): void {
+  if (scheduled.has(tabId) || !localQueue.peek().get(tabId)?.some(item => !item.hostOwned)) return
+  scheduled.add(tabId)
+  queueMicrotask(() => {
+    scheduled.delete(tabId)
+    reconcileQueueWithEntries(tabId)
+  })
+}
+
 // Стабильные UUID/_ord не дают одной строке принять два одинаковых prompt
 // при отдельных JSONL batches. Matcher также используется headless host.
 export function reconcileQueueWithEntries(tabId: string): void {
-  const list = localQueue.value.get(tabId)
+  const list = localQueue.peek().get(tabId)
   if (!list?.length) return
   const used = consumedRows.get(tabId) ?? new Map<string, number>()
-  const matches = matchSubmissionQueue(list.filter(item => !item.hostOwned), jsonlEntriesByTab.value.get(tabId) ?? [], new Set(used.keys()))
+  const matches = matchSubmissionQueue(list.filter(item => !item.hostOwned), jsonlEntriesByTab.peek().get(tabId) ?? [], used)
   if (!matches.length) return
   consumedRows.set(tabId, used)
+  const accepted = new Set<string>()
   for (const { item, entry } of matches) {
     const key = queueRowIdentity(entry)
     if (key) used.set(key, typeof entry._ord === 'number' ? entry._ord : Number.POSITIVE_INFINITY)
-    removeLocalQueueItem(tabId, item.id)
+    accepted.add(item.id)
   }
-  pruneConsumed(tabId)
+  // Publish one queue change for the entire replay batch.
+  const next = new Map(localQueue.peek())
+  const remaining = list.filter(item => !accepted.has(item.id))
+  if (remaining.length) next.set(tabId, remaining)
+  else next.delete(tabId)
+  pruneConsumed(tabId, remaining)
+  localQueue.value = next
 }
 
 // TTL sweep: anything older than 10 minutes without a matching JSONL entry
@@ -104,6 +125,7 @@ export function sweepStaleQueue(): void {
     const fresh = list.filter(i => i.hostOwned || now - i.enqueuedAt < QUEUE_TTL_MS)
     if (fresh.length === list.length) continue
     changed = true
+    pruneConsumed(tabId, fresh)
     if (fresh.length === 0) next.delete(tabId)
     else next.set(tabId, fresh)
   }

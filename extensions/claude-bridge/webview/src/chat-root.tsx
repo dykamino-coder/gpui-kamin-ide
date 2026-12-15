@@ -23,7 +23,7 @@ import { holdUntilFirstScreen } from './lib/first-screen'
 // (lib/first-screen.ts): its own history is asked first.
 holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [
   'getConfig', 'getMachineId', 'hooksListPendingPluginApprovals', 'isVscodeAvailable',
-  'getEditorSelection', 'getMcpStatus', 'listTabSnapshot', 'listSkills',
+  'getEditorSelection', 'listTabSnapshot', 'listSkills',
 ])
 
 // Drafts live on the host, not in this document: closing the panel keeps them.

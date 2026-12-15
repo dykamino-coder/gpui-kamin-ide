@@ -5,9 +5,7 @@ import {
   replaySubmissionReceipt,
   setSubmissionNotice,
 } from './submission-receipts'
-// ============================================================================
-// PTY Session I/O — input/output buffering, debounce, startup auto-responder
-// ============================================================================
+import { acceptsInput, closePrompt } from './prompt-wait'
 
 import type { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
@@ -184,8 +182,8 @@ const UNCOMPRESSED_TYPES: ReadonlySet<string> = new Set([
   'session:submission',
 ])
 
-export function trySendToClient(ws: WS, msg: Record<string, unknown>): SendOutcome {
-  if (ws.readyState !== 1 /* WS.OPEN */) return 'closed'
+export function trySendToClient(ws: WS | null, msg: Record<string, unknown>): SendOutcome {
+  if (ws?.readyState !== 1 /* WS.OPEN */) return 'closed'
   // Checked BEFORE serialising: a congested socket costs no JSON.stringify.
   if ((ws.bufferedAmount ?? 0) > WS_SEND_MAX_BUFFER) return 'backpressured'
   // Guard the widest chokepoint: JSON.stringify throws on a circular/BigInt value
@@ -240,7 +238,7 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
   // Отдаёт, ЛЕГЛА ли запись. Молчаливый возврат на неживом PTY приводил к
   // тому, что смена модели рапортовалась успешной, даже когда команду никто
   // не получил (INC-2026-0053).
-  if (session.state !== 'running') return false
+  if (!acceptsInput(session)) return false
   session.lastActivityAt = new Date()
   // Non-PTY engines (codex app-server) own their input; see SessionAgentInput.
   if (session.agentInput) return session.agentInput.input(data)
@@ -319,7 +317,7 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
 export function submitTextToSession(session: PtySession, text: string, submissionId?: string, context?: unknown): void {
   if (submissionId) registerSubmission(session, submissionId, text, context)
   const pendingHistory = !!session.conversation && pendingNativeDelivery(session.conversation)
-  if (session.state !== 'running' || pendingHistory) {
+  if (!acceptsInput(session) || pendingHistory) {
     // Without a receipt the client keeps its optimistic Queued bubble forever.
     if (submissionId)
       publishSubmission(session, {
@@ -485,6 +483,7 @@ const terminalQueues = new WeakMap<
 >()
 /** Stop the outer queue before coordinator callbacks can wake its next item. */
 export function closeTerminalQueue(session: PtySession): void {
+  closePrompt(session)
   const queue = terminalQueues.get(session)
   if (!queue || queue.closed) return
   queue.closed = true
@@ -521,7 +520,7 @@ function deliverText(
   prepare: PrepareSubmission,
   deliveryText = text,
 ): void {
-  if (session.state !== 'running' || (session.conversation && pendingNativeDelivery(session.conversation)))
+  if (!acceptsInput(session) || (session.conversation && pendingNativeDelivery(session.conversation)))
     return submitTextToSession(session, text, submissionId)
   if (session.agentInput) {
     if (submissionId) beginSubmissionDelivery(session, submissionId)
@@ -562,7 +561,7 @@ function deliverText(
   enqueueTerminal(
     session,
     (done) => {
-      if (session.state !== 'running') {
+      if (!acceptsInput(session)) {
         submitTextToSession(session, text, submissionId)
         done()
         return
@@ -865,13 +864,12 @@ export function attachOutputDebounce(session: PtySession): void {
     if (oscMatch) {
       const rawOscTitle = (oscMatch[1] ?? '').trim()
 
-      // Send activity status to the client on every OSC (spinner detection)
-      // Spinner chars: Braille dots (⠂⠒⠴⠦ etc.), ✳ = idle, › = prompt ready
+      // A plain startup title signals neither work nor a completed turn.
       const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('✳') && !rawOscTitle.startsWith('›')
       // Prefer the live CLI status line ("Shenaniganing… (58s · ↓ 219 tokens)")
       // when present — it's what the user sees in-terminal. Fall back to OSC title.
       const reportedTitle = isWorking ? (statusText ?? session.lastStatusText ?? rawOscTitle) : rawOscTitle
-      if (!sessionCliControl(session)?.authoritative())
+      if (rawOscTitle !== 'Claude Code' && !sessionCliControl(session)?.authoritative())
         sendToClient(session.ws, {
           type: 'session:activity',
           sessionId: session.id,

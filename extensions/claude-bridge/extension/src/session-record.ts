@@ -37,6 +37,15 @@ export function sessionChoice(tab: { model?: unknown; effort?: unknown } | undef
   return choice
 }
 
+/** An empty choice clears previous settings only after the first bind. */
+export function choiceUpdate(kid: string | undefined, tab: Pick<SessionRecord, 'engine' | 'model' | 'effort'> | undefined, previous?: string) {
+  if (!kid || !tab) return
+  const choice = { ...sessionChoice(tab), ...(tab.engine ? { engine: tab.engine } : {}) }
+  const key = `${kid}:${JSON.stringify(choice)}`
+  if (previous === key || (!previous && !Object.keys(choice).length)) return
+  return { key, ...choice }
+}
+
 /** The tab a remembered chat reopens as: its conversation resumed, or a new
  *  chat in its folder when it never had one. */
 export function openSessionRecord(

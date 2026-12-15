@@ -1,44 +1,20 @@
-// ToolSearch — search available MCP tools by keyword
+import { getRegisteredTools, type McpResult, type ToolContext } from '../tool-registry'
+import { errorResult, textResult } from '../tool-result'
 
-import type { McpResult } from '../tool-registry'
-import { getRegisteredTools } from '../tool-registry'
-
-/**
- * ToolSearch — search among available tools by keyword.
- * Returns matching tools with descriptions.
- */
-export async function toolSearch(input: Record<string, unknown>): Promise<McpResult> {
-  const query = ((input.query as string) || '').toLowerCase()
-  const maxResults = (input.max_results as number) || 5
-
-  const allTools = getRegisteredTools()
-
-  if (!query) {
-    return {
-      content: [{
-        type: 'text',
-        text: `Available tools (${allTools.length}):\n${allTools.join(', ')}`,
-      }],
-    }
+/** Local keyword lookup. Native CLI discovery has its own protocol. */
+export async function toolSearch(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
+  const { query: raw = '', max_results: limit = 5 } = input
+  if (typeof raw !== 'string') return errorResult('query must be a string')
+  if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1) {
+    return errorResult('max_results must be a positive integer')
   }
 
-  const matches = allTools.filter(name =>
-    name.toLowerCase().includes(query)
-  ).slice(0, maxResults)
+  const query = raw.trim().toLowerCase()
+  const available = context?.availableTools
+  const tools = getRegisteredTools().filter(name => !available || available.includes(name))
+  if (!query) return textResult(`Available tools (${tools.length}):\n${tools.join(', ')}`)
 
-  if (matches.length === 0) {
-    return {
-      content: [{
-        type: 'text',
-        text: `No tools found matching "${query}". Available tools: ${allTools.join(', ')}`,
-      }],
-    }
-  }
-
-  return {
-    content: [{
-      type: 'text',
-      text: `Tools matching "${query}" (${matches.length}):\n${matches.join('\n')}`,
-    }],
-  }
+  const matches = tools.filter(name => name.toLowerCase().includes(query)).slice(0, limit)
+  if (!matches.length) return textResult(`No tools found matching "${query}". Available tools: ${tools.join(', ')}`)
+  return textResult(`Tools matching "${query}" (${matches.length}):\n${matches.join('\n')}`)
 }

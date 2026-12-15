@@ -155,6 +155,8 @@ it('sees a sign-in change written whole only after the terminal closed on a half
     const release = await runtime.acquireTerminal()
     fs.writeFileSync(path.join(home, 'auth.json'), '{"auth_mode":"chat')
     await release()
+    // Simulate a same-size rewrite missed by the first watchFile poll.
+    fs.unwatchFile(path.join(home, 'auth.json'))
     signIn(home, 'account-b')
     await vi.waitFor(() => expect(host.replacedBecause).toBe('account-changed'), { timeout: 5000 })
   } finally {

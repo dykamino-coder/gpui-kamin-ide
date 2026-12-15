@@ -1,3 +1,4 @@
+import { HostToolCatalog } from '../mcp/host-declaration'
 import { afterEach, expect, it, vi } from 'vitest'
 
 // A chat the user reopens shows its history before the hook upload ends: the
@@ -63,13 +64,25 @@ it('the upload result goes to a server that holds the CLI for it, whichever come
   }
 })
 
+it.each([true, false])('answers the live attach challenge once with the upload result (%s)', async ok => {
+  const f = manager(CONVERSATION)
+  await f.internal.startSession(f.socket)
+  expect(f.frames[0]).toMatchObject({ configPending: true, configOnAttach: true })
+  const ask = () => f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'ticket' })
+  if (ok) ask()
+  f.finishSync(ok)
+  await flush()
+  ask()
+  expect(f.frames.slice(1)).toEqual([{ type: 'session:config-ready', attachId: 'ticket', hookSyncFailed: !ok, codexHookProtocol: 1 }])
+})
+
 it('a server that started the CLI at once gets no upload result', async () => {
   const f = manager(CONVERSATION)
   await f.internal.startSession(f.socket)
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
   f.finishSync(true)
   await flush()
-  expect(f.frames.map((frame) => frame.type)).toEqual(['session:resume'])
+  expect(f.frames.map((frame) => frame.type)).toEqual(['session:resume', 'session:workspace-permission'])
 })
 
 it('a new chat still waits for the upload: the server starts its CLI at once', async () => {
@@ -95,4 +108,63 @@ it('session:started brings the running CLI without restarting the transcript', a
   expect(f.internal.mcpTaskOwner).toBe('owner-1')
   expect(f.m.getExtendedState()).toMatchObject({ status: 'authenticated', sessionId: 's1' })
   expect(f.sent.filter((e) => e.channel === 'session-restarted').at(-1)?.args[1]).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' })
+})
+
+const declaration = { platform: 'linux', place: 'workspace', tools: ['Read', 'Glob'] }
+afterEach(() => {
+  ConnectionManager.hostTools = undefined
+  ConnectionManager.whenExternalToolsReady = null
+})
+
+it('shares one local probe across 20 cold tabs while external discovery is pending', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  ConnectionManager.whenExternalToolsReady = () => gate
+  const probe = vi.fn(async () => declaration)
+  ConnectionManager.hostTools = new HostToolCatalog(probe)
+  const tabs = Array.from({ length: 20 }, () => manager(CONVERSATION))
+  const starts = tabs.map(f => f.internal.startSession(f.socket))
+  await flush()
+  const early = probe.mock.calls.length
+  release()
+  await Promise.all(starts)
+  expect(probe).toHaveBeenCalledTimes(1)
+  expect(early).toBe(1)
+  for (const tab of tabs) expect(tab.frames[0].host).toEqual(declaration)
+  const warm = manager(CONVERSATION)
+  await warm.internal.startSession(warm.socket)
+  expect(probe).toHaveBeenCalledTimes(1)
+  ConnectionManager.hostTools = new HostToolCatalog(async () => ({ ...declaration, tools: ['Bash'] }))
+  await ConnectionManager.hostTools.prepare()
+  warm.m.resume(CONVERSATION)
+  expect(warm.frames.at(-1)?.host).toEqual(declaration)
+  expect(warm.internal.mcpCallCtx().availableTools).toEqual(declaration.tools)
+})
+
+it('retries after a probe failure without blocking legacy sessions', async () => {
+  const probe = vi.fn(async () => declaration).mockRejectedValueOnce(new Error('unavailable'))
+  ConnectionManager.hostTools = new HostToolCatalog(probe)
+  const f = manager(CONVERSATION)
+  await f.internal.startSession(f.socket)
+  expect(f.frames[0].host).toBeUndefined()
+  await f.internal.startSession(f.socket)
+  expect(f.frames[1].host).toEqual(declaration)
+})
+
+it('discards late probes from a replaced host and does not start a stale hook upload', async () => {
+  let release!: (value: typeof declaration) => void
+  ConnectionManager.hostTools = new HostToolCatalog(() => new Promise(resolve => { release = resolve }))
+  const old = manager(CONVERSATION)
+  old.m.prepareHookSnapshot = vi.fn(async () => true)
+  const start = old.internal.startSession(old.socket)
+  await flush()
+  old.internal.ws = null
+  ConnectionManager.hostTools = new HostToolCatalog(async () => declaration)
+  const fresh = manager(CONVERSATION)
+  await fresh.internal.startSession(fresh.socket)
+  release({ ...declaration, tools: ['Bash'] })
+  await start
+  expect(ConnectionManager.hostTools.current).toEqual(declaration)
+  expect(old.m.prepareHookSnapshot).not.toHaveBeenCalled()
+  expect(old.frames).toEqual([])
 })

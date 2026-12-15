@@ -1,11 +1,14 @@
+import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
+import type { HistoryRange } from '../../../../webview/shared/history-range'
 import { refreshComponents } from '../sync/sync-client'
 import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
+import { socketError } from './transport-error'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { randomUUID } from 'node:crypto'
-import { appendStreamingText } from '../../shared/streaming-delta'
+import { LiveStreamCache } from './live-stream-cache'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
 import type {
   AgentEngine,
@@ -19,18 +22,20 @@ import type {
 import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { PermissionManager } from '../mcp/permission-manager'
-import type { HostDeclaration } from '../mcp/host-declaration'
-import { JsonlBatcher } from './jsonl-batcher'
+import type { HostToolCatalog } from '../mcp/host-declaration'
+import { JsonlBatcher, MAX_ENTRIES_PER_IPC } from './jsonl-batcher'
 import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell'
 import { cancelMcpCall, type PendingMcpExecution, type PendingPermissionDecision } from './mcp-call-pipeline'
-import { McpResultOutbox } from './mcp-result-outbox'
+import { MCP_RESULT_LIMITS, McpResultOutbox } from './mcp-result-outbox'
 import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
+import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
+import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { CHANGED_WARNING, CLOSED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 
 const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
@@ -42,22 +47,23 @@ import { recordConversationIdentity, type IdentityAction } from '../../incident-
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
 const MIRROR_PAINT_RECORDS = 200
-// Cap on how many cached records a reload replays into the renderer. The store
-// is windowed there (STORE_WINDOW in JsonlViewer); older pages come back from the
-// mirror on scroll-up. Kept a touch above the renderer window so the tail is
-// fully covered after dedup.
-const REPLAY_TAIL_MAX = 4500
+import { ChatReplayWindow, REPLAY_TAIL_MAX } from './chat-replay-window'
 /** Entries per jsonl-entries frame of a catch-up replay (the batcher's chunk size). */
 const REPLAY_FRAME_ENTRIES = 150
 import fs from 'fs'
 import path from 'path'
+import { SessionActivity } from './session-activity'
 import { SessionIdleTracker } from './session-idle-tracker'
 import { handleServerMessage } from './handle-server-message'
-import { chatReplayTail, isChatStoredEntry } from '../../shared/chat-stored-entries'
-import { newestInFileOrder } from '../../shared/jsonl-cache-order'
+import { isChatStoredEntry } from '../../shared/chat-stored-entries'
+import { historyModel } from '../../../../server/src/shared/model-label'
+import { recentToolUsage } from '../../shared/recent-tool-usage'
+import { SessionTodos } from '../../shared/session-todos'
+import { cachePosition, cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
 import {
   handleHookExecute as runHookExecute,
   handleMcpCall as runMcpCall,
+  outcomeActivity,
   tabWorkingDirectory,
   type McpCallCtx,
 } from './mcp-call-pipeline'
@@ -97,6 +103,7 @@ export interface ExtendedConnectionState {
   nextRetryAt?: number
   retryAttempt?: number
   refusal?: ConnectionRefusal
+  transportFailure?: ConnectionState['transportFailure']
   closeCode?: number
   /** The server's input budget for this chat (session:created), kept across
    *  reconnects: the largest message it can take. */
@@ -154,11 +161,6 @@ const RECONNECT_RELOAD_DEBOUNCE_MS = 60000
 // Reconnecting to bridge"). If the session isn't ESTABLISHED within this window,
 // tear the socket down so `close` fires and scheduleReconnect retries.
 const SESSION_ESTABLISH_TIMEOUT_MS = 25000
-// NOT raised for size: a 36MB installer downloads from this same box in ~2s, so
-// 20MB of transcript is nowhere near 30s. A download that "never arrives" is
-// therefore a FAILURE, not a slow transfer — and stretching the window only made
-// the user wait longer for the error. Keep it short so the failure surfaces fast.
-// (Applied as DOWNLOAD_TIMEOUT_MS in transcript-download.ts.)
 // After this many consecutive establish-timeouts or fast resumed exits the user
 // is OFFERED a fresh conversation. The stored id is never dropped on its own
 // (INC-2026-0070): a server restart, a reconnect storm or a slow cold resume of a
@@ -208,14 +210,15 @@ export class ConnectionManager {
   private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
   private handoffWait?: {
     sessionId?: string
-    finish: (transferable?: string[]) => void
+    finish: (transferable?: string[], acknowledged?: boolean) => void
   }
   private reconnectAfterHandoff = false
-  // Shared cache of the last tree update (all connections share one tree per token)
+  // Keep server ids intact across replay. Tab metadata can change between requests.
   static lastTree: unknown[] | null = null
-  // Optional callback to enrich tree with tab metadata before sending to renderer
-  static enrichTree: ((tree: any[]) => void) | null = null
-  // Optional callback when session info (effort/model) arrives from server
+  static enrichTree: ((tree: unknown[]) => unknown[]) | null = null
+  static currentTree(): unknown[] | null {
+    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree
+  }
   static onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null
   static onSessionInfo: ((tabId: string, effort?: string, model?: string) => void) | null = null
   // The server told this tab the user's main agent (agent:preferences).
@@ -256,9 +259,8 @@ export class ConnectionManager {
   // What this host can execute (built-in tools, platform, place). Sent with
   // session:create/resume so the server serves exactly these tools and words
   // its instructions for this host; unset → the server's legacy full set.
-  static getHostDeclaration: (() => Promise<HostDeclaration | undefined>) | null = null
-  // Last resolved declaration, for the synchronous resume path.
-  static hostDeclaration: HostDeclaration | undefined
+  static hostTools?: HostToolCatalog
+  private sessionHost?: HostToolCatalog['current']
   // Notification hooks — fired so main/index.ts can spawn background-toast
   // mini-windows when the user is not looking at the main window.
   static onElicitationRequest:
@@ -344,17 +346,17 @@ export class ConnectionManager {
   // turn, so we only resync when the socket had been up for a while — a genuine
   // long-lived session that dropped and came back.
   private lastOpenAt = 0
-  // Timestamp of the last `bridge:reconnected` we sent — the storm guard
-  // (RECONNECT_RELOAD_DEBOUNCE_MS; the webview debounces resubscribe via this).
+  // Last bridge:reconnected timestamp for the webview resubscribe debounce.
   private lastReloadAt = 0
 
   private readonly recentMcpCalls = new Map<string, number>()
+  private todos = new SessionTodos()
   private mcpSessionId: string | null = null
   private mcpTaskOwner: string | undefined
   private sessionEndProtocol = false
   private readonly commands: ClientCommands
-  private readonly mcpResults = new McpResultOutbox((frame) => {
-    if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount + Buffer.byteLength(frame) > 4 * 1024 * 1024)
+  private readonly mcpResults = new McpResultOutbox((frame, bytes) => {
+    if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes)
       return false
     this.ws.send(frame)
     return true
@@ -373,7 +375,6 @@ export class ConnectionManager {
 
   private idleTracker: SessionIdleTracker
 
-  // Cached JSONL data for replay after renderer reload
   private cachedJsonlEntries: any[] = []
   // По cacheKey (agentId — хэш файла) храним И имя агента: реплей из кэша
   // обязан слать НАСТОЯЩЕЕ agentName — под ключом-хэшем вид агента по имени
@@ -382,24 +383,16 @@ export class ConnectionManager {
   private cachedSubagentEntries = new SubagentCache()
   // Keys of cachedJsonlEntries, kept between batches (entry-key-index.ts).
   private readonly jsonlKeys = new EntryKeyIndex()
+  private readonly chatWindow = new ChatReplayWindow()
+  // Built only for Tools. Null means chronological, undefined means unchecked.
+  private toolOrder?: number[] | null
   private cachedJsonlStatus: any = null
   // Server's authoritative compact-segment index (delivered with replayComplete).
   // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
   // compaction. Replaces the old mirror-computed index, which was blind to
   // out-of-window segments and inflated by resume-duplicated records.
-  private lastSegmentIndex: {
-    boundaries: { ts: string }[]
-    counts: number[]
-  } | null = null
-  // The latest in-flight streaming assistant entry (proxy stub). JSONL replay
-  // only recovers CANONICAL entries; a turn still generating has no canonical
-  // yet, so a webview reload mid-turn (startup re-resolve, reconnect, settings
-  // reload) would lose its live word-by-word render until the canonical lands.
-  // We cache the newest streaming stub and re-emit it on replay so the animation
-  // resumes. Cleared when the turn finalizes (non-streaming entry) or the tab
-  // resets. A stale re-emit is harmless — the client drops it once the canonical
-  // for that message.id exists (applyStreamingEntry guard).
-  private cachedStreamingEntry: any = null
+  private lastSegmentIndex: { boundaries: { ts: string }[]; counts: number[]; agentRows?: unknown[] } | null = null
+  private readonly streams = new LiveStreamCache()
 
   private batcher: JsonlBatcher
 
@@ -411,12 +404,13 @@ export class ConnectionManager {
   private appliedPermissionChoice: string | undefined
   private permissionRetryReason: string | undefined
   private workspaceAwaitsEngine = false
+  private readonly activity = new SessionActivity()
   private hibernating = false
   private permissionManager = new PermissionManager()
 
   private tabId: string
   /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
-  lastModel: string | null = null
+  private lastModel: string | null = null
   lastEffort: string | null = null
   private conversationId: string | null = null
   private settingsDir: string | null = null
@@ -476,7 +470,10 @@ export class ConnectionManager {
         if (this.commands.needsServerList(this.state.sessionId ?? '')) this.send({ type: 'commands:list' })
       },
     )
-    if (conversationId) this.conversationId = conversationId
+    if (conversationId) {
+      this.conversationId = conversationId
+      this.todos = new SessionTodos(() => this.cachedJsonlEntries)
+    }
     this.logIdentity('bind', { reason: conversationId ? 'restored' : 'none' })
     this.batcher = new JsonlBatcher(window, tabId)
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
@@ -495,27 +492,24 @@ export class ConnectionManager {
    *  It is re-applied to every fresh session:create of this tab. */
   private chosenModel: string | null = null
 
-  // Background (warm-pool) tab: live transcript/streaming forwarding to the
-  // webview is off until the tab is first shown (see JsonlBatcher.muted).
   private rendererMuted = false
-
-  /** Shown in a view at least once: unmuting it is a return, not a first reveal. */
   private rendererShown = false
 
-  /** Muted while it is not the shown tab. Coming back after transcript
-   *  entries were withheld replays the cache, because the view still holds the
-   *  older transcript and would not ask for it (a first reveal finds its store
-   *  empty and asks itself). */
+  /** First reveal pulls its snapshot. A returning tab may have missed only live text. */
   setRendererMuted(muted: boolean): void {
-    const behind = !muted && this.rendererMuted && this.rendererShown && this.batcher.takeWithheld()
+    const returning = !muted && this.rendererMuted && this.rendererShown
+    const behind = !muted && this.batcher.takeWithheld()
     this.rendererMuted = muted
     this.batcher.setMuted(muted)
-    if (!muted) this.rendererShown = true
-    if (behind) this.replayJsonlToRenderer()
+    if (muted) return
+    this.rendererShown = true
+    const withheld = this.streams.takeWithheld()
+    if (returning && behind) this.replayJsonlToRenderer()
+    else if (returning) for (const entry of withheld) this.window.webContents.send('streaming-entry', this.tabId, entry)
   }
 
   getLastModel(): string | null {
-    return this.lastModel
+    return this.lastModel ?? historyModel(this.cachedJsonlEntries, this.getEngine(), cachePosition) ?? null
   }
   getTabId(): string {
     return this.tabId
@@ -539,14 +533,8 @@ export class ConnectionManager {
   }
 
   changeCodexCollaboration(mode: string, sessionId: string): void {
-    // Only an engine with collaboration modes published them for this session.
-    if (
-      sessionId === this.getSessionId() &&
-      this.codexCollaboration &&
-      (mode === 'default' || (mode === 'plan' && this.codexCollaboration.available.includes(mode)))
-    ) {
-      this.send({ type: 'session:codex-collaboration', mode, sessionId })
-    }
+    if (this.state.status !== 'authenticated') return
+    changeCodexCollaboration(mode, sessionId, this.getSessionId(), this.codexCollaboration, msg => this.send(msg))
   }
 
   getWorkspacePermission(): PermissionMode {
@@ -558,13 +546,18 @@ export class ConnectionManager {
     if (!mode) return false
     if (mode !== this.permissionMode) {
       this.permissionMode = mode
+      if (this.state.status === 'authenticated')
+        syncWorkspacePermission(this.getSessionId(), mode, msg => this.sendRaw(msg))
+      for (const call of this.pendingMcpCalls.values()) {
+        call.finishPermissionHook?.(false, 'Permission mode changed')
+        call.finishTaskHook?.(false, 'Permission mode changed')
+      }
       for (const respond of [...this.pendingPermissions.values()]) respond('cancelled')
       ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
       ConnectionManager.onSessionInfo?.(this.tabId)
     }
     return true
   }
-  /** A user choice controls both approval layers and is durable even if unchanged. */
   selectPermissionMode(value: string, workspaceOnly = false): boolean {
     const mode = workspaceMode(value)
     if (!mode) return false
@@ -722,12 +715,15 @@ export class ConnectionManager {
       return
     }
     if (this.disposed) return
+    // A manual retry can race the backoff after close already cleared ws.
+    // Retire that timer before opening a replacement, even if construction fails.
+    this.cancelReconnect()
     if (this.ws) this.disconnect()
 
     this.intentionalDisconnect = false
     // An explicit connect is the user's retry of a held refusal.
     this.heldRefusal = null
-    this.setState({ status: 'connecting' })
+    this.setState({ status: 'connecting', transportFailure: this.state.transportFailure })
 
     // Ensure WS protocol + idempotent `/ws/session` suffix. Stored config can
     // already include the path (older gate modal used to write it), and
@@ -744,13 +740,12 @@ export class ConnectionManager {
     const wsUrl = `${base}/ws/session`
 
     try {
-      this.ws = new WebSocket(wsUrl)
+      // A stale WSL relay can accept TCP without answering the HTTP upgrade.
+      // Heartbeats and the session watchdog only start after this handshake.
+      const local = /^wss?:\/\/(?:127\.0\.0\.1|\[::1\])(?=[:/])/i.test(wsUrl)
+      this.ws = new WebSocket(wsUrl, { handshakeTimeout: local ? 4000 : 20_000 })
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      this.setState({
-        status: 'error',
-        error: `Failed to create WebSocket: ${errMsg}`,
-      })
+      this.setState(socketError(err))
       this.scheduleReconnect()
       return
     }
@@ -798,9 +793,9 @@ export class ConnectionManager {
       // so this never actually waits except on the first cold-launch session.
       const sock = this.ws
       if (sock) void this.startSession(sock)
-      // The session's first Bash/Grep call should not pay for the shell
-      // snapshot and binary lookups; start them now, once per host.
-      void import('../mcp/tools/shell-prewarm').then((m) => m.prewarmShellTools()).catch(() => {})
+      if (sock) void import('../mcp/tools/shell-prewarm').then(m => {
+        if (this.ws === sock) return m.prewarmShellTools()
+      }).catch(() => {})
     })
 
     this.ws.on('message', (raw) => this.receiveFrame(raw))
@@ -813,6 +808,7 @@ export class ConnectionManager {
     })
 
     this.ws.on('close', (code, reason) => {
+      this.download.dispose()
       this.stopHeartbeat()
       this.clearEstablishTimer() // socket gone; the next open re-arms it
       // Dropped before proving stable → keep the escalating backoff (don't let a
@@ -828,7 +824,7 @@ export class ConnectionManager {
     })
 
     this.ws.on('error', (err) => {
-      this.setState({ status: 'error', error: err.message })
+      this.setState(socketError(err))
       // The 'close' event will fire after 'error', which handles reconnect
     })
   }
@@ -837,19 +833,15 @@ export class ConnectionManager {
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
   private async startSession(sock: WebSocket): Promise<void> {
+    const catalog = ConnectionManager.hostTools
+    const discovery = catalog?.prepare()
     try {
       await ConnectionManager.whenExternalToolsReady?.()
     } catch {
       /* proceed with whatever connected */
     }
-    // Probed once per process; later sessions reuse it without another tick.
-    if (!ConnectionManager.hostDeclaration && ConnectionManager.getHostDeclaration) {
-      try {
-        ConnectionManager.hostDeclaration = await ConnectionManager.getHostDeclaration()
-      } catch {
-        /* no declaration: the server keeps its legacy full tool set */
-      }
-    }
+    if (discovery) await discovery
+    if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
     // A reopened chat does not wait for the hook upload: the server shows its
     // history at once and starts the CLI after `session:config-ready`.
     const configPending = !!this.prepareHookSnapshot && !!this.conversationId && !this.pendingNewConversation
@@ -861,15 +853,15 @@ export class ConnectionManager {
       if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
       this.hookSyncFailed = !ready
     }
-    const host = ConnectionManager.hostDeclaration
-    // A replacement child has no in-memory Agent projection. A disk cursor
-    // alone can return an empty delta and never rebuild the retained panels.
-    const needsRespawnHistory = this.stateAuthorityGeneration > 1 && this.cachedJsonlEntries.length === 0
-    const cursor =
-      this.conversationId && !this.pendingNewConversation && !needsRespawnHistory ? await this.getMirrorCursor() : null
-    // A reconnect may have swapped the socket while we waited — never write to a
-    // stale or closed pipe (the current socket runs its own startSession).
+    const host = catalog?.current
+    // The chat paints its mirror independently. A delta alone cannot seed the Agents panel.
+    const cold = this.cachedJsonlEntries.length === 0
+    const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1)
+    const cursor = resume ? await this.getMirrorCursor() : null
+    const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? [])
+    // A reconnect may have swapped the socket during the reads.
     if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
+    this.sessionHost = host
     const externalTools = ConnectionManager.getExternalToolSchemas?.() ?? []
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
     // Where THIS machine mirrors the full transcript (uncapped, append-only). The
@@ -879,19 +871,15 @@ export class ConnectionManager {
     // resolves regardless of the tool shell's cwd/env.
     const cacheDir = process.env.KAMIN_CACHE_DIR
     const transcriptMirrorDir = cacheDir ? path.join(cacheDir, 'transcripts') : undefined
+    const effort = this.unsentEffort || this.lastEffort || this.config.effort
     this.logIdentity(this.conversationId && !this.pendingNewConversation ? 'send-resume' : 'send-create')
     if (this.conversationId && !this.pendingNewConversation) {
       this.sendRaw({
         type: 'session:resume',
-        ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
-        ...(configPending
-          ? { configPending: true as const }
-          : this.prepareHookSnapshot
-          ? {
-              codexHookProtocol: 1 as const,
-              hookSyncFailed: this.hookSyncFailed,
-            }
-          : {}),
+        workspacePermission: this.permissionMode,
+        ...(effort ? { effort } : {}),
+        ...(configPending ? { configPending: true as const, configOnAttach: true as const }
+          : this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
         noSpawnOnNotFound: true,
         token: this.config.token,
         conversationId: this.conversationId,
@@ -899,7 +887,7 @@ export class ConnectionManager {
         cols: 120,
         rows: 40,
         protocolVersion: CLIENT_STREAM_PROTOCOL,
-        history: { mode: 'paged', ...(cursor ? { cursor } : {}) },
+        history: { mode: 'paged', ...(!cursor ? {} : needsPage ? { pageProof: cursor } : { cursor }) },
         ...(basePrompt ? { basePrompt } : {}),
         ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),
         ...(externalTools.length > 0 ? { externalTools } : {}),
@@ -908,16 +896,21 @@ export class ConnectionManager {
         ...(this.engine ? { engine: this.engine } : {}),
       })
     } else {
-      // A fresh session starts on the server default: bring back this chat's
-      // choice as a launch argument. Never a live `/model` afterwards: the CLI
-      // saves that as the user's default model.
+      // Launch an empty chat on the offline selection. Sending /model later
+      // would also change the CLI's default for future chats.
+      const pick = this.unsentPick
+      const engine = pick?.picked ?? this.config.engine ?? this.engine
+      if (pick) {
+        this.chosenModel = pick.model
+        this.config = { ...this.config, engine }
+        this.unsentPick = null
+      }
       const model = this.chosenModel ?? this.pendingModel
-      // A pick that found no socket rides this launch (it is chosenModel).
-      this.unsentPick = null
       this.sendRaw({
         type: 'session:create',
+        workspacePermission: this.permissionMode,
         ...(model ? { model } : {}),
-        ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
+        ...(effort && engine === this.engine ? { effort } : {}),
         ...(this.prepareHookSnapshot
           ? {
               codexHookProtocol: 1 as const,
@@ -934,19 +927,17 @@ export class ConnectionManager {
         ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),
         ...(externalTools.length > 0 ? { externalTools } : {}),
         ...(host ? { host } : {}),
-        ...(this.engine ? { engine: this.engine } : {}),
+        ...(engine ? { engine } : {}),
       })
     }
     this.armEstablishTimer()
   }
 
-  /** A `configPending` resume on this socket: the hook upload result, and
-   *  whether the server holds the CLI for it (`session:created` + `cliPending`).
-   *  A server that started the CLI at once (live reattach, older server) gets
-   *  nothing: the upload still lands for the next start. */
+  /** A cold start holds the CLI. A live attach requests the same upload by ID. */
   private configWait: {
     sock: WebSocket
     held?: boolean
+    attachId?: string
     result?: { hookSyncFailed: boolean; codexHookProtocol: 1 }
   } | null = null
 
@@ -968,7 +959,7 @@ export class ConnectionManager {
     if (!wait?.held || !wait.result) return
     this.configWait = null
     if (this.ws !== wait.sock || wait.sock.readyState !== WebSocket.OPEN) return
-    this.sendRaw({ type: 'session:config-ready', ...wait.result })
+    this.sendRaw({ type: 'session:config-ready', attachId: wait.attachId, ...wait.result })
   }
 
   /** Watchdog for a socket that opened but never got its session confirmed.
@@ -1048,8 +1039,7 @@ export class ConnectionManager {
     this.setState({
       status: 'error',
       resumeNotFound: true,
-      error:
-        'This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.',
+      error: RESUME_NOT_FOUND,
     })
   }
 
@@ -1057,6 +1047,7 @@ export class ConnectionManager {
   private noteIdentityConfirmed(): void {
     if (this.pendingNewConversation) {
       this.conversationId = null
+      this.todos = this.todos.nextSession()
       if (this.mirror) void this.mirror.close()
       this.mirror = null
       this.mirrorHead = null
@@ -1099,13 +1090,13 @@ export class ConnectionManager {
     // not keep writing into the OLD conversation's mirror file — that corrupted
     // A.jsonl with B's transcript and left B with no mirror at all.
     if (previous && previous !== id) {
+      this.unsentEffort = undefined
+      this.unsentPick = null
       if (this.mirror) void this.mirror.close()
       this.mirror = null
       this.mirrorHead = null
-      this.cachedJsonlEntries = []
-      this.cachedSubagentEntries.clear()
-      this.cachedJsonlStatus = null
-      this.cachedStreamingEntry = null
+      this.clearJsonlCache()
+      this.todos = this.todos.nextSession()
       this.lastSegmentIndex = null
       this.batcher.clear()
       // An initially empty transcript may never emit a compacted status.
@@ -1166,6 +1157,8 @@ export class ConnectionManager {
   chooseNewConversation(): void {
     if (this.pendingNewConversation) return
     this.logIdentity('user-new')
+    this.unsentEffort = undefined
+    this.unsentPick = null
     this.pendingNewConversation = true
     this.resumeParked = false
     this.heldRefusal = null
@@ -1331,12 +1324,12 @@ export class ConnectionManager {
       this.disconnect({ endSession: true })
       return
     }
-    const finish = (transferable?: string[]) => {
+    const finish = (transferable?: string[], acknowledged = false) => {
       if (!this.handoffWait) return
       this.handoffWait = undefined
       this.submissions.end(transferable ?? [], transferable !== undefined)
-      // The server acknowledged the session's closing phase.
-      this.disconnect({ endSession: true, linger: false })
+      // An acknowledged handoff needs local cleanup only. Never send a second end.
+      this.disconnect({ endSession: true, linger: false, acknowledged })
       const reconnect = this.reconnectAfterHandoff
       this.reconnectAfterHandoff = false
       if (reconnect) this.connect()
@@ -1349,7 +1342,8 @@ export class ConnectionManager {
     }
   }
 
-  disconnect(opts: { endSession?: boolean; linger?: boolean } = {}): void {
+  disconnect(opts: { endSession?: boolean; linger?: boolean; acknowledged?: boolean } = {}): void {
+    this.download.dispose()
     const terminal = opts.endSession || this.disposed
     let waitingForClose = false
     this.intentionalDisconnect = true
@@ -1359,10 +1353,10 @@ export class ConnectionManager {
     this.clearEstablishTimer()
     this.clearStabilityTimer()
 
-    if (this.ws && opts.endSession && this.ws.readyState === WebSocket.OPEN) {
+    if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === WebSocket.OPEN) {
       let sent = true
       try {
-        this.ws.send(JSON.stringify({ type: 'session:end' }))
+        if (!this.handoffWait) this.ws.send(JSON.stringify({ type: 'session:end' }))
       } catch {
         sent = false
       }
@@ -1376,7 +1370,7 @@ export class ConnectionManager {
           (msg) => {
             const entry = msg as { type?: string; entries?: { _pos?: number; uuid?: string }[] }
             if (entry.type === 'jsonl:entries' && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead)
-          }, () => { if (terminal) void mirror?.close() })
+          }, () => { void mirror?.close() }, this.handoffWait?.sessionId)
         this.ws = null
       }
     }
@@ -1396,15 +1390,14 @@ export class ConnectionManager {
       this.ws = null
     }
 
-    // Flush any in-flight JSONL batches so the renderer doesn't miss the
-    // final entries.
-    this.batcher.flushMain()
-    this.batcher.flushSubagent()
+    // A temporary disconnect still owes the renderer its final entries.
+    if (this.disposed && opts.endSession) this.batcher.clear()
+    else {
+      this.batcher.flushMain()
+      this.batcher.flushSubagent()
+    }
 
-    // Close the mirror's write stream when the session is truly ending (tab
-    // close / free-from-memory) — a transient disconnect keeps it so the reopened
-    // socket keeps appending. Without this, its file descriptor leaked for every
-    // opened-then-closed tab over a long app session.
+    // A transient disconnect keeps the mirror. SessionEnd owns it until its last write.
     if (terminal && !waitingForClose) void this.mirror?.close()
     // Висящий idle-debounce умирает вместе с сессией: иначе тост «Session
     // finished» стрелял для уже закрытого таба (аудит #70 C14).
@@ -1414,6 +1407,7 @@ export class ConnectionManager {
     if (terminal) {
       disposeBackgroundShells(this.tabId)
       this.mcpResults.dispose()
+      this.todos = this.todos.nextSession()
       this.mcpSessionId = null
       this.recentMcpCalls.clear()
       for (const id of this.pendingMcpCalls.keys()) this.abandonMcpCall(id)
@@ -1427,17 +1421,16 @@ export class ConnectionManager {
     this.setState({ status: 'disconnected' })
   }
 
-  /** Final host teardown: cancel local work without ending the server's CLI. */
-  dispose(): void {
+  /** Final teardown. Only an explicit tab close ends the server CLI. */
+  dispose(opts: { endSession?: boolean } = {}): void {
     if (this.disposed) return
     this.disposed = true
-    // Certainly not sent: given back (the host files the refusal and the
-    // chat's draft before it closes), never left to read as uncertain.
     for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original)
-    this.handoffWait?.finish()
-    this.download.dispose()
+    if (this.handoffWait) this.submissions.end([], false)
     this.commands.dispose()
-    this.disconnect()
+    this.disconnect(opts)
+    this.handoffWait = undefined
+    this.clearJsonlCache()
   }
 
   /** Returns current connection state. Maps ExtendedConnectionState to
@@ -1493,12 +1486,12 @@ export class ConnectionManager {
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
-  submitText(text: string, submissionId?: string, original?: unknown): void {
+  submitText(text: string, submissionId?: string, original?: unknown): boolean {
     // No message waits for, or is refused by, component publication (main's
     // contract for every engine). Expansion uses the server's current snapshot;
     // a slash message only refreshes it in the background for later commands.
     if (/^\s*\//.test(text)) this.refreshComponentsInBackground()
-    this.submitTextNow(text, submissionId, original)
+    return this.submitTextNow(text, submissionId, original)
   }
 
   private refreshComponentsInBackground(): void {
@@ -1508,10 +1501,8 @@ export class ConnectionManager {
     )
   }
 
-  private submitTextNow(text: string, submissionId?: string, original?: unknown): void {
-    if (this.disposed) return
-    // An OPEN transport alone does not identify the destination CLI. Never
-    // retain a new prompt across resume/identity recovery or session handoff.
+  private submitTextNow(text: string, submissionId?: string, original?: unknown): boolean {
+    if (this.disposed) return false
     const reject = (): void =>
       this.returnToComposer(
         submissionId ?? randomUUID(),
@@ -1521,7 +1512,7 @@ export class ConnectionManager {
       )
     if (this.identityHold || this.handoffWait) {
       reject()
-      return
+      return false
     }
     if (this.state.status !== 'authenticated' || this.ws?.readyState !== WebSocket.OPEN) {
       // The chat's own conversation is reconnecting (server restart, network):
@@ -1535,10 +1526,10 @@ export class ConnectionManager {
         !this.intentionalDisconnect
       ) {
         this.outbox.hold({ id: submissionId, text, conversationId, original })
-        return
+        return true
       }
       reject()
-      return
+      return false
     }
     try {
       this.ws.send(
@@ -1551,9 +1542,10 @@ export class ConnectionManager {
       )
     } catch {
       reject()
-      return
+      return false
     }
     if (submissionId) this.submissions.remember(submissionId, text, original)
+    return true
   }
 
   /** Refuse a prompt: its draft waits for a composer to claim it, and the
@@ -1627,35 +1619,33 @@ export class ConnectionManager {
     else this.drawnRelay.drawn(view, mark)
   }
 
-  /** Respond to a permission request from the renderer. */
   respondPermission(requestId: string, decision: PermissionDecision): void {
-    const resolve = this.pendingPermissions.get(requestId)
-    if (resolve) {
-      resolve(decision)
-      this.pendingPermissions.delete(requestId)
-    }
-    // handleMcpCall() sends mcp:denied if !allowed, mcp:response if allowed
+    this.pendingPermissions.get(requestId)?.(decision)
   }
 
-  /** Whether this tab still waits for the person's decision on the request. */
-  hasPendingPermission(requestId: string): boolean {
-    return this.pendingPermissions.has(requestId)
+  hasPendingPermission(requestId: string): boolean { return this.pendingPermissions.has(requestId) }
+  hasPendingElicitation(requestId: string): boolean { return this.pendingElicitations.has(requestId) }
+
+  hasPendingMcp(requestId: string): boolean { return this.pendingMcpCalls.has(requestId) }
+
+  // Legacy clients can settle an outstanding question. Once approved, only
+  // the executor may report what actually happened, including during ack wait.
+  private claimRendererReply(id: string): boolean {
+    const call = this.pendingMcpCalls.get(id)
+    const resolve = this.pendingPermissions.get(id)
+    if (!call || call.rendererSettled || call.executorId || call.taskOwner || call.preparation ||
+        (call.controller && (!resolve || call.controller.signal.aborted))) return false
+    call.rendererSettled = true
+    resolve?.('cancelled')
+    return this.pendingMcpCalls.get(id) === call
   }
 
-  /** Владеет ли ЭТО соединение ожидающим MCP-вызовом (адресация ответа
-   *  вместо броадкаста во все табы — аудит #70 C15). */
-  hasPendingMcp(requestId: string): boolean {
-    return this.pendingMcpCalls.has(requestId)
-  }
-
-  /** Send an MCP tool result back to the server. */
   respondMcp(requestId: string, result: unknown): void {
-    void this.deliverMcpResult({ type: 'mcp:response', requestId, result })
+    if (this.claimRendererReply(requestId)) void this.deliverMcpResult({ type: 'mcp:response', requestId, result })
   }
 
-  /** Send a denial through the same acknowledged delivery path as results. */
   denyMcp(requestId: string, reason: string): void {
-    void this.deliverMcpResult({ type: 'mcp:denied', requestId, reason })
+    if (this.claimRendererReply(requestId)) void this.deliverMcpResult({ type: 'mcp:denied', requestId, reason })
   }
 
   /** A server session that ended cannot acknowledge its pending calls. */
@@ -1695,21 +1685,20 @@ export class ConnectionManager {
       if (this.pendingMcpCalls.get(outcome.requestId) !== call) return
       this.window.webContents.send('mcp-activity', this.tabId, {
         requestId: outcome.requestId,
-        toolName: '',
-        input: {},
+        toolName: call.toolName,
+        input: call.input,
         timestamp: Date.now(),
-        status: outcome.type === 'mcp:denied' ? 'denied' : 'completed',
-        result: outcome.type === 'mcp:response' ? outcome.result : outcome.reason,
+        ...outcomeActivity(outcome),
       })
     } catch (error) {
       if (this.pendingMcpCalls.get(outcome.requestId) !== call) return
       this.reportMcpDeliveryFailure()
       this.window.webContents.send('mcp-activity', this.tabId, {
         requestId: outcome.requestId,
-        toolName: '',
-        input: {},
+        toolName: call.toolName,
+        input: call.input,
         timestamp: Date.now(),
-        status: 'denied',
+        status: 'failed',
         result: `Delivery failed: ${String(error)}`,
       })
     } finally {
@@ -1744,13 +1733,8 @@ export class ConnectionManager {
     return this.mcpResults.deliver(this.mcpSessionId, outcome)
   }
 
-  /** Replay all cached JSONL entries/status/subagent data to the renderer.
-   *  Called after renderer reload (HMR or manual page refresh). */
   /** Paint the chat from the LOCAL copy, before the network is involved at all.
-   *
-   *  Measured on a real session: 85MB / 30 971 records took 15-20s to pull from
-   *  the server, against 286ms to read the same bytes from disk. The chat only
-   *  needs its tail to paint, which is a fraction of that again.
+   *  Hold the same mirror through both reads, even across a session switch.
    *
    *  Returns how many records were served, so the caller can tell whether it
    *  still owes the renderer a full replay. Zero means the mirror was empty,
@@ -1760,14 +1744,15 @@ export class ConnectionManager {
     maxRecords = MIRROR_PAINT_RECORDS,
     to?: (channel: string, ...args: unknown[]) => void,
   ): Promise<number> {
-    const conversationId = this.conversationId
-    const cursor = await this.getMirrorCursor()
-    if (!cursor || this.memoryReaches(cursor.pos)) return 0
-    const records = await this.readMirrorTail(maxRecords)
-    if (conversationId !== this.conversationId || this.memoryReaches(cursor.pos)) return 0
-    if (records.length === 0) return 0
-    // Straight to the renderer, not through the batcher: these are already
-    // ordered and bounded, and the point is to be on screen immediately.
+    this.ensureMirror()
+    const { mirror, conversationId } = this
+    if (!mirror) return 0
+    const stale = () => mirror !== this.mirror || conversationId !== this.conversationId
+    const cursor = await mirror.readCursor()
+    if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0
+    const records = await mirror.readTail(maxRecords, isChatStoredEntry)
+    if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
+    this.todos.restoreMirror(records)
     if (to) to('jsonl-entries', this.tabId, records)
     else this.window.webContents.send('jsonl-entries', this.tabId, records)
     return records.length
@@ -1783,19 +1768,36 @@ export class ConnectionManager {
       isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
   }
 
+  // Authentication alone creates no transcript. A fresh idle tab will get
+  // no server replay until its first message, even after a renderer reload.
+  private emptyBeforeFirstTurn(streams: number): boolean {
+    return !this.conversationId && !this.cachedJsonlEntries.length && !this.cachedSubagentEntries.size &&
+      !this.lastSegmentIndex && streams === 0
+  }
+
+  /** The delivery ledger only matches rows of the main conversation.
+   * Do not copy live streams or subagent histories on each submission. */
+  getChatEntries(maxRecords = 200): any[] {
+    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
+    const entries = this.chatWindow.tail(count)
+    if (this.permissionResetNotice) entries.push(...this.permissionNotice())
+    return entries
+  }
+
   /** Read the authoritative cache without broadcasting a replay to other views.
    * Serialization by the caller detaches the disposable renderer projection. */
   getViewSnapshot(maxRecords = 200): {
     entries: any[]
-    streaming: any
+    streams: ReturnType<LiveStreamCache['snapshot']>
     status: any
     subagents: { agentName: string; agentId: string; entries: any[] }[]
     boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
   } {
     const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
+    const streams = this.streams.snapshot()
     return {
-      entries: [...newestInFileOrder(this.cachedJsonlEntries.filter(isChatStoredEntry), count), ...this.permissionNotice()],
-      streaming: this.cachedStreamingEntry,
+      entries: this.getChatEntries(count),
+      streams,
       subagents: [...this.cachedSubagentEntries].map(([key, slot]) => ({
         ...slot,
         agentId: slot.agentId ?? key,
@@ -1804,7 +1806,7 @@ export class ConnectionManager {
       boundaries: this.lastSegmentIndex,
       status: this.cachedJsonlStatus ?? {
         status: 'watching',
-        replayComplete: this.state.status !== 'authenticated',
+        replayComplete: this.state.status !== 'authenticated' || this.emptyBeforeFirstTurn(streams.length),
       },
     }
   }
@@ -1816,20 +1818,18 @@ export class ConnectionManager {
     // without it the replay goes to every view.
     const send = opts.to ?? ((channel: string, ...args: unknown[]) => this.window.webContents.send(channel, ...args))
     this.submissions.replay()
-    this.requestedSegment = null
     // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
     // stale cache first and a 50ms-later batch with overlapping entries
     // second, which confuses dedup + scroll-pinning.
     this.batcher.flushMain()
     this.batcher.flushSubagent()
+    const replayStreams = () => {
+      for (const entry of this.streams.snapshot()) send('streaming-entry', this.tabId, entry)
+    }
 
     if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
-      // A tab with no conversation has no history anywhere: the first message
-      // creates it. A restored chat that never had a message is that tab — it
-      // stays offline until the user types, so no server will ever complete its
-      // replay, and staying silent let the viewer's give-up watchdog declare
-      // "History not loaded" over what is simply an empty chat.
-      if (!this.conversationId && this.state.status !== 'authenticated') {
+      if (!this.conversationId && (this.state.status !== 'authenticated' ||
+        this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
         send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
       } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
         // The history exists, but only on the server, and this tab is offline
@@ -1840,8 +1840,9 @@ export class ConnectionManager {
         // and a completion here would let its history read as live.
         send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
       }
-      // A replacement child has not received authoritative history yet. Closing
-      // an empty synthetic replay here would erase the retained Agents snapshot.
+      // A first turn can stream before any history. Keep Agents intact by
+      // replaying only live frames, without a synthetic completion.
+      if (this.state.status === 'authenticated') replayStreams()
       return
     }
 
@@ -1862,12 +1863,12 @@ export class ConnectionManager {
     // the renderer would see `replayComplete` before the history it completes.
     const tail = (): void => {
       for (const [cacheKey, slot] of this.cachedSubagentEntries) {
-        if (slot.entries.length > 0) {
+        for (let i = 0; i < slot.entries.length; i += MAX_ENTRIES_PER_IPC) {
           send(
             'jsonl-subagent-entries',
             this.tabId,
             slot.agentName,
-            slot.entries,
+            slot.entries.slice(i, i + MAX_ENTRIES_PER_IPC),
             slot.agentId ?? cacheKey,
           )
         }
@@ -1889,89 +1890,46 @@ export class ConnectionManager {
           replayComplete: true,
         })
       }
-      if (ConnectionManager.lastTree) {
-        send('tree-update', ConnectionManager.lastTree)
-      }
-      // Re-emit the in-flight streaming stub LAST (after historical entries +
-      // replayComplete), so a webview that reloaded mid-turn re-shows the partial
-      // assistant bubble and keeps animating from the live deltas that follow.
-      // Harmless if the turn already finalized: the client drops it once the
-      // canonical entry with the same message.id is present.
-      if (this.cachedStreamingEntry) {
-        send('streaming-entry', this.tabId, this.cachedStreamingEntry)
-      }
+      const tree = ConnectionManager.currentTree()
+      if (tree) send('tree-update', tree)
+      // Live frames follow the history so canonical rows win on matching ids.
+      replayStreams()
     }
 
-    // The whole transcript used to go out in ONE ipc here, bypassing the
-    // batcher's 150-entry cap — the only jsonl-entries send that did. On a real
-    // session that is a 46MB frame (191ms of JSON.parse in the renderer alone);
-    // at the 20k cache cap ≈169MB / ≈985ms of serialization in a single
-    // uninterruptible task. The prod freeze logs match it exactly:
-    // lastCh=kamin:webview:post, counts=[] (the renderer processed NOTHING — one
-    // long task, not a flood), heap spiking to ~105MB over a 27MB baseline.
-    // Replay only the NEWEST REPLAY_TAIL_MAX of the cache, not the whole (up to
-    // 20k) history. The renderer holds a windowed store; re-pushing 20k on every
-    // reload was the freeze — 133 batches, each re-run through the renderer's
-    // O(store) append pipeline over a store that grew to 20k (O(N²)). The older
-    // pages come back from the disk mirror on scroll-up; overlap with the
-    // mirror-first tail paint is deduped by uuid.
-    //
-    // "Newest" is by `_ord`, NOT array position: the historical replay streams
-    // the current segment NEWEST-batch-first (emitRangeFromEnd), so the array's
-    // FRONT is the recent tail and its END is the oldest — `.slice(-N)` would
-    // grab the oldest N and could omit the current conversation entirely. `_ord`
-    // is the server's file-order counter, so the largest `_ord`s are the newest.
-    //
-    // Only rows the chat keeps count toward the tail (chatReplayTail): a long run
-    // of bookkeeping rows (cost-state, telemetry) at the end of the transcript
-    // used to fill all REPLAY_TAIL_MAX slots, and a reload showed an empty chat.
-    const toReplay = [...chatReplayTail(this.cachedJsonlEntries, REPLAY_TAIL_MAX), ...this.permissionNotice()]
+    // Live views and fresh snapshots use the same file-ordered window.
+    // Keep the 150-row frame cap here too. A single replay once sent
+    // 46 MB through IPC and stalled the renderer during JSON parsing.
+    const toReplay = this.getChatEntries(REPLAY_TAIL_MAX)
     if (opts.to) {
       // The catch-up sink paces its own frames; the live batch is not involved.
       for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send('jsonl-entries', this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES))
       tail()
-    } else if (toReplay.length > 0) this.batcher.drainMainThen([...toReplay], tail)
+    } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail)
     else tail()
   }
 
-  /** Применения одного тула из полного кэша хоста — для инлайн-просмотра в
-   *  панели Tools. Панельный стор держит только plan/todo-срез (OOM-диета),
-   *  поэтому записи отдаёт хост по запросу: assistant-записи с tool_use этого
-   *  тула + спаренные tool_result. Ограничено последними MAX парами. */
+  private stopImageProgress(): void {
+    if (!this.streams.imageProgress?.__streaming) return
+    this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted)
+    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send('streaming-entry', this.tabId, this.streams.imageProgress)
+  }
+
+  private clearJsonlCache(): void {
+    if (!this.disposed) this.stopImageProgress()
+    this.jsonlKeys.reset()
+    this.chatWindow.reset()
+    this.todos.historyChanged(true)
+    this.toolOrder = undefined
+    this.cachedJsonlEntries = []
+    this.cachedSubagentEntries.clear()
+    this.cachedJsonlStatus = null
+    this.streams.clearText()
+  }
+
+  /** Tools requests call/result pairs on demand from the host cache. */
   toolUsageEntries(toolName: string, max = 60): unknown[] {
-    const strip = (n: string): string => n.replace(/^mcp__[^_]+(?:_[^_]+)*__/, '')
-    const useIds = new Set<string>()
-    const out: unknown[] = []
-    for (const raw of this.cachedJsonlEntries) {
-      const e = raw as { type?: string; message?: { content?: unknown } }
-      const content = e.message?.content
-      if (!Array.isArray(content)) continue
-      if (e.type === 'assistant') {
-        let hit = false
-        for (const b of content as Array<{
-          type?: string
-          id?: string
-          name?: unknown
-        }>) {
-          if (b?.type === 'tool_use' && typeof b.name === 'string' && strip(b.name) === toolName) {
-            if (b.id) useIds.add(b.id)
-            hit = true
-          }
-        }
-        if (hit) out.push(raw)
-      } else if (e.type === 'user') {
-        for (const b of content as Array<{
-          type?: string
-          tool_use_id?: string
-        }>) {
-          if (b?.type === 'tool_result' && b.tool_use_id && useIds.has(b.tool_use_id)) {
-            out.push(raw)
-            break
-          }
-        }
-      }
-    }
-    return out.slice(-max * 2)
+    if (this.toolOrder === undefined) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null
+    return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder)
   }
 
   /** Give the last usage snapshot to the pages again (after a reload). */
@@ -2020,46 +1978,39 @@ export class ConnectionManager {
     return 'answered'
   }
 
-  /** Request effort level change (triggers PTY restart on server). */
-  changeEffort(effort: string): void {
-    this.send({ type: 'session:change-effort', effort })
+  // This tab's latest explicit pick until launch confirms it or a live socket accepts it.
+  private unsentEffort?: string
+
+  changeEffort(effort: string): boolean {
+    if (this.identityHold || this.pendingNewConversation || this.switchUndo) return false
+    const sent = this.state.status === 'authenticated' && this.trySend({ type: 'session:change-effort', effort })
+    this.unsentEffort = sent ? undefined : effort
+    return true
   }
 
-  /** Request model change (triggers PTY restart on server). A model of the
-   *  other engine continues this chat on that engine (same tab, same
-   *  conversation): the server stops this engine and starts the other one
-   *  with the conversation so far. */
+  /** A different engine continues this conversation in the same tab. */
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
-    // Without a socket the request would be lost, and an engine switch would
-    // change this tab's engine alone. Keep the last pick for the session.
-    if (!this.canSend()) {
-      this.unsentPick = { model, ...(picked ? { picked } : {}), ...(shownTurn === undefined ? {} : { shownTurn }) }
+    const engine = picked ?? this.getEngine()
+    const switching = engine !== this.getEngine()
+    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
+    const common = { model, ...(basePrompt !== undefined ? { basePrompt } : {}) }
+    const sent = this.state.status === 'authenticated' && this.trySend(switching
+      ? { type: 'session:switch-engine', ...common, engine, ...(shownTurn === undefined ? {} : { shownTurn }) }
+      : { type: 'session:change-model', ...common })
+    if (!sent) {
+      this.unsentPick = { model, picked, shownTurn }
       return
     }
-    // The selector names the engine of the model it lists: one id can be
-    // offered by two engines (Antigravity lists Claude models too). Without
-    // it, the model stays on the chat's own engine.
-    const engine = picked ?? this.getEngine()
-    if (engine !== this.getEngine()) {
-      this.switchEngine(engine, model, shownTurn)
-      return
+    this.unsentPick = null
+    if (switching) {
+      this.unsentEffort = undefined
+      this.switchUndo ??= { engine: this.config.engine, chosenModel: this.chosenModel }
+      this.config = { ...this.config, engine }
     }
     this.chosenModel = model
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    // A choice made while the chat restarts (a permission mode change) found no
-    // open socket and was lost without a word: it now waits and is applied
-    // when the server reports the chat again (noteSessionEngine).
-    const sent = this.trySend({
-      type: 'session:change-model',
-      model,
-      ...(basePrompt !== undefined ? { basePrompt } : {}),
-    })
-    this.unsentPick = sent ? null : { model }
   }
 
-  /** The user's own model or engine pick that found no open socket (a dormant
-   *  chat waking up, a restart). Unlike the tab's stored model, it is the
-   *  user's act: it is applied once the chat is back. */
+  /** An explicit pick made offline, distinct from the restored launch default. */
   private unsentPick: { model: string; picked?: AgentEngine; shownTurn?: unknown } | null = null
 
   /** Push updated standing instructions (Base Prompt) to a live session. */
@@ -2067,26 +2018,6 @@ export class ConnectionManager {
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
     if (basePrompt === undefined || this.ws?.readyState !== WebSocket.OPEN) return
     this.send({ type: 'session:update-base-prompt', basePrompt })
-  }
-
-  /** Continue the chat on `engine`; session:restarted reports the result. */
-  switchEngine(engine: AgentEngine, model: string, shownTurn?: unknown): void {
-    this.switchUndo ??= {
-      engine: this.config.engine,
-      chosenModel: this.chosenModel,
-    }
-    this.chosenModel = model
-    // A reconnect before the conversation is known creates the chat again:
-    // on the engine it runs now.
-    this.config = { ...this.config, engine }
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    this.send({
-      type: 'session:switch-engine',
-      engine,
-      model,
-      ...(basePrompt !== undefined ? { basePrompt } : {}),
-      ...(shownTurn === undefined ? {} : { shownTurn }),
-    })
   }
 
   /** What a pending engine switch changed in the tab; a refusal restores it. */
@@ -2123,10 +2054,8 @@ export class ConnectionManager {
   /** Where the chat's modes come from, by its engine's description. */
   private engineModes(): AgentEngineInfo['modes'] {
     const id = this.getEngine()
-    return (
-      (ConnectionManager.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id))
-        ?.modes ?? 'session'
-    )
+    return ConnectionManager.engines.find(info => info.id === id)?.modes
+      ?? KNOWN_ENGINES.find(info => info.id === id)?.modes ?? 'session'
   }
 
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
@@ -2155,33 +2084,37 @@ export class ConnectionManager {
     this.send({ type: 'agent:set-default-engine', engine })
   }
 
-  /** session:created reports the chat's engine. The chat's model went with
-   *  session:create as a launch argument; a resume launches with the model the
-   *  server keeps for the conversation. Nothing is re-applied here: a live
-   *  `/model` after the start saved the pick as the CLI's default model.
-   *  Only the user's own pick that found the chat restarting is applied now.
-   *  When the server opened the chat on the other engine (the requested one is
-   *  signed out), the pick belonged to the requested engine and is dropped. */
+  /** Replay only offline picks. Replaying a stored model live changes CLI defaults. */
   private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void {
-    // Modes belong to the engine that published them: another engine
-    // publishes its own (or none).
     const requested = this.config.engine
     const sameEngine = !engine || !requested || engine === requested
     if (engine && engine !== this.engine) {
+      if (this.engine) {
+        this.unsentEffort = undefined
+        this.config = { ...this.config, effort: undefined }
+      }
+      this.lastModel = this.lastEffort = null
       this.claudePermissions = undefined
       this.codexCollaboration = undefined
       this.appliedPermissionChoice = undefined
     }
-    if (engine) this.engine = engine
+    if (engine) {
+      this.engine = engine
+      if (!this.switchUndo && engine !== requested) {
+        if (!sameEngine) this.chosenModel = null
+        this.config = { ...this.config, engine }
+      }
+    }
     const lists = [...this.heldModelLists]
     this.heldModelLists.clear()
     for (const [id, preferences] of lists) this.requestEngineModels(id, preferences)
+    // A reconnect before the first turn creates another empty session.
+    // Keep a confirmed launch pick, without overwriting a later menu choice.
+    if (sameEngine && !this.conversationId && model === this.pendingModel) this.chosenModel ??= model
     this.pendingModel = null
     const pick = this.unsentPick
     this.unsentPick = null
     if (!pick) return
-    // A pick of the other engine continues the chat there; a pick of this
-    // engine is sent only if the chat did not start on it already.
     const otherEngine = !!pick.picked && pick.picked !== this.getEngine()
     if (otherEngine || (sameEngine && model !== pick.model)) this.changeModel(pick.model, pick.picked, pick.shownTurn)
   }
@@ -2189,6 +2122,7 @@ export class ConnectionManager {
   /** Resume a previous session by conversationId. */
   resume(conversationId: string): void {
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
+    const host = this.sessionHost ??= ConnectionManager.hostTools?.current
     this.send({
       type: 'session:resume',
       ...(this.config.engine ? { engine: this.config.engine } : {}),
@@ -2202,12 +2136,10 @@ export class ConnectionManager {
       protocolVersion: CLIENT_STREAM_PROTOCOL,
       history: { mode: 'paged' },
       ...(basePrompt ? { basePrompt } : {}),
-      ...(ConnectionManager.hostDeclaration ? { host: ConnectionManager.hostDeclaration } : {}),
+      ...(host ? { host } : {}),
     })
   }
 
-  /** Request raw JSONL file content from the server for download.
-   *  Resolves with the file content or an error. */
   /** Point the mirror at this conversation's file. Cheap and idempotent — the
    *  conversation id can be learned more than once (resume, restart). */
   private ensureMirror(): void {
@@ -2237,12 +2169,12 @@ export class ConnectionManager {
     return cursor ?? null
   }
 
-  /** The tail of the local copy, for painting the chat before the network
-   *  answers at all. */
   async readMirrorTail(maxRecords: number): Promise<unknown[]> {
     this.ensureMirror()
-    if (!(await this.mirror?.readCursor())) return []
-    return (await this.mirror?.readTail(maxRecords)) ?? []
+    const { mirror, conversationId } = this
+    if (!mirror || !(await mirror.readCursor()) || mirror !== this.mirror) return []
+    const rows = await mirror.readTail(maxRecords)
+    return mirror === this.mirror && conversationId === this.conversationId ? rows : []
   }
 
   /** Serve the page of records just OLDER than `beforePos` (the webview's oldest
@@ -2250,30 +2182,29 @@ export class ConnectionManager {
    *  a DEDICATED channel — the renderer prepends them as-is (they are already in
    *  file order and entirely older than the window), never re-sorting the store.
    *  The server owns byte positions; the disk mirror is a fallback while offline. */
-  async loadOlderPage(beforePos: number, count: number): Promise<void> {
+  async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> {
+    const fromTs = range?.fromTs ?? '', toTs = range?.toTs ?? ''
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.sendRaw({
-        type: 'jsonl:segment-request',
-        ...(this.requestedSegment ?? { fromTs: '', toTs: '' }),
-        beforePos,
-        paged: true,
-      })
+      this.sendRaw({ type: 'jsonl:segment-request', fromTs, toTs, beforePos, paged: true })
       return
     }
-    this.ensureMirror()
+    if (!range) this.ensureMirror()
+    const mirror = this.mirror, conversation = this.conversationId
     // Offline, an empty page is not the start of the history: the mirror may
     // not hold that range, or cannot be read. Say so, and the chat asks again.
     let records: unknown[] = []
     try {
-      records = (await this.mirror?.readRange(beforePos, count)) ?? []
+      // The local tail has no authoritative compact boundaries.
+      if (!range) records = (await mirror?.readRange(beforePos, count)) ?? []
     } catch (error) {
       console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
     }
+    if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return
     this.window.webContents.send('jsonl:older-page', this.tabId, {
       beforePos,
       records,
       ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
-      ...(this.requestedSegment ?? {}),
+      fromTs, toTs,
     })
   }
 
@@ -2293,10 +2224,7 @@ export class ConnectionManager {
    *  and may not hold an old range); the response arrives on `jsonl:segment-response`
    *  and is forwarded to the renderer. Empty fromTs = from the start; empty
    *  toTs = to the newest. */
-  private requestedSegment: { fromTs: string; toTs: string } | null = null
-
   loadSegment(fromTs: string, toTs: string): void {
-    this.requestedSegment = { fromTs, toTs }
     this.sendRaw({ type: 'jsonl:segment-request', fromTs, toTs, paged: true })
   }
 
@@ -2309,9 +2237,10 @@ export class ConnectionManager {
     this.sendRaw({ type: 'jsonl:subagent-select', agentId })
   }
 
-  requestJsonlDownload(agentId?: string): Promise<DownloadResult> {
-    // The caller shows this result: a failed download is never a silent button.
-    return this.download.request(agentId)
+  requestJsonlDownload(target: string, agentId?: string): Promise<DownloadResult> {
+    if (this.identityHold || this.ws?.readyState !== WebSocket.OPEN)
+      return Promise.resolve({ error: 'Connect to the session before downloading its transcript' })
+    return this.download.request(target, agentId, this.ws)
   }
 
   // ─── Private ────────────────────────────────────────────
@@ -2363,11 +2292,11 @@ export class ConnectionManager {
       return
     }
     if (msg.type === 'session:handoff') {
-      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable)
+      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable, true)
       return
     }
     if (msg.type === 'session:closed') {
-      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish()
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(undefined, true)
       return
     }
     if (msg.type === 'session:closing') return
@@ -2400,8 +2329,12 @@ export class ConnectionManager {
       return
     }
     if (msg.type === 'session:output' && this.state.status !== 'authenticated') return
+    if (msg.type === 'session:activity' || msg.type === 'streaming:entry' || msg.type === 'streaming:delta' || msg.type === 'streaming:status' ||
+        msg.type === 'session:model-changed' || msg.type === 'session:codex-collaboration' ||
+        msg.type === 'session:claude-permissions' || (msg.type === 'codex:auth' && msg.sessionId !== undefined)) {
+      if (this.state.status !== 'authenticated' || !msg.sessionId || msg.sessionId !== this.state.sessionId) return
+    }
     if (this.identityHold && msg.type !== 'session:created' && msg.type !== 'session:error') return
-
     if (
       (msg.type === 'jsonl:entries' || msg.type === 'jsonl:status' || msg.type === 'jsonl:subagent-entries') &&
       msg.revision !== undefined
@@ -2416,20 +2349,21 @@ export class ConnectionManager {
       if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return
     }
 
-    if (msg.type === 'session:created' && this.configWait) {
-      if (msg.cliPending && this.configWait.sock === this.ws) {
-        this.configWait.held = true
+    if (msg.type === 'session:config-request' || msg.type === 'session:created') {
+      const wait = this.configWait
+      if (wait && wait.sock === this.ws && (msg.type === 'session:config-request' || msg.cliPending)) {
+        wait.held = true
+        if (msg.type === 'session:config-request') wait.attachId = msg.attachId
         this.sendConfigReady()
-      } else this.configWait = null
+      } else if (msg.type === 'session:created') this.configWait = null
+      if (msg.type === 'session:config-request') return
     }
     if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
       this.hibernating = false
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
-    if (msg.type === 'session:activity' && typeof (msg as any).hibernation === 'string') {
-      this.hibernating = (msg as any).hibernation !== 'awake'
-    }
+    if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
     if (msg.type === 'commands:request') {
       this.send({
         type: 'commands:report',
@@ -2437,7 +2371,7 @@ export class ConnectionManager {
           calls: [...this.pendingMcpCalls]
             .filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner)
             .slice(0, 128)
-            .map(([id, call]) => ({ id, output: call.output ?? '' })),
+            .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
           shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner),
         },
       })
@@ -2456,6 +2390,14 @@ export class ConnectionManager {
         id: msg.id,
         output: msg.output,
       })
+      return
+    }
+    if (msg.type === 'mcp:todo-result') {
+      this.pendingMcpCalls.get(msg.requestId)?.finishTaskHook?.(msg.allowed, msg.reason)
+      return
+    }
+    if (msg.type === 'mcp:permission-result') {
+      this.pendingMcpCalls.get(msg.requestId)?.finishPermissionHook?.(msg.ask, msg.reason)
       return
     }
     if (msg.type === 'mcp:cancel') {
@@ -2539,7 +2481,7 @@ export class ConnectionManager {
     handleServerMessage(msg, {
       window: this.window,
       tabId: this.tabId,
-      batcher: this.batcher,
+      batcher: this.batcher, activity: this.activity,
       markConsoleFrame: (total) =>
         typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
       setState: (s) => this.setState(s),
@@ -2566,9 +2508,6 @@ export class ConnectionManager {
           nextRetryAt: undefined,
           retryAttempt: undefined,
         })
-      },
-      setLastModel: (m) => {
-        this.lastModel = m
       },
       setSettingsDir: (d) => {
         this.settingsDir = d
@@ -2606,12 +2545,7 @@ export class ConnectionManager {
       noteIdentityConfirmed: () => {
         this.noteIdentityConfirmed()
       },
-      clearJsonlCache: () => {
-        this.cachedJsonlEntries = []
-        this.cachedSubagentEntries.clear()
-        this.cachedJsonlStatus = null
-        this.cachedStreamingEntry = null
-      },
+      clearJsonlCache: () => this.clearJsonlCache(),
       noteTranscriptFingerprint: (head) => {
         // Records only start being mirrored once we know WHICH file they belong
         // to — a copy with no identity could never be proven a prefix later, so
@@ -2644,30 +2578,19 @@ export class ConnectionManager {
       appendDownloadChunk: (frame) => this.download.chunk(frame),
       endDownload: (frame) => this.download.end(frame),
       pushJsonlCache: (entries, replay) => {
-        // Only records the cache does not hold; costs the batch, not the cache.
-        this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
-        // Persist as they arrive. Never a bulk dump: an append-only mirror can
-        // be resumed after a crash, and writing the whole transcript at once is
-        // exactly the stall this is meant to remove.
-        //
-        // ТОЛЬКО живой хвост: реплейные батчи (replay:true) приходят вне
-        // файла-порядка (tail-preview и emitRangeFromEnd шлют ХВОСТ первым) —
-        // append по ним прыгал курсором на конец файла, и всё, что реплей не
-        // успел дослать до следующего рестарта PTY, навсегда отсекалось
-        // фильтром «_pos >= cursor» (прод: «моё сообщение не отрисовалось»,
-        // дыра строк 7092-7116). Историю зеркалу отдаёт rewriteInOrder на
-        // replayComplete — целиком и в порядке файла.
+        const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
+        if (added.length) {
+          this.chatWindow.append(added)
+          this.toolOrder = undefined
+          this.todos.historyChanged()
+        }
+        // Append only live rows. Replay arrives tail-first, so advancing the cursor
+        // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
         if (!replay && this.mirrorHead)
           void this.mirror?.append(entries as { _pos?: number; uuid?: string }[], this.mirrorHead)
       },
       getCachedJsonl: () => this.cachedJsonlEntries,
-      setCachedStreamingEntry: (e) => {
-        this.cachedStreamingEntry = e
-      },
-      getCachedStreamingEntry: () => this.cachedStreamingEntry,
-      appendCachedStreamingDelta: (delta) => {
-        appendStreamingText(this.cachedStreamingEntry, delta)
-      },
+      streams: this.streams,
       pushSubagentCache: (key, agentName, agentId, entries) => {
         this.cachedSubagentEntries.push(key, agentName, agentId, entries)
       },
@@ -2676,10 +2599,13 @@ export class ConnectionManager {
       },
       isRendererMuted: () => this.rendererMuted,
       setSegmentIndex: (index) => {
-        this.lastSegmentIndex = index
+        // Count-only updates omit unchanged agent metadata. Keep it for a newly opened panel.
+        this.lastSegmentIndex = index && this.lastSegmentIndex?.agentRows
+          ? { agentRows: this.lastSegmentIndex.agentRows, ...index } : index
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
+        syncWorkspacePermission(this.getSessionId(), this.permissionMode, msg => this.sendRaw(msg))
         if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
         this.applyPermissionChoice()
         const sessionId = this.state.sessionId
@@ -2740,8 +2666,8 @@ export class ConnectionManager {
           if (!value?.reason) this.applyPermissionChoice()
         }
       },
-      noteCollaboration: (value, id) => {
-        if (!id || id === this.getSessionId()) {
+      noteCollaboration: (value) => {
+        if (!value || this.engineModes() === 'collaboration') {
           const previous = this.codexCollaboration?.selected
           this.codexCollaboration = value
           // A chat now on an engine without session modes has nothing to wait for.
@@ -2765,40 +2691,52 @@ export class ConnectionManager {
               },
         )
       },
-      noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
+      noteSessionEngine: (engine, model) => {
+        // A reconnect can replace a lost switch receipt. The old CLI's
+        // session:started during startup cannot confirm or reject a switch.
+        if (msg.type === 'session:created' && engine) this.settleEngineSwitch(engine === this.config.engine)
+        this.noteSessionEngine(engine, model)
+      },
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
       notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
       notifySessionInfo: (effort, model) => {
         // Снимок для claude-bridge.getSessionInfo (тест-команды).
         if (effort) this.lastEffort = effort
+        // The server queues changes at its CLI startup gate. Send before
+        // notifyAuthenticated drains the user's first message into that gate.
+        if (this.unsentEffort && (msg.type === 'session:created' || msg.type === 'session:started')) {
+          if (this.unsentEffort === effort) this.unsentEffort = undefined
+          else this.changeEffort(this.unsentEffort)
+        }
         if (model) this.lastModel = model
         ConnectionManager.onSessionInfo?.(this.tabId, effort, model)
       },
       notifyTreeUpdate: (tree) => {
-        if (ConnectionManager.enrichTree) ConnectionManager.enrichTree(tree)
         ConnectionManager.lastTree = tree
-        this.window.webContents.send('tree-update', tree)
+        this.window.webContents.send('tree-update', ConnectionManager.currentTree())
       },
       trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
         this.idleTracker.track(rawTitle, isWorking, hookDriven),
       noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
-      notifyActivity: (working, hookDriven) => ConnectionManager.onActivity?.(this.tabId, working, hookDriven),
+      notifyActivity: (working, hookDriven) => {
+        if (hookDriven && !working) this.stopImageProgress()
+        ConnectionManager.onActivity?.(this.tabId, working, hookDriven)
+      },
       handleMcpCall: (m) => {
-        if (m.toolName !== 'ListWorkspaceSkills') {
-          void runMcpCall(this.mcpCallCtx(), m)
-          return
-        }
+        if (m.toolName !== 'ListWorkspaceSkills') return void runMcpCall(this.mcpCallCtx(), m)
         const config = this.config
         const conversation = this.conversationId
-        // Freshness is best effort: a failed publication lists the current snapshot.
-        void refreshComponents(config.serverUrl, config.token, config.cwd)
-          .catch((error) => console.warn(`[sync] Component publication failed before listing skills: ${String(error)}`))
-          .then(() => {
-            if (this.disposed || this.config !== config || this.conversationId !== conversation)
-              throw new Error('Conversation changed while publishing components')
-            return runMcpCall(this.mcpCallCtx(), m)
-          })
-          .catch((error) => this.denyMcp(m.requestId, String(error)))
+        const session = this.mcpSessionId
+        void runMcpCall(this.mcpCallCtx(), m, async () => {
+          // An initial conversation id may arrive during publication.
+          const changed = () => this.disposed || this.config !== config || this.mcpSessionId !== session ||
+            (conversation !== null && this.conversationId !== conversation)
+          if (changed()) throw new Error('Conversation changed before publishing components')
+          // Freshness is best effort: a failed publication lists the current snapshot.
+          await refreshComponents(config.serverUrl, config.token, config.cwd)
+            .catch((error) => console.warn('[sync] Component publication failed before listing skills', String(error)))
+          if (changed()) throw new Error('Conversation changed while publishing components')
+        })
       },
       handleHookExecute: (m) => {
         void runHookExecute(this.mcpCallCtx(), m)
@@ -2811,12 +2749,12 @@ export class ConnectionManager {
     }
   }
 
-  /** Build the McpCallCtx bag once — wraps the bits of class state the
-   *  pipeline helpers need to peek at. */
   private mcpCallCtx(): McpCallCtx {
     return {
       workingDirectory: () => tabWorkingDirectory(this.config.cwd),
       commandOwner: () => this.mcpTaskOwner,
+      todos: this.todos,
+      availableTools: this.sessionHost?.tools,
       window: this.window,
       tabId: this.tabId,
       send: (m) => this.send(m),
@@ -2827,7 +2765,7 @@ export class ConnectionManager {
       pendingPermissions: this.pendingPermissions,
       permissionMode: () => this.permissionMode,
       permissionManager: this.permissionManager,
-      denyMcp: (id, reason) => this.denyMcp(id, reason),
+      denyMcp: (requestId, reason) => void this.deliverMcpResult({ type: 'mcp:denied', requestId, reason }),
     }
   }
 
@@ -2835,11 +2773,6 @@ export class ConnectionManager {
    *  connection is open. */
   private send(msg: ClientMessage): void {
     this.trySend(msg)
-  }
-
-  /** Whether a message (other than a resume) would reach the server now. */
-  private canSend(): boolean {
-    return !this.identityHold && this.ws?.readyState === WebSocket.OPEN
   }
 
   /** Whether the message was handed to an open socket of this session. */
@@ -2901,9 +2834,9 @@ export class ConnectionManager {
     const refusal = stickyRefusal(this.state.refusal, state, this.intentionalDisconnect)
     if (refusal !== state.refusal) state = { ...state, refusal }
     if (state.inputBytes === undefined && this.state.inputBytes !== undefined) state = { ...state, inputBytes: this.state.inputBytes }
+    if (state.status !== 'authenticated' || state.sessionId !== this.state.sessionId) this.stopImageProgress()
     this.state = state
     this.stateRevision++
-    // Session confirmed — the establish watchdog did its job; disarm + reset.
     if (state.status === 'authenticated') {
       this.clearEstablishTimer()
       this.establishFailures = 0
@@ -2914,6 +2847,7 @@ export class ConnectionManager {
               this.abandonMcpCall(id)
             }
           }
+          this.todos = this.todos.nextSession()
           this.recentMcpCalls.clear()
         }
         this.mcpSessionId = state.sessionId
@@ -2925,6 +2859,10 @@ export class ConnectionManager {
       this.commands.reset()
       // Both an explicit disconnect and transport loss cancel unanswered asks.
       // Reattach may deliver the denial, but cannot reopen the old approval.
+      for (const call of this.pendingMcpCalls.values()) {
+        call.finishPermissionHook?.(false, 'Permission request disconnected')
+        call.finishTaskHook?.(false, 'Permission request disconnected')
+      }
       for (const resolve of this.pendingPermissions.values()) resolve('disconnected')
     }
     const rendererState = this.getState()
@@ -2979,8 +2917,9 @@ export class ConnectionManager {
     if (code === SESSION_TAKEN_CLOSE_CODE) this.heldRefusal = SESSION_TAKEN_NOTICE
     this.setState({
       status: 'disconnected',
-      error: reason ? `Connection closed: ${code} ${reason}` : undefined,
+      error: reason ? `Connection closed (code ${code})` : undefined,
       closeCode: code,
+      transportFailure: code === 1006 ? this.state.transportFailure : undefined,
     })
     this.scheduleReconnect()
   }
@@ -3015,6 +2954,7 @@ export class ConnectionManager {
       // was indistinguishable from a stalled one.
       nextRetryAt: Date.now() + delay,
       retryAttempt: this.reconnectAttempt,
+      transportFailure: this.state.transportFailure,
     })
 
     this.reconnectTimer = setTimeout(() => {

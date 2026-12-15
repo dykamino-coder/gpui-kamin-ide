@@ -125,6 +125,27 @@ it('a new plan replaces one the CLI no longer waits for', async () => {
   expect([...session.pendingElicitations.values()].map((request) => request.message)).toEqual(['second'])
 })
 
+it.each(['antigravity', 'codex'] as const)('late Claude hooks cannot replace or dismiss the %s plan', async (engine) => {
+  const session = claude()
+  session.engine = engine
+  session.launchConfig = { permissionMode: 'plan' } as PtySession['launchConfig']
+  const driver = { planModeGateway: vi.fn() } as unknown as EngineDriver
+  const abort = new AbortController()
+  const pending = runPlanModeTool(session, driver, 'ExitPlanMode', { plan: 'Gateway' }, abort.signal)
+  const original = card(session)
+  expect(original.message).toBe('Gateway')
+  endNativePlanApproval(session)
+  expect(card(session)).toBe(original)
+  const late = answerNativePlanApproval(session, exitPlan(), abort.signal)
+  expect(session.pendingElicitations.size).toBe(1)
+  expect(card(session)).toBe(original)
+  abort.abort()
+  await expect(late).resolves.toBeUndefined()
+  expect((await pending).isError).toBe(true)
+  expect(session.pendingElicitations.size).toBe(0)
+  expect(driver.planModeGateway).not.toHaveBeenCalled()
+})
+
 it('a gateway plan approval also returns to the mode before Plan', async () => {
   const session = {
     id: 'g',

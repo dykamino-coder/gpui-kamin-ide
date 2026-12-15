@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineDriver, SettingsOutcome } from './engine-driver'
 import type { PtySession } from '../types/pty'
+import { setSessionPromptReady, clearSessionInputState } from './session-input-coordinator'
 import { deferSettings } from './deferred-settings'
 
 describe('one desired settings record', () => {
@@ -31,6 +32,38 @@ describe('one desired settings record', () => {
   afterEach(() => vi.useRealTimers())
   const pick = (change: Parameters<typeof deferSettings>[2], owns = () => true) =>
     deferSettings(session, driver, change, owns, apply)
+
+  it('cancels a deferred effort restart when the user returns to the live level', async () => {
+    pick({ effort: 'low' })
+    pick({ effort: 'high' })
+    vi.mocked(driver.changeSettings).mockResolvedValueOnce({ kind: 'applied' })
+    busy = false
+    await vi.advanceTimersByTimeAsync(100)
+    expect(apply.mock.calls).toEqual([[{ kind: 'applied' }]])
+  })
+
+  it('applies on the first idle signal without waiting for the fallback timer', async () => {
+    pick({ effort: 'medium' })
+    setSessionPromptReady(session, true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(apply).not.toHaveBeenCalled()
+    busy = false
+    setSessionPromptReady(session, true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(apply).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(apply).toHaveBeenCalledOnce()
+  })
+
+  it('drops a pending pick when its input coordinator closes', async () => {
+    pick({ effort: 'medium' })
+    clearSessionInputState(session)
+    busy = false
+    await vi.advanceTimersByTimeAsync(200)
+    expect(apply).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
 
   it('merges later effort with the latest model into one restart', async () => {
     pick({ model: 'first' })

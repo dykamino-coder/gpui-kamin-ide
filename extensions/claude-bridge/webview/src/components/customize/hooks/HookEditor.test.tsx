@@ -1,0 +1,55 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
+import { HookEditor } from './HookEditor'
+
+const root = document.createElement('div')
+const hooksSave = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
+vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => ({ hooksSave }) }))
+
+afterEach(() => {
+  act(() => render(null, root))
+  vi.clearAllMocks()
+})
+
+function open(event: string) {
+  const initial = { event, handler: { type: 'command', command: 'echo ok' } }
+  act(() => render(<HookEditor initial={initial} onSave={vi.fn()} onCancel={vi.fn()} />, root))
+}
+
+it.each([
+  ['PostToolUse', 'Native', 'Bridge', 'Native'],
+  ['PermissionRequest', 'Native', 'Bridge', 'Bridge'],
+  ['TaskCreated', 'Native', 'Bridge', 'Bridge'],
+  ['TaskCompleted', 'Native', 'Bridge', 'Bridge'],
+  ['TeammateIdle', 'Native', 'Bridge', 'Bridge'],
+  ['FileChanged', 'Native', 'Unavailable', 'Unavailable'],
+  ['BridgeReconnect', 'Bridge', 'Bridge', 'Bridge'],
+  ['MicAudioDetected', 'Unavailable', 'Unavailable', 'Unavailable'],
+  ['AutoUpdateAvailable', 'Unavailable', 'Unavailable', 'Unavailable'],
+])('shows execution support for %s', (event, claude, codex, agy) => {
+  open(event)
+  expect(root.textContent).toContain('Claude · ' + claude)
+  expect(root.textContent).toContain('ChatGPT · ' + codex)
+  expect(root.textContent).toContain('Antigravity · ' + agy)
+})
+
+it('sends the original selection and does not tokenize literal arguments again', async () => {
+  const args = [' a b ', '', 'line one\\nline two']
+  const original = { event: 'Stop', matcher: 'old', handler: { type: 'command', command: 'node', args } }
+  const index = { matcherIdx: 1, handlerIdx: 2 }
+  act(() => render(<HookEditor initial={{ ...original, index }} onSave={vi.fn()} onCancel={vi.fn()} />, root))
+  const save = Array.from(root.querySelectorAll('button')).find(b => b.textContent === 'Save')
+  await act(async () => { save!.click() })
+  expect(hooksSave).toHaveBeenCalledWith(expect.objectContaining({ original, index, handler: expect.objectContaining({ args }) }))
+})
+
+it('preserves an unrecognized event in the selector and save request', async () => {
+  open('LegacyEvent')
+  expect(root.querySelector('button')?.textContent).toContain('LegacyEvent')
+  expect(root.textContent).toContain('Unknown event')
+  const save = Array.from(root.querySelectorAll('button')).find(b => b.textContent === 'Save')
+  await act(async () => { save!.click() })
+  expect(hooksSave).toHaveBeenCalledWith(expect.objectContaining({ event: 'LegacyEvent' }))
+})

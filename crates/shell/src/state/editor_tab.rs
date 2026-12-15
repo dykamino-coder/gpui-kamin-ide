@@ -12,6 +12,9 @@ pub struct EditorTab {
     /// Буфер менялся после последней синхронизации зеркала.
     pub minimap_stale: bool,
     pub dirty: bool,
+    pub(crate) base: Option<crate::editor_file::Revision>,
+    /// Подтверждение закрытия относится только к показанной версии буфера.
+    pub(crate) edit_revision: u64,
     /// EOL файла на момент открытия ("LF"|"CRLF") — статус-бар.
     pub eol: &'static str,
     /// Последняя активность таба — LRU-вытеснение при лимите 12.
@@ -19,4 +22,10 @@ pub struct EditorTab {
     /// Pinned: всегда слева, LRU не выселяет.
     pub pinned: bool,
     pub(crate) _sub: gpui::Subscription,
+}
+
+impl EditorTab {
+    pub(super) fn revision(&self) -> (gpui::EntityId, u64) {
+        (self.input.entity_id(), self.edit_revision)
+    }
 }

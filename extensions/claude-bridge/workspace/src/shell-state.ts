@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { replaceState } from './atomic-state.js'
 import { applyShellOperation, defaultShellState, validateShellState } from '../../webview/shared/workspace-shell.js'
 import type { WorkspaceBackend, ClientView } from './protocol.js'
 
@@ -23,18 +24,18 @@ export function withWorkspaceShell(backend: WorkspaceBackend, file?: string): Wo
         if (frame.kind !== 'invoke' || !['workspace:shell:get', 'workspace:shell:update'].includes(frame.channel)) {
           await inner.receive(frame); return
         }
+        let result = state
         try {
           if (frame.channel === 'workspace:shell:update') {
             const next = applyShellOperation(state, frame.args[0])
             if (file) {
               fs.mkdirSync(path.dirname(file), { recursive: true })
-              fs.writeFileSync(file + '.tmp', JSON.stringify(next), { mode: 0o600 })
-              fs.renameSync(file + '.tmp', file)
+              replaceState(file, JSON.stringify(next))
             }
-            state = next
-            await Promise.allSettled([...views].map(v => v.postMessage({ kind: 'event', channel: 'workspace:shell:state', args: [state] })))
+            result = state = next
+            await Promise.allSettled([...views].map(v => v.postMessage({ kind: 'event', channel: 'workspace:shell:state', args: [next] })))
           }
-          if (!closed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result: state })
+          if (!closed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
         } catch {
           if (!closed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: false, error: 'Workspace layout could not be saved' })
         }

@@ -1,54 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createBridgeClient, type AgentEngine, type BridgeSocketLike } from '../src/index'
-
-// A scripted socket peer: frames the client sends and frames the host pushes.
-function fakeHost() {
-  const sockets: (BridgeSocketLike & {
-    sent: any[]
-    push(frame: unknown): void
-    open(): void
-    drop(code: number): void
-  })[] = []
-  const createSocket = (url: string) => {
-    assert.equal(url, 'wss://studio.test/bridge')
-    const socket = {
-      readyState: 0,
-      bufferedAmount: 0,
-      sent: [] as any[],
-      onopen: null as any,
-      onclose: null as any,
-      onmessage: null as any,
-      onerror: null as any,
-      send(text: string) {
-        socket.sent.push(JSON.parse(text))
-      },
-      close() {
-        socket.readyState = 3
-      },
-      open() {
-        socket.readyState = 1
-        socket.onopen?.({})
-      },
-      push(frame: unknown) {
-        socket.onmessage?.({ data: JSON.stringify(frame) })
-      },
-      drop(code: number) {
-        socket.readyState = 3
-        socket.onclose?.({ code })
-      },
-    }
-    sockets.push(socket as never)
-    return socket as never
-  }
-  return { sockets, createSocket }
-}
-const event = (channel: string, ...args: unknown[]) => ({ kind: 'event', channel, args })
-const options = (host: ReturnType<typeof fakeHost>) => ({
-  origin: 'https://studio.test',
-  createSocket: host.createSocket,
-  fileViewIdentity: { get: () => undefined, set: () => {} },
-})
+import { createBridgeClient, type AgentEngine } from '../src/index'
+import { event, fakeHost, options } from './fake-host'
 
 for (const engine of [undefined, 'claude', 'codex', 'antigravity'] satisfies (AgentEngine | undefined)[])
   test(`session creation and resume preserve the selected engine (${engine ?? 'default'})`, async () => {
@@ -117,7 +70,7 @@ test('connect, sync snapshot, typed sends and event facade use the existing fram
   const entries: unknown[] = []
   client.onJsonlEntries((tab, list) => entries.push([tab, list.length]))
   const synced = client.sync()
-  assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'workspace:sync', args: [] })
+  assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }] })
   host.sockets[0].push(event('workspace:snapshot-start', [{ id: 'tab-1' }], 'tab-1'))
   host.sockets[0].push(event('jsonl-entries', 'tab-1', [{ type: 'user' }, { type: 'assistant' }]))
   host.sockets[0].push(event('workspace:snapshot-end'))
@@ -162,6 +115,26 @@ test('connect, sync snapshot, typed sends and event facade use the existing fram
   client.disconnect()
   assert.equal(client.connectionState, 'closed')
   assert.throws(() => client.submitPrompt('tab-1', 'late'), /disconnected/)
+})
+
+test('targets the tab that owns each prompt, including dismissals without content', async () => {
+  const host = fakeHost()
+  const client = createBridgeClient(options(host))
+  const connected = client.connect()
+  const socket = host.sockets[0]
+  socket.open()
+  await connected
+  client.respondPermission('same', 'allow_once', 'a')
+  client.answerQuestion('same', 'done', 'b')
+  client.respondElicitation('same', 'dismiss', undefined, 'a')
+  client.respondElicitation('same', 'accept', { response: 'yes' }, 'b')
+  assert.deepEqual(socket.sent.filter(frame => frame.kind === 'send').map(frame => [frame.channel, ...frame.args]), [
+    ['permission-response', 'same', 'allow_once', 'a'],
+    ['ask-user-response', 'same', 'done', 'b'],
+    ['elicitation-response', 'same', 'dismiss', null, 'a'],
+    ['elicitation-response', 'same', 'accept', { response: 'yes' }, 'b'],
+  ])
+  client.disconnect()
 })
 
 test('chat controls, prompts, subagents and monitors map onto the host channels', async () => {
@@ -411,7 +384,8 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   const seen: unknown[] = []
   const stops = [
     client.mcp.onServersChanged((servers) => seen.push(['servers', servers.length])),
-    client.mcp.onActivity((tab, activity) => seen.push(['activity', tab, activity.toolName, activity.status])),
+    client.mcp.onActivity((tab, activity) => seen.push(['activity', tab, activity.toolName, activity.status,
+      activity.status === 'failed' ? activity.result : undefined])),
     client.plugins.onMarketplaceUpdated((update) => seen.push(['marketplace', update.name, update.ok])),
     client.plugins.onBrowseProgress((progress) => seen.push(['browse', progress.done, progress.total])),
     client.plugins.onHooksAwaitingApproval((pending) =>
@@ -419,23 +393,20 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
     ),
   ]
   socket.push(event('mcp-servers-changed', [server]))
-  socket.push(
-    event('mcp-activity', 'tab-1', { requestId: 'r1', toolName: 'Bash', input: {}, timestamp: 1, status: 'pending' }),
-  )
+  const callInfo = { requestId: 'r1', toolName: 'Bash', input: {} }
+  socket.push(event('mcp-activity', 'tab-1', { ...callInfo, timestamp: 1, status: 'pending' }))
+  socket.push(event('mcp-activity', 'tab-1', { ...callInfo, timestamp: 2, status: 'failed', result: 'timed out' }))
   socket.push(event('marketplaces:updated', { name: 'm', ok: true }))
   socket.push(event('plugins:browse-progress', { marketplace: 'm', done: 1, total: 4, current: 'p' }))
-  socket.push(
-    event('plugin-hooks:awaiting-approval', {
-      pluginId: 'p@m',
-      hooks: [{ event: 'Stop', handler, hash: 'h1' }],
-      approvedHashes: [],
-    }),
-  )
+  socket.push(event('plugin-hooks:awaiting-approval', {
+    pluginId: 'p@m', hooks: [{ event: 'Stop', handler, hash: 'h1' }], approvedHashes: [],
+  }))
   for (const stop of stops) stop()
   socket.push(event('mcp-servers-changed', []))
   assert.deepEqual(seen, [
     ['servers', 1],
-    ['activity', 'tab-1', 'Bash', 'pending'],
+    ['activity', 'tab-1', 'Bash', 'pending', undefined],
+    ['activity', 'tab-1', 'Bash', 'failed', 'timed out'],
     ['marketplace', 'm', true],
     ['browse', 1, 4],
     ['approval', 'p@m', 1],
@@ -477,7 +448,7 @@ test('preview state is pushed, replayed to late subscribers and survives reconne
   assert.equal(host.sockets[1].sent.filter((frame) => frame.kind === 'invoke').length, 0)
   assert.deepEqual(
     host.sockets[1].sent.filter((frame) => frame.kind === 'send'),
-    [{ kind: 'send', channel: 'workspace:sync', args: [] }],
+    [{ kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }] }],
   )
   host.sockets[1].push(event('workspace:preview-state', { ...state, build: 'b2' }))
   assert.deepEqual(seen, ['b1', 'b2'])
@@ -545,6 +516,24 @@ test('createTab names the tab before asking and undoes a create that failed or a
     await assert.rejects(created)
     assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'tab:close', args: [minted] })
   }
+  client.disconnect()
+})
+
+test('a failed resume never sends cleanup to a replacement connection', async () => {
+  const host = fakeHost()
+  const client = createBridgeClient(options(host))
+  const first = client.connect()
+  host.sockets[0].open()
+  await first
+  const resumed = client.resumeSession('conversation')
+  const request = host.sockets[0].sent.filter((frame) => frame.kind === 'invoke').at(-1)
+  host.sockets[0].push({ kind: 'invoke-reply', id: request.id, generation: request.generation, ok: false, error: 'refused' })
+  client.disconnect()
+  const second = client.connect()
+  host.sockets[1].open()
+  await second
+  await assert.rejects(resumed, /refused/)
+  assert.equal(host.sockets[1].sent.some((frame) => frame.channel === 'tab:close'), false)
   client.disconnect()
 })
 

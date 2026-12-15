@@ -43,7 +43,7 @@ describe('tool bursts across CLI service records', () => {
     expect(grouped.map(e => e.type)).toEqual(['tool_group', 'user', 'system'])
     expect(grouped[0]._groupEntries?.filter(e => e.type === 'assistant').map(e => e.message?.id)).toEqual(['msg-Read', 'msg-Bash', 'msg-Edit', 'msg-TaskOutput'])
     expect(grouped[1]).toBe(notice)
-    expect(entryIsVisible(notice, { uuidsInRange: null, range: undefined, entries: records, toolResults: undefined, isLatestSegment: true, chainUuids: null })).toBe(true)
+    expect(entryIsVisible(notice, { toolResults: undefined, isLatestSegment: true, chainUuids: null })).toBe(true)
   })
   it.each([entry('Human prompt'), { type: 'assistant', message: { content: [{ type: 'text', text: 'Explanation' }] } }, { type: 'system', subtype: 'compact_boundary' }])('preserves conversation boundaries', boundary => {
     expect(groupConsecutiveToolCalls([tool('Read'), boundary as JsonlEntryData, tool('Bash')]).filter(e => e.type === 'tool_group')).toHaveLength(2)

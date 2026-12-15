@@ -1,5 +1,5 @@
-import type { JSX } from 'preact'
-import { useRef, useState, useEffect } from 'preact/hooks'
+import type { ComponentChildren, JSX } from 'preact'
+import { useRef, useState, useEffect, useMemo } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { useSlashAutocomplete } from '../../hooks/useSlashAutocomplete'
 import { useInputHistory } from '../../hooks/useInputHistory'
@@ -7,6 +7,7 @@ import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useVoiceInput } from '../../hooks/useVoiceInput'
 import { tabHibernation, setTabHibernation } from '../../signals/ui'
 import { turnBusy } from '../../lib/turn-busy'
+import { jsonlEntriesByTab } from '../../signals/jsonl-store'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
@@ -24,6 +25,7 @@ import { InputControls } from './InputControls'
 import { SlashAutocomplete } from './SlashAutocomplete'
 import { ScrollDownPill } from './ScrollDownPill'
 import { ActiveFileStatusBar } from './ActiveFileStatusBar'
+import { RESUME_NOT_FOUND } from '../../../shared/resume-not-found'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
@@ -37,10 +39,7 @@ import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, draftSaveFailures, ownsDraft, retryDraftSave } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
-/** Dormant tabs this view already asked to attach. */
-const wokenDormant = new Set<string>()
-
-export function InputBar(): JSX.Element {
+export function InputBar({ children }: { children?: ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [hasText, setHasText] = useState(false)
@@ -49,7 +48,7 @@ export function InputBar(): JSX.Element {
 
   const [slashState, slashHandlers] = useSlashAutocomplete()
   useEscapeLayer(slashState.visible, escapePriority.completion, slashHandlers.hide, () => textareaRef.current)
-  const history = useInputHistory()
+  const history = useInputHistory(tabs.value)
   const { onPaste } = useClipboardPaste()
   const send = useTabSend(bridge)
 
@@ -91,6 +90,12 @@ export function InputBar(): JSX.Element {
   const isNotReady = isSwitching || isLoading || !draftReady
   // A restored chat that is not connected yet: its first keystroke wakes it.
   const waking = tab?.dormant === true
+  const wake = useMemo(() => ({ requested: false }), [tabId, waking])
+  function wakeDormant() {
+    if (!waking || !tabId || wake.requested) return
+    wake.requested = true
+    bridge.warmSession(tabId)
+  }
   useAppendToInputBridge(textareaRef, setHasText)
   useAutoFocusOnTabSwitch(tabId ?? undefined, textareaRef)
 
@@ -146,10 +151,7 @@ export function InputBar(): JSX.Element {
       if (gate === 'wait') {
         // Not silently: the send is held and goes once the chat has loaded.
         // A restored chat is woken by it too (text set without typing).
-        if (waking && !wokenDormant.has(tabId)) {
-          wokenDormant.add(tabId)
-          bridge.warmSession(tabId)
-        }
+        wakeDormant()
         setHeld((h) => (h?.tabId === tabId ? h : { tabId, steer, since: Date.now() }))
         return
       }
@@ -231,12 +233,12 @@ export function InputBar(): JSX.Element {
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && tabId) {
       const el = textareaRef.current
       if (!el) return
-      history.seedFromEntries(tabId, (window as any).__jsonlEntries?.[tabId] || [])
       const val = el.value
       const pos = el.selectionStart ?? 0
       const atFirstLine = val.slice(0, pos).indexOf('\n') === -1
       const atLastLine = val.slice(pos).indexOf('\n') === -1
       if (e.key === 'ArrowUp' && (val === '' || atFirstLine)) {
+        if (!isNotReady) history.seedFromEntries(tabId, jsonlEntriesByTab.peek().get(tabId) ?? [])
         const prev = history.navigate(tabId, 'up', val)
         if (prev !== null) {
           e.preventDefault()
@@ -273,21 +275,14 @@ export function InputBar(): JSX.Element {
     }
   }
 
-  function handleInput(value: string): void {
+  function handleInput(value: string, restored: boolean): void {
     slashHandlers.onInput(value)
-    setHasText(!!value.trim())
-    // Typing into a chat whose CLI the server stopped: start it now, so the
-    // message finds it (nearly) ready. Once per sleep; the server ignores it
-    // for a chat that is awake.
-    // A restored (dormant) chat attaches to its conversation on the same act.
-    if (tabId && value.trim() && tab?.dormant) {
-      // One wake per tab: the dormant flag clears only when the host's list
-      // update arrives, and every keystroke before that must not re-ask.
-      if (!wokenDormant.has(tabId)) {
-        wokenDormant.add(tabId)
-        bridge.warmSession(tabId)
-      }
-    } else if (tabId && value.trim() && tabHibernation.peek().get(tabId) === 'asleep') {
+    const typed = !!value.trim()
+    setHasText(typed)
+    // A synchronized draft resizes the prompt but only its author wakes the CLI.
+    if (restored || !tabId || !typed) return
+    if (waking) wakeDormant()
+    else if (tabHibernation.peek().get(tabId) === 'asleep') {
       setTabHibernation(tabId, 'waking')
       bridge.warmSession(tabId)
     }
@@ -307,8 +302,8 @@ export function InputBar(): JSX.Element {
       class={`input-bar${sendGate(connStatus, isNotReady, waking) !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
       id="input-bar"
       title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
-      style={{ position: 'relative' }}
     >
+      {children}
       {tab?.resumeNotFound && tabId && (
         <ResumeNotFoundNotice
           onNew={() => bridge.chooseNewConversation(tabId)}
@@ -321,7 +316,7 @@ export function InputBar(): JSX.Element {
         </div>
       )}
       {tabId && <KeptRefusalNotice bridge={bridge} tabId={tabId} input={() => textareaRef.current?.value ?? ''} />}
-      {connStatus === 'error' && tab?.error && (
+      {connStatus === 'error' && tab?.error && !(tab.resumeNotFound && tab.error === RESUME_NOT_FOUND) && (
         <ConnectionErrorNotice
           error={tab.error}
           onRetry={tabId && !tab.resumeNotFound ? () => bridge.retryStoredConversation(tabId) : undefined}

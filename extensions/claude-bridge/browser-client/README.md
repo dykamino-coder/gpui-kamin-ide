@@ -47,9 +47,9 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `onStreamingDelta` | event `streaming-delta` (only when the Bridge server streams for this credential) |
 | `onActivity` (busy/idle), `onUsage` (model, effort, context, limits) | events `session:activity`, `session:usage` |
 | `savedSessions()` | invoke `session:get-saved`; pass `conversationId` to `resumeSession` |
-| `onPermissionRequest`, `respondPermission(id, 'allow_once' \| 'allow_session' \| 'always' \| 'deny')` | event `permission-request`, send `permission-response` |
-| `onQuestion`, `answerQuestion(id, text)` | event `ask-user-question`, send `ask-user-response` |
-| `onElicitation`, `respondElicitation(id, action, content?)` | event `elicitation-request`, send `elicitation-response` |
+| `onPermissionRequest`, `respondPermission(id, 'allow_once' \| 'allow_session' \| 'always' \| 'deny', tab?)` | event `permission-request`, send `permission-response` |
+| `onQuestion`, `answerQuestion(id, text, tab?)` | event `ask-user-question`, send `ask-user-response` |
+| `onElicitation`, `respondElicitation(id, action, content?, tab?)` | event `elicitation-request`, send `elicitation-response` |
 | `setModel(tab, 'haiku')`, `setEffort(tab, 'low')`, `setToolPermissionMode(tab, 'ask')` | send `change-model`, `change-effort`, `change-permission-mode` |
 | `saveImage(base64, mime)`, `saveAttachment(base64, name)` → path | invoke `save-clipboard-image`, `save-dropped-file` |
 | `files.createDirectory(path)` → `{ created, path, mtimeMs }` | invoke `file-tree:create-dir` |
@@ -78,6 +78,14 @@ Channel names and argument shapes for the raw methods are the tables in
 `HookEntry` and the other types of these signatures are exported from the
 package; do not import engine paths.
 
+Use `respondPermission(requestId, decision, tabId)` to approve or decline
+execution on the workspace host. The compatibility channels
+`send('mcp-respond', requestId, result)` and `send('mcp-deny', requestId, reason)`
+settle a unique legacy permission prompt with a client-supplied outcome.
+They close the prompt without running the tool. The host ignores ambiguous
+IDs, late replies, preparation reads and tasks owned by a durable executor.
+After approval, the local executor owns the result through acknowledgement.
+
 Connection semantics are those of the KaminIDE browser UI:
 
 - `connect()` relies on the workspace session cookie. Sign-in is done by the
@@ -99,6 +107,13 @@ Connection semantics are those of the KaminIDE browser UI:
   may already have executed it. Nothing is replayed. After a reconnect the
   client sends `workspace:sync` (option `syncOnReconnect`, default on) and the
   snapshot arrives through the same subscriptions.
+- Concurrent sync calls share one request until the snapshot starts. A call
+  during replay waits for the next full snapshot. Each caller receives a copy.
+  New hosts echo the positive integer `syncId` on each replay event, so a
+  delayed reply cannot settle a retry. Older hosts must send one ordered
+  start/end pair per request. Reconnect if an older host drops a whole replay.
+  Connection loss rejects unfinished sync calls immediately. Explicit disconnect
+  and terminal closes clear the cached tabs, selection and preview.
 - Subscriptions survive reconnects and `disconnect()` / `connect()` cycles.
 
 Chat semantics an embedding UI has to follow, checked live against a Bridge
@@ -110,8 +125,13 @@ server with the packaged client:
 - Attachments are files in the workspace: save the bytes with `saveImage` or
   `saveAttachment` and append each returned path on its own line after the
   prompt text, as the KaminIDE input bar does.
-- `AskUserQuestion` returns to the agent at once; `answerQuestion` delivers the
-  answer as the user's next message, which starts a new turn.
+- `AskUserQuestion` waits for the card. `answerQuestion(id, text, tab)` completes
+  the original tool call in the chat that asked.
+- Pass the tab from the prompt callback as the last argument to each response.
+  For example, use `respondElicitation(id, 'dismiss', undefined, tab)` to dismiss
+  a prompt without content. Older clients can omit the tab when just one chat
+  owns the request. If two chats share the same ID, both cards stay open until
+  a response identifies the tab.
 - `setToolPermissionMode` governs the workspace tools (Bash, Write, Edit, …)
   that run in the host; `'ask'` raises `onPermissionRequest`. The CLI's own
   permission mode is a separate setting of the Bridge server session.
@@ -249,6 +269,11 @@ listed in the package's `peerDependencies`. Remotes are trusted same-origin
 code.
 
 ## Host addresses behind a gateway
+
+The default file view identity uses session storage per WebSocket origin and path.
+The page’s own `/bridge` keeps its existing `workspace-file-view` key. A prefixed
+or remote workspace starts with a separate key on first use after an upgrade.
+Supply `fileViewIdentity` to manage this mapping yourself.
 
 By default every address is a host path at the root of the page origin
 (`/bridge`, `/preview/state`, `/preview/remotes/<name>/…`). When a gateway

@@ -45,6 +45,8 @@ it.each(KNOWN_ENGINES)('draws the $name switch with its brand', info => {
 it('draws the switch with the model name the selector shows', () => {
   const claude = render(SystemEntry({ entry: marker('claude-sonnet-5-5', 'claude') }))
   expect(claude.props['data-engine-switch']).toBe('claude')
+  const label = (claude.props.children as VNodeLike[]).find(child => child?.props.class === 'system-divider-model')
+  expect(label?.props.title).toBe('Sonnet 5.5')
   expect(text(claude)).toContain('→ Sonnet 5.5')
 
   receiveEngineModels({

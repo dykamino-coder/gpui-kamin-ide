@@ -1,3 +1,4 @@
+import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -9,7 +10,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 
 interface ToolGroupEntryProps {
   entry: JsonlEntryData
-  toolResults?: Map<string, { content: string; isError: boolean }>
+  toolResults?: ToolResultMap
 }
 
 /** A run of consecutive tool-only ENTRIES (several assistant messages in a row

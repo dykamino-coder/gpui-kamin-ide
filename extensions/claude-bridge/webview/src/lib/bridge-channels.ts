@@ -2,7 +2,6 @@
 // Each table drives a generic postMessage transport call (see bridge-shim.ts).
 // Methods that reshape arguments, return synchronously, or use a dynamic
 // channel are handled as specials in bridge-shim.ts (NOT here).
-
 /** Request/response transport: inv(channel, ...args). */
 export const INVOKE: Record<string, string> = {
   getToolUsageEntries: 'toolusage:entries',
@@ -11,6 +10,7 @@ export const INVOKE: Record<string, string> = {
   listTabSnapshot: 'tab:list-snapshot',
   getActiveTab: 'tab:get-active',
   claimRefusalRestores: 'submission:claim-restores',
+  resolveKeptRefusal: 'submission:resolve-kept',
   submissionDraft: 'submission:draft',
   saveTabsState: 'tabs:save-state',
   restoreTabsState: 'tabs:restore-state',
@@ -40,7 +40,8 @@ export const INVOKE: Record<string, string> = {
   getCwd: 'get-cwd',
   selectFolder: 'select-folder',
   saveClipboardImage: 'save-clipboard-image',
-  // Не-image drop/paste: байты File → temp-файл с исходным именем → путь
+  transferFolder: 'attachment:folder',
+  readUploadImage: 'attachment:image',
   saveDroppedFile: 'save-dropped-file',
   readFileAsBase64: 'fs:read-base64',
   hooksList: 'hooks:list',
@@ -210,6 +211,7 @@ export const EVENT: Record<string, string> = {
   onTabSwitched: 'tab:switched',
   onTabListChanged: 'tab:list-changed',
   onLogEntry: 'logs:entry',
+  onLogsCleared: 'logs:cleared',
   onConnectionStateChange: 'connection-state-changed',
   onOutput: 'pty-output',
   onExit: 'pty-exit',
@@ -252,6 +254,7 @@ export const EVENT: Record<string, string> = {
   onConsoleReset: 'bridge:console-reset',
   onMcpTestLog: 'mcp:test-log',
   onMcpTestLogCleared: 'mcp:test-log-cleared',
+  onMcpElicitationResolved: 'mcp-elicitation-resolved',
   onMcpElicitation: 'mcp-elicitation-request',
   onMcpProgress: 'mcp-progress',
   onMcpServersChanged: 'mcp-servers-changed',
@@ -259,6 +262,7 @@ export const EVENT: Record<string, string> = {
   onPluginHooksAwaitingApproval: 'plugin-hooks:awaiting-approval',
   onPluginsBrowseProgress: 'plugins:browse-progress',
   onMarketplaceUpdated: 'marketplaces:updated',
+  onMonitorError: 'monitor:error',
   onMonitorOutput: 'monitor:output',
   onMonitorStarted: 'monitor:started',
   onMonitorStopped: 'monitor:stopped',

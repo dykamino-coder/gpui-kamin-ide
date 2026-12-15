@@ -1,3 +1,6 @@
+import { nextPrompt, signalPrompt, closePrompt } from './prompt-wait'
+import { waitForPaste } from './session-paste'
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { PtySession } from '../types/pty'
 import type { InputSurface } from './terminal-input-screen'
 import type { PrepareSubmission } from './cli-submissions'
@@ -6,7 +9,6 @@ import { inputBudget } from './session-input-budget'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
 
 const INPUT_CLEAR_SETTLE_MS = 50
-const INPUT_ECHO_QUIET_MS = 80
 const INPUT_POST_ENTER_SETTLE_MS = 80
 const INPUT_HARD_MAX_MS = 2000
 const MAINTENANCE_INPUT_QUIET_MS = 300
@@ -42,13 +44,12 @@ function dropQueue(state: SessionInputState): void {
 }
 
 interface ActiveSubmission extends QueuedSubmission {
+  onPrepared?: () => void
   /** Only this transaction may finish the composer it has already pasted into. */
   ownsComposer: boolean
   clearTimer: ReturnType<typeof setTimeout> | null
-  quietTimer: ReturnType<typeof setTimeout> | null
-  hardTimer: ReturnType<typeof setTimeout> | null
+  cancelPaste?: () => void
   postEnterTimer: ReturnType<typeof setTimeout> | null
-  outputSubscription: { dispose(): void } | null
   fired: boolean
 }
 
@@ -409,19 +410,15 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
 
 function disposeActiveTimers(active: ActiveSubmission): void {
   if (active.clearTimer) clearTimeout(active.clearTimer)
-  if (active.quietTimer) clearTimeout(active.quietTimer)
-  if (active.hardTimer) clearTimeout(active.hardTimer)
   if (active.postEnterTimer) clearTimeout(active.postEnterTimer)
   try {
-    active.outputSubscription?.dispose()
+    active.cancelPaste?.()
   } catch {
     /* noop */
   }
   active.clearTimer = null
-  active.quietTimer = null
-  active.hardTimer = null
   active.postEnterTimer = null
-  active.outputSubscription = null
+  active.cancelPaste = undefined
 }
 
 function finishSubmission(
@@ -502,14 +499,18 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
   // ownership before any transaction write, not after our own UI appears.
   const surface = inputSurfaces.get(session)
   const boundary = surface && { ...surface }
+  // A slash command can open its own completion. Ordinary AGY messages must
+  // never answer a picker that took focus after admission.
+  const observe =
+    session.engine === 'antigravity' && surface && !TERMINAL_COMMAND.test(queued.text)
+      ? () => inputSurfaces.get(session)
+      : undefined
   const active: ActiveSubmission = {
     ...queued,
+    guard: observe ? () => observe()?.panel === boundary?.panel && queued.guard?.() !== false : queued.guard,
     ownsComposer: false,
     clearTimer: null,
-    quietTimer: null,
-    hardTimer: null,
     postEnterTimer: null,
-    outputSubscription: null,
     fired: false,
   }
   state.active = active
@@ -540,8 +541,9 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     active.clearTimer = null
     whenInputAllowed(session, state, active, () => {
       const body = queued.text.replace(/\r\n?/g, '\n')
-      const fireEnter = () => {
+      const fireEnter = (ready: boolean) => {
         if (active.fired || state.active !== active) return
+        if (!ready) return finishSubmission(session, state, active, false)
         disposeActiveTimers(active)
         whenInputAllowed(session, state, active, () => {
           let submitted = false
@@ -590,13 +592,8 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
         })
       }
 
-      active.outputSubscription = session.pty.onData(() => {
-        if (active.fired || state.active !== active) return
-        if (active.quietTimer) clearTimeout(active.quietTimer)
-        active.quietTimer = setTimeout(fireEnter, INPUT_ECHO_QUIET_MS)
-      })
-      active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
       try {
+        active.cancelPaste = waitForPaste(session, observe, body, INPUT_HARD_MAX_MS, fireEnter)
         // The driver's authoritative dialog guard still runs before Enter.
         // Ownership never carries over to another send.
         session.pty.write(`\x1b[200~${body}\x1b[201~`)
@@ -704,6 +701,13 @@ export function prepareAtFirstPrompt(session: PtySession, run: Preparation): voi
   if (state.promptReady && !state.active) startPreparation(session, state)
 }
 
+/** One notification for the current startup command. A newer request replaces
+ * the old listener and teardown discards it with the active submission. */
+export function notifyAfterPreparation(session: PtySession, ready: () => void): void {
+  const active = inputState(session).active
+  if (active?.kind === 'preparation') active.onPrepared = ready
+}
+
 function startPreparation(session: PtySession, state: SessionInputState): void {
   const run = state.preparation
   if (!run || session.state !== 'running') return
@@ -721,10 +725,7 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
     ownsComposer: false,
     text: '',
     clearTimer: null,
-    quietTimer: null,
-    hardTimer: null,
     postEnterTimer: null,
-    outputSubscription: null,
     fired: false,
   }
   state.active = active
@@ -768,6 +769,13 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
           takeBufferedRaw(state)
         }
         finishSubmission(session, state, active, false)
+        if (
+          outcome === 'done' &&
+          !control.cancelled.aborted &&
+          session.state === 'running' &&
+          sessionInputAllowed(session)
+        )
+          active.onPrepared?.()
       }
       release()
     })
@@ -785,12 +793,10 @@ export function setSessionPromptReady(session: PtySession, promptReady: boolean)
       const queued = state.queue.shift()
       if (queued) startSubmission(session, state, queued)
     }
-    for (const ready of readyWaiters.get(session)?.splice(0) ?? []) ready()
+    signalPrompt(session)
   }
   schedulePendingMaintenance(session, state, 'prompt-ready')
 }
-
-const readyWaiters = new WeakMap<PtySession, Array<() => void>>()
 
 /** Resolves once the CLI shows its prompt (SessionStart/Stop hook, CLI mod),
  *  or after `timeoutMs`. Input typed into a CLI that has not started yet can
@@ -798,16 +804,7 @@ const readyWaiters = new WeakMap<PtySession, Array<() => void>>()
  *  one submission per line. */
 export function whenPromptReady(session: PtySession, timeoutMs: number): Promise<void> {
   if (inputState(session).promptReady) return Promise.resolve()
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs)
-    timer.unref?.()
-    let waiters = readyWaiters.get(session)
-    if (!waiters) readyWaiters.set(session, (waiters = []))
-    waiters.push(() => {
-      clearTimeout(timer)
-      resolve()
-    })
-  })
+  return nextPrompt(session, timeoutMs)
 }
 
 export function notifySessionAttachmentChanged(session: PtySession): void {
@@ -885,6 +882,7 @@ export function getSessionInputSnapshot(session: PtySession): {
 }
 
 export function clearSessionInputState(session: PtySession): void {
+  closePrompt(session)
   inputSurfaces.delete(session)
   sessionInputGuards.delete(session)
   const state = sessionInputStates.get(session)

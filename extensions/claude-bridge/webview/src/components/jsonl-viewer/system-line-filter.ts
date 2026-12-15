@@ -62,8 +62,16 @@ function refusedDeclarations(entry: JsonlEntryData): boolean {
   return (
     Array.isArray(items) &&
     items.some((item) => {
-      const kind = (item as { kind?: unknown } | null)?.kind
-      return kind === 'hook' || kind === 'component'
+      // Older transcripts predate the Bridge relays for these personal hooks.
+      // Keep their compatibility report available via Show system lines. A mixed
+      // report still surfaces every actionable refusal, including policy failures.
+      if (
+        (entry.engine === 'codex' || entry.engine === 'antigravity') &&
+        item?.kind === 'hook' && item.source === 'user' &&
+        item.reason === 'this engine has no equivalent event' &&
+        (item.event === 'PermissionRequest' || item.event === 'TaskCompleted' || item.event === 'TeammateIdle')
+      ) return false
+      return item?.kind === 'hook' || item?.kind === 'component'
     })
   )
 }

@@ -41,6 +41,15 @@ describe('hibernation state on session:activity', () => {
     expect(ctx.notifyActivity).not.toHaveBeenCalled()
   })
 
+  it('forwards a waiting-only notification without inventing an idle edge', () => {
+    const { ctx, sent } = ctxWithSpy()
+    handleServerMessage({ type: 'session:activity', sessionId: 's-1', hookDriven: true, waiting: true } as never, ctx)
+    expect(sent[0]!.args[1]).toMatchObject({ waiting: true })
+    expect(sent[0]!.args[1]).not.toHaveProperty('isWorking')
+    expect(ctx.trackActivityForIdle).not.toHaveBeenCalled()
+    expect(ctx.notifyActivity).not.toHaveBeenCalled()
+  })
+
   it('keeps the idle tracking for ordinary CLI activity', () => {
     const { ctx, sent } = ctxWithSpy()
     handleServerMessage(

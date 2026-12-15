@@ -28,8 +28,8 @@ for (const human of [false, true]) test(`browser → workspace → host ${human 
     await new Promise<void>(resolve => upstream.close(() => resolve()))
     await new Promise<void>(resolve => http.close(() => resolve()))
   })
-  const { ready } = await startRuntimeProcess(root, tmp, home,
-    `ws://127.0.0.1:${(http.address() as { port: number }).port}`, cleanup, 'browser')
+  const { ready, child, exited } = await startRuntimeProcess(root, tmp, home,
+    `ws://127.0.0.1:${(http.address() as { port: number }).port}`, cleanup, { mode: 'browser' })
   const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: {
     Origin: ready.origin, 'Content-Type': 'application/json',
   }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
@@ -79,4 +79,7 @@ for (const human of [false, true]) test(`browser → workspace → host ${human 
   await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 34, 'post-release barrier')
   assert.equal(page.readyState, WebSocket.OPEN)
   assert.equal(frames.some(frame => frame.kind === 'invoke-reply' && frame.id === 1), false)
+  page.terminate()
+  child.send('shutdown')
+  assert.deepEqual(await exited, [0, null])
 })

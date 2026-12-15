@@ -10,14 +10,19 @@ export { textResult, errorResult } from '../tool-result'
 // Hard caps shared across the tools.
 // ---------------------------------------------------------------------------
 
-/** 50 MB — refuse to read files larger than this entirely (model can't use them). */
+/** 50 MiB per whole file or streamed line scan. */
 export const MAX_READ_BYTES = 50 * 1024 * 1024
 /** 256 KB — soft warn threshold; suggest offset/limit when crossed. */
-export const WARN_READ_BYTES = 256 * 1024
+export { READ_TEXT_BYTES as WARN_READ_BYTES } from '../../../../../server/src/shared/file-tool-contract'
 /** 10 MB — ripgrep stdout cap before we kill the child and slice the buffer. */
 export const MAX_GREP_BYTES = 10 * 1024 * 1024
 /** Parallel `stat()` batch size for big glob results. */
 export const STAT_CONCURRENCY = 32
+
+/** Directories of version control systems never searched (native Grep parity). */
+export const VCS_DIRECTORIES = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
+/** Lines longer than this are replaced by ripgrep's omission notice. */
+export const MAX_GREP_COLUMNS = 500
 
 /** Image extensions Read returns as base64 image content blocks. */
 export const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp'])

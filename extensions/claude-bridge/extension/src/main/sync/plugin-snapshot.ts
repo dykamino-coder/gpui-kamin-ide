@@ -1,3 +1,4 @@
+import { toolsForRoute } from '../../../../server/src/shared/client-tools'
 import fs from 'fs'
 import crypto from 'crypto'
 import os from 'os'
@@ -12,7 +13,8 @@ import {
 } from '../plugin-helpers'
 import { buildMonitorTriggerHooks } from '../plugin-monitors'
 import { collectPluginModuleTree } from './plugin-modules'
-import { componentResources, skippedComponent } from './component-resources'
+import { orderedFiles, walkComponentTree } from './component-walk'
+import { attachSkillResources, componentText, skippedComponent } from './component-resources'
 import { createResourceBudget, type ResourceBudget } from '../../../../server/src/shared/component-limits'
 
 const MAX_TEXT_FILE_BYTES = 100_000
@@ -33,11 +35,11 @@ function manifestPathRefs(value: unknown): string[] {
   return []
 }
 
-async function readText(filePath: string): Promise<string | undefined> {
+async function readText(filePath: string, component = false): Promise<string | undefined> {
   try {
     const stat = await fs.promises.stat(filePath)
     if (!stat.isFile() || stat.size > MAX_TEXT_FILE_BYTES) return undefined
-    return await fs.promises.readFile(filePath, 'utf-8')
+    return component ? await componentText(filePath, stat) : await fs.promises.readFile(filePath, 'utf-8')
   } catch {
     return undefined
   }
@@ -45,22 +47,9 @@ async function readText(filePath: string): Promise<string | undefined> {
 
 async function walkFiles(root: string, accept: (filePath: string) => boolean): Promise<string[]> {
   const out: string[] = []
-  async function walk(dir: string): Promise<void> {
-    let entries: fs.Dirent[]
-    try {
-      entries = await fs.promises.readdir(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    await Promise.all(
-      entries.map(async (entry) => {
-        const full = path.join(dir, entry.name)
-        if (entry.isDirectory()) await walk(full)
-        else if (entry.isFile() && accept(full)) out.push(full)
-      }),
-    )
-  }
-  await walk(root)
+  await walkComponentTree(root, true, (entry, full) => {
+    if (entry.isFile() && accept(full)) out.push(full)
+  })
   return out.sort()
 }
 
@@ -123,7 +112,6 @@ async function collectComponentFiles(
   kind: ComponentKind,
   options: Record<string, unknown>,
   componentSources: Record<string, string> = {},
-  budget: ResourceBudget = createResourceBudget(),
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const sourceSeen = new Set<string>()
@@ -171,18 +159,10 @@ async function collectComponentFiles(
         rel = `${path.basename(path.dirname(filePath))}--${rel}`
       }
 
-      const raw = await readText(filePath)
+      const raw = await readText(filePath, true)
       if (raw === undefined) continue
       componentSources[`${kind}/${rel}`] = filePath
       out[rel] = kind === 'themes' || kind === 'workflows' ? raw : substituteContent(raw, filePath, pluginRoot, options)
-      if (kind === 'skills') {
-        for (const [relative, resource] of Object.entries(await componentResources(path.dirname(filePath), budget))) {
-          if (relative === path.basename(filePath)) continue
-          const target = path.posix.join(path.posix.dirname(rel), relative)
-          out[target] = resource.text
-          componentSources[`${kind}/${target}`] = resource.source
-        }
-      }
     }
   }
   return out
@@ -288,14 +268,13 @@ export async function scopedToolHookPlugins(cwd?: string) {
   )
 }
 
+// Leave native names intact for server-side matching and native payloads.
+const bridgeOnlyMatcher = new RegExp("\\b(" + toolsForRoute('bridge').join('|') + ")\\b", 'g')
+
 export function rewritePluginMcpMatchers(pluginName: string, hooks: HookSettings): HookSettings {
   const pluginPart = pluginName.replace(/[^a-zA-Z0-9_-]/g, '_')
   const officialPrefix = `mcp__plugin_${pluginPart}_`
   const bridgePrefix = `mcp__user-tools__plugin_${pluginPart}_`
-  // Native names stay intact so the server can both match the replacement
-  // MCP tool and deliver Claude's original tool_name to the local command.
-  // These six tools exist only in Bridge and already use the MCP payload.
-  const bridgeOnlyMatcher = /\b(ShowWidget|TodoList|LspDiagnostics|LspHover|LspDefinition|LspReferences)\b/g
   const out: HookSettings = {}
   for (const [event, rawMatchers] of Object.entries(hooks)) {
     if (!Array.isArray(rawMatchers)) continue
@@ -360,17 +339,24 @@ function proxyManifest(manifest: Record<string, unknown>, fallbackName: string):
 export async function buildPluginSnapshots(
   cwd?: string,
   budget: ResourceBudget = createResourceBudget(),
+  localSkills?: Promise<unknown>,
 ): Promise<Record<string, SyncPluginData>> {
   const plugins = await listEnabledInstalledPlugins({ cwd })
-  const result: Record<string, SyncPluginData> = {}
+  // Collect metadata concurrently. Reserve resources only for successful
+  // plugins, after local skills and in enabled plugin order.
+  const snapshots = await Promise.all(plugins.map(plugin =>
+    snapshotPlugin(plugin).catch(error => skippedComponent(`plugin ${plugin.key}`, error))))
+  await localSkills
+  const ordered: Record<string, SyncPluginData> = {}
+  for (const snapshot of snapshots) {
+    if (!snapshot?.componentSources || Object.hasOwn(ordered, snapshot.id)) continue
+    await attachSkillResources(snapshot.skills, snapshot.componentSources, budget)
+    snapshot.componentSources = orderedFiles(snapshot.componentSources)
+    ordered[snapshot.id] = snapshot
+  }
+  return ordered
 
-  // One failing plugin is skipped with one line; the others and the rest of sync proceed.
-  await Promise.all(
-    plugins.map((plugin) => snapshotPlugin(plugin).catch((error) => skippedComponent(`plugin ${plugin.key}`, error))),
-  )
-  return result
-
-  async function snapshotPlugin(plugin: (typeof plugins)[number]): Promise<void> {
+  async function snapshotPlugin(plugin: (typeof plugins)[number]): Promise<SyncPluginData> {
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
       const options = loadNonSensitiveOptions(plugin.key, manifest)
 
@@ -405,7 +391,7 @@ export async function buildPluginSnapshots(
         moduleTree,
         rules,
       ] = await Promise.all([
-        collectComponentFiles(plugin.installPath, skillsRefs, 'skills', options, componentSources, budget),
+        collectComponentFiles(plugin.installPath, skillsRefs, 'skills', options, componentSources),
         collectComponentFiles(plugin.installPath, agentsRefs, 'agents', options),
         collectComponentFiles(plugin.installPath, commandsRefs, 'commands', options, componentSources),
         collectComponentFiles(plugin.installPath, workflowRefs, 'workflows', options),
@@ -450,7 +436,7 @@ export async function buildPluginSnapshots(
       for (const [event, matchers] of Object.entries(monitorHooks)) {
         approvedHooks[event] = [...(approvedHooks[event] ?? []), ...matchers]
       }
-      result[plugin.key] = {
+      return {
         id: plugin.key,
         name: pluginName,
         marketplace: plugin.marketplace,

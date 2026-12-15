@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ContinuationOutcome } from '../conversation/continuation'
 
 // Background sync of a multi-engine conversation: the other engines' idle
 // native sessions get whole turns through their driver, never the running
@@ -13,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const holder = vi.hoisted(() => ({
   dataDir: '',
-  sync: vi.fn<(...args: unknown[]) => Promise<{ kind: 'delivered' } | { kind: 'fallback'; reason: string }>>(),
+  sync: vi.fn<(...args: unknown[]) => Promise<ContinuationOutcome>>(),
   inputLimit: null as number | null,
   // The driver's own budget: 100k tokens, one per 4 characters of text.
   budget: {
@@ -24,8 +25,8 @@ const holder = vi.hoisted(() => ({
 }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 vi.mock('./engine-drivers', () => ({
-  engineDriver: () => ({
-    continuation: { sync: holder.sync, budget: holder.budget },
+  engineDriver: (engine: string) => ({
+    continuation: { sync: holder.sync, budget: holder.budget, batchUntilReply: engine === 'codex' },
     nativeCapacity: async () => ({
       windowTokens: null,
       reserveTokens: 20_000,
@@ -34,7 +35,15 @@ vi.mock('./engine-drivers', () => ({
   }),
 }))
 
-import { commitSwitch, exceedsContext, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
+import {
+  commitSwitch,
+  deliverOpened,
+  deliverSwitchTail,
+  exceedsContext,
+  planSwitch,
+  slugDirOf,
+  unifiedLogPath,
+} from '../conversation/conversation'
 import { activeSegment, loadManifest, resetManifestCacheForTests } from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
@@ -98,12 +107,118 @@ async function codexRunning() {
   return { ref: plan.ref, settingsDir, manifest, log: UnifiedLog.of(unifiedLogPath(plan.ref)) }
 }
 
-const uuids = () =>
-  (holder.sync.mock.calls.at(-1)![1] as Array<{ entry: { uuid: string; type: string } }>)
+const uuids = (call = holder.sync.mock.calls.at(-1)!) =>
+  (call[1] as Array<{ entry: { uuid: string; type: string } }>)
     .filter((i) => i.entry.type !== 'system') // the switch marker
     .map((i) => i.entry.uuid)
 
 describe('background sync of the other engines', () => {
+  async function backgroundCodex() {
+    const state = await codexRunning()
+    const idle = state.manifest.segments[0]!
+    idle.engine = 'codex'
+    idle.nativeId = 'idle-codex'
+    activeSegment(state.manifest).engine = 'antigravity'
+    idle.syncedTo = state.log.size()
+    vi.useFakeTimers()
+    return { ...state, idle }
+  }
+
+  it('batches an idle Codex resume for a prompt and its answer without advancing the cursor early', async () => {
+    const { ref, log, idle } = await backgroundCodex()
+    const before = idle.syncedTo
+    log.append([line('ask', 'user', 'question') as never])
+    scheduleConversationSync(ref)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(holder.sync).not.toHaveBeenCalled()
+    expect(idle.syncedTo).toBe(before)
+    expect(idle.syncDelivery).toBeFalsy()
+    log.append([line('reply', 'assistant', 'answer') as never])
+    scheduleConversationSync(ref)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(uuids()).toEqual(['ask', 'reply'])
+    expect(idle.syncedTo).toBe(log.size())
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(holder.sync).toHaveBeenCalledOnce()
+  })
+
+  it('delivers a deferred question once on a fast switch back, even with a late answer', async () => {
+    const { ref, log, manifest, idle } = await backgroundCodex()
+    log.append([line('ask', 'user', 'question') as never])
+    scheduleConversationSync(ref)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(holder.sync).not.toHaveBeenCalled()
+
+    const release = holdConversationSync(ref)
+    const running = activeSegment(manifest)
+    const continuation = { syncOpen: holder.sync, batchUntilReply: true }
+    const back = (await planSwitch({
+      manifest,
+      sessionsDir: path.dirname(manifest.dir),
+      from: { engine: running.engine, nativeId: running.nativeId!, settingsDir: running.settingsDir, model: null },
+      target: { engine: 'codex', model: null },
+      driver: { continuation },
+    }))!
+    expect(back.segment.nativeId).toBe(idle.nativeId)
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
+    log.append([line('reply', 'assistant', 'answer') as never])
+    await deliverOpened(back, continuation, idle.nativeId)
+    expect(uuids()).toEqual(['ask'])
+    await deliverSwitchTail(back, continuation, idle.nativeId)
+    expect(uuids()).toEqual(['reply'])
+    commitSwitch(back)
+    await deliverSwitchTail(back, continuation, idle.nativeId, true, true)
+    expect(back.segment.syncedTo).toBe(log.size())
+    const count = holder.sync.mock.calls.length
+    release()
+    await vi.advanceTimersByTimeAsync(60_000)
+    const codexCalls = holder.sync.mock.calls.filter(([target]) => (target as { engine: string }).engine === 'codex')
+    expect(codexCalls).toHaveLength(count)
+    expect(codexCalls.flatMap(uuids)).toEqual(['ask', 'reply'])
+  })
+
+  it('does not delay another engine while waiting for a Codex batch', async () => {
+    const { ref, log, idle, manifest } = await backgroundCodex()
+    const other = { ...idle, engine: 'claude' as const, nativeId: NATIVE, settingsDir: idle.settingsDir + '-other' }
+    manifest.segments.unshift(other)
+    manifest.active++
+    log.append([line('ask', 'user', 'question') as never])
+    scheduleConversationSync(ref)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(holder.sync).toHaveBeenCalledOnce()
+    expect(holder.sync.mock.calls[0]![0]).toMatchObject({ engine: 'claude' })
+    expect(other.syncedTo).toBe(log.size())
+    expect(idle.syncedTo).toBeLessThan(log.size())
+  })
+
+  it('retries a pending Codex write without waiting for an answer', async () => {
+    const { ref, log, idle } = await backgroundCodex()
+    log.append([line('ask', 'user', 'question') as never])
+    holder.sync.mockRejectedValueOnce(new Error('partial write'))
+    await syncConversation(ref)
+    expect(idle.syncFallback).toBe('native_sync_failed')
+    expect(idle.syncDelivery).toBeTruthy()
+    scheduleConversationSync(ref)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(holder.sync).toHaveBeenCalledTimes(2)
+    expect(uuids()).toEqual(['ask'])
+    expect(idle.syncedTo).toBe(log.size())
+  })
+
+  it.each([true, false])('flushes a lone prompt on explicit sync or once quiet (explicit=%s)', async (explicit) => {
+    const { ref, log, idle } = await backgroundCodex()
+    log.append([line('ask', 'user', 'question') as never])
+    scheduleConversationSync(ref)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(holder.sync).not.toHaveBeenCalled()
+    if (explicit) await syncConversation(ref)
+    else await vi.advanceTimersByTimeAsync(30_000)
+    expect(uuids()).toEqual(['ask'])
+    expect(idle.syncedTo).toBe(log.size())
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(holder.sync).toHaveBeenCalledOnce()
+  })
+
   it('counts capacity incrementally and delivers only the delta to an existing compacted native session', async () => {
     const { ref, manifest, log } = await codexRunning()
     const segment = manifest.segments[0]!

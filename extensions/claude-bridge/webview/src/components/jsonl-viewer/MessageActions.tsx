@@ -10,10 +10,11 @@ export function MessageActions({
   text,
   defaultName,
 }: {
-  text: string
+  text: string | (() => string)
   defaultName?: string
 }): JSX.Element {
   const [copied, setCopied] = useState(false)
+  const resolveText = () => typeof text === 'function' ? text() : text
 
   async function handleCopy(e: MouseEvent): Promise<void> {
     e.stopPropagation()
@@ -21,8 +22,8 @@ export function MessageActions({
     // navigator.clipboard, so route through vscode.env.clipboard (bridge).
     const bridge = (window as any).kaminBridge
     try {
-      if (bridge?.writeClipboard) await bridge.writeClipboard(text)
-      else await navigator.clipboard.writeText(text)
+      if (bridge?.writeClipboard) await bridge.writeClipboard(resolveText())
+      else await navigator.clipboard.writeText(resolveText())
       setCopied(true)
       setTimeout(() => setCopied(false), 1200)
     } catch {
@@ -34,7 +35,7 @@ export function MessageActions({
     e.stopPropagation()
     const bridge = (window as any).kaminBridge
     if (bridge?.saveTextAs) {
-      const r = await bridge.saveTextAs(text, defaultName ?? `message-${Date.now()}.md`)
+      const r = await bridge.saveTextAs(resolveText(), defaultName ?? `message-${Date.now()}.md`)
       if (r?.ok) {
         showToast({ type: 'success', title: 'Saved', message: r.filePath ?? '', duration: 1800 })
       } else if (r?.error && r.error !== 'Cancelled') {
@@ -44,7 +45,7 @@ export function MessageActions({
     }
     // Browser-only fallback for the standalone dashboard — blob download.
     try {
-      const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
+      const blob = new Blob([resolveText()], { type: 'text/markdown;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url

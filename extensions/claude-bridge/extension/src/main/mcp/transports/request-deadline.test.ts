@@ -54,6 +54,24 @@ function track<T>(promise: Promise<T>) {
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
+it('reports only matching tool progress to its owner, never an adjacent call or dialog', async () => {
+  const { ctx, fromServer, state } = fixture()
+  const first = vi.fn(), second = vi.fn()
+  const a = callStdioTool({ ...ctx, onProgress: first }, 'picker', 'a', {})
+  const b = wsJsonRpc({ ...ctx, onProgress: second }, 'picker', { id: 2, method: 'tools/call' })
+  noteMcpActivity(state)
+  const report = (progressToken: number) =>
+    fromServer({ method: 'notifications/progress', params: { progressToken, progress: 1, message: 'private' } })
+  report(8)
+  report(2)
+  fromServer({ id: 1, result: { content: [] } })
+  fromServer({ id: 2, result: { content: [] } })
+  await Promise.all([a, b])
+  report(1)
+  expect(first).not.toHaveBeenCalled()
+  expect(second.mock.calls).toEqual([[]])
+})
+
 describe('external MCP tool-call deadline', () => {
   it('keeps the tool-call deadline longer than the person-facing elicitation window', () => {
     expect(MCP_TOOL_CALL_IDLE_TIMEOUT_MS).toBeGreaterThan(MCP_ELICITATION_TIMEOUT_MS)

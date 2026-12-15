@@ -13,6 +13,7 @@ vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
 import { useInit } from './useInit'
 import { askStartState, takeStartReplay } from '../lib/start-state'
 import { initFailure, initializing, hasToken } from '../signals/ui'
+import { lastModelNames, namingModels } from '../signals/agent'
 import { tabs, activeTabId } from '../signals/tabs'
 import { boundTabId } from '../signals/session-binding'
 
@@ -48,6 +49,7 @@ function Probe({ api }: { api: ReturnType<typeof bridge> }) {
 
 let root: HTMLDivElement
 beforeEach(() => {
+  lastModelNames.value = {}
   root = document.createElement('div')
   document.body.append(root)
   initializing.value = true
@@ -81,12 +83,31 @@ it('the start reply asked at load is the only start read, and the chat asks only
   expect(api.requestJsonlReplay).not.toHaveBeenCalled()
 })
 
+it('has the real model label when the first tab snapshot arrives, even if layout IPC stalls', async () => {
+  const astra = { model: 'gpt-6.3-astra', id: 'astra', displayName: 'GPT-6.3 Astra' }
+  const layout = { engineModelNames: { codex: [astra] } }
+  const api = bridge({
+    getStartState: vi.fn(async () => ({ ...start, layout })),
+    getLayout: vi.fn(() => new Promise(() => {})),
+  })
+  const seen: (string | undefined)[] = []
+  const stop = tabs.subscribe(list => { if (list.length) seen.push(namingModels('codex')[0]?.displayName) })
+  try {
+    askStartState(api.getStartState)
+    act(() => render(<Probe api={api} />, root))
+    await flush()
+    expect(seen).toEqual([astra.displayName])
+    expect(api.getLayout).not.toHaveBeenCalled()
+  } finally { stop() }
+})
+
 it('a host without the start reply is read the old way', async () => {
   const api = bridge({ getStartState: vi.fn(async () => { throw new Error('Unsupported invoke channel: view:start') }) })
   askStartState(api.getStartState)
   act(() => render(<Probe api={api} />, root))
   await flush()
   expect(initFailure.value).toBeNull()
+  expect(api.getLayout).toHaveBeenCalledTimes(1)
   expect(api.getConfig).toHaveBeenCalledTimes(1)
   expect(api.listTabs).toHaveBeenCalledTimes(1)
   expect(api.getActiveTab).toHaveBeenCalledTimes(1)

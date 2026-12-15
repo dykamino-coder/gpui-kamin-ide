@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { RollingLogWriter } from "../../../../src/kamin-host/rolling-log.js"
 import type { SafeInvokeBoundary } from './invoke-diagnostics'
 import { conversationRef } from './main/ws/conversation-ref'
-
+import { knownFailure, type TransportFailure } from '../../webview/shared/transport-failure'
 const MAX_TRACKED_TABS = 256
 const MAX_TRACKED_RENDERERS = 16
 const MAX_COUNTER = 1_000_000_000
@@ -23,6 +23,7 @@ export interface SafeConnectionTransition {
   tabRef: string
   status: ConnectionStatus
   cause: ConnectionCause
+  transportFailure?: TransportFailure
   retryAttempt: number
 }
 
@@ -128,11 +129,13 @@ function tabRef(value: unknown): string {
 export function normalizeConnectionTransition(tabId: unknown, raw: unknown): SafeConnectionTransition {
   const state = raw && typeof raw === "object" ? raw as Record<string, unknown> : {}
   const status = safeStatus(state.status)
+  const transportFailure = knownFailure(state.transportFailure)
   return {
     event: "connection-transition",
     tabRef: tabRef(tabId),
     status,
-    cause: classifyCause(state.error, status, state.closeCode),
+    transportFailure,
+    cause: transportFailure ? (transportFailure === 'timeout' ? 'timeout' : 'network') : classifyCause(state.error, status, state.closeCode),
     retryAttempt: boundedCount(state.retryAttempt),
   }
 }
@@ -210,9 +213,7 @@ function emit(record: SafeConnectionTransition | SafeRendererSample | SafeInvoke
   const log = incidentLog
   if (!log) return
   if (log.writeRecord(`${formatIncidentLine(record)}\n`)) return
-  // Целиком запись не легла: либо она длиннее целого поколения, либо отказал
-  // дескриптор. Кладём ОДНУ короткую отметку вместо обломка — повторять её на
-  // каждый отказ нельзя, иначе журнал заполнит собой сама диагностика.
+  // Mark only the first dropped record to avoid flooding a failing log.
   if (dropMarked) return
   dropMarked = true
   log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record.event })}\n`)
@@ -220,7 +221,6 @@ function emit(record: SafeConnectionTransition | SafeRendererSample | SafeInvoke
 
 export function recordInvokeBoundary(record: SafeInvokeBoundary): void { emit(record) }
 
-/** Raw ids are accepted here and pseudonymised before anything is written. */
 export function recordConversationIdentity(
   tabId: string,
   fields: { action: IdentityAction; stored: string | null; next?: string | null; reason?: IdentityReason; count?: number },
@@ -232,7 +232,7 @@ export function recordConversationIdentity(
 export function recordBridgeOutbound(channel: string, args: unknown[]): void {
   if (channel !== "connection-state-changed") return
   const record = normalizeConnectionTransition(args[0], args[1])
-  const signature = `${record.status}:${record.cause}:${String(record.retryAttempt)}`
+  const signature = `${record.status}:${record.transportFailure ?? record.cause}:${String(record.retryAttempt)}`
   if (lastConnectionByTab.get(record.tabRef) === signature) return
   lastConnectionByTab.set(record.tabRef, signature)
   while (lastConnectionByTab.size > MAX_TRACKED_TABS) {

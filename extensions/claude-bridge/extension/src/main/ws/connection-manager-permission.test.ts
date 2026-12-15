@@ -28,7 +28,11 @@ function fixture(tab = 'parent', options?: { engine?: string; restored?: string;
     { webContents: { send: publish } } as unknown as BrowserWindow, tab, undefined, options?.restored, options?.selection)
   managers.push(manager)
   const frames: any[] = []
-  const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  const policies: any[] = []
+  const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => {
+    const message = JSON.parse(frame)
+    ;(message.type === 'session:workspace-permission' ? policies : frames).push(message)
+  }, removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
   const internal = manager as any
   // These tests exercise legacy calls; durable executor/journal behaviour has
   // its own disk-backed fixture in mcp-executor-journal.test.ts.
@@ -43,8 +47,31 @@ function fixture(tab = 'parent', options?: { engine?: string; restored?: string;
   const call = (id = 'request', taskOwner?: string) => internal.dispatchMessage({ type: 'mcp:call', requestId: id, toolName: 'Bash', input: {}, taskOwner })
   const ack = (id = 'request', accepted = true) => internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: tab, requestId: id, accepted })
   const terminal = () => publish.mock.calls.filter(([channel, , payload]) => channel === 'mcp-activity' && payload.status !== 'pending')
-  return { manager, internal, frames, socket, publish, permissions, call, ack, terminal }
+  return { manager, internal, frames, policies, socket, publish, permissions, call, ack, terminal }
 }
+
+describe('workspace policy transport', () => {
+  it.each(['ask', 'readOnly', 'acceptEdits', 'dontAsk', 'bypassPermissions'] as const)(
+    'sends %s on create, live selection and resume', async mode => {
+      const f = fixture('policy', { fresh: true })
+      // Leave the fixture's authenticated session as a real reconnect does.
+      f.internal.setState({ status: 'connected' })
+      f.manager.setPermissionMode(mode)
+      await f.internal.startSession(f.socket)
+      expect(f.frames.find(frame => frame.type === 'session:create')).toMatchObject({ workspacePermission: mode })
+      // A choice after create was sent still reaches the first authenticated turn.
+      f.manager.setPermissionMode('readOnly')
+      f.internal.dispatchMessage({ type: 'session:created', sessionId: 'policy-new' })
+      expect(f.policies.at(-1)).toEqual({ type: 'session:workspace-permission', sessionId: 'policy-new', mode: 'readOnly' })
+      f.manager.setPermissionMode(mode)
+      expect(f.policies.at(-1)).toEqual({ type: 'session:workspace-permission', sessionId: 'policy-new', mode })
+      f.internal.conversationId = 'policy-thread'
+      f.internal.getMirrorCursor = async () => null
+      await f.internal.startSession(f.socket)
+      expect(f.frames.find(frame => frame.type === 'session:resume')).toMatchObject({ workspacePermission: mode })
+    },
+  )
+})
 
 describe('INC-2026-0077 MCP permission provenance and ownership', () => {
   it('reports policy denial without inventing a user response or publishing a prompt', async () => {

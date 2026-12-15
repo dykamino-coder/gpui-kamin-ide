@@ -20,12 +20,37 @@ const BATCH_MS = 50
 // tiny heap, no flood: pure payload size. Chunk the flush and yield between
 // chunks so the renderer can pump its message queue (Windows marks a process
 // "not responding" at ~5s without one).
-const MAX_ENTRIES_PER_IPC = 150
+export const MAX_ENTRIES_PER_IPC = 150
+
+// Consume large replays without shifting the remaining array on every send
+// or passing an entire transcript as function arguments.
+class EntryQueue {
+  private rows: unknown[] = []
+  private head = 0
+
+  get length(): number { return this.rows.length - this.head }
+
+  append(entries: readonly unknown[]): void {
+    for (const entry of entries) this.rows.push(entry)
+  }
+
+  take(): unknown[] {
+    const end = Math.min(this.rows.length, this.head + MAX_ENTRIES_PER_IPC)
+    const chunk = this.rows.slice(this.head, end)
+    this.rows.fill(undefined, this.head, end)
+    this.head = end
+    if (end === this.rows.length || (end >= 4096 && end * 2 >= this.rows.length)) {
+      this.rows = this.rows.slice(end)
+      this.head = 0
+    }
+    return chunk
+  }
+}
 
 interface SubagentSlot {
   agentName: string
   agentId?: string
-  entries: any[]
+  entries: EntryQueue
 }
 
 export class JsonlBatcher {
@@ -37,7 +62,7 @@ export class JsonlBatcher {
   // replay request), so nothing is lost — only the unwatched firehose.
   private muted = false
   private withheld = false
-  private mainBatch: any[] = []
+  private mainBatch = new EntryQueue()
   // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
   // an explicit `draining` flag drifted out of sync with the timer it described.
   private mainTimer: ReturnType<typeof setTimeout> | null = null   // BATCH_MS coalescing window
@@ -67,9 +92,9 @@ export class JsonlBatcher {
     if (entries.length === 0) return
     if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
     // Appending while a drain is in flight is safe AND keeps order: the drain
-    // splices off the FRONT, so late arrivals simply ride a later chunk. No new
+    // takes from the FRONT, so late arrivals simply ride a later chunk. No new
     // timer while draining — the in-flight drain already picks them up.
-    this.mainBatch.push(...entries)
+    this.mainBatch.append(entries)
     if (this.mainTimer === null && this.drainTimer === null) {
       this.mainTimer = setTimeout(() => this.drainMain(), BATCH_MS)
     }
@@ -77,8 +102,8 @@ export class JsonlBatcher {
 
   /** One bounded chunk onto the wire. False = window gone, nothing more to do. */
   private sendChunk(): boolean {
-    if (this.window.isDestroyed()) { this.mainBatch = []; return false }
-    const chunk = this.mainBatch.splice(0, MAX_ENTRIES_PER_IPC)
+    if (this.window.isDestroyed()) { this.mainBatch = new EntryQueue(); return false }
+    const chunk = this.mainBatch.take()
     if (chunk.length > 0) this.window.webContents.send('jsonl-entries', this.tabId, chunk)
     return true
   }
@@ -134,7 +159,7 @@ export class JsonlBatcher {
   drainMainThen(entries: any[], after: () => void): void {
     // A previous replay's continuation must not be lost — flush settles it.
     this.flushMain()
-    this.mainBatch.push(...entries)
+    this.mainBatch.append(entries)
     this.pendingAfter = after
     const step = (): void => {
       this.drainTimer = null
@@ -148,32 +173,42 @@ export class JsonlBatcher {
   queueSubagent(cacheKey: string, agentName: string, agentId: string | undefined, entries: any[]): void {
     if (entries.length === 0) return
     if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
-    const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: [] }
-    slot.entries.push(...entries)
+    const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: new EntryQueue() }
+    slot.entries.append(entries)
     this.subagentBatch.set(cacheKey, slot)
     if (this.subagentTimer === null) {
-      this.subagentTimer = setTimeout(() => this.flushSubagent(), BATCH_MS)
+      this.subagentTimer = setTimeout(() => this.drainSubagent(), BATCH_MS)
     }
   }
 
+  private sendSubagentChunk(): void {
+    if (this.window.isDestroyed()) { this.subagentBatch.clear(); return }
+    const next = this.subagentBatch.entries().next()
+    if (next.done) return
+    const [key, slot] = next.value
+    const chunk = slot.entries.take()
+    this.subagentBatch.delete(key)
+    // Rotate a busy agent behind the others to avoid starving shorter replies.
+    if (slot.entries.length) this.subagentBatch.set(key, slot)
+    this.window.webContents.send('jsonl-subagent-entries', this.tabId, slot.agentName, chunk, slot.agentId)
+  }
+
+  private drainSubagent(): void {
+    this.subagentTimer = null
+    this.sendSubagentChunk()
+    if (this.subagentBatch.size && !this.subagentTimer) this.subagentTimer = setTimeout(() => this.drainSubagent(), 0)
+  }
+
   flushSubagent(): void {
-    if (this.subagentTimer !== null) {
-      clearTimeout(this.subagentTimer)
-      this.subagentTimer = null
-    }
-    if (this.subagentBatch.size === 0) return
-    const batched = [...this.subagentBatch.entries()]
-    this.subagentBatch.clear()
-    if (this.window.isDestroyed()) return
-    for (const [, slot] of batched) {
-      this.window.webContents.send('jsonl-subagent-entries', this.tabId, slot.agentName, slot.entries, slot.agentId)
-    }
+    if (this.subagentTimer !== null) clearTimeout(this.subagentTimer)
+    this.subagentTimer = null
+    while (this.subagentBatch.size) this.sendSubagentChunk()
   }
 
   /** Drop in-flight batches — used on compaction so pre-compact entries
    *  don't leak into the new file's stream. */
   clear(): void {
-    this.mainBatch = []
+    this.mainBatch = new EntryQueue()
     if (this.mainTimer) { clearTimeout(this.mainTimer); this.mainTimer = null }
     // Also kill an in-flight drain: it used to survive `clear()` and only
     // settled by accident, because each step re-read the (now empty) batch.

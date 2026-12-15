@@ -5,13 +5,14 @@ import { withReturned, type ReturnedBlock } from '../../webview/shared/draft-ret
 import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
 import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
 import type { WorkspaceDrafts } from './draft-state.js'
+import type { DraftReturn } from './draft-recovery.js'
 import type { HostFrame } from './protocol.js'
 
-/** Refusal ids already put back, per process (a repeated frame changes nothing). */
+/** Refusal ids already put back for open tabs (a repeated frame changes nothing). */
 const MAX_APPLIED = 4096
 
 export class WorkspaceRefusalRestores {
-  private readonly applied = new Set<string>()
+  private readonly applied = new Map<string, string>()
   private readonly blocks = new Map<string, ReturnedBlock>()
 
   /** `claim` takes the draft the tab's connection kept for this refusal. */
@@ -26,6 +27,7 @@ export class WorkspaceRefusalRestores {
     /** A refusal the draft could not take: kept whole by the tab's connection
      *  (claimed back through submission:claim-restores) and told to every view. */
     private readonly kept?: {
+      saved?: (tabId: string, id: string) => WorkspaceDraft | null | undefined
       keep: (tabId: string, id: string, draft: WorkspaceDraft) => void
       notice: (tabId: string, update: Record<string, unknown>) => void
     },
@@ -33,16 +35,79 @@ export class WorkspaceRefusalRestores {
     private readonly returning: (tabId: string) => void = () => {},
   ) {}
 
+  private prepend(tabId: string, value: WorkspaceDraft, batch: DraftReturn): boolean {
+    const state = this.drafts.get(tabId)
+    const next = withReturned(state.value, value, this.blocks.get(tabId))
+    // The existing manifest covers unchanged files. Avoid serializing their
+    // previews again on disk and on every connected page.
+    // An explicit empty list also lets a freshly attached view initialize without a read.
+    const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments
+    const update = reuse ? { text: next.draft.text } : next.draft
+    const result = this.drafts.update(tabId, state.revision, update, batch)
+    if (!result.accepted) return false
+    this.blocks.set(tabId, next.block)
+    // The write succeeded even if a view disconnected during notification.
+    try { this.announce(tabId, result.state) } catch (error) {
+      console.warn('[bridge] Could not announce restored draft', error)
+    }
+    return true
+  }
+
+  /** One draft write for the entire fallback queue, before dismissing any row. */
+  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean {
+    try {
+      const text = items.map(item => item.text).filter(Boolean).join('\n')
+      const attachments = items.flatMap(item => item.attachments)
+      if (this.prepend(tabId, { text, attachments }, { kind: 'queue', ids })) return true
+    } catch (error) {
+      console.warn('[bridge] Could not restore queued messages', error)
+    }
+    this.notice(tabId, 'Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.')
+    return false
+  }
+
+  /** Claim, save and resolve in one synchronous host operation. A view can
+   * disconnect before the reply without losing the draft or applying it twice. */
+  resolve(tabId: string, id: string, action: unknown): 'done' | 'missing' {
+    if (action !== 'restore' && action !== 'discard') throw new Error('Unknown refusal action')
+    if (!this.kept) throw new Error('Refusal storage unavailable')
+    const saved = this.kept.saved?.(tabId, id)
+    if (saved === null) return 'missing'
+    const checked = this.claim(tabId, id)?.draft ?? saved
+    if (!checked) return 'missing'
+    if (action === 'restore') {
+      try {
+        const { text, attachments } = checked
+        if (!this.prepend(tabId, { text: withoutBridgeContext(text), attachments }, { kind: 'refusal', ids: [id] }))
+          throw new Error('The draft changed while restoring the message')
+      } catch (error) {
+        this.kept.keep(tabId, id, checked)
+        throw error
+      }
+    }
+    this.kept.notice(tabId, { id, state: 'cancelled', rejected: true, kept: null })
+    return 'done'
+  }
+
   observe(frame: HostFrame): void {
-    if (frame.kind !== 'event' || frame.channel !== 'session:submission' || !Array.isArray(frame.args)) return
+    if (frame.kind !== 'event' || !Array.isArray(frame.args)) return
+    if (frame.channel === 'tab:closed') {
+      const tabId = frame.args[0]
+      if (typeof tabId !== 'string') return
+      this.blocks.delete(tabId)
+      // Clients may reuse both identifiers for another chat after closing this tab.
+      for (const [key, owner] of this.applied) if (owner === tabId) this.applied.delete(key)
+      return
+    }
+    if (frame.channel !== 'session:submission') return
     const [tabId, update] = frame.args as [unknown, Record<string, unknown> | undefined]
     if (typeof tabId !== 'string' || !update || typeof update.id !== 'string' || !update.id) return
-    if (!update.rejected || update.snapshot || update.actionRejected) return
-    this.returning(tabId)
+    if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== undefined) return
     const key = JSON.stringify([tabId, update.id])
-    if (this.applied.has(key)) return
-    this.applied.add(key)
-    if (this.applied.size > MAX_APPLIED) this.applied.delete(this.applied.values().next().value!)
+    if (this.applied.has(key) || this.kept?.saved?.(tabId, update.id) !== undefined) return
+    this.applied.set(key, tabId)
+    this.returning(tabId)
+    if (this.applied.size > MAX_APPLIED) this.applied.delete(this.applied.keys().next().value!)
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ??
       { draft: { text: typeof update.text === 'string' ? update.text : '', attachments: [] }, unrestored: [] }
     if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored))
@@ -50,14 +115,7 @@ export class WorkspaceRefusalRestores {
     if (!value.text && !value.attachments.length) return
     let reason: string
     try {
-      const state = this.drafts.get(tabId)
-      const next = withReturned(state.value, value, this.blocks.get(tabId))
-      const result = this.drafts.update(tabId, state.revision, next.draft)
-      if (result.accepted) {
-        this.blocks.set(tabId, next.block)
-        this.announce(tabId, result.state)
-        return
-      }
+      if (this.prepend(tabId, value, { kind: 'refusal', ids: [update.id] })) return
       reason = 'the input changed meanwhile'
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error)

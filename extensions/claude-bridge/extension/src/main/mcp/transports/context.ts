@@ -26,6 +26,7 @@ export interface McpPendingRequest {
   /** `_meta.progressToken` this request sent; its progress restarts the idle deadline. */
   progressToken?: number
   onProgress?: () => void
+  reportProgress?: () => void
 }
 
 /** The full per-server runtime state kept by the manager. Transports mutate
@@ -50,6 +51,7 @@ export interface McpServerState {
   sseMessageEndpoint?: string
   /** AbortController for the long-lived GET /sse stream — closed on disconnect. */
   sseAbort?: AbortController
+  elicitations?: Map<string | number, () => void>
   pendingRequests: Map<number, McpPendingRequest>
   nextRequestId: number
   inputBuffer: string
@@ -80,6 +82,8 @@ export interface TransportContext {
   /** Manager disposal, optionally combined with the owning tool call's signal.
    *  Never aborted merely because a browser view detaches or reconnects. */
   shutdownSignal?: AbortSignal
+  /** Relay activity only, without forwarding provider messages or arguments. */
+  onProgress?: () => void
   window: BrowserWindow
   servers: Map<string, McpServerState>
   appendLog(id: string, level: McpTestLogEntry['level'], msg: string): void
@@ -92,6 +96,7 @@ export interface TransportContext {
     serverId: string,
     msg: any,
     sendResponse: (response: Record<string, unknown>) => void,
+    signal?: AbortSignal,
   ): void
   /** OAuth-aware header builder for HTTP/SSE transports. */
   buildHttpHeaders(id: string): Promise<Record<string, string>>
@@ -106,5 +111,5 @@ export interface TransportContext {
    *  schedules a reconnect with exponential backoff if the server is
    *  still enabled. Skipped silently when `expectedDisconnect` was set
    *  by the manager beforehand. */
-  onUnexpectedDisconnect?: (id: string, reason: string) => void
+  onUnexpectedDisconnect?: (id: string, reason: string, kind?: 'stderr-flood') => void
 }

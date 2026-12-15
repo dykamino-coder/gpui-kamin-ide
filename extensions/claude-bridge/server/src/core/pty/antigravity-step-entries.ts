@@ -1,10 +1,9 @@
-// The unified-journal entries of one finished agy trajectory step (the step
-// line format and its kinds: antigravity-steps.ts). The caller keeps the
-// cursor: it chains entries, writes them and shows a turn note once.
-import { createHash } from 'node:crypto'
-import fs from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import type { ContentBlock, JsonlEntry, ToolResultBlock } from '../../shared/jsonl-types'
+// Project one finished agy step. The caller owns the cursor and chains entries.
+import { generatorText, pendingImage, registerGenerator, generatorReply, type ImageJobs } from './antigravity-generator'
+import { hash } from 'node:crypto'
+import { resultOwner, toolResults, type PendingCall } from './antigravity-results'
+import { antigravityMedia } from './antigravity-media'
+import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
 import {
   HIDDEN_STATUSES,
@@ -22,85 +21,32 @@ export type AntigravityEntry = JsonlEntry & {
   usage?: EngineUsageBlock
 }
 export type NoteLevel = 'info' | 'error'
-/** A tool call waiting for its result: `after` — the step_index of its
- *  response, `k` — its position among that response's calls, `also` — the
- *  other cards of the same call (one per subagent), answered by its result. */
-export type PendingCall = { id: string; after: number; k?: number; also?: string[] }
+export type { PendingCall } from './antigravity-results'
 export const INTERRUPTED = 'Interrupted by user'
 
 export interface StepContext {
   nativeId: string
-  /** The slash commands agy puts before a request in one of its modes. */
+  jobs?: ImageJobs
+  input?: string
   modeCommands?: readonly string[]
-  /** The step's identity: `step:<index>`, or `offset:<n>` for a line without one. */
   key: string
   index: number | null
-  /** Unanswered calls, earliest first; the step takes and adds its own. */
   calls: PendingCall[]
-  /** step_index of the steps since the last response that are not tool results. */
   gaps: number[]
   parent(): string | null
   /** Writes an entry; `chain` false — bookkeeping that does not become the parent. */
   write(entry: AntigravityEntry, chain?: boolean): void
-  /** A turn error or interruption, shown once per turn. */
   turnNote(uuid: string, text: string, level: NoteLevel, interrupted?: boolean): void
-  /** The user's message starts a turn: its notes are not shown yet. */
   turnStarted(): void
-  /** Whether a compaction was asked for in the chat (`/compact`) or is agy's own. */
   compactTrigger?(): 'manual' | 'auto'
   resolvedMedia?: ContentBlock[]
   diagnostic(reason: string): void
-  /** Resolve only media belonging to this native conversation and step. */
-  media?(row: Record<string, unknown>): ContentBlock[]
-}
-
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-
-/** agy 1.5.21's chatconverters.mediaSummary: mime_type and uri (CLI Go
- * type metadata). Inline/file images become bytes, not a textual reference. */
-export function stepMedia(row: Record<string, unknown>): ContentBlock[] {
-  if (!Array.isArray(row.media)) return []
-  return row.media.flatMap((media): ContentBlock[] => {
-    if (!object(media) || typeof media.uri !== 'string') return []
-    const uri = media.uri
-    const inline = /^data:([^;,]+);base64,(.*)$/s.exec(uri)
-    const mime = inline?.[1] ?? (typeof media.mime_type === 'string' ? media.mime_type : 'application/octet-stream')
-    const type = mime.startsWith('image/') ? 'image' : 'attachment'
-    if (inline) return [{ type, source: { type: 'base64', media_type: mime, data: inline[2]! } }]
-    if (uri.startsWith('file:') || uri.startsWith('/')) {
-      const file = uri.startsWith('file:') ? fileURLToPath(uri) : uri
-      return [{ type, source: { type: 'base64', media_type: mime, data: fs.readFileSync(file).toString('base64') } }]
-    }
-    return [{ type, source: { type: 'url', url: uri } }]
-  })
-}
-
-/** The pending call a tool step at `index` answers. agy gives a response's
- *  calls the steps right after it, in call order, and writes each line when
- *  its step finishes: parallel calls may finish out of order. So the result's
- *  position — its step_index after the response, less the other steps in
- *  between — names the call, not the order of the lines. -1: no call. */
-function resultOwner(calls: PendingCall[], gaps: number[], index: number | null): number {
-  if (index === null) return calls.length ? 0 : -1
-  let best = -1
-  calls.forEach((call, at) => {
-    if (call.after >= index) return
-    if (call.k === undefined) {
-      if (best < 0) best = at
-      return
-    }
-    const position = index - call.after - 1 - gaps.filter((gap) => gap > call.after && gap < index).length
-    // The call at this position; if it was answered already, the latest call before it.
-    if (call.k <= position && (best < 0 || (calls[best]!.k ?? -1) < call.k)) best = at
-  })
-  if (best >= 0) return best
-  // A result with an earlier index than any position: the earliest call made before it.
-  return calls.findIndex((call) => call.after < index)
 }
 
 export function projectStep(row: Record<string, unknown> & { type: string; status: string }, ctx: StepContext): void {
   const { key, index, calls, write } = ctx
-  const id = (suffix = '') => createHash('sha256').update(`${ctx.nativeId}:${key}${suffix}`).digest('hex')
+  const mediaBlocks = () => ctx.resolvedMedia ?? antigravityMedia(undefined, row, ctx.diagnostic)
+  const id = (suffix = '') => hash('sha256', `${ctx.nativeId}:${key}${suffix}`)
   const timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
   const base = (uuid: string, type: AntigravityEntry['type']): AntigravityEntry => ({
     type,
@@ -136,6 +82,14 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   const closeCalls = () => {
     ctx.gaps.splice(0)
     for (const call of calls.splice(0)) closeCall(call)
+  }
+  function writeImages(content: ContentBlock[]) {
+    const uuid = id(':images')
+    const model = typeof row.model === 'string' ? row.model : undefined
+    write({
+      ...base(uuid, 'assistant'),
+      message: { id: uuid, role: 'assistant', content, ...(model ? { model } : {}) },
+    })
   }
   const kind = stepKind(row.type)
   const writeUsage = () => {
@@ -179,15 +133,13 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       return
     case 'user':
       closeCalls()
+      if (ctx.jobs) delete ctx.jobs.renderedFiles
       ctx.turnStarted()
       write({
         ...base(id(), 'user'),
         message: {
           role: 'user',
-          content: [
-            { type: 'text', text: userRequest(text, ctx.modeCommands) },
-            ...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)),
-          ],
+          content: [{ type: 'text', text: userRequest(text, ctx.modeCommands) }, ...mediaBlocks()],
         },
       })
       return
@@ -195,8 +147,9 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       closeCalls()
       const blocks: ContentBlock[] = []
       if (typeof row.thinking === 'string' && row.thinking) blocks.push({ type: 'thinking', thinking: row.thinking })
-      if (text) blocks.push({ type: 'text', text })
-      blocks.push(...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)))
+      const reply = generatorText(text, ctx.jobs)
+      if (reply) blocks.push({ type: 'text', text: reply })
+      blocks.push(...mediaBlocks())
       const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : []
       toolCalls.forEach((call, k) => {
         const uses = canonicalAntigravityToolUses(call)
@@ -207,24 +160,33 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           id: callId,
           after: index ?? -1,
           k: calls.length,
+          image: pendingImage(call),
+          agent: call?.name === 'invoke_subagent',
           ...(ids.length > 1 ? { also: ids.slice(1) } : {}),
         })
         uses.forEach((use, n) => blocks.push({ type: 'tool_use', id: ids[n]!, name: use.name, input: use.input }))
       })
       const model = typeof row.model === 'string' ? row.model : undefined
-      if (blocks.length)
+      if (blocks.length) {
+        const uuid = id()
         write({
-          ...base(id(), 'assistant'),
+          ...base(uuid, 'assistant'),
           ...(typeof row.thinkingDurationMs === 'number' ? { thinkingDurationMs: row.thinkingDurationMs } : {}),
           ...(typeof row.thinkingExpanded === 'boolean' ? { thinkingExpanded: row.thinkingExpanded } : {}),
-          message: { id: id(), role: 'assistant', content: blocks, ...(model ? { model } : {}) },
+          message: { id: uuid, role: 'assistant', content: blocks, ...(model ? { model } : {}) },
         })
+      }
       writeUsage()
       if (status === 'ERROR') error()
       else if (failed) ctx.turnNote(id(':note'), INTERRUPTED, 'info', true)
       return
     }
-    case 'context':
+    case 'context': {
+      const content =
+        row.type === 'SYSTEM_MESSAGE' && ctx.jobs && ctx.input
+          ? generatorReply(ctx.jobs, ctx.input, ctx.nativeId, text, ctx.diagnostic)
+          : []
+      if (content.length) writeImages(content)
       // The model's context, not the conversation: hidden like Claude's meta lines.
       if (text || failure)
         write({
@@ -233,6 +195,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           message: { role: 'user', content: [{ type: 'text', text: `${row.type}: ${text || failure}` }] },
         })
       return
+    }
     case 'error':
       error()
       return
@@ -261,8 +224,8 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       const at = resultOwner(calls, ctx.gaps, index)
       const owner = at >= 0 ? calls.splice(at, 1)[0] : undefined
       let callId = owner?.id
-      // A step without a call (injected by a hook or the CLI, or of an unknown
-      // type) shows as its own tool card named after the step.
+      if (ctx.jobs && owner?.image === 'generator' && row.type === 'GENERIC' && !failed && !failure)
+        registerGenerator(ctx.jobs, result)
       if (!callId) {
         callId = `${ctx.nativeId}:${key}`
         const name = kind ? row.type.toLowerCase() : `unsupported step ${row.type}`
@@ -271,18 +234,12 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name, input: {} }] },
         })
       }
-      const media = ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)
-      // One result answers every card of its call (each subagent of one launch).
-      const blocks = [callId, ...(owner?.also ?? [])].map((tool_use_id) => {
-        const block: ToolResultBlock & { is_error?: boolean } = {
-          type: 'tool_result',
-          tool_use_id,
-          content: media.length ? [{ type: 'text', text: result }, ...media] : result,
-        }
-        if (failed) block.is_error = true
-        return block
-      })
+      const media = mediaBlocks()
+      const images = row.type === 'GENERATE_IMAGE' && !failed && !failure ? media.filter((b) => b.type === 'image') : []
+      const rest = images.length ? media.filter((b) => b.type !== 'image') : media
+      const blocks = toolResults([callId, ...(owner?.also ?? [])], result, rest, failed, owner?.agent)
       write({ ...base(id(), 'user'), message: { role: 'user', content: blocks } })
+      if (images.length) writeImages(images)
     }
   }
 }

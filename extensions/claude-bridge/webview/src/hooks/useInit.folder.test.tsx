@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-// A page kept across a switch of the open folder re-reads, by the cold-start
-// reads, everything that came from the folder; the folder's skills of the
-// previous project are gone before the new ones arrive, and the sessions stay
-// on screen instead of the start-up loader.
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -10,16 +6,17 @@ import type { KaminBridgeApi } from '../../shared/types'
 
 vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
 import { useInit } from './useInit'
-import { initializing, installedSkills } from '../signals/ui'
+import { tabJsonlLive } from '../signals/agents'
+import { clearJsonlEntries, forgetJsonlTab } from '../signals/jsonl'
+import { initializing } from '../signals/ui'
 import { activeTabId, tabs } from '../signals/tabs'
 
 const flush = async () => { for (let i = 0; i < 10; i++) await act(() => Promise.resolve()) }
 
 function bridge() {
   let folderChanged: ((epoch: number) => void) | undefined
-  let skills = [{ name: 'a-skill', description: 'from folder A', source: 'project' }]
   const api = {
-    listSkills: vi.fn(async () => skills),
+    listSkills: vi.fn(async () => []),
     getLayout: vi.fn(async () => ({})),
     setLayout: vi.fn(),
     getConfig: vi.fn(async () => ({ serverUrl: 'http://x', token: 't' })),
@@ -36,7 +33,7 @@ function bridge() {
   }
   return {
     api,
-    switchFolder(next: typeof skills) { skills = next; folderChanged?.(1) },
+    switchFolder() { folderChanged?.(1) },
     subscribed: () => folderChanged !== undefined,
   }
 }
@@ -52,26 +49,25 @@ beforeEach(() => {
   initializing.value = true
   tabs.value = []
   activeTabId.value = null
-  installedSkills.value = []
 })
 afterEach(() => {
   act(() => render(null, root))
   root.remove()
+  tabJsonlLive.value = new Set()
+  forgetJsonlTab('warm')
 })
 
-it('a folder switch repeats the cold-start reads and replaces the folder-derived skills', async () => {
+it('a folder switch repeats the cold-start reads without a global skills scan', async () => {
   const f = bridge()
   act(() => render(<Probe api={f.api} />, root))
   await flush()
-  expect(installedSkills.value.map((skill) => skill.name)).toContain('/a-skill')
   const reads = (name: keyof typeof f.api) => (f.api[name] as ReturnType<typeof vi.fn>).mock.calls.length
   const before = { config: reads('getConfig'), tabs: reads('listTabs'), active: reads('getActiveTab'), replay: reads('requestJsonlReplay') }
 
   let loaderShown = false
   const stop = initializing.subscribe((value) => { if (value) loaderShown = true })
   loaderShown = false
-  act(() => f.switchFolder([]))
-  expect(installedSkills.value).toEqual([])
+  act(() => f.switchFolder())
   await flush()
   stop()
 
@@ -79,9 +75,60 @@ it('a folder switch repeats the cold-start reads and replaces the folder-derived
   expect(reads('listTabs')).toBe(before.tabs + 1)
   expect(reads('getActiveTab')).toBe(before.active + 1)
   expect(reads('requestJsonlReplay')).toBe(before.replay + 1)
-  expect(installedSkills.value).toEqual([])
+  expect(f.api.listSkills).not.toHaveBeenCalled()
+  expect(f.api.requestTreeUpdate).not.toHaveBeenCalled()
   expect(loaderShown).toBe(false)
   expect(activeTabId.value).toBe('a')
+})
+
+it.each(['console', 'plan', 'todos', 'agents', 'toolsUsage'] as const)('loads only what %s consumes', async section => {
+  const f = bridge()
+  function Tool() {
+    useInit(f.api as unknown as KaminBridgeApi, 'tools', section)
+    return null
+  }
+  // A sequenced switch already delivered by the host wins over the init snapshot.
+  activeTabId.value = 'a'
+  act(() => render(<Tool />, root))
+  await flush()
+  act(() => f.switchFolder())
+  await flush()
+  expect(activeTabId.value).toBe('a')
+  expect(f.api.listSkills).not.toHaveBeenCalled()
+  expect(f.api.requestTreeUpdate).not.toHaveBeenCalled()
+  expect(f.api.requestJsonlReplay.mock.calls).toEqual(section === 'console' ? [] : [['a'], ['a']])
+})
+
+it('loads only the visible tool history, including a previously evicted tab', async () => {
+  const f = bridge()
+  const [first] = await f.api.listTabs()
+  f.api.listTabs.mockResolvedValue([first, ...Array.from({ length: 99 }, (_, i) => ({ ...first, id: String(i) }))])
+  function Tool() {
+    useInit(f.api as unknown as KaminBridgeApi, 'tools', 'todos')
+    return null
+  }
+  activeTabId.value = 'a'
+  act(() => render(<Tool />, root))
+  await flush()
+  const calls = f.api.requestJsonlReplay.mock.calls
+  expect(calls).toEqual([['a']])
+  activeTabId.value = '1'
+  activeTabId.value = '2'
+  await flush()
+  tabJsonlLive.value = new Set(['warm'])
+  activeTabId.value = 'warm'
+  await flush()
+  expect(calls).toEqual([['a'], ['2']])
+  activeTabId.value = null
+  await flush()
+  clearJsonlEntries('warm')
+  activeTabId.value = 'warm'
+  await flush()
+  activeTabId.value = '3'
+  act(() => render(null, root))
+  activeTabId.value = '4'
+  await flush()
+  expect(calls).toEqual([['a'], ['2'], ['warm']])
 })
 
 it('the subscription ends with the page', async () => {

@@ -18,37 +18,65 @@ impl RootView {
         crate::layout_store::save_patch(serde_json::json!({ "openFiles": paths }));
     }
 
-    pub(crate) fn close_editor_tab(&mut self, i: usize) {
-        if i < self.ed.editor_tabs.len() {
-            crate::editor_lsp::HostLsp::close(self.ed.editor_tabs[i].path.clone());
-            self.ed.editor_tabs.remove(i);
-            self.persist_open_files();
-            if self.ed.editor_active >= self.ed.editor_tabs.len() && self.ed.editor_active > 0 {
-                self.ed.editor_active = self.ed.editor_tabs.len() - 1;
-                self.ed.tabs_reveal_active = true;
-            }
-        }
-    }
-
-    /// Сохранить файл АКТИВНОГО таба (Ctrl+S / кнопка Save).
+    /// Сохраняем только полный буфер. Подтверждение привязано и к редактору,
+    /// и к версии на диске, которую пользователь разрешил заменить.
     pub(crate) fn save_editor(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.ed.editor_tabs.get(self.ed.editor_active) else {
             return;
         };
-        let (input, path) = (&tab.input, tab.path.clone());
-        let text = input.read(cx).value().to_string();
-        match std::fs::write(&path, text) {
-            Ok(()) => {
-                if let Some(tab) = self.ed.editor_tabs.get_mut(self.ed.editor_active) {
-                    tab.dirty = false;
-                }
-                let name = path
-                    .replace('\\', "/")
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(&path)
-                    .to_string();
+        if let Some(base) = tab.base {
+            self.save_revision(tab.revision(), Some(base), cx);
+        }
+    }
+
+    pub(super) fn save_revision(
+        &mut self,
+        editor: (gpui::EntityId, u64),
+        expected: Option<crate::editor_file::Revision>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::editor_file::Save;
+        use crate::ui::modal::{Modal, ModalAction};
+
+        let Some(tab) = self.ed.editor_tabs.get_mut(self.ed.editor_active) else {
+            return;
+        };
+        if self.modal.is_some() || !tab.dirty || tab.base.is_none() || tab.revision() != editor {
+            return;
+        }
+        let name = basename_of(&tab.path);
+        let text = tab.input.read(cx).text().to_string();
+        match crate::editor_file::save(tab.path.as_ref(), &text, expected) {
+            Ok(Save::Saved(base)) => {
+                tab.base = Some(base);
+                tab.dirty = false;
                 self.push_syslog("info", "editor", &format!("Saved {name}"));
+            }
+            Ok(Save::Conflict(disk)) => {
+                let (title, body, confirm) = if disk.is_some() {
+                    (
+                        "File changed on disk",
+                        format!("Replace the current contents of “{name}” with your edits?"),
+                        "Overwrite",
+                    )
+                } else {
+                    (
+                        "File no longer exists",
+                        format!("Create “{name}” again with your edits?"),
+                        "Recreate",
+                    )
+                };
+                let _ = self.tx.try_send(ShellEvent::OpenModal(Modal {
+                    title: title.into(),
+                    body: body.into(),
+                    confirm_label: confirm.into(),
+                    cancel_label: Some("Keep editing".into()),
+                    danger: true,
+                    prompt: None,
+                    placeholder: None,
+                    validate: None,
+                    action: ModalAction::OverwriteEditor { editor, disk },
+                }));
             }
             Err(e) => {
                 self.push_syslog("error", "editor", &format!("Save failed: {e}"));

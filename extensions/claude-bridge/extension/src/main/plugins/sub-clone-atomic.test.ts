@@ -38,12 +38,12 @@ afterEach(() => {
 
 it.each(['1.0.0', '2.0.0'].flatMap(version =>
   ['copy', 'metadata write', 'payload rename', 'metadata rename'].map(failure => ({ version, failure })),
-))('preserves the working cache and metadata after $failure ($version), then converges', ({ version, failure }) => {
+))('preserves the working cache and metadata after $failure ($version), then converges', async ({ version, failure }) => {
   fs.writeFileSync(path.join(source, '.claude-plugin', 'plugin.json'), JSON.stringify({ version }))
   const before = fs.readFileSync(installed, 'utf8')
-  const copy = fs.copyFileSync.bind(fs), write = fs.writeFileSync.bind(fs), rename = fs.renameSync.bind(fs)
-  if (failure === 'copy') vi.spyOn(fs, 'copyFileSync').mockImplementation((from, to, mode) => {
-    copy(from, to, mode)
+  const copy = fs.promises.copyFile.bind(fs.promises), write = fs.writeFileSync.bind(fs), rename = fs.renameSync.bind(fs)
+  if (failure === 'copy') vi.spyOn(fs.promises, 'copyFile').mockImplementation(async (from, to, mode) => {
+    await copy(from, to, mode)
     throw new Error('Synthetic partial copy failure')
   })
   if (failure === 'metadata write') vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
@@ -55,14 +55,14 @@ it.each(['1.0.0', '2.0.0'].flatMap(version =>
     if (metadata === (failure === 'metadata rename')) throw new Error('Synthetic Windows rename lock')
     rename(from, to)
   })
-  const result = syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)
+  const result = await syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)
   expect(result.ok).toBe(false)
   expect(fs.readFileSync(installed, 'utf8')).toBe(before)
   expect(fs.readFileSync(path.join(oldCache, 'payload.txt'), 'utf8')).toBe('working payload')
   expect(fs.readdirSync(parent)).toEqual(['1.0.0'])
   expect(fs.readdirSync(path.dirname(installed))).not.toContain(expect.stringMatching(/\.tmp$/))
   vi.restoreAllMocks()
-  expect(syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision).ok).toBe(true)
+  expect((await syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)).ok).toBe(true)
   const data = JSON.parse(fs.readFileSync(installed, 'utf8'))
   const entry = data.plugins['synthetic@fixture'][0]
   expect(entry.version).toBe(version)
@@ -71,7 +71,7 @@ it.each(['1.0.0', '2.0.0'].flatMap(version =>
   expect(fs.readFileSync(path.join(entry.installPath, 'payload.txt'), 'utf8')).toBe('new payload')
   expect(fs.readFileSync(path.join(oldCache, 'payload.txt'), 'utf8')).toBe('working payload')
   expect(data.plugins['unrelated@fixture']).toEqual(JSON.parse(before).plugins['unrelated@fixture'])
-  const repeatedCopy = vi.spyOn(fs, 'copyFileSync')
-  expect(syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision).changed).toBe(false)
+  const repeatedCopy = vi.spyOn(fs.promises, 'copyFile')
+  expect((await syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)).changed).toBe(false)
   expect(repeatedCopy).not.toHaveBeenCalled()
 })

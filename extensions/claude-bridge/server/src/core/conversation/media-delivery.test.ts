@@ -30,7 +30,7 @@ const row = (uuid: string, type: 'user' | 'assistant', content: unknown, offset 
 const native = async (items: LogItem[]) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-media-budget-'))
   dirs.push(dir)
-  return nativeMedia(items, path.join(dir, 'log.jsonl'), dir)
+  return nativeMedia(items, { log: path.join(dir, 'log.jsonl'), conversationId: 'chat' })
 }
 
 const directions = Object.keys(drivers).flatMap((from) =>
@@ -79,7 +79,11 @@ it.each(directions)('maps uploaded pixels for %s → %s independently of their s
   for (const [n, content] of shapes.entries()) {
     const item = row(`upload-${n}`, 'user', content)
     item.entry.engine = from as never
-    const resolved = await nativeMedia([item], path.join(dir, 'log'), dir, read)
+    const resolved = await nativeMedia([item], {
+      log: path.join(dir, 'log'),
+      conversationId: 'chat',
+      readAttachment: read,
+    })
     const turns = portableTurns(resolved, to as keyof typeof drivers)
     expect(JSON.stringify(turns)).toContain('"type":"image"')
     expect(JSON.stringify(turns)).toContain(bytes.toString('base64'))
@@ -94,7 +98,9 @@ it.each(directions)('maps uploaded pixels for %s → %s independently of their s
   // A stopped source and a repeated delivery still have the exact original bytes.
   const repeated = row('repeat', 'user', original)
   repeated.entry.engine = from as never
-  expect(JSON.stringify(await nativeMedia([repeated], path.join(dir, 'log'), dir))).toContain(bytes.toString('base64'))
+  expect(
+    JSON.stringify(await nativeMedia([repeated], { log: path.join(dir, 'log'), conversationId: 'chat' })),
+  ).toContain(bytes.toString('base64'))
 })
 
 it.each(directions)('does not invent attachments from user/tool path text for %s → %s', async (from, to) => {
@@ -107,7 +113,7 @@ it.each(directions)('does not invent attachments from user/tool path text for %s
   ]) {
     const items = [row('example', 'user', content)]
     items[0]!.entry.engine = from as never
-    const resolved = await nativeMedia(items, '', undefined, read)
+    const resolved = await nativeMedia(items, { log: '', conversationId: 'chat', readAttachment: read })
     expect(resolved).toEqual(items)
     expect(JSON.stringify(portableTurns(resolved, to as keyof typeof drivers))).toContain(example)
   }
@@ -117,10 +123,12 @@ it.each(directions)('does not invent attachments from user/tool path text for %s
 it.each(directions)('marks unavailable structural attachments and continues for %s → %s', async (_from, to) => {
   const resolved = await nativeMedia(
     [row('missing', 'user', [{ type: 'image', source: { type: 'url', url: '/missing/original.png' } }])],
-    '',
-    undefined,
-    async () => {
-      throw new Error('original is unavailable')
+    {
+      log: '',
+      conversationId: 'chat',
+      readAttachment: async () => {
+        throw new Error('original is unavailable')
+      },
     },
   )
   expect(JSON.stringify(portableTurns(resolved, to as keyof typeof drivers))).toContain('Attachment unavailable:')
@@ -209,12 +217,11 @@ it('resolves Windows workspace uploads on a Linux journal host without treating 
   dirs.push(dir)
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   rememberAttachments('claude', 'foreign', content, [file])
-  const result = await nativeMedia(
-    [row('upload', 'user', content), row('quote', 'assistant', content)],
-    '',
-    undefined,
-    read,
-  )
+  const result = await nativeMedia([row('upload', 'user', content), row('quote', 'assistant', content)], {
+    log: '',
+    conversationId: 'chat',
+    readAttachment: read,
+  })
   expect(read).toHaveBeenCalledExactlyOnceWith(file)
   expect(result[0]!.entry.message!.content).toMatchObject([
     { type: 'text', text: content },

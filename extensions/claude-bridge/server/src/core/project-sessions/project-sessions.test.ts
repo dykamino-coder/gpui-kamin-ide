@@ -313,6 +313,37 @@ describe('project_session_raw', () => {
 })
 
 describe('project_session_search', () => {
+  it('keeps escaped Unicode across a read boundary and counts discarded ASCII rows', async () => {
+    const ctx = ctxFor(l, TOKEN, CWD)
+    const head = JSON.stringify(user('skip', at(0))) + '\n'
+    const prefix = JSON.stringify(user('MARK', at(1))).split('MARK')[0]!
+    const pad = 'x'.repeat(65535 - Buffer.byteLength(head + prefix))
+    const row = JSON.stringify(user(pad + 'MARK', at(1))).replace('MARK', '\\u0416\\u0443\\u043a')
+    addConversation(l, TOKEN, CWD, A, [head.trim(), row, user('skip again', at(2)), user('ЖУК', at(3))])
+    const args = { session_ids: [A], query: 'жук', max_results: 1 }
+    const first = await call(ctx, 'project_session_search', args)
+    expect(first.body).toContain('#1 ')
+    expect(first.body).toContain('Жук')
+    const second = await call(ctx, 'project_session_search', { ...args, cursor: first.page.next_cursor })
+    expect(second.body).toContain('#3 ')
+    expect(second.body).toContain('ЖУК')
+  })
+
+  it('finds literal hits past the regex limit and reports incomplete scans', async () => {
+    const ctx = ctxFor(l, TOKEN, CWD)
+    const { file } = addConversation(l, TOKEN, CWD, A, [user('x'.repeat(2 * 1024 * 1024) + 'Профиль роли', at(0))])
+    const args = { query: 'профиль роли', session_ids: [A] }
+    const literal = await call(ctx, 'project_session_search', args)
+    expect(literal.body).toContain('Профиль роли')
+    expect(literal.page).toMatchObject({ done: true, results: 1, truncated_entries: 0, oversized_rows: 0 })
+    const regex = await call(ctx, 'project_session_search', { ...args, regex: true })
+    expect(regex.page).toMatchObject({ results: 0, truncated_entries: 1 })
+    fs.appendFileSync(file, 'x'.repeat(16 * 1024 * 1024 + 1) + '\n')
+    const partial = await call(ctx, 'project_session_search', { ...args, query: 'отсутствует' })
+    expect(partial.page).toMatchObject({ results: 0, oversized_rows: 1 })
+    expect(partial.body).toContain('partial')
+  })
+
   it('finds literal and regex matches across the project only, with snippets and indices', async () => {
     seedProject()
     const ctx = ctxFor(l, TOKEN, CWD)
@@ -555,6 +586,11 @@ describe('bounded memory', () => {
     const tail = await call(ctx, 'project_session_read', { session_id: A, tail: 1 })
     expect(tail.body).toContain('the very end')
     expect(tail.page.first_index).toBe(40_000)
+    const targeted = await call(ctx, 'project_session_search', { session_ids: [A], query: 'very end' })
+    expect(targeted.page).toMatchObject({ results: 1, done: true, next_cursor: null })
+    expect(targeted.body).toContain('#40000')
+    const regex = await call(ctx, 'project_session_search', { session_ids: [A], query: 'very end', regex: true })
+    expect(regex.page.next_cursor).toBeTruthy()
     let search = await call(ctx, 'project_session_search', { query: 'very end' })
     expect(search.page.next_cursor).toBeTruthy()
     const cursors = new Set<string>()

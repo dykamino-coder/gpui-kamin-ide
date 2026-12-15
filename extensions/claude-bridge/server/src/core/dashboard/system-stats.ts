@@ -65,6 +65,7 @@ interface PidInfo {
   ppid: number
 }
 let latestByPid = new Map<number, PidInfo>()
+let childrenByPid: Map<number, number[]> | undefined
 let latestAt = 0
 let prevTicks = new Map<number, number>() // pid → cumulative utime+stime
 
@@ -79,32 +80,33 @@ async function sampleProc(): Promise<Map<number, { ticks: number; ppid: number; 
   } catch {
     return out // not Linux / no /proc
   }
-  await Promise.all(
-    entries
-      .filter((n) => /^\d+$/.test(n))
-      .map(async (name) => {
-        try {
-          const raw = await readFile(`/proc/${name}/stat`, 'utf8')
-          // `comm` (field 2) can contain spaces and parens — parse after the LAST ')'.
-          const rp = raw.lastIndexOf(')')
-          if (rp < 0) return
-          const rest = raw
-            .slice(rp + 2)
-            .trim()
-            .split(/\s+/)
-          // rest indices are 0-based from field 3: state(0) ppid(1) … utime(11)
-          // stime(12) … rss(21). See proc(5).
-          const ppid = Number.parseInt(rest[1] ?? '', 10)
-          const utime = Number.parseInt(rest[11] ?? '', 10)
-          const stime = Number.parseInt(rest[12] ?? '', 10)
-          const rss = Number.parseInt(rest[21] ?? '', 10)
-          if (Number.isNaN(ppid) || Number.isNaN(utime) || Number.isNaN(rss)) return
-          out.set(Number.parseInt(name, 10), { ticks: utime + stime, ppid, rss })
-        } catch {
-          /* pid vanished mid-read */
-        }
-      }),
-  )
+  // Keep descriptor usage independent of how many processes are running.
+  const names = entries.filter(name => /^\d+$/.test(name)).values()
+  async function readBatch() {
+    for (const name of names) {
+      try {
+        const raw = await readFile(`/proc/${name}/stat`, 'utf8')
+        // `comm` (field 2) can contain spaces and parens — parse after the LAST ')'.
+        const rp = raw.lastIndexOf(')')
+        if (rp < 0) continue
+        const rest = raw
+          .slice(rp + 2)
+          .trim()
+          .split(/\s+/)
+        // rest indices are 0-based from field 3: state(0) ppid(1) … utime(11)
+        // stime(12) … rss(21). See proc(5).
+        const ppid = Number.parseInt(rest[1] ?? '', 10)
+        const utime = Number.parseInt(rest[11] ?? '', 10)
+        const stime = Number.parseInt(rest[12] ?? '', 10)
+        const rss = Number.parseInt(rest[21] ?? '', 10)
+        if (Number.isNaN(ppid) || Number.isNaN(utime) || Number.isNaN(stime) || Number.isNaN(rss)) continue
+        out.set(Number.parseInt(name, 10), { ticks: utime + stime, ppid, rss })
+      } catch {
+        /* pid vanished mid-read */
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 16 }, readBatch))
   return out
 }
 
@@ -120,6 +122,7 @@ async function sampleProcTree(): Promise<void> {
   }
   prevTicks = new Map([...sample].map(([pid, s]) => [pid, s.ticks]))
   latestByPid = byPid
+  childrenByPid = undefined
   latestAt = now
 }
 
@@ -134,12 +137,14 @@ export interface ProcTreeStats {
 export function getProcessTreeStats(rootPid: number | undefined): ProcTreeStats | null {
   // A virtual PTY has pid 0: following its children would charge the whole container to one chat.
   if (rootPid === undefined || !Number.isSafeInteger(rootPid) || rootPid <= 0 || !latestByPid.has(rootPid)) return null
-  // Adjacency: ppid → children, built from the latest sample.
-  const children = new Map<number, number[]>()
-  for (const [pid, info] of latestByPid) {
-    const arr = children.get(info.ppid)
-    if (arr) arr.push(pid)
-    else children.set(info.ppid, [pid])
+  // Build once per sample, only when a real PTY is queried.
+  if (!childrenByPid) {
+    childrenByPid = new Map()
+    for (const [pid, info] of latestByPid) {
+      const siblings = childrenByPid.get(info.ppid)
+      if (siblings) siblings.push(pid)
+      else childrenByPid.set(info.ppid, [pid])
+    }
   }
   let cpuPercent = 0
   let memBytes = 0
@@ -156,7 +161,7 @@ export function getProcessTreeStats(rootPid: number | undefined): ProcTreeStats 
       memBytes += info.rssBytes
       found = true
     }
-    for (const ch of children.get(pid) ?? []) stack.push(ch)
+    for (const ch of childrenByPid.get(pid) ?? []) stack.push(ch)
   }
   if (!found) return null
   return { cpuPercent: Math.round(cpuPercent), memBytes }
@@ -168,8 +173,18 @@ let started = false
 export function startSystemStatsSampler(): void {
   if (started) return
   started = true
+  let sampling = false
+  const refresh = async () => {
+    if (sampling) return
+    sampling = true
+    try {
+      await sampleProcTree()
+    } finally {
+      sampling = false
+    }
+  }
   sampleSystemCpu()
-  void sampleProcTree()
+  void refresh()
   const timer = setInterval(() => {
     // Guard the sampler: a synchronous throw in sampleSystemCpu (os/proc read)
     // on a bare setInterval would surface as an uncaughtException. Sampling is
@@ -179,7 +194,7 @@ export function startSystemStatsSampler(): void {
     } catch {
       /* skip this CPU sample */
     }
-    void sampleProcTree()
+    void refresh()
   }, SAMPLE_INTERVAL_MS)
   timer.unref?.() // never keep the process alive for sampling
 }

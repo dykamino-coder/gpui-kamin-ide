@@ -124,8 +124,12 @@ export class NativeRespawnState {
     }
     // Prefer a native selection changed during the outage, otherwise preserve
     // the Bridge selection even when the native session service has no active.
-    const selected = active && active.id !== saved.activeNativeId ? this.nativeToTab.get(active.id) : saved.activeTabId
-    if (selected && this.tm.getTab(selected)) this.tm.switchTab(selected)
+    const changed = active && active.id !== saved.activeNativeId
+    const selected = changed ? this.nativeToTab.get(active.id) : saved.activeTabId
+    if (selected && this.tm.getTab(selected)) {
+      if (changed) this.tm.attachDormant(selected)
+      this.tm.switchTab(selected)
+    }
     return true
   }
 

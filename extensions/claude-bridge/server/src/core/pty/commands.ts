@@ -1,11 +1,12 @@
 // Session-scoped projection of the execution owners. Never consumes BashOutput.
 import { pendingMcpCalls, redeliverCallsMissingFromReport } from './session-mcp-call'
 import { mcpTasks } from './mcp-tasks'
+import { taskPending } from './mcp-task-record'
 import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
-import type { CommandReport, CommandSnapshot } from '../../shared/commands'
+import { shellCommand, type CommandReport, type CommandSnapshot } from '../../shared/commands'
 
-const reports = new Map<string, { report: CommandReport; at: number }>()
+const reports = new Map<string, { shells: CommandReport['shells']; at: number }>()
 const output = new Map<string, string>()
 const OUTPUT_CAP = 16 * 1024
 const MAX_RETAINED = 256
@@ -40,43 +41,63 @@ export async function acceptCommandReport(session: PtySession, report: CommandRe
     const held = new Set(report.calls.map((call) => call?.id).filter((id): id is string => typeof id === 'string'))
     redeliverCallsMissingFromReport(session, held)
   }
-  const tasks = await mcpTasks.working()
-  for (const call of report.calls.slice(0, 128)) {
-    if (typeof call?.id !== 'string' || typeof call.output !== 'string') continue
-    if (
-      pendingMcpCalls.get(call.id)?.sessionId === session.id ||
-      tasks.some((t) => t.owner === owner(session) && t.taskId === call.id)
-    )
-      retain(session, call.id, call.output)
-  }
+  const key = owner(session)
   const shells = report.shells
     .slice(0, 100)
     .filter(
       (s) =>
         s &&
-        /^shell:[0-9]+$/.test(s.id) &&
+        typeof s.id === 'string' &&
+        /^shell:[0-9]{1,16}$/.test(s.id) &&
+        typeof s.running === 'boolean' &&
         typeof s.command === 'string' &&
         typeof s.tool === 'string' &&
         Number.isFinite(s.startedAt) &&
         typeof s.output === 'string',
     )
     .map((s) => ({
-      ...s,
+      id: s.id,
+      startedAt: s.startedAt,
+      running: s.running,
+      finishedAt: Number.isFinite(s.finishedAt) ? s.finishedAt : undefined,
+      exitCode: Number.isInteger(s.exitCode) ? s.exitCode : null,
+      exitSignal: typeof s.exitSignal === 'string' ? s.exitSignal.slice(0, 64) : undefined,
+      stopped: s.stopped === true,
+      hiddenFromCommands: s.hiddenFromCommands === true,
+      pipesOpen: s.pipesOpen === true,
       command: s.command.slice(0, 65536),
       description: typeof s.description === 'string' ? s.description.slice(0, 1024) : undefined,
       tool: s.tool.slice(0, 64),
       output: s.output.slice(-OUTPUT_CAP),
     }))
-  reports.delete(owner(session))
-  reports.set(owner(session), { report: { calls: [], shells }, at: Date.now() })
+  const latest = { shells, at: Date.now() }
+  reports.delete(key)
+  reports.set(key, latest)
   // Bounded metadata; active sessions refresh their entries each second.
   while (reports.size > MAX_RETAINED) reports.delete(reports.keys().next().value!)
-  for (const shell of shells) retain(session, shell.id, shell.output)
+  for (const shell of shells) {
+    retain(session, shell.id, shell.output)
+    shell.output = '' // Only the bounded output cache serves preview reads.
+  }
+  const unresolved: CommandReport['calls'] = []
+  for (const call of report.calls.slice(0, 128)) {
+    if (typeof call?.id !== 'string' || typeof call.output !== 'string') continue
+    if (pendingMcpCalls.get(call.id)?.sessionId === session.id) retain(session, call.id, call.output)
+    else unresolved.push(call)
+  }
+  if (!unresolved.length) return
+  const active = await mcpTasks.workingIds(
+    key,
+    unresolved.map((call) => call.id),
+  )
+  // A newer report or a new session may have arrived while the store was busy.
+  if (reports.get(key) !== latest || owner(session) !== key) return
+  for (const call of unresolved) if (active.has(call.id)) retain(session, call.id, call.output)
 }
 /** Background shells the client still runs for this session, per its last
  *  report. They belong to the session's MCP owner and die with it for the CLI. */
 export function runningShellCount(session: PtySession): number {
-  return reports.get(owner(session))?.report.shells.filter((shell) => shell.running).length ?? 0
+  return reports.get(owner(session))?.shells.filter((shell) => shell.running).length ?? 0
 }
 export async function commandSnapshot(session: PtySession): Promise<CommandSnapshot> {
   const commands: CommandSnapshot['commands'] = []
@@ -97,9 +118,9 @@ export async function commandSnapshot(session: PtySession): Promise<CommandSnaps
     commands.push({
       id: task.taskId,
       tool: task.toolName,
-      command: String(task.input.command ?? task.command ?? task.toolName),
+      command: task.command,
       description: task.description,
-      finishedAt: task.status === 'working' ? undefined : Date.parse(task.lastUpdatedAt),
+      finishedAt: taskPending(task) ? undefined : Date.parse(task.lastUpdatedAt),
       exitCode: typeof task.result?.exitCode === 'number' ? task.result.exitCode : undefined,
       background: !!task.background,
       status:
@@ -107,38 +128,22 @@ export async function commandSnapshot(session: PtySession): Promise<CommandSnaps
           ? task.cancelRequested
             ? 'stopping'
             : 'running'
-          : task.status === 'cancelled'
-            ? 'stopped'
-            : task.status === 'failed' ||
-                task.result?.isError ||
-                (typeof task.result?.exitCode === 'number' && task.result.exitCode !== 0)
-              ? 'failed'
-              : 'completed',
+          : task.status === 'indeterminate'
+            ? 'indeterminate'
+            : task.status === 'cancelled'
+              ? 'stopped'
+              : task.status === 'failed' ||
+                  task.result?.isError ||
+                  (typeof task.result?.exitCode === 'number' && task.result.exitCode !== 0)
+                ? 'failed'
+                : 'completed',
       startedAt: Date.parse(task.createdAt),
     })
   }
   const latest = reports.get(owner(session))
-  for (const shell of latest?.report.shells ?? []) {
+  for (const shell of latest?.shells ?? []) {
     if (shell.hiddenFromCommands) continue
-    commands.push({
-      id: shell.id,
-      tool: shell.tool,
-      command: shell.command,
-      description: shell.description,
-      finishedAt: shell.finishedAt,
-      exitCode: shell.exitCode,
-      background: true,
-      status: shell.running
-        ? Date.now() - latest!.at > 5000
-          ? 'disconnected'
-          : 'running'
-        : shell.stopped
-          ? 'stopped'
-          : shell.exitCode === 0
-            ? 'completed'
-            : 'failed',
-      startedAt: shell.startedAt,
-    })
+    commands.push(shellCommand(shell, Date.now() - latest!.at > 5000))
   }
   commands.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt)
   return { sessionId: session.id, commands }
@@ -167,7 +172,7 @@ export async function stopCommand(session: PtySession, id: string): Promise<'req
     sendToClient(session.ws, { type: 'mcp:cancel', requestId: id, taskOwner: owner(session) })
   } else if (pendingMcpCalls.get(id)?.sessionId === session.id) {
     sendToClient(session.ws, { type: 'mcp:cancel', requestId: id })
-  } else if (reports.get(owner(session))?.report.shells.some((s) => s.id === id && s.running)) {
+  } else if (reports.get(owner(session))?.shells.some((s) => s.id === id && s.running)) {
     sendToClient(session.ws, { type: 'commands:stop-shell', id, owner: owner(session) })
   } else return 'not_found'
   return 'requested'
@@ -175,7 +180,7 @@ export async function stopCommand(session: PtySession, id: string): Promise<'req
 
 export async function clearCompletedCommands(session: PtySession): Promise<void> {
   await mcpTasks.clearCommands(owner(session))
-  for (const shell of reports.get(owner(session))?.report.shells ?? []) {
+  for (const shell of reports.get(owner(session))?.shells ?? []) {
     if (!shell.running) shell.hiddenFromCommands = true
   }
 }

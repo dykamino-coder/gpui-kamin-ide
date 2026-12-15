@@ -21,6 +21,49 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 
+it.each(['cancel', 'expire', 'finish'] as const)('permission snapshot closes on %s', async (change) => {
+  const { taskId } = await store.create('owner', 'Write', { body: 'text' })
+  const snapshot = (includeInput = false) => store.permissionSnapshot('owner', taskId, includeInput)
+  expect(await snapshot()).toBeUndefined()
+  await store.update('owner', taskId, (task) => {
+    task.delivered = true
+    task.executionDeadlineMs = clock + 100
+  })
+  expect(await store.permissionSnapshot('other', taskId, true)).toBeUndefined()
+  const first = await snapshot(true)
+  expect(first?.input).toEqual({ body: 'text' })
+  first!.input!.body = 'modified'
+  expect((await snapshot(true))?.input).toEqual({ body: 'text' })
+  expect(await snapshot()).toEqual({ toolName: 'Write', input: undefined })
+  if (change === 'expire') clock += 100
+  else
+    await store.update('owner', taskId, (task) => {
+      if (change === 'cancel') task.cancelRequested = true
+      else task.status = 'completed'
+    })
+  expect(await snapshot()).toBeUndefined()
+})
+
+it.each([
+  [true, true, 'cancelled'],
+  [true, false, 'completed'],
+  [false, true, 'completed'],
+] as const)(
+  'keeps output after restart for request=%s and client confirmation=%s',
+  async (requested, confirmed, status) => {
+    const { taskId } = await store.create('owner', 'Bash', { command: 'work' })
+    if (requested)
+      await store.update('owner', taskId, (task) => {
+        task.cancelRequested = true
+      })
+    const content = [{ type: 'text', text: 'output before stop' }]
+    await store.settle('owner', taskId, { content, isError: confirmed, cancelled: confirmed })
+    const restarted = new McpTaskStore(directory, () => clock)
+    expect(await restarted.get('owner', taskId)).toMatchObject({ status, result: { content } })
+    expect(await restarted.settle('owner', taskId, 'late duplicate')).toMatchObject({ status, result: { content } })
+  },
+)
+
 describe('in-memory foreground tasks', () => {
   it('admits, delivers and settles a foreground task without writing a file', async () => {
     const task = await store.create('owner', 'Bash', { command: 'echo hi' }, { durable: false })

@@ -24,6 +24,7 @@ vi.mock("../../signals/replay-progress", () => ({
   setReplayProgress: vi.fn(),
 }));
 vi.mock("../../signals/open-timeline", () => ({ markOpen: vi.fn() }));
+import { completedReplays } from "../../signals/tab-load";
 import { useJsonlReplay } from "./useJsonlReplay";
 
 beforeEach(() => {
@@ -32,6 +33,7 @@ beforeEach(() => {
   fixture.bound.value = null;
   fixture.entries.value.clear();
   fixture.debt.clear();
+  completedReplays.clear();
   vi.stubGlobal("window", {});
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -58,7 +60,7 @@ describe("viewer replay subscription and request lifecycle", () => {
       const cleanup = fixture.layout.map((effect) => effect());
       fixture.passive.forEach((effect) => effect());
       expect(bridge.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith("a");
-      expect(done.current.has("a")).toBe(true);
+      expect(done.has("a")).toBe(true);
       expect(replaying).toBeNull();
       expect(fixture.bound.value).toBe("a");
       cleanup.forEach((dispose) => (dispose as () => void)());
@@ -84,7 +86,7 @@ describe("viewer replay subscription and request lifecycle", () => {
     const done = useJsonlReplay(bridge as any, "a", () => {});
     fixture.layout.forEach((effect) => effect());
     fixture.passive.forEach((effect) => effect());
-    expect(done.current.has("a")).toBe(true);
+    expect(done.has("a")).toBe(true);
     expect(fixture.debt.has("a")).toBe(false);
     expect(fixture.bound.value).toBe("b");
   });

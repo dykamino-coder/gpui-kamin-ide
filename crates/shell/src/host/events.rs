@@ -243,7 +243,7 @@ pub enum ShellEvent {
     /// Закрыть Find in Files.
     CloseFindInFiles,
     /// Результаты текстового поиска.
-    FindInFilesResults(Vec<crate::ui::find_in_files::TextHit>),
+    FindInFilesResults(u64, Vec<crate::ui::find_in_files::TextHit>),
     /// Тоггл Go to Symbol in Workspace (Ctrl+T).
     ToggleWorkspaceSymbols,
     /// Закрыть Go to Symbol.

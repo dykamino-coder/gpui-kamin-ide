@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { assertValidName } from '../validators'
-import { redactUrl } from './url-auth'
+import { redactUrlsInText } from './url-auth'
 import { readKnownMarketplaces, writeKnownMarketplaces, knownMarketplacesPath } from './known-store'
 import { runGit } from '../lib/git-async'
 
@@ -59,7 +59,7 @@ export async function setMarketplaceAuth(
     }
     newUrl = u.toString()
   } catch (err: any) {
-    return { ok: false, error: `Malformed URL "${currentUrl}": ${err?.message || err}` }
+    return { ok: false, error: 'Malformed marketplace URL' }
   }
 
   // Rewrite source → always `git` with the authed URL. GitHub shortform
@@ -80,7 +80,7 @@ export async function setMarketplaceAuth(
       await runGit(['remote', 'set-url', 'origin', newUrl], { cwd: entry.installLocation, timeoutMs: 15_000 })
     } catch (err: any) {
       const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
-      return { ok: true, warning: `URL saved, but couldn't update local clone's origin: ${redactUrl(stderrRaw)}` }
+      return { ok: true, warning: `URL saved, but couldn't update local clone's origin: ${redactUrlsInText(stderrRaw)}` }
     }
   }
 

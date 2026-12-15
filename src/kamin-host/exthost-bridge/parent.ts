@@ -57,7 +57,7 @@ export interface ParentDeps {
     onActiveChange: (fn: (s: KaminSession | null) => void) => void
     create: (projectId?: string, name?: string) => KaminSession
     setActive: (id: string) => void
-    update: (id: string, patch: { name?: string; metadata?: Record<string, unknown> }) => KaminSession | null
+    update: (id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }) => KaminSession | null
     delete: (id: string) => void
   }
   watch: { subscribe: (fn: (events: readonly WatchEvent[]) => void) => void }
@@ -179,7 +179,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     switch (op) {
       case "create": return deps.sessions.create(a[0] as string | undefined, a[1] as string | undefined)
       case "setActive": deps.sessions.setActive(a[0] as string); return
-      case "update": return deps.sessions.update(a[0] as string, a[1] as { name?: string; metadata?: Record<string, unknown> })
+      case "update": return deps.sessions.update(a[0] as string, a[1] as { name?: string; pinned?: boolean; metadata?: Record<string, unknown> })
       case "delete": deps.sessions.delete(a[0] as string); return
       default: throw new Error(`exthost bridge: unknown session op "${String(op)}"`)
     }

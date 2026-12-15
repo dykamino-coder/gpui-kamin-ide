@@ -4,10 +4,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { clientTool, type ToolCategory } from '../../../../server/src/shared/client-tools'
 
 export type PermissionDecision = 'allow' | 'deny' | 'ask'
 
-export type ToolCategory = 'read-only' | 'write' | 'shell' | 'git' | 'network' | 'agent' | 'task' | 'team' | 'ui'
+export type { ToolCategory } from '../../../../server/src/shared/client-tools'
 
 interface PermissionRule {
   decision: 'allow' | 'deny'
@@ -17,33 +18,8 @@ interface PermissionStoreSchema {
   rules: Record<string, PermissionRule>
 }
 
-/**
- * Tool → category mapping.
- * Categories determine default permission behavior.
- */
-const TOOL_CATEGORIES: Record<string, ToolCategory> = {
-  // Read-only (auto-allow)
-  Read: 'read-only',
-  ListWorkspaceSkills: 'read-only',
-  Glob: 'read-only',
-  Grep: 'read-only',
-  ToolSearch: 'read-only',
-
-  // Network (auto-allow)
-  WebFetch: 'network',
-
-  // Write (ask)
-  Write: 'write',
-  Edit: 'write',
-  NotebookEdit: 'write',
-
-  // Shell (always ask)
-  Bash: 'shell',
-
-  // Git (ask)
-  EnterWorktree: 'git',
-
-  // Agent & Tasks (auto-allow — sandboxed by Claude CLI)
+// Native tools can also appear in legacy permission messages.
+const NATIVE_CATEGORIES: Record<string, ToolCategory> = {
   Agent: 'agent',
   TaskCreate: 'task',
   TaskGet: 'task',
@@ -57,12 +33,7 @@ const TOOL_CATEGORIES: Record<string, ToolCategory> = {
   TeamDelete: 'team',
   SendMessage: 'team',
 
-  // UI (auto-allow — just shows widgets)
-  AskUserQuestion: 'ui',
-  EnterPlanMode: 'ui',
-  ExitPlanMode: 'ui',
   Skill: 'ui',
-  ShowWidget: 'ui', // renders sandboxed HTML inline — no host side-effects
 }
 
 /**
@@ -79,6 +50,10 @@ const CATEGORY_DEFAULTS: Record<ToolCategory, PermissionDecision> = {
   'write': 'ask',
   'git': 'ask',
   'shell': 'ask',
+  'lsp': 'ask',
+  'preview': 'ask',
+  'notification': 'ask',
+  'todo': 'ask',
   'agent': 'allow',
   'task': 'allow',
   'team': 'allow',
@@ -137,7 +112,8 @@ export class PermissionManager {
    * Get the category for a tool.
    */
   getToolCategory(toolName: string): ToolCategory {
-    return Object.hasOwn(TOOL_CATEGORIES, toolName) ? TOOL_CATEGORIES[toolName]! : 'shell' // Unknown tools default to most restrictive
+    return clientTool(toolName)?.category ??
+      (Object.hasOwn(NATIVE_CATEGORIES, toolName) ? NATIVE_CATEGORIES[toolName]! : 'shell')
   }
 
   /**

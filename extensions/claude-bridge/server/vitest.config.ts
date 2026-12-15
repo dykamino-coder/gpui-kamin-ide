@@ -2,6 +2,12 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
+    // The large Windows fixture creates and removes 20,480 package directories.
+    // Set libuv's pool before the test worker starts. The workspace child has
+    // its own explicit environment, so its measured Grep stays at the default.
+    env: process.platform === 'win32' && process.env.BRIDGE_GREP_ACCEPTANCE === '1' &&
+      process.env.BRIDGE_GREP_LARGE === '1' && !process.env.UV_THREADPOOL_SIZE
+      ? { UV_THREADPOOL_SIZE: '8' } : {},
     // Only this repo's own suite. Without the include, vitest crawls
     // kamin-ide/** (which has its own vitest workspace) and the gitignored
     // vscode-ref research clone — thousands of foreign spec files, 6-minute

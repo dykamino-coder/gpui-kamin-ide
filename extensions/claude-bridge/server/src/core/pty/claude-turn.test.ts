@@ -74,6 +74,12 @@ describe('changeClaudeSettings', () => {
     expect(session.model).toBe('old')
   })
 
+  it('acknowledges the active effort without restarting or writing a command', async () => {
+    const write = vi.fn()
+    expect(await changeClaudeSettings(live(), { effort: 'high' }, write)).toEqual({ kind: 'applied' })
+    expect(write).not.toHaveBeenCalled()
+  })
+
   it('applies a picked effort by a restart with --effort and types nothing into the CLI', async () => {
     const write = vi.fn(() => true)
     expect(await changeClaudeSettings(live(), { effort: 'low' }, write)).toEqual({

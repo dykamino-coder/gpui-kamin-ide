@@ -31,6 +31,14 @@ function run(): Promise<Awaited<ReturnType<typeof executeHook>>> {
   } as HookExecuteRequest)
 }
 
+it('preserves a termination signal when a descendant keeps the pipes open', async () => {
+  vi.useFakeTimers()
+  const result = run()
+  fake.emit('exit', null, 'SIGTERM')
+  await vi.advanceTimersByTimeAsync(HOOK_OUTPUT_DRAIN_MS)
+  expect(await result).toMatchObject({ exitCode: 1, outcome: 'error', stderr: expect.stringContaining('SIGTERM') })
+})
+
 const deny = '{"hookSpecificOutput":{"permissionDecision":"deny"}}'
 
 it('reports the output that arrives after exit and before close', async () => {
@@ -58,4 +66,9 @@ it('reports an exited hook after the window when its pipes stay open', async () 
   expect(settled).toBe(false)
   await vi.advanceTimersByTimeAsync(1)
   expect(await result).toMatchObject({ exitCode: 3, outcome: 'error', stdout: 'before' })
+  for (const stream of [fake.stdout, fake.stderr]) {
+    expect(stream.listenerCount('data')).toBe(0)
+    expect(stream.readableFlowing).toBe(true)
+    stream.end('late output')
+  }
 })

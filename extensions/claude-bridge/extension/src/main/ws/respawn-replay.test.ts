@@ -10,16 +10,87 @@ function child() {
     { isDestroyed: () => false, webContents: { send } } as any, 'stable-tab', 'stable-conversation')
   return { manager, send, internal: manager as any }
 }
+it('catches up a muted stream once without replaying unchanged history', () => {
+  const { manager, internal, send } = child()
+  try {
+    internal.dispatchMessage({ type: 'session:created', sessionId: 'live', engine: 'claude' })
+    manager.setRendererMuted(false)
+    manager.setRendererMuted(true)
+    send.mockClear()
+    const entry = { __streaming: true, message: { id: 'answer', content: [{ type: 'text', text: 'first' }] } }
+    internal.dispatchMessage({ type: 'streaming:entry', sessionId: 'live', entry })
+    internal.dispatchMessage({ type: 'streaming:delta', sessionId: 'live', msgId: 'answer',
+      blockIdx: 0, kind: 'text', appendText: '-last' })
+    expect(send).not.toHaveBeenCalled()
+    manager.setRendererMuted(false)
+    manager.setRendererMuted(true)
+    manager.setRendererMuted(false)
+    expect(send.mock.calls).toEqual([['streaming-entry', 'stable-tab', entry]])
+    expect(entry.message.content[0].text).toBe('first-last')
+  } finally { manager.dispose() }
+})
+
+it.each([false, true])('keeps the visible dialog across raw cache eviction, newest first %s', newestFirst => {
+  const { manager, internal } = child()
+  const rows = [
+    { type: 'user', _pos: 10, uuid: 'question' },
+    { type: 'assistant', _pos: 20, uuid: 'answer' },
+  ]
+  const noise = Array.from({ length: 21000 }, (_, i) => ({ type: 'api-request', _pos: 30 + i }))
+  const push = (entries: unknown[]) => internal.dispatchMessage({ type: 'jsonl:entries', entries, replay: true })
+  try {
+    manager.setRendererMuted(true)
+    if (newestFirst) push(noise)
+    push(rows)
+    if (!newestFirst) push(noise)
+    push(noise.slice(0, 1100))
+    expect(manager.getViewSnapshot().entries).toEqual(rows)
+    expect(internal.cachedJsonlEntries[0]._pos).toBe(1030)
+    expect(internal.cachedJsonlEntries).toHaveLength(20000)
+    push(rows)
+    push([{ type: 'user', uuid: 'live' }])
+    const to = vi.fn()
+    manager.replayJsonlToRenderer({ to })
+    const replay = to.mock.calls.filter(([channel]) => channel === 'jsonl-entries').flatMap(call => call[2])
+    expect(replay.map(row => row.uuid)).toEqual(['question', 'answer', 'live'])
+    expect(manager.getChatEntries(1)).toEqual([replay.at(-1)])
+    internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true })
+    expect(manager.getViewSnapshot().entries).toEqual([])
+  } finally { manager.dispose() }
+})
+
+it.each([true, false])('counts a live row and its file replay once, live first %s', liveFirst => {
+  const { manager, internal } = child()
+  const live = { type: 'user', uuid: 'sent' }
+  const page = [{ ...live, _pos: 1 }, { type: 'assistant', uuid: 'reply', _pos: 2 }]
+  const push = (entries: unknown[], replay: boolean) => internal.dispatchMessage({ type: 'jsonl:entries', entries, replay })
+  try {
+    manager.setRendererMuted(true)
+    if (liveFirst) push([live], false)
+    push(page, true)
+    if (!liveFirst) push([live], false)
+    expect(manager.getChatEntries(1)).toEqual(page.slice(-1))
+    expect(manager.getViewSnapshot(2).entries).toEqual(page)
+    expect(manager.getChatEntries()).toEqual(page)
+    expect(internal.cachedJsonlEntries).toHaveLength(3)
+  } finally { manager.dispose() }
+})
+
 describe('BR-04 replay from a replacement child', () => {
   it.each([
-    { generation: 1, cached: false, cursorExpected: true },
+    { generation: 1, cached: false, cursorExpected: true, tool: 'Read' },
+    { generation: 1, cached: false, cursorExpected: false, tool: 'Agent' },
+    { generation: 1, cached: false, cursorExpected: false, tool: 'TeamCreate' },
+    { generation: 1, cached: true, cursorExpected: true, tool: 'Agent' },
     { generation: 2, cached: false, cursorExpected: false },
     { generation: 2, cached: true, cursorExpected: true },
-  ])('seeds replacement-child history before using incremental resume: %j', async ({ generation, cached, cursorExpected }) => {
+  ])('seeds replacement-child history before using incremental resume: %j', async ({ generation, cached, cursorExpected, tool }) => {
     const { manager, internal } = child()
     const cursor = { head: 'synthetic-head', pos: 100 }
     vi.spyOn(manager, 'getMirrorCursor').mockResolvedValue(cursor)
     internal.stateAuthorityGeneration = generation
+    const readTail = vi.fn(async () => [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool }] } }])
+    internal.mirror = { readTail }
     if (cached) internal.cachedJsonlEntries = [{ type: 'assistant', uuid: 'known' }]
     const socket = { readyState: 1 }
     internal.ws = socket
@@ -28,8 +99,11 @@ describe('BR-04 replay from a replacement child', () => {
       await internal.startSession(socket)
       expect(send.mock.calls[0]?.[0]).toMatchObject({ type: 'session:resume', history: { mode: 'paged' } })
       expect((send.mock.calls[0]?.[0] as any).history.cursor).toEqual(cursorExpected ? cursor : undefined)
+      expect((send.mock.calls[0]?.[0] as any).history.pageProof).toEqual(!cursorExpected && generation === 1 ? cursor : undefined)
+      if (cached || generation > 1) expect(readTail).not.toHaveBeenCalled()
     } finally {
       internal.ws = null
+      internal.mirror = undefined
       manager.dispose()
     }
   })
@@ -69,13 +143,25 @@ describe('BR-04 replay from a replacement child', () => {
     manager.dispose()
   })
 
-  it.each(['disconnected', 'connecting', 'connected'])('completes the replay of a chat that never had a message while %s', status => {
+  it('does not publish an empty completion over first-turn streaming input', () => {
+    const { manager, internal, send } = child()
+    internal.conversationId = null
+    internal.state = { status: 'authenticated' }
+    internal.streams.set({ __streaming: true, message: { id: 'one' } }, false)
+    manager.replayJsonlToRenderer()
+    expect(send.mock.calls.map(([channel]) => channel)).toEqual(['streaming-entry'])
+    expect(manager.getViewSnapshot().status.replayComplete).toBe(false)
+    manager.dispose()
+  })
+
+  it.each(['disconnected', 'connecting', 'connected', 'authenticated'])('completes the replay of a chat that never had a message while %s', status => {
     // A restored chat with no conversation stays offline until the user types.
     // Silence here left the viewer to give up and show "History not loaded".
     const send = vi.fn()
     const manager = new ConnectionManager({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic' },
       { isDestroyed: () => false, webContents: { send } } as any, 'empty-tab')
     ;(manager as any).state = { status }
+    expect.soft(manager.getViewSnapshot().status.replayComplete).toBe(true)
     manager.replayJsonlToRenderer()
     expect(send.mock.calls).toEqual([['jsonl-status', 'empty-tab', { status: 'watching', replayComplete: true }]])
     manager.dispose()
@@ -85,7 +171,9 @@ describe('BR-04 replay from a replacement child', () => {
     const { manager, internal, send } = child()
     const rows = ['one', 'two'].map(name => ({ type: 'assistant', uuid: name,
       message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Agent', id: name, input: { name } }] } }))
-    internal.cachedJsonlEntries = rows
+    internal.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true })
+    internal.batcher.flushMain()
+    send.mockClear()
     internal.cachedJsonlStatus = { status: 'watching', replayComplete: true }
     manager.replayJsonlToRenderer()
     expect(send.mock.calls).toEqual([
@@ -94,9 +182,24 @@ describe('BR-04 replay from a replacement child', () => {
       ['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: true }],
     ])
     send.mockClear()
-    internal.cachedJsonlEntries = []
+    internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true, replayComplete: true })
+    send.mockClear()
     manager.replayJsonlToRenderer()
     expect(send.mock.calls.at(-1)).toEqual(['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: true }])
     manager.dispose()
   })
+})
+
+it('replays the bounded agent tail before completing the snapshot', () => {
+  const { manager, internal, send } = child()
+  const rows = Array.from({ length: 800 }, (_, uuid) => ({ uuid: String(uuid) }))
+  internal.cachedJsonlStatus = { status: 'watching', replayComplete: true }
+  internal.cachedSubagentEntries.push('a', 'reader', 'a', rows)
+  manager.replayJsonlToRenderer()
+  const frames = send.mock.calls.filter(([name]) => name === 'jsonl-subagent-entries')
+  expect(frames.map(frame => frame[3].length)).toEqual([150, 150, 150, 150])
+  expect(frames.flatMap(frame => frame[3])).toEqual(rows.slice(-600))
+  const last = send.mock.calls.map(([name, , status]) => name === 'jsonl-status' && status.replayComplete).lastIndexOf(true)
+  expect(last).toBeGreaterThan(send.mock.calls.indexOf(frames.at(-1)!))
+  manager.dispose()
 })

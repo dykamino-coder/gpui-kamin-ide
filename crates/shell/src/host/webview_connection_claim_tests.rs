@@ -54,6 +54,24 @@ fn connection(
 }
 
 #[test]
+fn discovery_does_not_start_unopened_providers_or_forget_open_ones() {
+    use super::connect::{mark_open, open_views, register_dynamic_webview, webview_known};
+    let page = "lazy-customize-page";
+    mark_open(page);
+    assert!(!webview_known(page));
+    register_dynamic_webview(page);
+    assert!(webview_known(page));
+    assert!(!open_views().iter().any(|id| id == page));
+    mark_open(page);
+    register_dynamic_webview(page);
+    register_dynamic_webview("claudeBridgeChat");
+    mark_open("claudeBridgeChat");
+    for id in [page, "claudeBridgeChat"] {
+        assert_eq!(open_views().iter().filter(|view| *view == id).count(), 1);
+    }
+}
+
+#[test]
 fn retired_connection_cannot_claim_current_workspace_view() {
     let _serial = super::view_resolution::serial_test();
     let (deliveries, received) = mpsc::channel();

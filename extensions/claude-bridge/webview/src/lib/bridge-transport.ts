@@ -20,6 +20,7 @@ const port: HostPort = {
 }
 const transport = createBridgeTransport(port, typeof window === 'undefined' ? undefined : window, (channel, reason) =>
   showToast({ type: 'error', title: `Bridge: ${channel}`, message: reason, duration: 0 }),
+  true, // paint consecutive history frames together
 )
 
 // The native transport reports a dispatched frame whose outcome it gave up on;

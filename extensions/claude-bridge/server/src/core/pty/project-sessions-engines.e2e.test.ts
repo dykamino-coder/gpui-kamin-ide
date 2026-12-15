@@ -1,17 +1,15 @@
 // D1 end-to-end: the project session tools for both engines through the real
 // Bridge session WebSocket, the real MCP HTTP handler, fake Claude CLI and fake
-// codex. Harness copied from session-codex.e2e.test.ts. Original header:
-// End-to-end: a codex chat through the real Bridge session WebSocket, the real
-// MCP HTTP handler (Bearer + tool-call pipeline to the client) and the real
-// codex runtime, with test-support/fake-codex.mjs in place of the codex binary.
+// Codex. Both suites use the same session client.
 // Only identity (token lookup) and DuckDB are stubbed; HOME is a temp dir.
 import 'reflect-metadata'
 import fs from 'node:fs'
+import { removeSessionHome } from '../../../test-support/session-home'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AddressInfo } from 'node:net'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import WebSocket from 'ws'
+import { Client, type Frame, text } from '../../../test-support/session-client'
 
 const state = vi.hoisted(() => {
   const nodeOs = require('node:os') as typeof import('node:os')
@@ -59,85 +57,6 @@ vi.mock('../stats/database/lifecycle', () => ({
 vi.mock('../stats/database/write-lock', () => ({ withStatsWrite: async (fn: () => Promise<unknown>) => fn() }))
 
 const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
-
-type Frame = Record<string, any> & { type: string }
-
-class Client {
-  readonly frames: Frame[] = []
-  private waiters: Array<{ pred: (f: Frame) => boolean; resolve: (f: Frame) => void }> = []
-  /** Answers every mcp:call like the KaminIDE host would. */
-  mcpReply: (frame: Frame) => unknown = (f) => ({ content: [{ type: 'text', text: `host ran ${f.toolName}` }] })
-  readonly mcpCalls: Frame[] = []
-
-  private constructor(readonly ws: WebSocket) {
-    ws.on('message', (raw) => {
-      const frame = JSON.parse(String(raw)) as Frame
-      this.frames.push(frame)
-      if (frame.type === 'mcp:call') {
-        this.mcpCalls.push(frame)
-        this.send({
-          type: 'mcp:response',
-          requestId: frame.requestId,
-          ...(frame.taskOwner ? { taskOwner: frame.taskOwner, sessionId: frame.sessionId } : {}),
-          result: this.mcpReply(frame),
-        })
-      }
-      for (const w of [...this.waiters]) {
-        if (w.pred(frame)) {
-          this.waiters.splice(this.waiters.indexOf(w), 1)
-          w.resolve(frame)
-        }
-      }
-    })
-  }
-
-  static async open(port: number): Promise<Client> {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/session`)
-    await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
-    return new Client(ws)
-  }
-
-  send(msg: Frame): void {
-    this.ws.send(JSON.stringify(msg))
-  }
-
-  next(pred: (f: Frame) => boolean, timeoutMs = 10_000, from = 0): Promise<Frame> {
-    const seen = this.frames.slice(from).find(pred)
-    if (seen) return Promise.resolve(seen)
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`timeout waiting for frame; got ${this.types()}`)), timeoutMs)
-      this.waiters.push({ pred, resolve: (f) => (clearTimeout(timer), resolve(f)) })
-    })
-  }
-
-  types(): string {
-    return this.frames.map((f) => f.type).join(',')
-  }
-
-  entries(): Array<Record<string, any>> {
-    return this.frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries)
-  }
-
-  async entry(pred: (e: Record<string, any>) => boolean, timeoutMs = 10_000): Promise<Record<string, any>> {
-    const deadline = Date.now() + timeoutMs
-    for (;;) {
-      const hit = this.entries().find(pred)
-      if (hit) return hit
-      if (Date.now() > deadline)
-        throw new Error(`entry not seen; have ${JSON.stringify(this.entries()).slice(0, 2000)}`)
-      await new Promise((r) => setTimeout(r, 25))
-    }
-  }
-
-  close(): void {
-    this.ws.close()
-  }
-}
-
-const text = (e: Record<string, any>): string =>
-  typeof e.message?.content === 'string'
-    ? e.message.content
-    : (e.message?.content ?? []).map((b: any) => b.text ?? b.thinking ?? JSON.stringify(b.content ?? '')).join('')
 
 let port = 0
 let server: import('node:http').Server
@@ -206,13 +125,7 @@ afterAll(async () => {
   await shutdownAll()
   await runtimeMod.shutdownCodexRuntime()
   await new Promise((r) => server.close(r))
-  // Windows: a just-stopped CLI (fake Claude under ConPTY, the app-server) can
-  // hold its directory past the retries; a leftover temp dir is not a failure.
-  try {
-    fs.rmSync(state.home, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 })
-  } catch (err) {
-    if (process.platform !== 'win32') throw err
-  }
+  await removeSessionHome(state.home)
 }, 30_000)
 
 // ── D1: chats of this folder and token, readable from both engines ─────────
@@ -309,70 +222,66 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
   })
 
-  it('settles workspace attachment reads while the engine switch is preparing', async () => {
-    const client = await chat('codex', { cwd: '/work/switch-attachment' })
-    const file = '/workspace/.bridge-uploads/switch-test/pasted-image.png'
-    const pixels = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(1024, 17)])
-    client.mcpReply = (frame) => {
-      expect(frame.toolName).toBe('Read')
-      expect(frame.input.file_path).toBe(file)
-      return { content: [{ type: 'image', mimeType: 'image/png', data: pixels.toString('base64') }] }
-    }
-    try {
-      const submitted = client.frames.length
-      client.send({
-        type: 'session:submitText',
-        data: `Remember this attachment\n${file}`,
-        submissionId: 'switch-attachment',
-        submissionContext: {
-          original: {
-            text: 'Remember this attachment',
-            attachments: [{ path: file, name: 'pasted-image.png', ext: 'png' }],
-          },
-        },
-      })
-      await client.next((f) => f.type === 'session:submission' && f.id === 'switch-attachment', 10_000, submitted)
-      await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Remember this attachment'))
-      const from = client.frames.length
-      client.send({ type: 'session:switch-engine', engine: 'claude', model: 'sonnet' })
-      const result = await client.next(
-        (f) => f.type === 'session:restarted' || f.type === 'session:config-rejected',
-        5000,
-        from,
-      )
-      expect(result.type).toBe('session:restarted')
-      expect(client.mcpCalls).toHaveLength(1)
-      expect(client.frames.slice(from)).toContainEqual(
-        expect.objectContaining({ type: 'mcp:result-ack', accepted: true }),
-      )
-    } finally {
-      client.send({ type: 'session:end' })
-      client.close()
-    }
-  }, 15_000)
+  it.each(['inline', 'legacy'] as const)(
+    'settles %s workspace attachment reads across an engine switch',
+    async (mode) => {
+      const client = await chat('codex', { cwd: '/work/switch-attachment' })
+      const file = '/workspace/.bridge-uploads/switch-test/pasted-image.png'
+      const pixels = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(1024, 17)])
+      client.mcpReply = (frame) => {
+        expect(frame.toolName).toBe('Read')
+        expect(frame.input.file_path).toBe(file)
+        return { content: [{ type: 'image', mimeType: 'image/png', data: pixels.toString('base64') }] }
+      }
+      try {
+        const submitted = client.frames.length
+        client.send({
+          type: 'session:submitText',
+          data: `Remember this attachment\n${file}`,
+          submissionId: 'switch-attachment',
+          submissionContext:
+            mode === 'legacy'
+              ? undefined
+              : {
+                  original: {
+                    text: 'Remember this attachment',
+                    attachments: [{ path: file, name: 'pasted-image.png', ext: 'png' }],
+                  },
+                },
+        })
+        await client.next((f) => f.type === 'session:submission' && f.id === 'switch-attachment', 10_000, submitted)
+        await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Remember this attachment'))
+        if (mode === 'legacy') {
+          // Earlier clients recorded the upload path without sending inline pixels.
+          const { rememberAttachments } = await import('../conversation/submission-attachments')
+          rememberAttachments('codex', await conversationOf(client), `Remember this attachment\n${file}`, [file])
+        }
+        expect(client.mcpCalls).toHaveLength(mode === 'legacy' ? 0 : 1)
+        const from = client.frames.length
+        client.send({ type: 'session:switch-engine', engine: 'claude', model: 'sonnet' })
+        const result = await client.next(
+          (f) => f.type === 'session:restarted' || f.type === 'session:config-rejected',
+          5000,
+          from,
+        )
+        expect(result.type).toBe('session:restarted')
+        expect(client.mcpCalls).toHaveLength(1)
+        const phase = mode === 'legacy' ? client.frames.slice(from) : client.frames.slice(submitted, from)
+        expect(phase).toContainEqual(
+          expect.objectContaining({ type: 'mcp:result-ack', requestId: client.mcpCalls[0]!.requestId, accepted: true }),
+        )
+      } finally {
+        client.send({ type: 'session:end' })
+        client.close()
+      }
+    },
+    15_000,
+  )
 
-  it('reports the saved engine by product name on cold resume after restart without changing the chat', async () => {
-    const { setEngineEnabled } = await import('../engine/engine-enablement')
+  async function restartServer() {
     const { shutdownAll } = await import('./session-core')
     const { getAllSessions } = await import('./session-manager')
-    const { loadManifest, resetManifestCacheForTests } = await import('../conversation/manifest')
-    const { unifiedLogPath } = await import('../conversation/conversation')
-    const client = await chat('claude', { cwd: '/work/disabled-resume' })
-    await say(client, '/fake-note 13579', 'disabled-resume-initial')
-    await client.entry((e) => text(e) === 'noted: 13579')
-    const firstId = await conversationOf(client)
-    const from = client.frames.length
-    client.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })
-    await client.next((f) => f.type === 'session:restarted', 15_000, from)
-    await say(client, 'saved before restart', 'disabled-resume-1')
-    await client.entry((e) => text(e).startsWith('echo: saved before restart'))
-    const conversationId = (
-      await client.next((f) => f.type === 'session:conversation-id' && f.conversationId !== firstId, 15_000, from)
-    ).conversationId
-    const session = await sessionOf(conversationId)
-    const dir = session.conversation!.dir
-    await setEngineEnabled('codex', false)
-
+    const { resetManifestCacheForTests } = await import('../conversation/manifest')
     // Cold server boundary: no sessions or provider process survive. Rebind the
     // real WebSocket listener and reload the manifest from disk.
     // This test keeps Node alive: stop timers that a real process exit removes,
@@ -398,6 +307,60 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     attachSessionWebSocket(server as never)
     installUpgradeHandler(server as never)
     expect(getAllSessions()).toHaveLength(0)
+  }
+
+  it('restores a generated picture once from the Bridge journal when native history omits it', async () => {
+    const cwd = '/work/picture-restart'
+    const first = await chat('codex', { cwd })
+    await say(first, '/fake-image', 'sub-picture')
+    const picture = (e: Record<string, any>) => e.type === 'assistant' && e.message?.content?.[0]?.type === 'image'
+    const live = await first.entry(picture)
+    await first.next((f) => f.entry?.__imageGeneration && !f.entry.__streaming)
+    expect(first.frames.filter((f) => f.entry?.__imageGeneration).map((f) => f.entry.__streaming)).toEqual([
+      true,
+      false,
+    ])
+    expect(first.entries().filter(picture)).toHaveLength(1)
+    const png = { type: 'base64', media_type: 'image/png', data: expect.stringMatching(/^iVBOR/) }
+    expect(live.message.content[0].source).toMatchObject(png)
+    const { conversationId } = await first.next((f) => f.type === 'session:conversation-id')
+    await restartServer()
+    first.close()
+
+    const again = await Client.open(port)
+    again.send({ type: 'session:resume', token: 'tok-a', protocolVersion: 1, conversationId, cwd })
+    const cold = await again.next((f) => f.type === 'session:created')
+    expect(cold.reattached).not.toBe(true)
+    await again.entry(picture)
+    await say(again, 'after picture', 'sub-after-picture')
+    await again.entry((e) => text(e).startsWith('echo: after picture'))
+    expect(again.entries().filter(picture)).toMatchObject([{ uuid: live.uuid, message: live.message }])
+    await again.end(cold.sessionId)
+    again.close()
+  }, 30_000)
+
+  it('reports the saved engine by product name on cold resume after restart without changing the chat', async () => {
+    const { setEngineEnabled } = await import('../engine/engine-enablement')
+    const { getAllSessions } = await import('./session-manager')
+    const { loadManifest } = await import('../conversation/manifest')
+    const { unifiedLogPath } = await import('../conversation/conversation')
+    const client = await chat('claude', { cwd: '/work/disabled-resume' })
+    await say(client, '/fake-note 13579', 'disabled-resume-initial')
+    await client.entry((e) => text(e) === 'noted: 13579')
+    const firstId = await conversationOf(client)
+    const from = client.frames.length
+    client.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })
+    await client.next((f) => f.type === 'session:restarted', 15_000, from)
+    await say(client, 'saved before restart', 'disabled-resume-1')
+    await client.entry((e) => text(e).startsWith('echo: saved before restart'))
+    const conversationId = (
+      await client.next((f) => f.type === 'session:conversation-id' && f.conversationId !== firstId, 15_000, from)
+    ).conversationId
+    const session = await sessionOf(conversationId)
+    const dir = session.conversation!.dir
+    await setEngineEnabled('codex', false)
+
+    await restartServer()
     const saved = JSON.stringify(loadManifest(dir))
     const logPath = unifiedLogPath({ id: conversationId, dir })
     const savedLog = fs.readFileSync(logPath, 'utf8')

@@ -1,24 +1,11 @@
-import { useState, useEffect, useCallback } from 'preact/hooks'
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks'
 import { useBridge } from './useBridge'
+import { attachFolder, droppedFolder } from '../lib/attach-folder'
 import { attachFiles } from '../lib/attach-files'
+import { captureDraftOwner } from '../lib/draft-owner'
 import { showToast } from '../signals/toasts'
 
-/** Splits a drop into files and folders. A dropped folder arrives as a File
- *  with no bytes to read, so it is told apart by its entry and refused by name
- *  instead of failing the whole drop. */
-export function splitDroppedFolders(dt: DataTransfer): { files: File[]; folders: string[] } {
-  const files: File[] = []
-  const folders: string[] = []
-  const items = Array.from(dt.items ?? []).filter(item => item.kind === 'file')
-  if (items.length === 0) return { files: Array.from(dt.files ?? []), folders }
-  for (const item of items) {
-    const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null
-    const file = item.getAsFile()
-    if (entry?.isDirectory) folders.push(entry.name || file?.name || 'folder')
-    else if (file) files.push(file)
-  }
-  return { files, folders }
-}
+import { splitDroppedFolders } from '../lib/transfer-files'
 
 export interface DragDropState {
   isDragging: boolean
@@ -27,27 +14,20 @@ export interface DragDropState {
 export function useDragDrop(): DragDropState {
   const bridge = useBridge()
   const [isDragging, setIsDragging] = useState(false)
-  const [dragCounter, setDragCounter] = useState(0)
+  const dragDepth = useRef(0)
 
   const handleDragEnter = useCallback((e: DragEvent) => {
     e.preventDefault()
     const dt = e.dataTransfer
     if (dt && dt.types.includes('Files')) {
-      setDragCounter(c => {
-        const next = c + 1
-        if (next === 1) setIsDragging(true)
-        return next
-      })
+      dt.dropEffect = 'copy'
+      if (++dragDepth.current === 1) setIsDragging(true)
     }
   }, [])
 
   const handleDragLeave = useCallback((e: DragEvent) => {
     e.preventDefault()
-    setDragCounter(c => {
-      const next = Math.max(0, c - 1)
-      if (next === 0) setIsDragging(false)
-      return next
-    })
+    if (dragDepth.current && --dragDepth.current === 0) setIsDragging(false)
   }, [])
 
   const handleDragOver = useCallback((e: DragEvent) => {
@@ -55,23 +35,28 @@ export function useDragDrop(): DragDropState {
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
   }, [])
 
-  const handleDrop = useCallback(async (e: DragEvent) => {
+  const handleDrop = useCallback((e: DragEvent) => {
     e.preventDefault()
-    setDragCounter(0)
+    dragDepth.current = 0
     setIsDragging(false)
 
     const dt = e.dataTransfer
     if (!dt) return
-    const { files, folders } = splitDroppedFolders(dt)
-    if (folders.length > 0) {
-      showToast({
-        type: 'error',
-        title: folders.length === 1 ? `"${folders[0]}" is a folder` : `${folders.length} folders were not attached`,
-        message: 'Only files can be attached. Drop the files inside the folder instead.',
-      })
+    const dirs: FileSystemDirectoryEntry[] = []
+    const { files } = splitDroppedFolders(dt, dir => dirs.push(dir))
+    if (!files.length && !dirs.length) {
+      if (dt.types.includes('Files')) {
+        showToast({ type: 'error', title: 'No readable files received', message: 'Try attaching the file with the paperclip.' })
+      }
+      return
     }
-
-    attachFiles(bridge, files)
+    const owner = captureDraftOwner()
+    if (!owner) {
+      showToast({ type: 'error', title: 'Open a chat before attaching files.' })
+      return
+    }
+    attachFiles(bridge, files, owner)
+    for (const dir of dirs) attachFolder(bridge, droppedFolder(dir), owner)
   }, [bridge])
 
   useEffect(() => {

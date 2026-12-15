@@ -6,7 +6,17 @@
 // config does not alias, so a test importing it fails to load there. Same reason
 // `signals/replay-progress` lives in its own module.
 
+import type { ConnectionRefusal, ConnectionState } from '../../shared/types'
+
 export interface BridgeState {
+  /** Live transport of the active tab, or null before the tab is registered. */
+  connectionStatus: ConnectionState['status'] | null
+  retryAttempt?: number
+  nextRetryAt?: number
+  refusal?: ConnectionRefusal
+  transportFailure?: ConnectionState['transportFailure']
+  /** A stored conversation requires an explicit recovery choice. */
+  resumeNotFound?: boolean
   activeTabId: string | null
   /** What the viewer is actually SHOWING. Differing from `activeTabId` means the
    *  cover is up and the composer refuses to send. */
@@ -27,7 +37,7 @@ export interface BridgeState {
   settling: boolean
   /** The "Compacting conversation…" state is on screen. */
   compacting: boolean
-  /** Nothing can be sent right now: settling, mid-turn, compacting, or no prompt. */
+  /** Commands must wait for replay, pending delivery, a turn, compaction or the prompt. */
   busy: boolean
   /** Messages shown as waiting: the queue widget plus every "Queued" card. */
   queued: number
@@ -49,18 +59,21 @@ const WAITING_STATES = new Set(['queued', 'native'])
  *  An item shown in both places counts once. */
 export function waitingCount(
   local: ReadonlyArray<{ id: string }>,
-  held: ReadonlyArray<{ id: string; state?: string; rejected?: boolean; localResponse?: unknown }>,
+  held: ReadonlyArray<{ id: string; state?: string; committed?: boolean; rejected?: boolean; localResponse?: unknown }>,
 ): number {
-  const ids = new Set(local.map((item) => item.id))
-  for (const item of held)
-    if (!item.rejected && item.localResponse === undefined && WAITING_STATES.has(item.state ?? '')) ids.add(item.id)
-  return ids.size
+  let ids: Set<string> | undefined
+  for (const item of local) (ids ??= new Set()).add(item.id)
+  for (const item of held) {
+    if (item.committed || item.rejected || item.localResponse !== undefined) continue
+    if (WAITING_STATES.has(item.state ?? '')) (ids ??= new Set()).add(item.id)
+  }
+  return ids?.size ?? 0
 }
 
 /** The fields that must hold still for the view to count as settled. Excludes
  *  `replayPct` (it ticks by design) — its `null`ness is already in `settling`. */
 export function quiescenceKey(s: BridgeState): string {
-  return [s.activeTabId, s.boundTabId, s.entryCount, s.segmentCount, s.activeSegment, s.archived, s.working, s.compacting, s.settling, s.queued].join('|')
+  return [s.activeTabId, s.boundTabId, s.connectionStatus, s.entryCount, s.segmentCount, s.activeSegment, s.archived, s.working, s.compacting, s.settling, s.queued, s.busy].join('|')
 }
 
 export interface EntryPreview {

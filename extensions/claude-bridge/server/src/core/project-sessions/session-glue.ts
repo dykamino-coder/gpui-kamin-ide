@@ -44,6 +44,7 @@ export async function runForSession(
   session: PtySession,
   name: ProjectSessionToolName,
   args: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<McpToolResult> {
   const log = (r: AccessRecord): void => {
     const ref = r.conversationId ? conversationRef(r.conversationId) : undefined
@@ -72,5 +73,5 @@ export async function runForSession(
       entries: r.entries,
     })
   }
-  return runProjectSessionTool(name, args, await callerContext(session), log)
+  return runProjectSessionTool(name, args, { ...(await callerContext(session)), signal }, log)
 }

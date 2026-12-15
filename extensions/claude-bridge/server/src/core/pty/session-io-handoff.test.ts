@@ -69,6 +69,30 @@ function send(session: PtySession, text: string): void {
   vi.advanceTimersByTime(3000)
 }
 
+it.each([false, true])('returns first-turn messages if teardown races prompt readiness (%s)', async (ready) => {
+  const { session, delivered } = fakeSession()
+  pending.context = 'pending context'
+  const cancelled: string[] = []
+  session.ws = {
+    readyState: 1,
+    send(raw: string) {
+      const frame = JSON.parse(raw)
+      if (frame.state === 'cancelled') cancelled.push(frame.id)
+    },
+  } as any
+  submitTextToSession(session, 'first', 'one')
+  submitTextToSession(session, 'second', 'two')
+  if (ready) setSessionPromptReady(session, true)
+  closeTerminalQueue(session)
+  clearSessionInputState(session)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(cancelled).toEqual(['one', 'two'])
+  expect(vi.getTimerCount()).toBe(0)
+  await vi.advanceTimersByTimeAsync(11000)
+  expect(delivered()).toBe('')
+  expect(pending.context).toBe('pending context')
+})
+
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   vi.restoreAllMocks()

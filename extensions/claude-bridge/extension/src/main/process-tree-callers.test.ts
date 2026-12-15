@@ -1,6 +1,5 @@
-// Every place in the extension host that stops a process tree uses the one
-// shared mechanism (server/src/shared/process-tree.ts), which is bounded even
-// when the host's WMI does not answer.
+// Hooks and the foreground fallback share the bounded process-tree killer.
+// A real Windows Job Object ends its own children without invoking this path.
 import { afterEach, expect, it, vi } from 'vitest'
 
 const endProcessTree = vi.hoisted(() =>
@@ -14,6 +13,8 @@ const endProcessTree = vi.hoisted(() =>
   }),
 )
 vi.mock('../../../server/src/shared/process-tree', () => ({ endProcessTree }))
+
+vi.mock('./mcp/tools/windows-job-runner', () => ({ windowsJobRunner: () => null }))
 
 const { executeHook } = await import('./hooks/executor')
 const { runForegroundCommand } = await import('./mcp/tools/shell-foreground')
@@ -39,7 +40,7 @@ it('a timed-out hook is ended through the shared tree end', async () => {
 }, 20_000)
 
 it.runIf(process.platform === 'win32')(
-  'a cancelled foreground command is ended through the shared tree end',
+  'a cancelled foreground command without a job runner uses the shared tree end',
   async () => {
     const abort = new AbortController()
     const running = runForegroundCommand(

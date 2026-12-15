@@ -1,0 +1,49 @@
+import type { AgentEvent } from '../../shared/agent-events'
+import type { CodexAgentSession } from './codex-session'
+import { MAX_SUBAGENTS, type ChildIdleListener, type SubagentListener } from './codex-subagents'
+
+type Notice = Extract<AgentEvent, { kind: 'notice' }>
+
+/** A cancelled parent can stop reporting subAgentActivity. Use a confirmed
+ * child abort for that spawn, keeping successful intermediate turns private. */
+export function followActivity(
+  agent: Pick<CodexAgentSession, 'events' | 'subagents'>,
+  parent: (event: AgentEvent) => void,
+  child: SubagentListener,
+  onIdle?: ChildIdleListener,
+): () => void {
+  const pending = new Map<string, Notice>()
+  const forwarded = new Set<string>()
+  const offParent = agent.events.subscribe(event => {
+    if (event.kind === 'notice' && event.activity && event.turnId) {
+      const { thread, kind } = event.activity
+      if (kind === 'started') {
+        forwarded.delete(thread)
+        if (pending.size >= MAX_SUBAGENTS) pending.delete(pending.keys().next().value!)
+        pending.set(thread, event)
+      } else if (['interrupted', 'failed', 'completed'].includes(kind)) {
+        pending.delete(thread)
+        if (forwarded.has(thread)) return
+      }
+    }
+    parent(event)
+  })
+  const offChild = agent.subagents.subscribe((id, event, role) => {
+    child(id, event, role)
+    if (event.kind !== 'turn.completed' || event.status === 'completed') return
+    const start = pending.get(id)
+    if (!start?.activity || event.threadId !== id) return
+    pending.delete(id)
+    if (forwarded.size >= MAX_SUBAGENTS) forwarded.delete(forwarded.values().next().value!)
+    forwarded.add(id)
+    parent({
+      ...start, at: event.at, level: 'warning',
+      message: `Subagent ${start.activity.who} ${event.status}`,
+      activity: { ...start.activity, kind: event.status },
+    })
+  }, onIdle)
+  return () => {
+    offParent()
+    offChild()
+  }
+}

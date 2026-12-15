@@ -13,26 +13,16 @@
 // ============================================================================
 
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { CircularBuffer } from './utils/circular-buffer'
+import { CircularBuffer } from '../shared/circular-buffer'
 
-export interface LogEntry {
-  ts: number
-  level: 'error' | 'warn' | 'info'
-  source: string
-  message: string
-  stack?: string
-}
+import { LOG_CAPACITY, type LogEntry } from '../../../webview/shared/bridge-log'
 
-const MAX_LOG = 500
-const entries = new CircularBuffer<LogEntry>(MAX_LOG)
+const entries = new CircularBuffer<LogEntry>(LOG_CAPACITY)
 let targetWindow: BrowserWindow | null = null
-
-export function setLogsWindow(win: BrowserWindow | null): void {
-  targetWindow = win
-}
+let sequence = 0
 
 export function pushLog(level: LogEntry['level'], source: string, message: string, stack?: string): void {
-  const entry: LogEntry = { ts: Date.now(), level, source, message: truncate(message, 4000), stack: stack ? truncate(stack, 8000) : undefined }
+  const entry: LogEntry = { seq: ++sequence, ts: Date.now(), level, source, message: truncate(message, 4000), stack: stack ? truncate(stack, 8000) : undefined }
   entries.add(entry)
   const win = targetWindow
   if (win && !win.isDestroyed()) {
@@ -46,35 +36,56 @@ export function getLogs(): LogEntry[] {
 
 export function clearLogs(): void {
   entries.clear()
+  const win = targetWindow
+  if (win && !win.isDestroyed()) {
+    try { win.webContents.send('logs:cleared', sequence) } catch { /* view closed */ }
+  }
 }
 
 function truncate(s: string, max: number): string {
   if (s.length <= max) return s
-  return s.slice(0, max) + `… (+${s.length - max} chars)`
+  // V8 slices can keep the full original (including multi-MiB tool output).
+  const prefix = Buffer.from(s.slice(0, max), 'utf16le').toString('utf16le')
+  return prefix + `… (+${s.length - max} chars)`
 }
 
 // ── Console capture ─────────────────────────────────────────────────────────
 // Tee console.error/warn into the ring buffer. Original behaviour (writing to
 // the ext-host log) is preserved — we only TEE the output.
 
-let installed = false
-export function installConsoleCapture(): void {
-  if (installed) return
-  installed = true
+let capturing = false
 
-  const origErr = console.error.bind(console)
-  const origWarn = console.warn.bind(console)
-
-  console.error = (...args: unknown[]) => {
-    origErr(...args)
+function capture(level: 'error' | 'warn', args: unknown[]): void {
+  if (capturing || !targetWindow) return
+  capturing = true
+  try {
     const { message, stack } = stringifyArgs(args)
-    pushLog('error', 'exthost', message, stack)
+    pushLog(level, 'exthost', message, level === 'error' ? stack : undefined)
+  } catch { /* A diagnostic must never break its caller. */ }
+  finally { capturing = false }
+}
+
+let releaseCurrent: (() => void) | undefined
+
+export function installConsoleCapture(win: BrowserWindow): () => void {
+  releaseCurrent?.()
+  targetWindow = win
+  const error = console.error
+  const warn = console.warn
+  const teeError = (...args: unknown[]) => { error.apply(console, args); if (releaseCurrent === dispose) capture('error', args) }
+  const teeWarn = (...args: unknown[]) => { warn.apply(console, args); if (releaseCurrent === dispose) capture('warn', args) }
+  console.error = teeError
+  console.warn = teeWarn
+  function dispose() {
+    if (releaseCurrent !== dispose) return
+    releaseCurrent = undefined
+    targetWindow = null
+    entries.clear()
+    if (console.error === teeError) console.error = error
+    if (console.warn === teeWarn) console.warn = warn
   }
-  console.warn = (...args: unknown[]) => {
-    origWarn(...args)
-    const { message } = stringifyArgs(args)
-    pushLog('warn', 'exthost', message)
-  }
+  releaseCurrent = dispose
+  return dispose
 }
 
 function stringifyArgs(args: unknown[]): { message: string; stack?: string } {

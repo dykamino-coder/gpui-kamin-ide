@@ -1,42 +1,26 @@
-// Plugin-content scanners: count + list-with-descriptions.
-// Extracted from `electron/main/ipc/plugins.ts` as part of Sprint 2 / Stage C
-// (C2). All four functions are pure — they read from the filesystem but do
-// not touch IPC, settings, or other side-effect surfaces.
-
+import type { PluginContentCounts, PluginContents as PluginContentList } from '../../../shared/plugin-contents'
+import { hookGroups, hookSummary, pluginMetadata } from './plugin-metadata'
+export type { PluginContentCounts, PluginContents as PluginContentList } from '../../../shared/plugin-contents'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { extractFrontmatter, parseFrontmatter } from '../../plugin-helpers'
 
-export interface PluginContentCounts {
-  commands: number
-  agents: number
-  skills: number
-  lspServers: number
-  mcpServers: number
-  hooks: number
-  isBrokenMarketplace?: boolean
-  subPluginTotal?: number
-  subPluginInstalled?: number
-  nestedMarketplaceName?: string
-}
-
-export interface PluginContentList {
-  skills: { name: string; description?: string }[]
-  agents: { name: string; description?: string }[]
-  commands: { name: string; description?: string }[]
-  mcpServers: string[]
-  hooks: { event: string; matcher?: string; type: string; summary: string }[]
-}
 
 /** Plugin content counts — .md files in commands/agents/skills + LSP count.
  *  Counts top-level only (matches Claude Code CLI's scan behaviour). If a
  *  "plugin" ships `.claude-plugin/marketplace.json` instead of plugin.json,
  *  it's a broken install — a marketplace packaged as a plugin. CLI ignores
  *  it, so we report 0. */
-export function countPluginContents(pluginDir: string, marketplaceRoot?: string): PluginContentCounts {
+export function countPluginContents(
+  pluginDir: string,
+  { marketplaceRoot, name = '', marketplace = '' }: { marketplaceRoot?: string; name?: string; marketplace?: string } = {},
+): PluginContentCounts {
   const counts: PluginContentCounts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
-  if (!pluginDir || !fs.existsSync(pluginDir)) return counts
+  if (!pluginDir || !fs.existsSync(pluginDir)) {
+    counts.lspServers = countPluginLspServers(name, marketplace, '', undefined)
+    return counts
+  }
   try {
     // Detect "marketplace-as-plugin" mis-install: has marketplace.json but no
     // plugin.json. EXCEPT when this `pluginDir` actually IS the current
@@ -127,12 +111,13 @@ export function countPluginContents(pluginDir: string, marketplaceRoot?: string)
     // Manifest-declared content paths (CLI supports `manifest.commands`,
     // `manifest.agents`, `manifest.skills`). When the manifest declares
     // extra paths outside the standard directories, also count them.
+    const { manifest: m, primary, servers, hooks } = pluginMetadata(pluginDir)
+    counts.mcpServers = servers.length
+    for (const group of hookGroups(hooks)) counts.hooks += group.handlers.length
+    const spec = primary || typeof m?.lspServers === 'object' ? m?.lspServers : undefined
+    counts.lspServers = countPluginLspServers(name, marketplace, pluginDir, spec)
     try {
-      const manifestJson = path.join(pluginDir, '.claude-plugin', 'plugin.json')
-      const altManifestJson = path.join(pluginDir, 'plugin.json')
-      const mp = fs.existsSync(manifestJson) ? manifestJson : (fs.existsSync(altManifestJson) ? altManifestJson : null)
-      if (mp) {
-        const m = JSON.parse(fs.readFileSync(mp, 'utf-8'))
+      if (m) {
         const addPaths = (field: unknown): string[] => {
           if (!field) return []
           if (typeof field === 'string') return [field]
@@ -155,67 +140,12 @@ export function countPluginContents(pluginDir: string, marketplaceRoot?: string)
         }
       }
     } catch { /* manifest paths optional — silent skip */ }
-    // MCP servers declared in plugin.json — count keys of `mcpServers` or
-    // entries in `<pluginDir>/.mcp.json`. CLI supports both places.
-    try {
-      const manifestJson = path.join(pluginDir, '.claude-plugin', 'plugin.json')
-      if (fs.existsSync(manifestJson)) {
-        const m = JSON.parse(fs.readFileSync(manifestJson, 'utf-8'))
-        const spec = m?.mcpServers
-        if (spec && typeof spec === 'object' && !Array.isArray(spec)) {
-          counts.mcpServers = Object.keys(spec).length
-        }
-      }
-      if (counts.mcpServers === 0) {
-        const mcpJson = path.join(pluginDir, '.mcp.json')
-        if (fs.existsSync(mcpJson)) {
-          const m = JSON.parse(fs.readFileSync(mcpJson, 'utf-8'))
-          const spec = m?.mcpServers
-          if (spec && typeof spec === 'object' && !Array.isArray(spec)) {
-            counts.mcpServers = Object.keys(spec).length
-          }
-        }
-      }
-    } catch { /* manifest missing / malformed */ }
-
-    // Hooks — declared in plugin.json:hooks, hooks.json,
-    // .claude-plugin/hooks.json, or hooks/hooks.json. Count = sum of handler
-    // commands across all events × matchers (matches what HooksPanel surfaces).
-    try {
-      let hooksObj: Record<string, Array<{ hooks?: unknown[] }>> | null = null
-      const candidates = [
-        path.join(pluginDir, '.claude-plugin', 'plugin.json'),
-        path.join(pluginDir, 'hooks.json'),
-        path.join(pluginDir, '.claude-plugin', 'hooks.json'),
-        path.join(pluginDir, 'hooks', 'hooks.json'),
-      ]
-      for (const cand of candidates) {
-        if (!fs.existsSync(cand)) continue
-        try {
-          const parsed = JSON.parse(fs.readFileSync(cand, 'utf-8'))
-          if (parsed?.hooks && typeof parsed.hooks === 'object') {
-            hooksObj = parsed.hooks
-            break
-          }
-        } catch { /* malformed — try next */ }
-      }
-      if (hooksObj) {
-        let n = 0
-        for (const matchers of Object.values(hooksObj)) {
-          if (!Array.isArray(matchers)) continue
-          for (const m of matchers) {
-            if (Array.isArray(m?.hooks)) n += m.hooks.length
-          }
-        }
-        counts.hooks = n
-      }
-    } catch { /* swallow */ }
   } catch {}
   return counts
 }
 
 /** LSP server count — .lsp.json / plugin.json:lspServers / marketplace fallback. */
-export function countPluginLspServers(pluginName: string, marketplace: string, pluginDir?: string): number {
+function countPluginLspServers(pluginName: string, marketplace: string, pluginDir: string, spec: unknown): number {
   if (pluginDir && fs.existsSync(pluginDir)) {
     const lspJson = path.join(pluginDir, '.lsp.json')
     if (fs.existsSync(lspJson)) {
@@ -224,11 +154,8 @@ export function countPluginLspServers(pluginName: string, marketplace: string, p
         if (data && typeof data === 'object' && !Array.isArray(data)) return Object.keys(data).length
       } catch {}
     }
-    const manifestJson = path.join(pluginDir, '.claude-plugin', 'plugin.json')
-    if (fs.existsSync(manifestJson)) {
+    if (spec) {
       try {
-        const m = JSON.parse(fs.readFileSync(manifestJson, 'utf-8'))
-        const spec = m?.lspServers
         if (spec && typeof spec === 'object' && !Array.isArray(spec)) return Object.keys(spec).length
         if (Array.isArray(spec)) return spec.length
         if (typeof spec === 'string') {
@@ -318,11 +245,15 @@ export function listPluginContents(pluginDir: string): PluginContentList {
       // scalars (`description: |` followed by indented lines) need
       // enough bytes to capture the closing `---` marker, so 8KB cut
       // it off on long-form skill descriptions.
+      const buf = Buffer.allocUnsafe(16_384)
       const fd = fs.openSync(filePath, 'r')
-      const buf = Buffer.alloc(16_384)
-      const n = fs.readSync(fd, buf, 0, buf.length, 0)
-      fs.closeSync(fd)
-      const head = buf.slice(0, n).toString('utf-8')
+      let n: number
+      try {
+        n = fs.readSync(fd, buf, 0, buf.length, 0)
+      } finally {
+        fs.closeSync(fd)
+      }
+      const head = buf.toString('utf8', 0, n)
       const fm = extractFrontmatter(head)
       if (!fm) return undefined
 
@@ -390,66 +321,11 @@ export function listPluginContents(pluginDir: string): PluginContentList {
     } catch { /* permission etc. */ }
   }
 
-  // MCP servers from manifest's mcpServers map or .mcp.json (matches counter).
-  try {
-    const manifestPath = path.join(pluginDir, '.claude-plugin', 'plugin.json')
-    if (fs.existsSync(manifestPath)) {
-      const m = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
-      if (m?.mcpServers && typeof m.mcpServers === 'object' && !Array.isArray(m.mcpServers)) {
-        out.mcpServers = Object.keys(m.mcpServers).slice(0, 50)
-      }
-    }
-    if (out.mcpServers.length === 0) {
-      const mcpPath = path.join(pluginDir, '.mcp.json')
-      if (fs.existsSync(mcpPath)) {
-        const m = JSON.parse(fs.readFileSync(mcpPath, 'utf-8'))
-        if (m?.mcpServers && typeof m.mcpServers === 'object' && !Array.isArray(m.mcpServers)) {
-          out.mcpServers = Object.keys(m.mcpServers).slice(0, 50)
-        }
-      }
-    }
-  } catch { /* malformed */ }
-
-  // Hooks — same discovery paths as countPluginContents/HooksPanel. Flatten
-  // each event×matcher×handler into a single preview row so the UI can
-  // show "PreToolUse / Bash / command" entries the way the Hooks tab does.
-  try {
-    let hooksObj: Record<string, Array<{ matcher?: string; hooks?: any[] }>> | null = null
-    for (const cand of [
-      path.join(pluginDir, '.claude-plugin', 'plugin.json'),
-      path.join(pluginDir, 'plugin.json'),
-      path.join(pluginDir, 'hooks.json'),
-      path.join(pluginDir, '.claude-plugin', 'hooks.json'),
-      path.join(pluginDir, 'hooks', 'hooks.json'),
-    ]) {
-      if (!fs.existsSync(cand)) continue
-      try {
-        const parsed = JSON.parse(fs.readFileSync(cand, 'utf-8'))
-        if (parsed?.hooks && typeof parsed.hooks === 'object' && Object.keys(parsed.hooks).length > 0) {
-          hooksObj = parsed.hooks
-          break
-        }
-      } catch { /* malformed — try next */ }
-    }
-    if (hooksObj) {
-      for (const [event, matchers] of Object.entries(hooksObj)) {
-        if (!Array.isArray(matchers)) continue
-        for (const m of matchers) {
-          if (!Array.isArray(m?.hooks)) continue
-          for (const h of m.hooks) {
-            const type = String(h?.type ?? 'command')
-            // Build a one-line summary: command/prompt/url shortened so the
-            // preview list stays readable.
-            let summary = ''
-            if (type === 'command' && typeof h?.command === 'string') summary = h.command
-            else if (type === 'prompt' && typeof h?.prompt === 'string') summary = h.prompt
-            else if (type === 'http' && typeof h?.url === 'string') summary = h.url
-            out.hooks.push({ event, matcher: m.matcher, type, summary: summary.slice(0, 200) })
-          }
-        }
-      }
-    }
-  } catch { /* swallow */ }
+  const { servers, hooks } = pluginMetadata(pluginDir)
+  out.mcpServers = servers.slice(0, 50)
+  for (const { event, matcher, handlers } of hookGroups(hooks)) {
+    for (const handler of handlers) out.hooks.push({ event, matcher, ...hookSummary(handler) })
+  }
 
   return out
 }

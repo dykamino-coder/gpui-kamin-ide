@@ -23,6 +23,8 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 
+import { withArchiveLock } from '../sync/lock'
+import { publishTranscript } from './archive-publication'
 import { getDataDir } from '../stats/database/lifecycle'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { debugLog, warnLog } from '../logging'
@@ -55,10 +57,6 @@ export interface ArchiveMeta {
   head?: string
   mtimeMs?: number
 }
-
-/** Superseded generations kept per conversation (newest first win). A repair,
- *  fork or rewrite makes a NEW tip; the previous one stays recoverable here. */
-const MAX_VERSIONS = 3
 
 export function archiveRoot(): string {
   return path.join(getDataDir(), 'transcripts')
@@ -173,6 +171,10 @@ export async function archiveTranscript(jsonlPath: string, conversationId: strin
   if (!archivingEnabled()) return false
   const dir = entryDir(conversationId)
   if (dir === null) return false
+  return withArchiveLock(dir, () => archiveGeneration(jsonlPath, conversationId, dir))
+}
+
+async function archiveGeneration(jsonlPath: string, conversationId: string, dir: string): Promise<boolean> {
   let st: fs.Stats
   try {
     st = await fsp.stat(jsonlPath)
@@ -189,25 +191,17 @@ export async function archiveTranscript(jsonlPath: string, conversationId: strin
     if (existing && meta && meta.bytes === st.size && meta.head === fp?.head && meta.mtimeMs === st.mtimeMs) {
       return false // this generation is already the tip
     }
-    // Never make a torn copy the tip: the previous tip stays authoritative.
-    if (!(await looksResumable(jsonlPath))) return false
     const appendOnly = !!(existing && st.size > existing.size && (await isPrefixOf(target, existing.size, jsonlPath)))
-    await fsp.mkdir(dir, { recursive: true })
-    if (existing && !appendOnly) await keepVersion(dir, target, meta)
-    // tmp + rename: a crash mid-copy must not leave a half transcript that the
-    // restore path would happily hand to the CLI. Asynchronous copy: a 100+ MiB
-    // transcript copied with copyFileSync froze every session on this server.
-    const tmp = `${target}.tmp`
-    await fsp.copyFile(jsonlPath, tmp)
-    await fsp.rename(tmp, target)
+    const previousTime = Date.parse(meta?.archivedAt ?? '') || 0
     const next: ArchiveMeta = {
       slug: path.basename(path.dirname(jsonlPath)),
       bytes: st.size,
-      archivedAt: new Date().toISOString(),
+      archivedAt: new Date(Math.max(Date.now(), previousTime + 1)).toISOString(),
       ...(fp ? { head: fp.head } : {}),
       mtimeMs: st.mtimeMs,
     }
-    await fsp.writeFile(path.join(dir, 'meta.json'), JSON.stringify(next, null, 2))
+    const previous = existing && !appendOnly ? meta : undefined
+    if (!(await publishTranscript(jsonlPath, target, st, next, previous, looksResumable))) return false
     debugLog('Transcript archived', { conversationId, bytes: st.size, newGeneration: !appendOnly })
     return true
   } catch (e) {
@@ -224,18 +218,6 @@ async function isPrefixOf(tip: string, tipSize: number, live: string): Promise<b
   if (!a1.equals(b1)) return false
   const [a2, b2] = await Promise.all([readRange(tip, tipSize - n, tipSize), readRange(live, tipSize - n, tipSize)])
   return a2.equals(b2)
-}
-
-/** Move the current tip into `versions/` and keep only the newest few. */
-async function keepVersion(dir: string, target: string, meta: ArchiveMeta | null): Promise<void> {
-  const versions = path.join(dir, 'versions')
-  await fsp.mkdir(versions, { recursive: true })
-  const stamp = (meta?.archivedAt || new Date().toISOString()).replace(/[^0-9A-Za-z]/g, '')
-  await fsp.rename(target, path.join(versions, `transcript-${stamp}.jsonl`))
-  const all = (await fsp.readdir(versions)).filter((f) => /^transcript-[0-9A-Za-z]+\.jsonl$/.test(f)).sort()
-  for (const old of all.slice(0, Math.max(0, all.length - MAX_VERSIONS))) {
-    await fsp.rm(path.join(versions, old), { force: true })
-  }
 }
 
 /** Archived superseded generations, oldest first (for explicit recovery). */
@@ -278,6 +260,11 @@ export function readArchiveMeta(conversationId: string): ArchiveMeta | null {
  * already exists — the live file always wins.
  */
 export async function restoreArchivedTranscript(projectsDir: string, conversationId: string): Promise<string | null> {
+  const dir = entryDir(conversationId)
+  return dir ? withArchiveLock(dir, () => restoreGeneration(projectsDir, conversationId)) : null
+}
+
+async function restoreGeneration(projectsDir: string, conversationId: string): Promise<string | null> {
   const source = archivedTranscriptPath(conversationId)
   const meta = readArchiveMeta(conversationId)
   if (source === null || meta === null) return null

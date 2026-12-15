@@ -27,6 +27,11 @@ it('keeps a rejected configuration reason visible in chat and console until reco
     expect(root.querySelector('[role="alert"]')?.textContent).toContain(reason)
     expect(root.querySelector('[role="status"]')?.textContent).toContain(reason)
     expect(root.textContent).not.toContain('Connecting to session')
+    await act(() => { tabs.value = [{ ...tab, resumeNotFound: true, error: 'This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.' }] })
+    expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1)
+    expect(root.querySelector('#conversation-not-found')).not.toBeNull()
+    await act(() => { tabs.value = [{ ...tab, resumeNotFound: true, error: reason }] })
+    expect(root.textContent).toContain(reason)
     await act(() => { tabs.value = [{ ...tab, status: 'connected', error: undefined }] })
     expect(root.querySelector('[role="alert"]')).toBeNull()
   } finally {

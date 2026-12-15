@@ -47,10 +47,11 @@ pub(crate) fn sync_mirror(tab: &mut EditorTab, window: &mut Window, cx: &mut gpu
         return;
     }
     tab.minimap_stale = false;
-    let text = tab.input.read(cx).value();
-    if tab.minimap.read(cx).value() == text {
+    let text = tab.input.read(cx).text();
+    if tab.minimap.read(cx).text() == text {
         return;
     }
+    let text = text.to_string();
     tab.minimap.update(cx, |st, cx| {
         let off = st.scroll_handle.offset();
         st.set_value(text, window, cx);

@@ -21,11 +21,19 @@ impl RootView {
                 else {
                     continue;
                 };
-                let Ok(text) = std::fs::read_to_string(&p) else {
+                let Ok(crate::editor_file::Document { text, base }) = crate::editor_file::read(&p)
+                else {
                     continue;
                 };
-                let tab_path = self.ed.editor_tabs[idx].path.clone();
-                let input = self.ed.editor_tabs[idx].input.clone();
+                let tab = &mut self.ed.editor_tabs[idx];
+                if base.is_some() && base == tab.base {
+                    continue;
+                }
+                tab.base = base;
+                tab.eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
+                let tab_path = tab.path.clone();
+                self.ed.editor_errors.remove(&tab_path);
+                let input = tab.input.clone();
                 self.ed.reload_suppress.insert(tab_path);
                 crate::state::input_value::set_editor_value_emit(&input, text, window, cx);
             }
@@ -49,7 +57,9 @@ impl RootView {
                 );
             });
         }
-        if let Some((path, text)) = self.ed.pending_editor.take() {
+        if let Some((path, crate::editor_file::Document { text, base })) =
+            self.ed.pending_editor.take()
+        {
             let lang = editor_lang(&path);
             let eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
             // LSP поверх редактора: hover/definition через exthost-каналы
@@ -88,6 +98,7 @@ impl RootView {
                     if let Some(tab) = this.ed.editor_tabs.iter_mut().find(|t| t.path == sub_path) {
                         tab.minimap_stale = true;
                         // Программный set_value при внешнем reload — не dirty
+                        tab.edit_revision += 1;
                         if !reload {
                             tab.dirty = true;
                         }
@@ -107,7 +118,7 @@ impl RootView {
                     .min_by_key(|(_, t)| t.last_used)
                     .map(|(i, _)| i)
             {
-                crate::editor_lsp::HostLsp::close(self.ed.editor_tabs[evict].path.clone());
+                crate::editor_lsp::HostLsp::close(vec![self.ed.editor_tabs[evict].path.clone()]);
                 self.ed.editor_tabs.remove(evict);
                 if self.ed.editor_active > evict {
                     self.ed.editor_active -= 1;
@@ -119,6 +130,8 @@ impl RootView {
                 minimap,
                 minimap_stale: false,
                 dirty: false,
+                base,
+                edit_revision: 0,
                 eol,
                 last_used: std::time::Instant::now(),
                 pinned: false,

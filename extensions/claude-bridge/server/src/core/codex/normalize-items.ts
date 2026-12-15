@@ -6,6 +6,7 @@
 // ============================================================================
 
 import type { AgentEvent, AgentToolOutput, AgentToolRef } from '../../shared/agent-events'
+import { agentActivity } from './agent-activity'
 import type { ItemNotification, ThreadItem } from './protocol'
 
 type Ev = AgentEvent
@@ -240,20 +241,8 @@ export function normalizeItem(
       const status = item.status === 'completed' ? 'completed' : 'failed'
       return [{ ...b, kind: 'tool.completed', id, turnId, tool, input, status, output }]
     }
-    case 'subAgentActivity': {
-      if (!completed) return []
-      const kind = String(item.kind)
-      const who = String(item.agentPath || item.agentThreadId || 'subagent')
-      return [
-        {
-          ...b,
-          kind: 'notice',
-          level: kind === 'interrupted' ? 'warning' : 'info',
-          message: `Subagent ${who} ${kind}`,
-          turnId,
-        },
-      ]
-    }
+    case 'subAgentActivity':
+      return completed ? [{ ...b, kind: 'notice', turnId, ...agentActivity(item, id) }] : []
     // Other items (plan, hookPrompt, image views, …) are not
     // reachable with Bridge's lockdown but must stay visible if they appear.
     default:

@@ -50,7 +50,7 @@ it('a segment whose page never comes fails visibly instead of hanging in an empt
 it('the page that arrives ends the transition', () => {
   const b = bridge()
   openDisplaySegment(api(b), old, 2)
-  settleSegmentNav(TAB, old.fromTs)
+  settleSegmentNav(TAB, old.fromTs, old.toTs)
   expect(segmentNavByTab.value.get(TAB)).toBeUndefined()
   vi.advanceTimersByTime(SEGMENT_LOAD_TIMEOUT_MS + 1)
   expect(segmentNavByTab.value.get(TAB)).toBeUndefined()
@@ -67,4 +67,16 @@ it('going back to Current when the replay cannot be asked for is a visible failu
   retrySegmentNav(api(b), TAB)
   expect(b.requestJsonlReplay).toHaveBeenCalledTimes(2)
   expect(segmentNavByTab.value.get(TAB)).toBeUndefined()
+})
+
+it('settles the requested range only once and rolls overlapping timeouts back to the last loaded range', () => {
+  const b = api(bridge())
+  openDisplaySegment(b, old, 3)
+  expect(settleSegmentNav(TAB, old.fromTs, 'other')).toBe(false)
+  expect(settleSegmentNav(TAB, old.fromTs, old.toTs)).toBe(true)
+  expect(settleSegmentNav(TAB, old.fromTs, old.toTs)).toBe(false)
+  openDisplaySegment(b, { ...old, fromTs: 'middle' }, 3)
+  openDisplaySegment(b, { ...old, fromTs: 'last' }, 3)
+  vi.advanceTimersByTime(SEGMENT_LOAD_TIMEOUT_MS)
+  expect(archivedViewTs(TAB)).toBe(old.fromTs)
 })

@@ -11,6 +11,7 @@
 
 import type { AgentEvent, AgentTokenUsage } from '../../shared/agent-events'
 import type { ItemNotification, TokenUsageBreakdown, Turn } from './protocol'
+import { GeneratedImages } from './generated-images'
 import { normalizeItem } from './normalize-items'
 
 export { SESSION_CONTEXT_OPEN } from './normalize-items'
@@ -33,6 +34,7 @@ function turnStatus(turn: Turn): 'completed' | 'interrupted' | 'failed' {
 }
 
 export class CodexEventNormalizer {
+  private readonly images = new GeneratedImages()
   private readonly reasoningStarts = new Map<string, number>()
   /** The last final error notice of each open turn. codex reports a turn-failing
    *  error as an `error` notification and again as the failed turn's error. */
@@ -73,8 +75,16 @@ export class CodexEventNormalizer {
         if (typeof turn.durationMs === 'number') ev.durationMs = turn.durationMs
         return [ev]
       }
+      case 'rawResponseItem/completed':
+        return p.item?.type === 'image_generation_call' ? this.images.complete(p.item, p.turnId, base) : []
       case 'item/started':
       case 'item/completed':
+        if (p.item?.type === 'imageGeneration')
+          return method === 'item/completed'
+            ? this.images.complete(p.item, p.turnId, base)
+            : typeof p.item.id === 'string' && p.item.id
+              ? [{ ...base, kind: 'image.started', id: p.item.id, turnId: p.turnId }]
+              : []
         return normalizeItem(method === 'item/completed', p as ItemNotification, base, this.reasoningStarts)
       case 'item/agentMessage/delta':
         return [{ ...base, kind: 'message.assistant.delta', id: p.itemId, turnId: p.turnId, delta: p.delta }]

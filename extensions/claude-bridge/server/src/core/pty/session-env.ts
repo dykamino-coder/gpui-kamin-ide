@@ -5,20 +5,21 @@
 // ============================================================================
 
 import os from 'node:os'
+import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '../../shared/shell-limits'
 import { engineNetworkEnvironment } from '../network/environment'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
 import { config, DEFAULT_SESSION_MODEL } from '../config'
 import type { SessionConfig } from '../types/pty'
-import { MCP_TOOL_NAMES } from './mcp-http-handler'
-import { BRIDGE_ONLY_MCP_TOOLS } from './mcp-tools-defs'
+import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from './mcp-tools-defs'
 import { buildSystemPrompt } from './system-prompt'
+import { claudeOutputGuidance } from './shell-contract'
 
 export { buildSystemPrompt }
 
 // ---------------------------------------------------------------------------
 // Built-in tools blocked at the CLI flag level. Three layers:
-//   1. `MCP_TOOL_NAMES` — every tool the bridge re-implements via MCP.
+//   1. `NATIVE_REPLACED_TOOL_NAMES` — native tools replaced by Bridge.
 //   2. `EXTRA_NATIVE_DENY` — CLI internal tools we DON'T support remotely
 //      (background tasks, cron, monitor).
 //   3. `LEGACY_DENY` — vestigial names kept for safety.
@@ -43,13 +44,8 @@ export const EXTRA_NATIVE_DENY = ['Monitor', 'CronCreate', 'CronDelete', 'CronLi
 export const LEGACY_DENY: string[] = []
 export { BRIDGE_ONLY_MCP_TOOLS }
 
-/** Lazily-resolved (avoids import-time circular evaluation with
- *  mcp-http-handler.ts: that module triggers session-manager, which re-exports
- *  this file → spreading MCP_TOOL_NAMES at module load throws "not iterable"
- *  during the initialisation half-order). At runtime when buildClaudeArgs is
- *  invoked, the constant is fully populated. */
 export function getDisallowedBuiltinTools(): string[] {
-  return [...MCP_TOOL_NAMES.filter((name) => !BRIDGE_ONLY_MCP_TOOLS.has(name)), ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
+  return [...NATIVE_REPLACED_TOOL_NAMES, ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
 }
 
 /** Общая среда интерактивных CLI: настройки сетевого прокси, без флагов движка. */
@@ -157,13 +153,9 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   // broken setup.
   env.MCP_TIMEOUT = '60000'
 
-  // BASH_DEFAULT_TIMEOUT_MS / BASH_MAX_TIMEOUT_MS apply to CLI's built-in
-  // Bash tool, which we disable via --disallowedTools. They do NOT propagate
-  // to MCP-routed tools (verified in CLI source `tools/BashTool/prompt.ts`).
-  // Still set defensively in case a future CLI version starts honouring
-  // them for MCP — costs nothing if they're a no-op.
-  env.BASH_DEFAULT_TIMEOUT_MS = '1500000' // 25 min default
-  env.BASH_MAX_TIMEOUT_MS = '1800000' // 30 min ceiling
+  // Keep native CLI defaults aligned. MCP commands enforce these limits on the client.
+  env.BASH_DEFAULT_TIMEOUT_MS = String(SHELL_DEFAULT_MS)
+  env.BASH_MAX_TIMEOUT_MS = String(SHELL_MAX_MS)
 
   // Anthropic API request timeout. CLI 2.1.101 fixed a hardcoded 5min cap
   // that was ignoring this var — extended thinking and slow gateways
@@ -267,14 +259,13 @@ export function buildClaudeArgs(sessionConfig: SessionConfig, pluginDirs: readon
     args.push('--session-id', sessionConfig.pristineClaudeId)
   }
 
-  // Inject system prompt with working directory info and MCP instructions
   const systemPrompt = buildSystemPrompt(
     sessionConfig.cwd,
     sessionConfig.basePrompt,
     sessionConfig.transcriptMirrorDir,
     sessionConfig.host,
   )
-  args.push('--append-system-prompt', `${systemPrompt}\n\n${claudeEffortLine(sessionConfig.effort || 'high')}`)
+  args.push('--append-system-prompt', `${systemPrompt}\n\n${claudeOutputGuidance(sessionConfig.host?.tools)}\n\n${claudeEffortLine(sessionConfig.effort || 'high')}`)
 
   for (const pluginDir of pluginDirs) args.push('--plugin-dir', pluginDir)
 

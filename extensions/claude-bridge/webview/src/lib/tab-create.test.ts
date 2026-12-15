@@ -26,6 +26,16 @@ describe('createTab returns the new id or fails, never completes behind the call
     expect(order).toEqual(['create', 'tab:close:minted-2'])
   })
 
+  it('preserves the original failure when the port also rejects cleanup', async () => {
+    const failure = new Error('deadline')
+    const snd = vi.fn(() => {
+      throw new Error('port closed')
+    })
+    const inv = vi.fn().mockRejectedValue(failure)
+    await expect(createTabExplicit(inv, snd, { ...config, tabId: 'known' })).rejects.toBe(failure)
+    expect(snd).toHaveBeenCalledExactlyOnceWith('tab:close', 'known')
+  })
+
   it('treats an answer naming another tab as a failure and closes its own id', async () => {
     const snd = vi.fn()
     await expect(

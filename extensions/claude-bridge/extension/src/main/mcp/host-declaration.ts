@@ -5,12 +5,8 @@
 import { homedir } from 'node:os'
 import { findBashExecutable, findPowerShellExecutable, whichExecutable, type RuntimeLookupOptions } from '../utils/command-runtime'
 
-export interface HostDeclaration {
-  tools: string[]
-  platform: string
-  place: string
-  home?: string
-}
+import { clientTool, type HostDeclaration } from '../../../../server/src/shared/client-tools'
+export type { HostDeclaration } from '../../../../server/src/shared/client-tools'
 
 /** Properties of the embedding host that cannot be probed from this module. */
 export interface HostTraits {
@@ -21,10 +17,6 @@ export interface HostTraits {
 }
 
 export const USER_MACHINE_TRAITS: HostTraits = { place: "the user's machine", preview: false }
-
-const PREVIEW_TOOLS = ['preview_mount', 'preview_update', 'preview_unmount']
-const BACKGROUND_SHELL_TOOLS = ['BashOutput', 'KillShell']
-const GIT_TOOLS = ['EnterWorktree', 'ExitWorktree']
 
 async function resolves(find: () => Promise<string | null>): Promise<boolean> {
   try {
@@ -47,12 +39,35 @@ export async function probeHostDeclaration(
     resolves(() => findPowerShellExecutable(lookup)),
     resolves(() => which('git')),
   ])
-  const missing = new Set<string>([
-    ...(bash ? [] : ['Bash']),
-    ...(powerShell ? [] : ['PowerShell']),
-    ...(bash || powerShell ? [] : BACKGROUND_SHELL_TOOLS),
-    ...(git ? [] : GIT_TOOLS),
-    ...(traits.preview ? [] : PREVIEW_TOOLS),
-  ])
-  return { tools: registered.filter((name) => !missing.has(name)), platform, place: traits.place, home: homedir() }
+  const available = { always: true, bash, powershell: powerShell, shell: bash || powerShell, git, preview: traits.preview }
+  const tools = registered.filter(name => available[clientTool(name)?.requires ?? 'always'])
+  return { tools, platform, place: traits.place, home: homedir(), taskCompletionProtocol: 1, taskCreationProtocol: 1 }
+}
+
+/** One instance per embedding host. Concurrent tabs share the probe, while a
+ * replacement host cannot inherit a late result from the previous instance. */
+export class HostToolCatalog {
+  private pending?: Promise<void>
+  private declaration?: HostDeclaration
+
+  constructor(private readonly probe: () => Promise<HostDeclaration>) {}
+
+  get current(): HostDeclaration | undefined {
+    return this.declaration
+  }
+
+  prepare(): Promise<void> | undefined {
+    if (this.declaration) return
+    return this.pending ??= this.discover()
+  }
+
+  private async discover(): Promise<void> {
+    try {
+      this.declaration = await Promise.resolve().then(this.probe)
+    } catch {
+      // Legacy sessions can proceed. A later session retries the probe.
+    } finally {
+      this.pending = undefined
+    }
+  }
 }

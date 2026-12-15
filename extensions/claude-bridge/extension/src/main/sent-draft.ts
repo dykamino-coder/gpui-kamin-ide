@@ -9,15 +9,30 @@ import type { NativeSubmissions } from './native-submissions'
 
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
-  submissions: Pick<NativeSubmissions, 'accept'>,
-  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent'>> | undefined,
+  submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'>,
+  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent' | 'returnQueue'>> | undefined,
   channel: string,
   args: unknown[],
 ): boolean {
   const tabId = args[0]
-  // Escape gives the queue back to the input; the page's save of it comes
-  // after this frame on the same transport and is the user's text.
-  if (channel === 'session:escape' && typeof tabId === 'string') drafts?.forgetSent?.(tabId)
+  if (channel === 'session:escape' && typeof tabId === 'string') {
+    drafts?.forgetSent?.(tabId)
+    // Capture original drafts before dismissal can evict their receipts. A
+    // second view may still be showing rows the first has already returned.
+    if (args[2] === 'restore' && Array.isArray(args[1])) {
+      const ids: string[] = []
+      const items = []
+      for (const id of new Set(args[1])) {
+        if (typeof id !== 'string') continue
+        const item = submissions.submissionDraft(tabId, id, true)
+        if (!item) continue
+        ids.push(id)
+        items.push(item)
+      }
+      // Failure leaves the rows retryable. Escape still stops the active turn.
+      args = [tabId, items.length && drafts?.returnQueue?.(tabId, items, ids) ? ids : []]
+    }
+  }
   const source =
     channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string'
       ? sentSource(args[1], args[3])

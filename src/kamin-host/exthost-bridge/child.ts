@@ -76,21 +76,6 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
 
   // Диагностика бюджета старта: сколько занимает подъём exthost до момента,
   // когда становится доступна таблица CHILD_INVOKE (до этого ВСЕ RPC ждут).
-  // Монитор блокировок цикла событий: тик каждые 50 мс, лог при задержке
-  // больше 400 мс. RPC у ребёнка отвечали через 10-25 с при том, что таблица
-  // жива за 8 мс — значит кто-то ДЕРЖИТ поток синхронной работой.
-  {
-    let last = Date.now()
-    const LAG_MS = 400
-    const TICK_MS = 50
-    const t = setInterval(() => {
-      const now = Date.now()
-      const lag = now - last - TICK_MS
-      if (lag > LAG_MS) console.error(`[loop блок] ${lag}ms`)
-      last = now
-    }, TICK_MS)
-    t.unref()
-  }
   const tStart = Date.now()
   const host = await startExtHost({
     onHostReady: markBooted, // contain extension async errors during activation

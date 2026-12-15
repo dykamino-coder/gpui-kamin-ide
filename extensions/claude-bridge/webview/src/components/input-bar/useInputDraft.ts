@@ -27,7 +27,7 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
       if (el) { el.value = value.text; el.readOnly = false }
       pendingAttachments.value = value.attachments
       setHasText(!!value.text.trim())
-      if (textChanged) el?.dispatchEvent(new Event('input', { bubbles: true }))
+      if (textChanged) el?.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { draftRestore: true }))
       applying = false
     })
     const flush = (): void => {

@@ -32,8 +32,7 @@ function put(file: string, text: string) {
   const target = path.join(fixture.root, file)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, text)
-  // Production sync atomically replaces a publication root; model that version
-  // boundary without replacing the test fixture's child paths.
+  // Advance the publication version as an atomic root replacement would.
   const publication = path.join(fixture.root, file.split('/')[0]!)
   const stamp = new Date(++fixture.generation)
   fs.utimesSync(publication, stamp, stamp)
@@ -189,6 +188,7 @@ it.each(['user', 'project', 'plugins/pkg'])(
               : { content: [{ type: 'text', text: 'client authorized' }] },
           )
           const response = (await promise) as any
+          expect(response).not.toHaveProperty('source')
           expect(response.content[0].text).toBe(
             outcome === 'error' ? 'client error' : resource.name === 'SKILL.md' ? 'SKILL_MARKER' : 'RESOURCE_MARKER',
           )

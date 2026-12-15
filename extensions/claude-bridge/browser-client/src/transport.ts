@@ -22,9 +22,8 @@ export interface BridgeTransport {
   undelivered(frame: unknown): void
 }
 import { joinParts } from './parts'
-
-type Listener = Pick<Window, 'addEventListener'>
-
+import { historyDelivery } from './history-delivery'
+type Listener = Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>
 interface ReplyFrame {
   kind: 'invoke-reply'
   id: number
@@ -52,6 +51,7 @@ export function createBridgeTransport(
   port: HostPort,
   window?: Listener,
   reportFailure: (channel: string, reason: string) => void = () => {},
+  batchHistory = false,
 ): BridgeTransport {
   let seq = 0
   const generation: string = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
@@ -99,13 +99,7 @@ export function createBridgeTransport(
     }
     pending.clear()
   }
-  window?.addEventListener('pagehide', () => {
-    retired = true
-    diagnostic('renderer-ended')
-    abandon('Document retired')
-  })
-  const subs = new Map<string, Set<EventCallback>>()
-
+  const subs = new Map<string, Map<EventCallback, number>>()
   function receive(frame: unknown): void {
     const msg = frame as ReplyFrame | EventFrame | WaitFrame | null
     if (!msg || typeof msg !== 'object') return
@@ -142,29 +136,44 @@ export function createBridgeTransport(
           ),
         )
     } else if (msg.kind === 'event') {
-      const set = subs.get(msg.channel)
-      if (!set) return
-      const args = Array.isArray(msg.args) ? msg.args : []
-      for (const cb of [...set]) {
-        try {
-          cb(...args)
-        } catch (err) {
-          console.error(`[bridge] handler for ${msg.channel} threw`, err)
-        }
-      }
+      publish(msg.channel, Array.isArray(msg.args) ? msg.args : [])
+    }
+  }
+  function publish(channel: string, args: unknown[]): void {
+    const set = subs.get(channel)
+    if (!set) return
+    for (const cb of [...set.keys()]) {
+      if (retired) break
+      try { cb(...args) } catch (error) { console.error('[bridge] handler failed', channel, error) }
     }
   }
 
-  // A message larger than one post arrives in parts (parts.ts).
-  const joined = joinParts(receive)
-  if (port.onHostMessage) port.onHostMessage(joined)
-  else window?.addEventListener('message', (event: Event) => joined((event as MessageEvent).data))
-  port.onDisconnect?.(() => {
-    // The host may already have executed a mutation. Reject without replaying it
-    // or implying cancellation; reconnect only restores read snapshots/events.
+  const history = historyDelivery(receive, batchHistory)
+  let joined = joinParts(history.accept)
+  const accept = (frame: unknown) => { if (!retired) joined(frame) }
+  const message = (event: MessageEvent) => accept(event.data)
+  const off = port.onHostMessage?.(accept)
+  if (!port.onHostMessage) window?.addEventListener('message', message)
+  const disconnect = port.onDisconnect?.(() => {
+    history.reset()
+    joined = joinParts(history.accept)
     abandon('Workspace disconnected')
   })
-
+  window?.addEventListener('pagehide', event => {
+    // A cached page resumes with its subscriptions and document generation.
+    if (retired) return
+    if (event.persisted) return history.reset()
+    retired = true
+    history.reset()
+    diagnostic('renderer-ended')
+    abandon('Document retired')
+    joined = () => {}
+    subs.clear()
+    recentlySettled.clear()
+    off?.()
+    disconnect?.()
+    window?.removeEventListener?.('message', message)
+  })
   return {
     generation,
     undelivered(frame) {
@@ -184,13 +193,7 @@ export function createBridgeTransport(
         p.reject(failure(p.channel, new Error('KaminIDE did not confirm delivery; operation outcome is unknown')))
       } else if (f.kind === 'send' && typeof f.channel === 'string') {
         const args = Array.isArray(f.args) ? f.args : []
-        for (const cb of [...(subs.get('transport:undelivered') ?? [])]) {
-          try {
-            cb(f.channel, args)
-          } catch (err) {
-            console.error('[bridge] undelivered handler threw', err)
-          }
-        }
+        publish('transport:undelivered', [f.channel, args])
       }
     },
     inv(channel, ...args) {
@@ -221,17 +224,26 @@ export function createBridgeTransport(
       })
     },
     snd(channel, ...args) {
+      if (retired) throw failure(channel, new Error('Document retired; command was not sent'))
       port.postMessage({ kind: 'send', channel, args })
     },
     sub(channel, cb) {
+      if (channel === 'jsonl-entries') history.flush()
+      if (retired) return () => {}
       let set = subs.get(channel)
       if (!set) {
-        set = new Set()
+        set = new Map()
         subs.set(channel, set)
       }
-      set.add(cb)
+      set.set(cb, (set.get(cb) ?? 0) + 1)
+      let disposed = false
       return () => {
-        set?.delete(cb)
+        if (disposed) return
+        disposed = true
+        const count = set.get(cb)!
+        if (count > 1) set.set(cb, count - 1)
+        else set.delete(cb)
+        if (!set.size) subs.delete(channel)
       }
     },
   }

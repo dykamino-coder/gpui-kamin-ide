@@ -18,7 +18,6 @@ vi.mock('./main/plugin-monitors', () => ({}))
 vi.mock('./main/plugin-lsp', () => ({}))
 vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
-vi.mock('./main/mcp/tools/ui-tools', () => ({ updateUiToolsWindow: () => {} }))
 vi.mock('./main/notifications/toast-window', () => ({}))
 vi.mock('./main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
@@ -30,6 +29,7 @@ vi.mock('./main/ipc/sync', () => ({}))
 vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
+import { catchUp } from './catch-up'
 import { FolderChanges } from './folder-change'
 
 // A two-word turn sent the KaminIDE chat page 25 console frames it never draws
@@ -68,6 +68,33 @@ function host() {
 
 const cap = { type: 'session:submission', sessionId: 's1', id: '', capable: true, retryable: false }
 const idle = { rawTitle: '', isWorking: false, hookDriven: true, promptReady: true, waiting: false }
+
+it('keeps the standalone console off the history path on startup, reveal and live delivery', async () => {
+  const f = host()
+  const consoleView = f.view('console'), plan = f.view('plan')
+  f.bridge.attach(consoleView as never, 'tools', { console: true })
+  f.bridge.attach(plan as never, 'tools')
+  const replayJsonlToRenderer = vi.fn()
+  Object.assign(f.bridge.getTabManager(), { getConnection: () => ({ replayJsonlToRenderer }) })
+  const parts = { transcript: { tabId: 'tab', source: 'replay' as const } }
+  catchUp(f.bridge, [consoleView as never], parts)
+  expect(replayJsonlToRenderer).not.toHaveBeenCalled()
+  catchUp(f.bridge, [consoleView as never, plan as never], parts)
+  expect(replayJsonlToRenderer).toHaveBeenCalledTimes(1)
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    consoleView.say({ kind: 'send', channel: 'jsonl:request-replay', args: ['tab'] })
+    expect(emit).not.toHaveBeenCalled()
+  } finally { emit.mockRestore() }
+  f.bridge.broadcast('jsonl-status', 'tab', { status: 'watching', replayComplete: true })
+  f.bridge.broadcast('jsonl-entries', 'tab', [{ type: 'user', uuid: 'u', message: { content: 'text' } }])
+  f.bridge.broadcast('pty-output', 'tab', 'terminal')
+  await settle()
+  expect(f.of('console', 'jsonl-status')).toEqual([])
+  expect(f.of('console', 'jsonl-entries')).toEqual([])
+  expect(f.of('console', 'pty-output')).toEqual([['tab', 'terminal']])
+  expect(f.of('plan', 'jsonl-status')).toHaveLength(1)
+})
 
 it('a chat with hooks sends its console output whole and in order to the Console panel and the browser page only', async () => {
   const f = host()

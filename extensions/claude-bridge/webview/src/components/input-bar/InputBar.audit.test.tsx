@@ -11,7 +11,7 @@ const f = vi.hoisted(() => ({
   persist: vi.fn(), sent: vi.fn(), selection: vi.fn(), stop: vi.fn(),
   bridge: { getConfig: async () => ({}), listSkills: async () => [] },
 }))
-vi.mock('../../lib/storage', () => ({ storage: {
+vi.mock('../../lib/storage', () => ({ storage: { batch: (apply: () => void) => apply(),
   getItem: (key: string) => f.storage.get(key) ?? null,
   setItem: (key: string, value: string) => { f.storage.set(key, value); f.persist(key, value) },
   removeItem: (key: string) => f.storage.delete(key),

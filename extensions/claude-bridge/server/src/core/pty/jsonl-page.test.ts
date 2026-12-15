@@ -148,3 +148,17 @@ it('filters only top-level snapshots in history pages', async () => {
   expect(page.records.map((r) => r.uuid)).toEqual(['nested'])
   expect(page.endPos).toBe(Buffer.byteLength(content))
 })
+
+it('uses byte cursors across blank, malformed and non-ASCII rows with a partial tail', async () => {
+  const file = await fixture()
+  const a = '\n' + line({ type: 'user', uuid: '🚀' }) + 'bad\n'
+  const b = line({ type: 'assistant', uuid: 'ответ' })
+  await writeFile(file, a + b + '\n{"unfinished"')
+  const page = await readHistoryPage(file, Infinity, 0, 1)
+  expect(page.nextPos).toBe(Buffer.byteLength(a))
+  expect(page.records).toMatchObject([{ uuid: 'ответ', _pos: Buffer.byteLength(a), _posEnd: Buffer.byteLength(a + b) }])
+  const previous = await readHistoryPage(file, page.nextPos)
+  expect(previous.records).toMatchObject([{ uuid: '🚀', _pos: 1 }])
+  expect((await readHistoryPage(file, previous.nextPos)).nextPos).toBe(0)
+  expect((await readHistoryPage(file, 0)).records).toEqual([])
+})

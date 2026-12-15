@@ -1,5 +1,5 @@
 import type { JSX, RefObject } from 'preact'
-import { useRef, useEffect } from 'preact/hooks'
+import { useRef, useEffect, useState } from 'preact/hooks'
 import { tabPromptReady, mcpLoading } from '../../signals/connection'
 import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -7,7 +7,7 @@ import type { ConnectionRefusal } from '../../../shared/types'
 
 interface PromptTextareaProps {
   textareaRef?: RefObject<HTMLTextAreaElement | null>
-  onInput: (value: string) => void
+  onInput: (value: string, restored: boolean) => void
   onKeyDown: (e: KeyboardEvent) => void
   onPaste: (e: ClipboardEvent) => void
 }
@@ -58,7 +58,27 @@ export function PromptTextarea({
         ? 'Type to continue this conversation (it connects when you start typing)'
         : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
 
-  function handleInput(): void {
+  // The chat may occupy a narrow dock inside a wide window.
+  const [size, setSize] = useState<'tiny' | 'compact' | 'wide'>('wide')
+  useEffect(() => {
+    const field = ref.current
+    if (!field || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setSize(entry.contentRect.width < 160 ? 'tiny' : entry.contentRect.width < 430 ? 'compact' : 'wide')
+    })
+    observer.observe(field)
+    return () => observer.disconnect()
+  }, [ref])
+  const tiny = size === 'tiny'
+  const hint = size === 'wide' || resumeNotFound ? placeholder
+    : isBusy ? (tiny ? 'Queue…' : 'Queue a message…')
+    : tab?.dormant ? (tiny ? 'Continue…' : 'Continue this chat…')
+    : tab?.refusal === 'session-limit' && connStatus !== 'connected' ? (tiny ? 'Session limit' : 'Session limit reached')
+    : isDisconnected ? (connStatus === 'connecting' ? 'Connecting…' : 'Disconnected…')
+    : tiny ? (isPromptReady ? 'Message…' : 'Working…')
+    : isPromptReady ? 'Type your message…' : placeholder
+
+  function handleInput(event: Event): void {
     const el = ref.current
     if (!el) return
     // rAF batches the read+write so we don't thrash layout. Cap the height
@@ -72,14 +92,15 @@ export function PromptTextarea({
       el.style.height = 'auto'
       el.style.height = Math.min(el.scrollHeight, max) + 'px'
     })
-    onInput(el.value)
+    onInput(el.value, 'draftRestore' in event)
   }
 
   return (
     <textarea
       ref={ref}
       id="prompt-input"
-      placeholder={placeholder}
+      placeholder={hint}
+      title={hint === placeholder ? undefined : placeholder}
       disabled={resumeNotFound}
       aria-label="Message"
       aria-describedby={resumeNotFound ? 'conversation-not-found' : undefined}

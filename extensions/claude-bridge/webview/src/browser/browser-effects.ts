@@ -1,3 +1,4 @@
+import { downloadExport } from './download-export'
 import type { WebviewApi } from '../lib/webview-api'
 
 interface Effect { id: string; operation: string; payload: Record<string, unknown> }
@@ -19,9 +20,7 @@ function noticeStack(): HTMLElement {
   return stack
 }
 
-/** The look of the workspace's dialogs and notices: the chat's own theme
- *  tokens, as its toasts (ToastContainer) use, instead of the browser's bare
- *  dialog over the page. Added once per document. */
+/** Use chat theme tokens for workspace dialogs and notices. */
 const EFFECT_STYLE = `
 dialog.browser-effect{background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--bg-surface);
 border-radius:var(--radius-sm);box-shadow:var(--shadow-toast,var(--shadow-dropdown));
@@ -52,22 +51,29 @@ function effectStyles(): void {
 /** Browser primitives only. Host paths, exports and attachment policy stay in Node. */
 export function installBrowserEffects(api: WebviewApi): void {
   const dialogs = new Map<string, () => void>()
+  const shortcuts = new Map<string, () => void>()
   const dismiss = new Set<() => void>()
-  let lastNotice: { key: string; dialog: HTMLDialogElement; increment(): void } | undefined
-  const dispose = () => { for (const close of [...dismiss]) close() }
+  // Only messages without actions share a counter. Open shortcuts own their replies.
+  const notices = new Map<string, { dialog: HTMLDialogElement; increment(): void }>()
+  let scroll: number | undefined
+  const dispose = () => {
+    if (scroll !== undefined) cancelAnimationFrame(scroll)
+    scroll = undefined
+    for (const close of [...dismiss]) close()
+  }
   api.onDisconnect?.(dispose)
   api.onHostMessage?.(frame => {
     const event = frame as { kind?: string; channel?: string; args?: unknown[] }
     if (event?.kind !== 'event') return
     if (event.channel === 'workspace:effect-cancel') {
-      dialogs.get(String(event.args?.[0]))?.()
+      const id = String(event.args?.[0])
+      const cancel = dialogs.get(id) ?? shortcuts.get(id)
+      cancel?.()
       return
     }
     if (event.channel !== 'workspace:effect') return
     const effect = event.args?.[0] as Effect | undefined
     if (!effect || typeof effect.id !== 'string' || !effect.payload) return
-    const notice = effect.operation === 'message' && !(Array.isArray(effect.payload.actions) && effect.payload.actions.length)
-    if (!notice && dialogs.size >= 32) { reply(effect.id, undefined, 'Browser effect capacity exceeded: too many pending dialogs'); return }
     void render(effect).then(value => reply(effect.id, value), error => reply(effect.id, undefined, error instanceof Error ? error.message : 'Browser effect failed'))
   })
   function reply(id: string, value: unknown, error?: string) {
@@ -76,14 +82,23 @@ export function installBrowserEffects(api: WebviewApi): void {
   }
   async function render({ id, operation, payload }: Effect): Promise<unknown> {
     const notice = operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)
-    const noticeKey = JSON.stringify([payload.level, payload.text])
-    if (notice && lastNotice?.key === noticeKey && lastNotice.dialog.isConnected) {
-      lastNotice.increment()
-      const stack = noticeStack()
-      stack.scrollTop = stack.scrollHeight
+    const ms = payload.durationMs
+    const duration = operation === 'message' && typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : 0
+    const shortcut = duration || (operation === 'message' && payload.shortcut === true)
+    if (!notice && !shortcut && dialogs.size >= 32) throw new Error('Browser effect capacity exceeded: too many pending dialogs')
+    const noticeKey = notice ? JSON.stringify([payload.level, payload.text, duration]) : ''
+    const existing = notice && notices.get(noticeKey)
+    if (existing && existing.dialog.isConnected) {
+      const { dialog } = existing
+      existing.increment()
+      const stack = dialog.parentElement!
+      if (stack.lastElementChild !== dialog && !dialog.contains(document.activeElement)) stack.append(dialog)
+      if (scroll === undefined) scroll = requestAnimationFrame(() => {
+        scroll = undefined
+        stack.scrollTop = stack.scrollHeight
+      })
       return null
     }
-    lastNotice = undefined
     return new Promise((resolve, reject) => {
       effectStyles()
       const dialog = document.createElement('dialog')
@@ -113,6 +128,8 @@ export function installBrowserEffects(api: WebviewApi): void {
         human(false)
         clearTimeout(timer)
         dialogs.delete(id)
+        shortcuts.delete(id)
+        if (notice && notices.get(noticeKey)?.dialog === dialog) notices.delete(noticeKey)
         dismiss.delete(close)
         dialog.remove()
         if (error) reject(error)
@@ -172,16 +189,7 @@ export function installBrowserEffects(api: WebviewApi): void {
           return results
         })
       } else if (operation === 'download') {
-        button('Download', () => {
-          const bytes = Uint8Array.from(atob(String(payload.base64)), character => character.charCodeAt(0))
-          const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
-          const link = document.createElement('a')
-          link.download = String(payload.name)
-          link.href = url
-          link.click()
-          setTimeout(() => URL.revokeObjectURL(url), 30_000)
-          return true
-        })
+        button('Download', () => downloadExport(payload))
       } else if (operation === 'open-external') {
         const link = document.createElement('a')
         link.href = String(payload.url)
@@ -198,15 +206,21 @@ export function installBrowserEffects(api: WebviewApi): void {
       dialog.addEventListener('cancel', event => { event.preventDefault(); finish(undefined, new Error('Browser action cancelled')) })
       dialog.addEventListener('close', () => finish(undefined, new Error('Browser connection closed')))
       dismiss.add(close)
-      // Notification severity does not require a decision. Keep the page
-      // usable, including Stop and recovery actions, while failures remain
-      // visible until dismissed. Only effects requiring input are modal.
-      if (notice) {
+      // Only actions requiring a decision are modal.
+      if (notice || shortcut) {
         dialog.classList.add('browser-notice')
         Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'auto', flexShrink: '0' })
         const stack = noticeStack()
         stack.append(dialog)
+        const focused = document.activeElement
         try { dialog.show() } catch (error) { finish(undefined, error); return }
+        if (focused instanceof HTMLElement && dialog.contains(document.activeElement)) focused.focus({ preventScroll: true })
+        if (!notice) {
+          shortcuts.set(id, close)
+          if (duration) timer = setTimeout(() => finish(null), duration)
+          stack.scrollTop = stack.scrollHeight
+          return
+        }
         const count = document.createElement('span')
         count.className = 'notice-count'
         count.hidden = true
@@ -214,14 +228,14 @@ export function installBrowserEffects(api: WebviewApi): void {
         let repetitions = 1
         function renew() {
           clearTimeout(timer)
-          if (payload.level !== 'error') timer = setTimeout(() => finish(null), NOTICE_MS)
+          if (duration || payload.level !== 'error') timer = setTimeout(() => finish(null), duration || NOTICE_MS)
         }
-        lastNotice = { key: noticeKey, dialog, increment() {
+        notices.set(noticeKey, { dialog, increment() {
           count.hidden = false
           count.textContent = `×${++repetitions}`
           count.setAttribute('aria-label', `${repetitions} occurrences`)
           renew()
-        } }
+        } })
         renew()
         stack.scrollTop = stack.scrollHeight
         resolve(null)

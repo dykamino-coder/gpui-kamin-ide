@@ -76,7 +76,13 @@ export class SubmissionHandoff {
    */
   reattached(sameSession: boolean, send: (text: string, id: string, original?: unknown) => void): void {
     for (const item of [...this.pending.values()]) {
-      if (this.confirmed.has(item.id) || this.ready.has(item.id) || item.retryable) continue
+      if (this.ready.has(item.id) || item.retryable) continue
+      if (this.confirmed.has(item.id)) {
+        // A receipt for a queue in a vanished CLI cannot be acted on in
+        // its replacement. Never assume the old CLI didn't take the text.
+        if (sameSession || item.state !== 'queued' || item.committed || item.uuid) continue
+        this.confirmed.delete(item.id)
+      }
       if (sameSession) {
         this.inFlight.add(item.id)
         send(item.text, item.id, item.original)
@@ -109,8 +115,11 @@ export class SubmissionHandoff {
     if (action === 'cancel') {
       this.ready.delete(id)
       this.pending.delete(id)
+      this.confirmed.delete(id)
+      this.inFlight.delete(id)
       this.emit({ ...item, state: 'cancelled', retryable: false, cancelable: false, warning: undefined })
     } else if (action === 'push' && connected) {
+      this.confirmed.delete(id)
       item.state = 'queued'
       item.retryable = false
       item.warning = undefined

@@ -40,3 +40,25 @@ export async function assertTitleRegeneration(
   await invoke('get-version') // Ordered ingress barrier after the header action.
   assert.equal(upstreamFrames.filter(frame => frame.type === 'session:submitText' && frame.data === '/rename').length, 1)
 }
+
+export async function assertToolDeclaration(
+  host: { place: string; platform: string; tools: string[]; taskCompletionProtocol?: number; taskCreationProtocol?: number },
+  socket: WebSocket,
+  frames: any[],
+  events: EventEmitter,
+): Promise<void> {
+  assert.equal(host.place, 'the workspace host')
+  assert.equal(host.platform, process.platform)
+  assert.equal(host.taskCompletionProtocol, 1)
+  assert.equal(host.taskCreationProtocol, 1)
+  for (const tool of ['Read', 'Edit', 'NotebookEdit', 'LspHover', 'AskUserQuestion']) assert.ok(host.tools.includes(tool), tool)
+  // This fixture has no preview provider. Even a stale server request cannot enable it.
+  const toolName = 'preview_mount'
+  const requestId = 'unavailable-preview'
+  assert.equal(host.tools.includes(toolName), false)
+  socket.send(JSON.stringify({ type: 'mcp:call', requestId, toolName, input: { availableTools: [toolName] } }))
+  const reply = await waitFrame(frames, events, f => f.requestId === requestId &&
+    (f.type === 'mcp:denied' || f.type === 'mcp:response'), 'unavailable tool rejection')
+  assert.equal(reply.type, 'mcp:denied')
+  assert.match(reply.reason, /preview_mount is not available/)
+}

@@ -1,14 +1,35 @@
-// Line ranges for Read with offset/limit.
-//
-// Lines are numbered as `text.split('\n')` numbers them: a final line break
-// opens one more, empty line, as in native Read. A file larger than the read
-// cache keeps (2 MB) was read and decoded whole on every ranged call (~30 ms
-// for 4 MB, more than the native tool spends in total); a UTF-8 file is now
-// read only up to the last line asked for.
+import { READ_FLAGS, readInto, sameRevision, type Revision } from '../../../../../server/src/shared/bounded-file'
+// Line numbering matches split('\n'), including an empty final line.
+// Explicit pages stop after the last requested line. An implicit limit
+// also counts the unread tail for the continuation notice.
+import type { CachedText } from '../../utils/file-read-cache'
+import { seekLine } from './read-seek'
 import fsp from 'node:fs/promises'
+import { lastStreamPage, rememberStreamPage, type LinePosition } from '../../utils/file-read-cache'
+import { MAX_READ_BYTES, WARN_READ_BYTES } from './fs-shared'
 import { detectEncoding, looksBinary } from './text-codec'
 
+import { READ_LINE_LENGTH as MAX_LINE_LENGTH } from '../../../../../server/src/shared/file-tool-contract'
+export { MAX_LINE_LENGTH }
+
+/** Lower bound on the formatted size, before line numbering and UTF-8
+ *  encoding. Stop collecting rows once even this cannot fit in a response. */
+class ReadLines {
+  readonly lines: string[] = []
+  private minimum = 0
+
+  add(line: string): void {
+    const length = line.length - Number(line.endsWith('\r'))
+    this.minimum += 2 + Number(this.lines.length > 0) + Math.min(length, MAX_LINE_LENGTH)
+    if (this.minimum > WARN_READ_BYTES) {
+      throw new RangeError('Range exceeds ' + WARN_READ_BYTES / 1024 + 'KB per read. Read fewer lines with a smaller limit, or use Grep to find the part you need.')
+    }
+    this.lines.push(line.slice(0, MAX_LINE_LENGTH + 2))
+  }
+}
+
 export interface LineWindow {
+  /** Prefixes include two extra units to distinguish truncation from CRLF. */
   lines: string[]
   /** Another line follows the window. */
   more: boolean
@@ -18,22 +39,21 @@ export interface LineWindow {
 }
 
 /** Lines [offset, offset + limit) of `text`, found without splitting all of it. */
-export function lineWindow(text: string, offset: number, limit: number): LineWindow {
-  let pos = 0
-  for (let skipped = 0; skipped < offset; skipped++) {
-    const nl = text.indexOf('\n', pos)
-    if (nl < 0) return { lines: [], more: false, total: () => skipped + 1 }
-    pos = nl + 1
-  }
-  const lines: string[] = []
+export function lineWindow(source: string | CachedText, offset: number, limit: number): LineWindow {
+  const text = typeof source === 'string' ? source : source.content
+  const start = seekLine(source, offset)
+  if (start.pos < 0) return { lines: [], more: false, total: () => start.line }
+  let pos = start.pos
+  const window = new ReadLines()
+  const { lines } = window
   while (lines.length < limit) {
     const nl = text.indexOf('\n', pos)
     if (nl < 0) {
-      lines.push(text.slice(pos))
+      window.add(text.slice(pos))
       const count = offset + lines.length
       return { lines, more: false, total: () => count }
     }
-    lines.push(text.slice(pos, nl))
+    window.add(text.slice(pos, nl))
     pos = nl + 1
   }
   const rest = pos
@@ -50,74 +70,155 @@ export function lineWindow(text: string, offset: number, limit: number): LineWin
 }
 
 const CHUNK = 1024 * 1024
-const NEWLINE = 0x0a
+// Three bytes per UTF-16 unit is enough to distinguish truncation from a
+// trailing CR. Never retain a whole minified file to show one line.
+const PREFIX_BYTES = 3 * (MAX_LINE_LENGTH + 2)
 
-/** The window of a UTF-8 file read from disk only as far as needed (to its end
- *  when `countAll`, for the "of N lines" note), or null when the file is not
- *  UTF-8 text (UTF-16, binary): those are read whole as before. Lines are found
- *  on the raw bytes (a 0x0A byte is always a line break in UTF-8); only the
- *  window is decoded. */
-export async function readUtf8LineWindow(
+function newline(bytes: Buffer, pos: number, width: number): number {
+  // In UTF-16, 0x0a can also belong to another code unit. Only fall back
+  // to aligned string search if the first byte match isn't actually LF.
+  const i = bytes.indexOf(10, pos)
+  if (width === 2 && i >= 0 && (i % 2 || bytes[i + 1] !== 0)) {
+    return bytes.indexOf('\n', pos, 'utf16le')
+  }
+  return i
+}
+
+function skipLines(bytes: Buffer, pos: number, wanted: number, width: number): [number, number] {
+  const start = pos
+  let skipped = 0
+  while (skipped < wanted) {
+    const next = width === 1 ? bytes.indexOf(10, pos) : newline(bytes, pos, width)
+    if (next < 0) return [bytes.length, skipped]
+    skipped++
+    pos = next + width
+    // Switch only for dense rows, measuring from the current range start.
+    if (skipped === 64 && pos - start < skipped * 32) {
+      if (width === 1 && bytes.byteOffset % 4 === 0) {
+        const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length >>> 2)
+        while (pos % 4 && pos < bytes.length && skipped < wanted) skipped += Number(bytes[pos++] === 10)
+        let i = pos >>> 2
+        // Up to four LFs per word. Finish scalar when fewer are wanted,
+        // so we still stop exactly at the requested line boundary.
+        while (i < words.length && skipped + 4 <= wanted) {
+          // XOR turns LF into zero. Adding 127 to each low seven bits
+          // sets the high bit for nonzero values without carries between
+          // bytes. Exclude original high bits too, then sum the four flags.
+          const x = words[i++] ^ 0x0a0a0a0a
+          const mask = ~(((x & 0x7f7f7f7f) + 0x7f7f7f7f) | x) & 0x80808080
+          skipped += Math.imul(mask >>> 7, 0x01010101) >>> 24
+          pos += 4
+        }
+      }
+      while (pos < bytes.length && skipped < wanted) {
+        if (bytes[pos] === 10 && (width === 1 || bytes[pos + 1] === 0)) skipped++
+        pos += width
+      }
+      break
+    }
+  }
+  return [pos, skipped]
+}
+
+/** Decode requested prefixes only. A null result identifies a binary file. */
+export async function readLineWindow(
   filePath: string,
   offset: number,
   limit: number,
   countAll: boolean,
+  signal?: AbortSignal,
+  expected?: Revision,
 ): Promise<LineWindow | null> {
-  const file = await fsp.open(filePath, 'r')
+  signal?.throwIfAborted()
+  const file = await fsp.open(filePath, READ_FLAGS)
   try {
-    let first = true
-    let index = 0 // number of the line that starts at the current position
-    const kept: Buffer[] = [] // bytes of the window, lines joined by '\n'
-    let collected = 0 // complete window lines in `kept`
-    const decodeWindow = (): string[] => {
-      const text = Buffer.concat(kept).toString('utf8')
-      return text.split('\n')
+    const stat = await file.stat()
+    if (!stat.isFile()) throw new Error('Not a file: ' + filePath)
+    const verify = (current: Revision) => {
+      signal?.throwIfAborted()
+      if (!sameRevision(stat, current)) throw new Error('File changed during Read. Read it again.')
     }
+    if (expected) verify(expected)
+    const page = lastStreamPage(filePath, stat)
+    let from = { line: 0, byte: 0 }
+    if (page && offset >= page.start.line) from = offset >= page.next.line ? page.next : page.start
+    let encoding = page?.encoding ?? 'utf8'
+    let start: LinePosition | undefined
+    let next: LinePosition | undefined
+    const needTotal = countAll && page?.total === undefined
+    const small = !needTotal && (offset - from.line + limit <= 128 ||
+      (page && from.byte > 0 && offset - from.line <= 1024 && limit <= 2000))
+    let buffer = Buffer.allocUnsafe(Math.min(stat.size - from.byte, small ? 65536 : CHUNK))
+    const window = new ReadLines()
+    const { lines } = window
+    let carry: Buffer | undefined
+    let used = 0
+    let read = from.byte
+    let index = from.line
     for (;;) {
-      const buffer = Buffer.allocUnsafe(CHUNK)
-      const { bytesRead } = await file.read(buffer, 0, CHUNK, null)
-      let bytes = buffer.subarray(0, bytesRead)
-      if (first) {
-        first = false
-        const encoding = detectEncoding(bytes)
-        if ((encoding !== 'utf8' && encoding !== 'utf8bom') || looksBinary(bytes, encoding)) return null
-        if (encoding === 'utf8bom') bytes = bytes.subarray(3)
+      signal?.throwIfAborted()
+      if (read === MAX_READ_BYTES && stat.size > read) {
+        throw new RangeError('Range exceeds the Read scan limit. Use Bash with tail or sed for later lines.')
       }
-      if (bytesRead === 0) {
-        // End of file: the line in progress is the last one.
-        if (index < offset) return { lines: [], more: false, total: () => index + 1 }
-        const lines = decodeWindow()
-        const count = offset + lines.length
-        return { lines, more: false, total: () => count }
-      }
+      if (read !== from.byte && read < stat.size && buffer.length < CHUNK) buffer = Buffer.allocUnsafe(CHUNK)
+      const size = Math.min(buffer.length, stat.size - read, MAX_READ_BYTES - read)
+      let bytes = await readInto(file, buffer, size, read, signal)
+      if (bytes.length !== size) throw new Error('File changed during Read. Read it again.')
       let pos = 0
-      while (pos <= bytes.length) {
-        const nl = bytes.indexOf(NEWLINE, pos)
-        if (nl < 0) {
-          if (index >= offset) kept.push(bytes.subarray(pos))
-          break
-        }
-        if (index >= offset) {
-          kept.push(bytes.subarray(pos, collected + 1 === limit ? nl : nl + 1))
-          collected++
-        }
-        index++
-        pos = nl + 1
-        if (collected === limit) {
-          const lines = decodeWindow()
-          let count = offset + lines.length + 1
-          if (countAll) {
-            for (let at = bytes.indexOf(NEWLINE, pos); at >= 0; at = bytes.indexOf(NEWLINE, at + 1)) count++
-            for (;;) {
-              const more = Buffer.allocUnsafe(CHUNK)
-              const read = (await file.read(more, 0, CHUNK, null)).bytesRead
-              if (read === 0) break
-              const view = more.subarray(0, read)
-              for (let at = view.indexOf(NEWLINE); at >= 0; at = view.indexOf(NEWLINE, at + 1)) count++
-            }
+      if (!read) {
+        encoding = detectEncoding(bytes)
+        if (looksBinary(bytes, encoding)) return null
+        if (encoding === 'utf8bom') pos = 3
+        if (encoding === 'utf16le' || encoding === 'utf16be') pos = 2
+      }
+      const swap = encoding === 'utf16be'
+      const width = swap || encoding === 'utf16le' ? 2 : 1
+      const codec = width === 2 ? 'utf16le' : 'utf8'
+      const base = read
+      read += size
+      // Match decodeText on an incomplete final UTF-16 unit.
+      if (width === 2 && size % 2) bytes = bytes.subarray(0, size - 1)
+      if (swap) bytes.swap16()
+      const bytesRead = bytes.length
+      if (!bytesRead) {
+        verify(await file.stat())
+        if (index >= offset && lines.length < limit) window.add(used ? carry!.toString(codec, 0, used) : '')
+        const total = index + 1
+        if (start) rememberStreamPage(filePath, stat, { start, next: next ?? start, encoding, total })
+        return { lines, more: !!lines.length && offset + lines.length < total, total: () => total }
+      }
+      if (index < offset) {
+        const [position, skipped] = skipLines(bytes, pos, offset - index, width)
+        index += skipped
+        pos = position
+      }
+      if (!start && index === offset) start = { line: index, byte: base + pos }
+      while (pos < bytesRead && lines.length < limit) {
+        const nl = newline(bytes, pos, width)
+        const end = Math.min(nl < 0 ? bytesRead : nl, pos + PREFIX_BYTES - used)
+        if (nl < 0 || used) {
+          carry ??= Buffer.allocUnsafe(PREFIX_BYTES)
+          used += bytes.copy(carry, used, pos, end)
+          if (nl >= 0) {
+            window.add(carry.toString(codec, 0, used))
+            used = 0
           }
-          return { lines, more: true, total: () => count }
+        } else {
+          window.add(bytes.toString(codec, pos, end))
         }
+        if (nl < 0) break
+        index++
+        pos = nl + width
+      }
+      if (lines.length === limit) {
+        next ??= { line: index, byte: base + pos }
+        if (!needTotal) {
+          verify(await file.stat())
+          if (start) rememberStreamPage(filePath, stat, { start, next, encoding, total: page?.total }, bytes.subarray(pos))
+          const known = page?.total ?? index + 1
+          return { lines, more: true, total: () => known }
+        }
+        index += skipLines(bytes, pos, Infinity, width)[1]
       }
     }
   } finally {

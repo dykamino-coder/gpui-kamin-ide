@@ -100,7 +100,7 @@ const ACCESS_TOOLS = new Set([
   'project_session_subagents',
   'project_session_brief',
 ])
-const ACCESS_OUTCOMES = new Set(['ok', 'not_found', 'invalid', 'error'])
+const ACCESS_OUTCOMES = new Set(['ok', 'not_found', 'invalid', 'error', 'cancelled'])
 const DEDUPE_STATUSES = new Set([
   'backup-started',
   'delete-started',

@@ -30,16 +30,16 @@ import {
   listEnabledInstalledPlugins,
   readEffectivePluginManifest,
 } from './plugin-helpers'
-import { CircularBuffer } from './utils/circular-buffer'
+import { MonitorLog, type MonitorLine } from '../shared/monitor-log'
 
-const RING_CAP = 200
+let nextLine = 0
 const MAX_PENDING_LINE_CHARS = 64 * 1024
 const MAX_NOTIFICATION_LINES = 50
 const MAX_NOTIFICATION_CHARS = 8 * 1024
 const NOTIFICATION_DEBOUNCE_MS = 5_000
 const NOTIFICATION_MIN_INTERVAL_MS = 30_000
 
-export interface MonitorLine { ts: number; stream: 'stdout' | 'stderr' | 'meta'; text: string }
+export type { MonitorLine } from '../shared/monitor-log'
 
 interface MonitorInstance {
   id: string                // "<tabId>/<pluginId>/<monitor.name>"
@@ -53,7 +53,7 @@ interface MonitorInstance {
   env: Record<string, string>
   notifyClaude?: (line: string) => void
   process?: ChildProcess
-  ring: CircularBuffer<MonitorLine>
+  ring: MonitorLog
   startedAt: number
   status: 'running' | 'exited' | 'error'
   exitCode?: number | null
@@ -135,7 +135,8 @@ function queueClaudeNotification(inst: MonitorInstance, text: string): void {
 }
 
 function appendLine(inst: MonitorInstance, stream: MonitorLine['stream'], text: string): void {
-  const entry: MonitorLine = { ts: Date.now(), stream, text }
+  if (monitors.get(inst.id) !== inst) return
+  const entry: MonitorLine = { seq: ++nextLine, ts: Date.now(), stream, text }
   inst.ring.add(entry)
   broadcast('monitor:output', { id: inst.id, entry })
   if (stream === 'stdout' && text) queueClaudeNotification(inst, text)
@@ -225,12 +226,16 @@ function spawnMonitor(inst: MonitorInstance): void {
     })
 
     proc.on('error', (err) => {
+      if (monitors.get(inst.id) !== inst) return
       appendLine(inst, 'meta', `[monitor] spawn error: ${err.message}`)
       inst.status = 'error'
       broadcast('monitor:status', { id: inst.id, status: inst.status })
     })
 
-    proc.on('exit', (code, signal) => {
+    // exit can precede the final pipe reads. close follows both streams,
+    // including the close that follows a failed spawn.
+    proc.once('close', (code, signal) => {
+      if (monitors.get(inst.id) !== inst || inst.status === 'error') return
       if (stdoutBuf) appendLine(inst, 'stdout', stdoutBuf)
       if (stderrBuf) appendLine(inst, 'stderr', stderrBuf)
       flushClaudeNotifications(inst)
@@ -322,43 +327,7 @@ export async function startMonitorsForTab(
         continue
       }
 
-      const pluginDataDir = path.join(os.homedir(), '.claude', 'plugins', 'data', plugin.key.replace(/[^a-zA-Z0-9\-_]/g, '-'))
-      try { fs.mkdirSync(pluginDataDir, { recursive: true }) } catch { /* best effort */ }
-
-      const inst: MonitorInstance = {
-        id,
-        tabId,
-        pluginId: plugin.key,
-        pluginName: plugin.name,
-        monitorName,
-        description,
-        command,
-        cwd: resolveWorkingDirectory(projectCwd),
-        env: Object.fromEntries([
-          ['CLAUDE_PLUGIN_ROOT', pluginRoot],
-          ['CLAUDE_PLUGIN_DATA', pluginDataDir],
-          ['CLAUDE_PROJECT_DIR', resolveWorkingDirectory(projectCwd)],
-        ]),
-        notifyClaude: notifyClaude ? (line) => notifyClaude(plugin.key, monitorName, line) : undefined,
-        pendingNotifications: [],
-        pendingNotificationChars: 0,
-        droppedNotifications: 0,
-        lastNotificationAt: 0,
-        ring: new CircularBuffer<MonitorLine>(RING_CAP),
-        startedAt: Date.now(),
-        status: 'running',
-      }
-      const pluginBin = path.join(pluginRoot, 'bin')
-      if (fs.existsSync(pluginBin)) inst.env.PATH = `${pluginBin}${path.delimiter}${process.env.PATH ?? ''}`
-      monitors.set(id, inst)
-      if (!tabOwners.has(tabId)) tabOwners.set(tabId, new Set())
-      tabOwners.get(tabId)!.add(id)
-      started.push(id)
-      spawnMonitor(inst)
-      broadcast('monitor:started', {
-        id, tabId, pluginId: plugin.key, pluginName: plugin.name,
-        monitorName, description, command: inst.command,
-      })
+      started.push(launchMonitor(tabId, plugin, monitorName, description, command, projectCwd, notifyClaude))
     }
   }
   return started
@@ -503,28 +472,29 @@ export async function handleMonitorTriggerCommand(tabId: string, command: string
     broadcast('monitor:error', { tabId, pluginId: plugin.key, monitorName, error: message })
     return true
   }
+  launchMonitor(tabId, plugin, monitorName, typeof declaration.description === 'string' ? declaration.description : '',
+    resolvedCommand, tabContext.projectCwd, tabContext.notifyClaude)
+  return true
+}
+
+function launchMonitor(
+  tabId: string, plugin: { key: string; name: string; installPath: string },
+  monitorName: string, description: string, command: string,
+  projectCwd?: string, notifyClaude?: (pluginId: string, monitorName: string, line: string) => void,
+): string {
+  const id = `${tabId}/${plugin.key}/${monitorName}`
+  const cwd = resolveWorkingDirectory(projectCwd)
   const pluginDataDir = path.join(os.homedir(), '.claude', 'plugins', 'data', plugin.key.replace(/[^a-zA-Z0-9\-_]/g, '-'))
   try { fs.mkdirSync(pluginDataDir, { recursive: true }) } catch {}
   const inst: MonitorInstance = {
-    id,
-    tabId,
-    pluginId: plugin.key,
-    pluginName: plugin.name,
-    monitorName,
-    description: typeof declaration.description === 'string' ? declaration.description : '',
-    command: resolvedCommand,
-    cwd: resolveWorkingDirectory(tabContext.projectCwd),
-    env: Object.fromEntries([
-      ['CLAUDE_PLUGIN_ROOT', plugin.installPath],
-      ['CLAUDE_PLUGIN_DATA', pluginDataDir],
-      ['CLAUDE_PROJECT_DIR', resolveWorkingDirectory(tabContext.projectCwd)],
-    ]),
-    notifyClaude: tabContext.notifyClaude ? (line) => tabContext.notifyClaude!(plugin.key, monitorName, line) : undefined,
+    id, tabId, pluginId: plugin.key, pluginName: plugin.name, monitorName, description, command, cwd,
+    env: { CLAUDE_PLUGIN_ROOT: plugin.installPath, CLAUDE_PLUGIN_DATA: pluginDataDir, CLAUDE_PROJECT_DIR: cwd },
+    notifyClaude: notifyClaude ? line => notifyClaude(plugin.key, monitorName, line) : undefined,
     pendingNotifications: [],
     pendingNotificationChars: 0,
     droppedNotifications: 0,
     lastNotificationAt: 0,
-    ring: new CircularBuffer<MonitorLine>(RING_CAP),
+    ring: new MonitorLog(),
     startedAt: Date.now(),
     status: 'running',
   }
@@ -538,7 +508,7 @@ export async function handleMonitorTriggerCommand(tabId: string, command: string
     id, tabId, pluginId: plugin.key, pluginName: plugin.name,
     monitorName, description: inst.description, command: inst.command,
   })
-  return true
+  return id
 }
 
 export interface MonitorSummary {

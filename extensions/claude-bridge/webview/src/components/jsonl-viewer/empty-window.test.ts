@@ -19,7 +19,7 @@ import { JsonlEntry } from './JsonlEntry'
 import { selectDrawableWindow } from './render-window'
 import { getChatWindowDiag, noteChatWindow, resetChatWindowDiag } from './chat-window-diag'
 
-const CAP = 150 // INITIAL_RENDER_CAP in JsonlViewer.tsx
+const CAP = 150 // Keep the original regression workload even with a smaller initial viewport.
 let seq = 0
 let version = 100
 
@@ -84,16 +84,17 @@ describe('INC-2026-0071: the chat window always mounts the last drawable rows', 
     expect(textOf(win.drawn.at(-1)!.value)).toBe('answer 299')
   })
 
-  it('rows the predicate counts but that draw nothing are skipped, not mounted', () => {
+  it('filters empty summaries and recovers even if raw rows reach the window', () => {
     const { rows, parent } = conversation(300)
     const all = [...rows, ...tail(parent, 200, emptyAwaySummary)]
     const m = model(all)
-    // Still counted by entryIsVisible: this is the predicate/renderer split.
-    expect(m.visibleMerged).toHaveLength(800)
+    // The projection and the renderer agree on empty summaries.
+    expect(m.visibleMerged).toHaveLength(600)
+    expect(legacyDrawn(m.visibleMerged, m.toolResults)).toBe(CAP)
     // The old tail slice mounts nothing drawable — the reported blank window.
-    expect(legacyDrawn(m.visibleMerged, m.toolResults)).toBe(0)
+    expect(legacyDrawn(all, m.toolResults)).toBe(0)
 
-    const win = selectDrawableWindow(m.visibleMerged, CAP, (e) => JsonlEntry({ entry: e, toolResults: m.toolResults }))
+    const win = selectDrawableWindow(all, CAP, (e) => JsonlEntry({ entry: e, toolResults: m.toolResults }))
     expect(win.drawn).toHaveLength(CAP)
     expect(win.nullRows).toBe(200)
     expect(textOf(win.drawn.at(-1)!.value)).toBe('answer 299')

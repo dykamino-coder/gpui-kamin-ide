@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { bash } from "./workflow-bash.mjs";
 import { validatePrMetadata } from "./pr-metadata.mjs";
 import { taskCard, validateRuntimeAcceptance } from "./runtime-acceptance.mjs";
 
@@ -110,7 +111,7 @@ test("cache scope avoids docs and warms only affected products", () => {
       const script = `git() { printf '%s\\n' "$CHANGED_PATH"; }
 ${run}
 `;
-      const result = spawnSync("bash", ["-c", script], { encoding: "utf8",
+      const result = spawnSync(bash, ["-c", script], { encoding: "utf8",
         env: { ...process.env, PUSH_BEFORE: "a".repeat(40), RUNNER_TEMP: directory.replaceAll("\\", "/"),
           GITHUB_OUTPUT: output.replaceAll("\\", "/"), CHANGED_PATH: path } });
       assert.equal(result.status, 0, result.stderr);

@@ -1,7 +1,7 @@
 // Shared PTY ownership for the native host and the browser workspace host.
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import * as pty from "@homebridge/node-pty-prebuilt-multiarch"
+import type { IPty } from "@homebridge/node-pty-prebuilt-multiarch"
 import { endProcessTree } from "../../../extensions/claude-bridge/server/src/shared/process-tree.js"
 import { discoverShells, type ShellProfile } from "./shells.js"
 
@@ -33,9 +33,10 @@ export function pickProfile(profiles: ShellProfile[], id?: string | null): Shell
 }
 
 export class PtySessions {
-  private readonly handles = new Map<string, pty.IPty>()
+  private readonly handles = new Map<string, IPty>()
   private readonly pendingKills = new Map<string, ReturnType<typeof setTimeout>>()
   private nextId = 1
+  private generation = 0
 
   constructor(
     private readonly events: PtyEvents,
@@ -44,7 +45,12 @@ export class PtySessions {
   ) {}
 
   async createSession(opts: PtyCreateOpts): Promise<string> {
-    const profile = pickProfile(await discoverShells(), opts.shellId)
+    const generation = this.generation
+    const [profiles, pty] = await Promise.all([
+      discoverShells(), import("@homebridge/node-pty-prebuilt-multiarch"),
+    ])
+    if (generation !== this.generation) throw new Error("Terminal spawn cancelled")
+    const profile = pickProfile(profiles, opts.shellId)
     const command = profile?.command ?? (process.platform === "win32" ? "cmd.exe" : process.env.SHELL ?? "/bin/bash")
     const ptyId = `pty-${(this.nextId++).toString()}`
     const ptyOpts: Record<string, unknown> = {
@@ -110,6 +116,7 @@ export class PtySessions {
   }
 
   disposeAllSessions(): void {
+    this.generation++
     for (const id of [...this.handles.keys()]) this.disposeSession(id)
   }
 }

@@ -54,7 +54,7 @@ async function pagedWatcher() {
     )
     await writeFile(join(agentsDir, `agent-${id}.jsonl`), record(id, `${id}-1`) + record(id, `${id}-2`))
   }
-  return { w, deliveries, agent }
+  return { w, deliveries, agent, agentsDir }
 }
 
 it('streams a running subagent selected by its Agent call, once the CLI has written its file', async () => {
@@ -79,6 +79,37 @@ it('streams a running subagent selected by its Agent call, once the CLI has writ
   await w.scanSubagents()
   expect([...watching.values()]).toEqual(before)
   expect(deliveries.flatMap((d) => d.rows)).toHaveLength(2)
+})
+
+it('does not reuse the previous directory binding for an identical call', async () => {
+  const { w, deliveries, agent } = await pagedWatcher()
+  await agent('first', 'toolu_shared')
+  w.selectSubagent('toolu_shared')
+  await expect.poll(() => deliveries.length).toBe(1)
+  w.selectSubagent(null)
+  const next = await pagedWatcher()
+  await next.agent('first', 'toolu_other')
+  await next.agent('second', 'toolu_shared')
+  w.subagentsDirOf = () => next.agentsDir
+  w.selectSubagent('toolu_shared')
+  await expect.poll(() => deliveries.length).toBe(2)
+  expect(deliveries[1]?.id).toBe('agent-second')
+})
+
+it('releases the old stream when the selected call moves without closing the panel', async () => {
+  const { w, deliveries, agent, agentsDir } = await pagedWatcher()
+  await agent('first', 'toolu_shared')
+  w.selectSubagent('toolu_shared')
+  await expect.poll(() => deliveries.length).toBe(1)
+  const watching = (w as unknown as { subagentWatchers: Map<string, unknown> }).subagentWatchers
+  await writeFile(join(agentsDir, 'agent-first.meta.json'), JSON.stringify({ toolUseId: 'toolu_other' }))
+  await agent('second', 'toolu_shared')
+  await w.scanSubagents()
+  await expect.poll(() => deliveries.at(-1)?.id).toBe('agent-second')
+  expect([...watching.keys()]).toEqual([join(agentsDir, 'agent-second.jsonl')])
+  await rm(join(agentsDir, 'agent-second.meta.json'))
+  await w.scanSubagents()
+  await expect.poll(() => watching.size).toBe(0)
 })
 
 it('stamps the Agent call on a subagent selected by its file id', async () => {

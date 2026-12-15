@@ -23,8 +23,27 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
   ({ registeredTools, host: declared, engine: 'antigravity' }) as CatalogSource
 
 describe('antigravityToolLoading', () => {
-  it('loads exactly the declared built-ins and the Bridge tools up front, whatever the catalog', () => {
-    const subsets = [BUILTINS, BUILTINS.filter((name) => !['Bash', 'PowerShell'].includes(name)), ['Read', 'Write']]
+  it('keeps the common tools eager and specialist tools discoverable, whatever the catalog', () => {
+    const specialist = [
+      'preview_mount',
+      'preview_update',
+      'preview_unmount',
+      'LspDefinition',
+      'LspReferences',
+      'LspHover',
+      'LspDiagnostics',
+      'EnterWorktree',
+      'ExitWorktree',
+      'NotebookEdit',
+      'ShowWidget',
+      'PushNotification',
+    ]
+    const subsets = [
+      MCP_TOOLS.map((t) => t.name),
+      BUILTINS,
+      BUILTINS.filter((name) => !['Bash', 'PowerShell'].includes(name)),
+      ['Read', 'Write'],
+    ]
     for (const tools of subsets)
       for (const [count, size] of [
         [0, 0],
@@ -36,7 +55,9 @@ describe('antigravityToolLoading', () => {
         for (const registered of [external(count, size), external(count, size).reverse()]) {
           const catalog = sessionToolCatalog(source(registered, declared)).tools.map((tool) => tool.name)
           const { eager, onDemand } = antigravityToolLoading(source(registered, declared))
-          const expected = catalog.filter((name) => tools.includes(name) || PLAN.includes(name))
+          const expected = catalog.filter(
+            (name) => (tools.includes(name) && !specialist.includes(name)) || PLAN.includes(name),
+          )
           expect(eager).toEqual(expected)
           expect(onDemand).toEqual(catalog.filter((name) => !expected.includes(name)))
         }
@@ -54,15 +75,42 @@ describe('undeclaredBuiltins', () => {
         .join('\u0000'),
     )
 
-  it('names the built-ins whose declaration agy did not store', () => {
-    const kept = BUILTINS.filter((name) => !['Read', 'Edit', 'Bash'].includes(name))
-    expect(undeclaredBuiltins(declaredStore(kept), builtins)).toEqual(['Read', 'Edit', 'Bash'])
-    expect(undeclaredBuiltins(declaredStore(BUILTINS), builtins)).toEqual([])
+  async function scan(db: Buffer, wal?: Buffer, signal?: AbortSignal) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-declarations-'))
+    const file = path.join(dir, 'steps.db')
+    try {
+      fs.writeFileSync(file, db)
+      if (wal) fs.writeFileSync(file + '-wal', wal)
+      return await undeclaredBuiltins(file, builtins, signal)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('names only missing declarations and follows the WAL', async () => {
+    const dropped = ['Read', 'Edit', 'Bash']
+    const kept = declaredStore(BUILTINS.filter((name) => !dropped.includes(name)))
+    expect(await scan(kept)).toEqual(dropped)
+    expect(await scan(kept, declaredStore(dropped))).toEqual([])
+    expect(await scan(declaredStore(BUILTINS))).toEqual([])
   })
 
-  it('does not guess when the store shows no built-in at all', () => {
-    expect(undeclaredBuiltins(Buffer.alloc(0), builtins)).toBeUndefined()
-    expect(undeclaredBuiltins(Buffer.from('mcp_bridge_Read mentioned only by the model'), builtins)).toBeUndefined()
+  it('finds a marker split across reads, never across separate files', async () => {
+    const read = declaredStore(['Read'])
+    const rest = declaredStore(BUILTINS.filter((name) => name !== 'Read'))
+    const split = read.indexOf(Buffer.from(builtins.find((t) => t.name === 'Read')!.description)) + 5
+    expect(split).toBeGreaterThan(5)
+    const head = Buffer.concat([Buffer.alloc(128 * 1024 - split), read.subarray(0, split)])
+    const tail = Buffer.concat([read.subarray(split), rest])
+    expect(await scan(Buffer.concat([head, tail]))).toEqual([])
+    expect(await scan(head, tail)).toEqual(['Read'])
+  })
+
+  it('does not guess from missing, empty or cancelled journals or tool names alone', async () => {
+    expect(await scan(Buffer.alloc(0))).toBeUndefined()
+    expect(await scan(Buffer.from('mcp_bridge_Read mentioned only by the model'))).toBeUndefined()
+    expect(await scan(declaredStore(BUILTINS), undefined, AbortSignal.abort())).toBeUndefined()
+    expect(await undeclaredBuiltins(path.join(os.tmpdir(), 'missing-agy', 'no.db'), builtins)).toBeUndefined()
   })
 })
 
@@ -113,6 +161,15 @@ describe('bridgeToolGate', () => {
     expect(read(path.join(root, 'ext_9.json'))).toBe('deny')
   })
 
+  it('explains denied delegation without echoing private tool arguments', () => {
+    const call = { name: 'invoke_subagent', args: { TypeName: 'private-role', Prompt: 'private-prompt' } }
+    const result = gate(call)
+    expect(result.decision).toBe('deny')
+    expect(result.reason).toContain('configured subagent')
+    expect(result.reason).toContain('TypeName')
+    expect(result.reason).not.toContain('private')
+  })
+
   it('allows an offered gateway tool called on demand and refuses the rest', () => {
     expect(mcp('ext_1').decision).toBe('auto_approve')
     expect(mcp('Read').decision).toBe('auto_approve')
@@ -123,6 +180,8 @@ describe('bridgeToolGate', () => {
   })
 
   it('refuses a changing tool in plan mode, on demand or up front', () => {
+    expect(mcp('NotebookEdit', 'plan').decision).toBe('deny')
+    expect(mcp('LspHover', 'plan').decision).toBe('auto_approve')
     expect(mcp('Write', 'plan')).toEqual({ decision: 'deny', reason: 'plan refusal', planRefused: true })
     expect(gate({ name: 'mcp_bridge_ext_0', args: {} }, 'plan').decision).toBe('deny')
     expect(mcp('Read', 'plan').decision).toBe('auto_approve')

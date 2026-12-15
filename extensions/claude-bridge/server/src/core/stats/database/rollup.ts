@@ -33,6 +33,8 @@
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { accountingEventsSelect, type IndexedFilter } from './accounting-schema'
 import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
+import { type BuildBatch, BUILD_CHUNKS, planRollupBuild, readProgress, saveBuildProgress } from './rollup-build'
+import { rollupTransaction } from './rollup-transaction'
 import { withStatsWrite } from './write-lock'
 import { debugLog, infoLog, warnLog } from '../../logging'
 import type { EngineFilter } from '../engine-filter'
@@ -41,7 +43,8 @@ import {
   initWindowSchema,
   l1SessionFilter,
   l1WindowFilter,
-  pendingWindows,
+  pendingRollup,
+  type Window,
   rawWindowFilter,
   widenWindows,
 } from './rollup-window'
@@ -49,7 +52,6 @@ export { markProxyDirtySql, markRowsDirtySql } from './rollup-window'
 
 /** Bump to rebuild the rollup when its definition changes. */
 export const ROLLUP_VERSION = '6'
-const BUILD_CHUNKS = 32
 /** Sessions per drain transaction (one write turn; ~5 s for 256 sessions on a 10 GB
  *  database, well under the write-lock head timeout; smaller batches cost more in total). */
 const DRAIN_BATCH = 256
@@ -317,7 +319,7 @@ export async function initRollupSchema(db: DuckDBConnection): Promise<void> {
   await db.run(`CREATE TABLE IF NOT EXISTS stats_rollup_dirty (session_id TEXT PRIMARY KEY)`)
   await initWindowSchema(db)
   built = (await setting(db, 'stats_rollup_built')) === ROLLUP_VERSION
-  buildDone = Number((await setting(db, 'stats_rollup_progress')) ?? 0)
+  buildDone = readProgress(await setting(db, 'stats_rollup_progress'))
 }
 
 /** SQL + params that record sessions as dirty. Run it inside the caller's
@@ -364,17 +366,13 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
     const db = await (getConn ?? backgroundDb)()
     for (;;) {
       const done = await withStatsWrite(async () => {
-        const ids = (
-          await db.runAndReadAll(
-            `SELECT session_id, CAST(hash(session_id) AS VARCHAR) AS h FROM stats_rollup_dirty LIMIT ${DRAIN_BATCH}`,
-          )
-        ).getRowObjects() as Array<{ session_id: string; h: string }>
-        if (ids.length === 0) return drainWindows(db)
+        const pending = await pendingRollup(db, DRAIN_BATCH)
+        if ('windows' in pending) return !pending.windows.length || drainWindows(db, pending.windows)
+        const ids = pending.whole
         const inList = `session_id IN (${ids.map((r) => quote(r.session_id)).join(', ')})`
         // Level 1+ carry the integer key as literals, so the sid index serves them.
         const sidList = `sid IN (${ids.map((r) => `${r.h}::UBIGINT`).join(', ')})`
-        await db.run('BEGIN')
-        try {
+        await rollupTransaction(db, 'drain', async () => {
           const proxy = (
             await db.runAndReadAll(`SELECT session_id, message_id FROM proxy_usage WHERE ${inList}`)
           ).getRowObjects() as Array<{ session_id: string; message_id: string }>
@@ -390,13 +388,7 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
           await db.run(`DELETE FROM stats_rollup_dirty WHERE ${inList}`)
           // A whole recompute covers any window queued for the same sessions.
           await db.run(`DELETE FROM ${WINDOW_TABLE} WHERE ${inList}`)
-          await db.run('COMMIT')
-        } catch (err) {
-          await db
-            .run('ROLLBACK')
-            .catch((error) => warnLog('[stats-rollup] drain rollback failed', { error: String(error) }))
-          throw err
-        }
+        })
         revision++
         // Windows queued for other sessions come next.
         return false
@@ -411,16 +403,10 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
 
 /** One transaction over up to DRAIN_BATCH pending windows (see rollup-window.ts):
  *  only the buckets from each window's start are recomputed. Returns true when
- *  none was pending. Runs under the stats write lock. */
-async function drainWindows(db: DuckDBConnection): Promise<boolean> {
-  const pending = await pendingWindows(db, DRAIN_BATCH)
-  if (pending.length === 0) return true
-  let whole: string[]
-  await db.run('BEGIN')
-  try {
-    const widened = await widenWindows(db, pending)
-    const settled = widened.settled
-    whole = widened.whole
+ *  no further batch is needed. Runs under the stats write lock. */
+async function drainWindows(db: DuckDBConnection, pending: Window[]): Promise<boolean> {
+  const complete = await rollupTransaction(db, 'window', async () => {
+    const { whole, settled } = await widenWindows(db, pending)
     if (whole.length) {
       // Picked up by the whole-session pass of the next round.
       const dirty = markDirtySql(whole)
@@ -441,16 +427,31 @@ async function drainWindows(db: DuckDBConnection): Promise<boolean> {
         `DELETE FROM ${WINDOW_TABLE} WHERE session_id IN (${settled.map((w) => quote(w.sessionId)).join(', ')})`,
       )
     }
-    await db.run('COMMIT')
-  } catch (err) {
-    await db
-      .run('ROLLBACK')
-      .catch((error) => warnLog('[stats-rollup] window rollback failed', { error: String(error) }))
-    throw err
-  }
+    return pending.length < DRAIN_BATCH && whole.length === 0
+  })
   revision++
-  // Done unless more windows wait or some sessions now need the whole pass.
-  return pending.length < DRAIN_BATCH && whole.length === 0
+  return complete
+}
+
+// A complete replacement needs neither subtraction of old contributions nor
+// conflict handling. Use the same projections as an incremental refresh.
+async function rebuildSmallRollup(db: DuckDBConnection, empty: boolean): Promise<void> {
+  if (empty) {
+    // The probe included level 1. Clear any stale derived rows after a repair.
+    const tables = ['stats_session_live', ...Object.keys(DERIVED)]
+    await db.run(tables.map((table) => `DELETE FROM ${table}`).join('; '))
+    return
+  }
+  const statements = [
+    'DELETE FROM stats_rollup',
+    `INSERT INTO stats_rollup (${COLUMNS}) ${rollupSelect()}`,
+    'DELETE FROM stats_session_live',
+    `INSERT INTO stats_session_live ${sessionLiveSelect('stats_rollup')}`,
+  ]
+  for (const [table, definition] of Object.entries(DERIVED)) {
+    statements.push(`DELETE FROM ${table}`, `INSERT INTO ${table} ${definition.select('stats_rollup')}`)
+  }
+  await db.run(statements.join(';\n'))
 }
 
 /** One-time background build from existing events; resumable and idempotent. */
@@ -462,35 +463,33 @@ export function startRollupBuild(getConn?: () => Promise<DuckDBConnection>): Pro
   building ??= (async () => {
     const db = await (getConn ?? backgroundDb)()
     const started = Date.now()
-    let chunk = Number((await setting(db, 'stats_rollup_progress')) ?? 0)
-    buildDone = chunk
-    for (; chunk < BUILD_CHUNKS; chunk++) {
-      // Each chunk is one native statement batch off the JS thread; yield between
-      // chunks so queued writers and requests get their turn.
+    const batches: BuildBatch[] = []
+    do {
       await new Promise((r) => setImmediate(r))
-      await withStatsWrite(async () => {
-        await db.run('BEGIN')
-        try {
-          // hash(session_id) is the stored sid, so both filters pick the same sessions.
-          await replaceSessions(
-            db,
-            [{ filter: `hash(session_id) % ${BUILD_CHUNKS} = ${chunk}` }],
-            `sid % ${BUILD_CHUNKS} = ${chunk}`,
-          )
-          await db.run(SET_SETTING, ['stats_rollup_progress', String(chunk + 1)])
-          await db.run('COMMIT')
-        } catch (err) {
-          await db
-            .run('ROLLBACK')
-            .catch((error) => warnLog('[stats-rollup] build rollback failed', { error: String(error) }))
-          throw err
-        }
-      })
-      buildDone = chunk + 1
+      buildDone = await withStatsWrite(() =>
+        rollupTransaction(db, 'build', async () => {
+          // Probe inside the first transaction so the empty shortcut cannot
+          // miss events committed between planning and acquiring the write lock.
+          if (!batches.length) {
+            const plan = await planRollupBuild(db)
+            buildDone = plan.progress
+            batches.push(...plan.batches)
+          }
+          const batch = batches.shift()
+          // An older build may have its final checkpoint but no ready marker.
+          if (!batch) {
+            await db.run(SET_SETTING, ['stats_rollup_built', ROLLUP_VERSION])
+            return BUILD_CHUNKS
+          }
+          if (batch.kind === 'partition') await replaceSessions(db, [{ filter: batch.events }], batch.stored)
+          else await rebuildSmallRollup(db, batch.kind === 'empty')
+          await saveBuildProgress(db, batch.done, ROLLUP_VERSION)
+          return batch.done
+        }),
+      )
       revision++
-      debugLog('[stats-rollup] build chunk', { chunk, of: BUILD_CHUNKS })
-    }
-    await withStatsWrite(() => db.run(SET_SETTING, ['stats_rollup_built', ROLLUP_VERSION]))
+      debugLog('[stats-rollup] build progress', { done: buildDone, of: BUILD_CHUNKS })
+    } while (batches.length)
     built = true
     revision++
     infoLog('[stats-rollup] built', { ms: Date.now() - started })

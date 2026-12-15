@@ -34,6 +34,17 @@ describe('stubHasContent', () => {
 })
 
 describe('stubSuperseded', () => {
+  it('keeps a pending reply through internal rows in either storage order', () => {
+    const pending = { ...stub('m1', 'partial'), __streamAnchorTs: 1 }
+    for (const row of [{ ...user('system'), isMeta: true }, { ...user('agent'), isSidechain: true },
+      { ...committed('child', 'reply'), isSidechain: true }, { ...user('summary'), isCompactSummary: true },
+      { type: 'user', message: { content: [{ type: 'tool_result' }] } } as Rec]) {
+      const later = { ...row, timestamp: '2026-12-14T00:00:00Z' }
+      expect(stubSuperseded([pending, later], 0)).toBe(false)
+      expect(stubSuperseded([later, pending], 1)).toBe(false)
+    }
+  })
+
   it('a tail stub is NOT superseded — nothing follows it', () => {
     const entries = [user('hi'), stub('m1', 'streaming answer…')]
     expect(stubSuperseded(entries, 1)).toBe(false)

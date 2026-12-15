@@ -58,3 +58,42 @@ test('a frame that is not a host frame still closes the socket as invalid', () =
   transport.dispose()
   assert.equal(closes[0]?.code, 4002)
 })
+
+for (const fault of ['broken JSON', 'duplicate part', 'missing part', 'changed count'] as const) {
+  test(`${fault} ends the socket immediately even if close is delayed`, () => {
+    const { socket, closes } = fakeSocket()
+    const states: string[] = []
+    const transport = createBrowserSocket({
+      url: 'ws://localhost/bridge', onState: state => states.push(state),
+      createSocket: () => socket as unknown as BridgeSocketLike,
+    })
+    let disconnected = 0
+    const received: unknown[] = []
+    transport.onDisconnect(() => disconnected++)
+    transport.onHostMessage(frame => received.push(frame))
+    transport.connect()
+    socket.readyState = 1
+    socket.onopen?.()
+    const receive = socket.onmessage!
+    const ended = socket.onclose!
+    const part = (index: number, count = 3) => receive({ data: JSON.stringify({
+      kind: 'part', key: 'reply', index, count, data: ' ',
+    }) })
+    try {
+      part(0)
+      if (fault === 'broken JSON') receive({ data: '{' })
+      if (fault === 'duplicate part') part(0)
+      if (fault === 'missing part') part(2)
+      if (fault === 'changed count') part(1, 4)
+      assert.equal(disconnected, 1)
+      assert.equal(states.at(-1), 'closed')
+      assert.deepEqual(closes.map(c => c.code), [4002])
+      assert.throws(() => transport.postMessage({ kind: 'send' }), /not sent/)
+      receive({ data: JSON.stringify({ kind: 'event', channel: 'late' }) })
+      ended({ code: 1006 })
+      assert.equal(disconnected, 1)
+      assert.equal(states.at(-1), 'closed')
+      assert.deepEqual(received, [])
+    } finally { transport.dispose() }
+  })
+}

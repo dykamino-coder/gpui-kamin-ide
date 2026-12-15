@@ -51,7 +51,7 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)) }
 
-function host(partedPosts = false) {
+function host(partedPosts = false, storage?: ConstructorParameters<typeof NativeSubmissions>[0]['storage']) {
   const page: Frame[] = []
   const posts: unknown[] = []
   const view = { postMessage: async (frame: Frame) => (posts.push(frame), page.push(frame), true) }
@@ -64,6 +64,7 @@ function host(partedPosts = false) {
     event: { sender: 'sink' },
   }) as unknown as Pick<BridgeHost, 'broadcast' | 'catchUpFrames' | 'catchUpSink' | 'sendTo'> & { submissions: NativeSubmissions }
   bridge.submissions = new NativeSubmissions({
+    storage,
     storageDir: () => dir,
     config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
     publish: (channel, ...args) => bridge.broadcast(channel, ...args),
@@ -72,6 +73,41 @@ function host(partedPosts = false) {
   })
   return { bridge, page, posts, view }
 }
+
+it('rejects a stale refusal before it can put a delivered prompt back in the draft', async () => {
+  const f = host()
+  const observe = vi.fn()
+  Object.assign(f.bridge, { drafts: { observe } })
+  const update = (tab: string, data: object) => f.bridge.broadcast('session:submission', tab, { id: 'm', ...data })
+  update('sent', { state: 'read', committed: true })
+  update('other', { state: 'sending' })
+  observe.mockClear()
+  const refusal = { state: 'cancelled', rejected: true, text: 'same prompt' }
+  update('sent', refusal)
+  update('other', refusal)
+  await settle()
+  expect(observe.mock.calls.map(([frame]) => frame.args[0])).toEqual(['other'])
+  const receipts = f.bridge.catchUpFrames({ receipts: 'sent' })
+  expect(receipts).toHaveLength(1)
+  expect(receipts[0].args[1]).toMatchObject({ state: 'read', committed: true, snapshot: true })
+  expect(f.page.filter(frame => frame.channel === 'session:submission' && frame.args[0] === 'sent')).toHaveLength(1)
+  f.bridge.submissions.flush()
+})
+
+it('late receipts for a retired identity reach neither a live page nor its next catch-up', async () => {
+  const f = host(false, {
+    load: () => ({ submissions: [], consumedRows: [], settled: [['tab', 'old', 'a'.repeat(64)]] }),
+    save: vi.fn(),
+  })
+  f.bridge.submissions.restore(new Set(['tab']))
+  f.bridge.broadcast('session:submission', 'tab', { id: 'old', state: 'sending' })
+  f.bridge.broadcast('session:submission', 'other', { id: 'old', state: 'sending' })
+  await settle()
+  for (const frames of [f.page, f.bridge.catchUpFrames()]) {
+    expect(frames.filter(frame => frame.channel === 'session:submission').map(frame => frame.args[0])).toEqual(['other'])
+  }
+  f.bridge.submissions.flush()
+})
 
 it('pages get receipts of any size without the text; the host ledger keeps it whole', async () => {
   const f = host()

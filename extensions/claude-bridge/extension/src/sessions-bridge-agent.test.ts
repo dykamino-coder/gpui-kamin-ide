@@ -92,9 +92,27 @@ describe('sessions bridge: chat engine per KaminIDE session', () => {
     expect(f.tm.createTab).toHaveBeenCalledWith({ serverUrl: 'ws://synthetic', token: 'synthetic', cwd: 'C:/work', engine: 'codex' }, { workspacePermission: undefined, permissionSelection: undefined })
   })
 
+  it('restores the last engine of an unsent draft even when only the engine changed', () => {
+    const f = fixture()
+    const tab = { engine: 'codex', model: 'custom', effort: 'low' }
+    f.tm.getTab.mockReturnValue(tab as never)
+    f.onActive({ id: 'draft', projectId: 'p1' })
+    const patch = (index: number) => (k.updateSession.mock.calls[index] as unknown[])[1] as { metadata: Record<string, unknown> }
+    expect(patch(0).metadata).toMatchObject({ bridgeEngine: 'codex', bridgeModel: 'custom', bridgeEffort: 'low' })
+    tab.engine = 'antigravity'
+    const bridge = f.bridge as unknown as { rememberChoice(id: string): void }
+    bridge.rememberChoice('tab-new')
+    const { metadata } = patch(1)
+    for (const initial of [undefined, { engine: 'codex', model: 'original' }]) {
+      const reopened = fixture()
+      reopened.onActive({ id: 'draft', projectId: 'p1', metadata: { ...metadata, bridge: initial } })
+      expect(reopened.tm.createTab).toHaveBeenCalledWith(expect.objectContaining(tab), expect.anything())
+    }
+  })
+
   it('a session with a conversation resumes with its stored engine as a hint', () => {
     const f = fixture('claude')
-    f.onActive({ id: 's2', projectId: 'p1', name: 'GPT chat', metadata: { bridge: { conversationId: 'conv-1', engine: 'codex' } } })
+    f.onActive({ id: 's2', projectId: 'p1', name: 'GPT chat', metadata: { bridgeEngine: 'antigravity', bridge: { conversationId: 'conv-1', engine: 'codex' } } })
     expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-1', engine: 'codex' }), { workspacePermission: undefined, permissionSelection: undefined })
     expect(f.tm.createTab).not.toHaveBeenCalled()
   })
@@ -130,17 +148,21 @@ describe('sessions bridge: chat engine per KaminIDE session', () => {
 
   it('keeps the model and effort a chat runs with on its session, once per change', () => {
     const f = fixture('claude')
-    const tab = { model: 'claude-sonnet-4-6', effort: 'medium' }
+    const tab = { engine: 'claude', model: 'claude-sonnet-4-6', effort: 'medium' }
     f.tm.getTab.mockImplementation(((id: string) => (id === 'tab-resumed' ? tab : undefined)) as never)
     f.onActive({ id: 's5', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-5' } } })
-    expect(k.updateSession).toHaveBeenLastCalledWith('s5', { metadata: { bridgeModel: 'claude-sonnet-4-6', bridgeEffort: 'medium' } })
+    expect(k.updateSession).toHaveBeenLastCalledWith('s5', { metadata: { bridgeEngine: 'claude', bridgeModel: 'claude-sonnet-4-6', bridgeEffort: 'medium' } })
     const remember = (id: string) => (f.bridge as unknown as { rememberChoice: (id: string) => void }).rememberChoice(id)
     k.updateSession.mockClear()
     remember('tab-resumed')
     expect(k.updateSession).not.toHaveBeenCalled()
+    Object.assign(tab, { model: undefined, effort: undefined })
+    remember('tab-resumed')
+    expect(k.updateSession).toHaveBeenCalledWith('s5', { metadata: { bridgeEngine: 'claude', bridgeModel: null, bridgeEffort: null } })
+    tab.model = 'claude-sonnet-4-6'
     tab.effort = 'high'
     remember('tab-resumed')
-    expect(k.updateSession).toHaveBeenCalledWith('s5', { metadata: { bridgeModel: 'claude-sonnet-4-6', bridgeEffort: 'high' } })
+    expect(k.updateSession).toHaveBeenCalledWith('s5', { metadata: { bridgeEngine: 'claude', bridgeModel: 'claude-sonnet-4-6', bridgeEffort: 'high' } })
   })
 })
 

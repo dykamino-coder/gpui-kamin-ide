@@ -45,7 +45,7 @@ vi.mock('../../signals/agents', () => ({
     },
   },
 }))
-vi.mock('../../signals/jsonl', () => ({ archivedViewTs: () => (fixture.archived ? 'old' : undefined) }))
+vi.mock('../../signals/jsonl', () => ({ archivedViewTs: () => (fixture.archived ? '' : undefined) }))
 vi.mock('../../signals/compact-segments', () => ({
   activeSegmentTsByTab: {
     get value() {

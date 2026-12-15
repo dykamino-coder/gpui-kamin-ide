@@ -4,8 +4,8 @@ use crate::host::events::CzEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 
-use crate::host::connect::{KNOWN_WEBVIEWS, dynamic_webviews, request_view};
 use crate::host::status::request_status;
+use crate::host::webview_resolve::request_open_views;
 use crate::host_link::{ShellEvent, client, view_resolution};
 
 /// Имя параметра `on_event_tx` сохранено из замыкания: тела веток
@@ -28,15 +28,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             std::thread::spawn(|| {
                 if let Some(client) = client() {
                     crate::host::webview_state::restore_panels(&client);
-                    let dynamic: Vec<String> =
-                        dynamic_webviews().lock().unwrap().iter().cloned().collect();
-                    let ids = KNOWN_WEBVIEWS
-                        .iter()
-                        .map(|s| (*s).to_string())
-                        .chain(dynamic);
-                    for id in ids {
-                        request_view(&client, &id);
-                    }
+                    request_open_views(&client);
                 }
             });
         }
@@ -61,19 +53,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             request_status(on_event_tx.clone());
             std::thread::spawn(|| {
                 if let Some(client) = client() {
-                    // Встроенные + contributed: страницы Customize тоже
-                    // теряли resolve, если активация обогнала первый.
-                    // Claim before RPC, not on HTML: registry bursts must not
-                    // retransmit cached multi-megabyte HTML while resolve runs.
-                    let dynamic: Vec<String> =
-                        dynamic_webviews().lock().unwrap().iter().cloned().collect();
-                    let ids = KNOWN_WEBVIEWS
-                        .iter()
-                        .map(|s| (*s).to_string())
-                        .chain(dynamic);
-                    for id in ids {
-                        request_view(&client, &id);
-                    }
+                    request_open_views(&client);
                 }
             });
         }

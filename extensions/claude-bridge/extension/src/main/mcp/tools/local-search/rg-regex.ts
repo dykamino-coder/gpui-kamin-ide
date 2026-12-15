@@ -149,6 +149,33 @@ export function translateRustRegex(src: string): string | null {
   return out
 }
 
+/** Route repeated groups containing a choice or repetition to ripgrep.
+ * A deadline cannot interrupt a single synchronous RegExp.test call. */
+export function needsLinearRegex(pattern: string): boolean {
+  const groups: boolean[] = []
+  let inClass = false
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i]
+    if (c === '\\') {
+      i++
+    } else if (inClass) {
+      if (c === ']') inClass = false
+    } else if (c === '[') {
+      inClass = true
+    } else if (c === '(') {
+      groups.push(false)
+      if (pattern.startsWith('?:', i + 1)) i += 2
+    } else if (c === ')') {
+      if (!groups.pop()) continue
+      if (i + 1 < pattern.length && '*+{'.includes(pattern[i + 1])) return true
+      if (groups.length) groups[groups.length - 1] = true
+    } else if (groups.length && '|?*+{'.includes(c)) {
+      groups[groups.length - 1] = true
+    }
+  }
+  return false
+}
+
 /** A RegExp testing one line (without its `\n`), or null outside the subset. */
 export function lineMatcher(pattern: string, caseInsensitive: boolean): RegExp | null {
   const src = translateRustRegex(pattern)
@@ -158,4 +185,9 @@ export function lineMatcher(pattern: string, caseInsensitive: boolean): RegExp |
   } catch {
     return null
   }
+}
+
+/** A literal without line breaks can be tested against the whole text. */
+export function isLiteral(regex: RegExp): boolean {
+  return !regex.sticky && /^[\p{L}\p{M}\p{N}_ -]+$/u.test(regex.source)
 }

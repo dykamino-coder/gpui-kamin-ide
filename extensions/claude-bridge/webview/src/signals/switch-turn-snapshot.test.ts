@@ -17,7 +17,21 @@ describe('the switch cut uses the rendered feed', () => {
     expect(cut.entries.map(e => e.message?.id)).toEqual(['one', 'two'])
     const blocks = entries[2]!.message!.content as { text?: string }[]
     blocks[0]!.text += ' later delta'
-    expect(cut.entries[0]!.message!.content).toEqual([{ type: 'text', text: 'shown' }, { type: 'tool_use', id: 'read' }])
+    expect(cut.entries[0]!.message!.content).toBe('shown')
+  })
+
+  it('cuts off the preceding engine and sends only visible text from the new one', () => {
+    const cut = switchTurnSnapshot([
+      { type: 'assistant', message: { role: 'assistant', id: 'old', content: 'previous' } },
+      { type: 'system', subtype: 'engine_switch', uuid: 'switch' },
+      { type: 'assistant', message: { role: 'assistant', id: 'new', content: [
+        { type: 'text', text: 'a' }, { type: 'tool_use', id: 'tool', input: { data: 'x'.repeat(100000) } },
+        { type: 'text', text: 'b' },
+      ] } },
+    ])
+    expect(cut.turnId).toBe('switch')
+    expect(cut.entries.map(row => row.message?.content)).toEqual(['ab'])
+    expect(JSON.stringify(cut).length).toBeLessThan(256)
   })
 
   it('does not borrow the preceding answer before the first fragment', () => {

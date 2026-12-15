@@ -12,16 +12,16 @@ vi.mock('@kaminide/host-compat', () => ({
   },
 }))
 vi.mock('../ws/connection-manager', () => ({ ConnectionManager: class {} }))
-vi.mock('../mcp/tools/ui-tools', () => ({ updateUiToolsActiveTab: vi.fn() }))
 vi.mock('../../session-activation', () => ({ activateSessionForTab: vi.fn() }))
 vi.mock('../../displayed-tab', () => ({ reportDisplayedTab: vi.fn(), forgetDisplayedTab: vi.fn() }))
 
 import { registerSessionsIPC, tabConfigProblem } from './sessions'
 
-function setup() {
+function setup(ready = true) {
   let stored = { serverUrl: 'ws://127.0.0.1:3462', token: 'stored-token' }
   const configStore = {
     get: () => stored,
+    getLayout: () => ({ engineModelNames: { codex: [{ model: 'gpt-6.3-astra', id: 'astra', displayName: 'GPT-6.3 Astra' }] } }),
     set: vi.fn((next: typeof stored) => { stored = next }),
     getDefaultEngine: () => 'claude',
     getSavedSessions: () => [],
@@ -30,10 +30,12 @@ function setup() {
     changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live',
     requestEngineModels: vi.fn(() => false),
   }
+  const openTab = { conversationId: 'conv-1' }, otherTab = { conversationId: 'conv-2' }
   const tabs = {
     createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection),
     listTabs: () => [{ id: 'tab-open' }, { id: 'tab-other' }],
-    getTab: (id: string) => ({ conversationId: id === 'tab-open' ? 'conv-1' : 'conv-2' }),
+    getTab: (id: string) => id === 'tab-open' ? openTab : otherTab,
+    disconnectTab: vi.fn(),
     closeTab: vi.fn(),
     disconnectAll: vi.fn(),
     changeModel: vi.fn(),
@@ -43,7 +45,7 @@ function setup() {
   const forgetDeliverySessions = vi.fn()
   registerSessionsIPC({
     configStore: configStore as never,
-    getTabManager: () => tabs as never,
+    getTabManager: () => ready ? tabs as never : null,
     getMainWindow: () => null,
     getUserCwd: () => null,
     forgetDeliverySessions,
@@ -56,12 +58,27 @@ function setup() {
 // A dormant chat (restored, not attached) has no socket: what its model menu
 // asked for used to be dropped, and the menu said "Loading…" for good.
 describe('the model menu of a chat without a socket', () => {
+  it('includes saved model names with the first tab snapshot', () => {
+    const { call, configStore } = setup()
+    configStore.set({ token: '', serverUrl: '' })
+    expect(call('view:start', undefined)).toMatchObject({ layout: configStore.getLayout() })
+  })
+
   it('hands the model list request to the tab manager, which routes it', () => {
     const { tabs, connection } = setup()
     ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', true)
     ipc.handlers.get('engine:models')!({}, 'dormant', 'Not an engine', true)
     expect(tabs.requestEngineModels).toHaveBeenCalledExactlyOnceWith('dormant', 'codex', true)
     expect(connection.requestEngineModels).not.toHaveBeenCalled()
+  })
+
+  it('does not wake a chat for malformed selections', () => {
+    const { tabs } = setup()
+    const change = ipc.handlers.get('change-model')!
+    change({}, 'dormant', 'opus', 'wrong engine')
+    change({}, 'dormant', 'bad id', 'claude')
+    change({}, 'dormant', 'opus')
+    expect(tabs.changeModel).toHaveBeenCalledExactlyOnceWith('dormant', 'opus', undefined, undefined)
   })
 
   it('hands a model or engine pick to the tab manager, which wakes the chat', () => {
@@ -77,6 +94,40 @@ it('disconnect ends every session and then resets their delivery state', () => {
   expect(tabs.disconnectAll).toHaveBeenCalledTimes(1)
   expect(forgetDeliverySessions).toHaveBeenCalledTimes(1)
   expect(tabs.disconnectAll.mock.invocationCallOrder[0]).toBeLessThan(forgetDeliverySessions.mock.invocationCallOrder[0])
+})
+
+it.each(['tab:create', 'session:resume', 'connect'])('%s only persists connection changes', async channel => {
+  const { call, configStore, stored } = setup()
+  const open = (patch = {}) => call(channel, { ...stored(), conversationId: 'c1', ...patch })
+  await open()
+  expect(configStore.set).not.toHaveBeenCalled()
+  await open({ token: 'other' })
+  await open({ serverUrl: 'ws://another' })
+  await open()
+  expect(configStore.set).toHaveBeenCalledTimes(2)
+  expect(stored()).toEqual({ token: 'other', serverUrl: 'ws://another' })
+})
+
+it.each(['tab:create', 'session:resume'])('%s validates the tab id before changing accounts', async channel => {
+  const { call, configStore } = setup()
+  const config = { serverUrl: 'ws://another', token: 'other', tabId: '../bad', conversationId: 'c1' }
+  await expect(async () => call(channel, config)).rejects.toThrow(/tabId is malformed/)
+  expect(configStore.set).not.toHaveBeenCalled()
+})
+
+it.each([undefined, ' ', 2])('rejects invalid conversation id %j before saving', async conversationId => {
+  const { call, configStore, tabs } = setup()
+  await expect(call('session:resume', { token: 'other', serverUrl: 'ws://another', conversationId }))
+    .rejects.toThrow(/conversationId/)
+  expect(configStore.set).not.toHaveBeenCalled()
+  expect(tabs.resumeSession).not.toHaveBeenCalled()
+})
+
+it.each(['tab:create', 'session:resume'])('%s reports an unavailable manager without replacing settings', async channel => {
+  const { call, configStore } = setup(false)
+  const config = { serverUrl: 'ws://another', token: 'other', conversationId: 'c1' }
+  await expect(async () => call(channel, config)).rejects.toThrow(/Tab manager is not ready/)
+  expect(configStore.set).not.toHaveBeenCalled()
 })
 
 describe('tab:create', () => {
@@ -179,6 +230,12 @@ describe('session:delete-data (the browser sidebar delete)', () => {
         ok: false,
         error: 'Cannot delete an active session — close it first',
       })
+      expect(tabs.disconnectTab.mock.calls).toEqual([['tab-open', 'delete'], ['tab-open', 'delete']])
+      expect(tabs.closeTab).toHaveBeenCalledTimes(1)
+      const pending = call('session:delete-data', 'conv-1')
+      tabs.getTab('tab-open').conversationId = 'replacement'
+      expect(await pending).toEqual({ ok: true })
+      expect(tabs.closeTab).toHaveBeenCalledTimes(1)
     } finally {
       vi.unstubAllGlobals()
     }

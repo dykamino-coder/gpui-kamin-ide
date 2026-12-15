@@ -44,14 +44,16 @@ export function decodeText(bytes: Buffer): DecodedText {
 }
 
 export function encodeText(text: string, encoding: TextEncoding): Buffer {
-  switch (encoding) {
-    case 'utf8bom':
-      return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'utf8')])
-    case 'utf16le':
-      return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])
-    case 'utf16be':
-      return Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(text, 'utf16le').swap16()])
-    default:
-      return Buffer.from(text, 'utf8')
-  }
+  if (encoding === 'utf8') return Buffer.from(text, 'utf8')
+  // Encode directly after the BOM. A full-size intermediate buffer would
+  // double the bytes allocated for large writes and multiline edits.
+  const utf8 = encoding === 'utf8bom'
+  const offset = utf8 ? 3 : 2
+  const codec = utf8 ? 'utf8' : 'utf16le'
+  const size = Buffer.byteLength(text, codec)
+  const bytes = Buffer.allocUnsafe(size + offset)
+  if (utf8) bytes.writeUIntBE(0xefbbbf, 0, 3)
+  else bytes.writeUInt16LE(0xfeff, 0)
+  if (bytes.write(text, offset, codec) !== size) throw new Error('Incomplete text encoding')
+  return encoding === 'utf16be' ? bytes.swap16() : bytes
 }

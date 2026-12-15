@@ -17,7 +17,7 @@ import { useJsonlReplay } from './useJsonlReplay'
 import { activeTabId, applyTabSwitch, switchTabLocal } from '../../signals/tabs'
 import { boundTabId } from '../../signals/session-binding'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
-import { tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
+import { completedReplays, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 
 type Listener = (tab: string, status: unknown) => void
 function harness() {
@@ -52,12 +52,35 @@ function harness() {
 
 beforeEach(() => {
   vi.stubGlobal('window', {})
+  completedReplays.clear()
   boundTabId.value = null
   jsonlEntriesByTab.value = new Map()
   tabLoadFailures.value = new Map()
 })
 
 describe('tab switching', () => {
+  it('refreshes a confirmed empty background chat without covering it again', () => {
+    const h = harness()
+    switchTabLocal('a')
+    h.mount('a')
+    h.reply('b', { replayComplete: true })
+    switchTabLocal('b')
+    h.mount('b')
+    expect(h.requested).toEqual(['a', 'b'])
+    expect(h.replaying()).toBeNull()
+  })
+
+  it('shows loading again when a new replay invalidates the empty snapshot', () => {
+    const h = harness()
+    switchTabLocal('a')
+    h.mount('a')
+    h.reply('b', { replayComplete: true })
+    h.reply('b', { replayComplete: false })
+    switchTabLocal('b')
+    h.mount('b')
+    expect(h.replaying()).toBe('b')
+  })
+
   it('A→B→A with delayed replies: a late B completion neither binds nor clears A', () => {
     const h = harness()
     switchTabLocal('a')
@@ -104,6 +127,7 @@ describe('tab switching', () => {
     h.mount('gone')
     h.reply('gone', { status: 'watching', replayComplete: true, unknownTab: true })
     expect(tabLoadFailures.value.get('gone')).toBe(UNKNOWN_TAB_REASON)
+    expect(boundTabId.value).not.toBe('gone')
     // Retry (re-mount or explicit retry) clears the failure and asks again.
     h.mount('gone')
     expect(tabLoadFailures.value.has('gone')).toBe(false)

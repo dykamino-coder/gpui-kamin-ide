@@ -8,7 +8,10 @@ use smol::channel::Sender;
 
 const ITEMS: [&str; 3] = ["first", "middle", "last"];
 
+type RowBounds = std::rc::Rc<std::cell::RefCell<Vec<gpui::Bounds<gpui::Pixels>>>>;
+
 struct ClippedSessions {
+    bounds: RowBounds,
     chips: bool,
     tx: Sender<ShellEvent>,
 }
@@ -54,7 +57,6 @@ impl Render for ClippedSessions {
             };
             clip = clip.child(
                 div()
-                    .debug_selector(move || id.to_string())
                     .flex()
                     .flex_shrink_0()
                     .w(px(if self.chips { 127. } else { 240. }))
@@ -67,7 +69,8 @@ impl Render for ClippedSessions {
                     .child(element),
             );
         }
-        clip
+        let bounds = self.bounds.clone();
+        clip.on_children_prepainted(move |rows, _, _| *bounds.borrow_mut() = rows)
     }
 }
 
@@ -84,17 +87,22 @@ fn assert_rings_survive_clip(cx: &mut TestAppContext, chips: bool) {
     *FRAME.lock().unwrap() = (false, None);
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();
-    let (_, cx) = cx.add_window_view(|_, _| ClippedSessions { chips, tx });
+    let rows = RowBounds::default();
+    let (_, cx) = cx.add_window_view(|_, _| ClippedSessions {
+        chips,
+        tx,
+        bounds: rows.clone(),
+    });
     for _ in 0..3 {
         draw(cx);
     }
     // Настоящая клавиатурная модальность; затем выбираем каждую позицию списка.
     cx.update(|window, cx| window.focus_next(cx));
-    for id in ITEMS {
+    for (index, id) in ITEMS.into_iter().enumerate() {
         let key = format!("{}:{id}", if chips { "chip" } else { "srow" });
         assert!(cx.update(|window, cx| focus_id(&key, window, cx)));
         draw(cx);
-        let bounds = cx.debug_bounds(id).unwrap();
+        let bounds = rows.borrow()[index];
         cx.update(|window, _| {
             let clip = bounds.scale(window.scale_factor());
             let accent = crate::colors::rgba(kamin_theme::ThemeKind::Dark.palette().accent_primary);

@@ -1,3 +1,5 @@
+import './user-message.css'
+import { splitUploads, UploadImage } from './UploadImage'
 import { SubmissionBadge } from './SubmissionBadge'
 import type { JSX } from 'preact'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
@@ -69,7 +71,8 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   const interrupted = entry.interruptedByUser === true
   const skipped = entry.skippedByUser === true
 
-  const { body: displayText, ctx: editorCtx } = splitEditorContext(rawText)
+  const uploads = splitUploads(rawText)
+  const { body: displayText, ctx: editorCtx } = splitEditorContext(uploads.text)
   const ctxFile = editorCtx?.openedFile
   const ctxRange = rangeLabel(editorCtx?.selectedRange)
 
@@ -90,10 +93,13 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   }
 
   return (
-    <div class="jsonl-entry jsonl-entry-user">
+    <div class="jsonl-entry jsonl-entry-user user-message">
       <div class="entry-role">
-        <i class="fas fa-user" style="font-size:10px" />
-        {' '}User{' '}
+        <svg width="18" height="18" viewBox="0 0 24 24" role="img" aria-label="User" fill="currentColor">
+          <circle cx="12" cy="12" r="11" opacity=".18" />
+          <circle cx="12" cy="9" r="3.5" />
+          <path d="M5.6 18a6.9 6.9 0 0 1 12.8 0 8.8 8.8 0 0 1-12.8 0Z" />
+        </svg>
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
         {ctxFile && (
           <span
@@ -128,13 +134,17 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         )}
         <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
       </div>
-      {displayText && (displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
-        ? <CliXmlContent text={displayText} />
-        : <BoundedUserText text={displayText} />
+      {(mediaBlocks.length > 0 || uploads.files.length > 0) && (
+        <div class="user-media-blocks">
+          {mediaBlocks.length > 0 && <ToolResultBlock block={{ type: 'tool_result', content: mediaBlocks }} />}
+          {uploads.files.map((file, i) => <UploadImage key={file + i} file={file} />)}
+        </div>
       )}
-      {mediaBlocks.length > 0 && (
-        <div class="user-media-blocks" style="margin-top:4px">
-          <ToolResultBlock block={{ type: 'tool_result', content: mediaBlocks }} />
+      {displayText && (
+        <div class="user-bubble">
+          {displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
+            ? <CliXmlContent text={displayText} />
+            : <BoundedUserText text={displayText} />}
         </div>
       )}
       <SubmissionBadge entry={entry} />

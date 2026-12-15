@@ -3,13 +3,29 @@
 // conversation and a Read URI understood by the server's Bridge gateway.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
+import { mediaPage, saveMedia } from './media-sidecar'
 import { fileURLToPath } from 'node:url'
+import { READ_MEDIA, READ_MEDIA_BYTES, rangeError } from '../../shared/file-tool-contract'
 import type { ContentBlock } from '../../shared/jsonl-types'
+import type { ContinuationContext } from './continuation'
 import type { LogItem } from './unified-log'
-import { submittedAttachments } from './submission-attachments'
+import { remoteMedia } from './remote-media'
+import { attachmentLookup } from './submission-attachments'
 
 export const MEDIA_URI = 'bridge-media://'
+
+function containsMedia(content: string | ContentBlock[]): boolean {
+  return (
+    Array.isArray(content) &&
+    content.some(
+      (block) =>
+        block.type === 'image' ||
+        block.type === 'attachment' ||
+        (block.type === 'tool_result' && containsMedia(block.content)),
+    )
+  )
+}
 
 export type AttachmentData = { type: 'base64'; media_type: string; data: string }
 /** Workspace files need the workspace's reader, not the journal host's fs. */
@@ -36,57 +52,77 @@ function encodedMedia(data: Buffer, declared: string) {
   return { type: 'base64' as const, media_type: imageMime(data) ?? declared, data: data.toString('base64') }
 }
 
+/** Validate in bounded chunks. Strict decoding checks trailing bits, byte counts rule out whitespace. */
+function canonicalBase64(data: string): boolean {
+  if (data.length % 4 || !Uint8Array.prototype.setFromBase64) return false
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
+  const stride = 65536
+  const scratch = new Uint8Array(Math.min(data.length, stride) * 0.75)
+  try {
+    for (let i = 0; i < data.length; i += stride) {
+      const part = data.slice(i, i + stride)
+      const { written } = scratch.setFromBase64(part, { lastChunkHandling: 'strict' })
+      if (written !== part.length * 0.75 - (i + stride >= data.length ? padding : 0)) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function fromBase64(data: string, declared: string): AttachmentData {
+  if (!canonicalBase64(data)) {
+    return encodedMedia(Buffer.from(data, 'base64'), declared)
+  }
+  return { type: 'base64', media_type: imageMime(Buffer.from(data.slice(0, 16), 'base64')) ?? declared, data }
+}
+
 export async function mediaData(
   block: Extract<ContentBlock, { type: 'image' | 'attachment' }>,
   readAttachment?: AttachmentReader,
 ) {
   const source = block.source
-  if (source.type === 'base64') return encodedMedia(Buffer.from(source.data, 'base64'), source.media_type)
+  if (source.type === 'base64') return fromBase64(source.data, source.media_type)
   const inline = /^data:([^;,]+);base64,(.*)$/s.exec(source.url)
-  if (inline) return encodedMedia(Buffer.from(inline[2]!, 'base64'), inline[1]!)
+  if (inline) return fromBase64(inline[2]!, inline[1]!)
   if (source.url.startsWith('file:') || path.isAbsolute(source.url) || path.win32.isAbsolute(source.url)) {
     const file = source.url.startsWith('file:') ? fileURLToPath(source.url) : source.url
     try {
-      return encodedMedia(fs.readFileSync(file), block.type === 'image' ? 'image/png' : 'application/octet-stream')
+      return encodedMedia(
+        await fs.promises.readFile(file),
+        block.type === 'image' ? 'image/png' : 'application/octet-stream',
+      )
     } catch (error) {
       if (!readAttachment) throw error
       const data = await readAttachment(file)
-      return encodedMedia(Buffer.from(data.data, 'base64'), data.media_type)
+      return fromBase64(data.data, data.media_type)
     }
   }
-  const response = await fetch(source.url, { signal: AbortSignal.timeout(30_000) })
-  if (!response.ok) throw new Error(`Media read failed: HTTP ${response.status}`)
-  return encodedMedia(
-    Buffer.from(await response.arrayBuffer()),
-    response.headers.get('content-type')?.split(';')[0] ?? 'application/octet-stream',
-  )
+  const { bytes, declared } = await remoteMedia(source.url)
+  return encodedMedia(bytes, declared)
 }
 
 /** Resolve structural attachments before native delivery. Missing originals
  * remain visible as missing; ordinary path text is never interpreted as media. */
 export async function nativeMedia(
   items: readonly LogItem[],
-  log: string,
-  conversationDir?: string,
-  readAttachment?: AttachmentReader,
+  { log, conversationDir, readAttachment, conversationId }: ContinuationContext,
 ): Promise<LogItem[]> {
   const dir = conversationDir ?? (log ? path.dirname(log) : undefined)
+  const saved = new Set<string>()
   const data = async (block: Extract<ContentBlock, { type: 'image' | 'attachment' }>) => {
-    const url = block.source.type === 'url' ? block.source.url : undefined
+    const url = block.source.type === 'url' && !/^data:/i.test(block.source.url) ? block.source.url : undefined
     const cache =
       url && dir ? path.join(dir, 'media', `path-${createHash('sha256').update(url).digest('hex')}.json`) : undefined
-    if (cache && fs.existsSync(cache)) return JSON.parse(fs.readFileSync(cache, 'utf8')) as AttachmentData
-    const source = await mediaData(block, readAttachment)
     if (cache) {
-      fs.mkdirSync(path.dirname(cache), { recursive: true })
-      const temporary = `${cache}.${randomUUID()}.tmp`
       try {
-        fs.writeFileSync(temporary, JSON.stringify(source), { mode: 0o600 })
-        fs.renameSync(temporary, cache)
-      } finally {
-        fs.rmSync(temporary, { force: true })
+        return JSON.parse(await fs.promises.readFile(cache, 'utf8')) as AttachmentData
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
     }
+    const source = await mediaData(block, readAttachment)
+    if (cache) await saveMedia(cache, source)
     return source
   }
   const blocks = async (
@@ -123,11 +159,12 @@ export async function nativeMedia(
           if (source.media_type.startsWith('image/')) {
             return { type: 'image', source }
           }
-          if (!conversationDir && !log) throw new Error('Media sidecar needs a conversation journal')
+          if (!dir) throw new Error('Media sidecar needs a conversation journal')
           const key = createHash('sha256').update(source.media_type).update('\0').update(source.data).digest('hex')
-          const dir = path.join(conversationDir ?? path.dirname(log), 'media')
-          fs.mkdirSync(dir, { recursive: true })
-          fs.writeFileSync(path.join(dir, `${key}.json`), JSON.stringify(source), { mode: 0o600 })
+          if (!saved.has(key)) {
+            await saveMedia(path.join(dir, 'media', key + '.json'), source)
+            saved.add(key)
+          }
           return {
             type: 'text',
             text: `Attachment (${source.media_type}, ${Buffer.byteLength(source.data, 'base64')} bytes). Read the complete original data with Bridge Read: {"file_path":"${MEDIA_URI}${key}"}. For large data use byte_offset and byte_limit to read successive chunks.`,
@@ -143,38 +180,34 @@ export async function nativeMedia(
     }
     return resolved
   }
+  const submittedAttachments = attachmentLookup()
   const result: LogItem[] = []
   for (const item of items) {
-    const content = item.entry.message?.content
-    const text =
-      typeof content === 'string'
-        ? content
-        : content
-            ?.filter((b) => b.type === 'text')
-            .map((b) => b.text)
-            .join('')
-    const uploads =
-      item.entry.type === 'user' && text !== undefined
-        ? submittedAttachments(item.entry.engine ?? 'claude', item.entry.sessionId ?? '', text)
-        : []
-    result.push({
-      ...item,
-      entry: {
-        ...item.entry,
-        ...(item.entry.message
-          ? {
-              message: {
-                ...item.entry.message,
-                ...(item.entry.message.content !== undefined
-                  ? {
-                      content: await blocks(item.entry.message.content, uploads),
-                    }
-                  : {}),
-              },
-            }
-          : {}),
-      },
-    })
+    const { entry } = item
+    const content = entry.message?.content
+    if (content === undefined) {
+      result.push(item)
+      continue
+    }
+    let uploads: string[] = []
+    if (entry.type === 'user') {
+      const text =
+        typeof content === 'string'
+          ? content
+          : content
+              .filter((b) => b.type === 'text')
+              .map((b) => b.text)
+              .join('')
+      if (/[\\/]/.test(text))
+        uploads = submittedAttachments(entry.engine ?? 'claude', entry.sessionId ?? '', text, conversationId)
+    }
+    // The journal is immutable. Only rebuild messages whose media needs conversion.
+    if (!uploads.length && !containsMedia(content)) {
+      result.push(item)
+      continue
+    }
+    const resolved = await blocks(content, uploads)
+    result.push({ ...item, entry: { ...entry, message: { ...entry.message!, content: resolved } } })
   }
   return result
 }
@@ -184,25 +217,21 @@ export async function nativeMedia(
 export function readMedia(dir: string, uri: string, input: Record<string, unknown>) {
   const key = uri.slice(MEDIA_URI.length)
   if (!/^[a-f0-9]{64}$/.test(key)) throw new Error('Invalid Bridge media URI')
-  const source = JSON.parse(fs.readFileSync(path.join(dir, 'media', `${key}.json`), 'utf8')) as {
-    media_type: string
-    data: string
-  }
-  const data = Buffer.from(source.data, 'base64')
-  const offset = typeof input.byte_offset === 'number' ? input.byte_offset : 0
-  const limit = typeof input.byte_limit === 'number' ? input.byte_limit : 256 * 1024
-  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 256 * 1024)
-    throw new Error('Invalid media byte range')
+  const invalid = rangeError(input, READ_MEDIA)
+  if (invalid) throw new Error('Invalid media byte range: ' + invalid)
+  if (input.offset !== undefined || input.limit !== undefined)
+    throw new Error('Use byte_offset and byte_limit for bridge-media:// attachments')
+  const offset = (input.byte_offset as number | undefined) ?? 0
+  const limit = (input.byte_limit as number | undefined) ?? READ_MEDIA_BYTES
+  const page = mediaPage(path.join(dir, 'media', key + '.json'), offset, limit)
   return {
     content: [
       {
         type: 'text',
         text: JSON.stringify({
-          mime_type: source.media_type,
+          ...page,
           encoding: 'base64',
           byte_offset: offset,
-          total_bytes: data.length,
-          data: data.subarray(offset, offset + limit).toString('base64'),
         }),
       },
     ],

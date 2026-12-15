@@ -29,7 +29,7 @@ function connected() {
   const frames: any[] = []
   const manager = new ConnectionManager(
     { serverUrl: 'ws://synthetic', token: 'synthetic', cwd: '/work' } as ConnectionConfig,
-    { webContents: { send: publish } } as unknown as BrowserWindow,
+    { isDestroyed: () => false, webContents: { send: publish } } as unknown as BrowserWindow,
     'tab',
   )
   managers.push(manager)
@@ -121,7 +121,10 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
   })
   manager.commandAction('stop', 'shell:1')
   expect(fixture.stop).toHaveBeenCalledWith('tab', 'shell:1')
-  expect(frames).toEqual([{ type: 'commands:list' }])
+  expect(frames).toEqual([
+    { type: 'session:workspace-permission', sessionId: 's', mode: 'bypassPermissions' },
+    { type: 'commands:list' },
+  ])
   internal.dispatchMessage({ type: 'commands:request' })
   expect(fixture.report).toHaveBeenCalledWith('tab', mcpTaskOwner)
   expect(frames.at(-1)).toMatchObject({
@@ -144,4 +147,29 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
   expect(frames.at(-1)).toEqual({ type: 'commands:clear' })
   manager.commandAction('stop', 'task')
   expect(frames.at(-1)).toEqual({ type: 'commands:stop', id: 'task' })
+})
+
+it('reuses Tools order until the cache changes and releases the previous transcript on compaction', () => {
+  const { manager } = connected()
+  const host = manager as any
+  const append = (pos: number) => host.dispatchMessage({ type: 'jsonl:entries', entries: [{
+    _pos: pos, type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', id: 'read-' + pos }] },
+  }] })
+  const positions = () => manager.toolUsageEntries('Read').map(row => (row as { _pos: number })._pos)
+  append(20)
+  append(10)
+  expect(positions()).toEqual([10, 20])
+  const order = host.toolOrder
+  expect(order).toEqual([1, 0])
+  append(20)
+  expect(positions()).toEqual([10, 20])
+  expect(host.toolOrder).toBe(order)
+  append(15)
+  expect(positions()).toEqual([10, 15, 20])
+  host.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true })
+  expect(host.jsonlKeys.of).toBeNull()
+  expect(host.toolOrder).toBeUndefined()
+  expect(positions()).toEqual([])
+  append(20)
+  expect(positions()).toEqual([20])
 })

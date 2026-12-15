@@ -30,6 +30,7 @@ function fixture() {
   const tm = {
     getTab: vi.fn((id: string) => (live.has(id) ? { id } : undefined)),
     switchTab: vi.fn(),
+    attachDormant: vi.fn(),
     createTab: vi.fn(),
     resumeSession: vi.fn(() => {
       live.add('tab-1')
@@ -48,9 +49,28 @@ function fixture() {
   const priv = bridge as unknown as {
     onActive: (s: unknown, r?: boolean, u?: boolean) => void
     warmRestore: () => void
+    tabToKamin: Map<string, string>
+    kaminToTab: Map<string, string>
   }
   return { bridge, tm, live, priv }
 }
+
+it('a background alias cannot take a chat, and selecting it reveals the existing tab', () => {
+  const f = fixture()
+  const other = { ...session, id: 'other' }
+  f.priv.onActive(other, true)
+  f.priv.warmRestore()
+  expect(f.priv.tabToKamin.get('tab-1')).toBe(other.id)
+  expect(f.priv.kaminToTab.has(session.id)).toBe(false)
+
+  f.priv.onActive(session, true)
+  expect(f.tm.attachDormant).toHaveBeenCalledWith('tab-1')
+  expect(f.tm.switchTab).toHaveBeenCalledWith('tab-1')
+  expect(f.priv.tabToKamin.get('tab-1')).toBe(session.id)
+  expect(f.priv.kaminToTab.has(other.id)).toBe(false)
+  f.bridge.noteTabClosed('tab-1')
+  expect(f.priv.kaminToTab.size).toBe(0)
+})
 
 describe('closed tabs stay closed', () => {
   it('warm pool and config re-activation skip a closed session until the user opens it', () => {

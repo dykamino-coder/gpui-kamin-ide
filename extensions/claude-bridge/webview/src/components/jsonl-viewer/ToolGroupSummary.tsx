@@ -62,7 +62,7 @@ export function ToolGroupSummary({
           below, and hiding them made the header jump on every toggle. */}
       <span class="tool-group-chips">
         {ranked.slice(0, MAX_CHIPS).map(([name, n]) => (
-          <span key={name} class="tool-group-chip">{name}<span class="tool-group-x"> ×{n}</span></span>
+          <span key={name} title={name} class="tool-group-chip">{name}<span class="tool-group-x"> ×{n}</span></span>
         ))}
         {ranked.length > MAX_CHIPS && <span class="tool-group-more">+{ranked.length - MAX_CHIPS}</span>}
       </span>

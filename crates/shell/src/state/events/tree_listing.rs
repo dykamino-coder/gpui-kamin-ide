@@ -7,7 +7,6 @@
 use crate::host::events::EdEvent;
 use crate::host::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
-use crate::ui::file_list::DirEntry;
 use gpui::Context;
 
 use crate::root::{RootView, SUB_CLOSE_DELAY_MS};
@@ -50,13 +49,11 @@ impl RootView {
                 let target = target.map(|t| t.replace('/', "\\"));
                 if let (Some(target), Some(root)) = (target, self.workspace.clone()) {
                     let norm = |s: &str| s.replace('\\', "/").to_lowercase();
-                    if norm(&target).starts_with(&norm(&root)) {
+                    let root_key = norm(&root);
+                    if crate::file_names::is_workspace_child(&norm(&target), &root_key) {
                         let mut dir = std::path::PathBuf::from(&target);
                         while let Some(parent) = dir.parent().map(|p| p.to_path_buf()) {
                             let ps = parent.to_string_lossy().to_string();
-                            if norm(&ps).len() < norm(&root).len() {
-                                break;
-                            }
                             let missing = self.tree_mut(cx, |tree| {
                                 tree.expanded.insert(ps.clone());
                                 !tree.cache.contains_key(&ps)
@@ -64,7 +61,7 @@ impl RootView {
                             if missing {
                                 host_link::request_list_dir(self.tx.clone(), ps.clone());
                             }
-                            if norm(&ps) == norm(&root) {
+                            if std::path::Path::new(&norm(&ps)) == std::path::Path::new(&root_key) {
                                 break;
                             }
                             dir = parent;
@@ -162,30 +159,23 @@ impl RootView {
                     .detach();
                 }
             }
-            ShellEvent::Tree(TreeEvent::RefreshTreeHard) => {
-                // `workspaceFolder = null` → микротаск → назад: узлы теряют
-                // `entries` и `childCap`, раскрытия сохраняются
-                self.tree_mut(cx, |tree| {
-                    tree.cache.clear();
-                    tree.child_cap.clear();
-                    tree.loading = tree.expanded.clone();
-                });
-                if let Some(root) = self.workspace.clone() {
-                    host_link::request_list_dir(self.tx.clone(), root);
+            ShellEvent::Tree(TreeEvent::RefreshTreeHard)
+            | ShellEvent::Tree(TreeEvent::RefreshTree) => {
+                if matches!(event, ShellEvent::Tree(TreeEvent::RefreshTreeHard)) {
+                    self.tree_mut(cx, |tree| {
+                        tree.cache.clear();
+                        tree.child_cap.clear();
+                        tree.loading.clone_from(&tree.expanded);
+                    });
                 }
-                for dir in self.tree(cx).expanded.clone() {
-                    host_link::request_list_dir(self.tx.clone(), dir);
+                let expanded = &self.tree(cx).expanded;
+                if let Some(root) = &self.workspace
+                    && !expanded.contains(root)
+                {
+                    host_link::request_list_dir(self.tx.clone(), root.clone());
                 }
-            }
-            ShellEvent::Tree(TreeEvent::RefreshTree) => {
-                // Перечитать листинги корня и раскрытых папок. Кэш НЕ чистим:
-                // до прихода DirListing дерево рендерилось бы пустым — панель
-                // мигала на каждое событие watcher-а (git/сборка/логи).
-                if let Some(root) = self.workspace.clone() {
-                    host_link::request_list_dir(self.tx.clone(), root);
-                }
-                for dir in self.tree(cx).expanded.clone() {
-                    host_link::request_list_dir(self.tx.clone(), dir);
+                for dir in expanded {
+                    host_link::request_list_dir(self.tx.clone(), dir.clone());
                 }
             }
             ShellEvent::Tree(TreeEvent::CollapseTree) => {
@@ -206,27 +196,8 @@ impl RootView {
                     self.expand_loaded_dirs(cx);
                 }
             }
-            ShellEvent::Tree(TreeEvent::DirListing(dir, entries)) => {
+            ShellEvent::Tree(TreeEvent::DirListing(dir, list)) => {
                 self.tree_mut(cx, |tree| tree.loading.remove(&dir));
-                let mut list: Vec<DirEntry> = entries
-                    .as_array()
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|e| {
-                                Some(DirEntry {
-                                    name: e.get("name")?.as_str()?.to_string(),
-                                    is_dir: e.get("type")?.as_str()? == "dir",
-                                })
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                // Как в kamin-ide: папки первыми, потом по имени
-                list.sort_by(|a, b| {
-                    b.is_dir
-                        .cmp(&a.is_dir)
-                        .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                });
                 // Декорации (git badge/цвет) для новых путей этого листинга
                 let fresh: Vec<String> = list
                     .iter()
@@ -282,7 +253,7 @@ impl RootView {
                 // `MonacoEditor` монтируется и сам показывает карточку
                 let _ = self.tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(
                     path,
-                    String::new(),
+                    Default::default(),
                     None,
                 )));
             }

@@ -37,6 +37,17 @@ function run() {
   return dispatchHook(SESSION, hook.id, { hook_event_name: 'PreToolUse' } as never, {} as never)
 }
 
+it('rejects JSON decisions from a server hook killed by a signal', async () => {
+  const result = run()
+  fake.stdout.write(deny)
+  fake.emit('exit', null, 'SIGTERM')
+  fake.emit('close', null, 'SIGTERM')
+  const r = await result
+  expect(r.exitCode).not.toBe(0)
+  expect(r.stderr).toContain('SIGTERM')
+  expect(r.jsonOutput).toBeUndefined()
+})
+
 const deny = '{"hookSpecificOutput":{"permissionDecision":"deny"}}'
 
 it('reports the output that arrives after exit and before close', async () => {

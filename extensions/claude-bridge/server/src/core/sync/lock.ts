@@ -1,5 +1,10 @@
 const syncQueues = new Map<string, Promise<unknown>>()
 
+/** Serialize writes and restores of the same archive without blocking other chats. */
+export function withArchiveLock<T>(dir: string, operation: () => Promise<T>): Promise<T> {
+  return runQueued(`archive:${process.platform === 'win32' ? dir.toLowerCase() : dir}`, operation)
+}
+
 function tokenKey(tokenHash: string): string {
   return `token:${tokenHash}`
 }
