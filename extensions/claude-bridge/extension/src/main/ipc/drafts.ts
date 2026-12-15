@@ -68,6 +68,9 @@ export interface NativeDrafts {
    *  queue row, a refusal): the next save is the user's text, never a late
    *  copy of a message on its way, so it is not cleared. */
   forgetSent(tabId: string): void
+  /** A message was accepted for sending: what its draft holds now was there
+   *  before it, so a refusal of it is not kept from that text. */
+  sent(tabId: string, id: string): void
   returned: Returned
   returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean
 }
@@ -178,6 +181,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))
     },
     observe: (frame) => refusals.observe(frame),
+    sent: (tabId, id) => guard('note a sent message', () => refusals.sent(tabId, id)),
     returned: (tabId) => drafts().returned(chats.key(tabId)),
     returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
     chat: (tabId) => chats.key(tabId),

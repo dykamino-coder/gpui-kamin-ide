@@ -15,6 +15,8 @@ export class WorkspaceRefusalRestores {
   /** Open tabs seen here, each under the owner of its draft. */
   private readonly tabs = new Map<string, string>()
   private readonly blocks = new Map<string, ReturnedBlock>()
+  /** The draft revision of its owner when each message was sent (bounded). */
+  private readonly sentAt = new Map<string, number>()
 
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(
@@ -43,12 +45,21 @@ export class WorkspaceRefusalRestores {
     return owner
   }
 
+  /** A message of the tab was accepted for sending: its draft's revision now
+   *  tells later whether anything in the draft was written after the send. */
+  sent(tabId: string, id: string): void {
+    const key = JSON.stringify([this.owner(tabId), id])
+    this.sentAt.delete(key)
+    this.sentAt.set(key, this.drafts.get(tabId).revision)
+    if (this.sentAt.size > 4096) this.sentAt.delete(this.sentAt.keys().next().value!)
+  }
+
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  private put(tabId: string, value: WorkspaceDraft, batch: DraftReturn, asked: boolean): 'put' | 'keep' | 'conflict' {
+  private put(tabId: string, value: WorkspaceDraft, batch: DraftReturn, asked: boolean, sentAt?: number): 'put' | 'keep' | 'conflict' {
     const owner = this.owner(tabId)
     const state = this.drafts.get(tabId)
-    const next = returnInto(state.value, value, this.blocks.get(owner), asked)
+    const next = returnInto(state.value, value, this.blocks.get(owner), asked, state.revision === sentAt)
     if (next.verdict === 'held') return 'put'
     if (next.verdict === 'keep') return 'keep'
     // The existing manifest covers unchanged files. Avoid serializing their
@@ -114,13 +125,18 @@ export class WorkspaceRefusalRestores {
       this.blocks.delete(owner)
       // Clients may reuse both identifiers for another chat after closing this tab.
       this.once.forget(owner)
+      for (const key of this.sentAt.keys()) if (JSON.parse(key)[0] === owner) this.sentAt.delete(key)
       return
     }
     if (frame.channel !== 'session:submission') return
     const [tabId, update] = frame.args as [unknown, Record<string, unknown> | undefined]
     if (typeof tabId !== 'string' || !update || typeof update.id !== 'string' || !update.id) return
     if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== undefined) return
-    if (this.kept?.saved?.(tabId, update.id) !== undefined || !this.once.take(this.owner(tabId), update.id)) return
+    const owner = this.owner(tabId)
+    if (this.kept?.saved?.(tabId, update.id) !== undefined || !this.once.take(owner, update.id)) return
+    const sentKey = JSON.stringify([owner, update.id])
+    const sentAt = this.sentAt.get(sentKey)
+    this.sentAt.delete(sentKey)
     this.returning(tabId)
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ??
       { draft: { text: typeof update.text === 'string' ? update.text : '', attachments: [] }, unrestored: [] }
@@ -130,7 +146,7 @@ export class WorkspaceRefusalRestores {
     const batch: DraftReturn = { kind: 'refusal', ids: [update.id] }
     let reason: string
     try {
-      const put = this.put(tabId, value, batch, false)
+      const put = this.put(tabId, value, batch, false, sentAt)
       // No store to keep it in: it joins the draft rather than being dropped.
       if (put === 'put' || (put === 'keep' && !this.kept && this.put(tabId, value, batch, true) === 'put')) return
       reason = put === 'keep' ? NEWER_INPUT : 'the input changed meanwhile'

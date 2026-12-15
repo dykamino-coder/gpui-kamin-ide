@@ -60,6 +60,26 @@ test('a refusal that arrives after newer typing leaves it alone and stays restor
   assert.equal(f.draft().text, 'first\ntyped meanwhile')
 })
 
+test('what the draft held when the message was sent is not newer input: the refusal joins it, once', t => {
+  const sent = { text: 'fresh', attachments: [file('a.png')] }
+  const f = fixture(t, { one: sent, two: { text: 'later', attachments: [] } })
+  // A message sent from other text than the input holds (the input keeps its own text).
+  const seed = { text: 'second chat', attachments: [] }
+  f.drafts.update('chat', 0, seed)
+  f.restores.sent('tab', 'one')
+  f.restores.observe(f.refusal('tab', 'one'))
+  f.restores.observe(f.refusal('tab', 'one'))
+  assert.deepEqual(f.draft(), { text: 'fresh\nsecond chat', attachments: [file('a.png')] })
+  assert.equal(f.kept.size, 0)
+  assert.deepEqual(f.notices, [])
+  // Typed after the next send: that text is newer and the refusal is kept.
+  f.restores.sent('tab', 'two')
+  f.drafts.update('chat', f.drafts.get('chat').revision, { text: 'typed after', attachments: [] })
+  f.restores.observe(f.refusal('tab', 'two'))
+  assert.deepEqual(f.draft(), { text: 'typed after', attachments: [] })
+  assert.deepEqual([...f.kept.keys()], ['two'])
+})
+
 test('refusals that follow each other into an untouched draft come back in order', t => {
   const f = fixture(t, { one: { text: 'first', attachments: [file('a.png')] }, two: { text: 'second', attachments: [] } })
   f.restores.observe(f.refusal('tab', 'one'))

@@ -136,14 +136,17 @@ export const NEWER_INPUT = 'the input holds what was written after this message 
 
 /** The one way a returned message meets its owner's draft. `asked`: the user
  *  took it back (Escape, Put back), so it joins the draft in front of what is
- *  there. Unasked, a refusal goes into an empty draft, or after earlier
- *  returns nobody edited; anything else in the draft is newer input. */
-export function returnInto(draft: WorkspaceDraft, returned: WorkspaceDraft, block: ReturnedBlock | undefined, asked: boolean): Returned {
+ *  there. Unasked, a refusal goes into an empty draft, after earlier returns
+ *  nobody edited, or in front of a draft nobody edited since the message was
+ *  sent (`unedited`: the owner knows the draft's revision at the send). Only
+ *  what was written after the send is newer input. */
+export function returnInto(draft: WorkspaceDraft, returned: WorkspaceDraft, block: ReturnedBlock | undefined,
+  asked: boolean, unedited = false): Returned {
   if (!asked) {
     if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: 'held' }
     const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments
     const empty = !draft.text.trim() && !draft.attachments.length
-    if (!empty && !untouched) return { verdict: 'keep' }
+    if (!empty && !untouched && !unedited) return { verdict: 'keep' }
     if (empty && draft.text) draft = { text: '', attachments: draft.attachments }
   }
   return { verdict: 'put', ...withReturned(draft, returned, block) }

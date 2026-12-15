@@ -13,6 +13,7 @@ vi.mock('@kaminide/host-compat', () => ({
 }))
 
 import { registerDraftsIPC } from './drafts'
+import { acceptSent } from '../sent-draft'
 
 let dir: string
 beforeEach(() => {
@@ -121,6 +122,34 @@ it('a host that keeps refusals returns one once per chat and never into newer ty
   expect(draft().value).toEqual({ text: 'newer text', attachments: [] })
   expect([...kept]).toEqual([['m2', { text: 'second message', attachments: [] }]])
   expect(notices).toEqual([expect.objectContaining({ id: 'm2', rejected: true, kept: { bytes: 14 } })])
+})
+
+it('a refusal goes in front of the text the input held when the message was sent', () => {
+  const held = new Map([['m1', { text: 'fresh', attachments: [] }]])
+  const drafts = registerDraftsIPC({
+    storageDir: () => dir,
+    config: () => config,
+    published: vi.fn(),
+    tabIds: () => ['tab-1'],
+    claimRestore: (_tabId, id) => {
+      const draft = held.get(id)
+      held.delete(id)
+      return draft && { draft, unrestored: [] }
+    },
+    keepRestore: vi.fn(),
+    keptNotice: vi.fn(),
+  })
+  const seed = { text: 'second chat', attachments: [] }
+  const draft = () => call('workspace:draft:get', 'tab-1') as { revision: number; value: unknown }
+  call('workspace:draft:update', 'tab-1', draft().revision, seed)
+  // Sent from other text than the input holds: the input keeps its text.
+  const submissions = { accept: () => true, submissionDraft: () => undefined }
+  expect(acceptSent(submissions, drafts, 'pty-submit-text', ['tab-1', 'fresh', 'm1', { text: 'fresh', attachments: [] }])).toBe(true)
+  expect(draft().value).toEqual(seed)
+  const refusal = { kind: 'event' as const, channel: 'session:submission', args: ['tab-1', { id: 'm1', text: 'fresh', rejected: true, state: 'cancelled' }] }
+  drafts.observe(refusal)
+  drafts.observe(refusal)
+  expect(draft().value).toEqual({ text: 'fresh\nsecond chat', attachments: [] })
 })
 
 it('a stale revision is refused, and a closed chat takes its draft with it', () => {
