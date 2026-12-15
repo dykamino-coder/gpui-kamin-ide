@@ -35,6 +35,7 @@ jobs:
       bridge_extension: ${{ steps.changes.outputs.bridge_extension }}
       bridge_webview: ${{ steps.changes.outputs.bridge_webview }}
       bridge_workspace: ${{ steps.changes.outputs.bridge_workspace }}
+      bridge_imports: ${{ steps.changes.outputs.bridge_imports }}
       rust: ${{ steps.changes.outputs.rust }}
       vendor: ${{ steps.changes.outputs.vendor }}
       vendor_taffy: ${{ steps.changes.outputs.vendor_taffy }}
@@ -113,6 +114,7 @@ jobs:
           set_scope bridge_extension '^(extensions/claude-bridge/(extension/|server/|webview/shared/types\.ts$|webview/src/lib/model-options\.ts$)|builtin-extensions/claude-bridge/(extension\.js|package\.json)$|src/kamin-host/rolling-log\.ts$)'
           set_scope bridge_webview '^(extensions/claude-bridge/(webview|browser-client)/|extensions/claude-bridge/server/src/ui/src/lib/terminal-console/|builtin-extensions/claude-bridge/((chat|tools|customize)\.html|pages/.*)$)'
           set_scope bridge_workspace '^(extensions/claude-bridge/(workspace|extension|webview|browser-client|server)/|src/kamin-host/services/(pty[^/]*\.ts|shells\.ts)$|package(-lock)?\.json$|\.github/workflows/bridge-workspace\.yml$)'
+          set_scope bridge_imports '^(extensions/claude-bridge/(server|extension|webview|workspace|browser-client)/|scripts/ci/bridge-app-imports|package(-lock)?\.json$)'
           set_scope rust '^(Cargo\.(toml|lock)$|rust-toolchain(\.toml)?$|\.cargo/|crates/|vendor/|scripts/(check_(event_routing|conventions|engine_test_support)|fetch_main_baseline|test_fetch_main_baseline|ci/(build_main_baseline|test_build_main_baseline))\.py$|(clippy|rustfmt)\.toml$)'
           set_scope vendor '^(vendor/|rust-toolchain\.toml$)'
           set_scope vendor_taffy '^(vendor/taffy/|vendor/taffy-kaminide\.patch$|rust-toolchain\.toml$)'
@@ -391,6 +393,39 @@ jobs:
       - run: npm run test:parity
       - run: npm run test:acceptance
       - run: npm run build
+
+  # The Bridge applications may not import each other's files. The existing
+  # imports are a committed list that can only shrink (ARCHITECTURE.md).
+  bridge-app-imports:
+    name: Bridge application imports
+    needs: scope
+    if: needs.scope.outputs.bridge_imports == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # The root package pins the TypeScript compiler the check reads sources with.
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test import extraction, resolution and the shrinking baseline
+        run: node --test scripts/ci/bridge-app-imports.test.mjs
+
+      - name: Enforce the cross-application import baseline
+        env:
+          BASE_SHA: ${{ needs.scope.outputs.base_sha }}
+        run: node scripts/ci/bridge-app-imports.mjs --base "$BASE_SHA"
 
   html-layer-imports:
     name: HTML layer imports
@@ -984,6 +1019,7 @@ jobs:
       - bridge-extension
       - bridge-webview
       - bridge-workspace
+      - bridge-app-imports
       - rust-lint
       - rust-windows
       - html-layer-imports
@@ -1006,6 +1042,7 @@ jobs:
           EXTENSION_RESULT: ${{ needs.bridge-extension.result }}
           WEBVIEW_RESULT: ${{ needs.bridge-webview.result }}
           WORKSPACE_RESULT: ${{ needs.bridge-workspace.result }}
+          APP_IMPORTS_RESULT: ${{ needs.bridge-app-imports.result }}
           RUST_LINT_RESULT: ${{ needs.rust-lint.result }}
           RUST_RESULT: ${{ needs.rust-windows.result }}
           HTML_LAYERS_RESULT: ${{ needs.html-layer-imports.result }}
@@ -1026,6 +1063,7 @@ jobs:
             "$EXTENSION_RESULT" \
             "$WEBVIEW_RESULT" \
             "$WORKSPACE_RESULT" \
+            "$APP_IMPORTS_RESULT" \
             "$RUST_LINT_RESULT" \
             "$RUST_RESULT" \
             "$HTML_LAYERS_RESULT" \
