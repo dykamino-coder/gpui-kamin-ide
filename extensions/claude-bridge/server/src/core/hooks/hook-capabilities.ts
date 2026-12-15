@@ -1,7 +1,7 @@
 // Execution support, not just names supported by a CLI. See HOOK-CAPABILITIES.md
 // for the installed-client evidence and deliberately unconnected transports.
 import type { AgentEngineId } from '../../shared/agent-events'
-import { hookExecutionMode, isHookEvent, TOOL_HOOK_EVENTS, type HookMode } from '../../shared/hook-events'
+import { hookSupport, isHookEvent, TOOL_HOOK_EVENTS, type HookCell, type HookMode } from '../../shared/hook-events'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource } from './types'
 import { parseRule, supportsArguments } from './hook-condition'
 
@@ -16,6 +16,8 @@ export interface HookCapability {
   source: string
   input: string
   output: string
+  /** The table's cell: the event's source, fields, decision and check. */
+  cell: HookCell
 }
 const profiles = {
   claude: {
@@ -65,13 +67,14 @@ const nativeNames: Partial<Record<AgentEngineId, Partial<Record<HookEvent, strin
 
 export function hookCapability(engine: AgentEngineId, event: HookEvent): HookCapability {
   const profile = profiles[engine]
-  const mode = hookExecutionMode(engine, event)
+  const cell = hookSupport(engine, event)
   return {
-    mode,
-    nativeEvent: nativeNames[engine]?.[event] ?? (mode === 'native' ? event : undefined),
+    mode: cell.mode,
+    nativeEvent: nativeNames[engine]?.[event] ?? (cell.mode === 'native' ? event : undefined),
     source: profile.source,
     input: profile.input,
     output: profile.output,
+    cell,
   }
 }
 
@@ -95,7 +98,7 @@ function incompatibility(
   handler: HookHandler,
   source: HookSource,
 ): string | undefined {
-  const mode = hookExecutionMode(engine, event)
+  const mode = hookSupport(engine, event).mode
   if (mode === 'unavailable') return 'this engine has no equivalent event'
   const clientSource =
     source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
