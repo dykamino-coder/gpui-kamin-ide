@@ -97,7 +97,7 @@ import { RestartFailedError } from './session-restart-error'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
 import type { CarriedSubmission } from './cli-submissions'
-import { conversationIdentityStamp } from './session-conversation-identity'
+import { continueConversationIdentity, conversationIdentityStamp } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
 import { holdSessionPublication } from './session-publication'
@@ -439,9 +439,10 @@ async function createAdmittedSession(
     signal,
     host: {
       register: (session) => {
-        // The core names the engine of every session it registers: a driver
-        // never leaves it unset to be read as Claude later.
+        // The core names every session's engine (a driver never leaves it to be read as Claude).
         session.engine = driver.id
+        // A switched chat's next identity takes over the history entry of the one it replaces.
+        if (config.replaces) continueConversationIdentity(session, config.replaces)
         sessions.set(session.id, session)
         startMcpTaskDelivery(() => [...sessions.values()])
         registered(session)

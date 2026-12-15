@@ -1,21 +1,25 @@
 // Unified session title authority shared by all three engines.
 //
 // Precedence (highest wins):
-//   custom   (3) — explicit user /rename <name> or native custom-title / Codex thread.name
+//   custom   (4) — explicit user /rename <name> or native custom-title / Codex thread.name
+//   prompt   (3) — the user's first prompt in the chat (the first one wins)
 //   ai       (2) — engine-generated title (Claude ai-title, Antigravity summary DB)
 //   osc      (1) — PTY OSC 0/2 terminal title
 //   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
 
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import { isMainChatUserEntry, userText } from '../../shared/transcript-roles'
+import { withoutContextBlocks } from '../engine/handoff'
 
-export type TitleSource = 'fallback' | 'osc' | 'ai' | 'custom'
+export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'
 
 const SOURCE_RANK: Record<TitleSource, number> = {
   fallback: 0,
   osc: 1,
   ai: 2,
-  custom: 3,
+  prompt: 3,
+  custom: 4,
 }
 
 interface TitleState {
@@ -63,6 +67,8 @@ export function acceptSessionTitle(session: PtySession, rawTitle: unknown, sourc
   if (!title) return null
   const rank = SOURCE_RANK[source]
   const current = titleStates.get(session)
+  // The first prompt names the chat; later prompts do not rename it.
+  if (current?.source === 'prompt' && source === 'prompt') return null
   if (current && rank < current.rank) return null
   if (current && current.title === title && current.rank === rank && session.sessionTitle === title) return null
   const changed = session.sessionTitle !== title
@@ -131,9 +137,51 @@ export function carrySessionTitle(
   publish(to, state.title, state.source)
 }
 
+function stripNoise(text: string): string {
+  return text
+    .replace(/<bridge_session_context>[\s\S]*?<\/bridge_session_context>/g, ' ')
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** A short title from free text: its first sentence or clause, about 60
+ *  characters on a word boundary. Null for a command (`/name`) or no text. */
+export function titleSnippet(raw: string): string | null {
+  const cleaned = stripNoise(raw)
+  if (!cleaned || cleaned.startsWith('/')) return null
+  const firstLine = cleaned.split(/[\r\n.!?]+/)[0]?.trim() ?? cleaned
+  const words = firstLine.split(/\s+/).filter(Boolean)
+  if (!words.length) return null
+  let out = ''
+  for (const word of words) {
+    const next = out ? `${out} ${word}` : word
+    if (next.length > 60 && out) break
+    out = next
+    if (out.length >= 48) break
+  }
+  return sanitizeSessionTitle(out)
+}
+
+/** The title a record gives the chat when it is the user's own prompt: the one
+ *  rule for every engine. A peer's message, a tool result, a meta or compact
+ *  row and the context Bridge adds to a prompt (an engine switch's history
+ *  among it) are not the user's words. */
+export function promptTitle(entry: JsonlEntry): string | null {
+  if (!isMainChatUserEntry(entry)) return null
+  return titleSnippet(withoutContextBlocks(userText(entry.message?.content)))
+}
+
 /** Extract a title update from a native/unified JSONL transcript record. */
 export function extractTranscriptTitle(entry: JsonlEntry): { title: string; source: TitleSource } | null {
   const raw = entry as unknown as Record<string, unknown>
+  if (entry.type === 'user') {
+    const title = promptTitle(entry)
+    return title ? { title, source: 'prompt' } : null
+  }
   if (entry.type === 'custom-title') {
     const title = sanitizeSessionTitle(raw.customTitle)
     return title ? { title, source: 'custom' } : null
