@@ -13,6 +13,7 @@ const bridgePackages = {
     builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/fixtures)?$/ }, args => ({
       path: path.resolve('../packages/submission-contract', args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
     }))
+    builder.onResolve({ filter: /^@kamin\/bridge-client$/ }, () => ({ path: path.resolve('../packages/client/index.ts') }))
   },
 }
 
