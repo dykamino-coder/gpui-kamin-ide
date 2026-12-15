@@ -49425,6 +49425,16 @@ var FrameIdentity = class {
   }
 };
 
+// src/main/ws/segment-index-cache.ts
+function mergeSegmentIndex(prev, index) {
+  if (!index || !prev) return index;
+  return {
+    ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.childAgents && { childAgents: prev.childAgents },
+    ...index
+  };
+}
+
 // ../server/src/shared/permission-policy.ts
 var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
 var PERMISSION_OPTIONS = [
@@ -55818,7 +55828,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       isRendererMuted: () => this.rendererMuted,
       setSegmentIndex: (index) => {
-        this.lastSegmentIndex = index && this.lastSegmentIndex?.agentRows ? { agentRows: this.lastSegmentIndex.agentRows, ...index } : index;
+        this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index);
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
