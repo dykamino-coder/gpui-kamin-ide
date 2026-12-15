@@ -121,6 +121,15 @@ describe('Claude permission mode in the running CLI', () => {
     expect(cli.keys).toHaveLength(2)
   })
 
+  it('answers a second pick during a change itself, never by a restart under it', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    const first = changeClaudeModeInPlace(session, 'plan')
+    expect(await changeClaudeModeInPlace(session, 'dontAsk')).toBe(true)
+    expect(await first).toBe(true)
+    expect(cli.mode()).toBe('plan')
+    expect(cli.keys).toHaveLength(4)
+  })
+
   it('presses nothing while the chat is not idle at its prompt', async () => {
     h.idle = false
     const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)

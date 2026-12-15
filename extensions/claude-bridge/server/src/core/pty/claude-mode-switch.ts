@@ -80,7 +80,7 @@ export function attachClaudeModeControl(
 function claudeModeInPlace(session: PtySession, mode: string): boolean {
   const facts = capabilitiesOf(session.engine)?.modeSwitchInPlace
   const control = controls.get(session)
-  if (!facts || !control?.current || switching.has(session)) return false
+  if (!facts || !control?.current) return false
   const reachable = facts.always.includes(mode) || (facts.bypassLaunch.includes(mode) && claudeBypassLaunched(session))
   return reachable && modeChangeIdle(session, true)
 }
@@ -88,6 +88,11 @@ function claudeModeInPlace(session: PtySession, mode: string): boolean {
 /** The chat's pick, applied in the running CLI and kept for its later launches
  *  and cold resume as a restart would keep it. False: not changed in place. */
 export async function changeClaudeModeInPlace(session: PtySession, mode: ClaudeMode): Promise<boolean> {
+  // One change at a time: a second pick never restarts the CLI under the first.
+  if (switching.has(session)) {
+    publishClaudePermissions(session, 'The previous mode change is still being applied.')
+    return true
+  }
   if (!claudeModeInPlace(session, mode)) return false
   // Read before the steps: they pass other modes on the way.
   const bypassBefore = bypassBeforePlan(session, mode)
