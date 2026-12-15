@@ -850,7 +850,7 @@ export class ConnectionManager {
     else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false)
       if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
-      this.hookSyncFailed = !ready
+      this.noteSync(ready)
     }
     const host = catalog?.current
     // The chat paints its mirror independently. A delta alone cannot seed the Agents panel.
@@ -910,12 +910,9 @@ export class ConnectionManager {
         workspacePermission: this.permissionMode,
         ...(model ? { model } : {}),
         ...(effort && engine === this.engine ? { effort } : {}),
-        ...(this.prepareHookSnapshot
-          ? {
-              codexHookProtocol: 1 as const,
-              hookSyncFailed: this.hookSyncFailed,
-            }
-          : {}),
+        ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
+        // One server session per tab: the server continues or ends the one this tab had.
+        ...(this.authenticatedSessionId ? { previousSessionId: this.authenticatedSessionId } : {}),
         token: this.config.token,
         cwd: this.config.cwd,
         cols: 120,
@@ -947,10 +944,18 @@ export class ConnectionManager {
       .catch(() => false)
       .then((ready) => {
         if (this.configWait !== wait) return
-        this.hookSyncFailed = !ready
+        this.noteSync(ready)
         wait.result = { hookSyncFailed: !ready, codexHookProtocol: 1 }
         this.sendConfigReady()
       })
+  }
+
+  /** The status shows a failed upload until a later one (server retries) succeeds; sending never waits. */
+  private noteSync(ready: boolean): void {
+    if (this.hookSyncFailed === !ready) return
+    this.hookSyncFailed = !ready
+    this.stateRevision++
+    this.window.webContents.send('connection-state-changed', this.tabId, this.getState())
   }
 
   private sendConfigReady(): void {
@@ -1435,13 +1440,8 @@ export class ConnectionManager {
   /** Returns current connection state. Maps ExtendedConnectionState to
    *  ConnectionState for IPC compatibility. */
   getState(): ConnectionState {
-    return toRendererConnectionState(
-      this.state,
-      this.stateAuthority,
-      this.stateAuthorityGeneration,
-      this.stateAuthoritySequence,
-      this.stateRevision,
-    )
+    return toRendererConnectionState(this.state, this.stateAuthority, this.stateAuthorityGeneration,
+      this.stateAuthoritySequence, this.stateRevision, this.hookSyncFailed)
   }
 
   /** Returns internal extended state (includes 'authenticated'). */

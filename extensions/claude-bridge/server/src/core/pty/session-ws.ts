@@ -6,11 +6,8 @@ import {
   registerSubmission,
   submissionContext,
 } from './submission-receipts'
-import {
-  acknowledgeConversationIdentity,
-  conversationIdentityStamp,
-  declareConversationIdentity,
-} from './session-conversation-identity'
+import { acknowledgeConversationIdentity, conversationIdentityStamp } from './session-conversation-identity'
+import { attachLiveSession, claimPreviousSession } from './session-ws-live'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
 // ============================================================================
@@ -76,13 +73,11 @@ import type { ClientToServerMsg } from '../types/ws'
 import type { PtySession } from '../types/pty'
 import { OpeningAgentPreview } from './opening-agent-preview'
 import { ConfigMailbox, configPendingOpening } from './session-ws-opening'
-import { synchronizeAttachedSession } from './session-attach-configuration'
 import {
   createSession,
   destroySession,
   detachGraceMs,
   detachSession,
-  reattachSession,
   findSessionByConversation,
   followCompactLinks,
   writeInput,
@@ -124,8 +119,8 @@ import { EngineConfigurationError, type SettingsOutcome } from './engine-driver'
 import { deferSettings } from './deferred-settings'
 import { bridgeWrite } from './bridge-command-journal'
 import { EngineDisabledError } from '../engine/engine-enablement'
-import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
-import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
+import { replaceRegisteredTools } from './mcp-tool-notify'
+import { normalizeHostDeclaration } from './host-declaration'
 import { noteSegmentModel } from '../conversation/conversation'
 import { recordInPlaceModelSwitch } from './model-switch-record'
 import { settlePlanApproval } from './plan-approval'
@@ -316,6 +311,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         })
     }
     const configMailbox = new ConfigMailbox()
+    const liveAttach = { ws, mailbox: configMailbox, sockets: sessionWsMap, tokenSockets: tokenWsMap, broadcastTree }
     // Why the chat has no session after a restart that could start neither the
     // new nor the previous settings: messages that waited for it are refused
     // with this text, not with a fatal 'Not authenticated'.
@@ -917,6 +913,22 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 : null
               if (!ownsStartup(operation)) return
               const sameEngine = !requested || engineChoice?.engine === requested
+              const model = sameEngine && isSafeModelId(msg.model) ? msg.model : undefined
+              const previous = claimPreviousSession({
+                previousSessionId: msg.previousSessionId,
+                tokenId: resolved.tokenId,
+                ws,
+                holder: sessionWsMap.get(String(msg.previousSessionId)),
+                want: { engine: engineChoice?.engine ?? 'claude', cwd: msg.cwd || '', model },
+              })
+              if (previous) {
+                authenticatedSessionId = previous.id
+                authenticatedUser = resolved.userName
+                authenticatedTokenId = resolved.tokenId
+                const created = engineChoice?.notice ? { engineNotice: engineChoice.notice } : undefined
+                attachLiveSession({ ...liveAttach, live: previous, msg, tokenId: resolved.tokenId, created })
+                break
+              }
               const bearerHash = tokenHash(msg.token)
               const session = await createSession(ws, resolved.userName, resolved.tokenId, {
                 // Explicit per chat: clients send the user's main agent (agent:preferences).
@@ -928,7 +940,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 // Model and effort belong to the requested engine, even when both support the same level.
                 effort:
                   sameEngine && typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
-                ...(sameEngine && isSafeModelId(msg.model) ? { model: msg.model } : {}),
+                ...(model ? { model } : {}),
                 basePrompt: msg.basePrompt,
                 ...thinkingDisplayChoice(msg.thinkingDisplay),
                 transcriptMirrorDir: msg.transcriptMirrorDir,
@@ -1279,90 +1291,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (!ownsStartup(operation)) return
             const live = findSessionByConversation(resolved.tokenId, msg.conversationId)
             if (live) {
-              if (msg.basePrompt !== undefined) applyBasePromptUpdate(live, msg.basePrompt)
               lifecycleLog('resume_reuse', { sessionId: live.id, resumeConversationId: msg.conversationId })
               resumeEnd = 'reused'
-              const oldWs = sessionWsMap.get(live.id)
-              sessionWsMap.set(live.id, ws)
-              if (oldWs && oldWs !== ws) {
-                // Steal: a zombie WS is still bound (half-open socket) — close
-                // it; its close handler is a no-op because the map no longer
-                // points at it (stale-ws guard below).
-                try {
-                  oldWs.close(4003, 'Session reattached from another client')
-                } catch {
-                  /* ignore */
-                }
-              }
-
               authenticatedSessionId = live.id
               authenticatedUser = resolved.userName
               authenticatedTokenId = resolved.tokenId
-              sessionWsMap.set(live.id, ws)
-              if (!tokenWsMap.has(resolved.tokenId)) tokenWsMap.set(resolved.tokenId, new Set())
-              tokenWsMap.get(resolved.tokenId)!.add(ws)
-
-              // reattach does NOT recreate the session, so refresh the negotiated
-              // stream protocol from THIS client (an old client reattaching a
-              // session first created by a new one, or vice-versa, must get the
-              // mode it actually supports).
-              live.streamProtocol = msg.protocolVersion ?? 0
-
-              // The declaration belongs to the attached client as well: a different
-              // host kind changes which built-in tools the reused CLI may see.
-              const declared = normalizeHostDeclaration(msg.host)
-              const hostChanged = !sameHostDeclaration(live.host, declared)
-              live.host = declared
-
-              ws.send(
-                JSON.stringify({
-                  type: 'session:created',
-                  sessionEndProtocol: 1,
-                  inputBytes: INPUT_BUDGET.bytes,
-                  sessionId: live.id,
-                  mcpTaskOwner: live.mcpEndpoint?.id,
-                  codexCollaboration: codexBinding(live)?.agent.collaboration,
-                  effort: live.effort,
-                  model: live.model,
-                  settingsDir: live.settingsDir,
-                  reattached: true,
-                  engine: live.engine ?? 'claude',
-                }),
-              )
-              synchronizeAttachedSession({
-                session: live,
-                ws,
-                mailbox: configMailbox,
-                config: msg,
-                permission: workspacePermission(msg.workspacePermission),
-                owns: () =>
-                  getSession(live.id) === live && sessionWsMap.get(live.id) === ws && ws.readyState === ws.OPEN,
-              })
-              // The replayed PTY buffer must follow session:created.
-              reattachSession(live, ws)
-              void sendAgentPreferences(ws, resolved.tokenId)
-              publishClaudePermissions(live)
-              if (msg.externalTools && Array.isArray(msg.externalTools)) {
-                // The reused CLI keeps its MCP connection: announce a changed
-                // catalog instead of silently swapping the snapshot.
-                replaceRegisteredTools(live, msg.externalTools, 'reattach')
-              }
-              if (hostChanged && live.mcpInitialized) notifyToolListChanged(live.id)
-
-              if (live.cliConversationId) {
-                lifecycleLog('conversation_id', {
-                  sessionId: live.id,
-                  conversationId: live.cliConversationId,
-                  previousConversationId: msg.conversationId,
-                  idSource: 'reattach',
-                })
-                declareConversationIdentity(live, live.cliConversationId)
-              }
-              // Re-emit the full transcript so the fresh client rebuilds its
-              // chat state (same contract as a real resume).
-              live.jsonlWatcher?.replayAll?.(msg.history)
-
-              broadcastTree(resolved.tokenId)
+              attachLiveSession({ ...liveAttach, live, msg, tokenId: resolved.tokenId })
               debugLog('Session reattached via WS', {
                 sessionId: live.id,
                 conversationId: msg.conversationId,

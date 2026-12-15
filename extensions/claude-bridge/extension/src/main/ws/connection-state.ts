@@ -9,6 +9,7 @@ export function toRendererConnectionState(
   authorityGeneration: number,
   authoritySequence: number,
   revision: number,
+  workspaceSyncFailed = false,
 ): ConnectionState {
   return {
     status: state.status === 'authenticated' ? 'connected'
@@ -30,5 +31,6 @@ export function toRendererConnectionState(
     // unknown cause downstream (INC-2026-0027).
     closeCode: state.closeCode,
     inputBytes: state.inputBytes,
+    ...(workspaceSyncFailed ? { workspaceSyncFailed } : {}),
   }
 }
