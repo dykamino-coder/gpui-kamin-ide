@@ -14,8 +14,8 @@
 //     and the header is not written to CODEX_HOME (rollouts, sqlite, config).
 //
 // Provider image generation and web search are available alongside Bridge MCP.
-// Local view_image, shell and exec stay off. Astra agents require a per-token opt-in.
-// The patched model catalog removes apply_patch (model-catalog.ts).
+// Local view_image, shell and exec stay off. Subagents follow each model's
+// catalog capability. The patched model catalog removes apply_patch (model-catalog.ts).
 // ============================================================================
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
@@ -36,10 +36,10 @@ export const CODEX_DISABLED_FEATURES = [
   'plugins',
   'browser_use',
   'computer_use',
-  // Subagent tools are off through `agents.enabled` (codexLockdownConfig).
-  // `multi_agent` itself is deprecated since 0.168: setting it in config.toml
-  // makes every thread start with a deprecation warning. An enabled
-  // `multi_agent_v2` would override `agents.enabled`, so it is pinned off.
+  // Subagents are on through `agents.enabled` (codexLockdownConfig); each
+  // model's catalog `multi_agent_version` picks its runtime. An enabled
+  // `multi_agent_v2` would force v2 onto every model, so it is pinned off.
+  // `multi_agent` itself is deprecated since 0.168 and left at its default.
   'multi_agent_v2',
   'memories',
   'hooks',
@@ -79,7 +79,7 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
     web_search: options.webSearch ?? 'live',
     model_catalog_json: options.catalogPath,
     features: { ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])), image_generation: true },
-    agents: { enabled: false },
+    agents: { enabled: true },
   }
 }
 

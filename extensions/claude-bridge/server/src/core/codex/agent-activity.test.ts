@@ -4,7 +4,7 @@ import { CodexTranscriptProjector } from './transcript'
 import { followActivity } from './follow-activity'
 import type { CodexAgentSession } from './codex-session'
 
-function fixture() {
+function fixture(parents: Record<string, string> = {}) {
   let parent!: (event: AgentEvent) => void
   let child!: (id: string, event: AgentEvent) => void
   const stream = {
@@ -17,14 +17,19 @@ function fixture() {
       subscribe: (cb: typeof child) => {
         child = cb
       },
+      parentOf: (id: string) => parents[id],
+      get ids() {
+        return Object.keys(parents)
+      },
     },
   } as unknown as CodexAgentSession
   const projector = new CodexTranscriptProjector()
   const rows: unknown[] = []
+  const childRows: Array<[string, AgentEvent]> = []
   followActivity(
     stream,
     (e) => rows.push(...projector.project(e)),
-    () => {},
+    (id, e) => childRows.push([id, e]),
   )
   const activity = (kind: string, thread = 'reader') =>
     parent({
@@ -38,8 +43,42 @@ function fixture() {
     })
   const end = (status: 'failed' | 'interrupted' | 'completed', id = 'reader') =>
     child(id, { kind: 'turn.completed', threadId: id, turnId: 'sub', at: 45, status })
-  return { rows, activity, end }
+  return { rows, childRows, activity, end }
 }
+
+// A v1 runtime (collabAgentToolCall only) reports no subAgentActivity: each
+// child turn's end is the notice, given to the thread that spawned the child.
+it.each(['completed', 'interrupted'] as const)('ends a v1 child %s in the transcript of its own parent', (status) => {
+  const { rows, childRows, end } = fixture({ v1: 'parent', nested: 'v1' })
+  end(status, 'v1')
+  expect(rows.at(-1)).toMatchObject({
+    subtype: 'task_notification',
+    task_id: 'v1',
+    status: status === 'completed' ? 'completed' : 'stopped',
+  })
+  end(status, 'nested')
+  const [owner, notice] = childRows.at(-1)!
+  expect(owner).toBe('v1')
+  expect(notice).toMatchObject({ kind: 'notice', threadId: 'v1', activity: { thread: 'nested', kind: status } })
+})
+
+it('names the one thread a spawn started on its receipt, as Claude’s background Agent does', () => {
+  const projector = new CodexTranscriptProjector()
+  const spawn = (agents: string[]) =>
+    projector.project({
+      kind: 'tool.completed',
+      threadId: 't',
+      at: 1,
+      id: 'call-' + agents.length,
+      turnId: 'turn',
+      tool: { source: 'builtin', name: 'agent:spawnAgent' },
+      input: { agents },
+      status: 'completed',
+      output: [{ type: 'text', text: 'agent_id: x' }],
+    })[1]?.message?.content as unknown as Array<Record<string, unknown>>
+  expect(spawn(['child'])[0]).toMatchObject({ type: 'tool_result', asyncAgentId: 'child' })
+  expect(spawn(['a', 'b'])[0]).not.toHaveProperty('asyncAgentId')
+})
 
 it.each([
   ['interrupted', 'stopped'],

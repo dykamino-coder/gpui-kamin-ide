@@ -27,7 +27,8 @@ import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
 import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
 import { readHistoryPage } from './jsonl-page'
-import { SegmentIndexBuilder, type SegmentIndex } from './segment-index'
+import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
+import { ChildAgentIndex } from './child-agent-index'
 import { readJsonlLines, readRange } from './jsonl-lines'
 import { TranscriptTail } from './jsonl-tail'
 import {
@@ -316,8 +317,9 @@ export class JsonlWatcher {
   }
 
   private async scanSubagentFiles(live: () => boolean, send: SubagentSender): Promise<void> {
-    // Paged clients explicitly subscribe to the reader they opened. Directory
-    // discovery must not replay hundreds of unrelated transcripts in the background.
+    // Paged clients subscribe to the reader they opened: no background replay of unrelated
+    // transcripts. The bounded child index tells them about every child instead.
+    if (this.history?.mode === 'paged' && (await this.children.scan(this.childDir(), live))) this.announceIndexSoon()
     if (this.history?.mode === 'paged' && !this.activeSubagentId) return
     // Retire watchers for subagents that finished (JSONL is append-only +
     // terminal, so no growth for SUBAGENT_RETIRE_MS means done). Without this
@@ -355,16 +357,8 @@ export class JsonlWatcher {
     }
 
     if (!live()) return
-    if (!this.filePath || !this.slugDir) {
-      if (!this.loggedScanSkip) {
-        this.loggedScanSkip = true
-        console.log(`[subagent] scan skip: filePath=${!!this.filePath} slugDir=${!!this.slugDir}`)
-      }
-      return
-    }
-
-    const conversationId = path.basename(this.filePath, '.jsonl')
-    const subagentsDir = this.subagentsDirOf?.() ?? path.join(this.slugDir, conversationId, 'subagents')
+    const subagentsDir = this.childDir()
+    if (!subagentsDir) return this.logScanOnce(`scan skip: filePath=${!!this.filePath} slugDir=${!!this.slugDir}`)
 
     const target =
       this.history?.mode === 'paged' && this.activeSubagentId
@@ -388,17 +382,10 @@ export class JsonlWatcher {
     try {
       files = this.history?.mode === 'paged' ? [`${target}.jsonl`] : await fsp.readdir(subagentsDir)
     } catch {
-      if (!this.loggedScanSkip) {
-        this.loggedScanSkip = true
-        console.log(`[subagent] scan: no dir ${subagentsDir}`)
-      }
-      return
+      return this.logScanOnce(`scan: no dir ${subagentsDir}`)
     }
     if (!live()) return
-    if (!this.loggedScanSkip) {
-      this.loggedScanSkip = true
-      console.log(`[subagent] scan: ${files.length} files in ${subagentsDir}`)
-    }
+    this.logScanOnce(`scan: ${files.length} files in ${subagentsDir}`)
     try {
       for (const file of files) {
         if (!live()) return
@@ -476,8 +463,21 @@ export class JsonlWatcher {
     }, 4000)
   }
 
+  /** `subagents/` beside the transcript, where every engine's child journals live. */
+  private childDir(): string | null {
+    if (!this.filePath || !this.slugDir) return null
+    return this.subagentsDirOf?.() ?? path.join(this.slugDir, path.basename(this.filePath, '.jsonl'), 'subagents')
+  }
+
+  private logScanOnce(text: string): void {
+    if (this.loggedScanSkip) return
+    this.loggedScanSkip = true
+    console.log(`[subagent] ${text}`)
+  }
+
   private activeSubagentId: string | null = null
   private readonly subagentFiles = new SubagentFiles()
+  private readonly children = new ChildAgentIndex()
 
   private stopSubagentWatchers(): void {
     this.subagentGeneration++
@@ -927,7 +927,7 @@ export class JsonlWatcher {
         const gen = this.replayGen
         const signal = this.replayAbort?.signal
         const live = () => !this.stopped && this.filePath === filePath && this.replayGen === gen
-        const builder = this.indexBuilder?.clone() ?? new SegmentIndexBuilder()
+        const builder = this.indexBuilder?.clone() ?? new SegmentIndexBuilder(this.children)
         const start = this.indexBuilder ? this.indexOffset : 0
         let end = start
         try {
@@ -1206,7 +1206,7 @@ export class JsonlWatcher {
       // stats hooks (which need file order) and the segment index, and only
       // its byte range is kept.
       const idx = new RecordIndex()
-      const builder = new SegmentIndexBuilder()
+      const builder = new SegmentIndexBuilder(this.children)
       const bounds: number[] = []
       let endPos = 0
       for await (const line of readJsonlLines(filePath, { signal, end: stat.size })) {
