@@ -58081,12 +58081,12 @@ function withReturned(draft, returned, block) {
 }
 var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
 var NEWER_INPUT = "the input holds what was written after this message was sent";
-function returnInto(draft, returned, block, asked) {
+function returnInto(draft, returned, block, asked, unedited = false) {
   if (!asked) {
     if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: "held" };
     const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments;
     const empty4 = !draft.text.trim() && !draft.attachments.length;
-    if (!empty4 && !untouched) return { verdict: "keep" };
+    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
     if (empty4 && draft.text) draft = { text: "", attachments: draft.attachments };
   }
   return { verdict: "put", ...withReturned(draft, returned, block) };
@@ -58147,17 +58147,27 @@ var WorkspaceRefusalRestores = class {
   /** Open tabs seen here, each under the owner of its draft. */
   tabs = /* @__PURE__ */ new Map();
   blocks = /* @__PURE__ */ new Map();
+  /** The draft revision of its owner when each message was sent (bounded). */
+  sentAt = /* @__PURE__ */ new Map();
   owner(tabId) {
     const owner = this.drafts.owner?.(tabId) ?? tabId;
     this.tabs.set(tabId, owner);
     return owner;
   }
+  /** A message of the tab was accepted for sending: its draft's revision now
+   *  tells later whether anything in the draft was written after the send. */
+  sent(tabId, id) {
+    const key2 = JSON.stringify([this.owner(tabId), id]);
+    this.sentAt.delete(key2);
+    this.sentAt.set(key2, this.drafts.get(tabId).revision);
+    if (this.sentAt.size > 4096) this.sentAt.delete(this.sentAt.keys().next().value);
+  }
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  put(tabId, value2, batch, asked) {
+  put(tabId, value2, batch, asked, sentAt) {
     const owner = this.owner(tabId);
     const state = this.drafts.get(tabId);
-    const next = returnInto(state.value, value2, this.blocks.get(owner), asked);
+    const next = returnInto(state.value, value2, this.blocks.get(owner), asked, state.revision === sentAt);
     if (next.verdict === "held") return "put";
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
@@ -58211,18 +58221,23 @@ var WorkspaceRefusalRestores = class {
     if (frame.channel === "tab:closed") {
       const tabId2 = frame.args[0];
       if (typeof tabId2 !== "string") return;
-      const owner = this.tabs.get(tabId2) ?? tabId2;
+      const owner2 = this.tabs.get(tabId2) ?? tabId2;
       this.tabs.delete(tabId2);
-      if ([...this.tabs.values()].includes(owner)) return;
-      this.blocks.delete(owner);
-      this.once.forget(owner);
+      if ([...this.tabs.values()].includes(owner2)) return;
+      this.blocks.delete(owner2);
+      this.once.forget(owner2);
+      for (const key2 of this.sentAt.keys()) if (JSON.parse(key2)[0] === owner2) this.sentAt.delete(key2);
       return;
     }
     if (frame.channel !== "session:submission") return;
     const [tabId, update] = frame.args;
     if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
     if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== void 0) return;
-    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(this.owner(tabId), update.id)) return;
+    const owner = this.owner(tabId);
+    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner, update.id)) return;
+    const sentKey = JSON.stringify([owner, update.id]);
+    const sentAt = this.sentAt.get(sentKey);
+    this.sentAt.delete(sentKey);
     this.returning(tabId);
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
     if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored));
@@ -58231,7 +58246,7 @@ var WorkspaceRefusalRestores = class {
     const batch = { kind: "refusal", ids: [update.id] };
     let reason;
     try {
-      const put = this.put(tabId, value2, batch, false);
+      const put = this.put(tabId, value2, batch, false, sentAt);
       if (put === "put" || put === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") return;
       reason = put === "keep" ? NEWER_INPUT : "the input changed meanwhile";
     } catch (error) {
@@ -58336,6 +58351,7 @@ function registerDraftsIPC(ctx) {
       for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
     },
     observe: (frame) => refusals.observe(frame),
+    sent: (tabId, id) => guard("note a sent message", () => refusals.sent(tabId, id)),
     returned: (tabId) => drafts().returned(chats.key(tabId)),
     returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
     chat: (tabId) => chats.key(tabId),
@@ -58391,6 +58407,7 @@ function acceptSent(submissions, drafts, channel, args) {
   const accepted = submissions.accept({ kind: "send", channel, args }, draft);
   if (accepted && draft) drafts?.clearSent(tabId, draft);
   else if (accepted && source) drafts?.expectSent?.(tabId, source);
+  if (accepted && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
   return accepted;
 }
 function bindSentDrafts(submissions, drafts) {
