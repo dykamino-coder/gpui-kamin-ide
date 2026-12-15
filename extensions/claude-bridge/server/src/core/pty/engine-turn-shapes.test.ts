@@ -12,10 +12,7 @@ import { GATE_TRACE, loadTrace, notifications, threadByPrompt } from '../codex/f
 import { CodexEventNormalizer } from '../codex/normalize'
 import { CodexTranscriptProjector } from '../codex/transcript'
 
-const SHAPES = path.resolve(
-  __dirname,
-  '../../../../webview/src/components/jsonl-viewer/__fixtures__/engine-turns.json',
-)
+const SHAPES = path.resolve(__dirname, '../../../../webview/src/components/jsonl-viewer/__fixtures__/engine-turns.json')
 const BOOKKEEPING = new Set(['api_usage', 'engine_cost', 'engine_context'])
 const chatRows = (rows: Array<{ subtype?: unknown }>) => rows.filter((row) => !BOOKKEEPING.has(String(row.subtype)))
 

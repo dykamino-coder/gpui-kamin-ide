@@ -10,7 +10,8 @@ import { CodexEventNormalizer } from '../codex/normalize'
 import { CodexTranscriptProjector } from '../codex/transcript'
 import { AntigravityTranscript } from './antigravity-transcript'
 
-const AGY_QUOTA = 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 58h29m20s.'
+const AGY_QUOTA =
+  'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 58h29m20s.'
 const AGY_RAW = `generating and executing: transport error (ResourceExhausted, HTTP 429): ${AGY_QUOTA}`
 
 function codexFailure(message: string) {
@@ -18,7 +19,11 @@ function codexFailure(message: string) {
   const projector = new CodexTranscriptProjector('/work/ws')
   return [
     normalizer.normalize('error', { threadId: 't', turnId: 'a', willRetry: false, error: { message } }, 1),
-    normalizer.normalize('turn/completed', { threadId: 't', turn: { id: 'a', status: 'failed', items: [], error: { message } } }, 2),
+    normalizer.normalize(
+      'turn/completed',
+      { threadId: 't', turn: { id: 'a', status: 'failed', items: [], error: { message } } },
+      2,
+    ),
   ]
     .flat()
     .flatMap((event) => projector.project(event))
@@ -42,7 +47,11 @@ it('marks an Antigravity quota error as rate_limit, from a failed step and from 
   const transcript = new AntigravityTranscript(input, output, 'native', () => {})
   transcript.note('error', 'error', AGY_RAW)
   transcript.note('tools', 'info', 'note')
-  const rows = fs.readFileSync(output, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const rows = fs
+    .readFileSync(output, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
   const [failure, info] = rows.filter((row) => row.type === 'system')
   expect(failure).toMatchObject({ level: 'error', error: 'rate_limit', content: AGY_RAW })
   expect(info).toMatchObject({ level: 'info', content: 'note' })
