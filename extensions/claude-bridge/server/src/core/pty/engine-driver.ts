@@ -117,7 +117,7 @@ export interface EngineDriver {
       submitted?(): void
       dispose(): void
     }
-    /** Reject reattachment when the host failed to supply a current snapshot. */
+    /** Validate the attached host's snapshot before allowing the next turn. */
     verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
     readonly applyAtIdle?: boolean
     readonly reloadSkillsCommand?: string
@@ -133,8 +133,8 @@ export interface EngineDriver {
    *  (permission-modes.ts). Absent: the chat answers a change as unavailable. */
   readonly permissionModeChange?: 'native' | 'launch'
   /** Brings a live session up to the configuration of a host reattaching to
-   *  it, after `userConfiguration.verifyAttach`. A rejection refuses the
-   *  attach with the error's message. */
+   *  it, after `userConfiguration.verifyAttach`. Failures retry in the background
+   *  while the stream stays attached and the next turn waits. */
   reattach?(session: PtySession, config: SessionConfig): Promise<void>
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'

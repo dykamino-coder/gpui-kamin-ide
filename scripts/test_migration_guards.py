@@ -16,7 +16,6 @@ from migration_write import apply
 # The adapter contract is still exercised on the exact unadapted guard sources
 # of the last revision before that extraction.
 UNADAPTED='3727c9217d0b4f92c914ec6160df55cb1c156b6b'
-ADAPTED='6a97f1d514a2adc41edf7aa7b73b02c8205f951d'
 
 
 def guard_at(revision, name):
@@ -32,19 +31,25 @@ def unadapted(name):
     return guard_at(UNADAPTED, name) if live.endswith(MARKER) else live
 
 
+def assert_live_guards(test, live):
+    test.assertEqual(transform({name:unadapted(name) for name in GUARDS}), live)
+
+
 class LiveGuardTests(unittest.TestCase):
     def test_migration_preserves_live_guards(self):
         live={name:(ROOT/'scripts'/name).read_bytes().decode('utf-8') for name in GUARDS}
-        self.assertEqual(transform(live),live)
+        assert_live_guards(self, live)
+
+    def test_drift_in_each_live_guard_fails(self):
+        live={name:(ROOT/'scripts'/name).read_bytes().decode('utf-8') for name in GUARDS}
+        for name in GUARDS:
+            with self.subTest(name=name), self.assertRaises(AssertionError):
+                assert_live_guards(self, {**live, name: live[name] + '# unexpected guard drift\n'})
 
 
 class GuardPlanTests(unittest.TestCase):
     def setUp(self):
         self.inputs={name:unadapted(name) for name in GUARDS}
-
-    def test_extraction_guards_are_the_adapter_output(self):
-        expected={name:guard_at(ADAPTED, name) for name in GUARDS}
-        self.assertEqual(transform(self.inputs),expected)
 
     def test_transform_preserves_limits_and_uses_phase_inventory(self):
         result=transform(self.inputs)

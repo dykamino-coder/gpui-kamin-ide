@@ -37,8 +37,8 @@ export class ConfigMailbox {
     this.waiter = null
   }
 
-  /** A live CLI has no cliPending phase. Verify the incoming client before
-   * transferring the socket or changing the current session's policy. */
+  /** Request configuration independently of admission to a live stream.
+   * The background synchronizer retries failures before allowing new turns. */
   async forAttach(
     ws: WS,
     msg: Partial<ConfigResult> & { configPending?: true; configOnAttach?: true },

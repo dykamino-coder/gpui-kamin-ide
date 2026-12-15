@@ -4,6 +4,8 @@ import { refreshComponents } from '../sync/sync-client'
 import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import { socketError } from './transport-error'
+import { sessionSocket } from './session-socket'
+import { FrameIdentity } from './frame-identity'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
@@ -188,10 +190,10 @@ export interface DeletionResult {
   ok: boolean
   error?: string
 }
-/** An engine's own cleanup (agy's `conversations clean`) can take a while. */
 const DELETION_TIMEOUT_MS = 60_000
 
 export class ConnectionManager {
+  private readonly frameIdentity = new FrameIdentity()
   private disposed = false
   private helpSnapshots = new SessionHelpSnapshots()
   private submissions = new SubmissionHandoff((update) =>
@@ -740,10 +742,7 @@ export class ConnectionManager {
     const wsUrl = `${base}/ws/session`
 
     try {
-      // A stale WSL relay can accept TCP without answering the HTTP upgrade.
-      // Heartbeats and the session watchdog only start after this handshake.
-      const local = /^wss?:\/\/(?:127\.0\.0\.1|\[::1\])(?=[:/])/i.test(wsUrl)
-      this.ws = new WebSocket(wsUrl, { handshakeTimeout: local ? 4000 : 20_000 })
+      this.ws = sessionSocket(wsUrl)
     } catch (err) {
       this.setState(socketError(err))
       this.scheduleReconnect()
@@ -2332,7 +2331,7 @@ export class ConnectionManager {
     if (msg.type === 'session:activity' || msg.type === 'streaming:entry' || msg.type === 'streaming:delta' || msg.type === 'streaming:status' ||
         msg.type === 'session:model-changed' || msg.type === 'session:codex-collaboration' ||
         msg.type === 'session:claude-permissions' || (msg.type === 'codex:auth' && msg.sessionId !== undefined)) {
-      if (this.state.status !== 'authenticated' || !msg.sessionId || msg.sessionId !== this.state.sessionId) return
+      if (!this.frameIdentity.accept(msg, this.state)) return
     }
     if (this.identityHold && msg.type !== 'session:created' && msg.type !== 'session:error') return
     if (
@@ -2350,12 +2349,13 @@ export class ConnectionManager {
     }
 
     if (msg.type === 'session:config-request' || msg.type === 'session:created') {
+      if (msg.type === 'session:config-request' && this.ws && (!this.configWait || (this.configWait.attachId && this.configWait.attachId !== msg.attachId))) this.awaitConfig(this.ws)
       const wait = this.configWait
       if (wait && wait.sock === this.ws && (msg.type === 'session:config-request' || msg.cliPending)) {
         wait.held = true
         if (msg.type === 'session:config-request') wait.attachId = msg.attachId
         this.sendConfigReady()
-      } else if (msg.type === 'session:created') this.configWait = null
+      } else if (msg.type === 'session:created' && !msg.reattached) this.configWait = null
       if (msg.type === 'session:config-request') return
     }
     if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1

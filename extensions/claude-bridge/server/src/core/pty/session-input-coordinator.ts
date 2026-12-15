@@ -1,4 +1,8 @@
 import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { deferUntilConfigured } from './session-configuration-gate'
+import { sessionInputAllowed, clearSessionInputGuard } from './session-input-guard'
+export { sessionInputAllowed, setSessionInputGuard } from './session-input-guard'
+export type { SessionInputContext } from './session-input-guard'
 import { nextPrompt, signalPrompt, closePrompt } from './prompt-wait'
 import { waitForPaste } from './session-paste'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
@@ -7,6 +11,7 @@ import type { InputSurface } from './terminal-input-screen'
 import type { PrepareSubmission } from './cli-submissions'
 import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
 import { inputBudget } from './session-input-budget'
+import { clearConfiguredInput, holdConfiguredInput } from './session-configured-input'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
 
 const INPUT_CLEAR_SETTLE_MS = 50
@@ -169,25 +174,6 @@ function settleShownDraft(session: PtySession, state: SessionInputState): void {
   }
   if (wait <= 0) settle()
   else setTimeout(settle, wait).unref?.()
-}
-
-export interface SessionInputContext {
-  ownsComposer: boolean
-}
-
-const sessionInputGuards = new WeakMap<PtySession, (context: SessionInputContext) => boolean>()
-
-/** The driver's latest input state, checked at every owned write, including
- * transports which do not supply a per-submission guard. */
-export function setSessionInputGuard(session: PtySession, guard: (context: SessionInputContext) => boolean): void {
-  sessionInputGuards.set(session, guard)
-}
-
-export function sessionInputAllowed(
-  session: PtySession,
-  context: SessionInputContext = { ownsComposer: false },
-): boolean {
-  return sessionInputGuards.get(session)?.(context) !== false
 }
 
 function inputState(session: PtySession): SessionInputState {
@@ -435,7 +421,7 @@ function finishSubmission(
   active.written?.(submitted)
 
   const buffered = takeBufferedRaw(state)
-  for (const data of buffered) writeRawNow(session, state, data)
+  for (const data of buffered) writeCoordinatedInput(session, data)
 
   const next = state.queue.shift()
   if (next && session.state === 'running') startSubmission(session, state, next)
@@ -470,9 +456,10 @@ function whenInputAllowed(
 
 function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
   if (session.state !== 'running') return
-  // A native picker owns all input, including semantic sends. Busy composers
-  // may still accept the CLI's native mid-turn queue.
-  if (sessionInputPanelOpen(session)) {
+  if (
+    sessionInputPanelOpen(session) ||
+    deferUntilConfigured(session, state, () => setSessionPromptReady(session, state.promptReady))
+  ) {
     state.queue.unshift(queued)
     return
   }
@@ -635,6 +622,8 @@ function holdsTypedInput(state: SessionInputState): boolean {
 /** The reason typed input would be refused now, before anything sees it:
  *  only keys held behind a submission being typed take budget. */
 export function rawInputRefusal(session: PtySession, data: string): string | undefined {
+  const held = holdConfiguredInput(session, data, sessionInputPanelOpen(session))
+  if (held) return held.refusal
   const state = sessionInputStates.get(session)
   if (!state || !holdsTypedInput(state) || data.includes('\x03')) return undefined
   const reserved = inputBudget(session).reserve(Buffer.byteLength(data))
@@ -647,6 +636,10 @@ export function rawInputRefusal(session: PtySession, data: string): string | und
  *  is being typed reserve their bytes in the session's input budget. */
 export function writeCoordinatedInput(session: PtySession, data: string): string | undefined {
   if (session.state !== 'running') return undefined
+  const held = holdConfiguredInput(session, data, sessionInputPanelOpen(session), (key) =>
+    writeCoordinatedInput(session, key),
+  )
+  if (held) return held.refusal
   const state = inputState(session)
   if (data.includes('\x03')) {
     if (!cancelActiveSubmission(state)) writeRawNow(session, state, data)
@@ -679,7 +672,12 @@ export function submitCoordinatedText(
   const queued: QueuedSubmission = { kind: 'user', text, written, prepare, guard, submitKey }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
-  if (!state.promptObserved || state.active || state.preparation) {
+  if (
+    !state.promptObserved ||
+    state.active ||
+    state.preparation ||
+    deferUntilConfigured(session, state, () => setSessionPromptReady(session, state.promptReady))
+  ) {
     state.queue.push(queued)
     // A preparation cancelled earlier runs again before this message.
     if (state.preparation && state.promptReady && !state.active) startPreparation(session, state)
@@ -883,9 +881,10 @@ export function getSessionInputSnapshot(session: PtySession): {
 }
 
 export function clearSessionInputState(session: PtySession): void {
+  clearConfiguredInput(session)
   closePrompt(session)
   inputSurfaces.delete(session)
-  sessionInputGuards.delete(session)
+  clearSessionInputGuard(session)
   const state = sessionInputStates.get(session)
   if (!state) return
   cancelMaintenanceTimer(state)
