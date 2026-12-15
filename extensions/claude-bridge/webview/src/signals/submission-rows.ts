@@ -1,5 +1,5 @@
 import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
-import { promptContent } from '../../../server/src/shared/prompt-text'
+import { mainPromptText } from '../../../server/src/shared/prompt-text'
 import { withoutBridgeContext } from '../../shared/bridge-context'
 import type { JsonlEntryData } from '../types/jsonl'
 import type { Submission } from './submissions'
@@ -8,11 +8,11 @@ import type { Submission } from './submissions'
 // Suppress just the extra copy for this render. Never settle delivery by text.
 function claimEcho(entries: JsonlEntryData[], item: Submission, claimed: Set<string>): boolean {
   for (const row of entries) {
-    if (row.type !== 'user' || row.isMeta || row.isSidechain || row.subagentId || !row.uuid || claimed.has(row.uuid)) continue
+    if (row.type !== 'user' || !row.uuid || claimed.has(row.uuid)) continue
     if (row._ord === undefined || row._ord <= (item.afterOrd ?? -1)) continue
     if (row.engine && row.engine !== item.engine) continue
     if (row.submissionId && row.submissionId !== item.id) continue
-    const text = promptContent(row.message?.content)
+    const text = mainPromptText(row)
     if (text === undefined || withoutBridgeContext(text) !== item.text) continue
     claimed.add(row.uuid)
     return true

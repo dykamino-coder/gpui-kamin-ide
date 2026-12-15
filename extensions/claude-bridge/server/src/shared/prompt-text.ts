@@ -17,7 +17,33 @@ export function normalizePrompt(text: string): string {
   return withoutPasteWrapper(text).replace(/\s+/g, ' ').trim()
 }
 
-export function promptContent(content: unknown): string | undefined {
+export interface TranscriptScope {
+  isMeta?: boolean
+  isSidechain?: boolean
+  agentId?: string
+  subagentId?: string
+}
+
+// Native records use agentId, while replayed child rows can carry subagentId.
+export function isMainTranscriptRow(row: TranscriptScope): boolean {
+  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId
+}
+
+interface PromptSource extends TranscriptScope {
+  type: string
+  message?: { content?: unknown }
+  attachment?: { type?: string; prompt?: unknown }
+}
+
+export function mainPromptText(row: PromptSource): string | undefined {
+  if (!isMainTranscriptRow(row)) return
+  if (row.type === 'attachment') {
+    const attachment = row.attachment
+    if (attachment?.type === 'queued_command' && typeof attachment.prompt === 'string') return attachment.prompt
+    return
+  }
+  if (row.type !== 'user') return
+  const content = row.message?.content
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return
   const texts: string[] = []

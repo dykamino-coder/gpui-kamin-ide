@@ -1,5 +1,5 @@
 import { withoutBridgeContext } from './bridge-context.js'
-import { normalizePrompt as norm, promptContent } from '../../server/src/shared/prompt-text.js'
+import { isMainTranscriptRow, mainPromptText, normalizePrompt as norm, type TranscriptScope } from '../../server/src/shared/prompt-text.js'
 
 export interface LocalQueueItem {
   id: string
@@ -14,14 +14,11 @@ export interface LocalQueueItem {
   requireOrdinal?: boolean
 }
 
-export interface QueueEntry {
+export interface QueueEntry extends TranscriptScope {
   type: string
   uuid?: string
   _ord?: number
   timestamp?: string
-  isMeta?: boolean
-  isSidechain?: boolean
-  agentId?: string
   content?: unknown
   message?: { content: unknown }
   attachment?: { type?: string; prompt?: string }
@@ -114,19 +111,21 @@ export function matchSubmissionQueue(
     if (identity) seen.add(identity)
     const ord = entry._ord ?? Number.MAX_SAFE_INTEGER
     // Keep old identities above: replay can repeat a UUID with a newer ordinal.
-    if (ord <= oldest || entry.isSidechain || entry.agentId || entry.isMeta) continue
+    if (ord <= oldest) continue
     let text: string
     let command: string | undefined
     let repeated: string | undefined
-    if (entry.type === 'attachment' && entry.attachment?.type === 'queued_command' &&
-        typeof entry.attachment.prompt === 'string') {
-      text = norm(entry.attachment.prompt)
-    } else if (entry.type === 'system' && typeof entry.content === 'string' && /<command-name>/i.test(entry.content)) {
+    if (entry.type === 'attachment') {
+      const prompt = mainPromptText(entry)
+      if (prompt === undefined) continue
+      text = norm(prompt)
+    } else if (entry.type === 'system' && isMainTranscriptRow(entry) &&
+        typeof entry.content === 'string' && /<command-name>/i.test(entry.content)) {
       text = norm(entry.content)
       command = recordedCommand(entry.content)
     } else if (entry.type === 'user') {
       const content = entry.message?.content
-      const raw = promptContent(content)
+      const raw = mainPromptText(entry)
       if (raw === undefined) continue
       const visible = withoutBridgeContext(raw)
       if (COMMAND_OUTPUT.test(visible)) continue

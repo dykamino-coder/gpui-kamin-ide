@@ -58332,7 +58332,18 @@ function withoutPasteWrapper(text2) {
 function normalizePrompt(text2) {
   return withoutPasteWrapper(text2).replace(/\s+/g, " ").trim();
 }
-function promptContent(content) {
+function isMainTranscriptRow(row) {
+  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
+}
+function mainPromptText(row) {
+  if (!isMainTranscriptRow(row)) return;
+  if (row.type === "attachment") {
+    const attachment = row.attachment;
+    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
+    return;
+  }
+  if (row.type !== "user") return;
+  const content = row.message?.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return;
   const texts = [];
@@ -58399,18 +58410,20 @@ function matchSubmissionQueue(items, entries2, consumed) {
     if (identity && (consumed?.has(identity) || seen.has(identity))) continue;
     if (identity) seen.add(identity);
     const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
-    if (ord <= oldest || entry.isSidechain || entry.agentId || entry.isMeta) continue;
+    if (ord <= oldest) continue;
     let text2;
     let command;
     let repeated;
-    if (entry.type === "attachment" && entry.attachment?.type === "queued_command" && typeof entry.attachment.prompt === "string") {
-      text2 = normalizePrompt(entry.attachment.prompt);
-    } else if (entry.type === "system" && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
+    if (entry.type === "attachment") {
+      const prompt = mainPromptText(entry);
+      if (prompt === void 0) continue;
+      text2 = normalizePrompt(prompt);
+    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
       text2 = normalizePrompt(entry.content);
       command = recordedCommand(entry.content);
     } else if (entry.type === "user") {
       const content = entry.message?.content;
-      const raw = promptContent(content);
+      const raw = mainPromptText(entry);
       if (raw === void 0) continue;
       const visible = withoutBridgeContext(raw);
       if (COMMAND_OUTPUT.test(visible)) continue;
