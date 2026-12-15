@@ -41,11 +41,13 @@ export async function checkClaudeModeReceipts(driver, state, tab, returned = fal
     assert.equal(before.native, oldMode);
     await openConsoleGroup(driver, "change-to-" + mode);
     await clickElement(driver, "change-to-" + mode + "-choose", menuOption(names[mode]));
-    await step("change-to-" + mode + "-restarted-before-receipt", async () => {
+    await step("change-to-" + mode + "-restarted-launch-mode", async () => {
       const row = await state();
       assert.ok(row.sameTab && row.connected && row.session && row.session !== before.session);
       assert.equal(row.requested, mode);
-      assert.equal(row.native, null);
+      // Bridge publishes the mode from the new CLI launch arguments before
+      // its first prompt. The following turn checks the CLI receipt as well.
+      assert.equal(row.native, mode);
     }, true);
   }
   if (returned) {
