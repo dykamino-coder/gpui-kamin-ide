@@ -1,8 +1,4 @@
-// Kamin bridge method-name → host-channel maps.
-// Each table drives a generic postMessage transport call (see bridge-shim.ts).
-// Methods that reshape arguments, return synchronously, or use a dynamic
-// channel are handled as specials in bridge-shim.ts (NOT here).
-/** Request/response transport: inv(channel, ...args). */
+// Static host channels. bridge-shim handles calls with custom arguments or return values.
 export const INVOKE: Record<string, string> = {
   getToolUsageEntries: 'toolusage:entries',
   createTab: 'tab:create',
@@ -201,8 +197,6 @@ export const SEND: Record<string, string> = {
   regenerateTitle: 'bridge:regenerate-title',
 }
 
-/** ipcRenderer.on → sub(channel, cb). Args after the IPC event are delivered
- *  positionally to the callback (matches preload's `(_e, ...a) => cb(...a)`). */
 export const EVENT: Record<string, string> = {
   onCommandsSnapshot: 'commands:snapshot',
   onCommandOutput: 'commands:output',

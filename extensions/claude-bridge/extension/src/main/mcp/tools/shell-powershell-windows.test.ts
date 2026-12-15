@@ -46,7 +46,9 @@ for (const [name, executable] of engines) {
       const command =
         "Write-Output 'Привет'; cmd /d /c echo привет; git --no-pager log -1 --format=%s; [Console]::Error.WriteLine('Ошибка'); Write-Error 'Сбой' -ErrorAction Continue"
       const check = (text: string) => {
-        for (const expected of ['Привет', 'привет', 'Русский коммит', 'Ошибка', 'Сбой'])
+        // Windows PowerShell wraps Write-Error at the console width, including the script path.
+        expect(text).toMatch(/С(?:\r?\n)?б(?:\r?\n)?о(?:\r?\n)?й/)
+        for (const expected of ['Привет', 'привет', 'Русский коммит', 'Ошибка'])
           expect(text).toContain(expected)
         expect(text).not.toContain('\ufffd')
       }

@@ -13,7 +13,11 @@ function fixture() {
     sources.push(source)
     return source.on('change', listener)
   }) as unknown as typeof fs.watch)
-  const watcher = new JsonlWatcher(0, () => true, () => {})
+  const watcher = new JsonlWatcher(
+    0,
+    () => true,
+    () => {},
+  )
   watchers.push(watcher)
   const state = watcher as unknown as { filePath: string; startPolling(): void; checkForNewContent(): Promise<void> }
   const read = vi.spyOn(state, 'checkForNewContent').mockResolvedValue(undefined)
@@ -39,7 +43,7 @@ it('coalesces bursts without waiting for a quiet gap in a continuous stream', ()
   expect(read).toHaveBeenCalledTimes(50)
 })
 
-it.each(['rename', 'error'])('switches to the short poll after %s and stops cleanly', reason => {
+it.each(['rename', 'error'])('switches to the short poll after %s and stops cleanly', (reason) => {
   const { first, read, watcher } = fixture()
   if (reason === 'error') first.emit('error', new Error('watch lost'))
   else first.emit('change', 'rename')

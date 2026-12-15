@@ -15,8 +15,12 @@ it('counts session trees and engine stores without reading or multiplying linked
   const scan = () => measureChatDisk({ claude, codex, antigravity })
   const session = (id: string) => path.join(claude, 'bridge-sessions', 'owner', id)
   const project = (id: string) => path.join(claude, 'projects', computeProjectSlug(session(id)))
-  for (const [id, marker] of [['a', '.mcp.json'], ['b', 'codex-choice-1.json'],
-    ['c', '.bridge-agy-settings.json'], ['mixed', 'conversation.json']] as const) {
+  for (const [id, marker] of [
+    ['a', '.mcp.json'],
+    ['b', 'codex-choice-1.json'],
+    ['c', '.bridge-agy-settings.json'],
+    ['mixed', 'conversation.json'],
+  ] as const) {
     await mkdir(session(id), { recursive: true })
     await writeFile(path.join(session(id), marker), '')
     await mkdir(project(id), { recursive: true })
@@ -48,20 +52,34 @@ it('counts session trees and engine stores without reading or multiplying linked
   expect(after.byEngine.antigravity - before.byEngine.antigravity).toBe(2 * allocated)
   expect(after.sharedBytes - before.sharedBytes).toBe(2 * allocated)
   expect(after.totalBytes - before.totalBytes).toBe(5 * allocated)
-  expect(storageItems(after).map(row => row.label)).toEqual(['Chats', 'Shared', 'Disk free'])
+  expect(storageItems(after).map((row) => row.label)).toEqual(['Chats', 'Shared', 'Disk free'])
   expect(chatDiskItem(after, 'unregistered').value).toBe('—')
   expect(storageItems({ ...after, partial: true })[1]?.value).toMatch(/^≥ /)
   expect(storageItems({ ...after, estimated: true })[1]?.value).toMatch(/^≈ /)
 })
 
 it('returns immediately, shares a single scan and retains the previous sample during refresh', async () => {
-  const sample = { byEngine: { claude: 0, codex: 1024, antigravity: 0 }, sharedBytes: 0, totalBytes: 1024,
-    estimated: false, partial: false, volume: null, measuredAt: new Date().toISOString() }
-  let now = 0, calls = 0
-  const read = chatDiskSampler(async () => { calls++; return sample }, () => now)
+  const sample = {
+    byEngine: { claude: 0, codex: 1024, antigravity: 0 },
+    sharedBytes: 0,
+    totalBytes: 1024,
+    estimated: false,
+    partial: false,
+    volume: null,
+    measuredAt: new Date().toISOString(),
+  }
+  let now = 0,
+    calls = 0
+  const read = chatDiskSampler(
+    async () => {
+      calls++
+      return sample
+    },
+    () => now,
+  )
   expect(chatDiskItem(read()).value).toBe('Measuring…')
   expect(read()).toBeNull()
-  await new Promise(resolve => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
   expect(chatDiskItem(read(), 'codex').value).toBe('1 KiB')
   expect(chatDiskItem(read(), 'claude').value).toBe('0 B')
   expect(calls).toBe(1)

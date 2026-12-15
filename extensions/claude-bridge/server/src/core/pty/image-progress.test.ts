@@ -23,13 +23,21 @@ it('tracks concurrent Codex calls through failure, completion and interruption w
   send('item/started', 'b')
   send('item/completed', 'a')
   expect(sendToClient).toHaveBeenCalledTimes(1)
-  send('item/completed', 'b', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=')
+  send(
+    'item/completed',
+    'b',
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+  )
   send('item/started', 'c')
   progress.observe(session, { ...base, at: 1, kind: 'turn.completed', status: 'interrupted' })
   const frames = vi.mocked(sendToClient).mock.calls.map(([, frame]) => frame)
-  expect(frames).toMatchObject([true, false, true, false].map(__streaming => ({
-    type: 'streaming:entry', sessionId: 'test', entry: { __imageGeneration: true, __streaming },
-  })))
+  expect(frames).toMatchObject(
+    [true, false, true, false].map((__streaming) => ({
+      type: 'streaming:entry',
+      sessionId: 'test',
+      entry: { __imageGeneration: true, __streaming },
+    })),
+  )
   expect(JSON.stringify(frames)).not.toMatch(/private|iVBOR/)
 })
 

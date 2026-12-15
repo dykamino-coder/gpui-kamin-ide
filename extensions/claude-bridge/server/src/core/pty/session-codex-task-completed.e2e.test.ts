@@ -42,22 +42,28 @@ it('gates new Codex tasks and ignores continue false without a block decision', 
     const session = sessions.get(created.sessionId)!
     const { registerSessionHooks } = await import('../hooks/registry')
     const { sendMcpCall } = await import('./session-mcp-call')
-    const declarations = registerSessionHooks(session.id,
-      { TaskCreated: [{ hooks: [{ type: 'command', command: 'audit' }] }] }, { kind: 'user', client: true })
+    const declarations = registerSessionHooks(
+      session.id,
+      { TaskCreated: [{ hooks: [{ type: 'command', command: 'audit' }] }] },
+      { kind: 'user', client: true },
+    )
     for (const h of declarations.values()) h.bridgeHook = h.codexToolHook = true
-    const write = () => sendMcpCall(session, 'TodoWrite', {
-      todos: [{ taskId: 'step', content: 'Build', status: 'pending' }],
-    })
+    const write = () =>
+      sendMcpCall(session, 'TodoWrite', {
+        todos: [{ taskId: 'step', content: 'Build', status: 'pending' }],
+      })
     expect(await write()).toMatchObject({ isError: true })
     expect(client.mcpCalls).toHaveLength(0)
     session.host = { tools: ['TodoWrite'], platform: 'linux', place: 'fixture', taskCreationProtocol: 1 }
     const first = write()
-    const check = await client.next(f => f.type === 'hook:execute' && f.event === 'TaskCreated')
+    const check = await client.next((f) => f.type === 'hook:execute' && f.event === 'TaskCreated')
     expect(check.payload).toMatchObject({ task_id: 'step', task_subject: 'Build', task_status: 'pending' })
     client.release(check, '{"decision":"block"}')
     expect(await first).toMatchObject({ isError: true })
     const retry = write()
-    const again = await client.next(f => f.type === 'hook:execute' && f.requestId !== check.requestId && f.event === 'TaskCreated')
+    const again = await client.next(
+      (f) => f.type === 'hook:execute' && f.requestId !== check.requestId && f.event === 'TaskCreated',
+    )
     client.release(again, '{"continue":false}')
     expect(await retry).toMatchObject({ isError: false })
   } finally {

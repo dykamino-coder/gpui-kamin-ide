@@ -60,7 +60,7 @@ export function replaceSkillsOverlay(
   reject?: ConfigurationRejection,
 ): void {
   fs.mkdirSync(path.dirname(destination), { recursive: true })
-  const staging = fs.mkdtempSync(`${destination}.staging-`)
+  const staging = fs.mkdtempSync(path.toNamespacedPath(`${path.resolve(destination)}.staging-`))
   let installed = false
   try {
     if (fs.existsSync(userSource)) {

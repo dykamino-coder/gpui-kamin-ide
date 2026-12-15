@@ -22,7 +22,9 @@ function commandWithDescendant(port: number) {
 it('settles when the command exits although a descendant keeps its stdout open', async () => {
   const gate = createServer()
   let descendant: Socket | undefined
-  gate.once('connection', (socket) => { descendant = socket })
+  gate.once('connection', (socket) => {
+    descendant = socket
+  })
   gate.listen(0, '127.0.0.1')
   await once(gate, 'listening')
   try {

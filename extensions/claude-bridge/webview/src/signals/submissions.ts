@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time.
@@ -168,13 +169,13 @@ function updateSubmission(
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
   }
   item.originatedHere = existing?.originatedHere || originatedHere
-  if (originatedHere && item.engine === 'codex' && tabPromptReady.value.get(tabId) &&
+  if (originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho && tabPromptReady.value.get(tabId) &&
       !tabActivity.value.get(tabId)?.isWorking && !item.text.trimStart().startsWith('/')) item.sentWhileReady = true
   if (draft) item.draft = { text: draft.text, attachments: draft.attachments.map((a) => ({ ...a })) }
   if (existing?.committed) item.committed = true
   // Codex acknowledges delivery before the transcript reaches this view.
   // Even the server's stored UUID can precede the corresponding JSONL batch.
-  if (item.state === 'read' && item.originatedHere && item.engine === 'codex' &&
+  if (item.state === 'read' && item.originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
       !item.rejected && item.localResponse === undefined && !item.text.trimStart().startsWith('/')) {
     item.committed = !!existing?.committed
   } else if (item.state === 'read' && !item.uuid && modCapabilities.peek().get(tabId) !== true) item.committed = true

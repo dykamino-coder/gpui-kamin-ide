@@ -9,9 +9,12 @@ import { expect, it, vi } from 'vitest'
 it('coalesces URL reads and ignores an old completion after rewind, even for the same URL', async () => {
   const reader = new StepMediaReader()
   const diagnostic = vi.fn()
-  const read = () => reader.read('input', { media: [{ uri: 'https://example.test/image', mime_type: 'image/png' }] }, 'same', diagnostic)
+  const read = () =>
+    reader.read('input', { media: [{ uri: 'https://example.test/image', mime_type: 'image/png' }] }, 'same', diagnostic)
   let late!: (response: Response) => void
-  const old = new Promise<Response>((resolve) => { late = resolve })
+  const old = new Promise<Response>((resolve) => {
+    late = resolve
+  })
   const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(old).mockResolvedValueOnce(new Response('new'))
   try {
     expect(read()).toBeUndefined()

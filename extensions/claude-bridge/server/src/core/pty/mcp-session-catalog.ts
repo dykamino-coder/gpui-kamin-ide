@@ -26,7 +26,13 @@ function serverToolsFor(session: CatalogSource) {
 // External registrations cannot shadow a client handler or a private relay,
 // even when the current engine or client does not advertise that handler.
 function externalName(name: string): boolean {
-  return typeof name === 'string' && !!name.trim() && !clientTool(name) && !isCatalogRelay(name) && !isProjectSessionTool(name)
+  return (
+    typeof name === 'string' &&
+    !!name.trim() &&
+    !clientTool(name) &&
+    !isCatalogRelay(name) &&
+    !isProjectSessionTool(name)
+  )
 }
 
 export function sessionToolCatalog(session: CatalogSource) {

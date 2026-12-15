@@ -4,14 +4,23 @@ import { chat, success, upload } from './session-antigravity-fixture'
 it('checks identified Antigravity tasks against the confirmed client list before replacing it', async () => {
   await upload('tok-a', 'user', {
     settings: JSON.stringify({
-      hooks: { TaskCreated: [{ hooks: [{ type: 'command', command: 'new-task' }] }], TaskCompleted: [{ hooks: [{ type: 'command', command: 'task-audit' }] }] },
+      hooks: {
+        TaskCreated: [{ hooks: [{ type: 'command', command: 'new-task' }] }],
+        TaskCompleted: [{ hooks: [{ type: 'command', command: 'task-audit' }] }],
+      },
     }),
   })
   const own = await chat('/work/tasks')
   try {
     const { sendMcpCall } = await import('./session-mcp-call')
     const { client, session } = own
-    session.host = { tools: ['TodoWrite'], platform: 'linux', place: 'fixture', taskCompletionProtocol: 1, taskCreationProtocol: 1 }
+    session.host = {
+      tools: ['TodoWrite'],
+      platform: 'linux',
+      place: 'fixture',
+      taskCompletionProtocol: 1,
+      taskCreationProtocol: 1,
+    }
     const a = { taskId: 'a', content: 'Inspect', status: 'pending' }
     const b = { taskId: 'b', content: 'Inspect', status: 'completed' }
     const done = { ...a, content: 'Inspect again', status: 'completed' }
@@ -22,8 +31,13 @@ it('checks identified Antigravity tasks against the confirmed client list before
     client.mcpResponse = async (frame) => {
       if (creating) {
         expect(frame.taskCreationHook).toBe(true)
-        client.send({ type: 'mcp:todo-check', requestId: frame.requestId, ids: invalid ? ['b'] : [], createdIds: ['b'] })
-        const reply = await client.next(f => f.type === 'mcp:todo-result' && f.requestId === frame.requestId)
+        client.send({
+          type: 'mcp:todo-check',
+          requestId: frame.requestId,
+          ids: invalid ? ['b'] : [],
+          createdIds: ['b'],
+        })
+        const reply = await client.next((f) => f.type === 'mcp:todo-result' && f.requestId === frame.requestId)
         if (!reply.allowed) frame.veto = reply.reason
         return
       }
@@ -65,7 +79,7 @@ it('checks identified Antigravity tasks against the confirmed client list before
     expect(hooks()).toHaveLength(2)
     creating = true
     list = [done]
-    const creations = () => client.hookCalls.filter(f => f.event === 'TaskCreated')
+    const creations = () => client.hookCalls.filter((f) => f.event === 'TaskCreated')
     expect(await write()).toMatchObject({ isError: true })
     expect(creations()).toHaveLength(0)
     invalid = false

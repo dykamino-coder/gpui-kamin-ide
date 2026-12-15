@@ -155,7 +155,9 @@ export async function sendTranscriptDownload(ws: ChunkSocket, filePath: string, 
       }
       ws.send(JSON.stringify({ type: 'jsonl:download-begin', transferId, fileName, total }))
       let sent = 0
-      const outcome = await streamFileChunks(ws, fh, total, opts.chunkBytes, opts.drain, { transferId }, n => { sent = n })
+      const outcome = await streamFileChunks(ws, fh, total, opts.chunkBytes, opts.drain, { transferId }, (n) => {
+        sent = n
+      })
       if (outcome === null) ws.send(JSON.stringify({ type: 'jsonl:download-end', transferId, fileName, total, sent }))
       else if (outcome === 'truncated') fail(incomplete(sent, total))
       // Молчания быть не должно: клиент обязан узнать, что файл неполон.

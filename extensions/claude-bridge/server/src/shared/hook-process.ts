@@ -37,7 +37,7 @@ export function collectHookResult(
   start: number,
   timeoutMs: number,
 ): Promise<HookProcessResult> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     let settled = false
     const finish = (result: HookProcessResult): void => {
       if (settled) return
@@ -59,17 +59,25 @@ export function collectHookResult(
     const streams = (): { stdout: string; stderr: string } => ({
       stdout: stdoutCap.text,
       // A cut stdout is reported, never passed on as the hook's whole output.
-      stderr: stderrCap.text +
-        (stdoutCap.dropped ? `\n[hook stdout exceeded ${HOOK_OUTPUT_CAP} characters; ${stdoutCap.dropped} were dropped]` : '') +
-        (stderrCap.dropped ? `\n[hook stderr exceeded ${HOOK_OUTPUT_CAP} characters; ${stderrCap.dropped} were dropped]` : ''),
+      stderr:
+        stderrCap.text +
+        (stdoutCap.dropped
+          ? `\n[hook stdout exceeded ${HOOK_OUTPUT_CAP} characters; ${stdoutCap.dropped} were dropped]`
+          : '') +
+        (stderrCap.dropped
+          ? `\n[hook stderr exceeded ${HOOK_OUTPUT_CAP} characters; ${stderrCap.dropped} were dropped]`
+          : ''),
     })
 
     const killer = setTimeout(() => {
       void endProcessTree(proc)
       const { stdout, stderr } = streams()
       finish({
-        stdout, stderr: stderr + `\n[hook killed after ${timeoutMs}ms]`,
-        exitCode: 124, outcome: 'timeout', durationMs: Date.now() - start,
+        stdout,
+        stderr: stderr + `\n[hook killed after ${timeoutMs}ms]`,
+        exitCode: 124,
+        outcome: 'timeout',
+        durationMs: Date.now() - start,
       })
     }, timeoutMs)
 
@@ -87,10 +95,13 @@ export function collectHookResult(
         try {
           const trimmed = stdout.trim()
           if (trimmed.startsWith('{')) jsonOutput = JSON.parse(trimmed)
-        } catch { /* not JSON, keep raw stdout */ }
+        } catch {
+          /* not JSON, keep raw stdout */
+        }
       }
       finish({
-        stdout, stderr: signal ? stderr + `\n[hook terminated by ${signal}]` : stderr,
+        stdout,
+        stderr: signal ? stderr + `\n[hook terminated by ${signal}]` : stderr,
         exitCode: code ?? 1,
         outcome: code === 0 ? 'success' : 'error',
         jsonOutput,
@@ -112,15 +123,22 @@ export function collectHookResult(
       clearTimeout(drain)
       const { stdout, stderr } = streams()
       finish({
-        stdout, stderr: stderr + `\nspawn error: ${err.message}`,
-        exitCode: 127, outcome: 'error', durationMs: Date.now() - start,
+        stdout,
+        stderr: stderr + `\nspawn error: ${err.message}`,
+        exitCode: 127,
+        outcome: 'error',
+        durationMs: Date.now() - start,
       })
     })
 
-    proc.stdin?.on('error', () => { /* ignore EPIPE when the hook exits without reading stdin */ })
+    proc.stdin?.on('error', () => {
+      /* ignore EPIPE when the hook exits without reading stdin */
+    })
     try {
       proc.stdin?.write(JSON.stringify(payload))
       proc.stdin?.end()
-    } catch { /* ignore EPIPE */ }
+    } catch {
+      /* ignore EPIPE */
+    }
   })
 }

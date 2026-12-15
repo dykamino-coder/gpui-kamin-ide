@@ -4,13 +4,18 @@ import { computeProjectSlug } from '../conversation/native-paths'
 import { MANIFEST_FILE } from '../conversation/manifest'
 
 type Owner = 'claude' | 'codex' | 'antigravity' | 'shared'
-export interface ChatRoots { claude: string; codex: string; antigravity: string }
+export interface ChatRoots {
+  claude: string
+  codex: string
+  antigravity: string
+}
 
 function sessionOwner(names: string[]): Owner {
   if (names.includes(MANIFEST_FILE)) return 'shared'
   const owners: Owner[] = []
   if (names.includes('.mcp.json') || names.includes('CLAUDE.md')) owners.push('claude')
-  if (names.includes('.bridge-codex-agents') || names.some(name => name.startsWith('codex-choice-'))) owners.push('codex')
+  if (names.includes('.bridge-codex-agents') || names.some((name) => name.startsWith('codex-choice-')))
+    owners.push('codex')
   if (names.includes('.bridge-agy-settings.json') || names.includes('GEMINI.md')) owners.push('antigravity')
   return owners.length === 1 ? owners[0]! : 'shared'
 }
@@ -52,31 +57,47 @@ export async function measureChatDisk(roots: ChatRoots) {
       bytes[owner] += size
       if (!names) return
       const next = async (name: string) =>
-        visit(path.join(file, name), file === projects ? owners.get(name) ?? 'shared' : owner, depth + 1)
+        visit(path.join(file, name), file === projects ? (owners.get(name) ?? 'shared') : owner, depth + 1)
       // Bound concurrency across the entire walk, including deeply nested sessions.
       if (depth === 0) {
         const entries = names.values()
-        await Promise.all(Array.from({ length: 4 }, async () => {
-          for (const name of entries) await next(name)
-        }))
+        await Promise.all(
+          Array.from({ length: 4 }, async () => {
+            for (const name of entries) await next(name)
+          }),
+        )
       } else {
         for (const name of names) await next(name)
       }
-    } catch (error) { unavailable(error) }
+    } catch (error) {
+      unavailable(error)
+    }
   }
 
   await visit(sessions, 'shared')
   await visit(projects, 'shared')
   for (const dir of ['file-history', 'tasks']) await visit(path.join(roots.claude, dir), 'claude')
-  for (const dir of ['sessions', 'archived_sessions', 'generated_images']) await visit(path.join(roots.codex, dir), 'codex')
+  for (const dir of ['sessions', 'archived_sessions', 'generated_images'])
+    await visit(path.join(roots.codex, dir), 'codex')
   for (const dir of ['conversations', 'brain']) await visit(path.join(roots.antigravity, dir), 'antigravity')
   for (const { owner, size } of linked.values()) bytes[owner] += size
-  const volume = await statfs(roots.claude).then(s => ({
-    availableBytes: s.bavail * s.bsize, totalBytes: s.blocks * s.bsize,
-  }), () => null)
+  const volume = await statfs(roots.claude).then(
+    (s) => ({
+      availableBytes: s.bavail * s.bsize,
+      totalBytes: s.blocks * s.bsize,
+    }),
+    () => null,
+  )
   const { shared, ...byEngine } = bytes
-  return { byEngine, sharedBytes: shared, totalBytes: Object.values(bytes).reduce((a, b) => a + b, 0),
-    partial, estimated, volume, measuredAt: new Date().toISOString() }
+  return {
+    byEngine,
+    sharedBytes: shared,
+    totalBytes: Object.values(bytes).reduce((a, b) => a + b, 0),
+    partial,
+    estimated,
+    volume,
+    measuredAt: new Date().toISOString(),
+  }
 }
 
 export function chatDiskSampler(scan: () => ReturnType<typeof measureChatDisk>, now = Date.now) {
@@ -86,10 +107,19 @@ export function chatDiskSampler(scan: () => ReturnType<typeof measureChatDisk>, 
   return () => {
     if (!running && now() >= refreshAt) {
       running = true
-      void scan().then(value => {
-        cached = value
-        refreshAt = now() + 300_000
-      }, () => { refreshAt = now() + 30_000 }).finally(() => { running = false })
+      void scan()
+        .then(
+          (value) => {
+            cached = value
+            refreshAt = now() + 300_000
+          },
+          () => {
+            refreshAt = now() + 30_000
+          },
+        )
+        .finally(() => {
+          running = false
+        })
     }
     return cached
   }

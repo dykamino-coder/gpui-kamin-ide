@@ -70,17 +70,17 @@ describe('stopping a process tree', () => {
     expect(shell).toMatch(/\bdisposeBackgroundProcess\(child\)/)
   })
 
-  it.each([
-    'extension/src/main/hooks/executor.ts',
-    'server/src/core/hooks/dispatcher.ts',
-  ])('%s delegates timeouts to the shared hook process group', (file) => {
-    const caller = fs.readFileSync(path.join(repo, 'extensions/claude-bridge', file), 'utf8')
-    expect(caller).toContain("detached: process.platform !== 'win32'")
-    expect(caller).toContain('return collectHookResult(proc, payload, start, timeoutMs)')
-    const helper = fs.readFileSync(path.join(repo, path.dirname(MECHANISM), 'hook-process.ts'), 'utf8')
-    expect(helper).toContain("import { endProcessTree } from './process-tree'")
-    expect(helper).toContain('endProcessTree(proc)')
-  })
+  it.each(['extension/src/main/hooks/executor.ts', 'server/src/core/hooks/dispatcher.ts'])(
+    '%s delegates timeouts to the shared hook process group',
+    (file) => {
+      const caller = fs.readFileSync(path.join(repo, 'extensions/claude-bridge', file), 'utf8')
+      expect(caller).toContain("detached: process.platform !== 'win32'")
+      expect(caller).toContain('return collectHookResult(proc, payload, start, timeoutMs)')
+      const helper = fs.readFileSync(path.join(repo, path.dirname(MECHANISM), 'hook-process.ts'), 'utf8')
+      expect(helper).toContain("import { endProcessTree } from './process-tree'")
+      expect(helper).toContain('endProcessTree(proc)')
+    },
+  )
 
   it.each([
     'extensions/claude-bridge/server/src/core/codex/app-server.ts',

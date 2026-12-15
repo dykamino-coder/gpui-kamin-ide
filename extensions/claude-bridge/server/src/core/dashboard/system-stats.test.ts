@@ -63,7 +63,9 @@ describe('per-session process accounting', () => {
     let pending = 0
     let peak = 0
     let release!: () => void
-    const gate = new Promise<void>(resolve => { release = resolve })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
     proc.readFile.mockImplementation(async (file: string) => {
       peak = Math.max(peak, ++pending)
       await gate

@@ -51,6 +51,10 @@ export interface EngineCapabilities {
   readonly planDecisionsInTranscript: Fact
   /** An older Bridge stored its automatic 'ask' permission without an origin. */
   readonly autoAskStoredWithoutOrigin: boolean
+  /** Match an optimistic send to a transcript echo before the CLI supplies its UUID. */
+  readonly reconcileEarlyEcho: boolean
+  /** Recheck the input panel before submitting text to a terminal picker. */
+  readonly guardPickerFocus: boolean
   readonly network: EngineNetworkFacts
 }
 
@@ -63,6 +67,8 @@ const CLAUDE: EngineCapabilities = {
   bareRenameRejected: false,
   planDecisionsInTranscript: true,
   autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: false,
   network: {
     trust: 'node',
     caEnv: ['NODE_EXTRA_CA_CERTS'],
@@ -81,6 +87,8 @@ const CODEX: EngineCapabilities = {
   bareRenameRejected: 'unverified',
   planDecisionsInTranscript: 'unverified',
   autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: true,
+  guardPickerFocus: false,
   network: {
     trust: 'native',
     caEnv: ['CODEX_CA_CERTIFICATE', 'SSL_CERT_FILE'],
@@ -102,6 +110,8 @@ const ANTIGRAVITY: EngineCapabilities = {
   planDecisionsInTranscript: 'unverified',
   // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
   autoAskStoredWithoutOrigin: true,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: true,
   network: {
     trust: 'native',
     caEnv: ['AGY_CA_CERT'],

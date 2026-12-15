@@ -10,10 +10,16 @@
 // explicit stub instead of being retried forever.
 
 import fs from 'fs'
-import { replacedTranscript, rewrittenRevision, subagentRevision, transcriptStat, type TranscriptStat } from './subagent-revision'
+import {
+  replacedTranscript,
+  rewrittenRevision,
+  subagentRevision,
+  transcriptStat,
+  type TranscriptStat,
+} from './subagent-revision'
 import fsp from 'fs/promises'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import { isTranscriptRecord } from '../../shared/jsonl-record'
+import { subagentRecord } from './subagent-record'
 import { readJsonlLines } from './jsonl-lines'
 import { readHistoryPage } from './jsonl-page'
 import {
@@ -34,15 +40,6 @@ const BATCH_GAP_MS = 10
 const TAIL_BACKPRESSURE_RETRY_MS = 400
 const WATCH_SAFETY_POLL_MS = 10_000
 const SUBAGENT_DISCOVERY_TIMEOUT_MS = 120_000
-
-async function pathExists(p: string): Promise<boolean> {
-  try {
-    await fsp.access(p)
-    return true
-  } catch {
-    return false
-  }
-}
 
 export class SubagentJsonlWatcher {
   private filePath: string
@@ -74,7 +71,11 @@ export class SubagentJsonlWatcher {
     agentToolUseId: string,
     filePath: string,
     sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome,
-    private options: { startOffset?: number; tailOnly?: boolean; prior?: { stat: TranscriptStat; revision?: string } } = {},
+    private options: {
+      startOffset?: number
+      tailOnly?: boolean
+      prior?: { stat: TranscriptStat; revision?: string }
+    } = {},
   ) {
     this.filePath = filePath
     this.sendEntries = sendEntries
@@ -121,7 +122,10 @@ export class SubagentJsonlWatcher {
     const final = this.deadlinePassed
     let exists: boolean
     try {
-      exists = await pathExists(this.filePath)
+      exists = await fsp.access(this.filePath).then(
+        () => true,
+        () => false,
+      )
     } finally {
       this.discovering = false
     }
@@ -157,14 +161,7 @@ export class SubagentJsonlWatcher {
       this.resumeGap?.()
       this.resumeGap = null
     }
-    if (this.discoveryTimer) {
-      clearInterval(this.discoveryTimer)
-      this.discoveryTimer = null
-    }
-    if (this.discoveryTimeout) {
-      clearTimeout(this.discoveryTimeout)
-      this.discoveryTimeout = null
-    }
+    this.endWaiting()
     if (this.tailTimer) {
       clearInterval(this.tailTimer)
       this.tailTimer = null
@@ -262,15 +259,8 @@ export class SubagentJsonlWatcher {
   async readEntries(offset: number): Promise<Tagged[]> {
     const out: Tagged[] = []
     for await (const line of readJsonlLines(this.filePath, { start: offset })) {
-      try {
-        const e = JSON.parse(line.text) as Tagged
-        if (!isTranscriptRecord(e)) continue
-        e._pos = line.start
-        e._posEnd = line.end
-        out.push(e)
-      } catch {
-        /* torn or malformed */
-      }
+      const entry = subagentRecord(line)
+      if (entry && entry !== 'incomplete') out.push(entry)
     }
     return out
   }
@@ -345,25 +335,10 @@ export class SubagentJsonlWatcher {
       }
       for await (const line of readJsonlLines(this.filePath, { start: this.lastOffset, end: size })) {
         if (this.stopped) return
-        if (!line.terminated) {
-          let complete = true
-          try {
-            JSON.parse(line.text)
-          } catch {
-            complete = false
-          }
-          if (!complete) break // torn write: re-read once complete
-        }
+        const parsed = subagentRecord(line)
+        if (parsed === 'incomplete') break
         batchEnd = line.end
-        let parsed: Tagged
-        try {
-          parsed = JSON.parse(line.text) as Tagged
-        } catch {
-          continue
-        }
-        if (!isTranscriptRecord(parsed)) continue
-        parsed._pos = line.start
-        parsed._posEnd = line.end
+        if (!parsed) continue
         batch.push(parsed)
         batchBytes += line.end - line.start
         if (batch.length >= REPLAY_BATCH_RECORDS || batchBytes >= REPLAY_BATCH_BYTES) {

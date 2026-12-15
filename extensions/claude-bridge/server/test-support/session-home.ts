@@ -6,7 +6,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 // ConPTY may briefly retain a handle after shutdown. Retry the whole fixture
 // asynchronously so close callbacks run and nested files share one budget.
 export async function removeSessionHome(home: string): Promise<void> {
-  if (path.dirname(home) !== path.resolve(tmpdir()) || !/^(?:codex|switch|agy)-e2e-[a-zA-Z0-9]{6}$/.test(path.basename(home)))
+  if (
+    path.dirname(home) !== path.resolve(tmpdir()) ||
+    !/^(?:codex|switch|agy)-e2e-[a-zA-Z0-9]{6}$/.test(path.basename(home))
+  )
     throw new Error('Unexpected session fixture directory')
   const deadline = performance.now() + 4000
   for (let wait = 25; ; wait = Math.min(400, wait * 2)) {

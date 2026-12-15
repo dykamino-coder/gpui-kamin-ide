@@ -1,3 +1,4 @@
+import { capabilitiesOf } from './engine-capabilities'
 // Event availability only. The server separately checks handler and source policy.
 import type { AgentEngineId } from './agent-events'
 
@@ -61,17 +62,29 @@ const claudeNative = new Set<HookEvent>(CLI_HOOK_EVENTS)
 const agyNative = new Set<HookEvent>(['SessionStart', 'UserPromptSubmit', ...TOOL_HOOK_EVENTS, 'Stop', 'StopFailure'])
 // Codex receives the same seven events through Bridge's app-server and MCP adapters.
 const relayed = new Set<HookEvent>([
-  'PermissionRequest', 'TaskCreated', 'TaskCompleted', 'TeammateIdle',
-  'PreCompact', 'PostCompact', 'SubagentStart', 'SubagentStop', 'Notification', 'SessionEnd',
+  'PermissionRequest',
+  'TaskCreated',
+  'TaskCompleted',
+  'TeammateIdle',
+  'PreCompact',
+  'PostCompact',
+  'SubagentStart',
+  'SubagentStop',
+  'Notification',
+  'SessionEnd',
 ])
 // Only Bridge events with an actual producer.
 const observed = new Set<HookEvent>([
-  'BridgeReconnect', 'ConnectorStatusChanged', 'PluginInstalled', 'PluginUninstalled', 'MarketplaceUpdated',
+  'BridgeReconnect',
+  'ConnectorStatusChanged',
+  'PluginInstalled',
+  'PluginUninstalled',
+  'MarketplaceUpdated',
 ])
 
 export function hookExecutionMode(engine: AgentEngineId, event: HookEvent): HookMode {
   if (observed.has(event)) return 'bridge'
-  if (engine === 'claude') return claudeNative.has(event) ? 'native' : 'unavailable'
-  if (agyNative.has(event)) return engine === 'antigravity' ? 'native' : 'bridge'
+  if (capabilitiesOf(engine)?.hookMark === null) return claudeNative.has(event) ? 'native' : 'unavailable'
+  if (agyNative.has(event)) return capabilitiesOf(engine)?.hookMark === 'antigravityHook' ? 'native' : 'bridge'
   return relayed.has(event) ? 'bridge' : 'unavailable'
 }

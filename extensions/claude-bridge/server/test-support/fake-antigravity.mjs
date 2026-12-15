@@ -758,7 +758,8 @@ async function turn(text) {
       step('RUN_COMMAND', 'MODEL', { status: 'CANCELED', error: 'Native tool denied by Bridge hook' })
     }
   }
-  if (text === 'fake picture') await (await import('./fake-image.mjs')).antigravityImage(hook, respond, step, state, stepIndex)
+  if (text === 'fake picture')
+    await (await import('./fake-image.mjs')).antigravityImage(hook, respond, step, state, stepIndex)
   const skill = text.startsWith('/') ? configuration.skills[text.slice(1).split(' ')[0]] : undefined
   const agent = text.startsWith('agent ') ? configuration.agents[text.slice(6)] : undefined
   // agy's invoke_subagent declares {Subagents: [{TypeName, Role, Prompt}]}.
@@ -774,7 +775,11 @@ async function turn(text) {
   }
   if (text === 'fixture child idle') {
     const conversationId = randomUUID()
-    const toolCall = { id: 'idle-call', name: 'invoke_subagent', args: { TypeName: 'reader', Role: 'Reader', Prompt: 'Check' } }
+    const toolCall = {
+      id: 'idle-call',
+      name: 'invoke_subagent',
+      args: { TypeName: 'reader', Role: 'Reader', Prompt: 'Check' },
+    }
     const response = await hook('PreToolUse', { toolCall })
     if (response.decision !== 'deny') {
       const result = 'Created the following subagent:\n' + JSON.stringify({ conversationId })

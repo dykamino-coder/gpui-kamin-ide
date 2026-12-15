@@ -13,7 +13,7 @@ export function compareAgentRows(a?: TranscriptRow | null, b?: TranscriptRow | n
 
 // A full window cannot retain anything strictly older than its first row.
 export function agentReplayFloor(rows: readonly TranscriptRow[], limit: number): number {
-  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity
+  return rows.length >= limit ? (rows[0]?._pos ?? -Infinity) : -Infinity
 }
 
 // Recent transcript windows only. The source file remains available for export.

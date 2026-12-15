@@ -14,6 +14,9 @@ export function isCollaborationState(value: unknown): value is CollaborationStat
 }
 
 // Ordinary turns need no preset. A host offering only Plan can still leave it.
-export function canChooseCollaboration(state: CollaborationState | undefined, mode: unknown): mode is CollaborationMode {
+export function canChooseCollaboration(
+  state: CollaborationState | undefined,
+  mode: unknown,
+): mode is CollaborationMode {
   return !!state && (mode === 'default' || (mode === 'plan' && state.available.includes(mode)))
 }

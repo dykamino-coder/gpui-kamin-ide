@@ -99,7 +99,7 @@ it('replays the current image state when generation starts or ends while detache
     progress.update(session, active)
     const fresh = { readyState: 1, bufferedAmount: 0, send: vi.fn() }
     reattachSession(session, fresh as never)
-    const events = fresh.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter(m => m.type === 'streaming:entry')
+    const events = fresh.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === 'streaming:entry')
     expect(events).toMatchObject([{ sessionId: 'flow', entry: { __imageGeneration: true, __streaming: active } }])
   }
 })

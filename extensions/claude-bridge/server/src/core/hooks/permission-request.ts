@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { parseRule, relayCondition } from './hook-condition'
 import { dispatchHook } from './dispatcher'
 import { listSession, registeredBy } from './registry'
@@ -10,9 +11,9 @@ import type { HookExecutionResult, RegisteredHook } from './types'
 const consumed = new WeakSet<RegisteredHook>()
 const runningOnce = new WeakSet<RegisteredHook>()
 function matches(session: PtySession, tool: string, input?: Record<string, unknown>) {
-  if (session.engine !== 'codex' && session.engine !== 'antigravity') return []
+  if (!capabilitiesOf(session.engine)?.hookMark) return []
   const prefix =
-    session.engine === 'antigravity'
+    capabilitiesOf(session.engine)?.hookMark === 'antigravityHook'
       ? 'mcp_bridge_'
       : INTERACTIVE_TOOLS.has(tool)
         ? 'mcp__bridge_interactive__'

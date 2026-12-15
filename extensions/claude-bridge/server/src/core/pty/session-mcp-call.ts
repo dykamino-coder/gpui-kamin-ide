@@ -9,7 +9,7 @@ import type { PendingMcpCall } from '../types/mcp'
 import { eventBus } from '../events/bus'
 import { debugLog, warnLog } from '../logging'
 import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
-import { clientTool, DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS } from '../../shared/client-tools'
+import { mcpCallTimeoutMs } from './mcp-call-timeout'
 import { writeWithTaskHooks } from '../hooks/task-completed'
 import { permissionOffer } from '../hooks/permission-request'
 import { mcpCallFrame } from './mcp-progress'
@@ -17,15 +17,7 @@ import { traceSent } from './mcp-trace'
 import { MEDIA_URI, readMedia } from '../conversation/media'
 import { COMPONENT_URI, listComponentSkills, readComponent } from './user-components'
 
-/** Match the client executor's built-in priority. External servers have an
- * extra minute to return their own timeout error after the client limit. */
-export function mcpCallTimeoutMs(session: Pick<PtySession, 'registeredTools'>, toolName: string): number | null {
-  const builtin = clientTool(toolName)
-  if (builtin) return builtin.timeoutMs
-  if (toolName === 'WebSearch' || toolName === 'Monitor') return LONG_CALL_MS
-  if (session.registeredTools?.some((tool) => tool.name === toolName)) return EXTERNAL_CALL_MAX_MS + 60_000
-  return DEFAULT_CALL_MS
-}
+export { mcpCallTimeoutMs } from './mcp-call-timeout'
 
 /** Pending MCP calls waiting for a client response. Key = requestId,
  *  shared across all sessions. */

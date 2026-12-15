@@ -183,7 +183,8 @@ export class StepLedger {
         for (const [text, offset] of lines(this.file)) {
           if (offset >= this.end) break
           const parsed = parse(text)
-          if (parsed && parsed[0] < this.cutoff && !this.pending.has(parsed[0])) write(parsed[0], parsed[1], `${text}\n`)
+          if (parsed && parsed[0] < this.cutoff && !this.pending.has(parsed[0]))
+            write(parsed[0], parsed[1], `${text}\n`)
         }
       for (const [index, record] of this.pending) write(index, record)
       if (batch) fs.writeFileSync(fd, batch)

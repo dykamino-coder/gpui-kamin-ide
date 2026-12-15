@@ -2,6 +2,7 @@ import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
 import type { PtySession } from '../types/pty'
 import { sendToClient, writeInputToSession } from './session-io'
+import { needsTerminalDelivery } from './terminal-delivery-policy'
 import { terminalDelivery } from './terminal-delivery'
 import {
   getSessionInputSnapshot,
@@ -24,17 +25,8 @@ import { replayLocalCommands } from './local-command-responses'
 
 const controls = new WeakMap<PtySession, SessionCliControl>()
 
-/** Text only the CLI's own input line understands: a slash command, an
- *  @-mention, a pasted image or an attachment path line, which the CLI expands.
- *  Such a message goes through the terminal on purpose, not as a fallback. */
-export function needsTerminalDelivery(text: string): boolean {
-  return (
-    /^\s*\//.test(text) ||
-    /(^|\s)@\S/.test(text) ||
-    /\[Image(?:\s|#|\])/.test(text) ||
-    /(?:^|\n)(?:\/|[A-Za-z]:[\\/])\S/.test(text)
-  )
-}
+export { needsTerminalDelivery } from './terminal-delivery-policy'
+
 export class SessionCliControl {
   readonly parser: ProgramStatusParser
   private osc: ProgramStatus | undefined

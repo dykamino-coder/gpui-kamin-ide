@@ -11,16 +11,8 @@ import { collectMcpList } from '../pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
 import { stdioLaunch } from './stdio-launch'
-import { resolveWorkingDirectory } from '../../utils/working-directory'
-import type { ExternalMcpServerConfig } from '../../../shared/types'
-
-/** Directory a stdio server starts in: its configured directory, otherwise the
- *  root of the project that declares it, otherwise the user's home. Without an
- *  explicit `cwd` the child inherits the extension host's directory, which for
- *  the installed app is the application directory (INC-2026-0108). */
-export function stdioWorkingDirectory(config: Pick<ExternalMcpServerConfig, 'workingDirectory' | 'projectRoot'>): string {
-  return resolveWorkingDirectory(config.workingDirectory, config.projectRoot)
-}
+import { stdioWorkingDirectory } from './stdio-cwd'
+export { stdioWorkingDirectory } from './stdio-cwd'
 
 /** MCP peers use stderr for ordinary logging as well as transport failures. */
 function stderrFailure(line: string): boolean {

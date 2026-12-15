@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect } from 'vitest'
@@ -20,7 +21,7 @@ export async function checkEngineNeighbours(
     const file = path.join(projects, computeProjectSlug(dir), id + '.jsonl')
     const row = {
       type: 'assistant',
-      ...(engine === 'claude' ? {} : { engine }),
+      ...(capabilitiesOf(engine)?.hookMark === null ? {} : { engine }),
       timestamp: '2026-10-20T10:01:00.000Z',
       message: { role: 'assistant', model: 'test-' + engine, content: [{ type: 'text', text: 'answer-' + engine }] },
     }

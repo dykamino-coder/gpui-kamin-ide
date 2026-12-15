@@ -49408,6 +49408,8 @@ var CLAUDE = {
   bareRenameRejected: false,
   planDecisionsInTranscript: true,
   autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: false,
   network: {
     trust: "node",
     caEnv: ["NODE_EXTRA_CA_CERTS"],
@@ -49425,6 +49427,8 @@ var CODEX = {
   bareRenameRejected: "unverified",
   planDecisionsInTranscript: "unverified",
   autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: true,
+  guardPickerFocus: false,
   network: {
     trust: "native",
     caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
@@ -49445,6 +49449,8 @@ var ANTIGRAVITY = {
   planDecisionsInTranscript: "unverified",
   // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
   autoAskStoredWithoutOrigin: true,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: true,
   network: {
     trust: "native",
     caEnv: ["AGY_CA_CERT"],
@@ -64773,11 +64779,13 @@ function stdioLaunch(command, args, cwd, env4) {
   };
 }
 
-// src/main/mcp/transports/stdio.ts
+// src/main/mcp/transports/stdio-cwd.ts
 init_working_directory();
 function stdioWorkingDirectory(config) {
   return resolveWorkingDirectory(config.workingDirectory, config.projectRoot);
 }
+
+// src/main/mcp/transports/stdio.ts
 function stderrFailure(line) {
   if (/^\s*\[?(?:trace|debug|info)\b/i.test(line)) return false;
   return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line);

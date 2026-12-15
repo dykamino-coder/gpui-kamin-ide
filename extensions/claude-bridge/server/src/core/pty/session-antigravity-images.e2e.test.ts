@@ -15,7 +15,10 @@ it('shows native image progress before the final Antigravity picture arrives', a
     expect((await progress(false)).entry.uuid).toBe(start.entry.uuid)
     const picture = (e: Record<string, any>) => e.type === 'assistant' && e.message?.content?.[0]?.type === 'image'
     const live = await client.entry(picture)
-    expect(live.message.content[0].source).toMatchObject({ media_type: 'image/png', data: expect.stringMatching(/^iVBOR/) })
+    expect(live.message.content[0].source).toMatchObject({
+      media_type: 'image/png',
+      data: expect.stringMatching(/^iVBOR/),
+    })
     expect(client.entries().filter(picture)).toHaveLength(1)
     expect(client.mcpCalls).toHaveLength(0)
   } finally {

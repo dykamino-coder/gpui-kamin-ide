@@ -7,39 +7,12 @@ import {
   type NetworkRow,
   type NetworkSnapshot,
 } from '../../../../shared/network-check'
+import { rowStatus, severity, statusIcon, statusLabel } from './network-row-status'
 import { EngineIcon } from './EngineCards'
 import { api } from '../../services/api-client'
 import styles from './NetworkCheckModal.module.css'
 
 const proxyLabel = networkProxyLabel
-
-type RowStatus = 'reachable' | 'unconfirmed' | 'unavailable' | 'running' | 'queued' | 'idle'
-const rowStatus = (row: NetworkRow): RowStatus =>
-  row.state === 'done'
-    ? row.result?.reachable
-      ? row.result.serviceConfirmed === false
-        ? 'unconfirmed'
-        : 'reachable'
-      : 'unavailable'
-    : row.state
-// One line per host: the worst operation decides the mark.
-const severity: RowStatus[] = ['unavailable', 'running', 'queued', 'unconfirmed', 'idle', 'reachable']
-const statusLabel: Record<RowStatus, string> = {
-  reachable: 'Reachable',
-  unconfirmed: 'Generic response; service not confirmed',
-  unavailable: 'Unavailable',
-  idle: 'Not checked',
-  running: 'Checking',
-  queued: 'Checking',
-}
-const statusIcon: Record<RowStatus, string> = {
-  reachable: 'fa-check',
-  unconfirmed: 'fa-circle-question',
-  unavailable: 'fa-xmark',
-  running: 'fa-spinner fa-spin',
-  queued: 'fa-spinner fa-spin',
-  idle: 'fa-circle',
-}
 
 function OperationDetail({ row }: { row: NetworkRow }) {
   const result = row.result
@@ -192,7 +165,9 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     alive.current = true
     void request()
-    return () => { alive.current = false }
+    return () => {
+      alive.current = false
+    }
   }, [])
   useEffect(() => {
     if (!snapshot?.running || error) return

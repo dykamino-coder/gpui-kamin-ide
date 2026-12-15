@@ -9,6 +9,5 @@ export interface HistoryCursor {
  * the proof separate preserves this behaviour with older servers that only
  * know the incremental cursor. */
 export type HistoryRequest = { mode?: 'paged' } & (
-  | { cursor?: HistoryCursor; pageProof?: never }
-  | { cursor?: never; pageProof: HistoryCursor }
+  { cursor?: HistoryCursor; pageProof?: never } | { cursor?: never; pageProof: HistoryCursor }
 )

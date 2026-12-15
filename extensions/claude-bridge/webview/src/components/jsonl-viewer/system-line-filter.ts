@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
 // Display-only filter for system/status lines in the chat viewer.
 // Hidden entries stay untouched in the JSONL store, counters, exports, and history.
 
@@ -66,7 +67,7 @@ function refusedDeclarations(entry: JsonlEntryData): boolean {
       // Keep their compatibility report available via Show system lines. A mixed
       // report still surfaces every actionable refusal, including policy failures.
       if (
-        (entry.engine === 'codex' || entry.engine === 'antigravity') &&
+        capabilitiesOf(entry.engine)?.hookMark &&
         item?.kind === 'hook' && item.source === 'user' &&
         item.reason === 'this engine has no equivalent event' &&
         (item.event === 'PermissionRequest' || item.event === 'TaskCompleted' || item.event === 'TeammateIdle')

@@ -462,7 +462,9 @@ async function runTurn(t, turnId, text, context = []) {
   userMessage(t, turnId, text, context)
   if (text === 'fixture child idle') {
     const threadId = t.id + '-child'
-    notify('thread/started', { thread: { id: threadId, parentThreadId: t.id, agentRole: 'reader', agentNickname: 'Ada' } })
+    notify('thread/started', {
+      thread: { id: threadId, parentThreadId: t.id, agentRole: 'reader', agentNickname: 'Ada' },
+    })
     for (const type of ['idle', 'active', 'idle', 'idle']) {
       notify('thread/status/changed', { threadId, status: { type, ...(type === 'active' ? { activeFlags: [] } : {}) } })
     }

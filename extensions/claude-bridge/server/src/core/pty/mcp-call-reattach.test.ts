@@ -2,7 +2,7 @@
 // reach the client that reattached, instead of hanging until the tool timeout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./mcp-tasks', () => ({ mcpTasks: { working: async () => [] } }))
+vi.mock('./mcp-tasks', () => ({ mcpTasks: { workingIds: async () => new Set() } }))
 
 import { acceptCommandReport } from './commands'
 import { handleMcpResponse, pendingMcpCalls, rejectAllPending, sendMcpCall } from './session-mcp-call'

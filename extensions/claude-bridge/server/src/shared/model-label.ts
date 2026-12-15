@@ -76,7 +76,7 @@ export function historyModel<T extends HistoryRow>(
     const rank = position?.(entry)
     if (rank !== undefined && rank <= newest) continue
     const foreign = entry.engine && entry.engine !== engine
-    const model = switched ? entry.model : entry.message?.model ?? entry.model
+    const model = switched ? entry.model : (entry.message?.model ?? entry.model)
     const valid = typeof model === 'string' && model && model !== '<synthetic>'
     if (!foreign && !switched && !valid) continue
     result = !foreign && valid ? model : undefined

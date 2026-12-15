@@ -67,12 +67,23 @@ it('shows each engine its own disk usage from the last server sample', () => {
   const previous = serverStatus.value
   try {
     const byEngine = Object.fromEntries(engines.map((e, i) => [e.id, (i + 1) * 1024]))
-    serverStatus.value = { chatDisk: { byEngine, sharedBytes: 2048, totalBytes: 8192, estimated: false,
-      partial: false, volume: null, measuredAt: '2026-12-15T07:00:00Z' } }
+    serverStatus.value = {
+      chatDisk: {
+        byEngine,
+        sharedBytes: 2048,
+        totalBytes: 8192,
+        estimated: false,
+        partial: false,
+        volume: null,
+        measuredAt: '2026-12-15T07:00:00Z',
+      },
+    }
     engines.forEach((engine, i) => {
       expect(text(EngineCard({ engine, refresh }))).toContain('Chats' + (i + 1) + ' KiB')
     })
-  } finally { serverStatus.value = previous }
+  } finally {
+    serverStatus.value = previous
+  }
 })
 
 function deferred<T>() {

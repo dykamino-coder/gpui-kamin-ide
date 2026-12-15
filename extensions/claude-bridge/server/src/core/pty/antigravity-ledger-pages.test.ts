@@ -49,7 +49,9 @@ it('keeps the previous disk index and pending edits if publishing a rewind fails
   ledger.flush()
   ledger.dropFrom(3000)
   ledger.set(3000, { digest: 'new' })
-  vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('rename failed') })
+  vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+    throw new Error('rename failed')
+  })
   expect(() => ledger.flush()).toThrow('rename failed')
   expect(StepLedger.load(file).get(3000)?.digest).toBe('3000')
   expect(ledger.get(1)?.digest).toBe('1')

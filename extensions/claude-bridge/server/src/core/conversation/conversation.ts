@@ -14,8 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
-import { engineDisplayName } from '../engine/engines'
-import { engineModelName } from '../engine/model-names'
+import { engineLabel } from './engine-label'
 import { nativePortionLimit, type NativeCapacity } from '../engine/native-capacity'
 import { buildHandoff, readHandoff, type HandoffSource } from '../engine/handoff'
 import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-digest'
@@ -86,11 +85,7 @@ function fileSize(file: string): number {
   }
 }
 
-/** How a switch divider names where the chat went: the engine's name of the
- *  model (its catalog, engine/model-names.ts), else the id, else the engine. */
-export function engineLabel(engine: AgentEngineId, model: string | null): string {
-  return engineModelName(engine, model) ?? model ?? engineDisplayName(engine)
-}
+export { engineLabel } from './engine-label'
 
 /** The chat the switch leaves: its engine and native session. */
 export interface SwitchFrom {

@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { nextPrompt, signalPrompt, closePrompt } from './prompt-wait'
 import { waitForPaste } from './session-paste'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
@@ -502,7 +503,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
   // A slash command can open its own completion. Ordinary AGY messages must
   // never answer a picker that took focus after admission.
   const observe =
-    session.engine === 'antigravity' && surface && !TERMINAL_COMMAND.test(queued.text)
+    capabilitiesOf(session.engine)?.guardPickerFocus && surface && !TERMINAL_COMMAND.test(queued.text)
       ? () => inputSurfaces.get(session)
       : undefined
   const active: ActiveSubmission = {

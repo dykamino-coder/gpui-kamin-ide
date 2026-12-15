@@ -37,7 +37,12 @@ async function callerTokenId(c: Context): Promise<string | null> {
   return (await resolveToken(auth.slice(7)))?.tokenId ?? null
 }
 
-interface OwnedTranscript { size: number; filePath: string; dev: number; ino: number }
+interface OwnedTranscript {
+  size: number
+  filePath: string
+  dev: number
+  ino: number
+}
 
 /** Every JSONL the token owns → conversationId, byte size, and absolute path.
  *  Scans `projects/` directly (not the settingsDirs, which get reaped) so orphaned

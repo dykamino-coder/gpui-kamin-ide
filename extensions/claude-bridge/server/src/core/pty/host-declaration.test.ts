@@ -76,7 +76,9 @@ describe('declaration comparison', () => {
     const current = normalizeHostDeclaration({ ...linuxNoPwsh, taskCompletionProtocol: 1 })
     expect(current?.taskCompletionProtocol).toBe(1)
     expect(sameHostDeclaration(linuxNoPwsh, current)).toBe(false)
-    expect(normalizeHostDeclaration({ ...linuxNoPwsh, taskCompletionProtocol: '1' })?.taskCompletionProtocol).toBeUndefined()
+    expect(
+      normalizeHostDeclaration({ ...linuxNoPwsh, taskCompletionProtocol: '1' })?.taskCompletionProtocol,
+    ).toBeUndefined()
     expect(sameHostDeclaration(linuxNoPwsh, undefined)).toBe(false)
     expect(sameHostDeclaration(linuxNoPwsh, declare(without('PowerShell'), 'linux', 'the workspace host'))).toBe(true)
     expect(sameHostDeclaration(linuxNoPwsh, windows)).toBe(false)
@@ -196,7 +198,7 @@ describe('instructions are worded from the declaration', () => {
     expect(instructions).not.toMatch(/PowerShell|user's machine/)
   })
 
-  it.each([false, true])('uses available output tools with negotiated tasks=%s', tasks => {
+  it.each([false, true])('uses available output tools with negotiated tasks=%s', (tasks) => {
     const text = mcpInstructions(tasks, linuxNoPwsh)
     expect(text).toContain('BashOutput')
     expect(text).toContain('bash_id')

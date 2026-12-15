@@ -9,8 +9,7 @@ export const READ_NOFOLLOW = READ_FLAGS | (constants.O_NOFOLLOW ?? 0)
 export type Revision = Pick<Stats, 'size' | 'mtimeMs' | 'ctimeMs' | 'dev' | 'ino'>
 
 export function sameRevision(a: Revision, b: Revision): boolean {
-  return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs &&
-    a.dev === b.dev && a.ino === b.ino
+  return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.dev === b.dev && a.ino === b.ino
 }
 
 /** Read from byte zero without changing the descriptor's cursor. Short reads
@@ -22,7 +21,11 @@ export async function readAtMost(handle: FileHandle, limit: number, signal?: Abo
 }
 
 export async function readInto(
-  handle: FileHandle, bytes: Buffer, limit: number, position: number | null, signal?: AbortSignal,
+  handle: FileHandle,
+  bytes: Buffer,
+  limit: number,
+  position: number | null,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
   if (limit > bytes.length) throw new RangeError('Read exceeds buffer capacity')
   let offset = 0
@@ -58,7 +61,9 @@ export async function readVirtualFile(file: string, limit: number): Promise<Buff
       if (part.length < buffer.length) return chunks.length === 1 ? part : Buffer.concat(chunks, size)
     }
     throw new RangeError('Virtual file exceeds the Read scan limit')
-  } finally { await handle.close() }
+  } finally {
+    await handle.close()
+  }
 }
 
 /** Only hand the cache bytes belonging to the revision it was asked for.
@@ -73,12 +78,16 @@ export async function readSnapshot(file: string, stat: Stats, noFollow = false):
       if (bytes && sameRevision(stat, await handle.stat())) return bytes
     }
     throw new Error('File changed during read. Read it again.')
-  } finally { await handle.close() }
+  } finally {
+    await handle.close()
+  }
 }
 
 /** Write through the checked handle. Truncate only after the final byte. */
 export async function writeRange(
-  handle: FileHandle, previousSize: number, { bytes, offset, size }: { bytes: Buffer; offset: number; size: number },
+  handle: FileHandle,
+  previousSize: number,
+  { bytes, offset, size }: { bytes: Buffer; offset: number; size: number },
 ): Promise<void> {
   let written = 0
   while (written < bytes.length) {

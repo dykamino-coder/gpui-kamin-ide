@@ -14,7 +14,7 @@ export function followActivity(
 ): () => void {
   const pending = new Map<string, Notice>()
   const forwarded = new Set<string>()
-  const offParent = agent.events.subscribe(event => {
+  const offParent = agent.events.subscribe((event) => {
     if (event.kind === 'notice' && event.activity && event.turnId) {
       const { thread, kind } = event.activity
       if (kind === 'started') {
@@ -37,7 +37,9 @@ export function followActivity(
     if (forwarded.size >= MAX_SUBAGENTS) forwarded.delete(forwarded.values().next().value!)
     forwarded.add(id)
     parent({
-      ...start, at: event.at, level: 'warning',
+      ...start,
+      at: event.at,
+      level: 'warning',
       message: `Subagent ${start.activity.who} ${event.status}`,
       activity: { ...start.activity, kind: event.status },
     })

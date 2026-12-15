@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
 import { promptContent } from '../../../server/src/shared/prompt-text'
 import { withoutBridgeContext } from '../../shared/bridge-context'
 import type { JsonlEntryData } from '../types/jsonl'
@@ -50,7 +51,7 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
         missing ??= missingSubmissionUuids(entries, items)
         return missing?.has(item.uuid)
       }
-      if (item.engine === 'codex' && precedesReply(item)) {
+      if (capabilitiesOf(item.engine)?.reconcileEarlyEcho && precedesReply(item)) {
         claimed ??= new Set(items.flatMap(other => other.uuid ? [other.uuid] : []))
         return !claimEcho(entries, item, claimed)
       }

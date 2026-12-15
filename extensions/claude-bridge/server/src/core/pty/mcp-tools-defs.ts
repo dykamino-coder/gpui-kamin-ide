@@ -387,7 +387,8 @@ Use theme variables --text-primary, --text-secondary, --bg-surface, --bg-overlay
               taskId: {
                 type: 'string',
                 pattern: TODO_ID.source,
-                description: 'Assign a unique ID to each step. Keep it across edits and reordering for TaskCompleted hooks.',
+                description:
+                  'Assign a unique ID to each step. Keep it across edits and reordering for TaskCompleted hooks.',
               },
               content: { type: 'string', description: 'Imperative description of the step.' },
               status: { type: 'string', enum: [...TODO_STATUSES] },

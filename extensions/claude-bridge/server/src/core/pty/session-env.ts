@@ -265,7 +265,10 @@ export function buildClaudeArgs(sessionConfig: SessionConfig, pluginDirs: readon
     sessionConfig.transcriptMirrorDir,
     sessionConfig.host,
   )
-  args.push('--append-system-prompt', `${systemPrompt}\n\n${claudeOutputGuidance(sessionConfig.host?.tools)}\n\n${claudeEffortLine(sessionConfig.effort || 'high')}`)
+  args.push(
+    '--append-system-prompt',
+    `${systemPrompt}\n\n${claudeOutputGuidance(sessionConfig.host?.tools)}\n\n${claudeEffortLine(sessionConfig.effort || 'high')}`,
+  )
 
   for (const pluginDir of pluginDirs) args.push('--plugin-dir', pluginDir)
 

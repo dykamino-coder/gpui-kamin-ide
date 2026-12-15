@@ -31,7 +31,9 @@ function readBody(req) {
 
 /** Finds the namespace under which codex exposes an MCP tool in this request. */
 function mcpNamespaceFor(body, tool) {
-  const discovered = body.input?.filter((item) => item.type === 'tool_search_output').flatMap((item) => item.tools ?? [])
+  const discovered = body.input
+    ?.filter((item) => item.type === 'tool_search_output')
+    .flatMap((item) => item.tools ?? [])
   for (const t of [...(body.tools ?? []), ...(discovered ?? [])]) {
     if (t.type === 'namespace' && (t.tools ?? []).some((x) => x.name === tool)) return t.name
   }
@@ -66,8 +68,12 @@ function outputFor(step, n, index, body) {
   }
   if (step.type === 'search') {
     const item = {
-      type: 'tool_search_call', id: `ts_${n}_${index}`, call_id: `search_${n}_${index}`,
-      execution: 'client', status: 'completed', arguments: { query: step.query, limit: 2 },
+      type: 'tool_search_call',
+      id: `ts_${n}_${index}`,
+      call_id: `search_${n}_${index}`,
+      execution: 'client',
+      status: 'completed',
+      arguments: { query: step.query, limit: 2 },
     }
     return [{ type: 'response.output_item.done', item }]
   }

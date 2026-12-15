@@ -29,7 +29,12 @@ import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { claudeNetwork, codexNetwork, antigravityNetwork, type EngineNetworkDriver } from './network-endpoints'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { ENGINE_CAPABILITIES, type EngineCapabilities } from '../../shared/engine-capabilities'
-import { CLAUDE_RUNTIME_TEXT, CODEX_RUNTIME_TEXT, ANTIGRAVITY_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
+import {
+  CLAUDE_RUNTIME_TEXT,
+  CODEX_RUNTIME_TEXT,
+  ANTIGRAVITY_RUNTIME_TEXT,
+  type EngineRuntimeText,
+} from '../pty/runtime-settings-context'
 import type {
   DashboardEngine,
   DashboardEngineId,

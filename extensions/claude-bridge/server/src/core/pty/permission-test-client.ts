@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { expect } from 'vitest'
 import { selectEngineHooks } from '../hooks/hook-capabilities'
 import { registerSessionHooks } from '../hooks/registry'
@@ -58,8 +59,8 @@ export function setup(
   )
   expect(selected.notices).toEqual([])
   for (const hook of registerSessionHooks(sid, selected.hooks, source).values()) {
-    if (engine !== 'claude') hook.bridgeHook = hook.codexToolHook = true
-    if (engine === 'antigravity') hook.antigravityHook = true
+    if (capabilitiesOf(engine)?.hookMark) hook.bridgeHook = hook.codexToolHook = true
+    if (capabilitiesOf(engine)?.hookMark === 'antigravityHook') hook.antigravityHook = true
   }
   return { session, frames }
 }

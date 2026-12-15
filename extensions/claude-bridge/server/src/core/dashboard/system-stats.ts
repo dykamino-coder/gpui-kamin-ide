@@ -81,7 +81,7 @@ async function sampleProc(): Promise<Map<number, { ticks: number; ppid: number; 
     return out // not Linux / no /proc
   }
   // Keep descriptor usage independent of how many processes are running.
-  const names = entries.filter(name => /^\d+$/.test(name)).values()
+  const names = entries.filter((name) => /^\d+$/.test(name)).values()
   async function readBatch() {
     for (const name of names) {
       try {

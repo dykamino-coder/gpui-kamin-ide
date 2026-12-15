@@ -78,7 +78,10 @@ describe('JsonlWatcher — live /compact rebuilds the segment index', () => {
     await expect.poll(() => lastIndex(statuses), { timeout: 2000 }).toEqual(index)
     offsets.push(statSync(file).size)
     for (let i = 0; i <= times.length; i++) {
-      expect(await w.segmentRange(times[i - 1] ?? '', times[i] ?? '')).toEqual({ lower: offsets[i], upper: offsets[i + 1] })
+      expect(await w.segmentRange(times[i - 1] ?? '', times[i] ?? '')).toEqual({
+        lower: offsets[i],
+        upper: offsets[i + 1],
+      })
     }
   })
 

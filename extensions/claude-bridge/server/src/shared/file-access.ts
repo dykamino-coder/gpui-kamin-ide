@@ -33,7 +33,7 @@ function drain(access: FileAccess) {
 }
 
 function wait(access: FileAccess, mode: Mode, signal?: AbortSignal) {
-  return new Promise<boolean>(resolve => {
+  return new Promise<boolean>((resolve) => {
     const waiter = {
       mode,
       grant() {
@@ -69,7 +69,7 @@ export async function withPathAccess<T>(
     active.set(key, access)
   }
   if (access.writer || access.queue.size || (mode === 'write' && access.readers)) {
-    if (!await wait(access, mode, signal)) return cancel!.result()
+    if (!(await wait(access, mode, signal))) return cancel!.result()
   } else acquire(access, mode)
   try {
     if (cancel?.signal.aborted) return cancel.result()
@@ -93,9 +93,16 @@ export async function withRenameAccess<T>(from: string, to: string, task: () => 
   if (pathKey(from) === pathKey(to)) return withPathAccess(from, 'write', task)
   let ready!: () => void
   let release!: () => void
-  const acquired = new Promise<void>(resolve => { ready = resolve })
-  const done = new Promise<void>(resolve => { release = resolve })
-  const source = withPathAccess(from, 'write', () => { ready(); return done })
+  const acquired = new Promise<void>((resolve) => {
+    ready = resolve
+  })
+  const done = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const source = withPathAccess(from, 'write', () => {
+    ready()
+    return done
+  })
   try {
     return await withPathAccess(to, 'write', async () => {
       await acquired

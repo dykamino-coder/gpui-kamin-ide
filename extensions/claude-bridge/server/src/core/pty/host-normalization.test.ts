@@ -9,7 +9,7 @@ describe('declaration normalization', () => {
     },
   )
 
-  it.each(['constructor', '__proto__'])('treats %s as an unknown platform', platform => {
+  it.each(['constructor', '__proto__'])('treats %s as an unknown platform', (platform) => {
     expect(hostPlace({ tools: [], platform, place: 'workspace' })).toBe('workspace')
   })
 

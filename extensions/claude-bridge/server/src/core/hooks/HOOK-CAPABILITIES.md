@@ -97,46 +97,46 @@ Evidence, checked against installed clients on 2026-12-05:
   Decisions of the other observed events are not applied. Bridge does not infer
   idle_prompt or model lifecycle from terminal text.
 
-| Canonical HookEvent    | Claude                           | ChatGPT / Codex                                                         | Antigravity                                                  |
-| ---------------------- | -------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------ |
-| PreToolUse             | Native `PreToolUse` [C]          | Bridge [B]                                                              | Native `PreToolUse` [A,B]                                    |
-| PostToolUse            | Native `PostToolUse` [C]         | Bridge [B]                                                              | Native `PostToolUse` [A,B]                                   |
-| PostToolUseFailure     | Native `PostToolUseFailure` [C]  | Bridge [B]                                                              | Native `PostToolUse (error result)` [A,B]                    |
-| PostToolBatch          | Native `PostToolBatch` [C]       | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| Notification           | Native `Notification` [C]        | Bridge (question card, plan approval) [B]                               | Bridge (question card, plan approval) [B]                    |
-| UserPromptSubmit       | Native `UserPromptSubmit` [C]    | Bridge (before the prompt goes to codex; block and context applied) [B] | Native `PreInvocation` [A,B]                                 |
-| UserPromptExpansion    | Native `UserPromptExpansion` [C] | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| SessionStart           | Native `SessionStart` [C]        | Bridge (thread started/resumed) [B]                                     | Native `SessionStart` [A,B]                                  |
-| SessionEnd             | Native `SessionEnd` [C]          | Bridge [B]                                                              | Bridge [B]                                                   |
-| Stop                   | Native `Stop` [C]                | Bridge (`turn/completed`; decision not applied) [B]                     | Native `Stop` [A,B]                                          |
-| StopFailure            | Native `StopFailure` [C]         | Bridge (`turn/completed` failed) [B]                                    | Native `Stop` (ERROR) [A,B]                                  |
-| SubagentStart          | Native `SubagentStart` [C]       | Bridge (a subagent thread's turn started) [B]                           | Bridge (`invoke_subagent` allowed in agy's PreToolUse) [A,B] |
-| SubagentStop           | Native `SubagentStop` [C]        | Bridge (its turn ended, or its thread ended mid-turn) [B]               | Bridge (child Stop for asynchronous calls, PostToolUse for blocking calls) [A,B]        |
-| PreCompact             | Native `PreCompact` [C]          | Bridge (`/compact`; codex's compaction item started) [B]                | Bridge (`/compact` delivered; manual only) [B]               |
-| PostCompact            | Native `PostCompact` [C]         | Bridge (codex's compaction item completed) [B]                          | Bridge (agy's compaction step) [B]                           |
-| PermissionRequest      | Native `PermissionRequest` [C]   | Bridge workspace prompt and plan approval [X,B]                         | Bridge workspace prompt and plan approval [A,B]               |
-| PermissionDenied       | Native `PermissionDenied` [C]    | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| MessageDisplay         | Native `MessageDisplay` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| Elicitation            | Native `Elicitation` [C]         | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| ElicitationResult      | Native `ElicitationResult` [C]   | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| TaskCreated            | Native `TaskCreated`   [C]       | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                     |
-| TaskCompleted          | Native `TaskCompleted` [C]       | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                     |
-| TeammateIdle           | Native `TeammateIdle` [C]        | Owned child thread active to idle [X,B]                                  | Owned child Stop with fullyIdle [A,B]                         |
-| Setup                  | Native `Setup` [C]               | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| DirectoryAdded         | Native `DirectoryAdded` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| InstructionsLoaded     | Native `InstructionsLoaded` [C]  | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| ConfigChange           | Native `ConfigChange` [C]        | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| CwdChanged             | Native `CwdChanged` [C]          | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| FileChanged            | Native `FileChanged` [C]         | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| WorktreeCreate         | Native `WorktreeCreate` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| WorktreeRemove         | Native `WorktreeRemove` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                            |
-| BridgeReconnect        | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                   |
-| MicAudioDetected       | Unavailable (no producer) [B]    | Unavailable (no producer) [B]                                           | Unavailable (no producer) [B]                                |
-| ConnectorStatusChanged | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                   |
-| AutoUpdateAvailable    | Unavailable (no producer) [B]    | Unavailable (no producer) [B]                                           | Unavailable (no producer) [B]                                |
-| PluginInstalled        | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                   |
-| PluginUninstalled      | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                   |
-| MarketplaceUpdated     | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                   |
+| Canonical HookEvent    | Claude                           | ChatGPT / Codex                                                         | Antigravity                                                                      |
+| ---------------------- | -------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| PreToolUse             | Native `PreToolUse` [C]          | Bridge [B]                                                              | Native `PreToolUse` [A,B]                                                        |
+| PostToolUse            | Native `PostToolUse` [C]         | Bridge [B]                                                              | Native `PostToolUse` [A,B]                                                       |
+| PostToolUseFailure     | Native `PostToolUseFailure` [C]  | Bridge [B]                                                              | Native `PostToolUse (error result)` [A,B]                                        |
+| PostToolBatch          | Native `PostToolBatch` [C]       | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| Notification           | Native `Notification` [C]        | Bridge (question card, plan approval) [B]                               | Bridge (question card, plan approval) [B]                                        |
+| UserPromptSubmit       | Native `UserPromptSubmit` [C]    | Bridge (before the prompt goes to codex; block and context applied) [B] | Native `PreInvocation` [A,B]                                                     |
+| UserPromptExpansion    | Native `UserPromptExpansion` [C] | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| SessionStart           | Native `SessionStart` [C]        | Bridge (thread started/resumed) [B]                                     | Native `SessionStart` [A,B]                                                      |
+| SessionEnd             | Native `SessionEnd` [C]          | Bridge [B]                                                              | Bridge [B]                                                                       |
+| Stop                   | Native `Stop` [C]                | Bridge (`turn/completed`; decision not applied) [B]                     | Native `Stop` [A,B]                                                              |
+| StopFailure            | Native `StopFailure` [C]         | Bridge (`turn/completed` failed) [B]                                    | Native `Stop` (ERROR) [A,B]                                                      |
+| SubagentStart          | Native `SubagentStart` [C]       | Bridge (a subagent thread's turn started) [B]                           | Bridge (`invoke_subagent` allowed in agy's PreToolUse) [A,B]                     |
+| SubagentStop           | Native `SubagentStop` [C]        | Bridge (its turn ended, or its thread ended mid-turn) [B]               | Bridge (child Stop for asynchronous calls, PostToolUse for blocking calls) [A,B] |
+| PreCompact             | Native `PreCompact` [C]          | Bridge (`/compact`; codex's compaction item started) [B]                | Bridge (`/compact` delivered; manual only) [B]                                   |
+| PostCompact            | Native `PostCompact` [C]         | Bridge (codex's compaction item completed) [B]                          | Bridge (agy's compaction step) [B]                                               |
+| PermissionRequest      | Native `PermissionRequest` [C]   | Bridge workspace prompt and plan approval [X,B]                         | Bridge workspace prompt and plan approval [A,B]                                  |
+| PermissionDenied       | Native `PermissionDenied` [C]    | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| MessageDisplay         | Native `MessageDisplay` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| Elicitation            | Native `Elicitation` [C]         | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| ElicitationResult      | Native `ElicitationResult` [C]   | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| TaskCreated            | Native `TaskCreated` [C]         | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                                        |
+| TaskCompleted          | Native `TaskCompleted` [C]       | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                                        |
+| TeammateIdle           | Native `TeammateIdle` [C]        | Owned child thread active to idle [X,B]                                 | Owned child Stop with fullyIdle [A,B]                                            |
+| Setup                  | Native `Setup` [C]               | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| DirectoryAdded         | Native `DirectoryAdded` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| InstructionsLoaded     | Native `InstructionsLoaded` [C]  | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| ConfigChange           | Native `ConfigChange` [C]        | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| CwdChanged             | Native `CwdChanged` [C]          | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| FileChanged            | Native `FileChanged` [C]         | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| WorktreeCreate         | Native `WorktreeCreate` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| WorktreeRemove         | Native `WorktreeRemove` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| BridgeReconnect        | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                                       |
+| MicAudioDetected       | Unavailable (no producer) [B]    | Unavailable (no producer) [B]                                           | Unavailable (no producer) [B]                                                    |
+| ConnectorStatusChanged | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                                       |
+| AutoUpdateAvailable    | Unavailable (no producer) [B]    | Unavailable (no producer) [B]                                           | Unavailable (no producer) [B]                                                    |
+| PluginInstalled        | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                                       |
+| PluginUninstalled      | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                                       |
+| MarketplaceUpdated     | Bridge [B]                       | Bridge [B]                                                              | Bridge [B]                                                                       |
 
 ## Declaration compatibility and payloads
 

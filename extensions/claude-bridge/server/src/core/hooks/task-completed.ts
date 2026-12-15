@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { parseTodos } from '../../shared/todos'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import type { PtySession } from '../types/pty'
@@ -8,7 +9,11 @@ import type { RegisteredHook } from './types'
 import { sendToClient } from '../pty/session-io'
 
 const consumed = new WeakSet<RegisteredHook>()
-type Gate = { requestId: string; check: (ids: unknown, createdIds: unknown) => Promise<string | undefined>; started: boolean }
+type Gate = {
+  requestId: string
+  check: (ids: unknown, createdIds: unknown) => Promise<string | undefined>
+  started: boolean
+}
 const writing = new WeakMap<PtySession, Gate>()
 
 // The client compares its private confirmed list after permission. It sends
@@ -36,7 +41,7 @@ export async function writeWithTaskHooks(
   commit: (completion?: boolean, creation?: boolean) => Promise<unknown>,
 ): Promise<unknown> {
   const failure = (text: string) => ({ isError: true, content: [{ type: 'text', text }] })
-  if (session.engine !== 'codex' && session.engine !== 'antigravity') return commit()
+  if (!capabilitiesOf(session.engine)?.hookMark) return commit()
   if (writing.has(session)) return failure('TodoWrite in progress. Refresh TodoList before retrying.')
   const hooks = listSession(session.id).filter(
     (h) =>
@@ -49,8 +54,9 @@ export async function writeWithTaskHooks(
   if (!hooks.length) return commit()
   const next = parseTodos(todos)
   if (typeof next === 'string') return failure(next)
-  const completion = hooks.some(h => h.event === 'TaskCompleted') && next.some(item => item.taskId && item.status === 'completed')
-  const creation = hooks.some(h => h.event === 'TaskCreated') && next.some(item => item.taskId)
+  const completion =
+    hooks.some((h) => h.event === 'TaskCompleted') && next.some((item) => item.taskId && item.status === 'completed')
+  const creation = hooks.some((h) => h.event === 'TaskCreated') && next.some((item) => item.taskId)
   if (creation && session.host?.taskCreationProtocol !== 1)
     return failure('TaskCreated requires an updated workspace client. Refresh the client before creating tasks.')
   if (completion && session.host?.taskCompletionProtocol !== 1)
@@ -68,17 +74,21 @@ export async function writeWithTaskHooks(
   const check: Gate['check'] = async (ids, createdIds) => {
     if (changed() || !Array.isArray(ids) || !Array.isArray(createdIds)) return cancelled
     const count = ids.length + createdIds.length
-    if (!count || count > next.length || (!completion && ids.length) || (!creation && createdIds.length)) return cancelled
+    if (!count || count > next.length || (!completion && ids.length) || (!creation && createdIds.length))
+      return cancelled
     const completed = new Set(ids)
     const created = new Set(createdIds)
     // Unique task IDs make duplicate, overlapping and unknown transitions fail the count.
-    const tasks = next.filter(item => item.taskId && (created.has(item.taskId) ||
-      (item.status === 'completed' && completed.has(item.taskId))))
+    const tasks = next.filter(
+      (item) =>
+        item.taskId && (created.has(item.taskId) || (item.status === 'completed' && completed.has(item.taskId))),
+    )
     if (tasks.length !== count) return cancelled
     const deadline = performance.now() + 10000
     for (const item of tasks) {
       const event = created.has(item.taskId) ? 'TaskCreated' : 'TaskCompleted'
-      const blocked = event === 'TaskCreated' ? 'TaskCreated hook blocked creation.' : 'TaskCompleted hook blocked completion.'
+      const blocked =
+        event === 'TaskCreated' ? 'TaskCreated hook blocked creation.' : 'TaskCompleted hook blocked completion.'
       for (const hook of hooks) {
         if (hook.event !== event || consumed.has(hook)) continue
         const timeoutMs = Math.floor(deadline - performance.now())
@@ -101,8 +111,7 @@ export async function writeWithTaskHooks(
         )
         if (changed()) return cancelled
         if (result.exitCode === 2) return blocked
-        if (result.exitCode !== 0 || result.outcome !== 'success')
-          return `${event} hook failed. Check the hook log.`
+        if (result.exitCode !== 0 || result.outcome !== 'success') return `${event} hook failed. Check the hook log.`
         let data = result.jsonOutput
         if (!data && result.stdout.trimStart().startsWith('{')) {
           try {

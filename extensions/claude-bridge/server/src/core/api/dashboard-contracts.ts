@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { operation as op, type Contract } from './contract'
+import { dashboardStatus } from './dashboard-status'
 import * as s from './schemas'
 
 const p = '/api/dashboard'
@@ -80,31 +81,7 @@ export const dashboardContracts: Contract[] = [
     description: 'Issues a session credential once, as the dashboard login does. Passwords are never returned.',
   }),
   d('POST', '/auth/logout', 'Revoke the current dashboard session', s.ok),
-  d(
-    'GET',
-    '/status',
-    'Server, database and system status',
-    z.object({
-      service: s.str,
-      version: s.str,
-      mode: s.str,
-      host: s.str,
-      port: s.num,
-      debug: s.bool,
-      verbose: s.bool,
-      sessions: s.sessionCounts,
-      os: s.str,
-      nodeVersion: s.str,
-      codex: s.object,
-      db: z.object({ type: s.str, version: s.nullableString, sizeBytes: s.num }),
-      chatDisk: z.object({
-        byEngine: z.record(z.string(), s.num), sharedBytes: s.num, totalBytes: s.num,
-        estimated: s.bool, partial: s.bool, measuredAt: s.str,
-        volume: z.object({ availableBytes: s.num, totalBytes: s.num }).nullable(),
-      }).nullable().optional(),
-      system: s.object,
-    }),
-  ),
+  d('GET', '/status', 'Server, database and system status', dashboardStatus),
   d(
     'GET',
     '/config',

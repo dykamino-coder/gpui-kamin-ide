@@ -5,7 +5,11 @@ import { removeSessionHome } from '../../../test-support/session-home'
 
 const fake = vi.hoisted(() => ({ rm: vi.fn(), now: 0 }))
 vi.mock('node:fs/promises', () => ({ rm: fake.rm }))
-vi.mock('node:timers/promises', () => ({ setTimeout: async (ms: number) => { fake.now += ms } }))
+vi.mock('node:timers/promises', () => ({
+  setTimeout: async (ms: number) => {
+    fake.now += ms
+  },
+}))
 const home = path.resolve(tmpdir(), 'codex-e2e-Xz1234')
 
 afterEach(() => {

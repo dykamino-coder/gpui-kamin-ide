@@ -68,8 +68,8 @@ mod tests {
 
     impl Drop for Fixture {
         fn drop(&mut self) {
-            let _ = fs::remove_file(self.0.join("файл Б.txt"));
-            let _ = fs::remove_dir(self.0.join("папка QA"));
+            let _ = fs::remove_file(self.0.join("résumé Ω.txt"));
+            let _ = fs::remove_dir(self.0.join("資料 QA"));
             let _ = fs::remove_dir(&self.0);
             unsafe { OleUninitialize() };
         }
@@ -81,8 +81,8 @@ mod tests {
         fs::create_dir(&root).unwrap();
         unsafe { OleInitialize(None) }.unwrap();
         let fixture = Fixture(root);
-        let file = fixture.0.join("файл Б.txt");
-        let folder = fixture.0.join("папка QA");
+        let file = fixture.0.join("résumé Ω.txt");
+        let folder = fixture.0.join("資料 QA");
         fs::write(&file, "test").unwrap();
         fs::create_dir(&folder).unwrap();
         let ids = [&file, &folder].map(|p| {

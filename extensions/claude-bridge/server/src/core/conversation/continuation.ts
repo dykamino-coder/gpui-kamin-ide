@@ -18,44 +18,12 @@ import { lineEngine } from '../../shared/engine-accounting'
 import type { HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
 import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
-import { MediaUnavailable, type AttachmentReader } from './media'
+import { MediaUnavailable } from './media'
 import { stripLegacyContexts } from './legacy-context'
 import { engineDescriptor } from '../engine/engines'
 
-/** An engine's native session of one conversation. */
-export interface NativeSession {
-  engine: AgentEngineId
-  nativeId: string
-  previousNativeIds?: string[]
-  settingsDir: string
-  model: string | null
-}
-
-/** Optional subphases of deliveryMs, accumulated across native batches. */
-export interface NativeDeliveryTimings {
-  nativePrepareMs?: number
-  nativeReadMs?: number
-  nativeIndexMs?: number
-  /** Wall time through native RPC completion, including any timeout recovery. */
-  nativeWriteMs?: number
-  nativeDispatchMs?: number
-  nativeAckMs?: number
-  nativeRecoveryMs?: number
-}
-
-export interface ContinuationContext {
-  timings?: NativeDeliveryTimings
-  readAttachment?: AttachmentReader
-  conversationId: string
-  /** The unified log the items come from. */
-  log: string
-  /** Stable owner of attachment sidecars, including the initial native seed. */
-  conversationDir?: string
-  /** Explicit boundary of unloaded earlier history, never a summary. */
-  earlier?: string
-  /** Workspace directory for engines whose native store records workspace URIs. */
-  cwd?: string
-}
+import type { ContinuationContext, NativeSession } from './continuation-context'
+export type { ContinuationContext, NativeDeliveryTimings, NativeSession } from './continuation-context'
 
 /** Why a native session was not brought up to date natively (a fixed code:
  *  it goes to the lifecycle log; details go to the warning log). */
