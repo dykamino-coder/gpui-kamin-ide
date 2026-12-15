@@ -358,7 +358,9 @@ Workflow `.github/workflows/pr-checks.yml` автоматически выпол
 и release dry-run jobs успешны.
 В состав gate входят `root Node checks`, `Bridge server checks`,
 `Bridge dashboard build`, `Bridge extension checks`, `Bridge webview checks`,
-`Bridge workspace runtime` (Ubuntu и Windows), `Windows Rust tests`,
+`Bridge workspace runtime` (Ubuntu и Windows), `Bridge application imports`
+(запрет новых импортов между приложениями Bridge, правило — в
+`ARCHITECTURE.md`), `Windows Rust tests`,
 `HTML layer imports`, `HTML transitional paths`, три vendor jobs,
 `Windows installer build` и `release pipeline dry run`; каждый запускается по
 своему фильтру путей. `Bridge workspace runtime` обязателен для PR, которые
