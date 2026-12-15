@@ -58044,7 +58044,7 @@ function withReturned(draft, returned, block) {
   };
 }
 
-// ../webview/shared/bridge-context.ts
+// ../server/packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
 var CLOSE = "</bridge-context>";
 function withoutBridgeContext(text2) {
@@ -58056,6 +58056,268 @@ function withoutBridgeContext(text2) {
 ${text2.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
 }
 var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+
+// ../server/packages/submission-contract/prompt-text.ts
+var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+function withoutPasteWrapper(text2) {
+  if (!text2.includes("<pasted_content")) return text2;
+  const unwrapped = text2.replace(WRAPPED, (_all, _id, inner) => inner);
+  return unwrapped === text2 ? text2 : unwrapped.trim();
+}
+function normalizePrompt(text2) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text2)).trim();
+  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
+}
+function isMainTranscriptRow(row) {
+  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
+}
+function mainPromptText(row) {
+  if (!isMainTranscriptRow(row)) return;
+  if (row.type === "attachment") {
+    const attachment = row.attachment;
+    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
+    return;
+  }
+  if (row.type !== "user") return;
+  const content = row.message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return;
+  const texts = [];
+  for (const block of content) {
+    if (block?.type === "tool_result") return;
+    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
+  }
+  if (texts.length) return texts.join("\n");
+}
+
+// ../server/packages/submission-contract/submission-match.ts
+function queueWatermark(entries2) {
+  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
+}
+function queueRowIdentity(row) {
+  if (row.uuid) return `uuid:${row.uuid}`;
+  if (typeof row._ord === "number") return `ord:${row._ord}`;
+}
+function attachmentOnly(content) {
+  const lines = content.trim().split(/\r?\n/);
+  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
+}
+var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
+function typedCommand(text2) {
+  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text2);
+  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
+}
+function recordedCommand(text2) {
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text2)?.[1];
+  if (!name) return void 0;
+  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text2)?.[1] ?? "")}`;
+}
+var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
+function firstEligible(rows, cursor, item) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = lo + hi >>> 1;
+    if (rows[mid].position < cursor) lo = mid + 1;
+    else hi = mid;
+  }
+  for (; lo < rows.length; lo++) {
+    const row = rows[lo];
+    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
+    if (item.requireUuid && !row.entry.uuid) continue;
+    if (item.uuid && row.entry.uuid !== item.uuid) continue;
+    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
+    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
+    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
+    return row;
+  }
+}
+function matchSubmissionQueue(items, entries2, consumed) {
+  if (!items.length) return [];
+  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
+  const rows = /* @__PURE__ */ new Map();
+  const commands8 = /* @__PURE__ */ new Map();
+  const attachments = [];
+  const pending5 = items.map((item) => {
+    const text2 = item.uuid ? "" : normalizePrompt(item.content);
+    const command = item.uuid ? void 0 : typedCommand(item.content);
+    rows.set(text2, []);
+    if (command !== void 0) commands8.set(command, []);
+    return { item, text: text2, command };
+  });
+  const identities = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
+  const textFallback = items.some((item) => !item.uuid);
+  const seen = /* @__PURE__ */ new Set();
+  for (const [position2, entry] of entries2.entries()) {
+    const identity = queueRowIdentity(entry);
+    if (identity && (consumed?.has(identity) || seen.has(identity))) continue;
+    if (identity) seen.add(identity);
+    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
+    if (ord <= oldest) continue;
+    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
+    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
+    if (direct && mainPromptText(entry) !== void 0) {
+      direct.push({ entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
+      continue;
+    }
+    if (entry.submissionId || !textFallback) continue;
+    let text2;
+    let command;
+    let repeated;
+    if (entry.type === "attachment") {
+      const prompt = mainPromptText(entry);
+      if (prompt === void 0) continue;
+      text2 = normalizePrompt(prompt);
+    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
+      text2 = normalizePrompt(entry.content);
+      command = recordedCommand(entry.content);
+    } else if (entry.type === "user") {
+      const content = entry.message?.content;
+      const raw = mainPromptText(entry);
+      if (raw === void 0) continue;
+      const visible = withoutBridgeContext(raw);
+      if (COMMAND_OUTPUT.test(visible)) continue;
+      command = recordedCommand(visible);
+      text2 = normalizePrompt(visible);
+      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
+        repeated = normalizePrompt(content[0].text);
+      }
+    } else continue;
+    const exact = rows.get(text2);
+    const echo = command && commands8.get(command);
+    const duplicate = repeated && rows.get(repeated);
+    const image = !command && IMAGE_PLACEHOLDER.test(text2);
+    if (!exact && !echo && !duplicate && !image) continue;
+    const row = { entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    exact?.push(row);
+    if (echo) echo.push(row);
+    if (duplicate && duplicate !== exact) duplicate.push(row);
+    if (image) attachments.push(row);
+  }
+  const matches = [];
+  let cursor = 0;
+  const used = /* @__PURE__ */ new Set();
+  const directMatches = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) {
+    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
+    const match = firstEligible(
+      candidates.filter((row) => !used.has(row.position)),
+      0,
+      item
+    );
+    if (match) {
+      directMatches.set(item, match);
+      used.add(match.position);
+    }
+  }
+  for (const { item, text: text2, command } of pending5) {
+    let match = directMatches.get(item);
+    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
+    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text2)), cursor, item);
+    if (!match && !item.uuid && command !== void 0) {
+      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
+      if (echo) match = echo;
+    }
+    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
+      match = firstEligible(available2(attachments), cursor, item);
+    if (match) {
+      matches.push({ item, entry: match.entry });
+      used.add(match.position);
+      if (!directMatches.has(item)) cursor = match.position + 1;
+    }
+  }
+  return matches;
+}
+
+// ../server/packages/submission-contract/submission-queue.ts
+function retainDeliveryProgress(previous, receipt) {
+  if (previous?.committed) receipt.committed = true;
+  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
+}
+function mergeFallbackQueue(previous, update) {
+  if (!previous) return update;
+  return {
+    ...previous,
+    ...update,
+    ...previous.consumed ? { consumed: true } : {},
+    ...previous.dismissed ? { dismissed: true } : {}
+  };
+}
+var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
+var RECEIPT_PREVIEW_CHARS = 4096;
+function receiptForView(update) {
+  if (typeof update.text !== "string" && update.restore === void 0) return update;
+  const { text: text2, restore: _restore, ...rest } = update;
+  if (typeof text2 !== "string") return rest;
+  const shown = withoutBridgeContext(text2);
+  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
+}
+function eventForView(channel, args) {
+  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
+  return [args[0], receiptForView(args[1]), ...args.slice(2)];
+}
+var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
+function unresolvedReceipt(receipt) {
+  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
+}
+function lostAfterSnapshot(receipt, known) {
+  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
+}
+function needsTextMatch(receipt, owner) {
+  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
+  if (owner === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
+  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
+}
+function matchReceiptsToTranscript(receipts, entries2, consumed, owner) {
+  const items = [];
+  for (const receipt of receipts) {
+    const queue = receipt.fallbackQueue;
+    if (!needsTextMatch(receipt, owner)) continue;
+    if (queue && receipt.state === "fallback") {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text ?? "",
+        afterOrd: queue.afterOrd,
+        enqueuedAt: queue.enqueuedAt
+      });
+    } else {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text,
+        enqueuedAt: 0,
+        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
+        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
+      });
+    }
+  }
+  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
+}
+
+// ../server/packages/submission-contract/receipt-identities.ts
+function confirmedReceiptIds(entries2, receipts, consumed) {
+  const blocked = new Set(
+    receipts.filter((item) => item.committed).flatMap(
+      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
+    )
+  );
+  const wanted = /* @__PURE__ */ new Map();
+  for (const item of receipts) {
+    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
+  }
+  const confirmed = /* @__PURE__ */ new Set();
+  for (let index = entries2.length - 1; index >= 0 && wanted.size; index--) {
+    const entry = entries2[index];
+    const item = entry.uuid && wanted.get(entry.uuid);
+    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
+    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
+    if (mainPromptText(entry) === void 0) continue;
+    confirmed.add(item.id);
+    wanted.delete(entry.uuid);
+  }
+  return confirmed;
+}
 
 // ../workspace/src/refusal-restores.ts
 var MAX_APPLIED = 4096;
@@ -58322,204 +58584,6 @@ function bindSentDrafts(submissions, drafts) {
 var import_node_fs42 = __toESM(require("node:fs"), 1);
 var import_node_path51 = __toESM(require("node:path"), 1);
 
-// ../server/src/shared/prompt-text.ts
-var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-function withoutPasteWrapper(text2) {
-  if (!text2.includes("<pasted_content")) return text2;
-  const unwrapped = text2.replace(WRAPPED, (_all, _id, inner) => inner);
-  return unwrapped === text2 ? text2 : unwrapped.trim();
-}
-function normalizePrompt(text2) {
-  return withoutPasteWrapper(text2).replace(/\s+/g, " ").trim();
-}
-function isMainTranscriptRow(row) {
-  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
-}
-function mainPromptText(row) {
-  if (!isMainTranscriptRow(row)) return;
-  if (row.type === "attachment") {
-    const attachment = row.attachment;
-    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
-    return;
-  }
-  if (row.type !== "user") return;
-  const content = row.message?.content;
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return;
-  const texts = [];
-  for (const block of content) {
-    if (block?.type === "tool_result") return;
-    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
-  }
-  if (texts.length) return texts.join("\n");
-}
-
-// ../webview/shared/submission-match.ts
-function queueWatermark(entries2) {
-  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
-}
-function queueRowIdentity(row) {
-  if (row.uuid) return `uuid:${row.uuid}`;
-  if (typeof row._ord === "number") return `ord:${row._ord}`;
-}
-function attachmentOnly(content) {
-  const lines = content.trim().split(/\r?\n/);
-  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
-}
-var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
-function typedCommand(text2) {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text2);
-  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
-}
-function recordedCommand(text2) {
-  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text2)?.[1];
-  if (!name) return void 0;
-  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text2)?.[1] ?? "")}`;
-}
-var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
-function firstEligible(rows, cursor, item) {
-  let lo = 0, hi = rows.length;
-  while (lo < hi) {
-    const mid = lo + hi >>> 1;
-    if (rows[mid].position < cursor) lo = mid + 1;
-    else hi = mid;
-  }
-  for (; lo < rows.length; lo++) {
-    const row = rows[lo];
-    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
-    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
-    return row;
-  }
-}
-function matchSubmissionQueue(items, entries2, consumed) {
-  if (!items.length) return [];
-  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
-  const rows = /* @__PURE__ */ new Map();
-  const commands8 = /* @__PURE__ */ new Map();
-  const attachments = [];
-  const pending5 = items.map((item) => {
-    const text2 = normalizePrompt(item.content);
-    const command = typedCommand(item.content);
-    rows.set(text2, []);
-    if (command !== void 0) commands8.set(command, []);
-    return { item, text: text2, command };
-  });
-  const seen = /* @__PURE__ */ new Set();
-  for (const [position2, entry] of entries2.entries()) {
-    const identity = queueRowIdentity(entry);
-    if (identity && (consumed?.has(identity) || seen.has(identity))) continue;
-    if (identity) seen.add(identity);
-    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
-    if (ord <= oldest) continue;
-    let text2;
-    let command;
-    let repeated;
-    if (entry.type === "attachment") {
-      const prompt = mainPromptText(entry);
-      if (prompt === void 0) continue;
-      text2 = normalizePrompt(prompt);
-    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
-      text2 = normalizePrompt(entry.content);
-      command = recordedCommand(entry.content);
-    } else if (entry.type === "user") {
-      const content = entry.message?.content;
-      const raw = mainPromptText(entry);
-      if (raw === void 0) continue;
-      const visible = withoutBridgeContext(raw);
-      if (COMMAND_OUTPUT.test(visible)) continue;
-      command = recordedCommand(visible);
-      text2 = normalizePrompt(visible);
-      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
-        repeated = normalizePrompt(content[0].text);
-      }
-    } else continue;
-    const exact = rows.get(text2);
-    const echo = command && commands8.get(command);
-    const duplicate = repeated && rows.get(repeated);
-    const image = !command && IMAGE_PLACEHOLDER.test(text2);
-    if (!exact && !echo && !duplicate && !image) continue;
-    const row = { entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
-    exact?.push(row);
-    if (echo) echo.push(row);
-    if (duplicate && duplicate !== exact) duplicate.push(row);
-    if (image) attachments.push(row);
-  }
-  const matches = [];
-  let cursor = 0;
-  for (const { item, text: text2, command } of pending5) {
-    let match = firstEligible(rows.get(text2), cursor, item);
-    if (command !== void 0) {
-      const echo = firstEligible(commands8.get(command), cursor, item);
-      if (echo && (!match || echo.position < match.position)) match = echo;
-    }
-    if (!match && attachments.length && attachmentOnly(item.content)) match = firstEligible(attachments, cursor, item);
-    if (match) {
-      matches.push({ item, entry: match.entry });
-      cursor = match.position + 1;
-    }
-  }
-  return matches;
-}
-
-// ../webview/shared/submission-queue.ts
-function retainDeliveryProgress(previous, receipt) {
-  if (previous?.committed) receipt.committed = true;
-  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
-}
-function mergeFallbackQueue(previous, update) {
-  if (!previous) return update;
-  return {
-    ...previous,
-    ...update,
-    ...previous.consumed ? { consumed: true } : {},
-    ...previous.dismissed ? { dismissed: true } : {}
-  };
-}
-var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
-var RECEIPT_PREVIEW_CHARS = 4096;
-function receiptForView(update) {
-  if (typeof update.text !== "string" && update.restore === void 0) return update;
-  const { text: text2, restore: _restore, ...rest } = update;
-  if (typeof text2 !== "string") return rest;
-  const shown = withoutBridgeContext(text2);
-  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
-}
-function eventForView(channel, args) {
-  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
-  return [args[0], receiptForView(args[1]), ...args.slice(2)];
-}
-var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
-function unresolvedReceipt(receipt) {
-  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
-}
-function lostAfterSnapshot(receipt, known) {
-  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
-}
-function needsTextMatch(receipt, owner) {
-  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
-  if (owner === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
-  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
-}
-function matchReceiptsToTranscript(receipts, entries2, consumed, owner) {
-  const items = [];
-  for (const receipt of receipts) {
-    const queue = receipt.fallbackQueue;
-    if (!needsTextMatch(receipt, owner)) continue;
-    if (queue && receipt.state === "fallback") {
-      items.push({ id: receipt.id, content: receipt.text ?? "", afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt });
-    } else {
-      items.push({
-        id: receipt.id,
-        content: receipt.text,
-        enqueuedAt: 0,
-        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
-        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
-      });
-    }
-  }
-  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
-}
-
 // ../workspace/src/transcript-claims.ts
 var MAX_CLAIM_TABS = 500;
 var MAX_CLAIM_ROWS = 1e4;
@@ -58543,11 +58607,11 @@ function boundClaims(groups) {
 }
 var TranscriptClaims = class extends Map {
   remember(tab, matches) {
+    this.rememberIdentities(tab, matches.map(({ entry }) => queueRowIdentity(entry)));
+  }
+  rememberIdentities(tab, identities) {
     const rows = this.get(tab) ?? /* @__PURE__ */ new Set();
-    for (const { entry } of matches) {
-      const id = queueRowIdentity(entry);
-      if (id) rows.add(id);
-    }
+    for (const id of identities) if (id) rows.add(id);
     if (rows.size) this.set(tab, rows);
   }
   // Native tabs are restored individually, interleaved with new submissions.
@@ -58951,7 +59015,8 @@ var WorkspacePresentation = class {
       const pending5 = this.awaitingDisk.get(args[0]);
       if (pending5?.delete(args[1].id) && pending5.size === 0) this.awaitingDisk.delete(args[0]);
       const previous = held?.receipt;
-      const receipt = { ...previous, ...args[1] };
+      const engine = this.engines.get(args[0]);
+      const receipt = { ...engine ? { engine } : {}, ...previous, ...args[1] };
       if (previous?.kept !== void 0 && args[1].kept === void 0) return false;
       const identity = previous?.text;
       if (typeof identity === "string") receipt.text = identity;
@@ -59002,19 +59067,13 @@ var WorkspacePresentation = class {
   reconcileCommitted(tabId, entries2) {
     const waiting3 = this.submissions.waitingForRows(tabId);
     if (!waiting3 || !entries2.length) return;
-    const wanted = /* @__PURE__ */ new Set();
-    for (const { receipt } of waiting3) if (receipt.uuid && !receipt.committed) wanted.add(receipt.uuid);
-    if (!wanted.size) return;
-    const found = /* @__PURE__ */ new Set();
-    for (const { uuid } of entries2) {
-      if (uuid && wanted.has(uuid)) found.add(uuid);
-      if (found.size === wanted.size) break;
-    }
-    if (!found.size) return;
+    const confirmed = confirmedReceiptIds(entries2, this.pendingFor(tabId), this.consumedQueueRows.get(tabId));
+    if (!confirmed.size) return;
     for (const held of this.submissions.of(tabId)) {
       const receipt = held.receipt;
-      if (!receipt.uuid || receipt.committed || !found.has(receipt.uuid)) continue;
+      if (!confirmed.has(receipt.id)) continue;
       if (this.submissions.get(tabId, held.id) !== held) continue;
+      this.consumedQueueRows.rememberIdentities(tabId, [`uuid:${receipt.uuid}`]);
       receipt.committed = true;
       this.changed(held);
     }
