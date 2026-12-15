@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { wireCases, invalidWireCases } from '@kamin/bridge-submissions/fixtures'
+import { wireCases, degradedWireCases, otherFamilyFrames, invalidWireCases } from '@kamin/bridge-submissions/fixtures'
 import { normalizeSubmissionFrame, serializeSubmissionFrame, SubmissionContractError } from '@kamin/bridge-submissions'
 import { readFrame } from './inbound-frames'
 
@@ -11,6 +11,18 @@ for (const sample of wireCases) it(`wire 1.0.179 compatibility: ${sample.name}`,
     let received: unknown
     expect(readFrame(sample.json, frame => { received = frame })).toEqual({ kind: 'ok' })
     expect(received).toEqual(sample.frame)
+  }
+})
+
+for (const sample of degradedWireCases) it(`sends without a malformed context: ${sample.name}`, () => {
+  expect(serializeSubmissionFrame(JSON.parse(sample.json))).toBe(JSON.stringify(sample.frame))
+})
+
+it('dispatches frames of other message families unchanged', () => {
+  for (const frame of otherFamilyFrames) {
+    let received: unknown
+    expect(readFrame(JSON.stringify(frame), (msg) => { received = msg })).toEqual({ kind: 'ok' })
+    expect(received).toEqual(frame)
   }
 })
 

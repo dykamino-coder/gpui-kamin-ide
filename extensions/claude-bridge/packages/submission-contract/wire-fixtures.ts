@@ -33,6 +33,12 @@ export const wireCases = [
     json: '{"type":"session:submission","sessionId":"s1","id":"q1","state":"cancelled","warning":"busy","rejected":true,"restore":{"text":"hello","attachments":[]}}',
   },
   {
+    name: 'refusal before a session exists has no session id',
+    frame: { type: 'session:submission', id: 'q2', text: 'hello', state: 'cancelled', cancelable: false,
+      warning: 'start failed', createdAt: 179, rejected: true },
+    json: '{"type":"session:submission","id":"q2","text":"hello","state":"cancelled","cancelable":false,"warning":"start failed","createdAt":179,"rejected":true}',
+  },
+  {
     name: 'reconnect inventory',
     frame: { type: 'session:submission', sessionId: 's1', id: '', known: ['q1'] },
     json: '{"type":"session:submission","sessionId":"s1","id":"","known":["q1"]}',
@@ -49,15 +55,39 @@ export const wireCases = [
   },
 ] satisfies { name: string; frame: Frame & LegacyFrame; json: string }[]
 
+/** A malformed optional context is dropped and the send is kept, as the
+ * 1.0.179 server did: refusing it would lose a message that peer delivered. */
+export const degradedWireCases = [
+  {
+    name: 'malformed original draft',
+    json: '{"type":"session:submitText","data":"hello","submissionId":"q1","submissionContext":{"original":{"text":"hello","attachments":[null]}}}',
+    frame: { type: 'session:submitText', data: 'hello', submissionId: 'q1' },
+  },
+  {
+    name: 'context that is not an object',
+    json: '{"type":"session:submitText","data":"hello","submissionContext":"draft"}',
+    frame: { type: 'session:submitText', data: 'hello' },
+  },
+] satisfies { name: string; json: string; frame: SubmissionRequest & LegacyRequest }[]
+
+/** Frames of other families, including fields added by parallel changes
+ * (tab session reuse, client elicitation relay, child agent index): the
+ * submission boundary passes them through untouched. */
+export const otherFamilyFrames: Record<string, unknown>[] = [
+  { type: 'session:create', cwd: '/w', previousSessionId: 's0', futureOptional: 1 },
+  { type: 'client-elicitation:answer', v: 1, id: 'relay-1', action: 'accept', content: { city: 'Oslo' } },
+  { type: 'jsonl:status', status: 'watching', segmentIndex: { boundaries: [], counts: [1], childAgents: [{ id: 'a', parent: null, state: 'running' }] } },
+]
+
 export const invalidWireCases: unknown[] = [
   { type: 'session:submitText' },
   { type: 'session:submitText', data: 3 },
   { type: 'session:submitText', data: 'secret', wireVersion: 2 },
   { type: 'session:submitText', data: 'hello', submissionId: null },
-  { type: 'session:submitText', data: 'hello', submissionContext: { original: { text: 'hello', attachments: [null] } } },
   { type: 'session:submission-action', id: 'q1', action: 'unknown' },
   { type: 'session:submission-action', id: 'q1', action: 'cancel', wireVersion: 0 },
-  { type: 'session:submission', id: 'q1' },
+  { type: 'session:submission', sessionId: 's1' },
+  { type: 'session:submission', sessionId: 3, id: 'q1' },
   { type: 'session:submission', sessionId: 's1', id: 'q1', state: 'unknown' },
   { type: 'session:submission', sessionId: 's1', id: 'q1', known: [1] },
   { type: 'session:submission', sessionId: 's1', id: 'q1', committed: null },

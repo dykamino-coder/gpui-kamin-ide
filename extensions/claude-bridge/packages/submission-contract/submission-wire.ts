@@ -57,7 +57,9 @@ export type PublishedSubmissionReceipt = SubmissionReceiptFields & Partial<Pick<
 
 export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVersion {
   type: 'session:submission'
-  sessionId: string
+  /** Absent before a session exists (a send refused because its start failed):
+   *  the receipt belongs to the chat of the socket that carries it. */
+  sessionId?: string
 }
 
 export interface SubmissionClientState {

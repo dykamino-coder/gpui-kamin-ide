@@ -1,7 +1,7 @@
 import type { NavigationPanel, SubmissionDraft } from './wire-types.js'
 import type { SubmissionActionRequest, SubmissionContext, SubmissionReceipt, SubmissionRequest } from './submission-wire.js'
 import { parseNavigationDraft } from './navigation.js'
-import { boolean, invalid, object, oneOf, optional, required, shape, string, strings, timestamp, type Schema } from './wire-validation.js'
+import { boolean, droppable, invalid, object, oneOf, optional, required, shape, string, strings, timestamp, type Schema } from './wire-validation.js'
 export { SubmissionContractError } from './wire-validation.js'
 
 function draft(value: unknown): SubmissionDraft {
@@ -32,7 +32,7 @@ function navigation(value: unknown): NavigationPanel {
 
 const requestSchema = {
   type: required(oneOf('session:submitText')), wireVersion: optional(oneOf(1)),
-  data: required(string), submissionId: optional(string), submissionContext: optional(context),
+  data: required(string), submissionId: optional(string), submissionContext: droppable(context),
 } satisfies Schema<SubmissionRequest>
 
 const actionSchema = {
@@ -42,7 +42,7 @@ const actionSchema = {
 } satisfies Schema<SubmissionActionRequest>
 
 const receiptSchema = {
-  type: required(oneOf('session:submission')), sessionId: required(string), wireVersion: optional(oneOf(1)),
+  type: required(oneOf('session:submission')), sessionId: optional(string), wireVersion: optional(oneOf(1)),
   id: required(string), text: optional(string),
   state: optional(oneOf('queued', 'sending', 'native', 'read', 'cancelled', 'uncertain', 'fallback')),
   uuid: optional(string), cancelable: optional(boolean), retryable: optional(boolean),

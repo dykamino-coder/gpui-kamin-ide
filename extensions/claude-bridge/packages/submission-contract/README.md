@@ -15,7 +15,10 @@ All three messages accept optional `wireVersion: 1`. Absence means version 1,
 including the unversioned 1.0.179 release. Any other value is rejected before
 dispatch. Writers omit the version by default so previous peers receive their
 existing format. Unknown optional keys are ignored, including nested keys;
-they do not close the connection. Malformed known fields reject the frame.
+they do not close the connection. Malformed known fields reject the frame,
+except the advisory `submissionContext`, which is dropped. Frames of other
+families (`session:create`, `client-elicitation:*`, `jsonl:*`, ...) pass the
+submission boundary unchanged and keep their own checks.
 Validation errors contain no conversation content.
 
 Required fields below have no default. Optional fields remain absent; parsers
@@ -26,9 +29,9 @@ empty arrays are explicit values, not absence.
 
 | Event | Required fields | Optional fields and absence |
 | --- | --- | --- |
-| `session:submitText` | `type`, `data: string` | `submissionId: string`: legacy anonymous send when absent. `submissionContext.original`: no restorable original draft when absent. |
+| `session:submitText` | `type`, `data: string` | `submissionId: string`: legacy anonymous send when absent. `submissionContext.original`: no restorable original draft when absent; a malformed context is dropped and the send kept, as the 1.0.179 server did. |
 | `session:submission-action` | `type`, `id: string`, `action` | `dialogEpoch: string`: no dialog generation guard when absent. |
-| `session:submission` | `type`, `sessionId: string`, `id: string` | The receipt fields below; absent fields do not clear existing state. |
+| `session:submission` | `type`, `id: string` | `sessionId: string`: absent on a refusal made before any session exists (the socket's chat); 1.0.179 servers send such refusals too. The receipt fields below; absent fields do not clear existing state. |
 
 Actions: `cancel`, `push`, `interrupt`, `steer`, `close-dialog`, `dismiss`.
 States: `queued`, `sending`, `native`, `read`, `cancelled`, `uncertain`,

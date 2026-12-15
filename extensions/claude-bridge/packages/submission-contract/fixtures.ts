@@ -101,4 +101,4 @@ export const receiptCases: ReceiptCase[] = [
     ],
   })),
 ]
-export { wireCases, invalidWireCases } from './wire-fixtures.js'
+export { wireCases, degradedWireCases, otherFamilyFrames, invalidWireCases } from './wire-fixtures.js'

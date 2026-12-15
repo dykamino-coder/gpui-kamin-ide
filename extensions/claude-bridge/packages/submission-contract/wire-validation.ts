@@ -44,9 +44,20 @@ export function optional<T>(read: (value: unknown) => T) {
   return { read, required: false as const }
 }
 
+/** An optional annotation whose malformed value is dropped instead of refusing
+ *  the frame: the frame still means what it says without it, and the 1.0.179
+ *  peer it came from accepted it the same way. */
+export function droppable<T>(read: (value: unknown) => T) {
+  return { read, required: false as const, dropInvalid: true }
+}
+
 // Добавление/изменение обязательного поля требует обновить схему при typecheck.
 export type Schema<T> = {
-  [K in keyof T]-?: { read: (value: unknown) => Exclude<T[K], undefined>; required: undefined extends T[K] ? false : true }
+  [K in keyof T]-?: {
+    read: (value: unknown) => Exclude<T[K], undefined>
+    required: undefined extends T[K] ? false : true
+    dropInvalid?: boolean
+  }
 }
 
 export function shape<T>(value: unknown, schema: Schema<T>): T {
@@ -57,6 +68,12 @@ export function shape<T>(value: unknown, schema: Schema<T>): T {
     const item = source[key]
     if (item === undefined) {
       if (rule.required) invalid()
+    } else if (rule.dropInvalid) {
+      try {
+        result[key] = rule.read(item)
+      } catch (error) {
+        if (!(error instanceof SubmissionContractError)) throw error
+      }
     } else {
       result[key] = rule.read(item)
     }

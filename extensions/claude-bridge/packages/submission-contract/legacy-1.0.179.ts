@@ -2,6 +2,7 @@
  * Sources: server/src/core/types/ws.ts and webview/shared/submission-queue.ts.
  * Do not migrate these declarations when changing the current protocol.
  * The old boundary decoded JSON, checked its type, and ignored extra keys.
+ * Its server dropped a malformed submissionContext and kept the send.
  */
 export interface LegacyRequest {
   type: 'session:submitText'
@@ -21,7 +22,9 @@ interface LegacyDraft {
 }
 export interface LegacyReceipt {
   type: 'session:submission'
-  sessionId: string
+  /** Declared required by the 1.0.179 client, but that server's
+   *  returnHeldForStart (session-ws.ts) sent refusals without it. */
+  sessionId?: string
   id: string
   text?: string
   state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
