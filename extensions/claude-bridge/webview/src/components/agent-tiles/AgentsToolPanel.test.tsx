@@ -17,6 +17,7 @@ import { SegmentIndexBuilder } from '../../../../server/src/core/pty/segment-ind
 import { setSegmentIndex, dropSegmentIndex } from '../../signals/all-segments'
 import { AgentsToolPanel } from './AgentsToolPanel'
 import { parseAgentEntries } from '../../hooks/useAgentTree'
+import { childEntriesArrived } from '../../hooks/child-agents'
 import { ingestAgentEntries, subagentTileState, tabAgentHistory, tabAgentTrees } from '../../signals/agents'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { projectForTools } from '../../../shared/tools-projection'
@@ -183,4 +184,22 @@ it('opening an agent of a connected chat does not reconnect it', () => {
   draw()
   click('Sleep then reply ALPHA')
   expect(bridge.warmSession).not.toHaveBeenCalled()
+})
+it('draws a child spawned by another child under it, with the model its journal names', () => {
+  // Live 1.0.179: a teammate spawned an unnamed child; the panel had no row for it.
+  main(spawn, result(ALPHA))
+  const nested = { type: 'assistant', uuid: 'n1', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [
+    { type: 'tool_use', id: 'toolu_nested', name: 'Agent', input: { description: 'Reply with ZETA', subagent_type: 'general-purpose', prompt: 'x' } },
+  ] } }
+  const done = { type: 'user', uuid: 'n2', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_nested', content: 'ZETA\nagentId: a5965bac9c3a08a76' }] },
+    toolUseResult: { status: 'completed', agentId: 'a5965bac9c3a08a76', resolvedModel: 'claude-haiku-5-5' } }
+  act(() => { childEntriesArrived(TAB, 'general-purpose', [nested, done], `agent-${ALPHA.id}`) })
+  draw()
+  click('Completed')
+  const rows = [...root.querySelectorAll('button')].map((b) => b.getAttribute('title') ?? '').filter(Boolean)
+  const parent = rows.findIndex((t) => t.startsWith('Sleep then reply ALPHA'))
+  expect(rows[parent]).toContain('claude-haiku-5-5')
+  expect(rows[parent + 1]).toBe('Reply with ZETA · general-purpose · claude-haiku-5-5 — done')
+  const child = [...root.querySelectorAll('button')].find((b) => b.getAttribute('title')?.startsWith('Reply with ZETA'))!
+  expect(child.className).toContain('nested')
 })

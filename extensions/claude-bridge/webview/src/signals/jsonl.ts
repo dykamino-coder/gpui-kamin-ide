@@ -1,4 +1,4 @@
-import { isRealPrompt } from '../lib/prompt-entry'
+import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { completedReplays } from './tab-load'
 import { PendingHistory } from './pending-history'
 import type { HistoryRange } from '../../shared/history-range'
@@ -427,7 +427,7 @@ export function stubSuperseded(entries: JsonlEntryData[], i: number): boolean {
  *  result or meta row, which the CLI writes inside a turn), or another API message. */
 function startsTurn(e: JsonlEntryData, msgId: string | undefined): boolean {
   if (e.type === 'assistant') return !e.isSidechain && !!e.message?.id && e.message.id !== msgId
-  return isRealPrompt(e)
+  return isMainChatUserEntry(e)
 }
 
 /** Newest CLI timestamp among the canonical rows near the end of the store. */

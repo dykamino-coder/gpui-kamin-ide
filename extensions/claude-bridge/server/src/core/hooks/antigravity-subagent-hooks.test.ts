@@ -45,9 +45,11 @@ it('allows replies only from a verified live child to its own parent and fences 
     Object.assign(session, { launchConfig: { permissionMode: 'plan' } })
     expect(check()).toBeUndefined()
     delete session.launchConfig
-    interruptChildren(session, randomUUID())
+    const stopped = vi.fn()
+    interruptChildren(session, { nativeId: randomUUID(), transcript: { childStopped: stopped } })
     expect(check()?.decision).toBe('auto_approve')
-    interruptChildren(session, nativeId)
+    interruptChildren(session, { nativeId, transcript: { childStopped: stopped } })
+    expect(stopped).toHaveBeenCalledExactlyOnceWith(child, 'stopped')
     expect(check()?.decision).toBe('deny')
     expect(childToolDecision(session, owner, child, toolCall)?.decision).toBe('deny')
     expect(childToolDecision(session, owner, nativeId, toolCall)).toBeUndefined()
@@ -126,3 +128,64 @@ it.each(['NO_TOOL_CALL', 'USER_CANCELED', 'ERROR'])(
     }
   },
 )
+
+it('ends a running child at the user Stop as stopped, and its later idle Stop attributes no result', () => {
+  // Live (Antigravity): Stop while a child ran. agy denied the child's next call
+  // ("Parent turn interrupted") and kept the subagent ALIVE; the chat showed the
+  // child running for about 90 s and then done, with its result.
+  vi.clearAllMocks()
+  const session = { engine: 'antigravity' } as PtySession
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-stop-'))
+  try {
+    const nativeId = randomUUID(),
+      child = randomUUID(),
+      late = randomUUID()
+    const owner = {
+      nativeId,
+      transcript: new AntigravityTranscript(path.join(dir, 'in'), path.join(dir, 'out'), nativeId, () => {}),
+    }
+    const stopped = vi.spyOn(owner.transcript, 'childStopped').mockImplementation(() => {})
+    const spawn = (id: string, created: string) => {
+      const toolCall = { id, name: 'invoke_subagent', args: { Role: 'Story', Prompt: 'Write', TypeName: 'debugger' } }
+      const native = {
+        conversationId: nativeId,
+        toolCall,
+        result: 'Created the following subagent:\n' + JSON.stringify({ conversationId: created }),
+      }
+      observeAntigravitySubagents(session, 'PreToolUse', native, { decision: 'auto_approve' })
+      return native
+    }
+    observeAntigravitySubagents(session, 'PostToolUse', spawn('call-g', child), {})
+    observeAntigravityChild(session, { conversationId: child }, owner, 'PreInvocation')
+    const queued = spawn('call-h', late)
+    interruptChildren(session, owner)
+    // Ended at once: one stop record, one SubagentStop, nothing running.
+    expect(stopped).toHaveBeenCalledExactlyOnceWith(child, 'stopped')
+    expect(runObservedLifecycle).toHaveBeenCalledWith(session, {
+      event: 'SubagentStop',
+      agentId: 'call-g',
+      agentType: 'debugger',
+    })
+    const send = { name: 'send_message', args: { Recipient: nativeId, Message: 'G-DONE' } }
+    expect(childToolDecision(session, owner, child, send)).toEqual({
+      decision: 'deny',
+      reason: 'Parent turn interrupted',
+    })
+    // The child keeps working and goes idle later: no completion, no idle report.
+    observeAntigravityChild(
+      session,
+      { conversationId: child, terminationReason: 'NO_TOOL_CALL', fullyIdle: true },
+      owner,
+      'Stop',
+    )
+    expect(stopped).toHaveBeenCalledTimes(1)
+    expect(runObservedLifecycle).not.toHaveBeenCalledWith(session, expect.objectContaining({ event: 'TeammateIdle' }))
+    // A child agy created after the Stop ends at its first event.
+    observeAntigravitySubagents(session, 'PostToolUse', queued, {})
+    observeAntigravityChild(session, { conversationId: late }, owner, 'PreInvocation')
+    expect(stopped).toHaveBeenLastCalledWith(late, 'stopped')
+    expect(stopped).toHaveBeenCalledTimes(2)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

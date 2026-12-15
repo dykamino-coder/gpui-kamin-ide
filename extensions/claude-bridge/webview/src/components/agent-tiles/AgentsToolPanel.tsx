@@ -99,20 +99,47 @@ export function AgentsToolPanel(): JSX.Element {
   )
 }
 
-function SideRows({ side, onOpen }: { side: PartitionSide; onOpen: (agent: AgentInfo) => void }): JSX.Element {
+/** Children spawned by another agent on the same side, by parent id: they are
+ *  drawn under that parent, at any depth, instead of as roots. */
+function childrenOf(side: PartitionSide): Map<string, AgentInfo[]> {
+  const all = [...side.teams.flatMap((team) => team.members), ...side.solo]
+  const ids = new Set(all.map((a) => a.id))
+  const kids = new Map<string, AgentInfo[]>()
+  for (const a of all) if (a.parentId && a.parentId !== a.id && ids.has(a.parentId)) kids.set(a.parentId, [...(kids.get(a.parentId) ?? []), a])
+  return kids
+}
+
+type Branch = { kids: Map<string, AgentInfo[]>; onOpen: (agent: AgentInfo) => void }
+function AgentBranch({ agent, depth, tree, seen }: { agent: AgentInfo; depth: number; tree: Branch; seen: Set<string> }): JSX.Element | null {
+  if (seen.has(agent.id)) return null
+  seen.add(agent.id)
   return (
     <>
-      {side.teams.map((team) => <TeamGroup key={`team:${team.name}`} team={team} onOpen={onOpen} />)}
-      {side.solo.length > 0 && (
+      <AgentRow agent={agent} depth={depth} onClick={() => { tree.onOpen(agent) }} />
+      {(tree.kids.get(agent.id) ?? []).map((kid) => <AgentBranch key={agentIdentity(kid)} agent={kid} depth={depth + 1} tree={tree} seen={seen} />)}
+    </>
+  )
+}
+
+function SideRows({ side, onOpen }: { side: PartitionSide; onOpen: (agent: AgentInfo) => void }): JSX.Element {
+  const kids = childrenOf(side)
+  const nested = new Set([...kids.values()].flat())
+  const tree = { kids, onOpen }
+  const seen = new Set<string>()
+  const solo = side.solo.filter((a) => !nested.has(a))
+  return (
+    <>
+      {side.teams.map((team) => <TeamGroup key={`team:${team.name}`} team={team} tree={tree} nested={nested} seen={seen} />)}
+      {solo.length > 0 && (
         <div class={styles.section}>
-          {side.solo.map((a) => <AgentRow key={agentIdentity(a)} agent={a} onClick={() => { onOpen(a) }} />)}
+          {solo.map((a) => <AgentBranch key={agentIdentity(a)} agent={a} depth={0} tree={tree} seen={seen} />)}
         </div>
       )}
     </>
   )
 }
 
-function TeamGroup({ team, onOpen }: { team: TeamView; onOpen: (agent: AgentInfo) => void }): JSX.Element {
+function TeamGroup({ team, tree, nested, seen }: { team: TeamView; tree: Branch; nested: Set<AgentInfo>; seen: Set<string> }): JSX.Element {
   const running = team.members.filter((m) => m.status === 'running').length
   const badge = team.status === 'disbanded'
     ? 'disbanded'
@@ -126,22 +153,24 @@ function TeamGroup({ team, onOpen }: { team: TeamView; onOpen: (agent: AgentInfo
       </div>
       {team.members.length === 0
         ? <div class={styles.teamEmpty}>no members</div>
-        : team.members.map((a) => <AgentRow key={agentIdentity(a)} agent={a} nested onClick={() => { onOpen(a) }} />)}
+        : team.members.filter((a) => !nested.has(a)).map((a) => <AgentBranch key={agentIdentity(a)} agent={a} depth={1} tree={tree} seen={seen} />)}
     </div>
   )
 }
 
-function AgentRow({ agent, nested, onClick }: { agent: AgentInfo; nested?: boolean; onClick: () => void }): JSX.Element {
+function AgentRow({ agent, depth, onClick }: { agent: AgentInfo; depth: number; onClick: () => void }): JSX.Element {
   return (
     <button
       type="button"
-      class={`${styles.row} ${nested ? styles.nested : ''}`}
+      class={`${styles.row} ${depth ? styles.nested : ''}`}
+      style={depth > 1 ? `margin-left:${12 * depth}px` : undefined}
       onClick={onClick}
-      title={`${agent.name}${agent.agentType ? ` · ${agent.agentType}` : ''} — ${STATUS_LABEL[agent.status]}`}
+      title={`${agent.name}${agent.agentType ? ` · ${agent.agentType}` : ''}${agent.model ? ` · ${agent.model}` : ''} — ${STATUS_LABEL[agent.status]}`}
     >
       <span class={`${styles.dot} ${styles[agent.status]}`} aria-hidden="true" />
       <span class={styles.name}>{agent.name}</span>
       {agent.agentType && agent.agentType !== agent.name && <span class={styles.type}>{agent.agentType}</span>}
+      {agent.model && <span class={styles.type}>{agent.model}</span>}
       <span class={`${styles.status} ${styles[agent.status]}`}>{STATUS_LABEL[agent.status]}</span>
     </button>
   )

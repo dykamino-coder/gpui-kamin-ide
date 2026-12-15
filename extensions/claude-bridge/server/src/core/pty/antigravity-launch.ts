@@ -696,7 +696,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const interrupted = () => {
     interruptSent = false
     if (!inTurn) return
-    if (session) interruptChildren(session, conversation?.nativeId)
+    if (session) interruptChildren(session, conversation)
     drain()
     noteTurn('canceled', 'info', 'Interrupted by user', true)
     inTurn = false
@@ -1310,15 +1310,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const catalog = loadAntigravityModels().catch(() => {
       if (!cliExited) diagnostic('model catalog unavailable')
     })
-    // Never type /effort into a starting terminal: its tail can join /mcp
-    // and reach the model as the user's first message. Resolve the variant
-    // before spawn only for a default model with a requested level.
+    // Never type /effort into a starting terminal: its tail can reach the model as the first message. A level asked
+    // for a model id naming none (agy's default, or a family) picks its variant here; agy would run its default level.
     const requested =
-      !config.model && (AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)
+      !agyEffortOf(config.model ?? '') && (AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)
         ? config.effort
         : undefined
-    const fallback = requested ? await loadAntigravityDefaultModel().catch(() => undefined) : undefined
-    if (!config.model) await catalog
+    const fallback = requested && (config.model ?? (await loadAntigravityDefaultModel().catch(() => undefined)))
+
+    if (!config.model || requested) await catalog
     signal?.throwIfAborted()
     const selected = fallback && requested ? agyVariant(cachedAntigravityModels() ?? [], fallback, requested) : null
     if (selected) config.model = selected
@@ -1452,7 +1452,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // agy 1.5.20 sends no Stop after Ctrl+C (live 02.12): the Stop Bridge sent
     // ends the turn at agy's next idle state (Status hook).
     session.onUserInterrupt = () => {
-      if (inTurn && session) interruptChildren(session, conversation?.nativeId)
+      if (inTurn && session) interruptChildren(session, conversation)
       if (inTurn) interruptSent = true
     }
     ;(session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle = (title) => {
