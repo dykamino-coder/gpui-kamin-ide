@@ -49205,6 +49205,7 @@ function explainHomeSyncOnce(base) {
   void notices().then((window8) => window8.showInformationMessage(text3)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
+  if (!bound) return;
   const now = Date.now();
   for (const [text3, at] of reported) if (now - at >= REPEAT_MS) reported.delete(text3);
   if (reported.has(error)) return;
@@ -67658,7 +67659,7 @@ var context = null;
 function bindHomeSync(ctx) {
   context = ctx;
   bindHomeSyncStore(ctx?.configStore ?? null);
-  setHomeSyncBound(ctx !== null);
+  setHomeSyncBound(ctx !== null && ctx.notices !== false);
 }
 function homeSyncView(error) {
   const { enabled, off } = homeSyncSettings();
@@ -68159,6 +68160,8 @@ var BridgeHost = class {
     this.releaseLogs = registerLogsIPC(this.sink);
     registerSyncIPC({
       configStore: this.configStore,
+      notices: !opts?.hostTraits,
+      // the user's own machine only
       getProjectPaths: () => {
         const cwd = getUserCwd();
         return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
