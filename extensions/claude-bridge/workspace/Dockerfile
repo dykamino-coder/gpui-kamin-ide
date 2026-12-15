@@ -20,8 +20,6 @@ COPY builtin-extensions/claude-bridge/package.json builtin-extensions/claude-bri
 COPY extensions/claude-bridge/extension/package*.json extensions/claude-bridge/extension/
 COPY extensions/claude-bridge/workspace/package*.json extensions/claude-bridge/workspace/
 COPY extensions/claude-bridge/webview/package*.json extensions/claude-bridge/webview/
-# extension, workspace and webview link the shared packages (file:../packages/<name>).
-COPY extensions/claude-bridge/packages/submission-contract/package.json extensions/claude-bridge/packages/submission-contract/package.json
 RUN npm ci --omit=dev --no-audit --no-fund \
     && npm --prefix extensions/claude-bridge/extension ci --no-audit --no-fund \
     && npm --prefix extensions/claude-bridge/workspace ci --no-audit --no-fund \

@@ -3,16 +3,16 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 
 // The shared Bridge packages (extensions/claude-bridge/packages) are source,
-// not runtime dependencies: bundle them through their package exports instead
-// of leaving them to `packages: 'external'`.
+// not runtime dependencies: bundle them (by name, from files of any
+// application) instead of leaving them to `packages: 'external'`.
 const bridgePackages = {
   name: 'bridge-packages',
   setup(builder) {
-    builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/.*)?$/ }, args =>
-      ({ path: fileURLToPath(import.meta.resolve(args.path)) }))
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/fixtures)?$/ }, args => ({
+      path: path.resolve('../packages/submission-contract', args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
+    }))
   },
 }
 

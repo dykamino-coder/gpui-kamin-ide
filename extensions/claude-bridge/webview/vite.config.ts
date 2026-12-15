@@ -31,6 +31,9 @@ export default defineConfig(({ mode }) => ({
       // Persisted KV for the webview UI (replaces the renderer's localStorage,
       // forbidden in the sandboxed webview iframe — see src/lib/storage.ts).
       "@bridge/storage": fileURLToPath(new URL("./src/lib/storage.ts", import.meta.url)),
+      // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+      '@kamin/bridge-submissions/fixtures': fileURLToPath(new URL('../packages/submission-contract/fixtures.ts', import.meta.url)),
+      '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
     },
   },
   build: {

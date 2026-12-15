@@ -2,18 +2,12 @@ import { confirmedReceiptIds, matchSubmissionQueue } from '@kamin/bridge-submiss
 import type { JsonlEntryData } from '../types/jsonl'
 import type { Submission } from './submissions'
 
-// Rendering may hide a copy; it never commits delivery.
-export function missingSubmissionUuids(entries: JsonlEntryData[], items: Submission[]) {
-  const confirmed = confirmedReceiptIds(entries, items)
-  const waiting = items.filter(item => item.uuid && !item.committed)
-  return waiting.length ? new Set(waiting.filter(item => !confirmed.has(item.id)).map(item => item.uuid!)) : undefined
-}
-
 function precedesReply(item: Submission): boolean {
   return !!item.originatedHere && (item.state === 'read' ||
     (!!item.sentWhileReady && item.state === 'queued' && !item.warning))
 }
 
+// Rendering may hide a copy; it never commits delivery.
 export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submission[]): JsonlEntryData[] {
   let confirmed: Set<string> | undefined
   let claimed: Set<string> | undefined
