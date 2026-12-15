@@ -3362,7 +3362,7 @@ var require_string = __commonJS({
   "node_modules/yaml/dist/schema/common/string.js"(exports2) {
     "use strict";
     var stringifyString = require_stringifyString();
-    var string = {
+    var string2 = {
       identify: (value2) => typeof value2 === "string",
       default: true,
       tag: "tag:yaml.org,2002:str",
@@ -3372,7 +3372,7 @@ var require_string = __commonJS({
         return stringifyString.stringifyString(item, ctx, onComment, onChompKeep);
       }
     };
-    exports2.string = string;
+    exports2.string = string2;
   }
 });
 
@@ -3543,14 +3543,14 @@ var require_schema = __commonJS({
     var map = require_map();
     var _null = require_null();
     var seq = require_seq();
-    var string = require_string();
+    var string2 = require_string();
     var bool = require_bool();
     var float = require_float();
     var int = require_int();
     var schema = [
       map.map,
       seq.seq,
-      string.string,
+      string2.string,
       _null.nullTag,
       bool.boolTag,
       int.intOct,
@@ -4158,7 +4158,7 @@ var require_timestamp = __commonJS({
       resolve: (str) => parseSexagesimal(str, false),
       stringify: stringifySexagesimal
     };
-    var timestamp = {
+    var timestamp2 = {
       identify: (value2) => value2 instanceof Date,
       default: true,
       tag: "tag:yaml.org,2002:timestamp",
@@ -4167,7 +4167,7 @@ var require_timestamp = __commonJS({
       // assumed to be 00:00:00Z (start of day, UTC).
       test: RegExp("^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})(?:(?:t|T|[ \\t]+)([0-9]{1,2}):([0-9]{1,2}):([0-9]{1,2}(\\.[0-9]+)?)(?:[ \\t]*(Z|[-+][012]?[0-9](?::[0-9]{2})?))?)?$"),
       resolve(str) {
-        const match = str.match(timestamp.test);
+        const match = str.match(timestamp2.test);
         if (!match)
           throw new Error("!!timestamp expects a date, starting with yyyy-mm-dd");
         const [, year, month, day, hour, minute, second] = match.map(Number);
@@ -4186,7 +4186,7 @@ var require_timestamp = __commonJS({
     };
     exports2.floatTime = floatTime;
     exports2.intTime = intTime;
-    exports2.timestamp = timestamp;
+    exports2.timestamp = timestamp2;
   }
 });
 
@@ -4197,7 +4197,7 @@ var require_schema3 = __commonJS({
     var map = require_map();
     var _null = require_null();
     var seq = require_seq();
-    var string = require_string();
+    var string2 = require_string();
     var binary = require_binary();
     var bool = require_bool2();
     var float = require_float2();
@@ -4206,11 +4206,11 @@ var require_schema3 = __commonJS({
     var omap = require_omap();
     var pairs = require_pairs();
     var set = require_set();
-    var timestamp = require_timestamp();
+    var timestamp2 = require_timestamp();
     var schema = [
       map.map,
       seq.seq,
-      string.string,
+      string2.string,
       _null.nullTag,
       bool.trueTag,
       bool.falseTag,
@@ -4226,9 +4226,9 @@ var require_schema3 = __commonJS({
       omap.omap,
       pairs.pairs,
       set.set,
-      timestamp.intTime,
-      timestamp.floatTime,
-      timestamp.timestamp
+      timestamp2.intTime,
+      timestamp2.floatTime,
+      timestamp2.timestamp
     ];
     exports2.schema = schema;
   }
@@ -4241,7 +4241,7 @@ var require_tags = __commonJS({
     var map = require_map();
     var _null = require_null();
     var seq = require_seq();
-    var string = require_string();
+    var string2 = require_string();
     var bool = require_bool();
     var float = require_float();
     var int = require_int();
@@ -4253,10 +4253,10 @@ var require_tags = __commonJS({
     var pairs = require_pairs();
     var schema$2 = require_schema3();
     var set = require_set();
-    var timestamp = require_timestamp();
+    var timestamp2 = require_timestamp();
     var schemas = /* @__PURE__ */ new Map([
       ["core", schema.schema],
-      ["failsafe", [map.map, seq.seq, string.string]],
+      ["failsafe", [map.map, seq.seq, string2.string]],
       ["json", schema$1.schema],
       ["yaml11", schema$2.schema],
       ["yaml-1.1", schema$2.schema]
@@ -4267,11 +4267,11 @@ var require_tags = __commonJS({
       float: float.float,
       floatExp: float.floatExp,
       floatNaN: float.floatNaN,
-      floatTime: timestamp.floatTime,
+      floatTime: timestamp2.floatTime,
       int: int.int,
       intHex: int.intHex,
       intOct: int.intOct,
-      intTime: timestamp.intTime,
+      intTime: timestamp2.intTime,
       map: map.map,
       merge: merge.merge,
       null: _null.nullTag,
@@ -4279,7 +4279,7 @@ var require_tags = __commonJS({
       pairs: pairs.pairs,
       seq: seq.seq,
       set: set.set,
-      timestamp: timestamp.timestamp
+      timestamp: timestamp2.timestamp
     };
     var coreKnownTags = {
       "tag:yaml.org,2002:binary": binary.binary,
@@ -4287,7 +4287,7 @@ var require_tags = __commonJS({
       "tag:yaml.org,2002:omap": omap.omap,
       "tag:yaml.org,2002:pairs": pairs.pairs,
       "tag:yaml.org,2002:set": set.set,
-      "tag:yaml.org,2002:timestamp": timestamp.timestamp
+      "tag:yaml.org,2002:timestamp": timestamp2.timestamp
     };
     function getTags(customTags, schemaName, addMergeTag) {
       const schemaTags = schemas.get(schemaName);
@@ -4335,7 +4335,7 @@ var require_Schema = __commonJS({
     var identity = require_identity();
     var map = require_map();
     var seq = require_seq();
-    var string = require_string();
+    var string2 = require_string();
     var tags = require_tags();
     var sortMapEntriesByKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
     var Schema = class _Schema {
@@ -4346,7 +4346,7 @@ var require_Schema = __commonJS({
         this.tags = tags.getTags(customTags, this.name, merge);
         this.toStringOptions = toStringDefaults ?? null;
         Object.defineProperty(this, identity.MAP, { value: map.map });
-        Object.defineProperty(this, identity.SCALAR, { value: string.string });
+        Object.defineProperty(this, identity.SCALAR, { value: string2.string });
         Object.defineProperty(this, identity.SEQ, { value: seq.seq });
         this.sortMapEntries = typeof sortMapEntries === "function" ? sortMapEntries : sortMapEntries === true ? sortMapEntriesByKey : null;
       }
@@ -6385,15 +6385,15 @@ var require_cst_scalar = __commonJS({
       }
       return null;
     }
-    function createScalarToken(value2, context) {
-      const { implicitKey = false, indent, inFlow = false, offset = -1, type = "PLAIN" } = context;
+    function createScalarToken(value2, context2) {
+      const { implicitKey = false, indent, inFlow = false, offset = -1, type = "PLAIN" } = context2;
       const source = stringifyString.stringifyString({ type, value: value2 }, {
         implicitKey,
         indent: indent > 0 ? " ".repeat(indent) : "",
         inFlow,
         options: { blockQuote: true, lineWidth: -1 }
       });
-      const end = context.end ?? [
+      const end = context2.end ?? [
         { type: "newline", offset: -1, indent, source: "\n" }
       ];
       switch (source[0]) {
@@ -6417,8 +6417,8 @@ var require_cst_scalar = __commonJS({
           return { type: "scalar", offset, indent, source, end };
       }
     }
-    function setScalarValue(token, value2, context = {}) {
-      let { afterKey = false, implicitKey = false, inFlow = false, type } = context;
+    function setScalarValue(token, value2, context2 = {}) {
+      let { afterKey = false, implicitKey = false, inFlow = false, type } = context2;
       let indent = "indent" in token ? token.indent : null;
       if (afterKey && typeof indent === "number")
         indent += 2;
@@ -9301,7 +9301,7 @@ var init_host_compat = __esm({
   }
 });
 
-// ../server/src/shared/component-limits.ts
+// ../packages/contracts/component-limits.ts
 function isPublishableResource(relative) {
   const segments = relative.split("/").filter(Boolean);
   return segments.length > 0 && !segments.some((segment3) => segment3.startsWith(".") || KEY_MATERIAL.test(segment3));
@@ -9322,8 +9322,7 @@ function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files2 = PUBLI
 }
 var SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
 var init_component_limits = __esm({
-  "../server/src/shared/component-limits.ts"() {
-    "use strict";
+  "../packages/contracts/component-limits.ts"() {
     SYNC_MAX_BODY_BYTES = 10 * 1024 * 1024;
     SYNC_MAX_NODES = 25e3;
     COMPONENT_MAX_ENTRIES = 2048;
@@ -9404,7 +9403,7 @@ var init_publication_budget = __esm({
   }
 });
 
-// ../server/src/shared/shell-limits.ts
+// ../packages/contracts/shell-limits.ts
 function shellTimeoutMs(timeout, deadline, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
   if (deadline === void 0) return requested;
@@ -9413,14 +9412,13 @@ function shellTimeoutMs(timeout, deadline, now = Date.now()) {
 }
 var SHELL_DEFAULT_MS, SHELL_MAX_MS;
 var init_shell_limits = __esm({
-  "../server/src/shared/shell-limits.ts"() {
-    "use strict";
+  "../packages/contracts/shell-limits.ts"() {
     SHELL_DEFAULT_MS = 25 * 6e4;
     SHELL_MAX_MS = 30 * 6e4;
   }
 });
 
-// ../server/src/shared/client-tools.ts
+// ../packages/contracts/client-tools.ts
 function tool(category, route2, timeoutMs, requires = "always") {
   return { category, route: route2, timeoutMs, requires };
 }
@@ -9440,8 +9438,7 @@ function toolsForRoute(route2) {
 }
 var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
 var init_client_tools = __esm({
-  "../server/src/shared/client-tools.ts"() {
-    "use strict";
+  "../packages/contracts/client-tools.ts"() {
     init_shell_limits();
     DEFAULT_CALL_MS = 12e4;
     LONG_CALL_MS = 30 * 6e4;
@@ -9509,11 +9506,10 @@ var init_working_directory = __esm({
   }
 });
 
-// src/shared/circular-buffer.ts
+// ../packages/contracts/circular-buffer.ts
 var CircularBuffer;
 var init_circular_buffer = __esm({
-  "src/shared/circular-buffer.ts"() {
-    "use strict";
+  "../packages/contracts/circular-buffer.ts"() {
     CircularBuffer = class {
       constructor(capacity) {
         this.capacity = capacity;
@@ -9585,11 +9581,10 @@ var init_circular_buffer = __esm({
   }
 });
 
-// src/shared/monitor-log.ts
+// ../packages/contracts/monitor-log.ts
 var MAX_CHARS, MonitorLog;
 var init_monitor_log = __esm({
-  "src/shared/monitor-log.ts"() {
-    "use strict";
+  "../packages/contracts/monitor-log.ts"() {
     init_circular_buffer();
     MAX_CHARS = 1024 * 1024;
     MonitorLog = class {
@@ -10203,7 +10198,7 @@ var init_tool_result = __esm({
   }
 });
 
-// ../server/src/shared/file-tool-contract.ts
+// ../packages/contracts/file-tool-contract.ts
 function rangeError(input, fields2) {
   for (const key2 in fields2) {
     const value2 = input[key2];
@@ -10217,8 +10212,7 @@ function rangeError(input, fields2) {
 }
 var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, READ_MEDIA, GREP_RANGES;
 var init_file_tool_contract = __esm({
-  "../server/src/shared/file-tool-contract.ts"() {
-    "use strict";
+  "../packages/contracts/file-tool-contract.ts"() {
     READ_TEXT_BYTES = 256 * 1024;
     READ_MEDIA_BYTES = 256 * 1024;
     READ_LINE_LIMIT = 2e3;
@@ -14914,7 +14908,7 @@ var init_toast_window = __esm({
   }
 });
 
-// ../server/src/shared/commands.ts
+// ../packages/contracts/commands.ts
 function shellCommand(shell2, disconnected = false) {
   const status = shell2.running ? disconnected ? "disconnected" : shell2.stopped ? "stopping" : "running" : shell2.stopped ? "stopped" : shell2.exitCode === 0 ? "completed" : "failed";
   const { id, tool: tool2, command, description, startedAt, finishedAt, exitCode, exitSignal } = shell2;
@@ -14939,8 +14933,7 @@ function shellStatus(shell2) {
   return detail ? "exited (" + detail + ")" : "exited";
 }
 var init_commands = __esm({
-  "../server/src/shared/commands.ts"() {
-    "use strict";
+  "../packages/contracts/commands.ts"() {
   }
 });
 
@@ -15506,10 +15499,10 @@ function powerShellFlags(env4) {
   if (!respect || ["0", "false", "no", "off"].includes(respect.toLowerCase())) flags.push("-ExecutionPolicy", "Bypass");
   return [...flags, "-Command"];
 }
-async function powerShellExecute(input, context) {
+async function powerShellExecute(input, context2) {
   const command = input.command;
   if (!command) return errorResult("command is required");
-  if (!shellTimeoutMs(input.timeout, context?.taskDeadlineMs)) return expiredTask();
+  if (!shellTimeoutMs(input.timeout, context2?.taskDeadlineMs)) return expiredTask();
   let pwshPath;
   try {
     pwshPath = await findPowerShellExecutable();
@@ -15517,8 +15510,8 @@ async function powerShellExecute(input, context) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
   const env4 = await shellEnv();
-  if (context?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
-  const background = input.run_in_background === true && context?.taskDeadlineMs === void 0;
+  if (context2?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
+  const background = input.run_in_background === true && context2?.taskDeadlineMs === void 0;
   let script;
   try {
     const source = background ? POWERSHELL_ENCODING + "\n" + command : command;
@@ -15527,7 +15520,7 @@ async function powerShellExecute(input, context) {
     return errorResult(`Cannot write the command script: ${err instanceof Error ? err.message : String(err)}`);
   }
   const flags = script.args.slice(0, -1);
-  const standby = powerShellStandby(pwshPath, flags, env4, context?.cwd, script.file.path);
+  const standby = powerShellStandby(pwshPath, flags, env4, context2?.cwd, script.file.path);
   if (background) {
     return runBackgroundCommand(
       script.loader,
@@ -15535,14 +15528,14 @@ async function powerShellExecute(input, context) {
       String(input.description ?? ""),
       flags,
       env4,
-      context,
+      context2,
       "PowerShell",
       command,
       script.file.dispose
     );
   }
   try {
-    const timeout = shellTimeoutMs(input.timeout, context?.taskDeadlineMs);
+    const timeout = shellTimeoutMs(input.timeout, context2?.taskDeadlineMs);
     if (!timeout) return expiredTask();
     return await runForegroundCommand(
       bufferedOutputRunner(script.loader),
@@ -15550,9 +15543,9 @@ async function powerShellExecute(input, context) {
       timeout,
       flags,
       env4,
-      context?.signal,
-      context?.onOutput,
-      context?.cwd,
+      context2?.signal,
+      context2?.onOutput,
+      context2?.cwd,
       standby.take,
       "PowerShell"
     );
@@ -15561,11 +15554,11 @@ async function powerShellExecute(input, context) {
     script.file.dispose();
   }
 }
-async function bashExecute(input, context) {
+async function bashExecute(input, context2) {
   const command = input.command;
   if (!command) return errorResult("command is required");
-  if (!shellTimeoutMs(input.timeout, context?.taskDeadlineMs)) return expiredTask();
-  const runInBackground = input.run_in_background === true && context?.taskDeadlineMs === void 0;
+  if (!shellTimeoutMs(input.timeout, context2?.taskDeadlineMs)) return expiredTask();
+  const runInBackground = input.run_in_background === true && context2?.taskDeadlineMs === void 0;
   const description = input.description || "";
   let shell2;
   try {
@@ -15578,7 +15571,7 @@ async function bashExecute(input, context) {
   const wrapped = wrapCommandWithSnapshot(WINDOWS_MODAL_SHIM + merge + command, snapshot2);
   const shellFlags = shouldUseLoginShell(snapshot2) ? ["-lc"] : ["-c"];
   const env4 = await shellEnv();
-  if (context?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
+  if (context2?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
   let script;
   try {
     script = scriptInvocation("bash", shellFlags, wrapped);
@@ -15592,14 +15585,14 @@ async function bashExecute(input, context) {
       description,
       shellFlags,
       env4,
-      context,
+      context2,
       "Bash",
       command,
       script.file.dispose
     );
   }
   try {
-    const timeout = shellTimeoutMs(input.timeout, context?.taskDeadlineMs);
+    const timeout = shellTimeoutMs(input.timeout, context2?.taskDeadlineMs);
     if (!timeout) return expiredTask();
     return await runForegroundCommand(
       script.loader,
@@ -15607,15 +15600,15 @@ async function bashExecute(input, context) {
       timeout,
       shellFlags,
       env4,
-      context?.signal,
-      context?.onOutput,
-      context?.cwd,
+      context2?.signal,
+      context2?.onOutput,
+      context2?.cwd,
       () => tryWarmShell(
         "bash",
         shell2,
         shellFlags,
         env4,
-        toPosixShellPath(context?.cwd ?? process.cwd()),
+        toPosixShellPath(context2?.cwd ?? process.cwd()),
         toPosixShellPath(script.file.path)
       ),
       "Bash"
@@ -15624,9 +15617,9 @@ async function bashExecute(input, context) {
     script.file.dispose();
   }
 }
-function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"], env4 = process.env, context, tool2 = "Bash", displayCommand = command, onExit = () => {
+function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"], env4 = process.env, context2, tool2 = "Bash", displayCommand = command, onExit = () => {
 }) {
-  if (context?.signal?.aborted) {
+  if (context2?.signal?.aborted) {
     onExit();
     return { ...errorResult("Command cancelled"), cancelled: true };
   }
@@ -15639,7 +15632,7 @@ function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"],
   const bgId = nextBgId++;
   let child;
   try {
-    child = spawnBackground(shell2, [...shellFlags, command], tool2, env4, context?.cwd);
+    child = spawnBackground(shell2, [...shellFlags, command], tool2, env4, context2?.cwd);
   } catch (err) {
     onExit();
     return errorResult(`Failed to execute command: ${err instanceof Error ? err.message : String(err)}`);
@@ -15654,9 +15647,9 @@ function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"],
     }
     return errorResult(`${tool2} did not start a background process.`);
   }
-  return registerBackground(child, bgId, description, context, tool2, displayCommand);
+  return registerBackground(child, bgId, description, context2, tool2, displayCommand);
 }
-function registerBackground(child, bgId, description, context, tool2, displayCommand) {
+function registerBackground(child, bgId, description, context2, tool2, displayCommand) {
   if (child.pid) {
     backgroundProcesses.set(bgId, child);
     const output = {
@@ -15666,8 +15659,8 @@ function registerBackground(child, bgId, description, context, tool2, displayCom
       running: true,
       command: displayCommand,
       description: description.slice(0, 1024),
-      owner: context?.shellOwner,
-      tabId: context?.tabId,
+      owner: context2?.shellOwner,
+      tabId: context2?.tabId,
       startedAt: Date.now(),
       tool: tool2
     };
@@ -15701,14 +15694,14 @@ function registerBackground(child, bgId, description, context, tool2, displayCom
 ` : "") + `The command is running in the background. Read its output with BashOutput (bash_id: ${bgId}) and stop it with KillShell.`
   );
 }
-function ownedOutput(id, context) {
+function ownedOutput(id, context2) {
   const out = backgroundOutput.get(id);
-  return out && (out.tabId ?? null) === (context?.tabId ?? null) && out.owner === context?.shellOwner ? out : void 0;
+  return out && (out.tabId ?? null) === (context2?.tabId ?? null) && out.owner === context2?.shellOwner ? out : void 0;
 }
-async function readBackgroundOutput(input, context) {
+async function readBackgroundOutput(input, context2) {
   const bgId = backgroundShellId(input);
   if (bgId === null) return errorResult(BASH_ID_REQUIRED);
-  const out = ownedOutput(bgId, context);
+  const out = ownedOutput(bgId, context2);
   if (!out) return errorResult(`No background shell with bash_id ${bgId} (it may have been evicted).`);
   const stdoutPart = out.stdout.read();
   const stderrPart = out.stderr.read();
@@ -15739,11 +15732,11 @@ ${newStderr}
   if (!newStdout && !newStderr) parts.push(out.running || out.pipesOpen ? "\n(no new output yet)" : "\n(no more output)");
   return textResult(parts.join(""));
 }
-async function killBackgroundShell(input, context) {
+async function killBackgroundShell(input, context2) {
   const bgId = backgroundShellId(input);
   if (bgId === null) return errorResult(BASH_ID_REQUIRED);
   const child = backgroundProcesses.get(bgId);
-  const out = ownedOutput(bgId, context);
+  const out = ownedOutput(bgId, context2);
   if (!out) return errorResult(`No background shell with bash_id ${bgId}.`);
   if (!child || !out.running) return textResult(`Background shell ${bgId} already ${shellStatus(out)}.`);
   out.stopped = true;
@@ -17786,9 +17779,9 @@ function renderNotebook(notebookPath, notebook) {
   }
   return lines.join("\n");
 }
-async function notebookEdit(input, context) {
+async function notebookEdit(input, context2) {
   if (typeof input.notebook_path !== "string" || !input.notebook_path) return errorResult("notebook_path is required");
-  const file = resolveToolPath(input.notebook_path, context?.cwd);
+  const file = resolveToolPath(input.notebook_path, context2?.cwd);
   if (isBlockedDevicePath(file)) return errorResult("Refusing to edit blocking device path: " + file);
   const { cell_id: id, cell_number: index, new_source: source, cell_type: type, edit_mode: mode = "replace" } = input;
   if (mode !== "insert" && mode !== "replace" && mode !== "delete") return errorResult("Unknown edit_mode");
@@ -17799,7 +17792,7 @@ async function notebookEdit(input, context) {
   }
   if (id !== void 0 && (typeof id !== "string" || !id)) return errorResult("Invalid cell_id");
   if (id === void 0 && index === void 0 && mode !== "insert") return errorResult("cell_id or cell_number is required");
-  const signal = context?.signal;
+  const signal = context2?.signal;
   return withFileAccess(file, "write", signal, () => mutateNotebook(file, signal, (notebook) => {
     const cells = notebook.cells;
     let position2 = index ?? cells.length;
@@ -18127,15 +18120,15 @@ var init_read_format = __esm({
 });
 
 // src/main/mcp/tools/read-image.ts
-async function readImage(path94, ext, stat2, context) {
+async function readImage(path94, ext, stat2, context2) {
   const mimeType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/" + ext.slice(1);
   const block = { type: "image", data: "", mimeType };
   const result = { content: [block] };
-  const limit = context?.resultByteLimit;
+  const limit = context2?.resultByteLimit;
   if (limit !== void 0 && 4 * Math.ceil(stat2.size / 3) + JSON.stringify(result).length > limit) {
     return errorResult("Image exceeds the " + formatKb(limit) + " response limit after base64 encoding. Resize or crop the image and retry.");
   }
-  const signal = context?.signal;
+  const signal = context2?.signal;
   signal?.throwIfAborted();
   const file = await import_node_fs20.promises.open(path94, READ_FLAGS);
   try {
@@ -19660,12 +19653,12 @@ var require_to_regex_range = __commonJS({
     function filterPatterns(arr, comparison, prefix, intersection, options) {
       let result = [];
       for (let ele of arr) {
-        let { string } = ele;
-        if (!intersection && !contains(comparison, "string", string)) {
-          result.push(prefix + string);
+        let { string: string2 } = ele;
+        if (!intersection && !contains(comparison, "string", string2)) {
+          result.push(prefix + string2);
         }
-        if (intersection && contains(comparison, "string", string)) {
-          result.push(prefix + string);
+        if (intersection && contains(comparison, "string", string2)) {
+          result.push(prefix + string2);
         }
       }
       return result;
@@ -19928,7 +19921,7 @@ var require_compile = __commonJS({
       const walk2 = (node, parent = {}) => {
         const invalidBlock = utils.isInvalidBrace(parent);
         const invalidNode = node.invalid === true && options.escapeInvalid === true;
-        const invalid = invalidBlock === true || invalidNode === true;
+        const invalid2 = invalidBlock === true || invalidNode === true;
         const prefix = options.escapeInvalid === true ? "\\" : "";
         let output = "";
         if (node.isOpen === true) {
@@ -19939,13 +19932,13 @@ var require_compile = __commonJS({
           return prefix + node.value;
         }
         if (node.type === "open") {
-          return invalid ? prefix + node.value : "(";
+          return invalid2 ? prefix + node.value : "(";
         }
         if (node.type === "close") {
-          return invalid ? prefix + node.value : ")";
+          return invalid2 ? prefix + node.value : ")";
         }
         if (node.type === "comma") {
-          return node.prev.type === "comma" ? "" : invalid ? node.value : "|";
+          return node.prev.type === "comma" ? "" : invalid2 ? node.value : "|";
         }
         if (node.value) {
           return node.value;
@@ -22712,8 +22705,8 @@ var require_utils3 = __commonJS({
     exports2.pattern = pattern;
     var stream = require_stream2();
     exports2.stream = stream;
-    var string = require_string2();
-    exports2.string = string;
+    var string2 = require_string2();
+    exports2.string = string2;
   }
 });
 
@@ -23384,11 +23377,11 @@ var require_queue = __commonJS({
   "node_modules/fastq/queue.js"(exports2, module2) {
     "use strict";
     var reusify = require_reusify();
-    function fastqueue(context, worker, _concurrency) {
-      if (typeof context === "function") {
+    function fastqueue(context2, worker, _concurrency) {
+      if (typeof context2 === "function") {
         _concurrency = worker;
-        worker = context;
-        context = null;
+        worker = context2;
+        context2 = null;
       }
       if (!(_concurrency >= 1)) {
         throw new Error("fastqueue concurrency must be equal to or greater than 1");
@@ -23473,7 +23466,7 @@ var require_queue = __commonJS({
       }
       function push(value2, done) {
         var current2 = cache2.get();
-        current2.context = context;
+        current2.context = context2;
         current2.release = release;
         current2.value = value2;
         current2.callback = done || noop;
@@ -23489,12 +23482,12 @@ var require_queue = __commonJS({
           }
         } else {
           _running++;
-          worker.call(context, current2.value, current2.worked);
+          worker.call(context2, current2.value, current2.worked);
         }
       }
       function unshift(value2, done) {
         var current2 = cache2.get();
-        current2.context = context;
+        current2.context = context2;
         current2.release = release;
         current2.value = value2;
         current2.callback = done || noop;
@@ -23510,7 +23503,7 @@ var require_queue = __commonJS({
           }
         } else {
           _running++;
-          worker.call(context, current2.value, current2.worked);
+          worker.call(context2, current2.value, current2.worked);
         }
       }
       function release(holder) {
@@ -23525,7 +23518,7 @@ var require_queue = __commonJS({
             }
             queueHead = next.next;
             next.next = null;
-            worker.call(context, next.value, next.worked);
+            worker.call(context2, next.value, next.worked);
             if (queueTail === null) {
               self.empty();
             }
@@ -23556,14 +23549,14 @@ var require_queue = __commonJS({
           var callback = current2.callback;
           var errorHandler2 = current2.errorHandler;
           var val = current2.value;
-          var context2 = current2.context;
+          var context3 = current2.context;
           current2.value = null;
           current2.callback = noop;
           current2.errorHandler = null;
           if (errorHandler2) {
             errorHandler2(new Error("abort"), val);
           }
-          callback.call(context2, new Error("abort"));
+          callback.call(context3, new Error("abort"));
           current2.release(current2);
           current2 = next;
         }
@@ -23596,18 +23589,18 @@ var require_queue = __commonJS({
         self.release(self);
       };
     }
-    function queueAsPromised(context, worker, _concurrency) {
-      if (typeof context === "function") {
+    function queueAsPromised(context2, worker, _concurrency) {
+      if (typeof context2 === "function") {
         _concurrency = worker;
-        worker = context;
-        context = null;
+        worker = context2;
+        context2 = null;
       }
       function asyncWrapper(arg, cb) {
         worker.call(this, arg).then(function(res) {
           cb(null, res);
         }, cb);
       }
-      var queue = fastqueue(context, asyncWrapper, _concurrency);
+      var queue = fastqueue(context2, asyncWrapper, _concurrency);
       var pushCb = queue.push;
       var unshiftCb = queue.unshift;
       queue.push = push;
@@ -25019,10 +25012,10 @@ async function rgBinary() {
 function isEagainError(stderr) {
   return stderr.includes("os error 11") || stderr.includes("Resource temporarily unavailable");
 }
-async function runRipgrep(args, timeoutMs, context, mode, window8) {
+async function runRipgrep(args, timeoutMs, context2, mode, window8) {
   const newest = mode === "files_with_matches" && window8 ? window8 : void 0;
   const maxRecords = !newest && window8 ? Math.min(window8, MAX_GREP_BYTES) : void 0;
-  const run2 = (singleThread) => spawnRipgrep(args, timeoutMs, context, singleThread, maxRecords, newest);
+  const run2 = (singleThread) => spawnRipgrep(args, timeoutMs, context2, singleThread, maxRecords, newest);
   const result = await run2(false);
   return result.code !== null && result.code > 1 && isEagainError(result.stderr) ? run2(true) : result;
 }
@@ -25995,13 +25988,13 @@ function paginationNotice(available2, offset, headLimit) {
 
 [Showing results with pagination = limit: ${headLimit}${offset > 0 ? `, offset: ${offset}` : ""}]`;
 }
-async function grepSearch(input, context) {
-  const signal = context?.signal;
+async function grepSearch(input, context2) {
+  const signal = context2?.signal;
   signal?.throwIfAborted();
-  const options = grepOptions(input, context?.cwd);
+  const options = grepOptions(input, context2?.cwd);
   if (typeof options === "string") return errorResult(options);
-  options.onProgress = context?.onProgress;
-  const denied = userReadDenyFilter(context?.cwd);
+  options.onProgress = context2?.onProgress;
+  const denied = userReadDenyFilter(context2?.cwd);
   if (denied) options.deniedLine = deniedLineFilter(options, denied);
   try {
     const local = localGrep({
@@ -26022,7 +26015,7 @@ async function grepSearch(input, context) {
   const args = ripgrepArgs(options);
   try {
     const window8 = options.deniedLine ? 0 : pageWindow(options);
-    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context, options.outputMode, window8);
+    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context2, options.outputMode, window8);
     return await ripgrepResult(res, options, signal);
   } catch {
     signal?.throwIfAborted();
@@ -26097,8 +26090,8 @@ function deniedLineFilter(o, denied) {
   const fold = process.platform === "win32";
   const norm = (p) => fold ? p.replaceAll("\\", "/").toLowerCase() : p;
   const root = `${norm(o.searchPath).replace(/\/+$/, "")}/`;
-  const context = o.outputMode === "content" && Boolean(o.contextLines || o.afterContext || o.beforeContext);
-  const separator = context ? /[:-]/g : /:/g;
+  const context2 = o.outputMode === "content" && Boolean(o.contextLines || o.afterContext || o.beforeContext);
+  const separator = context2 ? /[:-]/g : /:/g;
   const files2 = /* @__PURE__ */ new Map();
   const isFile2 = (p) => {
     let known = files2.get(p);
@@ -26116,7 +26109,7 @@ function deniedLineFilter(o, denied) {
   const followsPath = (rest) => {
     if (o.outputMode === "count") return /^:\d+$/.test(rest);
     if (!o.showLineNumbers) return true;
-    return context ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest);
+    return context2 ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest);
   };
   return (line) => {
     if (!norm(line).startsWith(root)) return false;
@@ -26190,16 +26183,16 @@ function readStat(file) {
   queuedStats.set(file, stat2);
   return stat2;
 }
-async function readFile3(input, context) {
+async function readFile3(input, context2) {
   const problem = pathError(input.file_path, "file_path");
   if (problem) return errorResult(problem);
-  const filePath = resolveToolPath(input.file_path, context?.cwd);
-  const invalid = rangeError(input, READ_LINES);
-  if (invalid) return errorResult(invalid);
+  const filePath = resolveToolPath(input.file_path, context2?.cwd);
+  const invalid2 = rangeError(input, READ_LINES);
+  if (invalid2) return errorResult(invalid2);
   if (input.byte_offset !== void 0 || input.byte_limit !== void 0)
     return errorResult("byte_offset and byte_limit require a bridge-media:// attachment");
   if (isBlockedDevicePath(filePath)) return errorResult(`Refusing to read blocking device path: ${filePath}`);
-  return withFileAccess(filePath, "read", context?.signal, async () => {
+  return withFileAccess(filePath, "read", context2?.signal, async () => {
     const ext = import_node_path37.default.extname(filePath).toLowerCase();
     if (ext === ".pdf") {
       return errorResult(
@@ -26207,7 +26200,7 @@ async function readFile3(input, context) {
       );
     }
     if (ext === ".ipynb") {
-      return notebookRead({ file_path: filePath }, context?.signal);
+      return notebookRead({ file_path: filePath }, context2?.signal);
     }
     const stat2 = await readStat(filePath);
     if (!stat2.isFile()) return errorResult(`Not a file: ${filePath}`);
@@ -26218,7 +26211,7 @@ async function readFile3(input, context) {
         "File too large (" + formatKb(stat2.size) + "). " + (image ? "Image exceeds the " + formatKb(MAX_READ_BYTES) + " limit." : "Use a positive limit and offset within the first " + formatKb(MAX_READ_BYTES) + ", or use Bash with head/tail/sed.")
       );
     }
-    if (image) return readImage(filePath, ext, stat2, context);
+    if (image) return readImage(filePath, ext, stat2, context2);
     const ranged = input.offset !== void 0 || input.limit !== void 0;
     if (!ranged && stat2.size > READ_TEXT_BYTES) {
       return errorResult(
@@ -26231,17 +26224,17 @@ async function readFile3(input, context) {
     const limit = explicitLimit ?? READ_LINE_LIMIT;
     const showTotal = input.limit === void 0;
     if (ranged && stat2.size > MAX_CACHEABLE_FILE_BYTES) {
-      context?.signal?.throwIfAborted();
+      context2?.signal?.throwIfAborted();
       const tail3 = !showTotal && streamTail(filePath, stat2);
       if (tail3 && offset >= tail3.line) {
         const cached3 = lineWindow(tail3.text, offset - tail3.line, limit);
         if (cached3.more) return formatRead(cached3, offset, false);
       }
-      const view = await readLineWindow(filePath, offset, limit, showTotal, context?.signal, stat2);
+      const view = await readLineWindow(filePath, offset, limit, showTotal, context2?.signal, stat2);
       return view ? formatRead(view, offset, showTotal) : binaryReadError(filePath);
     }
     const file = await readTextCached(filePath, stat2);
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     const hit = file.range;
     if (hit && hit.offset === offset && hit.limit === limit && hit.showTotal === showTotal) return textResult(hit.text);
     if (file.binary) return binaryReadError(filePath);
@@ -26268,22 +26261,22 @@ function fsError(err, filePath) {
   if (code === "EBUSY") return errorResult(`File is locked by another process: ${filePath}`);
   return errorResult(err instanceof Error ? err.message : String(err));
 }
-async function writeFile(input, context) {
+async function writeFile(input, context2) {
   const content = input.content;
   const problem = pathError(input.file_path, "file_path");
   if (problem) return errorResult(problem);
-  const filePath = resolveToolPath(input.file_path, context?.cwd);
+  const filePath = resolveToolPath(input.file_path, context2?.cwd);
   if (typeof content !== "string") return errorResult("content is required");
   if (invalidUnicode(content)) return errorResult("Invalid Unicode in Write content.");
-  return withFileAccess(filePath, "write", context?.signal, async () => {
-    const size = await writeContents(filePath, content, context?.signal);
+  return withFileAccess(filePath, "write", context2?.signal, async () => {
+    const size = await writeContents(filePath, content, context2?.signal);
     return textResult("Successfully wrote " + size + " bytes to " + filePath);
   }).catch((err) => fsError(err, filePath));
 }
-async function editFile(input, context) {
+async function editFile(input, context2) {
   const problem = pathError(input.file_path, "file_path");
   if (problem) return errorResult(problem);
-  const filePath = resolveToolPath(input.file_path, context?.cwd);
+  const filePath = resolveToolPath(input.file_path, context2?.cwd);
   const oldString = input.old_string;
   const newString = input.new_string;
   const replaceAll = input.replace_all === true;
@@ -26293,14 +26286,14 @@ async function editFile(input, context) {
   if (oldString === newString) {
     return errorResult("No changes to make: old_string and new_string are exactly the same.");
   }
-  return withFileAccess(filePath, "write", context?.signal, async () => {
+  return withFileAccess(filePath, "write", context2?.signal, async () => {
     let stat2;
     try {
       stat2 = await import_promises16.default.stat(filePath);
     } catch (err) {
       if (err?.code === "ENOENT" && oldString === "") {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
-        await createFile2(filePath, newString, context?.signal);
+        await createFile2(filePath, newString, context2?.signal);
         return textResult(`The file ${filePath} has been created successfully.`);
       }
       throw err;
@@ -26310,18 +26303,18 @@ async function editFile(input, context) {
         `File too large to edit (${Math.round(stat2.size / 1024 / 1024)} MB > ${MAX_READ_BYTES / 1024 / 1024} MB limit)`
       );
     }
-    return editExistingFile(filePath, stat2, oldString, newString, replaceAll, context?.signal);
+    return editExistingFile(filePath, stat2, oldString, newString, replaceAll, context2?.signal);
   }).catch((err) => fsError(err, filePath));
 }
 function isFsRoot(p) {
   return /^([a-zA-Z]:[\\/]?|[\\/])$/.test(p.trim());
 }
-async function globSearch(input, context) {
+async function globSearch(input, context2) {
   const pattern = input.pattern;
   if (typeof pattern !== "string" || !pattern) return errorResult("pattern is required and must be a non-empty string");
   const problem = pathError(input.path, "path");
   if (problem) return errorResult(problem);
-  const basePath = input.path ? resolveToolPath(input.path, context?.cwd) : resolveWorkingDirectory(context?.cwd);
+  const basePath = input.path ? resolveToolPath(input.path, context2?.cwd) : resolveWorkingDirectory(context2?.cwd);
   const query = globQuery(pattern, basePath);
   if (isFsRoot(query.base) && /^\/?\*+(?:\/\*+)*\/?$/.test(query.pattern.trim())) {
     return errorResult("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
@@ -26332,11 +26325,11 @@ async function globSearch(input, context) {
     return fsError(err, query.base);
   }
   try {
-    const { files: listed, capped } = await listGlob(query, GLOB_LIST_LIMIT, context?.signal, context?.onProgress);
-    const denied = userReadDenyFilter(context?.cwd);
+    const { files: listed, capped } = await listGlob(query, GLOB_LIST_LIMIT, context2?.signal, context2?.onProgress);
+    const denied = userReadDenyFilter(context2?.cwd);
     const files2 = denied ? listed.filter((file) => !denied(file)) : listed;
-    const sorted = await newestPaths(files2, GLOB_SHOWN, context?.signal, context?.onProgress);
-    const display = searchPathDisplay(input.relative_paths === true ? context?.cwd : void 0);
+    const sorted = await newestPaths(files2, GLOB_SHOWN, context2?.signal, context2?.onProgress);
+    const display = searchPathDisplay(input.relative_paths === true ? context2?.cwd : void 0);
     const shown = sorted.map((p) => display(import_node_path37.default.normalize(p)));
     const suffix = capped ? "\n[Listing incomplete. Only the newest visible files from the scanned portion are shown. Narrow the pattern or path.]" : files2.length > GLOB_SHOWN ? `
 (Showing the ${GLOB_SHOWN} most recently modified of ${files2.length} matching files. Use a more specific pattern or path for the rest.)` : "";
@@ -28717,11 +28710,11 @@ var require_select = __commonJS({
         };
       },
       ":scope": function(el, con) {
-        var context = con || el.ownerDocument;
-        if (context.nodeType === 9) {
-          return el === context.documentElement;
+        var context2 = con || el.ownerDocument;
+        if (context2.nodeType === 9) {
+          return el === context2.documentElement;
         }
-        return el === context;
+        return el === context2;
       },
       ":any-link": function(el) {
         return typeof el.href === "string";
@@ -29100,26 +29093,26 @@ var require_select = __commonJS({
       }
       return results;
     };
-    module2.exports = exports2 = function(sel, context) {
+    module2.exports = exports2 = function(sel, context2) {
       var id, r;
-      if (context.nodeType !== 11 && sel.indexOf(" ") === -1) {
-        if (sel[0] === "#" && context.rooted && /^#[A-Z_][-A-Z0-9_]*$/i.test(sel)) {
-          if (context.doc._hasMultipleElementsWithId) {
+      if (context2.nodeType !== 11 && sel.indexOf(" ") === -1) {
+        if (sel[0] === "#" && context2.rooted && /^#[A-Z_][-A-Z0-9_]*$/i.test(sel)) {
+          if (context2.doc._hasMultipleElementsWithId) {
             id = sel.substring(1);
-            if (!context.doc._hasMultipleElementsWithId(id)) {
-              r = context.doc.getElementById(id);
+            if (!context2.doc._hasMultipleElementsWithId(id)) {
+              r = context2.doc.getElementById(id);
               return r ? [r] : [];
             }
           }
         }
         if (sel[0] === "." && /^\.\w+$/.test(sel)) {
-          return context.getElementsByClassName(sel.substring(1));
+          return context2.getElementsByClassName(sel.substring(1));
         }
         if (/^\w+$/.test(sel)) {
-          return context.getElementsByTagName(sel);
+          return context2.getElementsByTagName(sel);
         }
       }
-      return find(sel, context);
+      return find(sel, context2);
     };
     exports2.selectors = selectors;
     exports2.operators = operators;
@@ -29381,9 +29374,9 @@ var require_Element = __commonJS({
       },
       textContent: {
         get: function() {
-          var strings = [];
-          recursiveGetText(this, strings);
-          return strings.join("");
+          var strings2 = [];
+          recursiveGetText(this, strings2);
+          return strings2.join("");
         },
         set: function(newtext) {
           this.removeChildren();
@@ -29394,9 +29387,9 @@ var require_Element = __commonJS({
       },
       innerText: {
         get: function() {
-          var strings = [];
-          recursiveGetText(this, strings);
-          return strings.join("").replace(/[ \t\n\f\r]+/g, " ").trim();
+          var strings2 = [];
+          recursiveGetText(this, strings2);
+          return strings2.join("").replace(/[ \t\n\f\r]+/g, " ").trim();
         },
         set: function(newtext) {
           this.removeChildren();
@@ -29471,28 +29464,28 @@ var require_Element = __commonJS({
       insertAdjacentHTML: { value: function insertAdjacentHTML(position2, text2) {
         position2 = utils.toASCIILowerCase(String(position2));
         text2 = String(text2);
-        var context;
+        var context2;
         switch (position2) {
           case "beforebegin":
           case "afterend":
-            context = this.parentNode;
-            if (context === null || context.nodeType === Node.DOCUMENT_NODE) {
+            context2 = this.parentNode;
+            if (context2 === null || context2.nodeType === Node.DOCUMENT_NODE) {
               utils.NoModificationAllowedError();
             }
             break;
           case "afterbegin":
           case "beforeend":
-            context = this;
+            context2 = this;
             break;
           default:
             utils.SyntaxError();
         }
-        if (!(context instanceof Element) || context.ownerDocument.isHTML && context.localName === "html" && context.namespaceURI === NAMESPACE.HTML) {
-          context = context.ownerDocument.createElementNS(NAMESPACE.HTML, "body");
+        if (!(context2 instanceof Element) || context2.ownerDocument.isHTML && context2.localName === "html" && context2.namespaceURI === NAMESPACE.HTML) {
+          context2 = context2.ownerDocument.createElementNS(NAMESPACE.HTML, "body");
         }
         var parser = this.ownerDocument.implementation.mozHTMLParser(
           this.ownerDocument._address,
-          context
+          context2
         );
         parser.parse(text2, true);
         this._insertAdjacent(position2, parser._asDocumentFragment());
@@ -30650,11 +30643,11 @@ var require_DocumentFragment = __commonJS({
         return nodes2.length ? nodes2[0] : null;
       } },
       querySelectorAll: { value: function(selector) {
-        var context = Object.create(this);
-        context.isHTML = true;
-        context.getElementsByTagName = Element.prototype.getElementsByTagName;
-        context.nextElement = Object.getOwnPropertyDescriptor(Element.prototype, "firstElementChild").get;
-        var nodes2 = select(selector, context);
+        var context2 = Object.create(this);
+        context2.isHTML = true;
+        context2.getElementsByTagName = Element.prototype.getElementsByTagName;
+        context2.nextElement = Object.getOwnPropertyDescriptor(Element.prototype, "firstElementChild").get;
+        var nodes2 = select(selector, context2);
         return nodes2.item ? nodes2 : new NodeList(nodes2);
       } },
       // Utility methods
@@ -43048,16 +43041,16 @@ var require_turndown_cjs = __commonJS({
     function repeat(character, count) {
       return Array(count + 1).join(character);
     }
-    function trimLeadingNewlines(string) {
-      return string.replace(/^\n*/, "");
+    function trimLeadingNewlines(string2) {
+      return string2.replace(/^\n*/, "");
     }
-    function trimTrailingNewlines(string) {
-      var indexEnd = string.length;
-      while (indexEnd > 0 && string[indexEnd - 1] === "\n") indexEnd--;
-      return string.substring(0, indexEnd);
+    function trimTrailingNewlines(string2) {
+      var indexEnd = string2.length;
+      while (indexEnd > 0 && string2[indexEnd - 1] === "\n") indexEnd--;
+      return string2.substring(0, indexEnd);
     }
-    function trimNewlines(string) {
-      return trimTrailingNewlines(trimLeadingNewlines(string));
+    function trimNewlines(string2) {
+      return trimTrailingNewlines(trimLeadingNewlines(string2));
     }
     var blockElements = ["ADDRESS", "ARTICLE", "ASIDE", "AUDIO", "BLOCKQUOTE", "BODY", "CANVAS", "CENTER", "DD", "DIR", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "FRAMESET", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HGROUP", "HR", "HTML", "ISINDEX", "LI", "MAIN", "MENU", "NAV", "NOFRAMES", "NOSCRIPT", "OL", "OUTPUT", "P", "PRE", "SECTION", "TABLE", "TBODY", "TD", "TFOOT", "TH", "THEAD", "TR", "UL"];
     function isBlock(node) {
@@ -43086,10 +43079,10 @@ var require_turndown_cjs = __commonJS({
       });
     }
     var markdownEscapes = [[/\\/g, "\\\\"], [/\*/g, "\\*"], [/^-/g, "\\-"], [/^\+ /g, "\\+ "], [/^(=+)/g, "\\$1"], [/^(#{1,6}) /g, "\\$1 "], [/`/g, "\\`"], [/^~~~/g, "\\~~~"], [/\[/g, "\\["], [/\]/g, "\\]"], [/^>/g, "\\>"], [/_/g, "\\_"], [/^(\d+)\. /g, "$1\\. "]];
-    function escapeMarkdown(string) {
+    function escapeMarkdown(string2) {
       return markdownEscapes.reduce(function(accumulator, escape) {
         return accumulator.replace(escape[0], escape[1]);
-      }, string);
+      }, string2);
     }
     var rules = {};
     rules.paragraph = {
@@ -43426,8 +43419,8 @@ var require_turndown_cjs = __commonJS({
       };
       {
         var domino = require_lib();
-        Parser.prototype.parseFromString = function(string) {
-          return domino.createDocument(string);
+        Parser.prototype.parseFromString = function(string2) {
+          return domino.createDocument(string2);
         };
       }
       return Parser;
@@ -43492,8 +43485,8 @@ var require_turndown_cjs = __commonJS({
         trailing: edges.trailing
       };
     }
-    function edgeWhitespace(string) {
-      var m = string.match(/^(([ \t\r\n]*)(\s*))(?:(?=\S)[\s\S]*\S)?((\s*?)([ \t\r\n]*))$/);
+    function edgeWhitespace(string2) {
+      var m = string2.match(/^(([ \t\r\n]*)(\s*))(?:(?=\S)[\s\S]*\S)?((\s*?)([ \t\r\n]*))$/);
       return {
         leading: m[1],
         // whole string for whitespace-only strings
@@ -43630,8 +43623,8 @@ var require_turndown_cjs = __commonJS({
        * @returns A string with Markdown syntax escaped
        * @type String
        */
-      escape: function(string) {
-        return escapeMarkdown(string);
+      escape: function(string2) {
+        return escapeMarkdown(string2);
       }
     };
     function process2(parentNode) {
@@ -43964,7 +43957,7 @@ async function fetchGuarded(start, headers, signal) {
     }
   }
 }
-async function webFetch(input, context) {
+async function webFetch(input, context2) {
   const url = input.url;
   if (typeof url !== "string" || !url) return errorResult("url is required");
   const prompt = input.prompt || "Extract the main content from this page";
@@ -43980,7 +43973,7 @@ async function webFetch(input, context) {
       parsedUrl.protocol = "https:";
     }
     const timeout = AbortSignal.timeout(3e4);
-    const signal = context?.signal ? AbortSignal.any([context.signal, timeout]) : timeout;
+    const signal = context2?.signal ? AbortSignal.any([context2.signal, timeout]) : timeout;
     const fetched = await fetchGuarded(parsedUrl, {
       "User-Agent": "Mozilla/5.0 (compatible; OpenClaudeBridge/1.0)",
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -44025,7 +44018,7 @@ Prompt: ${prompt}
 ${content}`
     );
   } catch (err) {
-    if (context?.signal?.aborted) return errorResult("Interrupted by user");
+    if (context2?.signal?.aborted) return errorResult("Interrupted by user");
     const transport = transportFailure2(err);
     if (transport) return errorResult(`Failed to fetch ${url}: ${transport}`);
     const msg = err instanceof Error ? err.message : String(err);
@@ -44081,7 +44074,7 @@ async function worktreesDirectory(root, create) {
   await checkDirectory(dir, create);
   return dir;
 }
-async function exitWorktree(input, context) {
+async function exitWorktree(input, context2) {
   if (typeof input.path !== "string" || !import_node_path38.default.isAbsolute(input.path) || input.path.split(/[\\/]/).includes("..")) {
     return errorResult("An absolute worktree path is required");
   }
@@ -44089,11 +44082,11 @@ async function exitWorktree(input, context) {
   const target = import_node_path38.default.resolve(input.path);
   if (!validName.test(import_node_path38.default.basename(target))) return errorResult("Invalid worktree name");
   try {
-    const root = await getGitRoot(context?.cwd);
+    const root = await getGitRoot(context2?.cwd);
     const dir = await worktreesDirectory(root, false);
     if (import_node_path38.default.relative(dir, import_node_path38.default.dirname(target)) !== "") return errorResult("Expected a worktree under .claude/worktrees");
     await checkDirectory(target);
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     const expected = "worktree/" + import_node_path38.default.basename(target);
     const wrongBranch = "Worktree is not on the branch created by EnterWorktree";
     if (input.force === true) {
@@ -44116,20 +44109,20 @@ async function exitWorktree(input, context) {
         return errorResult("Worktree contains local changes or untracked or ignored files. Save them before removal.");
       }
     }
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     await runGitLocal(["worktree", "remove", ...input.force ? ["--force"] : [], "--", target], root);
     return textResult("Removed worktree: " + target);
   } catch (err) {
     return errorResult("Failed to remove worktree: " + (err instanceof Error ? err.message : String(err)));
   }
 }
-async function enterWorktree(input, context) {
+async function enterWorktree(input, context2) {
   const name = input.name === void 0 ? `worktree-${import_node_crypto6.default.randomBytes(4).toString("hex")}` : input.name;
   if (typeof name !== "string" || !validName.test(name)) {
     return errorResult("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
   try {
-    const gitRoot = await getGitRoot(context?.cwd);
+    const gitRoot = await getGitRoot(context2?.cwd);
     const worktreesDir = await worktreesDirectory(gitRoot, true);
     const worktreePath = import_node_path38.default.join(worktreesDir, name);
     try {
@@ -44139,7 +44132,7 @@ async function enterWorktree(input, context) {
       if (err.code !== "ENOENT") throw err;
     }
     const branchName = "worktree/" + name;
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     await runGitLocal(["worktree", "add", "-b", branchName, "--", worktreePath, "HEAD"], gitRoot);
     await checkDirectory(worktreePath);
     return textResult(
@@ -44222,8 +44215,8 @@ function cancelTabQuestions(tabId) {
     if (pending5.tabId === tabId) pending5.settle(null);
   }
 }
-function sourceTab(context) {
-  return context ? context.tabId : activeTab?.();
+function sourceTab(context2) {
+  return context2 ? context2.tabId : activeTab?.();
 }
 function askInTab(tabId, card, signal) {
   if (signal?.aborted) return Promise.resolve(null);
@@ -44286,11 +44279,11 @@ function normalizeQuestions(input) {
   }
   return questions;
 }
-async function askUserQuestion(input, context) {
-  if (context?.signal?.aborted) return errorResult(STOPPED);
+async function askUserQuestion(input, context2) {
+  if (context2?.signal?.aborted) return errorResult(STOPPED);
   const questionsList = normalizeQuestions(input);
   if (!questionsList) return errorResult("AskUserQuestion requires questions with non-empty question text and valid option labels.");
-  const targetTabId = sourceTab(context);
+  const targetTabId = sourceTab(context2);
   if (!mainWindow2 || mainWindow2.isDestroyed() || !targetTabId) {
     const flattened = questionsList.map(
       (q) => `${q.header ? q.header + "\n" : ""}${q.question}${q.options ? "\n" + q.options.join(", ") : ""}`
@@ -44304,24 +44297,24 @@ async function askUserQuestion(input, context) {
     question: first.header ? first.header + "\n\n" + first.question : first.question,
     options: first.options,
     questions: questionsList
-  }, context?.signal);
+  }, context2?.signal);
   if (answer === null) return errorResult(STOPPED);
   if (!answer) return textResult("The user dismissed the question without answering.");
   return textResult(`The user answered: ${answer}`);
 }
-async function enterPlanMode(_input, context) {
-  if (context?.signal?.aborted) return errorResult(STOPPED);
-  const tabId = sourceTab(context);
+async function enterPlanMode(_input, context2) {
+  if (context2?.signal?.aborted) return errorResult(STOPPED);
+  const tabId = sourceTab(context2);
   if (!tabId) return errorResult("Plan mode is not available: this call is not tied to a chat.");
   if (!enterPlan?.(tabId)) return errorResult("Plan mode could not be entered for this chat.");
   return textResult("Entered plan mode. Changes will be planned but not executed until approved.");
 }
-async function exitPlanMode(input, context) {
-  if (context?.signal?.aborted) return errorResult(STOPPED);
+async function exitPlanMode(input, context2) {
+  if (context2?.signal?.aborted) return errorResult(STOPPED);
   const owner = mainWindow2;
   const plan = input.plan;
   if (!nonEmpty(plan)) return errorResult("A nonempty plan is required.");
-  const targetTabId = sourceTab(context);
+  const targetTabId = sourceTab(context2);
   if (!owner || owner.isDestroyed() || !targetTabId) {
     return textResult(`Plan submitted:
 ${plan.slice(0, 500)}
@@ -44338,8 +44331,8 @@ ${plan.slice(0, 500)}
     options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
-  }, context?.signal);
-  if (answer === null || context?.signal?.aborted || owner !== mainWindow2 || owner.isDestroyed()) return errorResult(STOPPED);
+  }, context2?.signal);
+  if (answer === null || context2?.signal?.aborted || owner !== mainWindow2 || owner.isDestroyed()) return errorResult(STOPPED);
   if (answer === PLAN_APPROVED) {
     if (!approve?.()) return errorResult("The current chat or plan changed. Request approval again.");
     return textResult("The user approved the plan. Check the current permission mode before execution.");
@@ -44407,32 +44400,32 @@ var init_todos2 = __esm({
 });
 
 // src/main/mcp/tools/notifications.ts
-async function pushNotification(input, context) {
+async function pushNotification(input, context2) {
   const message = typeof input.message === "string" ? input.message : "";
   if (!message) {
     return errorResult("message is required");
   }
-  if (!context?.tabId) {
+  if (!context2?.tabId) {
     return errorResult("no active tab to attach the notification to");
   }
   const title = typeof input.title === "string" && input.title ? input.title : "Claude";
   const sent = spawnToast({
     kind: "finished",
-    tabId: context.tabId,
+    tabId: context2.tabId,
     title,
     message,
     sticky: false
   });
   return textResult(sent ? "Notification sent." : "Notification skipped: background notifications are disabled.");
 }
-async function todoWrite(input, context) {
+async function todoWrite(input, context2) {
   if (!Array.isArray(input.todos)) return errorResult("todos must be an array");
-  if (!context?.todos) return errorResult("No active session for todos");
+  if (!context2?.todos) return errorResult("No active session for todos");
   const items = parseTodos(input.todos);
   if (typeof items === "string") return errorResult(items);
-  if (context.checkTaskChanges) {
-    const before = context.todos.json;
-    const revision2 = context.todos.revision;
+  if (context2.checkTaskChanges) {
+    const before = context2.todos.json;
+    const revision2 = context2.todos.revision;
     let previous;
     try {
       previous = parseTodos(before === void 0 ? [] : JSON.parse(before));
@@ -44449,20 +44442,20 @@ async function todoWrite(input, context) {
       else if (status === "completed" && known.get(taskId) !== "completed") completed.push(taskId);
     }
     if (created.length || completed.length) {
-      const reason = await context.checkTaskChanges(completed, created);
+      const reason = await context2.checkTaskChanges(completed, created);
       if (reason) return errorResult(reason);
-      if (context.signal?.aborted || context.todos.revision !== revision2 || context.todos.json !== before)
+      if (context2.signal?.aborted || context2.todos.revision !== revision2 || context2.todos.json !== before)
         return errorResult("TodoList changed during task check");
     }
   }
   const summary = items.map((item, i) => `${i + 1}. [${item.status}] ${item.content}`).join("\n");
-  context.todos.json = serializeTodos(items);
+  context2.todos.json = serializeTodos(items);
   return textResult(`Todo list updated (${items.length} item${items.length === 1 ? "" : "s"}):
 ${summary}`);
 }
-async function todoList(_input, context) {
-  if (!context?.todos) return errorResult("No active session for todos");
-  return textResult(context.todos.json ?? "No todos.");
+async function todoList(_input, context2) {
+  if (!context2?.todos) return errorResult("No active session for todos");
+  return textResult(context2.todos.json ?? "No todos.");
 }
 var init_notifications = __esm({
   "src/main/mcp/tools/notifications.ts"() {
@@ -44608,20 +44601,20 @@ function contained(root, target) {
   const rel = import_node_path39.default.relative(root, target);
   return !import_node_path39.default.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + import_node_path39.default.sep);
 }
-async function skillFiles(root, refs, recursive, metadata, budget, context) {
-  context?.signal?.throwIfAborted();
+async function skillFiles(root, refs, recursive, metadata, budget, context2) {
+  context2?.signal?.throwIfAborted();
   const realRoot2 = await import_promises22.default.realpath(root).catch(() => null);
   if (!realRoot2) return [];
   const files2 = /* @__PURE__ */ new Set();
   const visited = /* @__PURE__ */ new Set();
   function takeEntry() {
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     if (budget.remaining <= 1) {
       budget.remaining = 0;
       budget.incomplete = true;
       return false;
     }
-    if (budget.remaining % 256 === 0) context?.onProgress?.();
+    if (budget.remaining % 256 === 0) context2?.onProgress?.();
     budget.remaining--;
     return true;
   }
@@ -44631,12 +44624,12 @@ async function skillFiles(root, refs, recursive, metadata, budget, context) {
       budget.incomplete = true;
       return;
     }
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     visited.add(location);
     let revision2;
     if (!recursive && depth === 1) {
       const stat2 = await metadata.stat(location, true).catch(() => null);
-      context?.signal?.throwIfAborted();
+      context2?.signal?.throwIfAborted();
       if (!stat2?.isDirectory()) return;
       revision2 = [stat2.dev, stat2.ino, stat2.size, stat2.ctimeNs, stat2.mtimeNs].join(":");
       if (metadata.hasSingleSkill(location, revision2)) {
@@ -44672,7 +44665,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context) {
     if (leaves.length) await flush();
   }
   for (const ref2 of refs) {
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     if (--budget.remaining <= 0) {
       budget.incomplete = true;
       break;
@@ -44718,12 +44711,12 @@ function parseSummary(file, cached3) {
   const description = typeof meta.description === "string" ? meta.description : name;
   return { name, description: description.slice(0, 600) };
 }
-async function listWorkspaceSkills(input, context) {
+async function listWorkspaceSkills(input, context2) {
   if (Object.keys(input).length) throw new Error("ListWorkspaceSkills takes no arguments");
-  const signal = context?.signal;
+  const signal = context2?.signal;
   signal?.throwIfAborted();
-  if (context?.serverSkillCatalog) return { content: [] };
-  const cwd = context?.cwd;
+  if (context2?.serverSkillCatalog) return { content: [] };
+  const cwd = context2?.cwd;
   const skills = /* @__PURE__ */ new Map();
   const claimedDirectories = /* @__PURE__ */ new Set();
   const claimedNames = /* @__PURE__ */ new Set();
@@ -44731,7 +44724,7 @@ async function listWorkspaceSkills(input, context) {
   async function add(root, refs, source, recursive) {
     const namespace = source.startsWith("plugin:") ? source + "/" : "";
     const metadata = new SkillMetadata();
-    const files2 = await skillFiles(root, refs, recursive, metadata, budget, context);
+    const files2 = await skillFiles(root, refs, recursive, metadata, budget, context2);
     const width = 16;
     for (let i = 0; i < files2.length; i += width) {
       await metadata.beginBatch();
@@ -44788,14 +44781,14 @@ var init_workspace_skills = __esm({
 });
 
 // src/main/mcp/tools/search-tools.ts
-async function toolSearch(input, context) {
+async function toolSearch(input, context2) {
   const { query: raw = "", max_results: limit = 5 } = input;
   if (typeof raw !== "string") return errorResult("query must be a string");
   if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1) {
     return errorResult("max_results must be a positive integer");
   }
   const query = raw.trim().toLowerCase();
-  const available2 = context?.availableTools;
+  const available2 = context2?.availableTools;
   const tools = getRegisteredTools().filter((name) => !available2 || available2.includes(name));
   if (!query) return textResult(`Available tools (${tools.length}):
 ${tools.join(", ")}`);
@@ -45631,7 +45624,7 @@ function positionOf({ line = 0, character = 0 }) {
   if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 0 || typeof character !== "number" || !Number.isSafeInteger(character) || character < 0) return null;
   return { line, character };
 }
-async function lspDiagnostics(input, context) {
+async function lspDiagnostics(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   let nativeCount = 0;
@@ -45642,15 +45635,15 @@ async function lspDiagnostics(input, context) {
       return rows;
     },
     async (signal) => {
-      const rows = await pluginLspManager.getDiagnostics(file, context?.tabId, signal);
+      const rows = await pluginLspManager.getDiagnostics(file, context2?.tabId, signal);
       if (rows.some((row) => !row || typeof row !== "object")) throw new Error("Invalid plugin diagnostic");
       return rows;
     }
-  ], context?.signal, true);
+  ], context2?.signal, true);
   if (!combined.length && errors.length) return errorResult(errors.join("\n"));
   if (combined.length === 0) return textResult(`No diagnostics for ${file}.`);
   const sev = ["Error", "Warning", "Info", "Hint"];
-  return rowsResult(combined, context, (d, index) => {
+  return rowsResult(combined, context2, (d, index) => {
     const line = (d.range?.start?.line ?? 0) + 1;
     const col = (d.range?.start?.character ?? 0) + 1;
     const severity = d.severity;
@@ -45695,9 +45688,9 @@ async function queryProviders(providers, signal, collect = false) {
   }
   return { values: combined, errors };
 }
-function rowsResult(values, context, format, errors = []) {
+function rowsResult(values, context2, format, errors = []) {
   const lines = [];
-  let remaining = (context?.resultByteLimit ?? Infinity) - 1024;
+  let remaining = (context2?.resultByteLimit ?? Infinity) - 1024;
   let failure3 = errors.length ? "\n\nDiagnostics incomplete:\n" + errors.join("\n") : "";
   if (failure3) {
     const size = failure3.length > remaining ? Infinity : Buffer.byteLength(JSON.stringify(failure3));
@@ -45728,7 +45721,7 @@ function hoverText(contents) {
     return "";
   }).filter(Boolean).join("\n");
 }
-async function lspHover(input, context) {
+async function lspHover(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   const position2 = positionOf(input);
@@ -45737,9 +45730,9 @@ async function lspHover(input, context) {
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
   const result = await queryProviders([
-    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position2 }, context?.tabId, signal)).map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
+    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position2 }, context2?.tabId, signal)).map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
     async (signal) => (await vscode3.commands.executeCommand("vscode.executeHoverProvider", uri, pos, signal) ?? []).map((result2) => hoverText(result2.contents)).filter((value2) => value2.trim())
-  ], context?.signal);
+  ], context2?.signal);
   return queryResult(
     result,
     `No hover information found for ${file}.`,
@@ -45772,19 +45765,19 @@ function pluginLocations(results) {
   const items = results.length === 1 && Array.isArray(results[0]) ? results[0] : results.flat();
   return items.every(isLocation) ? items : items.filter(isLocation);
 }
-async function lspDefinition(input, context) {
+async function lspDefinition(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   const position2 = positionOf(input);
   if (!position2) return errorResult(INVALID_POSITION);
   const { line, character } = position2;
   const result = await queryProviders([
-    async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position2 }, context?.tabId, signal)),
+    async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position2 }, context2?.tabId, signal)),
     (signal) => locations("vscode.executeDefinitionProvider", file, line, character, signal)
-  ], context?.signal);
-  return queryResult(result, `No definitions found for ${file}.`, (values) => rowsResult(values, context, formatLocation));
+  ], context2?.signal);
+  return queryResult(result, `No definitions found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
 }
-async function lspReferences(input, context) {
+async function lspReferences(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   const position2 = positionOf(input);
@@ -45794,10 +45787,10 @@ async function lspReferences(input, context) {
     async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/references", {
       position: position2,
       context: { includeDeclaration: true }
-    }, context?.tabId, signal)),
+    }, context2?.tabId, signal)),
     (signal) => locations("vscode.executeReferenceProvider", file, line, character, signal)
-  ], context?.signal);
-  return queryResult(result, `No references found for ${file}.`, (values) => rowsResult(values, context, formatLocation));
+  ], context2?.signal);
+  return queryResult(result, `No references found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
 }
 var import_path6, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
@@ -45895,31 +45888,31 @@ __export(executor_exports2, {
 function setExternalMcpManager(manager) {
   externalManager = manager;
 }
-async function executeTool(toolName, input, context) {
+async function executeTool(toolName, input, context2) {
   try {
-    context?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     if (toolName === "__bridge_mcp_resource_read") {
       if (!externalManager || typeof input.uri !== "string")
         throw new Error("External MCP resource bridge is unavailable");
       const templateServerId = typeof input.serverId === "string" ? input.serverId : void 0;
-      return await externalManager.readCatalogResource(input.uri, templateServerId, context?.signal);
+      return await externalManager.readCatalogResource(input.uri, templateServerId, context2?.signal);
     }
     if (toolName === "__bridge_mcp_prompt_get") {
       if (!externalManager || typeof input.name !== "string") throw new Error("External MCP prompt bridge is unavailable");
       return await externalManager.getCatalogPrompt(
         input.name,
         input.arguments,
-        context?.signal
+        context2?.signal
       );
     }
     const handler2 = toolRegistry.get(toolName);
     if (handler2) {
-      const unavailable = unavailableClientTool(toolName, context?.availableTools);
+      const unavailable = unavailableClientTool(toolName, context2?.availableTools);
       if (unavailable) return errorResult(unavailable);
-      return await handler2(input, context);
+      return await handler2(input, context2);
     }
     if (externalManager?.hasExternalTool(toolName)) {
-      return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress);
+      return await externalManager.callTool(toolName, input, context2?.signal, context2?.onProgress);
     }
     throw new Error(`Unknown or unsupported tool "${toolName}"`);
   } catch (error) {
@@ -49060,6 +49053,548 @@ init_host_compat();
 var import_path9 = __toESM(require("path"), 1);
 var import_crypto3 = require("crypto");
 
+// ../packages/submission-contract/bridge-context.ts
+var OPEN = "<bridge-context>";
+var CLOSE = "</bridge-context>";
+function withoutBridgeContext(text2) {
+  const start = text2.indexOf(OPEN);
+  if (start < 0) return text2;
+  const end = text2.lastIndexOf(CLOSE);
+  if (end < start) return text2;
+  return `${text2.slice(0, start)}
+${text2.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+}
+var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+
+// ../packages/submission-contract/prompt-text.ts
+var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+function withoutPasteWrapper(text2) {
+  if (!text2.includes("<pasted_content")) return text2;
+  const unwrapped = text2.replace(WRAPPED, (_all, _id, inner) => inner);
+  return unwrapped === text2 ? text2 : unwrapped.trim();
+}
+function normalizePrompt(text2) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text2)).trim();
+  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
+}
+function isMainTranscriptRow(row) {
+  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
+}
+function mainPromptText(row) {
+  if (!isMainTranscriptRow(row)) return;
+  if (row.type === "attachment") {
+    const attachment = row.attachment;
+    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
+    return;
+  }
+  if (row.type !== "user") return;
+  const content = row.message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return;
+  const texts = [];
+  for (const block of content) {
+    if (block?.type === "tool_result") return;
+    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
+  }
+  if (texts.length) return texts.join("\n");
+}
+
+// ../packages/submission-contract/submission-match.ts
+function queueWatermark(entries2) {
+  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
+}
+function queueRowIdentity(row) {
+  if (row.uuid) return `uuid:${row.uuid}`;
+  if (typeof row._ord === "number") return `ord:${row._ord}`;
+}
+function attachmentOnly(content) {
+  const lines = content.trim().split(/\r?\n/);
+  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
+}
+var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
+function typedCommand(text2) {
+  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text2);
+  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
+}
+function recordedCommand(text2) {
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text2)?.[1];
+  if (!name) return void 0;
+  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text2)?.[1] ?? "")}`;
+}
+var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
+function firstEligible(rows, cursor, item) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = lo + hi >>> 1;
+    if (rows[mid].position < cursor) lo = mid + 1;
+    else hi = mid;
+  }
+  for (; lo < rows.length; lo++) {
+    const row = rows[lo];
+    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
+    if (item.requireUuid && !row.entry.uuid) continue;
+    if (item.uuid && row.entry.uuid !== item.uuid) continue;
+    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
+    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
+    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
+    return row;
+  }
+}
+function matchSubmissionQueue(items, entries2, consumed) {
+  if (!items.length) return [];
+  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
+  const rows = /* @__PURE__ */ new Map();
+  const commands8 = /* @__PURE__ */ new Map();
+  const attachments = [];
+  const pending5 = items.map((item) => {
+    const text2 = item.uuid ? "" : normalizePrompt(item.content);
+    const command = item.uuid ? void 0 : typedCommand(item.content);
+    rows.set(text2, []);
+    if (command !== void 0) commands8.set(command, []);
+    return { item, text: text2, command };
+  });
+  const identities = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
+  const textFallback = items.some((item) => !item.uuid);
+  const seen = /* @__PURE__ */ new Set();
+  for (const [position2, entry] of entries2.entries()) {
+    const identity = queueRowIdentity(entry);
+    if (identity && (consumed?.has(identity) || seen.has(identity))) continue;
+    if (identity) seen.add(identity);
+    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
+    if (ord <= oldest) continue;
+    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
+    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
+    if (direct && mainPromptText(entry) !== void 0) {
+      direct.push({ entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
+      continue;
+    }
+    if (entry.submissionId || !textFallback) continue;
+    let text2;
+    let command;
+    let repeated;
+    if (entry.type === "attachment") {
+      const prompt = mainPromptText(entry);
+      if (prompt === void 0) continue;
+      text2 = normalizePrompt(prompt);
+    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
+      text2 = normalizePrompt(entry.content);
+      command = recordedCommand(entry.content);
+    } else if (entry.type === "user") {
+      const content = entry.message?.content;
+      const raw = mainPromptText(entry);
+      if (raw === void 0) continue;
+      const visible = withoutBridgeContext(raw);
+      if (COMMAND_OUTPUT.test(visible)) continue;
+      command = recordedCommand(visible);
+      text2 = normalizePrompt(visible);
+      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
+        repeated = normalizePrompt(content[0].text);
+      }
+    } else continue;
+    const exact = rows.get(text2);
+    const echo = command && commands8.get(command);
+    const duplicate = repeated && rows.get(repeated);
+    const image = !command && IMAGE_PLACEHOLDER.test(text2);
+    if (!exact && !echo && !duplicate && !image) continue;
+    const row = { entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    exact?.push(row);
+    if (echo) echo.push(row);
+    if (duplicate && duplicate !== exact) duplicate.push(row);
+    if (image) attachments.push(row);
+  }
+  const matches = [];
+  let cursor = 0;
+  const used = /* @__PURE__ */ new Set();
+  const directMatches = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) {
+    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
+    const match = firstEligible(
+      candidates.filter((row) => !used.has(row.position)),
+      0,
+      item
+    );
+    if (match) {
+      directMatches.set(item, match);
+      used.add(match.position);
+    }
+  }
+  for (const { item, text: text2, command } of pending5) {
+    let match = directMatches.get(item);
+    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
+    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text2)), cursor, item);
+    if (!match && !item.uuid && command !== void 0) {
+      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
+      if (echo) match = echo;
+    }
+    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
+      match = firstEligible(available2(attachments), cursor, item);
+    if (match) {
+      matches.push({ item, entry: match.entry });
+      used.add(match.position);
+      if (!directMatches.has(item)) cursor = match.position + 1;
+    }
+  }
+  return matches;
+}
+
+// ../packages/submission-contract/submission-queue.ts
+function retainDeliveryProgress(previous, receipt) {
+  if (previous?.committed) receipt.committed = true;
+  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
+}
+function mergeFallbackQueue(previous, update) {
+  if (!previous) return update;
+  return {
+    ...previous,
+    ...update,
+    ...previous.consumed ? { consumed: true } : {},
+    ...previous.dismissed ? { dismissed: true } : {}
+  };
+}
+var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
+var RECEIPT_PREVIEW_CHARS = 4096;
+function receiptForView(update) {
+  if (typeof update.text !== "string" && update.restore === void 0) return update;
+  const { text: text2, restore: _restore, ...rest } = update;
+  if (typeof text2 !== "string") return rest;
+  const shown = withoutBridgeContext(text2);
+  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
+}
+function eventForView(channel, args) {
+  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
+  return [args[0], receiptForView(args[1]), ...args.slice(2)];
+}
+var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
+function unresolvedReceipt(receipt) {
+  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
+}
+function lostAfterSnapshot(receipt, known) {
+  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
+}
+function needsTextMatch(receipt, owner) {
+  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
+  if (owner === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
+  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
+}
+function matchReceiptsToTranscript(receipts, entries2, consumed, owner) {
+  const items = [];
+  for (const receipt of receipts) {
+    const queue = receipt.fallbackQueue;
+    if (!needsTextMatch(receipt, owner)) continue;
+    if (queue && receipt.state === "fallback") {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text ?? "",
+        afterOrd: queue.afterOrd,
+        enqueuedAt: queue.enqueuedAt
+      });
+    } else {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text,
+        enqueuedAt: 0,
+        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
+        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
+      });
+    }
+  }
+  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
+}
+
+// ../packages/submission-contract/submission-lifecycle.ts
+function endSubmission(receipt, how) {
+  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
+  switch (how.end) {
+    case "delivered":
+      return { ...receipt, committed: true };
+    case "returned":
+      return {
+        ...receipt,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        retryable: false,
+        warning: how.warning,
+        ...how.restore ? { restore: how.restore } : {}
+      };
+    case "unconfirmed":
+      return {
+        ...receipt,
+        state: "uncertain",
+        cancelable: !!how.cancel,
+        ...how.retry ? { retryable: true } : {},
+        warning: how.warning
+      };
+    case "withdrawn":
+      return { ...receipt, state: "cancelled", retryable: false, cancelable: false, warning: void 0 };
+  }
+}
+function obsoleteSubmission(previous, next) {
+  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
+  if (previous.committed || previous.fallbackQueue?.consumed) {
+    if (next.rejected || next.state === "cancelled") return true;
+    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native") return true;
+  }
+  if (previous.rejected || previous.state === "cancelled") return true;
+  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
+}
+function reconcileReturn(receipt, kind) {
+  if (!kind || receipt.committed) return;
+  if (kind === "queue") {
+    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
+  } else {
+    receipt.state = "cancelled";
+    receipt.rejected = true;
+    receipt.kept = null;
+  }
+}
+var join4 = (a, b) => a && b ? `${a}
+${b}` : a || b;
+function withReturned(draft2, returned, block) {
+  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
+  const head = continues ? block.text : "";
+  let rest = draft2.text.slice(head.length);
+  if (head && rest.startsWith("\n")) rest = rest.slice(1);
+  const at = continues ? block.attachments : 0;
+  let attachments = draft2.attachments;
+  if (returned.attachments.length) {
+    const held = new Set(attachments.map((item) => item.path));
+    const fresh = returned.attachments.filter((item) => {
+      if (held.has(item.path)) return false;
+      held.add(item.path);
+      return true;
+    });
+    if (fresh.length) attachments = [...attachments.slice(0, at), ...fresh, ...attachments.slice(at)];
+  }
+  const text2 = join4(head, returned.text);
+  return {
+    draft: { text: join4(text2, rest), attachments },
+    block: { text: text2, attachments: at + (attachments.length - draft2.attachments.length) }
+  };
+}
+var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
+var NEWER_INPUT = "the input holds what was written after this message was sent";
+function returnInto(draft2, returned, block, asked, unedited = false) {
+  if (!asked) {
+    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
+    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
+    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
+    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
+    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
+  }
+  return { verdict: "put", ...withReturned(draft2, returned, block) };
+}
+var ReturnOnce = class {
+  constructor(limit = 4096) {
+    this.limit = limit;
+  }
+  limit;
+  taken = /* @__PURE__ */ new Map();
+  /** True the first time this owner sees this return. */
+  take(owner, id) {
+    const key2 = JSON.stringify([owner, id]);
+    if (this.taken.has(key2)) return false;
+    this.taken.set(key2, owner);
+    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
+    return true;
+  }
+  /** The owner is gone (its tab closed): its ids may be used again. */
+  forget(owner) {
+    for (const [key2, held] of this.taken) if (held === owner) this.taken.delete(key2);
+  }
+};
+
+// ../packages/submission-contract/receipt-identities.ts
+function confirmedReceiptIds(entries2, receipts, consumed) {
+  const blocked = new Set(
+    receipts.filter((item) => item.committed).flatMap(
+      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
+    )
+  );
+  const wanted = /* @__PURE__ */ new Map();
+  for (const item of receipts) {
+    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
+  }
+  const confirmed = /* @__PURE__ */ new Set();
+  for (let index = entries2.length - 1; index >= 0 && wanted.size; index--) {
+    const entry = entries2[index];
+    const item = entry.uuid && wanted.get(entry.uuid);
+    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
+    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
+    if (mainPromptText(entry) === void 0) continue;
+    confirmed.add(item.id);
+    wanted.delete(entry.uuid);
+  }
+  return confirmed;
+}
+
+// ../packages/submission-contract/navigation.ts
+function parseNavigationDraft(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const d = value2;
+  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
+    return void 0;
+  if (d.attachments.some(
+    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
+  ))
+    return void 0;
+  return {
+    text: d.text,
+    attachments: d.attachments.map((a) => ({
+      path: a.path,
+      name: a.name,
+      ext: a.ext
+    }))
+  };
+}
+
+// ../packages/submission-contract/wire-validation.ts
+var SubmissionContractError = class extends Error {
+  constructor() {
+    super("Invalid submission contract");
+    this.name = "SubmissionContractError";
+  }
+};
+function invalid() {
+  throw new SubmissionContractError();
+}
+function object(value2) {
+  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
+  return value2;
+}
+function string(value2) {
+  return typeof value2 === "string" ? value2 : invalid();
+}
+function boolean(value2) {
+  return typeof value2 === "boolean" ? value2 : invalid();
+}
+function timestamp(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
+}
+function oneOf(...values) {
+  return (value2) => values.includes(value2) ? value2 : invalid();
+}
+function strings(value2) {
+  if (!Array.isArray(value2)) return invalid();
+  return value2.map(string);
+}
+function required(read3) {
+  return { read: read3, required: true };
+}
+function optional(read3) {
+  return { read: read3, required: false };
+}
+function shape(value2, schema) {
+  const source = object(value2);
+  const result = {};
+  for (const key2 of Object.keys(schema)) {
+    const rule = schema[key2];
+    const item = source[key2];
+    if (item === void 0) {
+      if (rule.required) invalid();
+    } else {
+      result[key2] = rule.read(item);
+    }
+  }
+  return result;
+}
+
+// ../packages/submission-contract/submission-validation.ts
+function draft(value2) {
+  return parseNavigationDraft(value2) ?? invalid();
+}
+function context(value2) {
+  return shape(value2, { original: optional(draft) });
+}
+function navigation(value2) {
+  return shape(value2, {
+    id: optional(string),
+    title: required(string),
+    detail: required(string),
+    cancel: optional(string),
+    choices: optional((v) => {
+      if (!Array.isArray(v)) return invalid();
+      return v.map((choice) => shape(choice, {
+        label: required(string),
+        command: required(string)
+      }));
+    }),
+    restore: optional((v) => shape(v, {
+      requestId: required(string),
+      draft: required(draft),
+      acknowledge: required(string)
+    })),
+    restoreGrant: optional((v) => shape(v, {
+      requestId: required(string),
+      draft: required(draft)
+    }))
+  });
+}
+var requestSchema = {
+  type: required(oneOf("session:submitText")),
+  wireVersion: optional(oneOf(1)),
+  data: required(string),
+  submissionId: optional(string),
+  submissionContext: optional(context)
+};
+var actionSchema = {
+  type: required(oneOf("session:submission-action")),
+  wireVersion: optional(oneOf(1)),
+  id: required(string),
+  action: required(oneOf("cancel", "push", "interrupt", "steer", "close-dialog", "dismiss")),
+  dialogEpoch: optional(string)
+};
+var receiptSchema = {
+  type: required(oneOf("session:submission")),
+  sessionId: required(string),
+  wireVersion: optional(oneOf(1)),
+  id: required(string),
+  text: optional(string),
+  state: optional(oneOf("queued", "sending", "native", "read", "cancelled", "uncertain", "fallback")),
+  uuid: optional(string),
+  cancelable: optional(boolean),
+  retryable: optional(boolean),
+  warning: optional(string),
+  notice: optional(string),
+  capable: optional(boolean),
+  createdAt: optional(timestamp),
+  known: optional(strings),
+  navigation: optional(navigation),
+  actionRejected: optional(boolean),
+  localResponse: optional(string),
+  localResponseKind: optional(oneOf("session-help")),
+  localResponseEngine: optional(string),
+  localResponseTitle: optional(string),
+  receiptMissing: optional(boolean),
+  dialogEpoch: optional(string),
+  rejected: optional(boolean),
+  restore: optional(draft),
+  snapshot: optional(boolean),
+  committed: optional(boolean)
+};
+function parseSubmissionRequest(value2) {
+  return shape(value2, requestSchema);
+}
+function parseSubmissionAction(value2) {
+  return shape(value2, actionSchema);
+}
+function parseSubmissionReceipt(value2) {
+  return shape(value2, receiptSchema);
+}
+function normalizeSubmissionFrame(value2) {
+  const frame = object(value2);
+  if (frame.type === "session:submitText") return parseSubmissionRequest(frame);
+  if (frame.type === "session:submission-action") return parseSubmissionAction(frame);
+  if (frame.type === "session:submission") return parseSubmissionReceipt(frame);
+  return value2;
+}
+function serializeSubmissionFrame(value2) {
+  return JSON.stringify(normalizeSubmissionFrame(value2));
+}
+
 // ../webview/shared/resume-not-found.ts
 var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
 
@@ -49318,7 +49853,7 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
-// ../webview/shared/transport-failure.ts
+// ../packages/contracts/transport-failure.ts
 var labels = {
   refused: "Connection refused. Check the Bridge address and port.",
   reset: "The connection to Bridge was reset.",
@@ -49425,7 +49960,7 @@ var FrameIdentity = class {
   }
 };
 
-// ../server/src/shared/permission-policy.ts
+// ../packages/contracts/permission-policy.ts
 var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
 var PERMISSION_OPTIONS = [
   {
@@ -49486,7 +50021,7 @@ function nativePermission(policy, gateway) {
   return policy;
 }
 
-// ../server/src/shared/engine-capabilities.ts
+// ../packages/contracts/engine-capabilities.ts
 var CLAUDE = {
   usageLines: "assistant",
   transcript: "native",
@@ -49561,7 +50096,7 @@ function capabilitiesOf(engine) {
 init_toast_window();
 var import_node_crypto14 = require("node:crypto");
 
-// src/shared/streaming-delta.ts
+// ../packages/contracts/streaming-delta.ts
 var STREAM_STUB_TTL_MS = 2e4;
 function appendStreamingText(entry, delta) {
   if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
@@ -49684,107 +50219,35 @@ var LiveStreamCache = class {
 // src/main/ws/connection-manager.ts
 init_host_compat();
 
-// ../server/src/shared/bridge-prompt-commands.ts
-var BRIDGE_PROMPT_COMMANDS = [
-  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
-  { name: "/review", description: "Review a pull request", prompt: true },
-  {
-    name: "/security-review",
-    description: "Security review of the pending changes on the current branch",
-    prompt: true
+// ../packages/contracts/engine-icons.ts
+var ENGINE_ICONS = {
+  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
+  claude: {
+    color: "#db6d28",
+    paths: [
+      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
+    ]
   },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
-  { name: "/commit", description: "Create a git commit", prompt: true },
-  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
-];
-function withBridgePrompts(own) {
-  const names = new Set(own.map((entry) => entry.name));
-  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
-}
-
-// ../server/src/shared/antigravity-chat-commands.ts
-var commands2 = [
-  ["add-dir", "Add a directory to the workspace"],
-  ["agents", "List available custom agents"],
-  ["artifact", "View and review artifacts"],
-  ["btw", "Ask a side question without interrupting the current task"],
-  ["changelog", "Show release notes"],
-  ["clear", "Clear the conversation and start a new one"],
-  ["codesearch", "Search code in the workspace"],
-  ["config", "Open settings"],
-  ["context", "Visualize context usage"],
-  ["copy", "Copy the last planner response"],
-  ["credits", "Show remaining credits"],
-  ["diff", "View uncommitted and per-turn changes"],
-  ["effort", "Choose reasoning effort"],
-  ["exit", "Exit the CLI"],
-  ["feedback", "Send feedback"],
-  ["fork", "Branch the current conversation"],
-  ["help", "Show commands and keybindings"],
-  ["hooks", "Configure tool event hooks"],
-  ["keybindings", "Customize keybindings"],
-  ["logout", "Sign out of the CLI"],
-  ["mcp", "Manage MCP servers"],
-  ["model", "Choose a model"],
-  ["open", "Open a file or view opened and edited files"],
-  ["permissions", "Manage tool permissions"],
-  ["plugin", "Manage plugins"],
-  ["projects", "Create and edit projects"],
-  ["record", "Dictate a prompt"],
-  ["remote-control", "Turn on remote control"],
-  ["rename", "Rename the conversation"],
-  ["resume", "Browse and resume past conversations"],
-  ["rewind", "Return to a previous message"],
-  ["skills", "List available skills"],
-  ["statusline", "Toggle the status line"],
-  ["tasks", "View background tasks"],
-  ["thinking", "Toggle streaming of full model thinking"],
-  ["title", "Set the terminal title"],
-  ["usage", "Show model quotas"],
-  ["voice", "Dictate or talk to the agent"],
-  ["goal", "Run until a goal is complete"],
-  ["compact", "Summarize and compact the conversation"],
-  ["schedule", "Schedule recurring instructions"],
-  ["browser", "Run browser tasks"],
-  ["plan", "Plan carefully before executing a task"],
-  ["grill-me", "Interview to align on a plan"],
-  ["teamwork", "Work with a team of agents"],
-  ["learn", "Reflect on successes and corrections"],
-  ["boost", "Boost the multi-agent orchestrator"],
-  ["agy-customizations", "Guide to customizations"],
-  ["antigravity-guide", "Quick reference guide"],
-  ["run-workflow", "Write and run a dynamic workflow"],
-  ["swarm", "Preview the quota-heavy swarm"]
-];
-var aliases = {
-  clear: ["new"],
-  codesearch: ["cs", "search"],
-  config: ["settings"],
-  exit: ["quit"],
-  fork: ["branch"],
-  resume: ["switch", "conversation"],
-  rewind: ["undo"],
-  usage: ["quota"]
+  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
+  codex: {
+    color: "#3fb950",
+    paths: [
+      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
+    ]
+  },
+  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
+  antigravity: {
+    color: "#58a6ff",
+    paths: [
+      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+    ]
+  }
 };
-var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
-var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
-  name,
-  description,
-  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
-  completion: completions[name]
-}));
-var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
-  )
-);
-var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
-  )
-);
 
-// ../server/src/shared/claude-chat-commands.ts
+// ../packages/contracts/claude-chat-commands.ts
 var SLASH_COMMANDS = [
   { name: "/add-dir", description: "Add a new working directory" },
   { name: "/advisor", description: "Configure the advisor model" },
@@ -49876,7 +50339,25 @@ var SLASH_COMMANDS = [
   { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
 ];
 
-// ../server/src/shared/codex-chat-commands.ts
+// ../packages/contracts/bridge-prompt-commands.ts
+var BRIDGE_PROMPT_COMMANDS = [
+  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
+  { name: "/review", description: "Review a pull request", prompt: true },
+  {
+    name: "/security-review",
+    description: "Security review of the pending changes on the current branch",
+    prompt: true
+  },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
+  { name: "/commit", description: "Create a git commit", prompt: true },
+  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
+];
+function withBridgePrompts(own) {
+  const names = new Set(own.map((entry) => entry.name));
+  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
+}
+
+// ../packages/contracts/codex-chat-commands.ts
 var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/help", description: "Show the commands of this chat" },
   { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
@@ -49898,53 +50379,89 @@ var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
 ]);
 
-// ../server/src/shared/engine-icons.ts
-var ENGINE_ICONS = {
-  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
-  claude: {
-    color: "#db6d28",
-    paths: [
-      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
-    ]
-  },
-  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
-  codex: {
-    color: "#3fb950",
-    paths: [
-      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
-    ]
-  },
-  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
-  antigravity: {
-    color: "#58a6ff",
-    paths: [
-      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
-    ]
-  }
+// ../packages/contracts/antigravity-chat-commands.ts
+var commands2 = [
+  ["add-dir", "Add a directory to the workspace"],
+  ["agents", "List available custom agents"],
+  ["artifact", "View and review artifacts"],
+  ["btw", "Ask a side question without interrupting the current task"],
+  ["changelog", "Show release notes"],
+  ["clear", "Clear the conversation and start a new one"],
+  ["codesearch", "Search code in the workspace"],
+  ["config", "Open settings"],
+  ["context", "Visualize context usage"],
+  ["copy", "Copy the last planner response"],
+  ["credits", "Show remaining credits"],
+  ["diff", "View uncommitted and per-turn changes"],
+  ["effort", "Choose reasoning effort"],
+  ["exit", "Exit the CLI"],
+  ["feedback", "Send feedback"],
+  ["fork", "Branch the current conversation"],
+  ["help", "Show commands and keybindings"],
+  ["hooks", "Configure tool event hooks"],
+  ["keybindings", "Customize keybindings"],
+  ["logout", "Sign out of the CLI"],
+  ["mcp", "Manage MCP servers"],
+  ["model", "Choose a model"],
+  ["open", "Open a file or view opened and edited files"],
+  ["permissions", "Manage tool permissions"],
+  ["plugin", "Manage plugins"],
+  ["projects", "Create and edit projects"],
+  ["record", "Dictate a prompt"],
+  ["remote-control", "Turn on remote control"],
+  ["rename", "Rename the conversation"],
+  ["resume", "Browse and resume past conversations"],
+  ["rewind", "Return to a previous message"],
+  ["skills", "List available skills"],
+  ["statusline", "Toggle the status line"],
+  ["tasks", "View background tasks"],
+  ["thinking", "Toggle streaming of full model thinking"],
+  ["title", "Set the terminal title"],
+  ["usage", "Show model quotas"],
+  ["voice", "Dictate or talk to the agent"],
+  ["goal", "Run until a goal is complete"],
+  ["compact", "Summarize and compact the conversation"],
+  ["schedule", "Schedule recurring instructions"],
+  ["browser", "Run browser tasks"],
+  ["plan", "Plan carefully before executing a task"],
+  ["grill-me", "Interview to align on a plan"],
+  ["teamwork", "Work with a team of agents"],
+  ["learn", "Reflect on successes and corrections"],
+  ["boost", "Boost the multi-agent orchestrator"],
+  ["agy-customizations", "Guide to customizations"],
+  ["antigravity-guide", "Quick reference guide"],
+  ["run-workflow", "Write and run a dynamic workflow"],
+  ["swarm", "Preview the quota-heavy swarm"]
+];
+var aliases = {
+  clear: ["new"],
+  codesearch: ["cs", "search"],
+  config: ["settings"],
+  exit: ["quit"],
+  fork: ["branch"],
+  resume: ["switch", "conversation"],
+  rewind: ["undo"],
+  usage: ["quota"]
 };
+var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
+var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
+  name,
+  description,
+  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
+  completion: completions[name]
+}));
+var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
+  )
+);
+var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+  )
+);
 
-// ../server/src/shared/model-id.ts
-function isSafeModelId(value2) {
-  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
-}
-
-// ../webview/shared/agent-preferences.ts
-var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
-function isAgentEngine(value2) {
-  return typeof value2 === "string" && ENGINE_ID.test(value2);
-}
-function isModelSelection(model, engine) {
-  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
-}
-function registrySupport(data) {
-  if (Array.isArray(data?.engines)) return true;
-  return isAgentEngine(data?.defaultEngine) ? false : null;
-}
-
-// ../webview/shared/types.ts
+// ../packages/contracts/engine-types.ts
 function undescribedEngine(id) {
   return {
     id,
@@ -50020,6 +50537,24 @@ var KNOWN_ENGINES = [
     slashCommands: ANTIGRAVITY_CHAT_COMMANDS
   }
 ];
+
+// ../packages/contracts/model-id.ts
+function isSafeModelId(value2) {
+  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
+}
+
+// ../packages/contracts/agent-preferences.ts
+var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+function isAgentEngine(value2) {
+  return typeof value2 === "string" && ENGINE_ID.test(value2);
+}
+function isModelSelection(model, engine) {
+  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
+}
+function registrySupport(data) {
+  if (Array.isArray(data?.engines)) return true;
+  return isAgentEngine(data?.defaultEngine) ? false : null;
+}
 
 // src/main/mcp/permission-manager.ts
 var import_node_fs15 = __toESM(require("node:fs"), 1);
@@ -51527,9 +52062,9 @@ var RefusalRestores = class {
   claim(ids) {
     const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
     return wanted.map((id) => {
-      const { draft, unrestored } = this.items.get(id);
+      const { draft: draft2, unrestored } = this.items.get(id);
       this.items.delete(id);
-      return { id, draft, unrestored };
+      return { id, draft: draft2, unrestored };
     });
   }
 };
@@ -51600,7 +52135,7 @@ function projectForTools(entries2) {
   return out;
 }
 
-// ../webview/shared/workspace-draft.ts
+// ../packages/contracts/workspace-draft.ts
 var emptyDraft = () => ({ text: "", attachments: [] });
 function draftOf(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
@@ -51759,7 +52294,7 @@ var SessionHelpSnapshots = class {
   }
 };
 
-// ../server/src/shared/collaboration.ts
+// ../packages/contracts/collaboration.ts
 var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
 function isCollaborationState(value2) {
   if (!value2 || typeof value2 !== "object") return false;
@@ -52858,7 +53393,7 @@ var SessionIdleTracker = class {
   }
 };
 
-// src/shared/engine-switch-timing.ts
+// ../packages/contracts/engine-switch-timing.ts
 function switchTimingFields(value2) {
   const valid2 = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   if (!value2 || !valid2(value2.prepareMs) || !valid2(value2.startMs)) return {};
@@ -53743,6 +54278,11 @@ function readFrame(raw, dispatch) {
   }
   if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
     return { kind: "malformed", bytes: text2.length, error: "Not a message" };
+  }
+  try {
+    msg = normalizeSubmissionFrame(msg);
+  } catch {
+    return { kind: "malformed", bytes: text2.length, error: "Invalid submission contract" };
   }
   try {
     dispatch(msg);
@@ -54909,8 +55449,8 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** A refused draft its chat's input could not take back: kept here whole
    *  until a view claims it (the Put back of the notice). */
-  keepRestore(id, draft) {
-    this.restores.note(id, { draft, unrestored: [] });
+  keepRestore(id, draft2) {
+    this.restores.note(id, { draft: draft2, unrestored: [] });
   }
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession() {
@@ -54962,14 +55502,12 @@ var ConnectionManager = class _ConnectionManager {
       return false;
     }
     try {
-      this.ws.send(
-        JSON.stringify({
-          type: "session:submitText",
-          data: text2,
-          submissionId,
-          ...original === void 0 ? {} : { submissionContext: { original } }
-        })
-      );
+      this.ws.send(serializeSubmissionFrame({
+        type: "session:submitText",
+        data: text2,
+        submissionId,
+        ...original === void 0 ? {} : { submissionContext: { original } }
+      }));
     } catch {
       reject();
       return false;
@@ -55969,7 +56507,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.identityHold && msg.type !== "session:resume") return false;
     if (this.ws?.readyState !== wrapper_default.OPEN) return false;
     try {
-      this.ws.send(JSON.stringify(msg));
+      this.ws.send(serializeSubmissionFrame(msg));
       return true;
     } catch {
       return false;
@@ -56010,7 +56548,7 @@ var ConnectionManager = class _ConnectionManager {
   sendRaw(msg) {
     if (this.identityHold && !["session:create", "session:resume", "session:end"].includes(String(msg.type))) return;
     if (this.ws?.readyState === wrapper_default.OPEN) {
-      this.ws.send(JSON.stringify(msg));
+      this.ws.send(serializeSubmissionFrame(msg));
     }
   }
   /** Update internal state and notify renderer via IPC. */
@@ -56481,8 +57019,8 @@ var TabManager = class {
   claimRestores(tabId, ids) {
     return this.tabs.get(tabId)?.connection.claimRestores(ids) ?? [];
   }
-  keepRestore(tabId, id, draft) {
-    this.tabs.get(tabId)?.connection.keepRestore(id, draft);
+  keepRestore(tabId, id, draft2) {
+    this.tabs.get(tabId)?.connection.keepRestore(id, draft2);
   }
   escapeSession(tabId) {
     this.tabs.get(tabId)?.connection.escapeSession();
@@ -57872,17 +58410,17 @@ function workspaceScope(root, serverUrl, token) {
 // ../workspace/src/draft-state.ts
 var MAX_DRAFT = MAX_DRAFT_BYTES;
 var MAX_STORE = 32 * 1024 * 1024;
-var object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var object2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
 function value(input) {
-  if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+  if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
   const attachments = input.attachments.map((item) => {
-    if (!object(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
+    if (!object2(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
     return { path: item.path, name: item.name, ext: item.ext, ...item.dataUri === void 0 ? {} : { dataUri: item.dataUri } };
   });
-  const draft = { text: input.text, attachments };
-  if (Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
-  return draft;
+  const draft2 = { text: input.text, attachments };
+  if (Buffer.byteLength(JSON.stringify(draft2)) > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
+  return draft2;
 }
 var WorkspaceDrafts = class {
   /** The single-file store of earlier versions; read once, removed by the first write. */
@@ -57920,27 +58458,27 @@ var WorkspaceDrafts = class {
     };
     const accept = (id, state, version, physical) => {
       if (!idValid(id) || !Number.isSafeInteger(state.revision) || state.revision < 1) throw new Error("Invalid draft revision");
-      let draft;
-      if (version === 1) draft = value(state.value);
+      let draft2;
+      if (version === 1) draft2 = value(state.value);
       else {
         const attachments = readManifest(state.manifest);
         if (typeof state.text !== "string" || Buffer.byteLength(state.text) > MAX_DRAFT_BYTES) throw new Error("Invalid workspace draft");
-        draft = { text: state.text, attachments };
+        draft2 = { text: state.text, attachments };
       }
-      const size = this.bytes(draft);
+      const size = this.bytes(draft2);
       if (size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
-      this.states[id] = { revision: state.revision, value: draft, returned: ReturnMarker.read(state.returned) };
+      this.states[id] = { revision: state.revision, value: draft2, returned: ReturnMarker.read(state.returned) };
       this.sizes.set(id, { bytes: size + 128, physical });
     };
     if (this.legacyPresent) {
       if (import_node_fs41.default.statSync(this.legacy).size > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs41.default.readFileSync(this.legacy, "utf8"));
-      if (!object(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
+      if (!object2(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
       this.legacyPresent = saved.scope === this.scope;
       if (this.legacyPresent) {
-        if (!object(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
+        if (!object2(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
         for (const [id, state] of Object.entries(saved.states)) {
-          if (!object(state)) throw new Error("Invalid draft revision");
+          if (!object2(state)) throw new Error("Invalid draft revision");
           accept(id, state, saved.version, 0);
         }
       }
@@ -57951,7 +58489,7 @@ var WorkspaceDrafts = class {
       const physical = import_node_fs41.default.statSync(file).size;
       if (physical > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs41.default.readFileSync(file, "utf8"));
-      if (!object(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
+      if (!object2(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
       accept(saved.id, saved, 3, physical);
     }
     if (Object.keys(this.states).length > 128) throw new Error("Invalid workspace draft sessions");
@@ -57981,7 +58519,7 @@ var WorkspaceDrafts = class {
     if (!idValid(id)) throw new Error("Invalid draft session");
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() };
     if (!Number.isSafeInteger(revision2) || revision2 < 0) throw new Error("Invalid draft revision");
-    if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+    if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
     const next = {
       text: input.text,
       attachments: "attachments" in input ? value({ text: "", attachments: input.attachments }).attachments : before.value.attachments
@@ -57993,8 +58531,8 @@ var WorkspaceDrafts = class {
     this.save(id, state);
     return { accepted: true, state: this.wire(state, next.attachments !== before.value.attachments) };
   }
-  bytes(draft) {
-    return Buffer.byteLength(draft.text) + this.manifest(draft.attachments).bytes;
+  bytes(draft2) {
+    return Buffer.byteLength(draft2.text) + this.manifest(draft2.attachments).bytes;
   }
   manifest(attachments) {
     let encoded = this.encoded.get(attachments);
@@ -58068,7 +58606,7 @@ var WorkspaceDrafts = class {
   record(id, state) {
     return JSON.stringify({ version: 3, id, returned: state.returned, revision: state.revision, text: state.value.text, manifest: this.manifest(state.value.attachments).hash });
   }
-  writeManifest(draft, manifest) {
+  writeManifest(draft2, manifest) {
     if (this.persisted.has(manifest.hash)) {
       manifest.json = void 0;
       return;
@@ -58077,7 +58615,7 @@ var WorkspaceDrafts = class {
     const file = import_node_path50.default.join(this.manifests, manifest.hash + ".json");
     if (import_node_fs41.default.existsSync(file)) {
       if ((0, import_node_crypto18.createHash)("sha256").update(import_node_fs41.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
-    } else replaceState(file, manifest.json ?? JSON.stringify(draft.attachments));
+    } else replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
     this.persisted.add(manifest.hash);
     manifest.json = void 0;
   }
@@ -58096,384 +58634,6 @@ var WorkspaceDrafts = class {
     this.legacyPresent = false;
   }
 };
-
-// ../packages/submission-contract/bridge-context.ts
-var OPEN = "<bridge-context>";
-var CLOSE = "</bridge-context>";
-function withoutBridgeContext(text2) {
-  const start = text2.indexOf(OPEN);
-  if (start < 0) return text2;
-  const end = text2.lastIndexOf(CLOSE);
-  if (end < start) return text2;
-  return `${text2.slice(0, start)}
-${text2.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
-}
-var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
-
-// ../packages/submission-contract/prompt-text.ts
-var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-function withoutPasteWrapper(text2) {
-  if (!text2.includes("<pasted_content")) return text2;
-  const unwrapped = text2.replace(WRAPPED, (_all, _id, inner) => inner);
-  return unwrapped === text2 ? text2 : unwrapped.trim();
-}
-function normalizePrompt(text2) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text2)).trim();
-  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
-}
-function isMainTranscriptRow(row) {
-  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
-}
-function mainPromptText(row) {
-  if (!isMainTranscriptRow(row)) return;
-  if (row.type === "attachment") {
-    const attachment = row.attachment;
-    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
-    return;
-  }
-  if (row.type !== "user") return;
-  const content = row.message?.content;
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return;
-  const texts = [];
-  for (const block of content) {
-    if (block?.type === "tool_result") return;
-    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
-  }
-  if (texts.length) return texts.join("\n");
-}
-
-// ../packages/submission-contract/submission-match.ts
-function queueWatermark(entries2) {
-  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
-}
-function queueRowIdentity(row) {
-  if (row.uuid) return `uuid:${row.uuid}`;
-  if (typeof row._ord === "number") return `ord:${row._ord}`;
-}
-function attachmentOnly(content) {
-  const lines = content.trim().split(/\r?\n/);
-  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
-}
-var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
-function typedCommand(text2) {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text2);
-  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
-}
-function recordedCommand(text2) {
-  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text2)?.[1];
-  if (!name) return void 0;
-  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text2)?.[1] ?? "")}`;
-}
-var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
-function firstEligible(rows, cursor, item) {
-  let lo = 0, hi = rows.length;
-  while (lo < hi) {
-    const mid = lo + hi >>> 1;
-    if (rows[mid].position < cursor) lo = mid + 1;
-    else hi = mid;
-  }
-  for (; lo < rows.length; lo++) {
-    const row = rows[lo];
-    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
-    if (item.requireUuid && !row.entry.uuid) continue;
-    if (item.uuid && row.entry.uuid !== item.uuid) continue;
-    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
-    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
-    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
-    return row;
-  }
-}
-function matchSubmissionQueue(items, entries2, consumed) {
-  if (!items.length) return [];
-  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
-  const rows = /* @__PURE__ */ new Map();
-  const commands8 = /* @__PURE__ */ new Map();
-  const attachments = [];
-  const pending5 = items.map((item) => {
-    const text2 = item.uuid ? "" : normalizePrompt(item.content);
-    const command = item.uuid ? void 0 : typedCommand(item.content);
-    rows.set(text2, []);
-    if (command !== void 0) commands8.set(command, []);
-    return { item, text: text2, command };
-  });
-  const identities = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
-  const textFallback = items.some((item) => !item.uuid);
-  const seen = /* @__PURE__ */ new Set();
-  for (const [position2, entry] of entries2.entries()) {
-    const identity = queueRowIdentity(entry);
-    if (identity && (consumed?.has(identity) || seen.has(identity))) continue;
-    if (identity) seen.add(identity);
-    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
-    if (ord <= oldest) continue;
-    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
-    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
-    if (direct && mainPromptText(entry) !== void 0) {
-      direct.push({ entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
-      continue;
-    }
-    if (entry.submissionId || !textFallback) continue;
-    let text2;
-    let command;
-    let repeated;
-    if (entry.type === "attachment") {
-      const prompt = mainPromptText(entry);
-      if (prompt === void 0) continue;
-      text2 = normalizePrompt(prompt);
-    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
-      text2 = normalizePrompt(entry.content);
-      command = recordedCommand(entry.content);
-    } else if (entry.type === "user") {
-      const content = entry.message?.content;
-      const raw = mainPromptText(entry);
-      if (raw === void 0) continue;
-      const visible = withoutBridgeContext(raw);
-      if (COMMAND_OUTPUT.test(visible)) continue;
-      command = recordedCommand(visible);
-      text2 = normalizePrompt(visible);
-      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
-        repeated = normalizePrompt(content[0].text);
-      }
-    } else continue;
-    const exact = rows.get(text2);
-    const echo = command && commands8.get(command);
-    const duplicate = repeated && rows.get(repeated);
-    const image = !command && IMAGE_PLACEHOLDER.test(text2);
-    if (!exact && !echo && !duplicate && !image) continue;
-    const row = { entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
-    exact?.push(row);
-    if (echo) echo.push(row);
-    if (duplicate && duplicate !== exact) duplicate.push(row);
-    if (image) attachments.push(row);
-  }
-  const matches = [];
-  let cursor = 0;
-  const used = /* @__PURE__ */ new Set();
-  const directMatches = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) {
-    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
-    const match = firstEligible(
-      candidates.filter((row) => !used.has(row.position)),
-      0,
-      item
-    );
-    if (match) {
-      directMatches.set(item, match);
-      used.add(match.position);
-    }
-  }
-  for (const { item, text: text2, command } of pending5) {
-    let match = directMatches.get(item);
-    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
-    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text2)), cursor, item);
-    if (!match && !item.uuid && command !== void 0) {
-      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
-      if (echo) match = echo;
-    }
-    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(available2(attachments), cursor, item);
-    if (match) {
-      matches.push({ item, entry: match.entry });
-      used.add(match.position);
-      if (!directMatches.has(item)) cursor = match.position + 1;
-    }
-  }
-  return matches;
-}
-
-// ../packages/submission-contract/submission-queue.ts
-function retainDeliveryProgress(previous, receipt) {
-  if (previous?.committed) receipt.committed = true;
-  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
-}
-function mergeFallbackQueue(previous, update) {
-  if (!previous) return update;
-  return {
-    ...previous,
-    ...update,
-    ...previous.consumed ? { consumed: true } : {},
-    ...previous.dismissed ? { dismissed: true } : {}
-  };
-}
-var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
-var RECEIPT_PREVIEW_CHARS = 4096;
-function receiptForView(update) {
-  if (typeof update.text !== "string" && update.restore === void 0) return update;
-  const { text: text2, restore: _restore, ...rest } = update;
-  if (typeof text2 !== "string") return rest;
-  const shown = withoutBridgeContext(text2);
-  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
-}
-function eventForView(channel, args) {
-  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
-  return [args[0], receiptForView(args[1]), ...args.slice(2)];
-}
-var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
-function unresolvedReceipt(receipt) {
-  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
-}
-function lostAfterSnapshot(receipt, known) {
-  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
-}
-function needsTextMatch(receipt, owner) {
-  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
-  if (owner === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
-  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
-}
-function matchReceiptsToTranscript(receipts, entries2, consumed, owner) {
-  const items = [];
-  for (const receipt of receipts) {
-    const queue = receipt.fallbackQueue;
-    if (!needsTextMatch(receipt, owner)) continue;
-    if (queue && receipt.state === "fallback") {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text ?? "",
-        afterOrd: queue.afterOrd,
-        enqueuedAt: queue.enqueuedAt
-      });
-    } else {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text,
-        enqueuedAt: 0,
-        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
-        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
-      });
-    }
-  }
-  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
-}
-
-// ../packages/submission-contract/submission-lifecycle.ts
-function endSubmission(receipt, how) {
-  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
-  switch (how.end) {
-    case "delivered":
-      return { ...receipt, committed: true };
-    case "returned":
-      return {
-        ...receipt,
-        state: "cancelled",
-        rejected: true,
-        cancelable: false,
-        retryable: false,
-        warning: how.warning,
-        ...how.restore ? { restore: how.restore } : {}
-      };
-    case "unconfirmed":
-      return {
-        ...receipt,
-        state: "uncertain",
-        cancelable: !!how.cancel,
-        ...how.retry ? { retryable: true } : {},
-        warning: how.warning
-      };
-    case "withdrawn":
-      return { ...receipt, state: "cancelled", retryable: false, cancelable: false, warning: void 0 };
-  }
-}
-function obsoleteSubmission(previous, next) {
-  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
-  if (previous.committed || previous.fallbackQueue?.consumed) {
-    if (next.rejected || next.state === "cancelled") return true;
-    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native") return true;
-  }
-  if (previous.rejected || previous.state === "cancelled") return true;
-  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
-}
-function reconcileReturn(receipt, kind) {
-  if (!kind || receipt.committed) return;
-  if (kind === "queue") {
-    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-  } else {
-    receipt.state = "cancelled";
-    receipt.rejected = true;
-    receipt.kept = null;
-  }
-}
-var join5 = (a, b) => a && b ? `${a}
-${b}` : a || b;
-function withReturned(draft, returned, block) {
-  const continues = !!block && block.attachments <= draft.attachments.length && (!block.text || draft.text === block.text || draft.text[block.text.length] === "\n" && draft.text.startsWith(block.text));
-  const head = continues ? block.text : "";
-  let rest = draft.text.slice(head.length);
-  if (head && rest.startsWith("\n")) rest = rest.slice(1);
-  const at = continues ? block.attachments : 0;
-  let attachments = draft.attachments;
-  if (returned.attachments.length) {
-    const held = new Set(attachments.map((item) => item.path));
-    const fresh = returned.attachments.filter((item) => {
-      if (held.has(item.path)) return false;
-      held.add(item.path);
-      return true;
-    });
-    if (fresh.length) attachments = [...attachments.slice(0, at), ...fresh, ...attachments.slice(at)];
-  }
-  const text2 = join5(head, returned.text);
-  return {
-    draft: { text: join5(text2, rest), attachments },
-    block: { text: text2, attachments: at + (attachments.length - draft.attachments.length) }
-  };
-}
-var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
-var NEWER_INPUT = "the input holds what was written after this message was sent";
-function returnInto(draft, returned, block, asked, unedited = false) {
-  if (!asked) {
-    if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: "held" };
-    const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments;
-    const empty4 = !draft.text.trim() && !draft.attachments.length;
-    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
-    if (empty4 && draft.text) draft = { text: "", attachments: draft.attachments };
-  }
-  return { verdict: "put", ...withReturned(draft, returned, block) };
-}
-var ReturnOnce = class {
-  constructor(limit = 4096) {
-    this.limit = limit;
-  }
-  limit;
-  taken = /* @__PURE__ */ new Map();
-  /** True the first time this owner sees this return. */
-  take(owner, id) {
-    const key2 = JSON.stringify([owner, id]);
-    if (this.taken.has(key2)) return false;
-    this.taken.set(key2, owner);
-    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
-    return true;
-  }
-  /** The owner is gone (its tab closed): its ids may be used again. */
-  forget(owner) {
-    for (const [key2, held] of this.taken) if (held === owner) this.taken.delete(key2);
-  }
-};
-
-// ../packages/submission-contract/receipt-identities.ts
-function confirmedReceiptIds(entries2, receipts, consumed) {
-  const blocked = new Set(
-    receipts.filter((item) => item.committed).flatMap(
-      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
-    )
-  );
-  const wanted = /* @__PURE__ */ new Map();
-  for (const item of receipts) {
-    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
-  }
-  const confirmed = /* @__PURE__ */ new Set();
-  for (let index = entries2.length - 1; index >= 0 && wanted.size; index--) {
-    const entry = entries2[index];
-    const item = entry.uuid && wanted.get(entry.uuid);
-    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
-    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
-    if (mainPromptText(entry) === void 0) continue;
-    confirmed.add(item.id);
-    wanted.delete(entry.uuid);
-  }
-  return confirmed;
-}
 
 // ../workspace/src/refusal-restores.ts
 var WorkspaceRefusalRestores = class {
@@ -58617,16 +58777,16 @@ var WorkspaceRefusalRestores = class {
 };
 
 // src/main/ipc/drafts.ts
-function sentSource(message, draft) {
-  if (draft && typeof draft === "object") {
-    const { text: text2, attachments } = draft;
+function sentSource(message, draft2) {
+  if (draft2 && typeof draft2 === "object") {
+    const { text: text2, attachments } = draft2;
     if (typeof text2 === "string" && Array.isArray(attachments) && attachments.every((item) => !!item && typeof item.path === "string")) {
       return { text: text2, attachments };
     }
   }
   return { text: message, attachments: [] };
 }
-var draftDigest = (draft) => (0, import_node_crypto19.createHash)("sha256").update(JSON.stringify([draft.text, draft.attachments.map((item) => item.path)])).digest("hex");
+var draftDigest = (draft2) => (0, import_node_crypto19.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
 var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
@@ -58754,9 +58914,9 @@ function acceptSent(submissions, drafts, channel, args) {
     }
   }
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
-  const draft = source && drafts?.sentFrom(tabId, source);
-  const accepted = submissions.accept({ kind: "send", channel, args }, draft);
-  if (accepted && draft) drafts?.clearSent(tabId, draft);
+  const draft2 = source && drafts?.sentFrom(tabId, source);
+  const accepted = submissions.accept({ kind: "send", channel, args }, draft2);
+  if (accepted && draft2) drafts?.clearSent(tabId, draft2);
   else if (accepted && source) drafts?.expectSent?.(tabId, source);
   if (accepted && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
   return accepted;
@@ -58872,9 +59032,9 @@ var SubmissionWindow = class {
   hasRoom(bytes) {
     return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes;
   }
-  add(tabId, id, receipt, digest2, bytes = 0, draft, source) {
+  add(tabId, id, receipt, digest2, bytes = 0, draft2, source) {
     const storedBytes = bytes + (source ? Buffer.byteLength(source.text) : 0);
-    const held = { tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft ? { draft } : {}, ...source ? { source } : {}, open: false };
+    const held = { tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft2 ? { draft: draft2 } : {}, ...source ? { source } : {}, open: false };
     let tab = this.tabs.get(tabId);
     if (!tab) this.tabs.set(tabId, tab = /* @__PURE__ */ new Map());
     tab.set(id, held);
@@ -59308,7 +59468,7 @@ var WorkspacePresentation = class {
     this.refuse(args, CHAT_MISSING_WARNING);
   }
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
-  accept(frame, draft) {
+  accept(frame, draft2) {
     if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
       const [tabId, ids] = frame.args;
       if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
@@ -59350,7 +59510,7 @@ var WorkspacePresentation = class {
         createdAt: now,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now }
       };
-      const held = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft, source);
+      const held = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
       if (!this.save()) {
         this.submissions.remove(held);
         refuse(STORAGE_REFUSED_WARNING);
@@ -59452,7 +59612,7 @@ var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
 var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
 var text = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
-var boolean = (value2) => value2 === void 0 || typeof value2 === "boolean";
+var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
 var WorkspaceSubmissionState = class {
   // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
   verified = /* @__PURE__ */ new WeakMap();
@@ -59511,9 +59671,9 @@ var WorkspaceSubmissionState = class {
     let bytes = 0;
     const submissions = state.submissions.map((item) => {
       const receipt = item?.receipt;
-      if (!text(item?.tabId, 128) || !receipt || !text(receipt.id, 1024) || !this.validContent(item) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean(receipt.cancelable) || !boolean(receipt.committed) || !(receipt.uuid === void 0 || text(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
-      const draft = item.draft;
-      if (draft !== void 0 && (draft === null || typeof draft !== "object" || !Number.isSafeInteger(draft.revision) || draft.revision < 0 || typeof draft.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft.digest))) throw new Error("Invalid submission draft");
+      if (!text(item?.tabId, 128) || !receipt || !text(receipt.id, 1024) || !this.validContent(item) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean2(receipt.cancelable) || !boolean2(receipt.committed) || !(receipt.uuid === void 0 || text(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
+      const draft2 = item.draft;
+      if (draft2 !== void 0 && (draft2 === null || typeof draft2 !== "object" || !Number.isSafeInteger(draft2.revision) || draft2.revision < 0 || typeof draft2.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft2.digest))) throw new Error("Invalid submission draft");
       const source = item.source;
       const field = (value2) => typeof value2 === "string" && value2.length <= 4096;
       if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error("Invalid submission source");
@@ -59524,12 +59684,12 @@ var WorkspaceSubmissionState = class {
       const kept = receipt.kept;
       if (kept !== void 0 && (receipt.state !== "cancelled" || kept !== null && (!Number.isSafeInteger(kept?.bytes) || kept.bytes < 0 || kept.bytes > MAX_TEXT))) throw new Error("Invalid kept refusal");
       const queue = receipt.fallbackQueue;
-      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error("Invalid queue receipt");
+      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean2(queue.consumed) || !boolean2(queue.dismissed))) throw new Error("Invalid queue receipt");
       return {
         tabId: item.tabId,
         digest: item.digest,
         bytes: item.bytes,
-        ...draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {},
+        ...draft2 ? { draft: { revision: draft2.revision, digest: draft2.digest } } : {},
         ...source ? { source: {
           text: source.text,
           attachments: source.attachments.map((a) => ({ path: a.path, name: a.name, ext: a.ext }))
@@ -59691,8 +59851,8 @@ var NativeSubmissions = class {
   }
   /** A frame a view sends, before it is handled: false when it must not go on
    *  (a message already accepted, or one refused with its text given back). */
-  accept(frame, draft) {
-    return this.presentation.accept(frame, draft);
+  accept(frame, draft2) {
+    return this.presentation.accept(frame, draft2);
   }
   /** A message for a chat this host does not have: its text goes back. */
   refuseForMissingChat(args) {
@@ -60652,8 +60812,8 @@ var import_fs19 = __toESM(require("fs"), 1);
 
 // src/main/ipc/hook-edit.ts
 var import_node_util4 = require("node:util");
-function editHook(hooks, draft) {
-  const { event, matcher, handler: handler2, original, index } = draft;
+function editHook(hooks, draft2) {
+  const { event, matcher, handler: handler2, original, index } = draft2;
   if (!event || event in Object.prototype && !Object.hasOwn(hooks, event)) throw new Error("Invalid hook event");
   const destination = hooks[event] ?? [];
   if (!Array.isArray(destination)) throw new Error("Invalid hook group");
@@ -61691,11 +61851,11 @@ function registerHooksIPC(ctx) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
-  ipcMain.handle("hooks:save", async (_e, draft) => {
+  ipcMain.handle("hooks:save", async (_e, draft2) => {
     try {
       const settings2 = readSettings();
       settings2.hooks = settings2.hooks ?? {};
-      editHook(settings2.hooks, draft);
+      editHook(settings2.hooks, draft2);
       writeJsonAtomic(USER_SETTINGS, settings2);
       await syncHookConfig();
       return { ok: true, restartRequired: true };
@@ -61703,20 +61863,20 @@ function registerHooksIPC(ctx) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
-  ipcMain.handle("hooks:test", async (_e, draft) => {
+  ipcMain.handle("hooks:test", async (_e, draft2) => {
     try {
-      const handler2 = draft?.handler;
+      const handler2 = draft2?.handler;
       const isLocalCommand = handler2?.type === "command" && (!handler2.host || handler2.host === "auto" || handler2.host === "local");
       if (isLocalCommand && typeof handler2.command === "string" && handler2.command.length > 0) {
         const { executeHook: executeHook2 } = await Promise.resolve().then(() => (init_executor(), executor_exports));
         const start = Date.now();
-        const payload = { hook_event_name: draft.event, session_id: "__test__local__", ...draft.mockPayload ?? {} };
+        const payload = { hook_event_name: draft2.event, session_id: "__test__local__", ...draft2.mockPayload ?? {} };
         const result = await executeHook2({
           type: "hook:execute",
           requestId: "__test__",
           sessionId: "__test__local__",
           hookId: "__test__",
-          event: draft.event,
+          event: draft2.event,
           command: handler2.command,
           args: handler2.args,
           shell: handler2.shell,
@@ -61732,7 +61892,7 @@ function registerHooksIPC(ctx) {
       const r = await bridgeFetch(ctx, "/api/hooks/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft),
+        body: JSON.stringify(draft2),
         signal: AbortSignal.timeout(Math.min(2147483647, Math.ceil((handler2.timeout ?? 60) * 1e3) + 5e3))
       });
       if (!r.ok) {
@@ -61792,7 +61952,7 @@ init_host_compat();
 // src/main/error-log.ts
 init_circular_buffer();
 
-// ../webview/shared/bridge-log.ts
+// ../packages/contracts/bridge-log.ts
 var LOG_CAPACITY = 500;
 
 // src/main/error-log.ts
@@ -66666,7 +66826,7 @@ function isBase64(value2, maxLength = Infinity) {
   return typeof value2 === "string" && value2.length <= maxLength && value2.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(value2);
 }
 
-// src/shared/folder-transfer.ts
+// ../packages/contracts/folder-transfer.ts
 var FOLDER_CHUNK_BYTES = 1024 * 1024;
 var FOLDER_BATCH = 128;
 
@@ -66768,7 +66928,7 @@ function folderReceiver(storage) {
 // src/core-ipc.ts
 var import_node_crypto26 = require("node:crypto");
 
-// src/shared/attachment-formats.ts
+// ../packages/contracts/attachment-formats.ts
 var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
 var formats = new Map(Object.entries({
   png: "image/png",
@@ -67089,8 +67249,8 @@ function enrichTreeWithTabs(tree, tabManager) {
 
 // src/core-ipc.ts
 init_toast_window();
-function registerCoreIpc(context, configStore, tabs) {
-  ipcMain.handle("get-version", () => String(context.extension.packageJSON.version ?? ""));
+function registerCoreIpc(context2, configStore, tabs) {
+  ipcMain.handle("get-version", () => String(context2.extension.packageJSON.version ?? ""));
   ipcMain.handle("vscode:is-available", () => false);
   ipcMain.handle("whisper:transcribe", (_e, base64, mime) => transcribeAudio(configStore.get(), base64, mime));
   ipcMain.on("vscode:open", () => {
@@ -67129,7 +67289,7 @@ function registerCoreIpc(context, configStore, tabs) {
     const picked = await humanWindow.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false });
     return picked?.[0]?.fsPath ?? null;
   });
-  const storage = context.globalStorageUri.fsPath;
+  const storage = context2.globalStorageUri.fsPath;
   const receiveFolder = folderReceiver(storage);
   ipcMain.handle("attachment:folder", (_e, request) => receiveFolder(request));
   const pickAttachments = async (imagesOnly) => {
@@ -67614,10 +67774,10 @@ var BridgeHost = class {
   }
   configStore;
   mcpManager;
-  constructor(context, opts) {
+  constructor(context2, opts) {
     this.partedPosts = !!opts?.partedPosts;
-    const isDefaultProfile = context.kaminProfile?.isDefault ?? false;
-    initBridgeState(context.globalStorageUri.fsPath, { isDefaultProfile });
+    const isDefaultProfile = context2.kaminProfile?.isDefault ?? false;
+    initBridgeState(context2.globalStorageUri.fsPath, { isDefaultProfile });
     const webContents = {
       send: (channel, ...args) => {
         recordBridgeOutbound(channel, args);
@@ -67627,11 +67787,11 @@ var BridgeHost = class {
     this.sink = { webContents, isDestroyed: () => this.disposed };
     this.event = { sender: webContents };
     registerShimWindow(this.sink);
-    installIncidentDiagnostics(context.globalStorageUri.fsPath, (listener) => {
+    installIncidentDiagnostics(context2.globalStorageUri.fsPath, (listener) => {
       ipcMain.on("diag:renderer-sample", (_event, sample) => listener(sample));
     });
-    setPermissionStorageDir(context.globalStorageUri.fsPath);
-    this.configStore = new ConfigStore(context.globalStorageUri.fsPath, opts?.persistConnectionToken);
+    setPermissionStorageDir(context2.globalStorageUri.fsPath);
+    this.configStore = new ConfigStore(context2.globalStorageUri.fsPath, opts?.persistConnectionToken);
     if (isDefaultProfile) this.configStore.migrateFromElectron();
     this.tabManager = new TabManager(this.sink);
     setPluginLspProjectResolver((tabId, file) => {
@@ -67670,7 +67830,7 @@ var BridgeHost = class {
       savedRestore: (tabId, id) => this.submissions?.keptDraft(tabId, id),
       claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
       notice: (tabId, text2) => this.broadcast("workspace:draft:notice", tabId, text2),
-      keepRestore: (tabId, id, draft) => this.tabManager.keepRestore(tabId, id, draft),
+      keepRestore: (tabId, id, draft2) => this.tabManager.keepRestore(tabId, id, draft2),
       keptNotice,
       root: opts?.ledgers?.root
     });
@@ -67755,7 +67915,7 @@ var BridgeHost = class {
         return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
       }
     });
-    registerCoreIpc(context, this.configStore, this.tabManager);
+    registerCoreIpc(context2, this.configStore, this.tabManager);
     const buildPayload = () => this.mcpManager.getExternalToolSchemas().map((s) => ({
       name: s.name,
       description: s.description,
@@ -67893,7 +68053,7 @@ var BridgeHost = class {
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
    *  tabs get back what they had on its way. */
   restoreDelivery(tabIds) {
-    for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft);
+    for (const { tabId, draft: draft2 } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft2);
   }
   /** Every session ended at once: no receipt, queue or card of them stays. */
   forgetDeliverySessions() {
@@ -69246,9 +69406,9 @@ var SessionsBridge = class {
     const meta = readBridgeMeta(s.metadata);
     let record2 = this.record(s);
     if (!meta?.conversationId) {
-      const draft = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
-      const choice = agentForNewChat(draft, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
-      if (!draft?.engine) this.pendingChoice = null;
+      const draft2 = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
+      const choice = agentForNewChat(draft2, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
+      if (!draft2?.engine) this.pendingChoice = null;
       record2 = { ...record2, ...choice };
     }
     const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record2);
@@ -69347,7 +69507,7 @@ var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzLogs",
   "claudeBridgeCzStats"
 ];
-function activate(context) {
+function activate(context2) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
   const kWindow = kaminide6.window;
   if (typeof kWindow?.showTransientMessage === "function") {
@@ -69368,7 +69528,7 @@ function activate(context) {
   const openTools = () => {
     void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
   };
-  const host = new BridgeHost(context, {
+  const host = new BridgeHost(context2, {
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
     onOpenChat: openChat,
@@ -69390,18 +69550,18 @@ function activate(context) {
     // A failed transport drops the request; the next reveal offers it again.
     (view, frame) => host.sendTo(view, frame).catch(() => false)
   );
-  const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath);
+  const sessionsBridge = new SessionsBridge(host, openChat, context2.globalStorageUri.fsPath);
   sessionsBridge.install();
   const menuChannel = "session:menu";
   ipcMain.handle(menuChannel, (_event, tabId, action) => sessionsBridge.runSessionMenu(tabId, action));
-  context.subscriptions.push({ dispose: () => {
+  context2.subscriptions.push({ dispose: () => {
     sessionsBridge.dispose();
     host.dispose();
   } });
-  context.subscriptions.push(installEditorContext(host));
-  context.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
+  context2.subscriptions.push(installEditorContext(host));
+  context2.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
-  context.subscriptions.push(viewLifetimes);
+  context2.subscriptions.push(viewLifetimes);
   const reloads = /* @__PURE__ */ new WeakMap();
   host.setResyncStalledHandler((webview) => {
     const panel = reloads.get(webview);
@@ -69414,11 +69574,11 @@ function activate(context) {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
-        const pages = vscode8.Uri.joinPath(context.extensionUri, PAGES_DIR);
+        const pages = vscode8.Uri.joinPath(context2.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] };
         let loads = 0;
         const load = () => {
-          const html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
+          const html = loadWebviewHtml(context2.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
           view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html;
         };
         load();
@@ -69441,7 +69601,7 @@ function activate(context) {
         viewLifetimes.bind(view, ...owned);
       }
     };
-    context.subscriptions.push(
+    context2.subscriptions.push(
       vscode8.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
     );
   };
@@ -69449,7 +69609,7 @@ function activate(context) {
   registerView(CHAT_VIEW_ID, "chat.html", "chat", true);
   for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
-  context.subscriptions.push(
+  context2.subscriptions.push(
     vscode8.commands.registerCommand("claude-bridge.openChat", openChat),
     vscode8.commands.registerCommand("claude-bridge.openTools", openTools),
     vscode8.commands.registerCommand("claude-bridge.reconnect", openChat),
