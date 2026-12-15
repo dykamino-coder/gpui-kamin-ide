@@ -98,7 +98,16 @@ mod tests {
             unsafe { items.unwrap().BindToHandler(None, &BHID_DataObject) }.unwrap();
         let target = DropTarget::default();
         let paths = target.enter(&selection).unwrap();
-        assert_eq!(paths.paths(), &[file, folder]);
+        // Explorer expands short names such as RUNNER~1 in the temporary directory.
+        let resolved: Vec<_> = paths
+            .paths()
+            .iter()
+            .map(|p| fs::canonicalize(p).unwrap())
+            .collect();
+        assert_eq!(
+            resolved,
+            [file, folder].map(|p| fs::canonicalize(p).unwrap())
+        );
         assert_eq!(target.effect(), DROPEFFECT_COPY);
         assert!(target.finish());
         assert_eq!(target.effect(), DROPEFFECT_NONE);

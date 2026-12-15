@@ -120,13 +120,14 @@ test('console waits for both views until the lagging browser closes', { timeout:
     const before = await layout()
     await fast.setViewportSize({ width: 390, height: 740 })
     const panel = fast.locator('section[aria-label="Bridge Console"]')
-    await fast.locator('[aria-label="Show Bridge Console"]').waitFor({ timeout: 3000 })
+    await fast.locator('.ws-compact [aria-label="Show Bridge Console"]').waitFor({ timeout: 3000 })
     await fast.evaluate(() => window.kaminBridge.openPermissionConsole('stale-tab'))
     assert.equal(await panel.isVisible(), false)
     await fast.evaluate(id => window.kaminBridge.openPermissionConsole(id), id)
     await panel.waitFor({ timeout: 3000 })
     assert.deepEqual(await layout(), before)
     await fast.setViewportSize({ width: 1280, height: 840 })
+    await fast.locator('.ws-shell:not(.ws-compact)').waitFor({ timeout: 3000 })
     await fast.evaluate(async () => {
       const b = window.kaminBridge
       await b.invoke('workspace:shell:update', { type: 'move', panel: 'console', slot: 'main' })

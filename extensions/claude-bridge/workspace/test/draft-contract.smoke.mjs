@@ -1,4 +1,5 @@
 import './linux-browser-only.mjs'
+import { handleNotifications } from '../acceptance/browser.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
@@ -30,6 +31,7 @@ test('draft revisions, queue limits and workspace layout stay consistent across 
       if (frame.kind === 'event' && ['workspace:draft:state', 'workspace:draft:notice', 'workspace:shell:state'].includes(frame.channel))
         events.push(frame)
     }))
+    await handleNotifications(page)
     await fixture.openPage(page)
     const invoke = (channel, ...args) => page.evaluate(([name, args]) => window.kaminBridge.invoke(name, ...args), [channel, args])
     return { page, invoke, seen: channel => events.filter(f => f.channel === channel).map(f => f.args) }

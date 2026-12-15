@@ -12,7 +12,7 @@ export async function closePrivateTabs(page) {
 }
 
 const notificationPages = new WeakSet()
-async function handleNotifications(page) {
+export async function handleNotifications(page) {
   if (notificationPages.has(page)) return
   // Host notifications use modal browser effects. Acknowledge only their real
   // Dismiss control; permission prompts and other browser actions stay intact.

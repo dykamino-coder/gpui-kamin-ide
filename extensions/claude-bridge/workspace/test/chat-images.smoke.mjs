@@ -135,7 +135,9 @@ async function verifyImages(t, browser, engine, model) {
     await panel.evaluate(node => { node.scrollTop = node.scrollHeight })
     await thumbs.first().locator('img').waitFor({ state: 'detached' })
     assert.deepEqual(await sizes(), original)
-    await panel.evaluate(node => { node.scrollTop = 0 })
+    // Express user scroll intent so the replay's tail pin releases before restoring thumbnails.
+    await panel.hover()
+    await view.mouse.wheel(0, -1000000)
     await view.waitForFunction(() => document.querySelectorAll('.history-image img').length === 2)
     for (const [index, image] of (await thumbs.locator('img').all()).entries()) {
       await image.evaluate(img => img.decode())
