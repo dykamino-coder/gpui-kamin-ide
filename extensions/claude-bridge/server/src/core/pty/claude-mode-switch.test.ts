@@ -1,0 +1,137 @@
+// A Claude chat's mode changes in the running CLI. The screens are those of the
+// pinned Claude Code 2.1.336 (isolated-home PTY probe, 16.12): the editor between
+// two rules and, below it, the mode its Shift+Tab cycle reached. The fake CLI
+// steps that same cycle on each Shift+Tab.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const h = vi.hoisted(() => ({ idle: true, retained: [] as string[], sent: [] as any[] }))
+vi.mock('./permission-modes', async (original) => ({
+  ...(await original<typeof import('./permission-modes')>()),
+  modeChangeIdle: () => h.idle,
+}))
+vi.mock('./permission-selections', async (original) => ({
+  ...(await original<typeof import('./permission-selections')>()),
+  retainModeSelection: (_token: string, _id: string, mode: string) => h.retained.push(mode),
+}))
+vi.mock('./session-io', () => ({ sendToClient: (_ws: unknown, message: unknown) => h.sent.push(message) }))
+vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
+
+import type { PtySession } from '../types/pty'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { claudeInputGrammar } from './claude-input-grammar'
+import { attachClaudeModeControl, changeClaudeModeInPlace, claudeScreenMode } from './claude-mode-switch'
+import { noteLaunchedClaudeMode } from './claude-permissions'
+import { approvedMode } from './plan-approval'
+
+const RULE = '─'.repeat(100)
+const FOOTERS: Record<string, string> = {
+  default: '  ⏸ manual mode on · ? for shortcuts · ← for agents',
+  acceptEdits: '  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents',
+  plan: '  ⏸ plan mode on (shift+tab to cycle) · ← for agents',
+  bypassPermissions: '  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents',
+  auto: '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents',
+  dontAsk: "  ⏵⏵ don't ask on (shift+tab to cycle) · ← for agents",
+}
+const screenOf = (mode: string) => ['', ' ▐▛███▜▌   Claude Code v2.1.336', '', RULE, '❯ ', RULE, FOOTERS[mode]!]
+
+/** The CLI's Shift+Tab steps through `cycle`; it repaints only its footer row. */
+function fakeCli(cycle: readonly string[], start = cycle[0]!) {
+  const screen = new TerminalInputScreen(claudeInputGrammar)
+  screen.resize(100, 30)
+  let mode = start
+  const keys: string[] = []
+  const pty = {
+    write(data: string) {
+      keys.push(data)
+      if (data !== '\x1b[Z') return
+      mode = mode === 'dontAsk' ? 'default' : cycle[(cycle.indexOf(mode) + 1) % cycle.length]!
+      setTimeout(() => screen.output(`\x1b[7;1H\x1b[2K${FOOTERS[mode]}`), 1)
+    },
+    onExit: () => undefined,
+  }
+  screen.output('\x1b[2J\x1b[H' + screenOf(start).join('\r\n'))
+  return { screen, pty, keys, mode: () => mode }
+}
+
+async function chat(args: string[], cycle: readonly string[], start?: string) {
+  const session = { id: 's', engine: 'claude', tokenId: 't', cliConversationId: 'conv-1', launchConfig: {} } as any
+  noteLaunchedClaudeMode(session as PtySession, args)
+  const cli = fakeCli(cycle, start)
+  attachClaudeModeControl(session, cli.screen, cli.pty)
+  await new Promise<void>((resolve) => cli.screen.flush(resolve))
+  return { session: session as PtySession, cli }
+}
+
+const WITH_BYPASS = ['bypassPermissions', 'auto', 'default', 'acceptEdits', 'plan']
+const WITHOUT_BYPASS = ['default', 'acceptEdits', 'plan', 'auto']
+
+afterEach(() => {
+  h.idle = true
+  h.retained.length = 0
+  h.sent.length = 0
+})
+
+describe('Claude permission mode in the running CLI', () => {
+  it('reads the mode only from the service area below the editor', () => {
+    for (const [mode, footer] of Object.entries(FOOTERS))
+      expect(claudeScreenMode([RULE, '❯ ', RULE, footer])).toBe(mode)
+    // Conversation text quoting a footer is not the CLI's mode.
+    expect(claudeScreenMode([FOOTERS.plan!, RULE, '❯ ', RULE, '  ? for shortcuts'])).toBeUndefined()
+    expect(claudeScreenMode([FOOTERS.plan!])).toBeUndefined()
+  })
+
+  it.each([
+    ['bypassPermissions', 'plan', 4],
+    ['plan', 'bypassPermissions', 1],
+    ['bypassPermissions', 'default', 2],
+    ['acceptEdits', 'bypassPermissions', 2],
+  ])(
+    'switches %s to %s in place with the cycle steps, keeping the pick for later launches',
+    async (from, to, presses) => {
+      const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS, from)
+      expect(await changeClaudeModeInPlace(session, to as any)).toBe(true)
+      expect(cli.mode()).toBe(to)
+      expect(cli.keys).toEqual(Array(presses).fill('\x1b[Z'))
+      expect(session.launchConfig).toMatchObject({ claudePermissionMode: to })
+      expect(h.retained).toEqual([to])
+      expect(h.sent.at(-1)).toMatchObject({ type: 'session:claude-permissions', selected: to })
+    },
+  )
+
+  it('an approved plan entered in place returns to the mode the person left, not a step on the way', async () => {
+    const { session } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    expect(await changeClaudeModeInPlace(session, 'plan')).toBe(true)
+    expect(approvedMode(session, { action: 'accept' } as any, () => true, 'default')).toBe('bypassPermissions')
+    expect(session.launchConfig?.claudeBypassBeforePlan).toBe(true)
+  })
+
+  it.each([
+    ['bypassPermissions', ['--permission-mode', 'default'], WITHOUT_BYPASS],
+    ['dontAsk', ['--dangerously-skip-permissions'], WITH_BYPASS],
+  ])('leaves %s to a restart when the running cycle can not reach it, pressing nothing', async (to, args, cycle) => {
+    const { session, cli } = await chat(args, cycle)
+    expect(await changeClaudeModeInPlace(session, to as any)).toBe(false)
+    expect(cli.keys).toEqual([])
+    expect(session.launchConfig).toEqual({})
+  })
+
+  it('leaves Don’t Ask in place for a mode of the cycle', async () => {
+    const { session, cli } = await chat(['--permission-mode', 'dontAsk'], WITHOUT_BYPASS, 'dontAsk')
+    expect(await changeClaudeModeInPlace(session, 'acceptEdits')).toBe(true)
+    expect(cli.keys).toHaveLength(2)
+  })
+
+  it('presses nothing while the chat is not idle at its prompt', async () => {
+    h.idle = false
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    expect(await changeClaudeModeInPlace(session, 'plan')).toBe(false)
+    expect(cli.keys).toEqual([])
+  })
+
+  it('follows a mode the person picked in the console', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    cli.pty.write('\x1b[Z')
+    await vi.waitFor(() => expect(h.sent.at(-1)).toMatchObject({ selected: 'auto' }))
+    expect(session.launchConfig).toEqual({})
+  })
+})
