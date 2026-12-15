@@ -20,6 +20,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # Shared Bridge packages, see the Dockerfile header.
+      additional_contexts:
+        bridge-packages: ../packages
     container_name: claude-bridge
     ports:
       - '${BRIDGE_PORT:-3456}:3456'

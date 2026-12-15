@@ -742,7 +742,7 @@ export class ConnectionManager {
     const wsUrl = `${base}/ws/session`
 
     try {
-      this.ws = sessionSocket(wsUrl)
+      this.ws = sessionSocket(wsUrl, this.tabId)
     } catch (err) {
       this.setState(socketError(err))
       this.scheduleReconnect()

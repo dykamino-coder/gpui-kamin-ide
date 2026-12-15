@@ -9,11 +9,10 @@ const AGY_OUTPUT =
   "agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior"
 const TOOL = 'toolCall id, name and args as tool_use_id, tool_name and tool_input'
 const NOT_APPLIED = 'Bridge observes it after agy: the output is not applied'
-// The hook mechanism is engine-neutral
-// (core/pty/mcp-elicitation.ts), but no component hands it a request of an
-// Antigravity chat.
-const NO_ELICITATION =
-  "nothing delivers an MCP server's question of an Antigravity chat to the Bridge server. agy is an MCP client of the Bridge gateway, and MCP sends elicitation/create from a server to its client, so agy never posts it to the gateway (the gateway's elicitation/create route has no sender). The MCP servers behind the gateway run in the Bridge client, whose MCP host answers their elicitation/create in the client's own dialog: one server process serves every chat of that client, a stdio server's request names no tool call or chat, and no client-to-server message carries the request, so the missing component is a relay in the client's MCP host that attributes the request to the chat whose tool call is in flight and hands it to the server. None of agy's hook callbacks reports a question of a server agy runs itself"
+// The questions of the MCP servers behind the Bridge gateway come through the
+// client's relay (core/pty/client-elicitation.ts). A server agy runs itself
+// asks agy, and none of agy's hook callbacks reports that question.
+const AGY_ELICITATION_LIMIT = `${c.CLIENT_ELICITATION_LIMIT}; a server agy runs itself asks agy, and none of agy's hook callbacks reports that question`
 
 function native(source: string, fields: string, limit?: string): HookCell {
   return { mode: 'native', source, fields, decides: AGY_OUTPUT, verified: UNIT, ...(limit ? { limit } : {}) }
@@ -70,8 +69,20 @@ export const ANTIGRAVITY_CLI_CELLS: Record<CliHookEvent, HookCell> = {
   ),
   PermissionDenied: unavailable(c.NO_CLASSIFIER),
   MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'no', c.UNIT_PENDING, c.DISPLAY_LIMIT),
-  Elicitation: unavailable(NO_ELICITATION),
-  ElicitationResult: unavailable(`follows Elicitation: ${NO_ELICITATION}`),
+  Elicitation: bridge(
+    c.CLIENT_ELICITATION_SOURCE,
+    c.ELICITATION_FIELDS,
+    c.ELICITATION_DECIDES,
+    c.UNIT_PENDING,
+    AGY_ELICITATION_LIMIT,
+  ),
+  ElicitationResult: bridge(
+    "the person's answer on the chat card of that request",
+    c.RESULT_FIELDS,
+    c.RESULT_DECIDES,
+    c.UNIT_PENDING,
+    `follows Elicitation: ${AGY_ELICITATION_LIMIT}`,
+  ),
   TaskCreated: bridge(c.TASK_SOURCE, 'task_id, task_subject', 'a block stops the whole replacement', UNIT),
   TaskCompleted: bridge(
     c.TASK_SOURCE,

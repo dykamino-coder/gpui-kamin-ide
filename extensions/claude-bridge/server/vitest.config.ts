@@ -1,6 +1,16 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+      '@kamin/bridge-elicitation/fixtures': fileURLToPath(
+        new URL('../packages/elicitation-contract/fixtures.ts', import.meta.url),
+      ),
+      '@kamin/bridge-elicitation': fileURLToPath(new URL('../packages/elicitation-contract/index.ts', import.meta.url)),
+    },
+  },
   test: {
     // The large Windows fixture creates and removes 20,480 package directories.
     // Set libuv's pool before the test worker starts. The workspace child has

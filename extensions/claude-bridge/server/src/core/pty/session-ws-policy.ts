@@ -1,3 +1,8 @@
+// The session socket's message policy: which messages wake a sleeping chat,
+// the protocol fields every session:created advertises, and the handler of
+// the messages outside the socket's own switch (the client's MCP question relay).
+export { handleClientWsMessage, SESSION_PROTOCOLS } from './client-elicitation'
+
 /** Messages from the user that need the CLI: their wake goes to the front of
  *  the pool. Everything else that wakes a chat (a transcript request when a tab
  *  is shown, say) waits behind them like a warm-up. */
@@ -38,6 +43,9 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'session:drawn':
       return 'ignore'
     case 'hook:response':
+    // A relayed MCP question never wakes a chat; its handler answers it.
+    case 'client-elicitation:request':
+    case 'client-elicitation:cancel':
     case 'agent:set-default-engine':
     case 'codex:models':
     case 'engine:models':

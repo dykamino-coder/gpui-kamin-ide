@@ -7,6 +7,9 @@ export default {
   resolve: {
     alias: {
       '@kaminide/host-compat': path.resolve(dir, 'src/shim/host-compat.ts'),
+      // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+      '@kamin/bridge-elicitation/fixtures': path.resolve(dir, '../packages/elicitation-contract/fixtures.ts'),
+      '@kamin/bridge-elicitation': path.resolve(dir, '../packages/elicitation-contract/index.ts'),
     },
   },
   test: {

@@ -21,7 +21,11 @@ await esbuild.build({
   target: "node18",
   outfile,
   external: ["vscode", "kaminide", "bufferutil", "utf-8-validate"],
-  alias: { "@kaminide/host-compat": hostCompat },
+  alias: {
+    "@kaminide/host-compat": hostCompat,
+    // Shared Bridge packages (extensions/claude-bridge/packages), by name.
+    "@kamin/bridge-elicitation": path.resolve(dir, "../packages/elicitation-contract/index.ts"),
+  },
   logLevel: "info",
 })
 

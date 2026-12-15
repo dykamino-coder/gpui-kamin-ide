@@ -1,11 +1,14 @@
 import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import WebSocket from 'ws'
+import { attachElicitationRelay } from './elicitation-relay'
 
 /** Upgrade work may be slow. Probe HTTP independently to detect a relay that
- * accepts TCP but cannot carry responses, regardless of the URL's hostname. */
-export function sessionSocket(url: string): WebSocket {
+ * accepts TCP but cannot carry responses, regardless of the URL's hostname.
+ * The tab's socket also carries its MCP question relay (elicitation-relay.ts). */
+export function sessionSocket(url: string, tabId?: string): WebSocket {
   const socket = new WebSocket(url, { handshakeTimeout: 20_000 })
+  if (tabId) attachElicitationRelay(socket, tabId)
   const probeUrl = new URL(url)
   probeUrl.protocol = probeUrl.protocol === 'wss:' ? 'https:' : 'http:'
   probeUrl.pathname = '/health'
