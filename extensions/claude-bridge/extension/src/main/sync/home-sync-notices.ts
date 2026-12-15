@@ -9,7 +9,7 @@ const REPEAT_MS = 10 * 60_000
 const reported = new Map<string, number>()
 let bound = false
 
-/** The choice is kept and can be changed (home-sync-control.ts). */
+/** The user is told about the upload (home-sync-control.ts). */
 export function setHomeSyncBound(value: boolean): void {
   bound = value
 }
@@ -41,6 +41,7 @@ export function explainHomeSyncOnce(base: string): void {
 }
 
 export function reportSyncFailure(base: string, error: string): void {
+  if (!bound) return
   const now = Date.now()
   for (const [text, at] of reported) if (now - at >= REPEAT_MS) reported.delete(text)
   if (reported.has(error)) return

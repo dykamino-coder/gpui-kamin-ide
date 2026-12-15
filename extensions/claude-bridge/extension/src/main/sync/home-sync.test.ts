@@ -124,6 +124,17 @@ it('no upload under way when sync is turned off lands after the removal', async 
   expect(requests.filter(request => request.method === 'DELETE')).toHaveLength(1)
 })
 
+it('a workspace container uploading to its own server tells nobody, and the choice still holds', async () => {
+  bindHomeSync({ configStore: store, getProjectPaths: () => [], notices: false })
+  status = 500
+  await syncUserData('wss://bridge.example:8443', 'secret', { force: true })
+  await setHomeSync({ enabled: false })
+  expect(await syncUserData('wss://bridge.example:8443', 'secret', { force: true })).toEqual({ ok: true, skipped: true })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(notices.showInformationMessage).not.toHaveBeenCalled()
+  expect(notices.showWarningMessage).not.toHaveBeenCalled()
+})
+
 it('a failed upload or removal is shown as a warning, once per message', async () => {
   status = 500
   await syncUserData('wss://bridge.example:8443', 'secret', { force: true })

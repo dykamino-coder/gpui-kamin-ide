@@ -14,6 +14,9 @@ import { resetSyncTimers, syncTarget, uploadsSettled } from './sync-publication'
 
 export interface HomeSyncContext extends ForceSyncContext {
   configStore: ForceSyncContext['configStore'] & HomeSyncStore
+  /** Tell the user about the upload: only where it leaves the user's own
+   *  machine (KaminIDE), not from a workspace container to its own server. */
+  notices?: boolean
 }
 
 export interface HomeSyncView {
@@ -31,7 +34,7 @@ let context: HomeSyncContext | null = null
 export function bindHomeSync(ctx: HomeSyncContext | null): void {
   context = ctx
   bindHomeSyncStore(ctx?.configStore ?? null)
-  setHomeSyncBound(ctx !== null)
+  setHomeSyncBound(ctx !== null && ctx.notices !== false)
 }
 
 export function homeSyncView(error?: string): HomeSyncView {
