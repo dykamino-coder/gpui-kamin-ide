@@ -14,6 +14,7 @@ import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { unifiedLogPath } from '../conversation/conversation'
 import { computeProjectSlug } from '../conversation/native-paths'
 import { sanitizeSessionTitle } from './session-title'
+import { isMainChatUserEntry } from '../../shared/transcript-roles'
 import type { PtySession } from '../types/pty'
 
 /** Bound transcript reads so title derivation never loads multi-MB logs into memory. */
@@ -75,7 +76,8 @@ export function deriveTitleFromEntries(entries: readonly JsonlEntry[], avoid?: s
   const userCandidates: string[] = []
   const assistantCandidates: string[] = []
   for (const entry of entries) {
-    if (entry.type !== 'user' && entry.type !== 'assistant') continue
+    // Only the user's own words name the chat: a teammate's report is not a topic.
+    if (entry.type === 'user' ? !isMainChatUserEntry(entry) : entry.type !== 'assistant' || entry.isSidechain) continue
     const raw = textFromContent(entry.message?.content)
     const snippet = summarizeSnippet(raw)
     if (!snippet) continue

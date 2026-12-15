@@ -113,12 +113,13 @@ it.each(['idle', 'ERROR', 'USER_CANCELED', 'interrupted', 'switched'] as const)(
     observeAntigravitySubagents(session, 'PostToolUse', receipt, {})
     stop(true, 'foreign')
     if (reason === 'idle') stop(false)
-    if (reason === 'interrupted') interruptChildren(session, 'parent')
+    if (reason === 'interrupted') interruptChildren(session, { nativeId: 'parent', transcript })
     if (reason === 'switched') session.engine = 'codex'
     expect(dispatch).not.toHaveBeenCalled()
     stop(true)
     stop(true)
     expect(childStopped).toHaveBeenCalledTimes(1)
+    if (reason === 'interrupted') expect(childStopped).toHaveBeenCalledWith(child, 'stopped')
     expect(dispatch).toHaveBeenCalledTimes(reason === 'idle' ? 1 : 0)
     if (reason === 'idle')
       expect(dispatch).toHaveBeenCalledWith(

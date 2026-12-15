@@ -18,6 +18,10 @@ export interface AgentInfo {
   totalTokens?: number
   totalToolUseCount?: number
   durationMs?: number
+  /** The model the child ran, as its journal names it; absent when the journal names none. */
+  model?: string
+  /** `id` of the agent whose transcript spawned this one; absent for the main chat's own children. */
+  parentId?: string
 }
 
 export interface TeamInfo {

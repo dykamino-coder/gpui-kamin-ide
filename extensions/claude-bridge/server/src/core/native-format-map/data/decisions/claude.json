@@ -994,7 +994,7 @@
         },
         "toolUseResult": {
           "action": "process",
-          "reason": "Stripped by leanEntries on wire; subagent lifecycle closes via tool_result text",
+          "reason": "leanEntries keeps only an agent result's scalar facts on the wire; subagent lifecycle closes via tool_result text",
           "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher"
         },
         "toolUseResult[].type": {

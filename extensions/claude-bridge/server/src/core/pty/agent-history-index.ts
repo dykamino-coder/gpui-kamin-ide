@@ -155,7 +155,12 @@ export class AgentHistoryIndex {
           },
         ],
       },
-      toolUseResult: { agentId: file, agentType: field(stats?.agentType), status: field(stats?.status) },
+      toolUseResult: {
+        agentId: file,
+        agentType: field(stats?.agentType),
+        status: field(stats?.status),
+        resolvedModel: field(stats?.resolvedModel),
+      },
     }
     this.runs.set(id, { ...run, receipt, child })
     this.dirty = true

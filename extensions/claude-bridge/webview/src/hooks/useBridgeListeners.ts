@@ -42,8 +42,8 @@ import {
 } from '../signals/terminal-registry'
 import { consolesHosted, dropColdOutput, holdColdOutput, restartColdOutput } from '../signals/terminal-cold'
 
-// Agent tree helpers
-import { parseAgentEntries, markAllAgentsExited, scheduleCleanup, touchAgentAlive } from './useAgentTree'
+import { parseAgentEntries, markAllAgentsExited, scheduleCleanup } from './useAgentTree'
+import { childEntriesArrived } from './child-agents'
 import { beginAgentReplay, stageAgentEntries, publishAgentReplay, abandonAgentReplay } from '../signals/agent-replay'
 
 import { removeTabValue } from '../signals/tab-value'
@@ -572,7 +572,7 @@ export function useBridgeListeners(
       // Пульс жизни для staleness-прунера: рабочий агент пишет в свой JSONL,
       // даже если не шлёт teammate-message — без touch его running ложно
       // протухал бы через STALE_RUNNING_MS.
-      if (updated) touchAgentAlive(tabId, agentName, agentId, updated.toolUseId)
+      childEntriesArrived(tabId, agentName, entries, agentId, updated)
     })
 
     // Question and permission cards: one per tab + kind + request id. A
