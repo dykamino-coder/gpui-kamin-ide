@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import type { SubmissionDraft } from '@kamin/bridge-submissions/wire-types'
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
@@ -68,7 +69,7 @@ it('a held message the reattach snapshot does not list yet stays tracked', () =>
 
 it.each([false, true])('preserves the Bridge original with attachments, reconnect=%s', reconnect => {
   const f = fixture()
-  const original = { text: 'original\n────\n(current)', attachments: [{ name: 'image.png', path: '/workspace/image.png', type: 'image' }] }
+  const original = { text: 'original\n────\n(current)', attachments: [{ name: 'image.png', path: '/workspace/image.png', ext: 'png' }] } satisfies SubmissionDraft
   if (reconnect) f.drop()
   f.manager.submitText('original with injected context', 'source', original)
   if (reconnect) f.back()
