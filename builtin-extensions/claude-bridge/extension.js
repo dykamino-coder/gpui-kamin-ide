@@ -49337,6 +49337,56 @@ function socketError(err) {
   return { status: "error", transportFailure: transportFailureCode, error: failureLabel(transportFailureCode) };
 }
 
+// src/main/ws/session-socket.ts
+var import_node_http = require("node:http");
+var import_node_https = require("node:https");
+function sessionSocket(url) {
+  const socket = new wrapper_default(url, { handshakeTimeout: 2e4 });
+  const probeUrl = new URL(url);
+  probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
+  probeUrl.pathname = "/health";
+  probeUrl.search = "";
+  const probe2 = (probeUrl.protocol === "https:" ? import_node_https.get : import_node_http.get)(probeUrl, (response) => {
+    response.resume();
+    clearTimeout(deadline);
+  });
+  const deadline = setTimeout(() => {
+    probe2.destroy();
+    if (socket.readyState === wrapper_default.CONNECTING) socket.terminate();
+  }, 6e3);
+  deadline.unref();
+  probe2.on("error", () => {
+  });
+  const cleanup = () => {
+    clearTimeout(deadline);
+    probe2.destroy();
+  };
+  socket.once("open", cleanup);
+  socket.once("error", cleanup);
+  socket.once("close", cleanup);
+  return socket;
+}
+
+// src/main/ws/frame-identity.ts
+var FrameIdentity = class {
+  sessionId;
+  warned = /* @__PURE__ */ new Set();
+  accept(frame, state) {
+    if (this.sessionId !== state.sessionId) {
+      this.sessionId = state.sessionId;
+      this.warned.clear();
+    }
+    const reason = state.status !== "authenticated" ? "unauthenticated" : !frame.sessionId ? "missing sessionId" : frame.sessionId !== state.sessionId ? "sessionId mismatch" : void 0;
+    if (!reason) return true;
+    const key2 = `${frame.type}: ${reason}`;
+    if (!this.warned.has(key2)) {
+      this.warned.add(key2);
+      console.warn(`[Bridge protocol] Dropped ${key2}; check client/server compatibility`);
+    }
+    return false;
+  }
+};
+
 // ../server/src/shared/permission-policy.ts
 var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
 var PERMISSION_OPTIONS = [
@@ -53768,6 +53818,7 @@ var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration)
 var lastConnectionAuthoritySequence = 0;
 var DELETION_TIMEOUT_MS = 6e4;
 var ConnectionManager = class _ConnectionManager {
+  frameIdentity = new FrameIdentity();
   disposed = false;
   helpSnapshots = new SessionHelpSnapshots();
   submissions = new SubmissionHandoff(
@@ -54232,8 +54283,7 @@ var ConnectionManager = class _ConnectionManager {
     const base = this.config.serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
     const wsUrl = `${base}/ws/session`;
     try {
-      const local = /^wss?:\/\/(?:127\.0\.0\.1|\[::1\])(?=[:/])/i.test(wsUrl);
-      this.ws = new wrapper_default(wsUrl, { handshakeTimeout: local ? 4e3 : 2e4 });
+      this.ws = sessionSocket(wsUrl);
     } catch (err) {
       this.setState(socketError(err));
       this.scheduleReconnect();
@@ -55505,7 +55555,7 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (msg.type === "session:output" && this.state.status !== "authenticated") return;
     if (msg.type === "session:activity" || msg.type === "streaming:entry" || msg.type === "streaming:delta" || msg.type === "streaming:status" || msg.type === "session:model-changed" || msg.type === "session:codex-collaboration" || msg.type === "session:claude-permissions" || msg.type === "codex:auth" && msg.sessionId !== void 0) {
-      if (this.state.status !== "authenticated" || !msg.sessionId || msg.sessionId !== this.state.sessionId) return;
+      if (!this.frameIdentity.accept(msg, this.state)) return;
     }
     if (this.identityHold && msg.type !== "session:created" && msg.type !== "session:error") return;
     if ((msg.type === "jsonl:entries" || msg.type === "jsonl:status" || msg.type === "jsonl:subagent-entries") && msg.revision !== void 0) {
@@ -55519,12 +55569,13 @@ var ConnectionManager = class _ConnectionManager {
       if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
     if (msg.type === "session:config-request" || msg.type === "session:created") {
+      if (msg.type === "session:config-request" && this.ws && (!this.configWait || this.configWait.attachId && this.configWait.attachId !== msg.attachId)) this.awaitConfig(this.ws);
       const wait2 = this.configWait;
       if (wait2 && wait2.sock === this.ws && (msg.type === "session:config-request" || msg.cliPending)) {
         wait2.held = true;
         if (msg.type === "session:config-request") wait2.attachId = msg.attachId;
         this.sendConfigReady();
-      } else if (msg.type === "session:created") this.configWait = null;
+      } else if (msg.type === "session:created" && !msg.reattached) this.configWait = null;
       if (msg.type === "session:config-request") return;
     }
     if (msg.type === "session:created" || msg.type === "session:started") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
