@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { SubmissionUpdate } from '../../server/packages/submission-contract/index.js'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 /** The draft commit precedes the ledger commit. Keep unacknowledged returns in
  * the same atomic record as its text, never in a renderer-supplied field. */

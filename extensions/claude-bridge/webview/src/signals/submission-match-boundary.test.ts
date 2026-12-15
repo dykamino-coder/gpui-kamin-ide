@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { matchSubmissionQueue } from '../../../server/packages/submission-contract/index'
+import { matchSubmissionQueue } from '@kamin/bridge-submissions'
 
 const item = { id: 'one', afterOrd: 0, enqueuedAt: 1, content: 'hello' }
 const row = { type: 'user', uuid: 'stored', _ord: 1, message: { content: 'hello' } }

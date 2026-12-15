@@ -1,4 +1,4 @@
-import { confirmedReceiptIds, matchSubmissionQueue } from '../../../server/packages/submission-contract/index'
+import { confirmedReceiptIds, matchSubmissionQueue } from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import type { Submission } from './submissions'
 

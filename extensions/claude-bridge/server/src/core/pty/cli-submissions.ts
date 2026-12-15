@@ -9,7 +9,7 @@ import {
 } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { forgetQueueReceipt, publishSubmission, retainQueueReceipts } from './submission-receipts'
-import { matchSubmissionQueue } from '../../../packages/submission-contract/index.js'
+import { matchSubmissionQueue } from '@kamin/bridge-submissions'
 import {
   closeTerminalCommands,
   hasPendingTerminalCommand,

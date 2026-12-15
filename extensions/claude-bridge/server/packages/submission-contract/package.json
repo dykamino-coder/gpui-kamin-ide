@@ -1,8 +1,0 @@
-{
-  "name": "@kamin/bridge-submissions",
-  "private": true,
-  "type": "module",
-  "exports": {
-    ".": "./index.ts"
-  }
-}

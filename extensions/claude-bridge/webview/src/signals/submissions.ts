@@ -1,4 +1,4 @@
-import { confirmedReceiptIds } from '../../../server/packages/submission-contract/index'
+import { confirmedReceiptIds } from '@kamin/bridge-submissions'
 import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
@@ -17,7 +17,7 @@ import {
   queueRowIdentity,
   queueWatermark,
   needsTextMatch,
-} from '../../../server/packages/submission-contract/index'
+} from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
 import { jsonlEntriesByTab } from './jsonl'

@@ -12,7 +12,7 @@ export type ClientMessage =
       type: 'session:submitText'
       data: string
       submissionId?: string
-      submissionContext?: import('../../server/packages/submission-contract/index').SubmissionContext
+      submissionContext?: import('@kamin/bridge-submissions').SubmissionContext
     }
   | {
       type: 'session:submission-action'

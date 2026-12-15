@@ -67,4 +67,4 @@ export interface ExternalMcpServerConfig extends Shared.ExternalMcpServerConfig 
 
 export interface ExternalMcpServerInfo extends Shared.ExternalMcpServerInfo, ExternalMcpServerConfig {}
 
-export type { SubmissionContext, SubmissionUpdate } from '../../../server/packages/submission-contract/index'
+export type { SubmissionContext, SubmissionUpdate } from '@kamin/bridge-submissions'

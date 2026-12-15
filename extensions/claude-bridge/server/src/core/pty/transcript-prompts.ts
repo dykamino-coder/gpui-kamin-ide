@@ -1,7 +1,7 @@
 // Which transcript records are stored prompts, and whether one stores a given text.
 // The same rows and the same comparison as the clients' queue matcher
 // (the public submission contract), so a receipt and the transcript agree.
-import { mainPromptText, normalizePrompt } from '../../../packages/submission-contract/index'
+import { mainPromptText, normalizePrompt } from '@kamin/bridge-submissions'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
 export { normalizePrompt }

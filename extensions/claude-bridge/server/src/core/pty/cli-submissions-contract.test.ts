@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { receiptCases, receiptTime } from '../../../packages/submission-contract/fixtures.js'
+import { receiptCases, receiptTime } from '@kamin/bridge-submissions/fixtures'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'

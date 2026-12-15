@@ -3,7 +3,10 @@
 // Usage: node scripts/ci/bridge-app-imports.mjs [--base <rev>] [--update] [--report] [--root <dir>]
 //
 // The applications are the packages under extensions/claude-bridge (server,
-// extension, webview, workspace, browser-client). The existing cross-package
+// extension, webview, workspace, browser-client). Shared modules live in
+// extensions/claude-bridge/packages: any application may import them, and they
+// import no application file (a FORBIDDEN line, never a baseline entry). The
+// existing cross-package
 // imports are listed in bridge-app-imports.baseline.json; the check fails when
 // the tree has a pair the list lacks, when the list has a pair the tree lacks,
 // or when a pair's kind differs. `--base` also compares with the list of that
@@ -15,7 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  BRIDGE, PACKAGES, SOURCE, collectPairs, compare, growth, parseBaseline, report, serializeBaseline,
+  BRIDGE, PACKAGES, SHARED, SOURCE, collectPairs, compare, growth, parseBaseline, report, serializeBaseline,
 } from "./bridge-app-imports/pairs.mjs";
 
 // `--root <dir>` points the check at another checkout; its own tests use that.
@@ -29,7 +32,7 @@ const git = (...args) => execFileSync("git", ["-C", REPO, ...args],
 // Tracked files and new files that are not ignored: build output, installed
 // dependencies and local leftovers never count as application sources.
 function sourceFiles() {
-  const roots = PACKAGES.map((name) => `${BRIDGE}/${name}`);
+  const roots = [...PACKAGES, SHARED].map((name) => `${BRIDGE}/${name}`);
   return git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...roots)
     .split("\0")
     .filter((file) => SOURCE.test(file) && existsSync(path.join(REPO, file)))
@@ -58,12 +61,18 @@ function main(argv) {
     }
   }
 
-  const { pairs, opaque, unresolved } = collectPairs({ root: REPO, files: sourceFiles() });
+  const { pairs, forbidden, opaque, unresolved } = collectPairs({ root: REPO, files: sourceFiles() });
+  const shared = forbidden.map((pair) => `FORBIDDEN ${pair.kind}: ${pair.consumer} -> ${pair.imported}`);
   const file = path.join(REPO, BASELINE);
   const baseline = existsSync(file) ? parseBaseline(readFileSync(file, "utf8")) : [];
   const problems = [];
 
   if (args.has("--update")) {
+    if (shared.length > 0) {
+      for (const line of shared) console.log(line);
+      console.log("ERROR a shared module may not import an application; the list cannot record it");
+      return 1;
+    }
     const grown = existsSync(file) ? growth(pairs, baseline) : [];
     if (grown.length > 0) {
       for (const line of grown) console.log(`GROWTH ${line}`);
@@ -76,6 +85,7 @@ function main(argv) {
   }
 
   const { added, changed, stale } = compare(pairs, baseline);
+  problems.push(...shared);
   for (const pair of added) problems.push(`NEW ${pair.kind}: ${pair.consumer} -> ${pair.imported}`);
   for (const pair of changed) {
     problems.push(`KIND ${pair.was} -> ${pair.kind}: ${pair.consumer} -> ${pair.imported}`);
@@ -94,7 +104,7 @@ function main(argv) {
   if (args.has("--report")) console.log(`\n${report(pairs)}\n`);
   const dynamic = opaque.reduce((sum, entry) => sum + entry.count, 0);
   console.log(`SUMMARY pairs=${pairs.length} baseline=${baseline.length} new=${added.length} `
-    + `kind=${changed.length} stale=${stale.length} unresolved=${unresolved.length} `
+    + `kind=${changed.length} stale=${stale.length} forbidden=${forbidden.length} unresolved=${unresolved.length} `
     + `non-literal-dynamic-imports=${dynamic}`);
   if (problems.length > 0) {
     console.log("ERROR a Bridge application may not import another application's files. Move shared "

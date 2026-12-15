@@ -7,9 +7,9 @@ import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, SubmissionWindow, type DraftRef, type Held, type Receipt, type SentDraft, type WindowLimits } from './submission-window.js'
 import { registrySupport } from '../../webview/shared/agent-preferences.js'
 import { QuestionLedger } from '../../webview/shared/question-ledger.js'
-import { withoutBridgeContext } from '../../server/packages/submission-contract/index.js'
+import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
-import { confirmedReceiptIds, LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, retainDeliveryProgress, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '../../server/packages/submission-contract/index.js'
+import { confirmedReceiptIds, LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, retainDeliveryProgress, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 
 function consumeCommitted(receipt: Receipt): void {
   if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)

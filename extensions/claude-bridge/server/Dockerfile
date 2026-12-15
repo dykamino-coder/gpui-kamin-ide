@@ -3,6 +3,12 @@
 # =============================================================================
 # Stage 1 (builder): apt build tools + dev deps + Vite dashboard build.
 # Stage 2 (runtime): slim Node + Claude CLI + only prod node_modules + dist.
+#
+# Build context: this directory, plus the named context `bridge-packages` =
+# extensions/claude-bridge/packages (the shared Bridge packages the server
+# links as file:../packages/<name>). Every build passes it, e.g.
+#   podman build --build-context bridge-packages=../packages -f Dockerfile .
+# Without it the build stops at the first COPY --from=bridge-packages.
 # =============================================================================
 
 # ---------- Stage 1: builder ------------------------------------------------
@@ -15,7 +21,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-COPY packages packages
+# npm ci links /app/node_modules/@kamin/* to /packages/*; only the manifests
+# are needed here, so a change in a shared source keeps this layer cached.
+COPY --from=bridge-packages submission-contract/package.json /packages/submission-contract/package.json
 COPY src/ui/package.json src/ui/package-lock.json src/ui/
 
 RUN npm ci --no-audit --no-fund
@@ -111,9 +119,10 @@ WORKDIR /app
 COPY --from=builder --chown=bridge:bridge /app/node_modules ./node_modules
 COPY --from=builder --chown=bridge:bridge /app/dist ./dist
 COPY --from=builder --chown=bridge:bridge /app/src ./src
-COPY --from=builder --chown=bridge:bridge /app/packages ./packages
 COPY --from=builder --chown=bridge:bridge /app/bin ./bin
 COPY --from=builder --chown=bridge:bridge /app/package.json /app/package-lock.json /app/tsconfig.json ./
+# Targets of the node_modules links above (file:../packages/<name> from /app).
+COPY --from=bridge-packages --chown=bridge:bridge . /packages/
 COPY --chown=bridge:bridge --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # KaminIDE installer (the GPUI desktop client) — the

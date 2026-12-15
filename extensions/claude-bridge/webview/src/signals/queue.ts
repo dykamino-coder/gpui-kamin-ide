@@ -1,7 +1,7 @@
 import { signal, computed } from '@preact/signals'
 import { activeTabId } from './tabs'
 import { jsonlEntriesByTab } from './jsonl-store'
-import { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueueItem } from '../../../server/packages/submission-contract/index'
+import { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueueItem } from '@kamin/bridge-submissions'
 
 // Claude CLI writes queue-operation entries in JSONL but *without* `content`
 // in recent versions (2.1.116+). We can't reconstruct the queue text from
@@ -9,7 +9,7 @@ import { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueue
 // pop when a matching `user` entry appears in JSONL (CLI accepted the
 // message). The queue-operation stream is only a fallback for counts.
 
-export type { LocalQueueItem } from '../../../server/packages/submission-contract/index'
+export type { LocalQueueItem } from '@kamin/bridge-submissions'
 // Rows that already answered an item, by identity, with their `_ord` (untagged
 // rows: +Infinity). A row can only answer an item queued before it
 // (row._ord > item.afterOrd), so once no pending item is older than a row, the

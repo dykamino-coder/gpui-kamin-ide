@@ -3,6 +3,18 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+
+// The shared Bridge packages (extensions/claude-bridge/packages) are source,
+// not runtime dependencies: bundle them through their package exports instead
+// of leaving them to `packages: 'external'`.
+const bridgePackages = {
+  name: 'bridge-packages',
+  setup(builder) {
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/.*)?$/ }, args =>
+      ({ path: fileURLToPath(import.meta.resolve(args.path)) }))
+  },
+}
 
 await build({
   entryPoints: ['src/index.ts'],
@@ -12,6 +24,7 @@ await build({
   format: 'esm',
   target: 'node22',
   packages: 'external',
+  plugins: [bridgePackages],
 })
 
 // cli.cjs requires ./headless.cjs instead of bundling a second copy: the
@@ -40,7 +53,7 @@ const result = await build({
     vscode: path.resolve('src/environment.ts'),
     '@kaminide/host-compat': path.resolve('../extension/src/shim/host-compat.ts'),
   },
-  plugins: [sharedComposition],
+  plugins: [sharedComposition, bridgePackages],
   logOverride: { 'import-is-undefined': 'error' },
   metafile: true,
 })

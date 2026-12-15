@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest'
-import { receiptCases, receiptTime } from '../../../server/packages/submission-contract/fixtures.js'
+import { receiptCases, receiptTime } from '@kamin/bridge-submissions/fixtures'
 import { jsonlEntriesByTab } from './jsonl'
 import { noteSubmissionRows, receiveSubmission, submissions, type Submission } from './submissions'
 import type { JsonlEntryData } from '../types/jsonl'

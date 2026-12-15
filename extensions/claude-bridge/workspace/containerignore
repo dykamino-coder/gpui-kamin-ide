@@ -22,10 +22,9 @@
 !extensions/claude-bridge/browser-client
 !extensions/claude-bridge/browser-client/src
 !extensions/claude-bridge/browser-client/src/**
+!extensions/claude-bridge/packages
+!extensions/claude-bridge/packages/**
 !extensions/claude-bridge/server
-!extensions/claude-bridge/server/packages
-!extensions/claude-bridge/server/packages/submission-contract
-!extensions/claude-bridge/server/packages/submission-contract/**
 !extensions/claude-bridge/server/src
 !extensions/claude-bridge/server/src/shared
 !extensions/claude-bridge/server/src/shared/**

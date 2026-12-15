@@ -1,6 +1,6 @@
 // Run in a fresh process with the server's tsx; report OS high-water RSS.
 import { performance } from 'node:perf_hooks'
-import { matchReceiptsToTranscript } from '../../server/packages/submission-contract/index.js'
+import { matchReceiptsToTranscript } from '@kamin/bridge-submissions'
 import { missingSubmissionUuids, pendingSubmissionRows } from '../src/signals/submission-rows.js'
 import type { Submission } from '../src/signals/submissions.js'
 import type { JsonlEntryData } from '../src/types/jsonl.js'

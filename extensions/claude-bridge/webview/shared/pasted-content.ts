@@ -1,1 +1,1 @@
-export { withoutPasteWrapper } from '../../server/packages/submission-contract/index.js'
+export { withoutPasteWrapper } from '@kamin/bridge-submissions'

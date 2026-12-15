@@ -7,9 +7,9 @@ import type { HistoryRange } from './history-range'
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../server/src/shared/antigravity-chat-commands'
 import { SLASH_COMMANDS } from '../../server/src/shared/claude-chat-commands'
 import { CODEX_CHAT_COMMANDS } from '../../server/src/shared/codex-chat-commands'
-import type { SubmissionUpdate } from '../../server/packages/submission-contract/index'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 import { ENGINE_ICONS } from '../../server/src/shared/engine-icons'
-export type { SubmissionUpdate } from '../../server/packages/submission-contract/index'
+export type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 // Server URL and connection state
 export interface SessionUsageWindow {

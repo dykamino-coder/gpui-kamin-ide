@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { pendingSubmissionRows } from './submission-rows'
 import type { Submission } from './submissions'
 import type { JsonlEntryData } from '../types/jsonl'
-import type { QueueEntry } from '../../../server/packages/submission-contract/index.js'
+import type { QueueEntry } from '@kamin/bridge-submissions'
 
 const send = (id: string, extra: Partial<Submission> = {}): Submission => ({
   id, text: 'hello world', engine: 'codex', timestamp: '2026-12-15T10:00:00Z',

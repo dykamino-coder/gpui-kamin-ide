@@ -1,1 +1,1 @@
-export type { NavigationPanel } from '../../server/packages/submission-contract/index.js'
+export type { NavigationPanel } from '@kamin/bridge-submissions'

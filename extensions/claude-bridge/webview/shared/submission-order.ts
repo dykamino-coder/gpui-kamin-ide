@@ -1,4 +1,4 @@
-import type { SubmissionUpdate } from '../../server/packages/submission-contract/index.js'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 /** Apply the same ordering before returning a draft on the host and before
  * updating a page. A kept-draft notice resolves a separate user action. */

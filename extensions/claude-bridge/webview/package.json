@@ -29,6 +29,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@kamin/bridge-submissions": "file:../packages/submission-contract",
     "@preact/preset-vite": "^2.10.6",
     "@rspack/core": "2.3.2",
     "@rspack/dev-server": "2.2.2",

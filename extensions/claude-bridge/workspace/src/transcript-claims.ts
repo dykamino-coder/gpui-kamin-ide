@@ -1,4 +1,4 @@
-import { queueRowIdentity, type QueueEntry } from '../../server/packages/submission-contract/index.js'
+import { queueRowIdentity, type QueueEntry } from '@kamin/bridge-submissions'
 
 export const MAX_CLAIM_TABS = 500
 export const MAX_CLAIM_ROWS = 10_000
