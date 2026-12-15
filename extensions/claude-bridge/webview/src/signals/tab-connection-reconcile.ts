@@ -154,7 +154,7 @@ export function applyConnectionEvent(tabList: TabInfo[], tabId: string, state: C
 
 /** Reconcile a host tab-list snapshot with newer direct connection events. */
 export function reconcileTabSnapshot(snapshot: TabInfo[]): TabInfo[] {
-  return snapshot.filter(tab => !closed.has(tab.id)).map(reconcileTab)
+  return snapshot.map(tab => closed.has(tab.id) ? reconcileCreatedTab(tab) : reconcileTab(tab))
 }
 
 /** Keep the composer's secondary prompt-readiness gate aligned with an

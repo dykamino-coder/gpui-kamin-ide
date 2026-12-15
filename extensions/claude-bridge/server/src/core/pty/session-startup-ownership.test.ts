@@ -445,34 +445,34 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     expect(h.create).toHaveBeenCalledTimes(1)
     expect(getSessionWs(session.id)).toBe(socket)
   })
-  it('checks the reconnecting client upload before transferring a live session', async () => {
-    const session = { ...makeSession('config-attach', socket), launchConfig: {} }
-    h.sessions.set(session.id, session)
-    h.find.mockReturnValue(session)
-    const resume = socket.message({
-      type: 'session:resume',
-      token: 'synthetic',
-      conversationId: 'policy',
-      configPending: true,
-      configOnAttach: true,
-    })
-    await vi.advanceTimersByTimeAsync(1)
-    const request = socket.send.mock.calls
-      .map(([frame]) => JSON.parse(frame))
-      .find((f) => f.type === 'session:config-request')
-    expect(request?.attachId).toBeTruthy()
-    await socket.message({ type: 'session:config-ready', attachId: 'stale', codexHookProtocol: 1 })
-    expect(getSessionWs(session.id)).toBeUndefined()
-    await socket.message({
-      type: 'session:config-ready',
-      attachId: request.attachId,
-      codexHookProtocol: 1,
-      hookSyncFailed: false,
-    })
-    await resume
-    expect(session.launchConfig).toMatchObject({ codexHookProtocol: 1, hookSyncFailed: false })
-    expect(getSessionWs(session.id)).toBe(socket)
-  })
+  it.each(['claude', 'codex', 'antigravity'])(
+    'attaches a live %s stream before workspace synchronization',
+    async (engine) => {
+      const session = { ...makeSession('config-attach', socket), engine, launchConfig: {} }
+      h.sessions.set(session.id, session)
+      h.find.mockReturnValue(session)
+      await socket.message({
+        type: 'session:resume',
+        token: 'synthetic',
+        conversationId: 'policy',
+        configPending: true,
+        configOnAttach: true,
+      })
+      await vi.advanceTimersByTimeAsync(1)
+      const request = socket.send.mock.calls
+        .map(([frame]) => JSON.parse(frame))
+        .find((f) => f.type === 'session:config-request')
+      expect(request?.attachId).toBeTruthy()
+      expect(getSessionWs(session.id)).toBe(socket)
+      await socket.message({
+        type: 'session:config-ready',
+        attachId: request.attachId,
+        codexHookProtocol: 1,
+        hookSyncFailed: true,
+      })
+      expect(getSessionWs(session.id)).toBe(socket)
+    },
+  )
   it('does not detach a live session stolen by the replacement socket', async () => {
     const session = makeSession('stolen', socket)
     h.sessions.set(session.id, session)
