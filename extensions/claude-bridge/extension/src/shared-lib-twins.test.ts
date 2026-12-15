@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
-const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src']
+const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src', 'packages']
 
 /** What may appear only in its owner file. */
 const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean; under?: string }> = [
@@ -44,7 +44,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   // the page and both hosts; so is the ledger that applies a return once.
   { what: 'a submission ending or a draft return beside the library one',
     pattern: /\b(function|const) (endSubmission|isFinal|obsoleteSubmission|reconcileReturn|withReturned|returnInto)\b|\bclass ReturnOnce\b/,
-    owners: ['webview/shared/submission-lifecycle.ts'] },
+    owners: ['packages/submission-contract/submission-lifecycle.ts'] },
   { what: 'a once-ledger of returns beside the library one', pattern: /\bnew ReturnOnce\(/,
     owners: ['workspace/src/refusal-restores.ts', 'webview/src/lib/draft-owner.ts'] },
   // Both clients classify inline images through the same draft contract.

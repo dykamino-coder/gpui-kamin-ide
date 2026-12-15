@@ -9,6 +9,10 @@ export default defineConfig({
         new URL('../packages/elicitation-contract/fixtures.ts', import.meta.url),
       ),
       '@kamin/bridge-elicitation': fileURLToPath(new URL('../packages/elicitation-contract/index.ts', import.meta.url)),
+      '@kamin/bridge-submissions/fixtures': fileURLToPath(
+        new URL('../packages/submission-contract/fixtures.ts', import.meta.url),
+      ),
+      '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
     },
   },
   test: {

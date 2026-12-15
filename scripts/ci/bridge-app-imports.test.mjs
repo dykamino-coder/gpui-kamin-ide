@@ -131,6 +131,34 @@ test("imports inside a package, packages and comments are not pairs", () => {
   }), []);
 });
 
+test("a shared module is free to import from, and imports no application", () => {
+  const files = {
+    "packages/contract/package.json": "{\"name\":\"@bridge/contract\",\"exports\":{\".\":\"./index.ts\"}}\n",
+    "packages/contract/index.ts": "export { part } from './part.js'\nexport type { Limit } from '../../server/src/shared/limits'\n",
+    "packages/contract/part.ts": "import { LIMIT } from '../../server/src/shared/limits'\nexport const part = LIMIT\n",
+    "packages/contract/clean.ts": "export { part } from './part.js'\n",
+    "extension/src/use.ts": "import { part } from '../../packages/contract/index.js'\nexport const x = part\n",
+  };
+  const { root, files: names } = tree(files);
+  try {
+    const { pairs, forbidden } = collectPairs({ root, files: names });
+    assert.deepEqual(pairs, []);
+    assert.deepEqual(forbidden.map((pair) => `${pair.kind}: ${pair.consumer} -> ${pair.imported}`), [
+      `type-only: packages/contract/index.ts -> ${LIMITS}`,
+      `runtime: packages/contract/part.ts -> ${LIMITS}`,
+    ]);
+    // The command refuses it in a check and in an update alike.
+    const run = (...args) => spawnSync(process.execPath, [CLI, "--root", root, ...args], { encoding: "utf8" });
+    execFileSync("git", ["-C", root, "init", "-q"]);
+    for (const result of [run(), run("--update")]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /FORBIDDEN runtime: packages\/contract\/part\.ts -> server\/src\/shared\/limits\.ts/);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("references are read from syntax, with non-literal dynamic imports counted", () => {
   const scan = moduleReferences("a.ts", "const name = 'x'\nexport const load = () => import(name)\n"
     + "/// <reference path=\"./types.d.ts\" />\n");

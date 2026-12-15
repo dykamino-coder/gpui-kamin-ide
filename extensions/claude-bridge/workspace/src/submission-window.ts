@@ -1,4 +1,4 @@
-import { unresolvedReceipt, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
+import { unresolvedReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
 
 /** How much the host holds. Unfinished messages are what it must deliver;
  * finished ones only feed views and the duplicate barrier. Together they stay

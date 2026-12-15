@@ -1,0 +1,11 @@
+{
+  "name": "@kamin/bridge-submissions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pure submission receipt contract shared by the Bridge server, chat page and workspace host.",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./fixtures": "./fixtures.ts"
+  }
+}

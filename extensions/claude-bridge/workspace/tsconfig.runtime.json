@@ -4,7 +4,9 @@
     "paths": {
       "@kaminide/host-compat": ["../extension/src/shim/host-compat.ts"],
       "@kamin/bridge-elicitation": ["../packages/elicitation-contract/index.ts"],
-      "@kamin/bridge-elicitation/fixtures": ["../packages/elicitation-contract/fixtures.ts"]
+      "@kamin/bridge-elicitation/fixtures": ["../packages/elicitation-contract/fixtures.ts"],
+      "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"]
     }
   },
   "include": ["src/runtime.ts", "src/cli.ts", "src/headless.ts", "src/environment.ts", "src/protocol.ts"]

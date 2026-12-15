@@ -1,10 +1,10 @@
+import { confirmedReceiptIds } from '@kamin/bridge-submissions'
 import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time.
-import { endSubmission, isFinal, obsoleteSubmission } from '../../shared/submission-lifecycle'
+import { endSubmission, isFinal, obsoleteSubmission } from '@kamin/bridge-submissions'
 import { signal } from '@preact/signals'
-import { missingSubmissionUuids } from './submission-rows'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
 import { tabs } from './tabs'
@@ -13,11 +13,11 @@ import {
   LOST_RECEIPT_WARNING,
   lostAfterSnapshot,
   matchReceiptsToTranscript,
-  mergeFallbackQueue,
+  retainDeliveryProgress,
   queueRowIdentity,
   queueWatermark,
   needsTextMatch,
-} from '../../shared/submission-queue'
+} from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
 import { jsonlEntriesByTab } from './jsonl'
@@ -170,7 +170,7 @@ function updateSubmission(
   if (originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho && tabPromptReady.value.get(tabId) &&
       !tabActivity.value.get(tabId)?.isWorking && !item.text.trimStart().startsWith('/')) item.sentWhileReady = true
   if (draft) item.draft = { text: draft.text, attachments: draft.attachments.map((a) => ({ ...a })) }
-  if (existing?.committed) item.committed = true
+  retainDeliveryProgress(existing, item)
   // Codex acknowledges delivery before the transcript reaches this view.
   // Even the server's stored UUID can precede the corresponding JSONL batch.
   if (item.state === 'read' && item.originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
@@ -187,7 +187,6 @@ function updateSubmission(
       break
     }
   }
-  item.fallbackQueue = mergeFallbackQueue(existing?.fallbackQueue, data.fallbackQueue)
   if (
     item.committed ||
     item.rejected ||
@@ -302,9 +301,9 @@ function confirmedSubmission(tabId: string, item: Submission, matchedRow?: strin
 export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): void {
   const current = submissions.peek().get(tabId)
   if (!current) return
-  const missing = missingSubmissionUuids(entries, current)
-  const confirmed = (item: Submission) => !item.committed && item.uuid && !missing?.has(item.uuid)
-  const byUuid = missing && current.some(confirmed)
+  const ids = confirmedReceiptIds(entries, current)
+  const confirmed = (item: Submission) => ids.has(item.id)
+  const byUuid = ids.size && current.some(confirmed)
     ? current.map(item => confirmed(item) ? confirmedSubmission(tabId, item) : item)
     : current
   const next = settleFromTranscript(tabId, byUuid)

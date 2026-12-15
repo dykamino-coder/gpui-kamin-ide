@@ -20,7 +20,7 @@
 // host until the user takes it. A draft owner applies each return once
 // (ReturnOnce), whichever tab or client the receipt arrives through.
 import type { SubmissionUpdate } from './submission-queue.js'
-import type { WorkspaceDraft } from './workspace-draft.js'
+import type { WorkspaceDraft } from './wire-types.js'
 
 /** The outcome is known and never reverts. */
 export function isFinal(receipt: SubmissionUpdate): boolean {

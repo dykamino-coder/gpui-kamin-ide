@@ -6,7 +6,7 @@ import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
 import { emptyDraft, type WorkspaceDraft } from '../../shared/workspace-draft'
 import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
-import { ReturnOnce, withReturned, type ReturnedBlock } from '../../shared/submission-lifecycle'
+import { ReturnOnce, withReturned, type ReturnedBlock } from '@kamin/bridge-submissions'
 
 export interface DraftOwner { readonly tabId: string; readonly generation: number }
 interface OwnedValue {
