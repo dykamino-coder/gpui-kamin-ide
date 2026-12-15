@@ -34,6 +34,8 @@ export type ObservedLifecycle =
   | { event: 'Notification'; notificationType: NotificationType; message: string }
   // Bridge expanded a typed user command itself. The matcher is the command name.
   | { event: 'UserPromptExpansion'; commandName: string; commandArgs: string; commandSource: string; prompt: string }
+  // A complete assistant message left for the page (message-display.ts). No matcher.
+  | { event: 'MessageDisplay'; turnId?: string; messageId: string; text: string }
 
 /** The value a declaration's matcher is compared with (Claude Code's per-event matcher field). */
 function matchValue(observed: ObservedLifecycle): string {
@@ -95,6 +97,14 @@ function eventInput(observed: ObservedLifecycle): Record<string, unknown> {
         command_args: observed.commandArgs,
         command_source: observed.commandSource,
         prompt: observed.prompt,
+      }
+    case 'MessageDisplay':
+      return {
+        ...(observed.turnId ? { turn_id: observed.turnId } : {}),
+        message_id: observed.messageId,
+        index: 0,
+        final: true,
+        delta: observed.text,
       }
   }
 }

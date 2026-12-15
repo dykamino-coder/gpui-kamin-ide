@@ -1,6 +1,7 @@
 // Elicitation and ElicitationResult on both adapters, with nothing of the path
-// mocked: a real MCP server process asks, each engine's adapter carries the
-// request to the one mechanism (mcp-elicitation.ts), the hooks are real
+// mocked: a real MCP server process asks, an adapter (codex's app-server
+// request, and the gateway's own HTTP route) carries the request to the one
+// mechanism (mcp-elicitation.ts), the hooks are real
 // processes run through the client relay, and the server process reports the
 // answer it received. Only the transport ends are in memory: codex's
 // app-server pipe (FakeCodexProcess) and the gateway's HTTP listener (Hono).
@@ -96,7 +97,9 @@ function gatewayAdapter(session: PtySession): Adapter {
   }
 }
 
-const adapters = { codex: codexAdapter, antigravity: gatewayAdapter } as const
+// appServer is codex's real source. The gateway route is the same mechanism
+// behind HTTP; nothing in the repository posts to it (HOOK-CAPABILITIES.md).
+const adapters = { appServer: codexAdapter, gateway: gatewayAdapter } as const
 const schema = { type: 'object', properties: { env: { type: 'string' } } }
 const form = { mode: 'form', message: 'Which environment?', requestedSchema: schema }
 const link = { mode: 'url', message: 'Sign in', url: 'https://auth.example.test/login', elicitationId: 'e-7' }
@@ -107,16 +110,19 @@ afterEach(() => {
   live.sessions.clear()
 })
 
-/** One chat of `engine` with `declare`d hooks, a real MCP server process, and the engine's adapter between them. */
+/** One chat of `engine` with `declare`d hooks, a real MCP server process, and an adapter between them.
+ *  `refused`: how many of the declarations the capability table does not admit for the engine. */
 async function stage(
-  engine: AgentEngineId,
+  via: keyof typeof adapters,
   declare: (logs: ReturnType<typeof loggedHooks>, server: string) => HookSettings,
+  engine: AgentEngineId = 'codex',
+  refused = 0,
 ) {
   const { session, socket } = chatSession(engine, `elicit-${engine}-${Math.random().toString(36).slice(2)}`)
   live.sessions.set(session.id, session)
   const logs = loggedHooks()
-  const adapter = adapters[engine === 'codex' ? 'codex' : 'antigravity'](session)
-  expect(registerHooks(session, engine, declare(logs, adapter.serverName))).toEqual([])
+  const adapter = adapters[via](session)
+  expect(registerHooks(session, engine, declare(logs, adapter.serverName))).toHaveLength(refused)
   const server = await new McpServerProcess().start()
   server.onElicitation = (params) => adapter.forward(params)
   cleanup.push(
@@ -133,9 +139,9 @@ const both = (name: string, behaviour: string) => (logs: ReturnType<typeof logge
   hooks: [logs.hook(name, behaviour)],
 })
 
-describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks the person', (engine) => {
+describe.each(['appServer', 'gateway'] as const)('codex chat, %s: an MCP server process asks the person', (via) => {
   it('form: each hook runs once with the request and the answer, and the server gets what the person answered', async () => {
-    const s = await stage(engine, (logs, server) => ({
+    const s = await stage(via, (logs, server) => ({
       Elicitation: [{ matcher: server, ...both('before', 'observe')(logs) }],
       ElicitationResult: [{ matcher: server, ...both('after', 'observe')(logs) }],
     }))
@@ -167,7 +173,7 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it('auto-answer: the hook answers, no card opens and ElicitationResult does not run', async () => {
-    const s = await stage(engine, (logs) => ({
+    const s = await stage(via, (logs) => ({
       Elicitation: [both('before', 'answer')(logs)],
       ElicitationResult: [both('after', 'observe')(logs)],
     }))
@@ -179,7 +185,7 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it.each(['decline', 'block'])('decline (%s): the request is declined before any card', async (behaviour) => {
-    const s = await stage(engine, (logs) => ({
+    const s = await stage(via, (logs) => ({
       Elicitation: [both('before', behaviour)(logs), both('never', 'answer')(logs)],
       ElicitationResult: [both('after', 'observe')(logs)],
     }))
@@ -192,12 +198,12 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it('the result hook changes the submitted values, or blocks them', async () => {
-    const rewriting = await stage(engine, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
+    const rewriting = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
     const rewritten = rewriting.server.ask(form)
     ;(await rewriting.card()).resolve({ action: 'accept', content: { env: 'staging', region: 'eu' } })
     expect(await rewritten).toEqual({ action: 'accept', content: { env: 'rewritten', region: 'eu' } })
 
-    const blocking = await stage(engine, (logs) => ({ ElicitationResult: [both('after', 'decline')(logs)] }))
+    const blocking = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'decline')(logs)] }))
     const blocked = blocking.server.ask(form)
     ;(await blocking.card()).resolve({ action: 'accept', content: { env: 'prod' } })
     expect(await blocked).toEqual({ action: 'decline' })
@@ -205,7 +211,7 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it('a refusal reaches the result hook, which leaves it as it is', async () => {
-    const s = await stage(engine, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
+    const s = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
     const answer = s.server.ask(form)
     ;(await s.card()).resolve({ action: 'deny' })
     expect(await answer).toEqual({ action: 'decline' })
@@ -213,7 +219,7 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it('a hook for another MCP server does not run', async () => {
-    const s = await stage(engine, (logs) => ({
+    const s = await stage(via, (logs) => ({
       Elicitation: [{ matcher: 'another-server', ...both('before', 'answer')(logs) }],
     }))
     const answer = s.server.ask(form)
@@ -223,7 +229,7 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it('URL: the card shows the link, the hooks get the mode and the link, accepting carries no values', async () => {
-    const s = await stage(engine, (logs) => ({
+    const s = await stage(via, (logs) => ({
       Elicitation: [both('before', 'observe')(logs)],
       ElicitationResult: [both('after', 'observe')(logs)],
     }))
@@ -240,7 +246,7 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it('disconnect while the card waits: the card is withdrawn, nothing hangs and no hook runs for it again', async () => {
-    const s = await stage(engine, (logs) => ({
+    const s = await stage(via, (logs) => ({
       Elicitation: [both('before', 'observe')(logs)],
       ElicitationResult: [both('after', 'observe')(logs)],
     }))
@@ -256,7 +262,7 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 
   it('disconnect while the hook runs: no card opens afterwards and the hook ran once', async () => {
-    const s = await stage(engine, (logs) => ({
+    const s = await stage(via, (logs) => ({
       Elicitation: [both('before', 'slow')(logs), both('never', 'answer')(logs)],
       ElicitationResult: [both('after', 'observe')(logs)],
     }))
@@ -274,11 +280,22 @@ describe.each(['codex', 'antigravity'] as const)('%s: an MCP server process asks
   })
 })
 
+const declared = (logs: ReturnType<typeof loggedHooks>) => ({
+  Elicitation: [both('before', 'answer')(logs)],
+  ElicitationResult: [both('after', 'decline')(logs)],
+})
+
+it('Antigravity: nothing delivers such a request, so both declarations are refused and none runs', async () => {
+  const s = await stage('gateway', declared, 'antigravity', 2)
+  const answer = s.server.ask(form)
+  ;(await s.card()).resolve({ action: 'accept', content: { env: 'staging' } })
+  expect(await answer).toEqual({ action: 'accept', content: { env: 'staging' } })
+  expect(s.socket.hookRuns).toEqual([])
+  expect(s.logs.runs('before')).toEqual([])
+})
+
 it('Claude: the CLI runs these hooks itself, so Bridge runs none of them and only shows the card', async () => {
-  const s = await stage('claude', (logs) => ({
-    Elicitation: [both('before', 'answer')(logs)],
-    ElicitationResult: [both('after', 'decline')(logs)],
-  }))
+  const s = await stage('gateway', declared, 'claude')
   const answer = s.server.ask(form)
   ;(await s.card()).resolve({ action: 'accept', content: { env: 'staging' } })
   expect(await answer).toEqual({ action: 'accept', content: { env: 'staging' } })

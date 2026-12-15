@@ -67,6 +67,12 @@ export const RESULT_FIELDS = 'mcp_server_name, action, content, mode, elicitatio
 export const RESULT_DECIDES =
   "replaces the person's action and content, or declines (exit 2, decision:block); not run for a request withdrawn before an answer"
 export const EXPANSION_FIELDS = 'expansion_type (slash_command), command_name, command_args, command_source, prompt'
+export const DISPLAY_SOURCE =
+  "a complete assistant message of the chat's journal left for the page in the live tail; history, a restored chat and a reconnect are replay and are not reported"
+export const DISPLAY_FIELDS =
+  'message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it)'
+export const DISPLAY_LIMIT =
+  'one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; displayContent is not applied: the record has left for the page when the hook runs and the page renders the stored record; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s'
 export const TASK_SOURCE = 'TodoWrite approved through the Bridge gateway, with a stable taskId'
 export const PERMISSION_LIMIT =
   'updatedInput and updatedPermissions are refused; calls allowed or denied by a rule skip the event'

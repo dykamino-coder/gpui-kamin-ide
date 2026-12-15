@@ -118,12 +118,30 @@ Evidence, checked against installed clients on 2026-12-05:
   cancelled: the card is withdrawn, the hook in flight is not started again and
   no ElicitationResult hook runs for it. ChatGPT's source is the app-server's
   `mcpServer/elicitation/request` (an MCP server or app codex runs; a repeated
-  request id still open is the same question). Antigravity's source is an
-  `elicitation/create` request received by the Bridge MCP gateway, matched by
-  the gateway's own name (`bridge`); a server agy runs itself asks in agy's
-  terminal, and a server the Bridge client runs (the `user-tools` servers of
-  every engine, Claude included) asks in the client's own dialog without the
-  server — neither reaches these hooks.
+  request id still open is the same question). Antigravity has no source, so
+  both events are unavailable for it: agy is an MCP client of the Bridge
+  gateway, and MCP sends `elicitation/create` from a server to its client, so
+  agy never posts it to the gateway. The gateway's own `elicitation/create`
+  route uses the same path, but nothing in the repository sends to it. The MCP
+  servers behind the gateway (the `user-tools` servers of every engine, Claude
+  included) run in the Bridge client, whose MCP host
+  (`extension/src/main/mcp/server-elicitation.ts`) answers their question in the
+  client's own dialog: one server process serves every chat of that client, a
+  stdio server's request names no tool call or chat, and no client-to-server
+  message carries the request. The missing component is a relay in the client's
+  MCP host that attributes the request to the chat whose tool call is in flight
+  and hands it to the server (a new client-to-server request); a server agy runs
+  itself is not reported by any of agy's hook callbacks.
+  MessageDisplay (no matcher) runs in `message-display.ts` when a record of the
+  chat's journal with assistant text has left for the page in the live tail
+  (`../pty/session-jsonl-wiring.ts`), once per record id. History, a restored
+  chat, a reconnected page and a re-read rewritten journal are replay and run
+  nothing. The call has the form Claude Code uses without a terminal: one call
+  per complete message (`index` 0, `final` true, `delta` = the whole text);
+  `message_id` is the journal record, `turn_id` the journal record of the prompt
+  that opened the turn when this server run delivered it. `displayContent` is
+  not applied: the record has left for the page when the hook runs, and the
+  page renders the stored record. Subagent messages are not reported.
   UserPromptExpansion (matcher = command name) runs when Bridge itself expands a
   typed user command for an engine without native user commands
   (`../pty/user-components.ts`), once per delivered message. It is not awaited:
@@ -151,9 +169,9 @@ Evidence, checked against installed clients on 2026-12-05:
 | PostCompact            | Native `PostCompact` [C]         | Bridge (codex's compaction item completed) [B]                          | Bridge (agy's compaction step) [B]                                               |
 | PermissionRequest      | Native `PermissionRequest` [C]   | Bridge workspace prompt and plan approval [X,B]                         | Bridge workspace prompt and plan approval [A,B]                                  |
 | PermissionDenied       | Native `PermissionDenied` [C]    | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
-| MessageDisplay         | Native `MessageDisplay` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
-| Elicitation            | Native `Elicitation` [C]         | Bridge (`mcpServer/elicitation/request`; answers before the card) [X,B] | Bridge (`elicitation/create` at the Bridge gateway only) [B]                     |
-| ElicitationResult      | Native `ElicitationResult` [C]   | Bridge (the card's answer; may replace or decline it) [B]               | Bridge (the card's answer; gateway requests only) [B]                            |
+| MessageDisplay         | Native `MessageDisplay` [C]      | Bridge (a complete message left for the page; output not applied) [B]   | Bridge (a complete message left for the page; output not applied) [B]            |
+| Elicitation            | Native `Elicitation` [C]         | Bridge (`mcpServer/elicitation/request`; answers before the card) [X,B] | Unavailable (nothing delivers the request to the server) [A,B]                   |
+| ElicitationResult      | Native `ElicitationResult` [C]   | Bridge (the card's answer; may replace or decline it) [B]               | Unavailable (follows Elicitation) [A,B]                                          |
 | TaskCreated            | Native `TaskCreated` [C]         | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                                        |
 | TaskCompleted          | Native `TaskCompleted` [C]       | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                                        |
 | TeammateIdle           | Native `TeammateIdle` [C]        | Bridge (owned child thread active to idle) [X,B]                        | Bridge (owned child Stop with fullyIdle) [A,B]                                   |
@@ -315,20 +333,20 @@ Generated from the capability table; `hook-table.test.ts` fails when it differs.
 ### MessageDisplay
 
 - **Claude** — native. Source: Claude Code CLI. Fields: turn_id, message_id, index, final, delta. Decides: displayContent replaces the text on screen. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: not implemented: Bridge forwards codex's message stream to the client page, which renders it. The server has no receipt of what was shown, the same record is projected again on reconnect, and displayContent could not change the stored projection.
-- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: not implemented: Bridge projects agy's transcript steps to the client page, which renders them. The server has no receipt of what was shown, the same record is projected again on reconnect, and displayContent could not change the stored projection.
+- **ChatGPT** — bridge. Source: a complete assistant message of the chat's journal left for the page in the live tail; history, a restored chat and a reconnect are replay and are not reported. Fields: message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it). Decides: no. Checked: unit; pending live. Limit: one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; displayContent is not applied: the record has left for the page when the hook runs and the page renders the stored record; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s.
+- **Antigravity** — bridge. Source: a complete assistant message of the chat's journal left for the page in the live tail; history, a restored chat and a reconnect are replay and are not reported. Fields: message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it). Decides: no. Checked: unit; pending live. Limit: one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; displayContent is not applied: the record has left for the page when the hook runs and the page renders the stored record; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s.
 
 ### Elicitation
 
 - **Claude** — native. Source: Claude Code CLI. Fields: mcp_server_name, message, mode, url, elicitation_id, requested_schema. Decides: accept, decline or cancel before the dialog; exit 2 declines. Checked: run by the CLI; Bridge only relays the declaration. Limit: runs for MCP servers the CLI connects to; a server the Bridge client runs asks in the client's own dialog and does not reach the CLI.
-- **ChatGPT** — bridge. Source: codex's mcpServer/elicitation/request: an MCP server or app that codex runs asks the person. Fields: mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema. Decides: accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines. Checked: unit and a real MCP server process; pending live. Limit: codex's device verification requests are declined without a hook.
-- **Antigravity** — bridge. Source: an elicitation/create request received by the Bridge MCP gateway. Fields: mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema; mcp_server_name is the gateway's own name (bridge). Decides: accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines. Checked: unit and a real MCP server process; pending live. Limit: only a request that reaches the Bridge MCP gateway: a server agy runs itself asks in agy's terminal, and a server the Bridge client runs asks in the client's own dialog without the server.
+- **ChatGPT** — bridge. Source: codex's mcpServer/elicitation/request: an MCP server or app that codex runs asks the person. Fields: mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema. Decides: accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines. Checked: unit and a real MCP server process; pending live. Limit: only a server or app codex runs itself: a server the Bridge client runs (the tools behind the Bridge gateway) asks in the client's own dialog and does not reach the server; codex's device verification requests are declined without a hook.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: nothing delivers an MCP server's question of an Antigravity chat to the Bridge server. agy is an MCP client of the Bridge gateway, and MCP sends elicitation/create from a server to its client, so agy never posts it to the gateway (the gateway's elicitation/create route has no sender). The MCP servers behind the gateway run in the Bridge client, whose MCP host answers their elicitation/create in the client's own dialog: one server process serves every chat of that client, a stdio server's request names no tool call or chat, and no client-to-server message carries the request, so the missing component is a relay in the client's MCP host that attributes the request to the chat whose tool call is in flight and hands it to the server. None of agy's hook callbacks reports a question of a server agy runs itself.
 
 ### ElicitationResult
 
 - **Claude** — native. Source: Claude Code CLI. Fields: mcp_server_name, action, content, mode, elicitation_id. Decides: replaces the person's action and content; exit 2 declines. Checked: run by the CLI; Bridge only relays the declaration. Limit: runs for MCP servers the CLI connects to; a server the Bridge client runs asks in the client's own dialog and does not reach the CLI.
 - **ChatGPT** — bridge. Source: the person's answer on the chat card of that request. Fields: mcp_server_name, action, content, mode, elicitation_id. Decides: replaces the person's action and content, or declines (exit 2, decision:block); not run for a request withdrawn before an answer. Checked: unit and a real MCP server process; pending live.
-- **Antigravity** — bridge. Source: the person's answer on the chat card of that request. Fields: mcp_server_name, action, content, mode, elicitation_id. Decides: replaces the person's action and content, or declines (exit 2, decision:block); not run for a request withdrawn before an answer. Checked: unit and a real MCP server process; pending live. Limit: only a request that reaches the Bridge MCP gateway: a server agy runs itself asks in agy's terminal, and a server the Bridge client runs asks in the client's own dialog without the server.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: follows Elicitation: nothing delivers an MCP server's question of an Antigravity chat to the Bridge server. agy is an MCP client of the Bridge gateway, and MCP sends elicitation/create from a server to its client, so agy never posts it to the gateway (the gateway's elicitation/create route has no sender). The MCP servers behind the gateway run in the Bridge client, whose MCP host answers their elicitation/create in the client's own dialog: one server process serves every chat of that client, a stdio server's request names no tool call or chat, and no client-to-server message carries the request, so the missing component is a relay in the client's MCP host that attributes the request to the chat whose tool call is in flight and hands it to the server. None of agy's hook callbacks reports a question of a server agy runs itself.
 
 ### TaskCreated
 

@@ -9,8 +9,11 @@ const AGY_OUTPUT =
   "agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior"
 const TOOL = 'toolCall id, name and args as tool_use_id, tool_name and tool_input'
 const NOT_APPLIED = 'Bridge observes it after agy: the output is not applied'
-const GATEWAY_ONLY =
-  "only a request that reaches the Bridge MCP gateway: a server agy runs itself asks in agy's terminal, and a server the Bridge client runs asks in the client's own dialog without the server"
+// The hook mechanism is engine-neutral
+// (core/pty/mcp-elicitation.ts), but no component hands it a request of an
+// Antigravity chat.
+const NO_ELICITATION =
+  "nothing delivers an MCP server's question of an Antigravity chat to the Bridge server. agy is an MCP client of the Bridge gateway, and MCP sends elicitation/create from a server to its client, so agy never posts it to the gateway (the gateway's elicitation/create route has no sender). The MCP servers behind the gateway run in the Bridge client, whose MCP host answers their elicitation/create in the client's own dialog: one server process serves every chat of that client, a stdio server's request names no tool call or chat, and no client-to-server message carries the request, so the missing component is a relay in the client's MCP host that attributes the request to the chat whose tool call is in flight and hands it to the server. None of agy's hook callbacks reports a question of a server agy runs itself"
 
 function native(source: string, fields: string, limit?: string): HookCell {
   return { mode: 'native', source, fields, decides: AGY_OUTPUT, verified: UNIT, ...(limit ? { limit } : {}) }
@@ -66,23 +69,9 @@ export const ANTIGRAVITY_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     c.PERMISSION_LIMIT,
   ),
   PermissionDenied: unavailable(c.NO_CLASSIFIER),
-  MessageDisplay: unavailable(
-    "not implemented: Bridge projects agy's transcript steps to the client page, which renders them. The server has no receipt of what was shown, the same record is projected again on reconnect, and displayContent could not change the stored projection",
-  ),
-  Elicitation: bridge(
-    'an elicitation/create request received by the Bridge MCP gateway',
-    `${c.ELICITATION_FIELDS}; mcp_server_name is the gateway's own name (bridge)`,
-    c.ELICITATION_DECIDES,
-    c.REAL_PENDING,
-    GATEWAY_ONLY,
-  ),
-  ElicitationResult: bridge(
-    "the person's answer on the chat card of that request",
-    c.RESULT_FIELDS,
-    c.RESULT_DECIDES,
-    c.REAL_PENDING,
-    GATEWAY_ONLY,
-  ),
+  MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'no', c.UNIT_PENDING, c.DISPLAY_LIMIT),
+  Elicitation: unavailable(NO_ELICITATION),
+  ElicitationResult: unavailable(`follows Elicitation: ${NO_ELICITATION}`),
   TaskCreated: bridge(c.TASK_SOURCE, 'task_id, task_subject', 'a block stops the whole replacement', UNIT),
   TaskCompleted: bridge(
     c.TASK_SOURCE,

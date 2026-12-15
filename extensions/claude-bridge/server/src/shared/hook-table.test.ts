@@ -63,12 +63,12 @@ describe('hook capability table', () => {
   it('counts what each engine runs of the 31 CLI events', () => {
     expect(CLI_HOOK_EVENTS).toHaveLength(31)
     expect([count('claude', 'native'), count('claude', 'bridge'), count('claude', 'unavailable')]).toEqual([31, 0, 0])
-    expect([count('codex', 'native'), count('codex', 'bridge'), count('codex', 'unavailable')]).toEqual([0, 20, 11])
+    expect([count('codex', 'native'), count('codex', 'bridge'), count('codex', 'unavailable')]).toEqual([0, 21, 10])
     expect([
       count('antigravity', 'native'),
       count('antigravity', 'bridge'),
       count('antigravity', 'unavailable'),
-    ]).toEqual([7, 13, 11])
+    ]).toEqual([7, 12, 12])
     for (const engine of engines) expect(count(engine, 'bridge', BRIDGE_HOOK_EVENTS), engine).toBe(5)
   })
 
