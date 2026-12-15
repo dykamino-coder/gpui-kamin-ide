@@ -16,6 +16,21 @@ it('does not hide a main send behind an agentId-only child row', () => {
   expect(pendingSubmissionRows([row({ agentId: 'child' })], [send('one')])).toHaveLength(1)
 })
 
+it.each(['agentId', 'subagentId', 'isSidechain', 'isMeta'])('a %s record hides no main send, by text or by UUID', (flag) => {
+  const child = row({ [flag]: flag.endsWith('Id') ? 'child' : true })
+  expect(pendingSubmissionRows([child], [send('one')])).toHaveLength(1)
+  expect(pendingSubmissionRows([child], [send('one', { uuid: 'stored' })])).toHaveLength(1)
+})
+
+it('checks a known UUID before text', () => {
+  expect(pendingSubmissionRows([row({ message: { content: 'CLI transformed' } })], [send('one', { uuid: 'stored' })])).toEqual([])
+  expect(pendingSubmissionRows([row({ uuid: 'other' })], [send('one', { uuid: 'stored' })])).toHaveLength(1)
+})
+
+it('one record hides one of two identical sends', () => {
+  expect(pendingSubmissionRows([row()], [send('one'), send('two')]).map(item => item.submissionId)).toEqual(['two'])
+})
+
 it('does not let the second identical send claim the first send matchedRow', () => {
   const first = send('one', { committed: true, matchedRow: 'uuid:stored' })
   expect(pendingSubmissionRows([row()], [first, send('two')]).map(item => item.submissionId)).toEqual(['two'])
