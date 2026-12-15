@@ -1,12 +1,19 @@
 import { withoutBridgeContext } from './bridge-context.js'
 import { matchSubmissionQueue, type LocalQueueItem, type QueueEntry } from './submission-match.js'
-export { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueueItem, type QueueEntry } from './submission-match.js'
+export {
+  matchSubmissionQueue,
+  queueRowIdentity,
+  queueWatermark,
+  type LocalQueueItem,
+  type QueueEntry,
+} from './submission-match.js'
 
 /** Sent with a submission: the composer draft that produced it. */
 export interface SubmissionContext {
-  original?: import('./workspace-draft.js').WorkspaceDraft
+  original?: import('./wire-types.js').WorkspaceDraft
 }
 export interface SubmissionUpdate {
+  engine?: string
   /** A refusal its chat's input could not take back: the host keeps it whole
    *  (claimed through claimRefusalRestores) and views offer it back. */
   kept?: { bytes: number } | null
@@ -14,7 +21,7 @@ export interface SubmissionUpdate {
   preview?: string
   /** The preview is the start of a longer text: the host gives the whole by id (submission:draft). */
   truncated?: boolean
-  navigation?: import('./navigation.js').NavigationPanel
+  navigation?: import('./wire-types.js').NavigationPanel
   /** Local CLI output, without a model turn or terminal panel. */
   actionRejected?: boolean
   localResponse?: string
@@ -29,13 +36,13 @@ export interface SubmissionUpdate {
    *  once, whichever view receives the refusal (see refusal restores). */
   rejected?: boolean
   /** The refused draft (text and attachments) when the server knew it. */
-  restore?: import('./workspace-draft.js').WorkspaceDraft
+  restore?: import('./wire-types.js').WorkspaceDraft
   /** Historical state on reconnect/repeated submit; never restores a draft. */
   snapshot?: boolean
   /** Delivery confirmed: the host observed the stored UUID, or the server saw
    *  the CLI complete a terminal command. Survives eviction from replay windows. */
   committed?: boolean
-  /** Browser host сохраняет курсор legacy queue независимо от страниц. */
+  /** Browser host СЃРѕС…СЂР°РЅСЏРµС‚ РєСѓСЂСЃРѕСЂ legacy queue РЅРµР·Р°РІРёСЃРёРјРѕ РѕС‚ СЃС‚СЂР°РЅРёС†. */
   fallbackQueue?: {
     afterOrd: number
     enqueuedAt: number
@@ -62,7 +69,7 @@ export interface SubmissionUpdate {
   known?: string[]
 }
 
-// Поздний receipt не должен возвращать очередь после Escape или принятого JSONL.
+// РџРѕР·РґРЅРёР№ receipt РЅРµ РґРѕР»Р¶РµРЅ РІРѕР·РІСЂР°С‰Р°С‚СЊ РѕС‡РµСЂРµРґСЊ РїРѕСЃР»Рµ Escape РёР»Рё РїСЂРёРЅСЏС‚РѕРіРѕ JSONL.
 export function retainDeliveryProgress(previous: SubmissionUpdate | undefined, receipt: SubmissionUpdate): void {
   if (previous?.committed) receipt.committed = true
   receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue)
@@ -142,10 +149,17 @@ export function matchReceiptsToTranscript(
     const queue = receipt.fallbackQueue
     if (!needsTextMatch(receipt, owner)) continue
     if (queue && receipt.state === 'fallback') {
-      items.push({ id: receipt.id, content: receipt.text ?? '', afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt })
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text ?? '',
+        afterOrd: queue.afterOrd,
+        enqueuedAt: queue.enqueuedAt,
+      })
     } else {
       items.push({
         id: receipt.id,
+        engine: receipt.engine,
         content: receipt.text!,
         enqueuedAt: 0,
         afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,

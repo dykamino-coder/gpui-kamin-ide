@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
+COPY packages packages
 COPY src/ui/package.json src/ui/package-lock.json src/ui/
 
 RUN npm ci --no-audit --no-fund
@@ -110,6 +111,7 @@ WORKDIR /app
 COPY --from=builder --chown=bridge:bridge /app/node_modules ./node_modules
 COPY --from=builder --chown=bridge:bridge /app/dist ./dist
 COPY --from=builder --chown=bridge:bridge /app/src ./src
+COPY --from=builder --chown=bridge:bridge /app/packages ./packages
 COPY --from=builder --chown=bridge:bridge /app/bin ./bin
 COPY --from=builder --chown=bridge:bridge /app/package.json /app/package-lock.json /app/tsconfig.json ./
 COPY --chown=bridge:bridge --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh

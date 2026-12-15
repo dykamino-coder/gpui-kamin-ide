@@ -1,4 +1,4 @@
-import type { SubmissionUpdate } from './submission-queue.js'
+import type { SubmissionUpdate } from '../../server/packages/submission-contract/index.js'
 
 /** Apply the same ordering before returning a draft on the host and before
  * updating a page. A kept-draft notice resolves a separate user action. */

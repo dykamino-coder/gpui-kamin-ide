@@ -1,26 +1,31 @@
 import { withoutBridgeContext } from './bridge-context.js'
-import { isMainTranscriptRow, mainPromptText, normalizePrompt as norm, type TranscriptScope } from '../../server/src/shared/prompt-text.js'
+import { isMainTranscriptRow, mainPromptText, normalizePrompt as norm, type TranscriptScope } from './prompt-text.js'
 
 export interface LocalQueueItem {
   id: string
+  uuid?: string
+  engine?: string
   content: string
   enqueuedAt: number
-  /** Только строки после этой позиции могут подтвердить отправку. */
+  /** РўРѕР»СЊРєРѕ СЃС‚СЂРѕРєРё РїРѕСЃР»Рµ СЌС‚РѕР№ РїРѕР·РёС†РёРё РјРѕРіСѓС‚ РїРѕРґС‚РІРµСЂРґРёС‚СЊ РѕС‚РїСЂР°РІРєСѓ. */
   afterOrd: number
-  /** Browser queue отображает решение host, desktop использует локальный matcher. */
+  /** Browser queue РѕС‚РѕР±СЂР°Р¶Р°РµС‚ СЂРµС€РµРЅРёРµ host, desktop РёСЃРїРѕР»СЊР·СѓРµС‚ Р»РѕРєР°Р»СЊРЅС‹Р№ matcher. */
   hostOwned?: boolean
   /** Server time (ms): a row with an older CLI timestamp cannot confirm it. */
   notBefore?: number
+  requireUuid?: boolean
   requireOrdinal?: boolean
 }
 
 export interface QueueEntry extends TranscriptScope {
   type: string
+  submissionId?: string
+  engine?: string
   uuid?: string
   _ord?: number
   timestamp?: string
   content?: unknown
-  message?: { content: unknown }
+  message?: { content?: unknown }
   attachment?: { type?: string; prompt?: string }
 }
 
@@ -35,7 +40,7 @@ export function queueRowIdentity(row: QueueEntry): string | undefined {
 
 function attachmentOnly(content: string): boolean {
   const lines = content.trim().split(/\r?\n/)
-  return lines.every(line => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()))
+  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()))
 }
 
 const IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i
@@ -66,7 +71,8 @@ type QueueRow = {
 // Positions are sorted, but timestamps and ordinal cutoffs can differ for
 // adjacent submissions. Skip only the prefix already claimed by earlier items.
 function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem): QueueRow | undefined {
-  let lo = 0, hi = rows.length
+  let lo = 0,
+    hi = rows.length
   while (lo < hi) {
     const mid = (lo + hi) >>> 1
     if (rows[mid]!.position < cursor) lo = mid + 1
@@ -75,14 +81,18 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem): 
   for (; lo < rows.length; lo++) {
     const row = rows[lo]!
     if (!(row.ord > item.afterOrd) || (item.requireOrdinal && typeof row.entry._ord !== 'number')) continue
+    if (item.requireUuid && !row.entry.uuid) continue
+    if (item.uuid && row.entry.uuid !== item.uuid) continue
+    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue
+    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue
     // The server and CLI can round the same instant differently.
     if (item.notBefore !== undefined && Number.isFinite(row.ts) && row.ts < item.notBefore - 2000) continue
     return row
   }
 }
 
-/** Один matcher для desktop queue и headless host; системные notices и
- * tool_result не подтверждают отправку. Одна строка принимает только один item.
+/** РћРґРёРЅ matcher РґР»СЏ desktop queue Рё headless host; СЃРёСЃС‚РµРјРЅС‹Рµ notices Рё
+ * tool_result РЅРµ РїРѕРґС‚РІРµСЂР¶РґР°СЋС‚ РѕС‚РїСЂР°РІРєСѓ. РћРґРЅР° СЃС‚СЂРѕРєР° РїСЂРёРЅРёРјР°РµС‚ С‚РѕР»СЊРєРѕ РѕРґРёРЅ item.
  * A slash command is confirmed only by a row recording that same command, never
  * by position: an empty command-output row cannot acknowledge an arbitrary item. */
 export function matchSubmissionQueue(
@@ -97,13 +107,16 @@ export function matchSubmissionQueue(
   const attachments: QueueRow[] = []
   // Index only requested keys. Never keep normalized copies of unrelated
   // large messages alive while walking the rest of the transcript.
-  const pending = items.map(item => {
-    const text = norm(item.content)
-    const command = typedCommand(item.content)
+  const pending = items.map((item) => {
+    const text = item.uuid ? '' : norm(item.content)
+    const command = item.uuid ? undefined : typedCommand(item.content)
     rows.set(text, [])
     if (command !== undefined) commands.set(command, [])
     return { item, text, command }
   })
+  const identities = new Map<string, QueueRow[]>()
+  for (const { item } of pending) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, [])
+  const textFallback = items.some((item) => !item.uuid)
   const seen = new Set<string>()
   for (const [position, entry] of entries.entries()) {
     const identity = queueRowIdentity(entry)
@@ -112,6 +125,13 @@ export function matchSubmissionQueue(
     const ord = entry._ord ?? Number.MAX_SAFE_INTEGER
     // Keep old identities above: replay can repeat a UUID with a newer ordinal.
     if (ord <= oldest) continue
+    const key = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`
+    const direct = identities.get(key) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : undefined)
+    if (direct && mainPromptText(entry) !== undefined) {
+      direct.push({ entry, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN })
+      continue
+    }
+    if (entry.submissionId || !textFallback) continue
     let text: string
     let command: string | undefined
     let repeated: string | undefined
@@ -119,8 +139,12 @@ export function matchSubmissionQueue(
       const prompt = mainPromptText(entry)
       if (prompt === undefined) continue
       text = norm(prompt)
-    } else if (entry.type === 'system' && isMainTranscriptRow(entry) &&
-        typeof entry.content === 'string' && /<command-name>/i.test(entry.content)) {
+    } else if (
+      entry.type === 'system' &&
+      isMainTranscriptRow(entry) &&
+      typeof entry.content === 'string' &&
+      /<command-name>/i.test(entry.content)
+    ) {
       text = norm(entry.content)
       command = recordedCommand(entry.content)
     } else if (entry.type === 'user') {
@@ -132,8 +156,13 @@ export function matchSubmissionQueue(
       command = recordedCommand(visible)
       text = norm(visible)
       // Duplicated text blocks are still one user row, never two receipts.
-      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === 'string' &&
-          content.every(block => block?.type === 'text' && block.text === content[0].text)) {
+      if (
+        !command &&
+        Array.isArray(content) &&
+        content.length > 1 &&
+        typeof content[0]?.text === 'string' &&
+        content.every((block) => block?.type === 'text' && block.text === content[0].text)
+      ) {
         repeated = norm(content[0].text)
       }
     } else continue
@@ -150,16 +179,35 @@ export function matchSubmissionQueue(
   }
   const matches: Array<{ item: LocalQueueItem; entry: QueueEntry }> = []
   let cursor = 0
-  for (const { item, text, command } of pending) {
-    let match = firstEligible(rows.get(text)!, cursor, item)
-    if (command !== undefined) {
-      const echo = firstEligible(commands.get(command)!, cursor, item)
-      if (echo && (!match || echo.position < match.position)) match = echo
+  const used = new Set<number>()
+  const directMatches = new Map<LocalQueueItem, QueueRow>()
+  // Reserve explicit identities before any text fallback can steal their rows.
+  for (const { item } of pending) {
+    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? []
+    const match = firstEligible(
+      candidates.filter((row) => !used.has(row.position)),
+      0,
+      item,
+    )
+    if (match) {
+      directMatches.set(item, match)
+      used.add(match.position)
     }
-    if (!match && attachments.length && attachmentOnly(item.content)) match = firstEligible(attachments, cursor, item)
+  }
+  for (const { item, text, command } of pending) {
+    let match = directMatches.get(item)
+    const available = (rows: QueueRow[]) => rows.filter((row) => !used.has(row.position))
+    if (!match && !item.uuid) match = firstEligible(available(rows.get(text)!), cursor, item)
+    if (!match && !item.uuid && command !== undefined) {
+      const echo = firstEligible(available(commands.get(command)!), cursor, item)
+      if (echo) match = echo
+    }
+    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
+      match = firstEligible(available(attachments), cursor, item)
     if (match) {
       matches.push({ item, entry: match.entry })
-      cursor = match.position + 1
+      used.add(match.position)
+      if (!directMatches.has(item)) cursor = match.position + 1
     }
   }
   return matches

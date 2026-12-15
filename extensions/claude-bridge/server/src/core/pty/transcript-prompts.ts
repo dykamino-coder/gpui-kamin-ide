@@ -1,7 +1,7 @@
 // Which transcript records are stored prompts, and whether one stores a given text.
 // The same rows and the same comparison as the clients' queue matcher
-// (webview/shared/submission-queue.ts), so a receipt and the transcript agree.
-import { mainPromptText, normalizePrompt } from '../../shared/prompt-text'
+// (the public submission contract), so a receipt and the transcript agree.
+import { mainPromptText, normalizePrompt } from '../../../packages/submission-contract/index'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
 export { normalizePrompt }

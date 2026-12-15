@@ -1,38 +1,12 @@
-import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
-import { mainPromptText } from '../../../server/src/shared/prompt-text'
-import { withoutBridgeContext } from '../../shared/bridge-context'
+import { confirmedReceiptIds, matchSubmissionQueue } from '../../../server/packages/submission-contract/index'
 import type { JsonlEntryData } from '../types/jsonl'
 import type { Submission } from './submissions'
 
-// The store may deliver a user's row before the receipt with its UUID.
-// Suppress just the extra copy for this render. Never settle delivery by text.
-function claimEcho(entries: JsonlEntryData[], item: Submission, claimed: Set<string>): boolean {
-  for (const row of entries) {
-    if (row.type !== 'user' || !row.uuid || claimed.has(row.uuid)) continue
-    if (row._ord === undefined || row._ord <= (item.afterOrd ?? -1)) continue
-    if (row.engine && row.engine !== item.engine) continue
-    if (row.submissionId && row.submissionId !== item.id) continue
-    const text = mainPromptText(row)
-    if (text === undefined || withoutBridgeContext(text) !== item.text) continue
-    claimed.add(row.uuid)
-    return true
-  }
-  return false
-}
-
-// Keep the lookup proportional to outstanding receipts, even on a large replay.
-// Recent rows usually answer every receipt within the last few entries.
+// Rendering may hide a copy; it never commits delivery.
 export function missingSubmissionUuids(entries: JsonlEntryData[], items: Submission[]) {
-  let missing: Set<string> | undefined
-  for (const item of items) {
-    if (item.uuid && !item.committed) (missing ??= new Set()).add(item.uuid)
-  }
-  if (!missing) return
-  for (let i = entries.length - 1; i >= 0 && missing.size; i--) {
-    const uuid = entries[i]!.uuid
-    if (uuid) missing.delete(uuid)
-  }
-  return missing
+  const confirmed = confirmedReceiptIds(entries, items)
+  const waiting = items.filter(item => item.uuid && !item.committed)
+  return waiting.length ? new Set(waiting.filter(item => !confirmed.has(item.id)).map(item => item.uuid!)) : undefined
 }
 
 function precedesReply(item: Submission): boolean {
@@ -41,19 +15,26 @@ function precedesReply(item: Submission): boolean {
 }
 
 export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submission[]): JsonlEntryData[] {
-  let missing: Set<string> | undefined
+  let confirmed: Set<string> | undefined
   let claimed: Set<string> | undefined
   return items
     .filter(item => {
       if (item.localResponse !== undefined) return true
       if (item.committed || item.state === 'cancelled' || item.state === 'fallback') return false
       if (item.uuid) {
-        missing ??= missingSubmissionUuids(entries, items)
-        return missing?.has(item.uuid)
+        confirmed ??= confirmedReceiptIds(entries, items)
+        return !confirmed.has(item.id)
       }
-      if (capabilitiesOf(item.engine)?.reconcileEarlyEcho && precedesReply(item)) {
-        claimed ??= new Set(items.flatMap(other => other.uuid ? [other.uuid] : []))
-        return !claimEcho(entries, item, claimed)
+      if (precedesReply(item)) {
+        claimed ??= new Set(items.flatMap(other => [
+          ...(other.uuid ? [`uuid:${other.uuid}`] : []), ...(other.matchedRow ? [other.matchedRow] : []),
+        ]))
+        const matches = matchSubmissionQueue([{ id: item.id, content: item.text, engine: item.engine,
+          afterOrd: item.afterOrd ?? -1, enqueuedAt: 0, requireOrdinal: true }], entries, claimed)
+        const match = matches[0]?.entry
+        if (match?.uuid) claimed.add(`uuid:${match.uuid}`)
+        else if (match?._ord !== undefined) claimed.add(`ord:${match._ord}`)
+        return !match
       }
       return true
     })

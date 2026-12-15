@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { SubmissionUpdate } from '../../webview/shared/submission-queue.js'
+import type { SubmissionUpdate } from '../../server/packages/submission-contract/index.js'
 import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from './transcript-claims.js'
 import { workspaceScope } from './workspace-credentials.js'
 

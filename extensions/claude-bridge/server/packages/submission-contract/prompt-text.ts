@@ -1,5 +1,7 @@
+import { withoutBridgeContext } from './bridge-context.js'
+
 // The Claude CLI can store pasted input inside a wrapper:
-//   <pasted_content id="9459">\n…text…\n</pasted_content id="9459">
+//   <pasted_content id="9459">\nвЂ¦textвЂ¦\n</pasted_content id="9459">
 // The wrapper is the CLI's record of how the text arrived, not part of what the
 // user wrote. The chat and the queue matcher compare and show the text alone.
 // Shared by the CLI receipt tracker, webview and browser workspace host.
@@ -14,7 +16,10 @@ export function withoutPasteWrapper(text: string): string {
 
 // Compare the whole prompt. A preview or common prefix is not a receipt.
 export function normalizePrompt(text: string): string {
-  return withoutPasteWrapper(text).replace(/\s+/g, ' ').trim()
+  const visible = withoutPasteWrapper(withoutBridgeContext(text)).trim()
+  // Most transcript text already has canonical spaces. Avoid rebuilding every
+  // word of a large historical prompt just to compare it with one pending send.
+  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, ' ') : visible
 }
 
 export interface TranscriptScope {

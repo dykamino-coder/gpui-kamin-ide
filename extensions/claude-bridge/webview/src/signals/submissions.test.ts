@@ -306,7 +306,7 @@ describe('submission transcript identity', () => {
   })
   it('keeps identical queued prose separate and collapses only the acknowledged UUID', () => {
     for (const id of ['one', 'two', 'three']) receiveSubmission('tab', { id, text: 'same', state: 'queued' })
-    const row = { type: 'attachment', uuid: 'stored-two' } as JsonlEntryData
+    const row = { type: 'user', uuid: 'stored-two', message: { content: 'same' } } as JsonlEntryData
     receiveSubmission('tab', { id: 'two', state: 'read', uuid: row.uuid })
     const items = submissions.value.get('tab')!
     expect(pendingSubmissionRows([row], items).map((row) => row.submissionId)).toEqual(['one', 'three'])
@@ -319,7 +319,7 @@ describe('submission transcript identity', () => {
       state: 'read',
       uuid: 'stored',
     })
-    noteSubmissionRows('tab', [{ uuid: 'stored' } as JsonlEntryData])
+    noteSubmissionRows('tab', [{ type: 'user', uuid: 'stored', message: { content: 'sent' } } as JsonlEntryData])
     expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
   })
   it('matches early Codex rows one-to-one while waiting for the authoritative UUID', () => {

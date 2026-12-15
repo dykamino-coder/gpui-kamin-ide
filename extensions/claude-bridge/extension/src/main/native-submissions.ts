@@ -19,7 +19,7 @@ import {
   type SubmissionState,
   type SubmissionStorage,
 } from '../../../workspace/src/submission-state'
-import type { QueueEntry } from '../../../webview/shared/submission-queue'
+import type { QueueEntry } from '../../../server/packages/submission-contract/index'
 import type { DraftRef } from '../../../workspace/src/submission-window'
 
 /** Same scope as the drafts: the profile's server and token. */

@@ -70,6 +70,7 @@
   },
   "files": [
     "bin/",
+    "packages/submission-contract/",
     "src/",
     "dist/dashboard/",
     "README.md"

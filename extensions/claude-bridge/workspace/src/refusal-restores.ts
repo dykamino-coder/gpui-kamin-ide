@@ -2,7 +2,7 @@
 // message back into it. No page has to be open or to survive until the refusal
 // arrives: every page sees the result as an ordinary draft change.
 import { withReturned, type ReturnedBlock } from '../../webview/shared/draft-return.js'
-import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
+import { withoutBridgeContext } from '../../server/packages/submission-contract/index.js'
 import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
 import type { WorkspaceDrafts } from './draft-state.js'
 import type { DraftReturn } from './draft-recovery.js'

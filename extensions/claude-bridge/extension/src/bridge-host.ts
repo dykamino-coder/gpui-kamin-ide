@@ -60,7 +60,7 @@ import { registerSyncIPC } from "./main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "./incident-diagnostics"
 import { InvokeDiagnostics } from './invoke-diagnostics'
 import { initBridgeState } from './main/bridge-state'
-import { eventForView, type QueueEntry } from '../../webview/shared/submission-queue'
+import { eventForView, type QueueEntry } from '../../server/packages/submission-contract/index'
 import { postsFor } from '../../browser-client/src/message-parts'
 
 /** KaminIDE gives up on a post its page did not acknowledge after 10 s; a

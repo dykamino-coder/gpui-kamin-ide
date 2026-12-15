@@ -12,7 +12,7 @@ export type ClientMessage =
       type: 'session:submitText'
       data: string
       submissionId?: string
-      submissionContext?: import('./submission-queue').SubmissionContext
+      submissionContext?: import('../../server/packages/submission-contract/index').SubmissionContext
     }
   | {
       type: 'session:submission-action'
