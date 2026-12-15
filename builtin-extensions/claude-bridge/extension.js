@@ -58059,109 +58059,6 @@ var WorkspaceDrafts = class {
   }
 };
 
-// ../webview/shared/submission-lifecycle.ts
-function endSubmission(receipt, how) {
-  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
-  switch (how.end) {
-    case "delivered":
-      return { ...receipt, committed: true };
-    case "returned":
-      return {
-        ...receipt,
-        state: "cancelled",
-        rejected: true,
-        cancelable: false,
-        retryable: false,
-        warning: how.warning,
-        ...how.restore ? { restore: how.restore } : {}
-      };
-    case "unconfirmed":
-      return {
-        ...receipt,
-        state: "uncertain",
-        cancelable: !!how.cancel,
-        ...how.retry ? { retryable: true } : {},
-        warning: how.warning
-      };
-    case "withdrawn":
-      return { ...receipt, state: "cancelled", retryable: false, cancelable: false, warning: void 0 };
-  }
-}
-function obsoleteSubmission(previous, next) {
-  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
-  if (previous.committed || previous.fallbackQueue?.consumed) {
-    if (next.rejected || next.state === "cancelled") return true;
-    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native") return true;
-  }
-  if (previous.rejected || previous.state === "cancelled") return true;
-  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
-}
-function reconcileReturn(receipt, kind) {
-  if (!kind || receipt.committed) return;
-  if (kind === "queue") {
-    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-  } else {
-    receipt.state = "cancelled";
-    receipt.rejected = true;
-    receipt.kept = null;
-  }
-}
-var join5 = (a, b) => a && b ? `${a}
-${b}` : a || b;
-function withReturned(draft, returned, block) {
-  const continues = !!block && block.attachments <= draft.attachments.length && (!block.text || draft.text === block.text || draft.text[block.text.length] === "\n" && draft.text.startsWith(block.text));
-  const head = continues ? block.text : "";
-  let rest = draft.text.slice(head.length);
-  if (head && rest.startsWith("\n")) rest = rest.slice(1);
-  const at = continues ? block.attachments : 0;
-  let attachments = draft.attachments;
-  if (returned.attachments.length) {
-    const held = new Set(attachments.map((item) => item.path));
-    const fresh = returned.attachments.filter((item) => {
-      if (held.has(item.path)) return false;
-      held.add(item.path);
-      return true;
-    });
-    if (fresh.length) attachments = [...attachments.slice(0, at), ...fresh, ...attachments.slice(at)];
-  }
-  const text2 = join5(head, returned.text);
-  return {
-    draft: { text: join5(text2, rest), attachments },
-    block: { text: text2, attachments: at + (attachments.length - draft.attachments.length) }
-  };
-}
-var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
-var NEWER_INPUT = "the input holds what was written after this message was sent";
-function returnInto(draft, returned, block, asked, unedited = false) {
-  if (!asked) {
-    if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: "held" };
-    const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments;
-    const empty4 = !draft.text.trim() && !draft.attachments.length;
-    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
-    if (empty4 && draft.text) draft = { text: "", attachments: draft.attachments };
-  }
-  return { verdict: "put", ...withReturned(draft, returned, block) };
-}
-var ReturnOnce = class {
-  constructor(limit = 4096) {
-    this.limit = limit;
-  }
-  limit;
-  taken = /* @__PURE__ */ new Map();
-  /** True the first time this owner sees this return. */
-  take(owner, id) {
-    const key2 = JSON.stringify([owner, id]);
-    if (this.taken.has(key2)) return false;
-    this.taken.set(key2, owner);
-    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
-    return true;
-  }
-  /** The owner is gone (its tab closed): its ids may be used again. */
-  forget(owner) {
-    for (const [key2, held] of this.taken) if (held === owner) this.taken.delete(key2);
-  }
-};
-
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
 var CLOSE = "</bridge-context>";
@@ -58412,6 +58309,109 @@ function matchReceiptsToTranscript(receipts, entries2, consumed, owner) {
   }
   return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
 }
+
+// ../packages/submission-contract/submission-lifecycle.ts
+function endSubmission(receipt, how) {
+  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
+  switch (how.end) {
+    case "delivered":
+      return { ...receipt, committed: true };
+    case "returned":
+      return {
+        ...receipt,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        retryable: false,
+        warning: how.warning,
+        ...how.restore ? { restore: how.restore } : {}
+      };
+    case "unconfirmed":
+      return {
+        ...receipt,
+        state: "uncertain",
+        cancelable: !!how.cancel,
+        ...how.retry ? { retryable: true } : {},
+        warning: how.warning
+      };
+    case "withdrawn":
+      return { ...receipt, state: "cancelled", retryable: false, cancelable: false, warning: void 0 };
+  }
+}
+function obsoleteSubmission(previous, next) {
+  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
+  if (previous.committed || previous.fallbackQueue?.consumed) {
+    if (next.rejected || next.state === "cancelled") return true;
+    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native") return true;
+  }
+  if (previous.rejected || previous.state === "cancelled") return true;
+  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
+}
+function reconcileReturn(receipt, kind) {
+  if (!kind || receipt.committed) return;
+  if (kind === "queue") {
+    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
+  } else {
+    receipt.state = "cancelled";
+    receipt.rejected = true;
+    receipt.kept = null;
+  }
+}
+var join5 = (a, b) => a && b ? `${a}
+${b}` : a || b;
+function withReturned(draft, returned, block) {
+  const continues = !!block && block.attachments <= draft.attachments.length && (!block.text || draft.text === block.text || draft.text[block.text.length] === "\n" && draft.text.startsWith(block.text));
+  const head = continues ? block.text : "";
+  let rest = draft.text.slice(head.length);
+  if (head && rest.startsWith("\n")) rest = rest.slice(1);
+  const at = continues ? block.attachments : 0;
+  let attachments = draft.attachments;
+  if (returned.attachments.length) {
+    const held = new Set(attachments.map((item) => item.path));
+    const fresh = returned.attachments.filter((item) => {
+      if (held.has(item.path)) return false;
+      held.add(item.path);
+      return true;
+    });
+    if (fresh.length) attachments = [...attachments.slice(0, at), ...fresh, ...attachments.slice(at)];
+  }
+  const text2 = join5(head, returned.text);
+  return {
+    draft: { text: join5(text2, rest), attachments },
+    block: { text: text2, attachments: at + (attachments.length - draft.attachments.length) }
+  };
+}
+var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
+var NEWER_INPUT = "the input holds what was written after this message was sent";
+function returnInto(draft, returned, block, asked, unedited = false) {
+  if (!asked) {
+    if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: "held" };
+    const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments;
+    const empty4 = !draft.text.trim() && !draft.attachments.length;
+    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
+    if (empty4 && draft.text) draft = { text: "", attachments: draft.attachments };
+  }
+  return { verdict: "put", ...withReturned(draft, returned, block) };
+}
+var ReturnOnce = class {
+  constructor(limit = 4096) {
+    this.limit = limit;
+  }
+  limit;
+  taken = /* @__PURE__ */ new Map();
+  /** True the first time this owner sees this return. */
+  take(owner, id) {
+    const key2 = JSON.stringify([owner, id]);
+    if (this.taken.has(key2)) return false;
+    this.taken.set(key2, owner);
+    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
+    return true;
+  }
+  /** The owner is gone (its tab closed): its ids may be used again. */
+  forget(owner) {
+    for (const [key2, held] of this.taken) if (held === owner) this.taken.delete(key2);
+  }
+};
 
 // ../packages/submission-contract/receipt-identities.ts
 function confirmedReceiptIds(entries2, receipts, consumed) {
