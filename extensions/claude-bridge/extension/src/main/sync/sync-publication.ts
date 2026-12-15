@@ -1,6 +1,8 @@
 import { PublicationBudget } from './publication-budget'
 import { tokenHash } from '../../../../server/src/shared/sync-namespace'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
+import { homeSyncSettings, withoutDisabled } from './home-sync'
+import { explainHomeSyncOnce, reportSyncFailure } from './home-sync-notices'
 
 export interface SyncResult {
   ok: boolean
@@ -32,7 +34,9 @@ export function resetSyncTimers(): void {
 }
 
 /** Ordinary callers join the newest upload. A forced refresh collects files
- * only after the previous upload settles, even if that upload failed. */
+ * only after the previous upload settles, even if that upload failed. The
+ * user's choice (home-sync.ts) is read when the files are collected: off sends
+ * nothing, and a category that is off is left out. */
 export function publishSync(
   target: SyncTarget,
   request: { force?: boolean } & (
@@ -48,6 +52,7 @@ export function publishSync(
   if (previous && (!force || queued.has(key))) return previous
   const upload = async (): Promise<SyncResult> => {
     queued.delete(key)
+    if (!homeSyncSettings().enabled) return { ok: true, skipped: true }
     const now = performance.now()
     // Bound old project paths to two debounce windows during continuous use.
     if (now >= sweepAt) {
@@ -60,7 +65,11 @@ export function publishSync(
     // If this update fails, an older success must not suppress the retry.
     published.delete(key)
     const budget = new PublicationBudget()
-    const data = await collect(budget)
+    explainHomeSyncOnce(target.base)
+    const collected = await collect(budget)
+    const { enabled, off } = homeSyncSettings() // it may have changed while collecting
+    if (!enabled) return { ok: true, skipped: true }
+    const data = withoutDisabled(collected, off)
     const scope = user ? 'User' : 'Project'
     try {
       const resp = await fetch(url, {
@@ -69,11 +78,11 @@ export function publishSync(
         body: budget.serialize(data),
         signal: AbortSignal.timeout(10_000),
       })
-      if (!resp.ok) return failure(`${scope} sync failed: ${resp.status} ${await resp.text()}`)
+      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`)
       published.set(key, now)
       return { ok: true }
     } catch (err) {
-      return failure(`${scope} sync error: ${err instanceof Error ? err.message : String(err)}`)
+      return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
   if (force) queued.add(key)
@@ -84,7 +93,13 @@ export function publishSync(
   })
 }
 
-function failure(error: string): SyncResult {
+/** Settles once every upload already on its way has finished. */
+export async function uploadsSettled(): Promise<void> {
+  await Promise.allSettled([...inFlight.values()])
+}
+
+function failure(target: SyncTarget, error: string): SyncResult {
   console.log(`[sync] ${error}`)
+  reportSyncFailure(target.base, error)
   return { ok: false, error }
 }

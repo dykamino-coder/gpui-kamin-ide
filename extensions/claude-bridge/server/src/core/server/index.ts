@@ -12,7 +12,7 @@ import { handleMcpRequest, handleMcpGet, handleMcpDelete } from '../pty/mcp-http
 import { createDashboardRoutes } from '../dashboard/routes'
 import { createOtelRoutes } from '../telemetry/otlp-receiver'
 import { createTestRoutes } from '../test-api/routes'
-import { createSyncRoutes } from '../sync/routes'
+import { createSyncApi } from '../sync/snapshot-removal'
 import { createHooksRoutes } from '../hooks/routes'
 import { createConversationRoutes } from '../pty/conversation-routes'
 import { requestContextMiddleware } from '../middleware/request-context'
@@ -99,7 +99,7 @@ export function createApp() {
   }
 
   // Per-token sync API (user-level and project-level file sync)
-  app.route('/', createSyncRoutes())
+  app.route('/', createSyncApi())
 
   // Hook proxy — CLI POSTs here when a rewritten hook fires; bridge
   // dispatches to the client host / server / external HTTP per resolved host.
