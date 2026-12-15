@@ -24,6 +24,7 @@ COPY extensions/claude-bridge/workspace/ extensions/claude-bridge/workspace/
 COPY extensions/claude-bridge/browser-client/ extensions/claude-bridge/browser-client/
 COPY extensions/claude-bridge/webview/package.json extensions/claude-bridge/webview/package.json
 COPY extensions/claude-bridge/webview/shared/ extensions/claude-bridge/webview/shared/
+COPY extensions/claude-bridge/packages/ extensions/claude-bridge/packages/
 COPY extensions/claude-bridge/server/package.json extensions/claude-bridge/server/package.json
 RUN node scripts/release/pack-embedding.mjs --out /opt/packages
 

@@ -130,8 +130,8 @@ test('a UUID wait stops at the last required row and publishes in submission ord
   update('second', 'read', 'b')
   update('first', 'read', 'a')
   stats.ids.length = 0
-  const entries = [{ uuid: 'b' }, { uuid: 'b' }, { uuid: 'a' },
-    { get uuid(): string { throw new Error('unnecessary row scan') } }]
+  const entries = [{ get uuid(): string { throw new Error('unnecessary row scan') } } as any].concat(
+    ['b', 'b', 'a'].map(uuid => ({ uuid, type: 'user', message: { content: 'stored' } })))
   host.observe({ kind: 'event', channel: 'jsonl-entries', args: ['tab', entries] })
   assert.deepEqual(stats.ids, ['first', 'second'])
 })

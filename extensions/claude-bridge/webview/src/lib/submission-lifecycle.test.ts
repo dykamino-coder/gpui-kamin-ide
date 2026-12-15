@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { endSubmission, isFinal, obsoleteSubmission, ReturnOnce, returnInto, type SubmissionEnd } from '../../shared/submission-lifecycle'
-import type { SubmissionUpdate } from '../../shared/submission-queue'
+import { endSubmission, isFinal, obsoleteSubmission, ReturnOnce, returnInto, type SubmissionEnd } from '@kamin/bridge-submissions'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 const file = (name: string) => ({ path: `/w/${name}`, name, ext: 'png' })
 const sent = { text: 'sent text', attachments: [file('a')] }

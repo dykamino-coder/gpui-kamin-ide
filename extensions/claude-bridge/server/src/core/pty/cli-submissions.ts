@@ -10,7 +10,7 @@ import {
 import { sendToClient } from './session-io'
 import { launchRefusal } from './launch-phase'
 import { forgetQueueReceipt, publishSubmission, retainQueueReceipts } from './submission-receipts'
-import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
+import { matchSubmissionQueue } from '@kamin/bridge-submissions'
 import {
   closeTerminalCommands,
   hasPendingTerminalCommand,
@@ -98,14 +98,10 @@ export interface SubmissionTransport {
 /** A text handed to the CLI whose stored prompt row is not seen yet. */
 interface Awaiting {
   item: Submission
-  normalized: string
   /** Server time the text went to the CLI; an older row cannot store it. */
   since: number
 }
 
-/** Rows written up to this long before hand-off still count: the CLI and the
- * server round the same instant independently (the clients use the same margin). */
-const CLOCK_MARGIN_MS = 2000
 /** An accepted idle submit whose prompt row has not appeared this long after
  * the CLI went idle again is reported unconfirmed instead of blocking the queue. */
 const UNMATCHED_MS = 5000
@@ -275,7 +271,7 @@ export class CliSubmissions {
 
   /** The text is now the CLI's: its next stored prompt row with that text is its receipt. */
   private handedOff(item: Submission): void {
-    this.awaiting.push({ item, normalized: normalizePrompt(item.text), since: Date.now() })
+    this.awaiting.push({ item, since: Date.now() })
   }
 
   /** Newly appended transcript records. Each prompt row is the receipt of the
@@ -284,18 +280,21 @@ export class CliSubmissions {
    * (rawInput) before they could reorder rows. */
   transcript(entries: readonly JsonlEntry[]): void {
     if (!this.awaiting.length) return
-    for (const entry of entries) {
-      const row = promptRow(entry)
-      if (!row || this.matchedRows.has(row.uuid)) continue
-      const index = this.awaiting.findIndex(
-        (wait) => !(row.at < wait.since - CLOCK_MARGIN_MS) && storesPrompt(row, wait.normalized),
-      )
-      if (index < 0) continue
+    const pending = this.awaiting.map(({ item, since }) => ({
+      id: item.id,
+      content: item.text,
+      afterOrd: -1,
+      enqueuedAt: 0,
+      notBefore: since,
+      engine: this.session.engine,
+      requireUuid: true,
+    }))
+    for (const { item: matched, entry } of matchSubmissionQueue(pending, entries, this.matchedRows)) {
+      const index = this.awaiting.findIndex((wait) => wait.item.id === matched.id)
+      if (index < 0 || !entry.uuid) continue
       const [{ item }] = this.awaiting.splice(index, 1) as [Awaiting]
-      if (this.matchedRows.size >= 512) this.matchedRows.clear()
-      this.matchedRows.add(row.uuid)
-      this.read(item, row.uuid)
-      if (!this.awaiting.length) return
+      this.matchedRows.add(`uuid:${entry.uuid}`)
+      this.read(item, entry.uuid)
     }
   }
 

@@ -10,6 +10,18 @@ const dir = path.dirname(fileURLToPath(import.meta.url))
 const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
 const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/extension.js")
 
+// Shared Bridge packages (extensions/claude-bridge/packages) are imported by
+// name from files of several applications: resolve the name to the one real
+// file, whatever application the importing file belongs to.
+const bridgePackages = {
+  name: "bridge-packages",
+  setup(builder) {
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/fixtures)?$/ }, (args) => ({
+      path: path.resolve(dir, "../packages/submission-contract", args.path.endsWith("/fixtures") ? "fixtures.ts" : "index.ts"),
+    }))
+  },
+}
+
 await esbuild.build({
   // Keep module paths relative to this package, including shared node_modules.
   absWorkingDir: dir,
@@ -22,6 +34,7 @@ await esbuild.build({
   outfile,
   external: ["vscode", "kaminide", "bufferutil", "utf-8-validate"],
   alias: { "@kaminide/host-compat": hostCompat },
+  plugins: [bridgePackages],
   logLevel: "info",
 })
 

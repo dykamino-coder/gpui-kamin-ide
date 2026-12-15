@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { NativeSubmissions } from './native-submissions'
 import { WorkspaceDrafts } from '../../../workspace/src/draft-state'
-import type { QueueEntry } from '../../../webview/shared/submission-queue'
+import type { QueueEntry } from '@kamin/bridge-submissions'
 
 // After a restart, a message that was on its way when KaminIDE stopped comes
 // back as a receipt. If the CLI had already written it, the transcript the
