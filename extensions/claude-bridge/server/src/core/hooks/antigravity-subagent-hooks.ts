@@ -10,17 +10,33 @@ import { runObservedLifecycle } from './bridge-lifecycle'
 
 interface Invocation {
   interrupted?: boolean
+  /** Its final state is written: a later Stop of the child changes nothing. */
+  ended?: boolean
   transcript?: AntigravityChildTranscript
   parent: string
   agents: Array<{ agentId: string; agentType: string }>
 }
 const sessions = new WeakMap<PtySession, Map<string, Invocation>>()
+type Owner = { nativeId: string; transcript: Pick<AntigravityTranscript, 'childStopped'> }
 
-// AGY can keep working after Esc. Stop accepting new calls, but retain the
-// real lifecycle until the child itself reports a terminal state.
-export function interruptChildren(session: PtySession, parent?: string) {
+// AGY can keep working after Esc, and its journal then records the child's
+// calls as denied ("Parent turn interrupted"). The user's Stop ends the child
+// in the chat at once: it is stopped, its later output is no result. The job
+// stays known so its remaining calls are still refused.
+export function interruptChildren(session: PtySession, owner: Owner | undefined) {
   const jobs = sessions.get(session)
-  if (jobs && parent) for (const job of jobs.values()) if (job.parent === parent) job.interrupted = true
+  if (!jobs || !owner) return
+  for (const [id, job] of jobs) {
+    if (job.parent !== owner.nativeId || job.interrupted) continue
+    job.interrupted = true
+    if (!id.startsWith('[')) end(session, owner, id, job)
+  }
+}
+
+function end(session: PtySession, owner: Owner, child: string, job: Invocation) {
+  job.ended = true
+  finish(session, job)
+  owner.transcript.childStopped(child, 'stopped')
 }
 
 export function childToolDecision(
@@ -99,6 +115,8 @@ export function observeAntigravityChild(
   const job = jobs?.get(id)
   if (!jobs || !job || job.parent !== owner?.nativeId) return
   if (event !== 'Stop' && event !== 'PreInvocation' && event !== 'PreToolUse' && event !== 'PostToolUse') return
+  // A child created after the user's Stop ends at its first event.
+  if (job.interrupted && !job.ended) end(session, owner, id, job)
   const transcript = (job.transcript ??= new AntigravityChildTranscript(
     owner.transcript,
     job.parent,
@@ -110,6 +128,7 @@ export function observeAntigravityChild(
   const reason = native.terminationReason
   if (reason !== 'ERROR' && reason !== 'USER_CANCELED' && native.fullyIdle !== true) return
   jobs.delete(id)
+  if (job.ended) return
   finish(session, job)
   if (
     native.fullyIdle === true &&

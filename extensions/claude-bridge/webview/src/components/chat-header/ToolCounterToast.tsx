@@ -3,7 +3,7 @@ import { useComputed } from '@preact/signals'
 import { activeTabId } from '../../signals/tabs'
 import { tabWorking } from '../../signals/ui'
 import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
-import { isRealPrompt } from '../../lib/prompt-entry'
+import { isMainChatUserEntry } from '../../lib/transcript-roles'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 function computeStats(entries: JsonlEntryData[]): { pending: number; done: number; total: number } {
@@ -12,7 +12,7 @@ function computeStats(entries: JsonlEntryData[]): { pending: number; done: numbe
   let boundary = entries.length - 1
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i]
-    if (!isRealPrompt(e)) continue
+    if (!isMainChatUserEntry(e)) continue
     boundary = i
     break
   }

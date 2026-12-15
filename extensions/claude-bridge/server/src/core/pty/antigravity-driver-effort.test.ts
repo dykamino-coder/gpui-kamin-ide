@@ -23,6 +23,18 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     expect((await import('./effort-note')).takeEffortNote(cli.session, 'hello')).toBeNull()
   }, 40000)
 
+  it('runs the requested level of a model named by its family id, and that is the level it shows', async () => {
+    // Live: the chat named `gemini-4-neon` with Low; agy got `--model gemini-4-neon`,
+    // ran its default `-high` variant on every step, and the chat still read Low.
+    const cli = await start({ model: 'fake-pro', effort: 'low' })
+    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv.slice(0, 2)).toEqual(['--model', 'fake-pro-low'])
+    expect(cli.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:model-changed', model: 'fake-pro-low', effort: 'low' }),
+    )
+  }, 40000)
+
   it('finalizes the empty chat on the actual PTY exit during a variant restart', async () => {
     const core = await import('./session-core')
     const { session, messages } = await start({ model: 'fake-pro-high' })

@@ -173,6 +173,8 @@ export interface JsonlEntryData {
     totalTokens?: number
     totalToolUseCount?: number
     totalDurationMs?: number
+    /** The model the spawn resolved (may differ from the one requested). */
+    resolvedModel?: string
     [k: string]: unknown
   }
 }

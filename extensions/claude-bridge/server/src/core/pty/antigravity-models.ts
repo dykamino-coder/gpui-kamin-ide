@@ -14,11 +14,10 @@ export function agyEffortOf(model: string): { family: string; level: string } | 
   return match ? { family: match[1]!, level: match[2]! } : null
 }
 
-/** The variant of `model`'s family at `level`; null: the list has none. */
+/** The variant of `model`'s family at `level`; `model` is a variant or the
+ *  family id itself. null: the list has none. */
 export function agyVariant(models: readonly AgyModel[], model: string, level: string): string | null {
-  const own = agyEffortOf(model)
-  if (!own) return null
-  const id = `${own.family}-${level}`
+  const id = `${agyEffortOf(model)?.family ?? model}-${level}`
   return models.some((m) => m.id === id) ? id : null
 }
 
