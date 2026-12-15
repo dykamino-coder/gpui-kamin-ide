@@ -439,9 +439,8 @@ async function createAdmittedSession(
     signal,
     host: {
       register: (session) => {
-        // The core names every session's engine (a driver never leaves it to be read as Claude).
+        // The core names the engine; a switched chat's identity takes over the one it replaces.
         session.engine = driver.id
-        // A switched chat's next identity takes over the history entry of the one it replaces.
         if (config.replaces) continueConversationIdentity(session, config.replaces)
         sessions.set(session.id, session)
         startMcpTaskDelivery(() => [...sessions.values()])
