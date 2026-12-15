@@ -10,6 +10,17 @@ const dir = path.dirname(fileURLToPath(import.meta.url))
 const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
 const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/extension.js")
 
+// Shared Bridge packages (extensions/claude-bridge/packages) are linked into
+// several node_modules folders; with preserveSymlinks each link would bundle its
+// own copy. Resolve them through their exports to the one real file instead.
+const bridgePackages = {
+  name: "bridge-packages",
+  setup(builder) {
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/.*)?$/ }, (args) =>
+      ({ path: fileURLToPath(import.meta.resolve(args.path)) }))
+  },
+}
+
 await esbuild.build({
   // Keep module paths relative to this package, including shared node_modules.
   absWorkingDir: dir,
@@ -22,6 +33,7 @@ await esbuild.build({
   outfile,
   external: ["vscode", "kaminide", "bufferutil", "utf-8-validate"],
   alias: { "@kaminide/host-compat": hostCompat },
+  plugins: [bridgePackages],
   logLevel: "info",
 })
 
