@@ -8,6 +8,7 @@ import { publishSubmission } from './submission-receipts'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { RETURNED_BY_ESCAPE } from './cli-submissions'
 import type { PtySession } from '../types/pty'
+import { deferUntilConfigured } from './session-configuration-gate'
 
 export interface HeldSubmission {
   id: string
@@ -32,7 +33,7 @@ export class CodexHeldSubmissions {
 
   /** Keeps the message while a turn runs; false: deliver it now. */
   hold(item: HeldSubmission): boolean {
-    if (!this.busy() && !this.held.size) return false
+    if (!this.configurationPending() && !this.busy() && !this.held.size) return false
     this.held.set(item.id, item)
     this.publish(item, 'queued')
     return true
@@ -42,6 +43,7 @@ export class CodexHeldSubmissions {
   steer(id: string): void {
     const item = this.held.get(id)
     if (!item) return
+    if (!this.busy() && this.configurationPending()) return
     if (TERMINAL_COMMAND.test(item.userText)) return this.publish(item, 'queued', NO_STEER)
     this.held.delete(id)
     this.deliver(item)
@@ -68,11 +70,15 @@ export class CodexHeldSubmissions {
 
   /** The turn ended: the next waiting message starts the next one. */
   next(): void {
-    if (this.busy()) return
+    if (this.configurationPending() || this.busy()) return
     const first = this.held.values().next().value
     if (!first) return
     this.held.delete(first.id)
     this.deliver(first)
+  }
+
+  private configurationPending(): boolean {
+    return deferUntilConfigured(this.session, this, () => this.next())
   }
 
   private publish(item: HeldSubmission, state: 'queued' | 'cancelled', warning?: string, rejected = false): void {

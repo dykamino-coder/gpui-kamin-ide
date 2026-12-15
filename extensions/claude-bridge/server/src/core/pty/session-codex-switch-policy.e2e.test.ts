@@ -71,9 +71,14 @@ describe('engine switch inside one chat', () => {
       let older = await Client.open(port)
       try {
         older.send({ ...resume, codexHookProtocol: undefined, hookSyncFailed: true })
-        expect(await older.next((f) => f.type === 'session:error' || f.type === 'session:created')).toMatchObject({
+        expect(await older.next((f) => f.type === 'session:created')).toMatchObject({
+          reattached: true,
+          sessionId: created.sessionId,
+        })
+        expect(await older.next((f) => f.type === 'session:error')).toMatchObject({
           type: 'session:error',
-          error: expect.stringContaining('synchronized'),
+          fatal: false,
+          error: expect.stringContaining('retries automatically'),
         })
         older.close()
         older = await Client.open(port)

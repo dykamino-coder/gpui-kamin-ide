@@ -4,7 +4,9 @@ vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
 import { useBridgeListeners } from './useBridgeListeners'
 import { tabs } from '../signals/tabs'
-import { resetConnectionReconciliation } from '../signals/tab-connection-reconcile'
+import { isClosedTab, resetConnectionReconciliation } from '../signals/tab-connection-reconcile'
+import { jsonlEntriesByTab } from '../signals/jsonl'
+import { submissions } from '../signals/submissions'
 import type { KaminBridgeApi, TabInfo } from '../../shared/types'
 
 // The page holds the host's whole tab list from its start (a reload, a
@@ -37,6 +39,21 @@ function listen(host: { revision: number; tabs: TabInfo[] }, snapshots = true) {
   return { emit: (name: string, ...args: unknown[]) => { for (const listener of listeners.get(name)!) listener(...args) }, asked }
 }
 const ids = () => tabs.value.map((t) => t.id).sort()
+
+it('restores event delivery when a closed tab returns through the authoritative list', async () => {
+  const { emit } = listen({ revision: 1, tabs: [tab('returned')] })
+  await settle()
+  emit('onTabClosed', 'returned')
+  expect(isClosedTab('returned')).toBe(true)
+  emit('onTabListChanged', [tab('returned')], 2)
+  expect(ids()).toEqual(['returned'])
+  expect(isClosedTab('returned')).toBe(false)
+  const entry = { type: 'assistant', uuid: 'returned-output', message: { content: [] } }
+  emit('onJsonlEntries', 'returned', [entry])
+  expect(jsonlEntriesByTab.value.get('returned')).toContainEqual(entry)
+  emit('onSubmission', 'returned', { id: 'returned-receipt', state: 'queued', text: 'queued message' })
+  expect(submissions.value.get('returned')).toContainEqual(expect.objectContaining({ id: 'returned-receipt' }))
+})
 
 it('takes the whole tab list from the host when it starts, whatever events it missed', async () => {
   listen({ revision: 3, tabs: [tab('a'), tab('b'), tab('c')] })

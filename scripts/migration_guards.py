@@ -8,6 +8,7 @@ import hashlib
 import sys
 from pathlib import Path
 from migration_plan import Change
+from migration_guard_updates import update_guards
 GUARDS = ('check_computed.py', 'check_layer_imports.py', 'check_transitional.py', 'check_conventions.py', 'computed_manifest.py')
 HELPERS = ('html_source_inventory.py', 'html_guard_paths.py')
 MARKER = '# KaminIDE crate-split guard adapter schema 1\n'
@@ -63,6 +64,7 @@ def transform(inputs):
         raise ValueError('Conventions replacement missed a Git range')
     result['check_conventions.py'] = source
     emit('computed_manifest.py', [('import re\n', 'import re\nimport sys\n\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom html_source_inventory import texts\n'), ('SRC = ROOT / "crates/html/src"\n', ''), ('FIELDS = SRC / "style/computed/fields.rs"', 'DEFINITIONS = "crates/html/src/style/computed/fields.rs"'), ('def fields():', 'def fields(source):'), ('FIELDS.read_text(encoding="utf-8").splitlines()', 'source.splitlines()'), ('    definitions = fields()', '    sources = texts(ROOT)\n    definitions = fields(sources[DEFINITIONS])'), ('    for path in sorted(SRC.rglob("*.rs")):\n        for line, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):', '    for path, source in sorted(sources.items(), key=lambda item: Path(item[0])):\n        for line, text in enumerate(source.splitlines(), 1):'), ('sites[name].append([relative(path), line, kind, stripped])', 'sites[name].append([path, line, kind, stripped])'), ('apis.append([relative(path), line, stripped])', 'apis.append([path, line, stripped])'), ('FIELDS.read_text(encoding="utf-8").encode()', 'sources[DEFINITIONS].replace("\\r\\n", "\\n").encode()'), ('def relative(path):\n    return path.relative_to(ROOT).as_posix()\n\n\n', '')])
+    update_guards(result, replace_once)
     for name, text in result.items():
         ast.parse(text, filename=name)
     return {name: result[name].rstrip('\n') + '\n\n' + MARKER for name in GUARDS}

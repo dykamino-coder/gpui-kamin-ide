@@ -6,6 +6,7 @@ import {
   CLOSED_TABS_REMEMBERED,
   ConnectionSnapshotRequestGate,
   forgetTabConnection,
+  isClosedTab,
   mergeInitialTabSnapshot,
   mergeReconnectTabSnapshot,
   reconcilePromptReadiness,
@@ -42,9 +43,8 @@ describe('tab connection reconciliation', () => {
 
   it('remembers a bounded number of closed tabs, the most recent ones', () => {
     for (let i = 0; i <= CLOSED_TABS_REMEMBERED; i++) forgetTabConnection(`closed-${i}`)
-    const ids = reconcileTabSnapshot([tab('closed-0', 'connected', 1), tab(`closed-${CLOSED_TABS_REMEMBERED}`, 'connected', 1)]).map(t => t.id)
-    // The oldest fell out of the bounded memory; the latest is still refused.
-    expect(ids).toEqual(['closed-0'])
+    expect(isClosedTab('closed-0')).toBe(false)
+    expect(isClosedTab(`closed-${CLOSED_TABS_REMEMBERED}`)).toBe(true)
   })
 
   it('keeps the no-session recovery flag through stale snapshots and clears it on confirmation', () => {
@@ -134,12 +134,12 @@ describe('tab connection reconciliation', () => {
     expect(gate.isCurrent(second)).toBe(false)
   })
 
-  it('does not resurrect or update a tab after its close event', () => {
+  it('rejects late events after close until authoritative membership returns', () => {
     forgetTabConnection('A')
     expect(applyConnectionEvent([], 'A', {
       status: 'connected', authority: 'authority-a', authorityGeneration: 1, authoritySequence: 100, revision: 9,
     })).toEqual({ tabs: [], accepted: false })
-    expect(reconcileTabSnapshot([tab('A', 'connected', 9)])).toEqual([])
+    expect(reconcileTabSnapshot([tab('A', 'connected', 9)])[0]?.id).toBe('A')
   })
 
   it('orders each tab independently', () => {

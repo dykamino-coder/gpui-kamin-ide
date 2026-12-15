@@ -49,3 +49,36 @@ it('retries a silent loopback upgrade and resumes the same chat exactly once', a
     http.close()
   }
 }, 12000)
+
+it.each(['127.0.0.1', 'localhost'])('accepts a healthy %s server taking five seconds to upgrade', async host => {
+  const http = createServer((_request, response) => {
+    timers.push(setTimeout(() => response.end('alive'), 5000))
+  })
+  const ws = new WebSocketServer({ noServer: true })
+  const sockets = new Set<Socket>()
+  const frames: unknown[] = []
+  const timers: ReturnType<typeof setTimeout>[] = []
+  http.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)) })
+  http.on('upgrade', (request, socket, head) => {
+    timers.push(setTimeout(() => {
+      if (!socket.destroyed) ws.handleUpgrade(request, socket, head, peer => {
+        peer.on('message', bytes => frames.push(JSON.parse(bytes.toString())))
+      })
+    }, 5000))
+  })
+  http.listen(0, '127.0.0.1')
+  await once(http, 'listening')
+  try {
+    const address = http.address()
+    if (!address || typeof address === 'string') throw new Error('missing listener')
+    const { m } = manager({ serverUrl: `http://${host}:${address.port}` })
+    m.connect()
+    try { await vi.waitFor(() => expect(frames).toHaveLength(1), { timeout: 6500 }) }
+    finally { m.disconnect() }
+  } finally {
+    timers.forEach(clearTimeout)
+    for (const socket of sockets) socket.destroy()
+    ws.close()
+    http.close()
+  }
+}, 9000)
