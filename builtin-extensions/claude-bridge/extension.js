@@ -57788,16 +57788,6 @@ var PendingReturns = class extends Map {
     this.clear();
   }
 };
-function reconcileReturn(receipt, kind) {
-  if (!kind || receipt.committed) return;
-  if (kind === "queue") {
-    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-  } else {
-    receipt.state = "cancelled";
-    receipt.rejected = true;
-    receipt.kept = null;
-  }
-}
 
 // ../workspace/src/draft-state.ts
 var import_node_fs40 = __toESM(require("node:fs"), 1);
@@ -58069,7 +58059,53 @@ var WorkspaceDrafts = class {
   }
 };
 
-// ../webview/shared/draft-return.ts
+// ../webview/shared/submission-lifecycle.ts
+function endSubmission(receipt, how) {
+  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
+  switch (how.end) {
+    case "delivered":
+      return { ...receipt, committed: true };
+    case "returned":
+      return {
+        ...receipt,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        retryable: false,
+        warning: how.warning,
+        ...how.restore ? { restore: how.restore } : {}
+      };
+    case "unconfirmed":
+      return {
+        ...receipt,
+        state: "uncertain",
+        cancelable: !!how.cancel,
+        ...how.retry ? { retryable: true } : {},
+        warning: how.warning
+      };
+    case "withdrawn":
+      return { ...receipt, state: "cancelled", retryable: false, cancelable: false, warning: void 0 };
+  }
+}
+function obsoleteSubmission(previous, next) {
+  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
+  if (previous.committed || previous.fallbackQueue?.consumed) {
+    if (next.rejected || next.state === "cancelled") return true;
+    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native") return true;
+  }
+  if (previous.rejected || previous.state === "cancelled") return true;
+  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
+}
+function reconcileReturn(receipt, kind) {
+  if (!kind || receipt.committed) return;
+  if (kind === "queue") {
+    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
+  } else {
+    receipt.state = "cancelled";
+    receipt.rejected = true;
+    receipt.kept = null;
+  }
+}
 var join5 = (a, b) => a && b ? `${a}
 ${b}` : a || b;
 function withReturned(draft, returned, block) {
@@ -58094,6 +58130,37 @@ function withReturned(draft, returned, block) {
     block: { text: text2, attachments: at + (attachments.length - draft.attachments.length) }
   };
 }
+var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
+var NEWER_INPUT = "the input holds what was written after this message was sent";
+function returnInto(draft, returned, block, asked, unedited = false) {
+  if (!asked) {
+    if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: "held" };
+    const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments;
+    const empty4 = !draft.text.trim() && !draft.attachments.length;
+    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
+    if (empty4 && draft.text) draft = { text: "", attachments: draft.attachments };
+  }
+  return { verdict: "put", ...withReturned(draft, returned, block) };
+}
+var ReturnOnce = class {
+  constructor(limit = 4096) {
+    this.limit = limit;
+  }
+  limit;
+  taken = /* @__PURE__ */ new Map();
+  /** True the first time this owner sees this return. */
+  take(owner, id) {
+    const key2 = JSON.stringify([owner, id]);
+    if (this.taken.has(key2)) return false;
+    this.taken.set(key2, owner);
+    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
+    return true;
+  }
+  /** The owner is gone (its tab closed): its ids may be used again. */
+  forget(owner) {
+    for (const [key2, held] of this.taken) if (held === owner) this.taken.delete(key2);
+  }
+};
 
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
@@ -58371,7 +58438,6 @@ function confirmedReceiptIds(entries2, receipts, consumed) {
 }
 
 // ../workspace/src/refusal-restores.ts
-var MAX_APPLIED = 4096;
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce, notice = () => {
@@ -58390,29 +58456,51 @@ var WorkspaceRefusalRestores = class {
   notice;
   kept;
   returning;
-  applied = /* @__PURE__ */ new Map();
+  once = new ReturnOnce();
+  /** Open tabs seen here, each under the owner of its draft. */
+  tabs = /* @__PURE__ */ new Map();
   blocks = /* @__PURE__ */ new Map();
-  prepend(tabId, value2, batch) {
+  /** The draft revision of its owner when each message was sent (bounded). */
+  sentAt = /* @__PURE__ */ new Map();
+  owner(tabId) {
+    const owner = this.drafts.owner?.(tabId) ?? tabId;
+    this.tabs.set(tabId, owner);
+    return owner;
+  }
+  /** A message of the tab was accepted for sending: its draft's revision now
+   *  tells later whether anything in the draft was written after the send. */
+  sent(tabId, id) {
+    const key2 = JSON.stringify([this.owner(tabId), id]);
+    this.sentAt.delete(key2);
+    this.sentAt.set(key2, this.drafts.get(tabId).revision);
+    if (this.sentAt.size > 4096) this.sentAt.delete(this.sentAt.keys().next().value);
+  }
+  /** Writes a returned message into the tab's draft. `asked`: the user took
+   *  it back. Else it goes in only where it meets no newer input. */
+  put(tabId, value2, batch, asked, sentAt) {
+    const owner = this.owner(tabId);
     const state = this.drafts.get(tabId);
-    const next = withReturned(state.value, value2, this.blocks.get(tabId));
+    const next = returnInto(state.value, value2, this.blocks.get(owner), asked, state.revision === sentAt);
+    if (next.verdict === "held") return "put";
+    if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
     const update = reuse ? { text: next.draft.text } : next.draft;
     const result = this.drafts.update(tabId, state.revision, update, batch);
-    if (!result.accepted) return false;
-    this.blocks.set(tabId, next.block);
+    if (!result.accepted) return "conflict";
+    this.blocks.set(owner, next.block);
     try {
       this.announce(tabId, result.state);
     } catch (error) {
       console.warn("[bridge] Could not announce restored draft", error);
     }
-    return true;
+    return "put";
   }
   /** One draft write for the entire fallback queue, before dismissing any row. */
   returnQueue(tabId, items, ids) {
     try {
       const text2 = items.map((item) => item.text).filter(Boolean).join("\n");
       const attachments = items.flatMap((item) => item.attachments);
-      if (this.prepend(tabId, { text: text2, attachments }, { kind: "queue", ids })) return true;
+      if (this.put(tabId, { text: text2, attachments }, { kind: "queue", ids }, true) === "put") return true;
     } catch (error) {
       console.warn("[bridge] Could not restore queued messages", error);
     }
@@ -58431,7 +58519,7 @@ var WorkspaceRefusalRestores = class {
     if (action === "restore") {
       try {
         const { text: text2, attachments } = checked;
-        if (!this.prepend(tabId, { text: withoutBridgeContext(text2), attachments }, { kind: "refusal", ids: [id] }))
+        if (this.put(tabId, { text: withoutBridgeContext(text2), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
           throw new Error("The draft changed while restoring the message");
       } catch (error) {
         this.kept.keep(tabId, id, checked);
@@ -58446,38 +58534,46 @@ var WorkspaceRefusalRestores = class {
     if (frame.channel === "tab:closed") {
       const tabId2 = frame.args[0];
       if (typeof tabId2 !== "string") return;
-      this.blocks.delete(tabId2);
-      for (const [key3, owner] of this.applied) if (owner === tabId2) this.applied.delete(key3);
+      const owner2 = this.tabs.get(tabId2) ?? tabId2;
+      this.tabs.delete(tabId2);
+      if ([...this.tabs.values()].includes(owner2)) return;
+      this.blocks.delete(owner2);
+      this.once.forget(owner2);
+      for (const key2 of this.sentAt.keys()) if (JSON.parse(key2)[0] === owner2) this.sentAt.delete(key2);
       return;
     }
     if (frame.channel !== "session:submission") return;
     const [tabId, update] = frame.args;
     if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
     if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== void 0) return;
-    const key2 = JSON.stringify([tabId, update.id]);
-    if (this.applied.has(key2) || this.kept?.saved?.(tabId, update.id) !== void 0) return;
-    this.applied.set(key2, tabId);
+    const owner = this.owner(tabId);
+    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner, update.id)) return;
+    const sentKey = JSON.stringify([owner, update.id]);
+    const sentAt = this.sentAt.get(sentKey);
+    this.sentAt.delete(sentKey);
     this.returning(tabId);
-    if (this.applied.size > MAX_APPLIED) this.applied.delete(this.applied.keys().next().value);
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
     if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored));
     const value2 = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments };
     if (!value2.text && !value2.attachments.length) return;
+    const batch = { kind: "refusal", ids: [update.id] };
     let reason;
     try {
-      if (this.prepend(tabId, value2, { kind: "refusal", ids: [update.id] })) return;
-      reason = "the input changed meanwhile";
+      const put = this.put(tabId, value2, batch, false, sentAt);
+      if (put === "put" || put === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") return;
+      reason = put === "keep" ? NEWER_INPUT : "the input changed meanwhile";
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
     }
     this.kept?.keep(tabId, update.id, checked.draft);
+    const why = reason === NEWER_INPUT ? `: ${reason}. It is kept: press Put back to add it in front, or Discard.` : `, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`;
     this.kept?.notice(tabId, {
       id: update.id,
       state: "cancelled",
       rejected: true,
       cancelable: false,
       kept: { bytes: Buffer.byteLength(value2.text) },
-      warning: `The refused message (${formatBytes(Buffer.byteLength(value2.text))}) was not put back into the input, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`
+      warning: `The refused message (${formatBytes(Buffer.byteLength(value2.text))}) was not put back into the input${why}`
     });
   }
 };
@@ -58523,18 +58619,18 @@ function registerDraftsIPC(ctx) {
   });
   const byTab = {
     get: (tabId) => drafts().get(chats.key(tabId)),
-    update: (tabId, revision2, value2, batch) => drafts().update(chats.key(tabId), revision2, value2, batch)
+    update: (tabId, revision2, value2, batch) => drafts().update(chats.key(tabId), revision2, value2, batch),
+    // Tabs of one chat share its draft: a refusal comes back into it once.
+    owner: (tabId) => chats.key(tabId)
   };
   const refusals = new WorkspaceRefusalRestores(
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
     (tabId, text2) => ctx.notice?.(tabId, text2),
-    {
-      saved: ctx.savedRestore,
-      keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
-      notice: (tabId, update) => ctx.keptNotice?.(tabId, update)
-    },
+    // Only a host that can keep a refusal and tell its views may hold one back
+    // from the draft; without both it joins the draft instead of being lost.
+    ctx.keepRestore && ctx.keptNotice && { saved: ctx.savedRestore, keep: ctx.keepRestore, notice: ctx.keptNotice },
     // A refused message comes back to the input: its save is the user's text.
     (tabId) => inFlight2.delete(tabId)
   );
@@ -58568,6 +58664,7 @@ function registerDraftsIPC(ctx) {
       for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
     },
     observe: (frame) => refusals.observe(frame),
+    sent: (tabId, id) => guard("note a sent message", () => refusals.sent(tabId, id)),
     returned: (tabId) => drafts().returned(chats.key(tabId)),
     returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
     chat: (tabId) => chats.key(tabId),
@@ -58623,6 +58720,7 @@ function acceptSent(submissions, drafts, channel, args) {
   const accepted = submissions.accept({ kind: "send", channel, args }, draft);
   if (accepted && draft) drafts?.clearSent(tabId, draft);
   else if (accepted && source) drafts?.expectSent?.(tabId, source);
+  if (accepted && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
   return accepted;
 }
 function bindSentDrafts(submissions, drafts) {
@@ -58684,17 +58782,6 @@ var TranscriptClaims = class extends Map {
     return Array.from(this, ([id, rows]) => [id, [...rows]]);
   }
 };
-
-// ../webview/shared/submission-order.ts
-function obsoleteSubmission(previous, next) {
-  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
-  if (previous.committed || previous.fallbackQueue?.consumed) {
-    if (next.rejected || next.state === "cancelled") return true;
-    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native") return true;
-  }
-  if (previous.rejected || previous.state === "cancelled") return true;
-  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
-}
 
 // ../workspace/src/presentation.ts
 var import_node_crypto20 = require("node:crypto");
@@ -58934,10 +59021,10 @@ var WorkspacePresentation = class {
       reconcileReturn(receipt, this.returns.get(item.tabId)?.lookup(receipt.id));
       receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt;
       const uncertain = !receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed;
-      if (uncertain) {
-        receipt.state = "uncertain";
-        receipt.warning = "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.";
-      }
+      if (uncertain) Object.assign(receipt, endSubmission(receipt, {
+        end: "unconfirmed",
+        warning: "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically."
+      }));
       this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source);
       if (uncertain && !receipt.fallbackQueue?.dismissed) trackPending(this.unsettled, item.tabId, receipt.id);
       if (uncertain && options?.awaitDisk) trackPending(this.awaitingDisk, item.tabId, receipt.id);
@@ -58965,15 +59052,10 @@ var WorkspacePresentation = class {
       const held = this.submissions.get(tabId, id);
       if (!held || held.receipt.committed || held.receipt.state !== "uncertain" || known.has(held.id)) continue;
       if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
-      this.publish("session:submission", tabId, {
-        id: held.id,
-        text: held.receipt.text,
-        state: "cancelled",
-        rejected: true,
-        cancelable: false,
-        warning: NEVER_SENT_WARNING,
-        ...held.source ? { restore: held.source } : {}
-      });
+      this.publish("session:submission", tabId, endSubmission(
+        { id: held.id, text: held.receipt.text },
+        { end: "returned", warning: NEVER_SENT_WARNING, restore: held.source }
+      ));
       if (!held.receipt.kept) this.submissions.retire(held);
       refused = true;
     }
@@ -59166,7 +59248,7 @@ var WorkspacePresentation = class {
   applyKnownSnapshot(tabId, known) {
     const lost = this.pendingFor(tabId).filter((receipt) => lostAfterSnapshot(receipt, known));
     for (const receipt of lost) {
-      Object.assign(receipt, { state: "uncertain", cancelable: false, warning: LOST_RECEIPT_WARNING });
+      Object.assign(receipt, endSubmission(receipt, { end: "unconfirmed", warning: LOST_RECEIPT_WARNING }));
       this.changed(this.submissions.get(tabId, receipt.id));
     }
     if (this.awaitingText(tabId)) this.reconcileTranscript(tabId, this.entries(tabId));
@@ -59175,15 +59257,10 @@ var WorkspacePresentation = class {
   }
   /** Return the unsent draft without retaining a receipt. */
   refuse(args, warning) {
-    this.publish("session:submission", args[0], {
-      id: args[2],
-      text: args[1],
-      state: "cancelled",
-      rejected: true,
-      cancelable: false,
-      warning,
-      ...args[3] && typeof args[3] === "object" ? { restore: args[3] } : {}
-    });
+    this.publish("session:submission", args[0], endSubmission(
+      { id: args[2], text: args[1] },
+      { end: "returned", warning, restore: args[3] && typeof args[3] === "object" ? args[3] : void 0 }
+    ));
     const echoed = this.submissions.get(args[0], args[2]);
     if (echoed) this.submissions.remove(echoed);
   }

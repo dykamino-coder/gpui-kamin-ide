@@ -42,6 +42,7 @@ vi.mock('./engine-drivers', async (original) => {
   const real = await original<typeof import('./engine-drivers')>()
   const fake: EngineDriver = {
     id: 'fake' as never,
+    firstPrompt: null,
     resume: 'unsupported',
     switchEffort: () => undefined,
     changeSettings: async () => ({ kind: 'refused', reason: 'n/a' }),

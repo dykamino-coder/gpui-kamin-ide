@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
-const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src']
+const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src', 'packages']
 
 /** What may appear only in its owner file. */
 const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean; under?: string }> = [
@@ -40,6 +40,13 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
     owners: ['extension/src/session-record.ts', 'extension/src/main/ipc/sessions.ts'], hostsOnly: true },
   { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
     owners: ['webview/shared/workspace-draft.ts'] },
+  // How a submission ends and how it meets its draft again is one rule for
+  // the page and both hosts; so is the ledger that applies a return once.
+  { what: 'a submission ending or a draft return beside the library one',
+    pattern: /\b(function|const) (endSubmission|isFinal|obsoleteSubmission|reconcileReturn|withReturned|returnInto)\b|\bclass ReturnOnce\b/,
+    owners: ['packages/submission-contract/submission-lifecycle.ts'] },
+  { what: 'a once-ledger of returns beside the library one', pattern: /\bnew ReturnOnce\(/,
+    owners: ['workspace/src/refusal-restores.ts', 'webview/src/lib/draft-owner.ts'] },
   // Both clients classify inline images through the same draft contract.
   { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
     owners: ['webview/shared/workspace-draft.ts'] },

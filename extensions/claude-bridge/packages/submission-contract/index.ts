@@ -26,5 +26,19 @@ export {
   type SubmissionUpdate,
   type SubmissionContext,
 } from './submission-queue.js'
+export {
+  isFinal,
+  endSubmission,
+  obsoleteSubmission,
+  reconcileReturn,
+  withReturned,
+  returnInto,
+  ReturnOnce,
+  NEWER_INPUT,
+  type SubmissionEnd,
+  type ReturnKind,
+  type ReturnedBlock,
+  type Returned,
+} from './submission-lifecycle.js'
 export type { WorkspaceDraft, NavigationPanel } from './wire-types.js'
 export { confirmedReceiptIds } from './receipt-identities.js'

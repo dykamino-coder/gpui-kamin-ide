@@ -18,7 +18,6 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@kamin/bridge-submissions": "file:../packages/submission-contract",
     "@types/micromatch": "^4.0.10",
     "@types/node": "^22.20.5",
     "@types/semver": "^7.8.0",

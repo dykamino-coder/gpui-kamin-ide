@@ -5,7 +5,7 @@ import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
 import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
 import type { WorkspaceDraftWireReply, WorkspaceDraftWireState, WorkspaceDraftState } from '../../shared/workspace-draft'
-import { withReturned } from '../../shared/draft-return'
+import { withReturned } from '@kamin/bridge-submissions'
 import { activeTabId } from '../signals/tabs'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 

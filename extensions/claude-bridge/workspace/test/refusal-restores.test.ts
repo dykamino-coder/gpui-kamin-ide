@@ -31,9 +31,10 @@ test('a reused tab ID starts a fresh return block and can reuse submission IDs',
   const f = fixture(t)
   f.restores.observe(f.refusal('one', { text: 'prior' }))
   f.restores.observe({ kind: 'event', channel: 'tab:closed', args: ['tab'] })
+  f.drafts.update('tab', f.drafts.get('tab').revision, { text: '', attachments: [] })
   f.restores.observe(f.refusal('one', { text: 'fresh' }))
   f.restores.observe(f.refusal('one', { text: 'duplicate' }))
-  assert.equal(f.drafts.get('tab').value.text, 'fresh\nprior')
+  assert.equal(f.drafts.get('tab').value.text, 'fresh')
   assert.deepEqual(f.claimed, ['one', 'one'])
 })
 
@@ -50,6 +51,9 @@ test('returning text or a duplicate file does not broadcast the current preview 
   assert.deepEqual(f.drafts.get('tab').value.attachments, [image])
 })
 
+// This fixture's host has nowhere to keep a refusal (no kept store), so one
+// that meets newer typing joins it rather than being dropped. With a store it
+// is kept whole instead: refusal-newer-input.test.ts.
 test('a refusal goes back into the stored draft with its attachments, once, before newer typing', t => {
   const f = fixture(t, { one: { text: 'first', attachments: [file('a.png')] }, two: { text: 'second', attachments: [file('b.png')] } })
   f.drafts.update('tab', 0, { text: 'typed meanwhile', attachments: [file('mine.png')] })

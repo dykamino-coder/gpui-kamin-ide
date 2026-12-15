@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { draftOf } from '../../shared/workspace-draft'
-import { draftOwner, draftValue, resetOwnedDraft, retainOwnedDrafts, returnToDraft, writeDraft, withReturned } from './draft-owner'
+import { draftOwner, draftValue, resetOwnedDraft, retainOwnedDrafts, returnToDraft, writeDraft } from './draft-owner'
+import { withReturned } from '@kamin/bridge-submissions'
 
 // Returned messages were written before what the composer holds now: they go
 // in front of it, in the order they were sent, attachments included.

@@ -10,7 +10,7 @@ import type { NativeSubmissions } from './native-submissions'
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
   submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'>,
-  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent' | 'returnQueue'>> | undefined,
+  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
   channel: string,
   args: unknown[],
 ): boolean {
@@ -42,6 +42,8 @@ export function acceptSent(
   if (accepted && draft) drafts?.clearSent(tabId as string, draft)
   // Sent before the page's save of it landed: that save is cleared when it does.
   else if (accepted && source) drafts?.expectSent?.(tabId as string, source)
+  // After its draft was settled: only what is written from here on is newer than it.
+  if (accepted && source && typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
   return accepted
 }
 

@@ -36,7 +36,6 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@kamin/bridge-submissions": "file:../packages/submission-contract",
     "@types/node": "^22.20.5",
     "@types/vscode": "^1.146.0",
     "@types/ws": "^8.18.2",

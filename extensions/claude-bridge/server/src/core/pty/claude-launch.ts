@@ -69,9 +69,9 @@ import { TerminalInputScreen } from './terminal-input-screen'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
-
 export const claudeDriver: EngineDriver = {
   id: 'claude',
+  firstPrompt: null, // its hand-off is bounded by the delivery receipt (cli-submissions.ts)
   modelSwitch: claudeModelSwitch,
   permissionModeChange: 'native',
   inputGrammar: claudeInputGrammar,

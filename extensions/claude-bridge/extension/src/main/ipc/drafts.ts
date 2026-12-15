@@ -68,6 +68,9 @@ export interface NativeDrafts {
    *  queue row, a refusal): the next save is the user's text, never a late
    *  copy of a message on its way, so it is not cleared. */
   forgetSent(tabId: string): void
+  /** A message was accepted for sending: what its draft holds now was there
+   *  before it, so a refusal of it is not kept from that text. */
+  sent(tabId: string, id: string): void
   returned: Returned
   returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean
 }
@@ -134,17 +137,17 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   const byTab = {
     get: (tabId: string) => drafts().get(chats.key(tabId)),
     update: (tabId: string, revision: unknown, value: unknown, batch?: DraftReturn) => drafts().update(chats.key(tabId), revision, value, batch),
+    // Tabs of one chat share its draft: a refusal comes back into it once.
+    owner: (tabId: string) => chats.key(tabId),
   }
   const refusals = new WorkspaceRefusalRestores(
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
     (tabId, text) => ctx.notice?.(tabId, text),
-    {
-      saved: ctx.savedRestore,
-      keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
-      notice: (tabId, update) => ctx.keptNotice?.(tabId, update),
-    },
+    // Only a host that can keep a refusal and tell its views may hold one back
+    // from the draft; without both it joins the draft instead of being lost.
+    ctx.keepRestore && ctx.keptNotice && { saved: ctx.savedRestore, keep: ctx.keepRestore, notice: ctx.keptNotice },
     // A refused message comes back to the input: its save is the user's text.
     (tabId) => inFlight.delete(tabId),
   )
@@ -178,6 +181,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))
     },
     observe: (frame) => refusals.observe(frame),
+    sent: (tabId, id) => guard('note a sent message', () => refusals.sent(tabId, id)),
     returned: (tabId) => drafts().returned(chats.key(tabId)),
     returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
     chat: (tabId) => chats.key(tabId),

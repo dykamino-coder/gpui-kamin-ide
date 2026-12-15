@@ -13,6 +13,7 @@ vi.mock('@kaminide/host-compat', () => ({
 }))
 
 import { registerDraftsIPC } from './drafts'
+import { acceptSent } from '../sent-draft'
 
 let dir: string
 beforeEach(() => {
@@ -87,6 +88,68 @@ it("a refused message goes back into its chat's draft on the host, with no panel
   // A restarted host still has it.
   register(vi.fn(), ['tab-1']).drafts.useChats({ key: (id) => `chat-of-${id}`, live: () => ['chat-of-tab-1'] })
   expect((call('workspace:draft:get', 'tab-1') as { value: { text: string } }).value.text).toContain('please run the tests')
+})
+
+it('a host that keeps refusals returns one once per chat and never into newer typing', () => {
+  const sent = { text: 'please run the tests', attachments: [{ path: '/workspace/log.txt', name: 'log.txt', ext: 'txt' }] }
+  const held = new Map([['m1', sent], ['m2', { text: 'second message', attachments: [] }]])
+  const kept = new Map<string, unknown>()
+  const notices: Array<Record<string, unknown>> = []
+  const drafts = registerDraftsIPC({
+    storageDir: () => dir,
+    config: () => config,
+    published: vi.fn(),
+    tabIds: () => ['tab-1', 'tab-2'],
+    claimRestore: (_tabId, id) => {
+      const draft = held.get(id)
+      held.delete(id)
+      return draft && { draft, unrestored: [] }
+    },
+    keepRestore: (_tabId, id, draft) => void kept.set(id, draft),
+    keptNotice: (_tabId, update) => void notices.push(update),
+  })
+  // Both tabs show one chat: one draft.
+  drafts.useChats({ key: () => 'chat-1', live: () => ['chat-1'] })
+  const refusal = (tabId: string, id: string) =>
+    drafts.observe({ kind: 'event', channel: 'session:submission', args: [tabId, { id, text: 'wire text', rejected: true, state: 'cancelled' }] })
+  const draft = () => (call('workspace:draft:get', 'tab-2') as { revision: number; value: unknown })
+  refusal('tab-1', 'm1')
+  refusal('tab-2', 'm1')
+  expect(draft().value).toEqual(sent)
+  // The user writes on; a refusal that arrives now leaves that text alone.
+  call('workspace:draft:update', 'tab-2', draft().revision, { text: 'newer text', attachments: [] })
+  refusal('tab-1', 'm2')
+  expect(draft().value).toEqual({ text: 'newer text', attachments: [] })
+  expect([...kept]).toEqual([['m2', { text: 'second message', attachments: [] }]])
+  expect(notices).toEqual([expect.objectContaining({ id: 'm2', rejected: true, kept: { bytes: 14 } })])
+})
+
+it('a refusal goes in front of the text the input held when the message was sent', () => {
+  const held = new Map([['m1', { text: 'fresh', attachments: [] }]])
+  const drafts = registerDraftsIPC({
+    storageDir: () => dir,
+    config: () => config,
+    published: vi.fn(),
+    tabIds: () => ['tab-1'],
+    claimRestore: (_tabId, id) => {
+      const draft = held.get(id)
+      held.delete(id)
+      return draft && { draft, unrestored: [] }
+    },
+    keepRestore: vi.fn(),
+    keptNotice: vi.fn(),
+  })
+  const seed = { text: 'second chat', attachments: [] }
+  const draft = () => call('workspace:draft:get', 'tab-1') as { revision: number; value: unknown }
+  call('workspace:draft:update', 'tab-1', draft().revision, seed)
+  // Sent from other text than the input holds: the input keeps its text.
+  const submissions = { accept: () => true, submissionDraft: () => undefined }
+  expect(acceptSent(submissions, drafts, 'pty-submit-text', ['tab-1', 'fresh', 'm1', { text: 'fresh', attachments: [] }])).toBe(true)
+  expect(draft().value).toEqual(seed)
+  const refusal = { kind: 'event' as const, channel: 'session:submission', args: ['tab-1', { id: 'm1', text: 'fresh', rejected: true, state: 'cancelled' }] }
+  drafts.observe(refusal)
+  drafts.observe(refusal)
+  expect(draft().value).toEqual({ text: 'fresh\nsecond chat', attachments: [] })
 })
 
 it('a stale revision is refused, and a closed chat takes its draft with it', () => {

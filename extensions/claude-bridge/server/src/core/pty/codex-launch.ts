@@ -46,6 +46,8 @@ import {
 
 export const codexDriver: EngineDriver = {
   id: 'codex',
+  // `launch` resolves once the app-server answered: no message waits for a prompt.
+  firstPrompt: null,
   modelSwitch: codexModelSwitch,
   informationCommands: {
     help: { opensPanel: true, source: 'session-menu' },

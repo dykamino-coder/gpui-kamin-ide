@@ -444,6 +444,11 @@ async function rpc(method, params) {
 // agy 1.5.20 reports its starting state as `authenticating` (the zero value of
 // its UI state) while it loads a valid token, then `initializing`, then idle.
 // Test option: a start that never gets past it (no link, no other state).
+// FAKE_AGY_STUCK_START: a setup that never reaches the prompt and asks nothing
+// Bridge could read. `silent` reports no state at all (a first-run screen);
+// `initializing` loads its token and then stays there.
+const stayStuck = () => new Promise(() => setInterval(() => {}, 1000))
+if (process.env.FAKE_AGY_STUCK_START === 'silent') await stayStuck()
 if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') {
   // agy 1.5.20 under "Signing in..." also reports `blocked:kind=auth` while it
   // loads a valid token (seen live 01.12), then goes on to its prompt (test option).
@@ -456,6 +461,7 @@ if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') {
 if (process.env.FAKE_AGY_STUCK_AUTH === '1') await new Promise(() => setInterval(() => {}, 1000))
 await hook('SessionStart')
 await status('initializing')
+if (process.env.FAKE_AGY_STUCK_START === 'initializing') await stayStuck()
 // agy 1.5.20 connects the MCP servers of .agents/mcp_config.json only for its
 // /mcp panel or while a turn is prepared, and that turn does not wait for them
 // (non-blocking turn load): the first turn of a process gets the gateway's

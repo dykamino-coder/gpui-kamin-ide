@@ -72,7 +72,10 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       const exit = exited(cli.session)
       await exit
       expect(cli.messages).toContainEqual(
-        expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_START_UNFINISHED }),
+        expect.objectContaining({
+          type: 'session:error',
+          error: (await import('./antigravity-start')).ANTIGRAVITY_START_UNFINISHED,
+        }),
       )
       // The refusal promises the receipt: SessionEnd relay keeps the socket
       // until session:closed, which the finalizer sends after the error.

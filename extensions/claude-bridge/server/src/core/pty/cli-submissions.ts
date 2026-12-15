@@ -8,6 +8,7 @@ import {
   sessionInputAllowed,
 } from './session-input-coordinator'
 import { sendToClient } from './session-io'
+import { launchRefusal } from './launch-phase'
 import { forgetQueueReceipt, publishSubmission, retainQueueReceipts } from './submission-receipts'
 import { matchSubmissionQueue } from '@kamin/bridge-submissions'
 import {
@@ -202,10 +203,7 @@ export class CliSubmissions {
     this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
     if (this.dispatching === item.id) this.dispatching = undefined
     this.releasePrepared(item)
-    item.state = 'cancelled'
-    item.rejected = true
-    item.warning = reason
-    this.emit(item)
+    this.refuse(item, reason)
   }
 
   replay(): void {
@@ -463,13 +461,26 @@ export class CliSubmissions {
     for (const item of this.items.values()) {
       if (item.state !== 'queued' || final(item)) continue
       this.releasePrepared(item)
-      item.state = 'cancelled'
-      item.rejected = true
-      item.warning = warning
-      this.emit(item)
+      this.refuse(item, warning)
       returned.push(item.id)
     }
     return returned
+  }
+
+  /** The one refusal of a message no engine has taken: it goes back to its sender. */
+  private refuse(item: Submission, warning: string): void {
+    item.state = 'cancelled'
+    item.rejected = true
+    item.warning = warning
+    this.emit(item)
+  }
+
+  /** The CLI may or may not have it: never sent again by itself, the
+   *  transcript settles it or the user retries or dismisses it. */
+  private unconfirm(item: Submission, warning: string): void {
+    item.state = 'uncertain'
+    item.warning = warning
+    this.emit(item)
   }
 
   disableReceipts(): void {
@@ -503,9 +514,7 @@ export class CliSubmissions {
       if (final(item) || (item.state !== 'native' && item.id !== this.dispatching)) continue
       untrackTerminalCommand(this.session, item.id)
       this.releasePrepared(item)
-      item.state = 'uncertain'
-      item.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
-      this.emit(item)
+      this.unconfirm(item, 'Delivery could not be confirmed. Check the transcript before resending.')
     }
     if (submissionId === undefined || this.dispatching === submissionId) this.dispatching = undefined
   }
@@ -601,11 +610,9 @@ export class CliSubmissions {
       !this.busy()
     ) {
       this.releasePrepared(sent)
-      sent.state = 'uncertain'
-      sent.warning = 'The CLI did not confirm delivery. Check the transcript before resending.'
       untrackTerminalCommand(this.session, sent.id)
       this.dispatching = undefined
-      this.emit(sent)
+      this.unconfirm(sent, 'The CLI did not confirm delivery. Check the transcript before resending.')
     }
     if (
       sent?.state === 'sending' &&
@@ -614,22 +621,15 @@ export class CliSubmissions {
       !this.busy()
     ) {
       this.releasePrepared(sent)
-      sent.state = 'uncertain'
-      sent.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
       this.dispatching = undefined
-      this.emit(sent)
+      this.unconfirm(sent, 'Delivery could not be confirmed. Check the transcript before resending.')
     }
     const queued = [...this.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]
     if (!item) return
-    const refusal = terminalCommandAdmission(this.session, item.userText)
-    if (refusal) {
-      item.state = 'cancelled'
-      item.rejected = true
-      item.warning = refusal
-      this.emit(item)
-      return
-    }
+    // A CLI that never showed its first prompt holds nothing for good (launch-phase.ts).
+    const refusal = launchRefusal(this.session) ?? terminalCommandAdmission(this.session, item.userText)
+    if (refusal) return this.refuse(item, refusal)
     const wait = (warning: string) => {
       if (item.warning === warning) return
       item.warning = warning
@@ -638,12 +638,12 @@ export class CliSubmissions {
     if (this.mod.holdsWhileBusy) {
       if (!this.mod.healthy()) {
         item.transportWaitSince ??= Date.now()
-        if (Date.now() - item.transportWaitSince >= 30_000) {
-          item.state = 'cancelled'
-          item.rejected = true
-          item.warning = 'Not sent: the CLI delivery connection did not become ready. Try again after it reconnects.'
-          this.emit(item)
-        } else wait('Waiting for the CLI delivery connection to become ready.')
+        if (Date.now() - item.transportWaitSince >= 30_000)
+          this.refuse(
+            item,
+            'Not sent: the CLI delivery connection did not become ready. Try again after it reconnects.',
+          )
+        else wait('Waiting for the CLI delivery connection to become ready.')
         return
       }
       item.transportWaitSince = undefined
@@ -714,13 +714,8 @@ export class CliSubmissions {
     }
     if (item.prepare) {
       const prepared = item.prepare()
-      if (Buffer.byteLength(prepared.text) > 131_072) {
-        item.state = 'cancelled'
-        item.rejected = true
-        item.warning = 'Not sent: the message with its history is too long for the terminal.'
-        this.emit(item)
-        return
-      }
+      if (Buffer.byteLength(prepared.text) > 131_072)
+        return this.refuse(item, 'Not sent: the message with its history is too long for the terminal.')
       item.text = prepared.text
       item.accepted = prepared.accepted
       item.released = prepared.released
