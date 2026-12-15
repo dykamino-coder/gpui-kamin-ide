@@ -49181,9 +49181,9 @@ function withoutDisabled(data, off) {
 // src/main/sync/home-sync-notices.ts
 var REPEAT_MS = 10 * 6e4;
 var reported = /* @__PURE__ */ new Map();
-var turnOff = null;
-function setHomeSyncTurnOff(action) {
-  turnOff = action;
+var bound = false;
+function setHomeSyncBound(value2) {
+  bound = value2;
 }
 function serverHost(base) {
   try {
@@ -49198,11 +49198,11 @@ async function notices() {
 }
 function explainHomeSyncOnce(base) {
   const settings2 = homeSyncSettings();
-  if (settings2.noticeShown || !turnOff) return;
+  if (settings2.noticeShown || !bound) return;
   saveHomeSyncSettings({ ...settings2, noticeShown: true });
   const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
-  const text3 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Choose what is sent in Customize \u2192 Synced data.`;
-  void notices().then((window8) => window8.showInformationMessage(text3, "Turn off")).then((choice) => choice === "Turn off" ? turnOff?.() : void 0).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
+  const text3 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
+  void notices().then((window8) => window8.showInformationMessage(text3)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
   const now = Date.now();
@@ -67658,7 +67658,7 @@ var context = null;
 function bindHomeSync(ctx) {
   context = ctx;
   bindHomeSyncStore(ctx?.configStore ?? null);
-  setHomeSyncTurnOff(ctx ? () => setHomeSync({ enabled: false }) : null);
+  setHomeSyncBound(ctx !== null);
 }
 function homeSyncView(error) {
   const { enabled, off } = homeSyncSettings();
