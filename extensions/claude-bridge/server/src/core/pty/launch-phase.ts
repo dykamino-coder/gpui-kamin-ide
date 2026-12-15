@@ -1,8 +1,10 @@
 // The launch phase of a session's CLI, for everything that holds a message
-// until the CLI can take it. A CLI is `starting` until its driver has seen the
-// first prompt that takes a line, and `ready` from then on for the rest of the
-// session: a turn, a dialog, a picker or a token refresh after that is the
-// running chat's own wait and is never measured against the launch.
+// until the CLI can take it. A CLI is `starting` until the session's input
+// coordinator has observed its first prompt (the one signal every driver feeds
+// and the queue and the first-prompt preparation wait on), and `ready` from
+// then on for the rest of the session: a turn, a dialog, a picker or a token
+// refresh after that is the running chat's own wait and is never measured
+// against the launch.
 //
 // Every driver declares the contract (EngineDriver.firstPrompt): how long a
 // message may be held for the first prompt and what its sender is told when
@@ -13,6 +15,7 @@
 // nothing Bridge can read, and would otherwise hold the message for good.
 import type { PtySession } from '../types/pty'
 import { engineDriver } from './engine-drivers'
+import { getSessionInputSnapshot } from './session-input-coordinator'
 
 /** What a driver promises about its CLI's first prompt. */
 export interface FirstPromptContract {
@@ -24,21 +27,15 @@ export interface FirstPromptContract {
 
 export type LaunchPhase = { phase: 'ready' } | { phase: 'starting'; deadline: number; unfinished: string }
 
-const shown = new WeakSet<PtySession>()
 let limitForTests: number | undefined
 
 export function setFirstPromptLimitForTests(ms: number | undefined): void {
   limitForTests = ms
 }
 
-/** The driver saw its CLI's prompt take a line: the launch is over. */
-export function firstPromptShown(session: PtySession): void {
-  shown.add(session)
-}
-
 export function launchPhaseOf(session: PtySession): LaunchPhase {
   const contract = session.engine ? engineDriver(session.engine).firstPrompt : null
-  if (!contract || shown.has(session) || !session.createdAt) return { phase: 'ready' }
+  if (!contract || !session.createdAt || getSessionInputSnapshot(session).promptObserved) return { phase: 'ready' }
   return {
     phase: 'starting',
     deadline: session.createdAt.getTime() + (limitForTests ?? contract.limitMs),

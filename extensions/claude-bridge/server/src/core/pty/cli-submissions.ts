@@ -207,10 +207,7 @@ export class CliSubmissions {
     this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
     if (this.dispatching === item.id) this.dispatching = undefined
     this.releasePrepared(item)
-    item.state = 'cancelled'
-    item.rejected = true
-    item.warning = reason
-    this.emit(item)
+    this.refuse(item, reason)
   }
 
   replay(): void {
@@ -479,6 +476,14 @@ export class CliSubmissions {
     this.emit(item)
   }
 
+  /** The CLI may or may not have it: never sent again by itself, the
+   *  transcript settles it or the user retries or dismisses it. */
+  private unconfirm(item: Submission, warning: string): void {
+    item.state = 'uncertain'
+    item.warning = warning
+    this.emit(item)
+  }
+
   disableReceipts(): void {
     if (!this.capable) return
     this.capable = false
@@ -510,9 +515,7 @@ export class CliSubmissions {
       if (final(item) || (item.state !== 'native' && item.id !== this.dispatching)) continue
       untrackTerminalCommand(this.session, item.id)
       this.releasePrepared(item)
-      item.state = 'uncertain'
-      item.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
-      this.emit(item)
+      this.unconfirm(item, 'Delivery could not be confirmed. Check the transcript before resending.')
     }
     if (submissionId === undefined || this.dispatching === submissionId) this.dispatching = undefined
   }
@@ -608,11 +611,9 @@ export class CliSubmissions {
       !this.busy()
     ) {
       this.releasePrepared(sent)
-      sent.state = 'uncertain'
-      sent.warning = 'The CLI did not confirm delivery. Check the transcript before resending.'
       untrackTerminalCommand(this.session, sent.id)
       this.dispatching = undefined
-      this.emit(sent)
+      this.unconfirm(sent, 'The CLI did not confirm delivery. Check the transcript before resending.')
     }
     if (
       sent?.state === 'sending' &&
@@ -621,10 +622,8 @@ export class CliSubmissions {
       !this.busy()
     ) {
       this.releasePrepared(sent)
-      sent.state = 'uncertain'
-      sent.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
       this.dispatching = undefined
-      this.emit(sent)
+      this.unconfirm(sent, 'Delivery could not be confirmed. Check the transcript before resending.')
     }
     const queued = [...this.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]

@@ -88,7 +88,6 @@ import {
 } from './antigravity-home'
 import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { ANTIGRAVITY_START_UNFINISHED, antigravityFirstPrompt } from './antigravity-start'
-import { firstPromptShown } from './launch-phase'
 import { getSessionInputSnapshot, prepareAtFirstPrompt } from './session-input-coordinator'
 import { declareConversationIdentity, nativeConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
@@ -1492,7 +1491,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         resume.refresh()
       })
       try {
-        if (session && promptFooter.ready(0)) firstPromptShown(session) // the gate the queue waits on
         drain(true)
         // Bootstrap once when the CLI reaches its first editable prompt
         // without publishing an idle Status hook.

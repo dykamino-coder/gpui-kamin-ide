@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions } from './cli-submissions'
 import { engineDrivers } from './engine-drivers'
-import { firstPromptShown, launchPhaseOf, launchRefusal, setFirstPromptLimitForTests } from './launch-phase'
+import { launchPhaseOf, launchRefusal, setFirstPromptLimitForTests } from './launch-phase'
+import { setSessionPromptReady } from './session-input-coordinator'
 import { terminalDelivery } from './terminal-delivery'
 import type { PtySession } from '../types/pty'
 
@@ -72,7 +73,11 @@ describe('the launch-phase contract of every engine driver', () => {
     '%s: after the first prompt no wait of the running chat is bounded by the launch',
     (id, driver) => {
       const f = chat(id)
-      firstPromptShown(f.session)
+      // The first prompt as the session's input coordinator observes it (the
+      // signal every driver feeds), then a wait of the running chat: the prompt
+      // is gone again (a turn, a dialog, a token refresh).
+      setSessionPromptReady(f.session, true)
+      setSessionPromptReady(f.session, false)
       expect(launchPhaseOf(f.session)).toEqual({ phase: 'ready' })
       f.queue.submit('running', 'text during a token refresh')
       vi.advanceTimersByTime(driver.firstPrompt!.limitMs * 10)
