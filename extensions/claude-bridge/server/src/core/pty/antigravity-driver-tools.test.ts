@@ -2,6 +2,7 @@ import { root, files, chat } from './antigravity-test-env'
 import { start, exited } from './antigravity-test-driver'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 
@@ -53,6 +54,53 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       expect(await generate(args)).toMatchObject({ decision: 'deny' })
     }
     expect(await generate({}, 'other-conversation')).toMatchObject({ decision: 'deny' })
+  }, 60000)
+
+  it("reads the file agy saved this chat's large tool result to, and no other file", async () => {
+    // agy 1.5.x on the stand: a large call_mcp_tool result became "The output was
+    // large and was saved to: file:///…" and the model's read_file of it was denied.
+    const cli = await start()
+    const id = cli.session.cliConversationId!
+    const brain = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'brain')
+    const own = (name: string, conversation = id) =>
+      path.join(brain, conversation, '.system_generated', 'steps', '40', name)
+    const saved = own('output.txt')
+    const other = own('output.txt', 'other-conversation')
+    const sibling = own('notes.txt')
+    for (const file of [saved, other, sibling]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, 'a large result')
+    }
+    const read = (file: string) =>
+      cli.session.nativeHooks?.('PreToolUse', {
+        conversationId: id,
+        toolCall: { id: 'overflow', name: 'read_file', args: { Path: file, StartLine: 1 } },
+      })
+    expect(await read(saved)).toMatchObject({ decision: 'deny' })
+    const journal = path.join(brain, id, '.system_generated', 'logs', 'transcript_full.jsonl')
+    fs.mkdirSync(path.dirname(journal), { recursive: true })
+    const rows = fs.existsSync(journal) ? fs.readFileSync(journal, 'utf8').trim().split('\n').filter(Boolean) : []
+    let index = rows.reduce((max, row) => Math.max(max, JSON.parse(row).step_index + 1), 0)
+    const step = (type: string, extra: Record<string, unknown>) =>
+      fs.appendFileSync(
+        journal,
+        `${JSON.stringify({ step_index: index++, source: 'MODEL', type, status: 'DONE', created_at: new Date().toISOString(), ...extra })}\n`,
+      )
+    const search = { name: 'call_mcp_tool', args: { ServerName: '"bridge"', ToolName: '"project_session_search"' } }
+    for (const file of [saved, other]) {
+      step('PLANNER_RESPONSE', { tool_calls: [search] })
+      step('MCP_TOOL', { content: `The output was large and was saved to: ${pathToFileURL(file).href}` })
+    }
+    // Read through the journal when the read arrives, not only after the next poll.
+    expect(await read(saved)).toMatchObject({ decision: 'auto_approve' })
+    expect(await read(pathToFileURL(saved).href)).toMatchObject({ decision: 'auto_approve' })
+    // Another chat's file stays denied even when a step of this chat names it.
+    expect(await read(other)).toMatchObject({ decision: 'deny' })
+    expect(await read(sibling)).toMatchObject({ decision: 'deny' })
+    // A link in place of the file no longer reads it.
+    fs.rmSync(saved)
+    fs.symlinkSync(sibling, saved)
+    expect(await read(saved)).toMatchObject({ decision: 'deny' })
   }, 60000)
 
   it("gives each chat its own current tool schemas from agy's shared folder and leaves none behind", async () => {

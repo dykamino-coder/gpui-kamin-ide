@@ -6,6 +6,8 @@ export interface EngineRuntimeText {
   readonly discovery: string
   readonly nativeAgents: string
   readonly report: string
+  /** The gateway's question tool as this engine names it; the native one is off. */
+  readonly ask: string
 }
 
 export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = {
@@ -14,15 +16,19 @@ export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = {
   discovery: 'For deferred tools use `ToolSearch` with `select:<tool name>`.',
   nativeAgents: 'Agent, SendMessage',
   report: 'through the native `SendMessage` tool (`to: "team-lead"`)',
+  ask: '`mcp__user-tools__AskUserQuestion`',
 }
 
+// Every ALL_TOOLS entry a filter matches is printed with its full declaration:
+// a filter on description words returned 19 tools (34 KB) on the stand.
 export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Codex',
   settingsHome: '~/.codex',
   discovery:
-    'In code mode, check ALL_TOOLS and call known tools in the same exec when possible. Otherwise use tool_search for deferred tools. Group related lookups.',
+    'In code mode, look a tool up in ALL_TOOLS by its exact name (`ALL_TOOLS.filter(t => t.name === "mcp__bridge__Read")`) and print only the entries you will call; never filter by description words. Call known tools in the same exec when possible. Otherwise use tool_search for deferred tools.',
   nativeAgents: 'agent tools',
   report: 'to the parent through the available native agent channel',
+  ask: '`mcp__bridge_interactive__AskUserQuestion`',
 }
 
 export const ANTIGRAVITY_RUNTIME_TEXT: EngineRuntimeText = {
@@ -32,6 +38,7 @@ export const ANTIGRAVITY_RUNTIME_TEXT: EngineRuntimeText = {
     'For on-demand tools read the schema listed by the bridge gateway with read_file, then use call_mcp_tool on that server.',
   nativeAgents: 'agent tools',
   report: 'to the parent via send_message',
+  ask: '`mcp_bridge_AskUserQuestion`',
 }
 
 // Модель может меняться после установки промпта; не фиксируем её имя в тексте.
