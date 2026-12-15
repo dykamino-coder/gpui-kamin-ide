@@ -25,6 +25,11 @@ it.each([
   ['TaskCompleted', 'Native', 'Bridge', 'Bridge'],
   ['TeammateIdle', 'Native', 'Bridge', 'Bridge'],
   ['FileChanged', 'Native', 'Unavailable', 'Unavailable'],
+  ['Elicitation', 'Native', 'Bridge', 'Unavailable'],
+  ['ElicitationResult', 'Native', 'Bridge', 'Unavailable'],
+  ['MessageDisplay', 'Native', 'Bridge', 'Bridge'],
+  ['UserPromptExpansion', 'Native', 'Bridge', 'Bridge'],
+  ['PostToolBatch', 'Native', 'Unavailable', 'Unavailable'],
   ['BridgeReconnect', 'Bridge', 'Bridge', 'Bridge'],
   ['MicAudioDetected', 'Unavailable', 'Unavailable', 'Unavailable'],
   ['AutoUpdateAvailable', 'Unavailable', 'Unavailable', 'Unavailable'],
@@ -33,6 +38,19 @@ it.each([
   expect(root.textContent).toContain('Claude · ' + claude)
   expect(root.textContent).toContain('ChatGPT · ' + codex)
   expect(root.textContent).toContain('Antigravity · ' + agy)
+})
+
+it('shows the limit of every engine that runs the event in part or not at all', () => {
+  open('Elicitation')
+  const limit = (engine: string) => root.querySelector(`[data-hook-limit="${engine}"]`)?.textContent ?? ''
+  expect(root.textContent).toContain('ChatGPT · Bridge (limited)')
+  expect(root.textContent).toContain('Antigravity · Unavailable')
+  expect(limit('Antigravity')).toContain('nothing delivers')
+  act(() => render(null, root))
+  open('FileChanged')
+  expect(root.textContent).not.toContain('(limited)')
+  expect(limit('ChatGPT').length).toBeGreaterThan(20)
+  expect(limit('Claude')).toBe('')
 })
 
 it('sends the original selection and does not tokenize literal arguments again', async () => {

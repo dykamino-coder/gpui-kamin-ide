@@ -1,6 +1,11 @@
-import { capabilitiesOf } from './engine-capabilities'
-// Event availability only. The server separately checks handler and source policy.
+// Hook event names and the capability table (hook-cells*.ts) that says what
+// each engine does with each of them. Event availability only: the server
+// separately checks handler and source policy.
 import type { AgentEngineId } from './agent-events'
+import { BRIDGE_EVENT, NO_PRODUCER, unavailable, type HookCell, type HookMode } from './hook-cells'
+import { CLAUDE_CLI_CELLS } from './hook-cells-claude'
+import { CODEX_CLI_CELLS } from './hook-cells-codex'
+import { ANTIGRAVITY_CLI_CELLS } from './hook-cells-antigravity'
 
 export const CLI_HOOK_EVENTS = [
   'PreToolUse',
@@ -56,35 +61,51 @@ export function isHookEvent(name: string): name is HookEvent {
 }
 
 export const TOOL_HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'] as const
-export type HookMode = 'native' | 'bridge' | 'unavailable'
+export type { HookCell, HookMode }
 
-const claudeNative = new Set<HookEvent>(CLI_HOOK_EVENTS)
-const agyNative = new Set<HookEvent>(['SessionStart', 'UserPromptSubmit', ...TOOL_HOOK_EVENTS, 'Stop', 'StopFailure'])
-// Codex receives the same seven events through Bridge's app-server and MCP adapters.
-const relayed = new Set<HookEvent>([
-  'PermissionRequest',
-  'TaskCreated',
-  'TaskCompleted',
-  'TeammateIdle',
-  'PreCompact',
-  'PostCompact',
-  'SubagentStart',
-  'SubagentStop',
-  'Notification',
-  'SessionEnd',
-])
-// Only Bridge events with an actual producer.
-const observed = new Set<HookEvent>([
-  'BridgeReconnect',
-  'ConnectorStatusChanged',
-  'PluginInstalled',
-  'PluginUninstalled',
-  'MarketplaceUpdated',
-])
+// Bridge's own events are the same for every engine's chat: a connected
+// producer runs them, and the two without one run nowhere.
+const BRIDGE_CELLS: Record<BridgeHookEvent, HookCell> = {
+  BridgeReconnect: BRIDGE_EVENT,
+  MicAudioDetected: NO_PRODUCER,
+  ConnectorStatusChanged: BRIDGE_EVENT,
+  AutoUpdateAvailable: NO_PRODUCER,
+  PluginInstalled: BRIDGE_EVENT,
+  PluginUninstalled: BRIDGE_EVENT,
+  MarketplaceUpdated: BRIDGE_EVENT,
+}
+
+/** The capability table: one cell per engine and event. A new engine is one
+ *  more column, and the compiler reports an engine or an event without a cell. */
+export const HOOK_TABLE: Readonly<Record<AgentEngineId, Readonly<Record<HookEvent, HookCell>>>> = {
+  claude: { ...CLAUDE_CLI_CELLS, ...BRIDGE_CELLS },
+  codex: { ...CODEX_CLI_CELLS, ...BRIDGE_CELLS },
+  antigravity: { ...ANTIGRAVITY_CLI_CELLS, ...BRIDGE_CELLS },
+}
+
+/** An engine's display name with its cell, for a page that shows support. */
+export const HOOK_ENGINE_LABELS: Readonly<Record<AgentEngineId, string>> = {
+  claude: 'Claude',
+  codex: 'ChatGPT',
+  antigravity: 'Antigravity',
+}
+
+/** A name outside the table (an engine's own callback, a stored value this
+ *  server does not know) runs nowhere: the lookup is total. */
+const UNKNOWN = unavailable('not a hook event of this table')
+
+export function hookSupport(engine: AgentEngineId, event: HookEvent): HookCell {
+  return HOOK_TABLE[engine]?.[event] ?? UNKNOWN
+}
+
+/** Every engine's cell for one event, under the engine's display name. */
+export function hookSupportRow(event: HookEvent): Array<HookCell & { engine: string }> {
+  return (Object.keys(HOOK_TABLE) as AgentEngineId[]).map((engine) => ({
+    engine: HOOK_ENGINE_LABELS[engine],
+    ...hookSupport(engine, event),
+  }))
+}
 
 export function hookExecutionMode(engine: AgentEngineId, event: HookEvent): HookMode {
-  if (observed.has(event)) return 'bridge'
-  if (capabilitiesOf(engine)?.hookMark === null) return claudeNative.has(event) ? 'native' : 'unavailable'
-  if (agyNative.has(event)) return capabilitiesOf(engine)?.hookMark === 'antigravityHook' ? 'native' : 'bridge'
-  return relayed.has(event) ? 'bridge' : 'unavailable'
+  return hookSupport(engine, event).mode
 }

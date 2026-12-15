@@ -40,7 +40,7 @@ import { peekModelSwitchNote } from './model-switch-note'
 import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
-import { componentInvocation } from './user-components'
+import { deliveredInvocation } from './user-components'
 import { acceptSessionTitle, parseOscSessionTitle, type TitleSource } from './session-title'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 
@@ -376,9 +376,9 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     return
   }
   let deliveryText: string
-  let invocation: ReturnType<typeof componentInvocation>
+  let invocation: ReturnType<typeof deliveredInvocation>
   try {
-    invocation = componentInvocation(session, text)
+    invocation = deliveredInvocation(session, text, submissionId)
     deliveryText = invocation?.input ?? text
     if (invocation?.notice && submissionId) setSubmissionNotice(session, submissionId, invocation.notice)
   } catch (error) {

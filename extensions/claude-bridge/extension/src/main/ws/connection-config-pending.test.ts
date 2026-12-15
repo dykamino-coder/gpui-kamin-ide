@@ -76,6 +76,22 @@ it.each([true, false])('answers the live attach challenge once with the upload r
   expect(f.frames.slice(1)).toEqual([{ type: 'session:config-ready', attachId: 'ticket', hookSyncFailed: !ok, codexHookProtocol: 1 }])
 })
 
+it('retains the pending upload on live attach and repeats it after a failed synchronization', async () => {
+  const f = manager(CONVERSATION)
+  await f.internal.startSession(f.socket)
+  f.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude', reattached: true })
+  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'first' })
+  f.finishSync(false)
+  await flush()
+  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'retry' })
+  f.finishSync(true)
+  await flush()
+  expect(f.frames.filter(frame => frame.type === 'session:config-ready')).toEqual([
+    { type: 'session:config-ready', attachId: 'first', hookSyncFailed: true, codexHookProtocol: 1 },
+    { type: 'session:config-ready', attachId: 'retry', hookSyncFailed: false, codexHookProtocol: 1 },
+  ])
+})
+
 it('a server that started the CLI at once gets no upload result', async () => {
   const f = manager(CONVERSATION)
   await f.internal.startSession(f.socket)
@@ -83,6 +99,24 @@ it('a server that started the CLI at once gets no upload result', async () => {
   f.finishSync(true)
   await flush()
   expect(f.frames.map((frame) => frame.type)).toEqual(['session:resume', 'session:workspace-permission'])
+})
+
+it('restarts a timed-out upload and ignores its late result', async () => {
+  const f = manager(CONVERSATION)
+  const uploads: Array<(ok: boolean) => void> = []
+  f.m.prepareHookSnapshot = () => new Promise(resolve => uploads.push(resolve))
+  await f.internal.startSession(f.socket)
+  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'expired' })
+  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'retry' })
+  expect(uploads).toHaveLength(2)
+  uploads[0](false)
+  await flush()
+  expect(f.frames.filter(frame => frame.type === 'session:config-ready')).toEqual([])
+  uploads[1](true)
+  await flush()
+  expect(f.frames.filter(frame => frame.type === 'session:config-ready')).toEqual([
+    { type: 'session:config-ready', attachId: 'retry', hookSyncFailed: false, codexHookProtocol: 1 },
+  ])
 })
 
 it('a new chat still waits for the upload: the server starts its CLI at once', async () => {

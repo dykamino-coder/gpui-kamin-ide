@@ -76,6 +76,7 @@ import type { ClientToServerMsg } from '../types/ws'
 import type { PtySession } from '../types/pty'
 import { OpeningAgentPreview } from './opening-agent-preview'
 import { ConfigMailbox, configPendingOpening } from './session-ws-opening'
+import { synchronizeAttachedSession } from './session-attach-configuration'
 import {
   createSession,
   destroySession,
@@ -1278,42 +1279,6 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (!ownsStartup(operation)) return
             const live = findSessionByConversation(resolved.tokenId, msg.conversationId)
             if (live) {
-              let config
-              try {
-                config = await configMailbox.forAttach(ws, msg)
-                if (!ownsStartup(operation)) return
-                if (getSession(live.id) !== live)
-                  throw new Error('Session ended while synchronizing. Reconnect this chat.')
-                await engineDriver(live.engine ?? 'claude').userConfiguration?.verifyAttach?.(live, config)
-              } catch (error) {
-                if (ownsStartup(operation)) {
-                  resumeEnd = 'attach_refused'
-                  sendConfigurationError(ws, String(error))
-                }
-                return
-              }
-              if (!ownsStartup(operation)) return
-              const reattach = engineDriver(live.engine ?? 'claude').reattach
-              if (reattach) {
-                try {
-                  await reattach(live, config)
-                } catch (error) {
-                  if (ownsStartup(operation)) {
-                    resumeEnd = 'reattach_failed'
-                    sendError(ws, error instanceof Error ? error.message : String(error))
-                  }
-                  return
-                }
-                if (!ownsStartup(operation)) return
-              }
-              if (live.launchConfig) {
-                const mode = workspacePermission(msg.workspacePermission)
-                if (mode) {
-                  live.launchConfig.workspacePermission = mode
-                  live.agentInput?.setWorkspacePermission?.(mode)
-                }
-                Object.assign(live.launchConfig, config)
-              }
               if (msg.basePrompt !== undefined) applyBasePromptUpdate(live, msg.basePrompt)
               lifecycleLog('resume_reuse', { sessionId: live.id, resumeConversationId: msg.conversationId })
               resumeEnd = 'reused'
@@ -1364,6 +1329,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   engine: live.engine ?? 'claude',
                 }),
               )
+              synchronizeAttachedSession({
+                session: live,
+                ws,
+                mailbox: configMailbox,
+                config: msg,
+                permission: workspacePermission(msg.workspacePermission),
+                owns: () =>
+                  getSession(live.id) === live && sessionWsMap.get(live.id) === ws && ws.readyState === ws.OPEN,
+              })
               // The replayed PTY buffer must follow session:created.
               reattachSession(live, ws)
               void sendAgentPreferences(ws, resolved.tokenId)

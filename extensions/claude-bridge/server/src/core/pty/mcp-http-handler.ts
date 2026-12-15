@@ -41,7 +41,7 @@ import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
 import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
 import { runPlanModeTool } from './plan-mode-gateway'
-import { askInChat } from './chat-elicitation'
+import { gatewayElicitation } from './mcp-elicitation'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
 
@@ -980,12 +980,10 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           const interrupted = new AbortController()
           const release = trackForegroundCall(session.id, body.id, () => interrupted.abort(new McpCallInterrupted()))
           try {
-            const result = await askInChat(
+            const result = await gatewayElicitation(
               session,
-              { toolName: 'elicitation', message, requestedSchema },
+              { ...params, message, requestedSchema },
               AbortSignal.any([c.req.raw.signal, disconnected.signal, interrupted.signal]),
-              // The engine waits for the user's answer: Notification (elicitation_dialog).
-              { notificationType: 'elicitation_dialog', message },
             )
             logMcpRequest(session, 'elicitation/create', 'ok', undefined, Date.now() - reqStart)
             return jsonRpcResponse(body.id, result)

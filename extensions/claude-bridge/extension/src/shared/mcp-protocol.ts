@@ -227,8 +227,8 @@ export type ServerMessage =
       engine?: AgentEngine
       /** The requested engine is signed out; this chat runs the other one. */
       engineNotice?: string
-      /** A `configPending` resume: the history comes now, the CLI starts after
-       *  `session:config-ready` and `session:started` says it runs. */
+      reattached?: boolean
+      /** History now; CLI starts after `session:config-ready`, announced by `session:started`. */
       cliPending?: boolean
     }
   /** The CLI of a `cliPending` session runs (same session, same transcript). */

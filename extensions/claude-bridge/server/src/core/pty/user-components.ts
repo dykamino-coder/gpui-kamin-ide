@@ -6,6 +6,7 @@ import { CONTEXT_TAG, withLeadingContextBlock } from '../engine/handoff'
 import { substituteArguments } from './component-arguments'
 import { bridgePromptText } from './bridge-prompts'
 import type { ChatCommandEntry } from '../../shared/bridge-prompt-commands'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 
 export { COMPONENT_URI }
 function usesCatalog(session: PtySession): boolean {
@@ -33,6 +34,8 @@ export interface ComponentInvocation {
   block: string
   /** One line for the user about settings this engine does not enforce. */
   notice?: string
+  /** The user's own command Bridge expanded (not one of Bridge's prompt commands). */
+  expanded?: { commandName: string; commandArgs: string; commandSource: string }
 }
 
 /** A typed user command, as the model input of an engine without native user commands.
@@ -71,7 +74,37 @@ export function componentInvocation(session: PtySession, text: string): Componen
     ...(notice ? [`Settings not applied: ${component.unsupported}.`] : []),
     `</${CONTEXT_TAG}>`,
   ].join('\n')
-  return { input: withLeadingContextBlock(text, block), block, ...(notice ? { notice } : {}) }
+  const expanded = { commandName: name, commandArgs: args, commandSource: component.source }
+  return { input: withLeadingContextBlock(text, block), block, ...(notice ? { notice } : {}), expanded }
+}
+
+// A message that waits for the engine passes delivery again with the same
+// submission id: its expansion is reported the first time only.
+const reportedExpansions = new WeakMap<PtySession, Set<string>>()
+
+function firstDelivery(session: PtySession, submissionId: string | undefined): boolean {
+  if (!submissionId) return true
+  let seen = reportedExpansions.get(session)
+  if (!seen) reportedExpansions.set(session, (seen = new Set()))
+  if (seen.has(submissionId)) return false
+  seen.add(submissionId)
+  if (seen.size > 64) seen.delete(seen.values().next().value!)
+  return true
+}
+
+/** The invocation of a message on its way to the engine. Expanding the user's
+ *  command here is Bridge's own act, so its UserPromptExpansion hooks run now,
+ *  once per message; a lookup (componentInvocation) runs none. They are not
+ *  awaited: the expansion is already the engine's input. */
+export function deliveredInvocation(
+  session: PtySession,
+  text: string,
+  submissionId?: string,
+): ComponentInvocation | undefined {
+  const invocation = componentInvocation(session, text)
+  if (invocation?.expanded && firstDelivery(session, submissionId))
+    void runObservedLifecycle(session, { event: 'UserPromptExpansion', ...invocation.expanded, prompt: text })
+  return invocation
 }
 
 /** A Bridge prompt command (bridge-prompts.ts), delivered as a user command is:
