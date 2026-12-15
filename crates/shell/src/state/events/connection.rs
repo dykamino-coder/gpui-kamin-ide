@@ -23,7 +23,7 @@ impl RootView {
             .ed
             .editor_tabs
             .iter()
-            .map(|tab| (tab.path.clone(), tab.input.read(cx).value().to_string()))
+            .map(|tab| (tab.path.clone(), tab.input.read(cx).text().to_string()))
             .collect();
         if docs.is_empty() {
             return;

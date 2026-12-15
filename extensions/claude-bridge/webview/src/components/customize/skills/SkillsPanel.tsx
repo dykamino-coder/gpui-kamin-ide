@@ -1,7 +1,6 @@
 import type { JSX } from 'preact'
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useRef } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
 import type { SkillItem } from '../../../signals/customize'
@@ -14,65 +13,44 @@ import { SkillDetail } from './SkillDetail'
 import { SkillDetailEmpty } from './SkillDetailEmpty'
 import { AddSkillForm } from './AddSkillForm'
 
-type DetailView = 'empty' | 'detail' | 'add'
+type DetailView = { kind: 'add' } | { kind: 'detail'; path: string } | null
 
 export function SkillsPanel(): JSX.Element {
   const bridge = useBridge()
   const [skills, setSkills] = useState<SkillItem[]>([])
   const [filter, setFilter] = useState('')
-  const [selectedPath, setSelectedPath] = useState<string | null>(null)
-  const [view, setView] = useState<DetailView>('empty')
+  const [view, setView] = useState<DetailView>(null)
+  const selectedPath = view?.kind === 'detail' ? view.path : null
   // `loading` distinguishes the cold-open fetch from a genuinely empty install
   // (the list would otherwise show "No skills found" while still loading).
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
 
+  const generation = useRef(0)
   async function refresh(): Promise<void> {
+    const request = ++generation.current
     setLoadError(false)
     try {
-      const result = await bridge.listSkills()
-      // The runtime result includes 'source' field even though the type definition omits it
-      const list = (result ?? []) as unknown as SkillItem[]
+      const list = await bridge.listSkills()
+      if (request !== generation.current) return
       setSkills(list)
-      writePanelCache('skills.list.v1', list)
     } catch {
-      setLoadError(true)
+      if (request === generation.current) setLoadError(true)
     } finally {
-      setLoading(false)
+      if (request === generation.current) setLoading(false)
     }
   }
 
   useEffect(() => {
-    // Cache-first: paint the last-known list instantly (clears loading), then
-    // revalidate. Only cold opens (no cache) show the skeleton.
-    const cached = readPanelCache<SkillItem[]>('skills.list.v1')
-    if (cached) { setSkills(cached); setLoading(false) }
+    // The host already caches by project. A persisted copy has no workspace identity.
     void refresh()
+    return () => { generation.current++ }
   }, [bridge])
 
-  function handleSelect(path: string): void {
-    setSelectedPath(path)
-    setView('detail')
-  }
-
-  function handleAddClick(): void {
-    setSelectedPath(null)
-    setView('add')
-  }
-
-  function handleFormCancel(): void {
-    setView('empty')
-  }
-
-  async function handleFormSaved(): Promise<void> {
-    await refresh()
-    setView('empty')
-  }
-
-  async function handleDeleted(): Promise<void> {
-    setSelectedPath(null)
-    setView('empty')
-    await refresh()
+  function finishMutation(): void {
+    // A save or delete may finish after the user opened a different card.
+    setView(current => current === view ? null : current)
+    void refresh()
   }
 
   const selectedSkill = skills.find((s) => s.path === selectedPath) ?? null
@@ -85,7 +63,7 @@ export function SkillsPanel(): JSX.Element {
         onSearchChange={setFilter}
         searchPlaceholder="Search skills..."
         footer={
-          <ThreeColumnListFooter label="New skill" onClick={handleAddClick} />
+          <ThreeColumnListFooter label="New skill" onClick={() => setView({ kind: 'add' })} />
         }
       >
         {loading && skills.length === 0 ? (
@@ -97,18 +75,18 @@ export function SkillsPanel(): JSX.Element {
             skills={skills}
             filter={filter}
             selectedPath={selectedPath}
-            onSelect={handleSelect}
+            onSelect={path => setView({ kind: 'detail', path })}
           />
         )}
       </ThreeColumnList>
 
       <ThreeColumnDetail>
-        {view === 'empty' && <SkillDetailEmpty />}
-        {view === 'detail' && selectedSkill && (
-          <SkillDetail skill={selectedSkill} onDeleted={handleDeleted} />
+        {!view && <SkillDetailEmpty />}
+        {view?.kind === 'detail' && selectedSkill && (
+          <SkillDetail key={selectedSkill.path} skill={selectedSkill} onDeleted={finishMutation} />
         )}
-        {view === 'add' && (
-          <AddSkillForm onCancel={handleFormCancel} onSaved={handleFormSaved} />
+        {view?.kind === 'add' && (
+          <AddSkillForm onCancel={() => setView(null)} onSaved={finishMutation} />
         )}
       </ThreeColumnDetail>
     </ThreeColumnPanel>

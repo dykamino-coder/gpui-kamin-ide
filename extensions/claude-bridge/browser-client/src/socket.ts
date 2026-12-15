@@ -1,3 +1,6 @@
+import { joinParts } from './parts'
+import { MAX_BUFFER, MAX_FRAME } from './socket-limits'
+
 // Cookie-authenticated /bridge WebSocket of a workspace host. Shared by the
 // bundled browser UI and @kaminide/bridge-browser-client.
 
@@ -22,8 +25,12 @@ export interface BridgeSocketOptions {
   /** Keeps the host's logical file view across reloads of this document. */
   fileViewIdentity?: { get(): string | undefined; set(id: string): void }
 }
-const MAX_FRAME = 16 * 1024 * 1024
-const MAX_BUFFER = 32 * 1024 * 1024
+
+// One UTF-16 code unit costs 1..3 UTF-8 bytes (a surrogate pair costs 4).
+// Only encode when the bounds straddle the actual byte budget.
+function fits(text: string, limit: number): boolean {
+  return text.length <= limit && (text.length * 3 <= limit || new TextEncoder().encode(text).length <= limit)
+}
 
 function hostFrame(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false
@@ -66,17 +73,35 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   let state: unknown
 
   function clearDeadline(): void { clearTimeout(deadline); deadline = undefined }
-  function lost(): void { for (const receive of disconnects) receive() }
+  function release() {
+    const current = socket
+    socket = undefined
+    // A closing WebSocket may outlive the page and retain unfinished replies.
+    if (current) current.onmessage = current.onopen = current.onclose = current.onerror = null
+    return current
+  }
+  function lost(): void {
+    for (const receive of disconnects) {
+      try { receive() } catch (error) { console.error('[bridge] disconnect listener failed:', error) }
+    }
+  }
+  function dispatch(frame: { kind: string; channel?: string; args?: unknown[] }) {
+    for (const receive of messages) {
+      try { receive(frame) } catch (error) { console.error('[bridge] host frame listener failed', frame.kind, frame.channel, error) }
+    }
+  }
   function schedule(): void {
-    options.onState?.('offline')
+    if (stopped || suspended || socket) return
     retry = setTimeout(connect, delay)
     delay = Math.min(delay * 2, 10_000)
+    options.onState?.('offline')
   }
   function connect(): void {
     if (stopped || suspended || socket) return
     clearTimeout(retry)
     retry = undefined
     options.onState?.('connecting')
+    if (stopped || suspended) return
     let current: BridgeSocketLike
     try { current = factory(url.href) } catch { schedule(); return }
     socket = current
@@ -84,7 +109,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     deadline = setTimeout(() => {
       if (!active() || current.readyState === 1) return
       // Own the transition even when a stalled socket never emits close.
-      socket = undefined
+      release()
       current.close()
       lost()
       schedule()
@@ -94,43 +119,46 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       clearDeadline()
       delay = 250
       options.onState?.('connected')
-      if (connectedBefore) for (const receive of messages) receive({ kind: 'event', channel: 'bridge:reconnected', args: [] })
+      if (connectedBefore) dispatch({ kind: 'event', channel: 'bridge:reconnected', args: [] })
       connectedBefore = true
     }
-    current.onmessage = event => {
+    // Each connection owns its partial replies. Only complete messages reach listeners.
+    const end = (code: number) => {
       if (!active()) return
-      // Only a broken frame is a protocol fault (4002 ends reconnecting); a
-      // listener's own exception is reported and the others still get the frame.
-      let frame: unknown
-      try {
-        if (typeof event.data !== 'string' || new TextEncoder().encode(event.data).length > MAX_FRAME) throw new Error('Frame size')
-        frame = JSON.parse(event.data)
-        if (!hostFrame(frame)) throw new Error('Frame shape')
-      } catch {
-        current.close(4002, 'Invalid host frame')
-        return
-      }
+      release()
+      clearDeadline()
+      const terminal = code === 4001 || code === 4002 || code === 4008
+      stopped = terminal
+      lost()
+      if (terminal) options.onState?.(code === 4001 ? 'authentication-required' : 'closed')
+      else schedule()
+    }
+    const invalid = () => {
+      // The close handshake may stall or report 1006. Retire this generation
+      // before another frame or a synthetic close can reach the client.
+      try { end(4002) } finally { current.close(4002, 'Invalid host frame') }
+    }
+    const accept = joinParts(frame => {
+      if (!hostFrame(frame)) return invalid()
       const f = frame as { kind: string; channel?: string; args?: { id?: unknown }[] }
       if (f.kind === 'event' && f.channel === 'workspace:files-state' && typeof f.args?.[0]?.id === 'string') {
         options.fileViewIdentity?.set(f.args[0].id)
       }
-      for (const receive of messages) {
-        try { receive(frame) } catch (error) {
-          console.error(`[bridge] host frame listener failed (${f.kind}${f.channel ? ` ${f.channel}` : ''}):`, error)
-        }
+      dispatch(f)
+    }, invalid, 'socket')
+    current.onmessage = event => {
+      if (!active()) return
+      let frame: unknown
+      try {
+        if (typeof event.data !== 'string' || !fits(event.data, MAX_FRAME)) return invalid()
+        frame = JSON.parse(event.data)
+      } catch {
+        return invalid()
       }
+      accept(frame)
     }
     current.onerror = () => { /* close or connection deadline owns retry */ }
-    current.onclose = event => {
-      if (!active()) return
-      socket = undefined
-      clearDeadline()
-      lost()
-      if ([4001, 4002, 4008].includes(event.code)) {
-        stopped = true
-        options.onState?.(event.code === 4001 ? 'authentication-required' : 'closed')
-      } else schedule()
-    }
+    current.onclose = event => end(event.code)
   }
   return {
     connect,
@@ -141,16 +169,18 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
           && typeof diagnostic.channel === 'string' && diagnostic.channel.startsWith('diag:'))) return
         throw new Error('Workspace disconnected; command was not sent')
       }
-      const f = frame as { kind?: string; channel?: string } | null
-      const identity = options.fileViewIdentity?.get()
-      const text = JSON.stringify(f?.kind === 'send' && identity
-        ? f.channel === 'workspace:sync' ? { ...f, args: [{ fileViewId: identity }] }
-          : f.channel === 'workspace:file-panel' || /^(file-viewer|file-tree):(watch|unwatch)$/.test(f.channel ?? '')
-            ? { ...f, fileViewId: identity } : frame
-        : frame)
+      const f = frame as { kind?: string; channel?: string; args?: { syncId?: unknown }[] } | null
+      let outgoing = frame
+      if (f?.kind === 'send' && options.fileViewIdentity) {
+        const sync = f.channel === 'workspace:sync'
+        if (sync || f.channel === 'workspace:file-panel' || /^(file-viewer|file-tree):(watch|unwatch)$/.test(f.channel ?? '')) {
+          const fileViewId = options.fileViewIdentity.get()
+          if (fileViewId) outgoing = sync ? { ...f, args: [{ syncId: f.args?.[0]?.syncId, fileViewId }] } : { ...f, fileViewId }
+        }
+      }
+      const text = JSON.stringify(outgoing)
       if (typeof text !== 'string') throw new Error('Invalid workspace frame')
-      const size = new TextEncoder().encode(text).length
-      if (size > MAX_FRAME || socket.bufferedAmount + size > MAX_BUFFER) throw new Error('Workspace output limit')
+      if (!fits(text, Math.min(MAX_FRAME, MAX_BUFFER - socket.bufferedAmount))) throw new Error('Workspace output limit')
       socket.send(text)
     },
     // UI state lives only in this document; credentials never enter this API.
@@ -164,8 +194,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       clearTimeout(retry)
       retry = undefined
       clearDeadline()
-      const current = socket
-      socket = undefined
+      const current = release()
       current?.close(1000, 'Page hidden')
       if (current) lost()
     },
@@ -176,15 +205,13 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       connect()
     },
     dispose() {
-      if (stopped && !socket && !retry) return
       stopped = true
       clearTimeout(retry)
       retry = undefined
       clearDeadline()
-      const current = socket
-      socket = undefined
+      const current = release()
       current?.close(1000, 'Page ended')
-      lost()
+      if (current) lost()
       messages.clear()
       disconnects.clear()
     },

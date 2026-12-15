@@ -9,12 +9,12 @@ import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
-import { removeSessionHooks, registerSessionHooks, listSession } from './registry'
+import { removeSessionHooks, registerSessionHooks, listSession, registeredBy } from './registry'
 import { dispatchHook } from './dispatcher'
 import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
-import { conditionHolds, parseRule } from './hook-condition'
+import { relayCondition } from './hook-condition'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
 
 export const HOOK_SYNC_ERROR =
@@ -139,7 +139,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
   const cliName = BRIDGE_TOOL_PREFIX + tool
   const codexName = (INTERACTIVE_TOOLS.has(tool) ? 'mcp__bridge_interactive__' : 'mcp__bridge__') + tool
   const hooks = listSession(session.id).flatMap((h) => {
-    if (!events.some((event) => event === h.event)) return []
+    if (!events.some((event) => event === h.event) || !registeredBy(session, h)) return []
     if (matcherAccepts(matcherForCli(h.event, h.matcher), cliName)) return [{ h, toolName: cliName }]
     if (matcherAccepts(h.matcher, codexName)) return [{ h, toolName: codexName }]
     if (matcherAccepts(h.matcher, tool)) return [{ h, toolName: tool }]
@@ -193,18 +193,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
     }
   }
   function matchesCondition(h: RegisteredHook): boolean | undefined {
-    if (!h.handler.if) return true
-    const rule = parseRule(h.handler.if)
-    if (!rule) return undefined
-    if (![tool, cliName, codexName].includes(rule.tool)) return false
-    if (rule.content === undefined) return true
-    if (!['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep'].includes(tool))
-      return undefined
-    return conditionHolds(
-      { tool, content: rule.content },
-      { tool_name: cliName, tool_input: input, hook_event_name: h.event, session_id: session.id },
-      context,
-    )
+    return relayCondition(h.handler.if, tool, [cliName, codexName], input, context)
   }
   const mustFinishInline = hooks.some(({ h }) => h.event !== 'PreToolUse' && matchesCondition(h) !== false)
   return {

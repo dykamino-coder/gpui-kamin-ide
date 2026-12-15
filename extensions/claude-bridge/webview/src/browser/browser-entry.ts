@@ -1,5 +1,7 @@
 import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
+import { sessionStorageIdentity } from '../../../browser-client/src/file-view'
+import { hostAddresses } from '../../../browser-client/src/address'
 import './browser.css'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
@@ -86,12 +88,8 @@ function unlock(): void {
 }
 
 function start(): void {
-  const url = new URL('/bridge', location.href)
-  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: {
-    get() { try { return sessionStorage.getItem('workspace-file-view') ?? undefined } catch { return undefined } },
-    set(id) { try { sessionStorage.setItem('workspace-file-view', id) } catch { /* host adopts detached views */ } },
-  }, onState(state) {
+  const url = hostAddresses().ws('/bridge')
+  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
     online = state === 'connected'
     connection(state)
   } })

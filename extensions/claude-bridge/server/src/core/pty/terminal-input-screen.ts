@@ -7,11 +7,7 @@ export interface TerminalInputGrammar {
   footer: (lines: readonly string[]) => 'composer' | 'busy' | 'panel' | undefined
   panel?: (lines: readonly string[]) => { top: number; bottom: number } | undefined
   clippedComposer?: boolean
-  /** The renderer edits the editor in place (only changed rows are written),
-   *  so an edit inside a confirmed editor whose frame stays untouched shows its
-   *  current draft. Renderers that redraw the editor over several frames do
-   *  not declare it: a partial redraw is not a draft. */
-  editsInPlace?: boolean
+  editsInPlace?: boolean // Only the edited rows repaint, without refreshing the frame.
   /** The editor's upper rule may carry a title ("──── name ─"). */
   titledRule?: boolean
 }
@@ -85,10 +81,7 @@ export function parseInputRegions(lines: readonly string[], grammar: TerminalInp
   return undefined
 }
 
-/** One retained screen and one ownership automaton per process. Unknown or
- * partial frames cannot close a panel. A return needs a freshly painted frame,
- * not an old border/model suffix surviving underneath a redraw. */
-/** How long a confirmed panel must stay off screen before it no longer owns input. */
+/** Partial frames cannot close a panel. Wait for a stable replacement. */
 const PANEL_GONE_SETTLE_MS = 150
 
 export class TerminalInputScreen {
@@ -144,6 +137,17 @@ export class TerminalInputScreen {
 
   get current(): InputSurface {
     return this.facts
+  }
+
+  /** A paste can hide the footer. Inspect only the previously confirmed
+   * single-line editor, without granting ownership to a partial frame. */
+  get pasteRow(): string | undefined {
+    const box = this.confirmed
+    if (!box || this.synchronizing || this.owner === 'panel' || box.bottom !== box.top + 2) return
+    const rule = this.previous[box.top]
+    const row = this.previous[box.top + 1]
+    if (!rule || !/^\s*─{4,}\s*$/.test(rule) || rule !== this.previous[box.bottom]) return
+    if (row && this.grammar.prompt.test(row)) return row.replace(this.grammar.prompt, '').trim()
   }
 
   get lines(): readonly string[] {
@@ -229,11 +233,7 @@ export class TerminalInputScreen {
       !this.painted.has(regions.top) &&
       !this.painted.has(regions.bottom)
     ) {
-      // An edit inside the editor the screen already confirmed: a renderer
-      // that repaints only changed cells rewrites the edited rows alone and
-      // leaves the editor's frame as confirmed. The draft is what the editor
-      // shows now. A redraw of the frame itself (a clear, a resize) still has
-      // to complete, and a panel's return still needs a fresh frame.
+      // Only an edit inside an unchanged, confirmed frame can update a draft.
       this.publish({
         kind: regions.kind,
         revision: this.outputRevision,

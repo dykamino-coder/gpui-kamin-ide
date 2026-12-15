@@ -1,3 +1,4 @@
+import { Disposable, EventEmitter, type EventSignature } from "./shared.js"
 // Core data classes — geometry (Range, Position, Selection, Location),
 // theming (Theme*), trees, transfers, edits, errors. These appear in
 // nearly every extension's require-time evaluation.
@@ -192,9 +193,29 @@ export const SnippetTextEdit = Object.assign(SnippetTextEditCtor, {
 export class RelativePattern { constructor(public base: unknown, public pattern: string) {} }
 
 export class CancellationTokenSource {
-  token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) }
-  cancel(): void { this.token.isCancellationRequested = true }
-  dispose(): void {}
+  private readonly listeners = new EventEmitter<void>()
+  private disposed = false
+  private readonly subscribe: EventSignature<void> = (listener, thisArgs, disposables) => {
+    if (this.token.isCancellationRequested) {
+      const timer = setTimeout(() => { listener.call(thisArgs) }, 0)
+      const sub = new Disposable(() => { clearTimeout(timer) })
+      disposables?.push(sub)
+      return sub
+    }
+    if (this.disposed) return new Disposable(() => {})
+    return this.listeners.event(listener, thisArgs, disposables)
+  }
+  readonly token = { isCancellationRequested: false, onCancellationRequested: this.subscribe }
+  cancel(): void {
+    if (this.disposed || this.token.isCancellationRequested) return
+    this.token.isCancellationRequested = true
+    this.listeners.fire()
+    this.listeners.dispose()
+  }
+  dispose(): void {
+    this.disposed = true
+    this.listeners.dispose()
+  }
 }
 export class CancellationError extends Error { constructor() { super("Canceled"); this.name = "Canceled" } }
 

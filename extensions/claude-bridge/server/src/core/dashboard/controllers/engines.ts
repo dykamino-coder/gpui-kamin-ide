@@ -6,7 +6,7 @@ import { engineEnabled, LastEnabledEngineError, setEngineEnabled } from '../../e
 import { denyApiToken } from '../authz'
 import { getUserTimeSeries } from '../../stats/database/aggregates'
 import { getDb } from '../../stats/database/lifecycle'
-import { engineRollupStats } from '../../stats/database/stats-queries'
+import { derivedSource } from '../../stats/database/rollup'
 import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
 import { projectAccountSnapshot } from '../../../shared/engine-observations'
@@ -29,8 +29,13 @@ export const engineAdminDeps = {
    *  the distinct models of its accounted responses. */
   historyModels: async (id: DashboardEngineId) => {
     const db = await getDb()
-    const stats = await engineRollupStats(db, { subject: '*', engine: id })
-    return new Set(stats['*']?.models.map((model) => model.name)).size
+    const result = await db.runAndReadAll(`
+      SELECT COUNT(*) FROM (
+        SELECT model FROM ${derivedSource('stats_user_model', id)}
+        WHERE model IS NOT NULL AND model != ''
+        GROUP BY model HAVING SUM(assistant_msgs) > 0
+      )`)
+    return Number(result.getRows()[0]![0])
   },
   usage: async (id: DashboardEngineId, start: string, end: string) => {
     const points = await getUserTimeSeries('hour', 0, id, { start, end })

@@ -3,6 +3,7 @@ import {
   clearSessionInputState,
   getSessionInputSnapshot,
   notifySessionAttachmentChanged,
+  notifyAfterPreparation,
   prepareAtFirstPrompt,
   reconcileSessionInputSurface,
   requestMaintenanceSubmission,
@@ -138,14 +139,12 @@ describe('PTY input coordinator', () => {
       expect(f.pastes()).toEqual([])
       reconcileSessionInputSurface(f.session, { kind: 'composer', revision: 2, panel: 1, returned: 1, draft: '' })
       setSessionPromptReady(f.session, true)
-      finishSubmission(f, 'after escape')
-      expect(accepted).toHaveBeenCalledExactlyOnceWith(true, {
-        kind: 'composer',
-        revision: 2,
-        panel: 1,
-        returned: 1,
-        draft: '',
-      })
+      vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+      const before = { kind: 'composer' as const, revision: 2, panel: 1, returned: 1, draft: '' }
+      reconcileSessionInputSurface(f.session, { ...before, revision: 3, draft: 'after escape', complete: true })
+      f.echo('after escape')
+      vi.advanceTimersByTime(ECHO_QUIET_MS + POST_ENTER_SETTLE_MS)
+      expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
       expect(f.pastes()).toEqual(['\x1b[200~after escape\x1b[201~'])
       clearSessionInputState(f.session)
     },
@@ -652,6 +651,24 @@ describe('PTY input coordinator', () => {
     finishSubmission(f, 'first message')
     expect(f.pastes()).toEqual(['\x1b[200~first message\x1b[201~'])
     expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports startup readiness once, after the prompt guard releases input', async () => {
+    const f = fakePty()
+    let free = false
+    setSessionInputGuard(f.session, () => free)
+    prepareAtFirstPrompt(f.session, async () => 'done')
+    const previous = vi.fn()
+    const ready = vi.fn(() => getSessionInputSnapshot(f.session).activeKind)
+    notifyAfterPreparation(f.session, previous)
+    notifyAfterPreparation(f.session, ready)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(ready).not.toHaveBeenCalled()
+    free = true
+    await vi.advanceTimersByTimeAsync(100)
+    expect(previous).not.toHaveBeenCalled()
+    expect(ready).toHaveBeenCalledTimes(1)
+    expect(ready).toHaveReturnedWith(null)
   })
 
   it('keeps prepared input until the driver confirms its returned prompt is ready', async () => {

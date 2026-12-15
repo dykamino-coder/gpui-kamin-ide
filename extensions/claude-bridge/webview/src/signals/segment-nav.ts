@@ -6,6 +6,7 @@
 // the tab in an empty archived view, and a failed replay request was swallowed.
 // One record per tab names the transition (its id, the target) and its state,
 // so the strip can show the reason and offer the same transition again.
+import { matchesRange, type HistoryRange } from '../../shared/history-range'
 import { signal } from '@preact/signals'
 import type { DisplaySegment } from './compact-segments'
 
@@ -16,6 +17,7 @@ export interface SegmentNav {
   target: SegmentTarget
   status: 'loading' | 'failed'
   reason?: string
+  previous?: HistoryRange
 }
 
 export const segmentNavByTab = signal<ReadonlyMap<string, SegmentNav>>(new Map())
@@ -37,9 +39,9 @@ function stopTimer(tabId: string): void {
 }
 
 /** Start a transition; `onExpire` runs if it is still the tab's transition after `ms`. */
-export function beginSegmentNav(tabId: string, target: SegmentTarget, ms: number, onExpire: (nav: SegmentNav) => void): SegmentNav {
+export function beginSegmentNav(tabId: string, target: SegmentTarget, ms: number, onExpire: (nav: SegmentNav) => void, previous?: HistoryRange): SegmentNav {
   stopTimer(tabId)
-  const nav: SegmentNav = { id: ++nextId, target, status: 'loading' }
+  const nav: SegmentNav = { id: ++nextId, target, status: 'loading', previous }
   put(tabId, nav)
   timers.set(tabId, setTimeout(() => {
     timers.delete(tabId)
@@ -56,10 +58,11 @@ export function failSegmentNav(tabId: string, target: SegmentTarget, reason: str
 
 /** The transition reached its target. With `fromTs`, only a pending load of that
  *  segment is settled (a late page of another transition is not its answer). */
-export function settleSegmentNav(tabId: string, fromTs?: string): void {
+export function settleSegmentNav(tabId: string, fromTs?: string, toTs?: string): boolean {
   const nav = segmentNavByTab.peek().get(tabId)
-  if (!nav) return
-  if (fromTs !== undefined && !(nav.status === 'loading' && nav.target.kind === 'segment' && nav.target.seg.fromTs === fromTs)) return
+  if (!nav) return false
+  if (fromTs !== undefined && !(nav.status === 'loading' && nav.target.kind === 'segment' && matchesRange(nav.target.seg, { fromTs, toTs }))) return false
   stopTimer(tabId)
   put(tabId, undefined)
+  return true
 }

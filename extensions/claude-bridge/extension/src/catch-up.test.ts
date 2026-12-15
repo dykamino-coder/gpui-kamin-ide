@@ -21,6 +21,25 @@ function host(sent: Array<[string, ...unknown[]]>, replayed: string[]): CatchUpH
 }
 
 describe('catchUp', () => {
+  it('selects receipts before building the snapshot, keeping legacy producers isolated', () => {
+    const sent: Array<[string, ...unknown[]]> = []
+    const h = host(sent, [])
+    const scopes: unknown[] = []
+    h.catchUpFrames = scope => {
+      scopes.push(scope)
+      return [
+        { channel: 'session:submission', args: ['a', { id: '1' }] },
+        { channel: 'session:submission', args: ['b', { id: '2' }] },
+        { channel: 'session:title', args: ['b', 'B'] },
+      ]
+    }
+    catchUp(h, [], { receipts: 'a' })
+    catchUp(h, [], { delivery: { shown: 'b' } })
+    catchUp(h, [], { delivery: true })
+    expect(scopes).toEqual([{ receipts: 'a' }, { shown: 'b' }, undefined])
+    expect(sent.map(([, tab]) => tab)).toEqual(['a', 'b', 'b', 'a', 'b', 'b'])
+  })
+
   it('composes the browser page sync in one order: bracket, list, window, delivery', () => {
     const sent: Array<[string, ...unknown[]]> = []
     catchUp(host(sent, []), [{}], { bracket: { recovery: null }, delivery: true, transcript: { tabId: 'tab-1', source: 'window' } })

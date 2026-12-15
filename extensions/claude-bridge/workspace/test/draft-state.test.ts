@@ -181,6 +181,30 @@ test('an edit in one chat writes only that chat, however many other drafts exist
   assert.equal(store().get('chat-0').value.text, 'short')
   assert.equal(store().get('chat-1').value.text, other)
 })
+test('reading a draft returns independent containers without exposing saved attachments', t => {
+  const host = fixture(t).store()
+  host.update('one', 0, draft)
+  const copy = host.get('one').value
+  copy.text = 'changed'
+  copy.attachments[0].name = 'changed'
+  copy.attachments.pop()
+  assert.deepEqual(host.get('one').value, draft)
+})
+
+test('writing under a different profile leaves the legacy file for its owner', t => {
+  const { store, legacy } = fixture(t)
+  const scope = createHash('sha256').update(JSON.stringify(['/workspace', 'ws://fixture', 'synthetic-draft-secret'])).digest('hex')
+  const original = JSON.stringify({ version: 1, scope, states: { kept: { revision: 1, value: draft } } })
+  fs.writeFileSync(legacy, original)
+  store('/different').update('other', 0, empty)
+  assert.equal(fs.readFileSync(legacy, 'utf8'), original)
+  const owner = store()
+  assert.deepEqual(owner.get('kept').value, draft)
+  owner.update('next', 0, empty)
+  assert.equal(fs.existsSync(legacy), false)
+  assert.deepEqual(store().get('kept').value, draft)
+})
+
 test('a draft store of the earlier single-file format moves into chat files on the first write', t => {
   const { store, root, legacy, disk } = fixture(t)
   const scope = createHash('sha256').update(JSON.stringify(['/workspace', 'ws://fixture', 'synthetic-draft-secret'])).digest('hex')

@@ -145,17 +145,7 @@ impl RootView {
                 // («как оставил»), поэтому её снапшот не может его откатить.
                 if let Some(prev_id) = prev.filter(|p| *p != id) {
                     if let Ok(snap_v) = serde_json::to_value(&self.layout) {
-                        std::thread::spawn(move || {
-                            if let Some(c) = host_link::client() {
-                                let _ = c.request(
-                                    "kamin:sessions:setState",
-                                    vec![
-                                        serde_json::json!(prev_id),
-                                        serde_json::json!({ "layout": snap_v }),
-                                    ],
-                                );
-                            }
-                        });
+                        self.queue_session_layout(prev_id, snap_v);
                     }
                     if let Some(snap) = self
                         .sessions

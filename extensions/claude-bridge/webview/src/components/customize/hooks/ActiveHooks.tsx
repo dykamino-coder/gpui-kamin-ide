@@ -200,8 +200,13 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
                   { confirmLabel: 'Delete', isDanger: true },
                 )
                 if (!ok) return
-                await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
-                setSelectedKey(null)
+                try {
+                  const result = await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
+                  if (!result.ok) throw new Error(result.error ?? 'Hook not found')
+                  setSelectedKey(current => current === selectedKey ? null : current)
+                } catch (error) {
+                  showToast({ type: 'error', title: 'Delete failed', message: String(error), duration: 5000 })
+                }
                 refresh()
               }}
             />

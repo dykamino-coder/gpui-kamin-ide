@@ -9,11 +9,13 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
 import { windowsJobRunner } from './windows-job-runner'
-import { POWERSHELL_OUTPUT_SETUP } from './powershell-output'
+import { bufferedOutputRunner, POWERSHELL_OUTPUT_SETUP } from './powershell-output'
 
 /** A started shell has not proven anything until it is used, so it is kept
  *  only briefly: after this idle time it is ended and the next call starts cold. */
 const IDLE_MS = 10 * 60_000
+// An unused pwsh retains about 93 MiB PSS on Linux. Keep it for nearby turns.
+const POWERSHELL_IDLE_MS = 2 * 60_000
 
 /** `bash-hook` keeps stdin open after the two start lines: a hook reads its
  *  JSON input there. */
@@ -38,15 +40,15 @@ export function acceptorCommand(kind: WarmKind): string {
   if (kind === 'bash-hook') return start + enter
   return kind === 'bash'
     ? start + 'exec 0</dev/null; ' + enter
-    : // Encoding setup and a first Invoke-Expression run while waiting: they
-      // are the slow first-use part of every PowerShell command script.
-      '[Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false; ' +
-        "Invoke-Expression '$null = Get-Location'; " +
-        // So is the output writer of the command runner (bufferedOutputRunner).
-        POWERSHELL_OUTPUT_SETUP +
-        '$__ocb_d = [Console]::In.ReadLine(); if ($null -eq $__ocb_d) { exit 0 }; Set-Location -LiteralPath $__ocb_d; ' +
-        '[System.IO.Directory]::SetCurrentDirectory($__ocb_d); Remove-Variable __ocb_d; ' +
-        'Invoke-Expression ([System.IO.File]::ReadAllText([Console]::In.ReadLine()))'
+    : POWERSHELL_OUTPUT_SETUP +
+        "Invoke-Expression '$null = Get-Location; $null = Write-Output 1 | Out-String -Stream'; " +
+        // Node writes UTF-8, while Console.In can use the Windows OEM code page.
+        '$__ocb_in = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8); ' +
+        '$__ocb_d = $__ocb_in.ReadLine(); if ($null -eq $__ocb_d) { exit 0 }; ' +
+        // Both the provider location and the native process directory must change before running user code.
+        'try { Set-Location -LiteralPath $__ocb_d -ErrorAction Stop; [System.IO.Directory]::SetCurrentDirectory($__ocb_d) } ' +
+        'catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }; Remove-Variable __ocb_d; ' +
+        bufferedOutputRunner('Invoke-Expression $([IO.File]::ReadAllText($__ocb_in.ReadLine()); Remove-Variable __ocb_in)', '')
 }
 
 interface Waiting {
@@ -84,12 +86,26 @@ function startWaiting(shell: string, flags: string[], kind: WarmKind, env: NodeJ
 function discard(entry: Waiting): void {
   clearTimeout(entry.timer)
   if (waiting.get(entry.key) === entry) waiting.delete(entry.key)
-  entry.child.stdin?.destroy()
-  try {
-    entry.child.kill()
-  } catch {
-    /* already gone */
+  const { child, kind } = entry
+  child.stdin?.destroy()
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const terminate = () => {
+    try {
+      child.kill()
+    } catch {
+      /* already gone */
+    }
   }
+  if (process.platform === 'win32' && kind !== 'powershell' && !windowsJobRunner()) {
+    // Git Bash's launcher creates a suspended child before resuming it.
+    // Killing the launcher mid-start can orphan that child with inherited
+    // handles. The waiting script exits on EOF, before executing any input.
+    const fallback = setTimeout(terminate, 2000)
+    fallback.unref()
+    child.once('exit', () => clearTimeout(fallback))
+    return
+  }
+  terminate()
 }
 
 /** Takes the waiting shell for `key` (null if none or it died) and starts the
@@ -100,7 +116,10 @@ export function takeWarmShell(
   flags: string[],
   kind: WarmKind,
   env: NodeJS.ProcessEnv,
+  refill = true,
 ): ChildProcess | null {
+  // Hooks keep stdin for JSON. Ordinary Bash commands close it before running.
+  key = kind + ':' + key
   let taken: ChildProcess | null = null
   for (const entry of [...waiting.values()]) {
     if (entry.key !== key) {
@@ -115,34 +134,88 @@ export function takeWarmShell(
     if (alive && entry.child.stdin?.writable) taken = entry.child
     else discard(entry)
   }
-  const child = startWaiting(shell, flags, kind, env)
-  const entry: Waiting = { key, kind, child, timer: setTimeout(() => discard(entry), IDLE_MS) }
+  if (refill) startStandby(key, shell, flags, kind, env)
+  return taken
+}
+
+function startStandby(key: string, shell: string, flags: string[], kind: WarmKind, env: NodeJS.ProcessEnv): void {
+  // Speculative startup must never lose the shell already acquired by this call.
+  let child: ChildProcess
+  try {
+    child = startWaiting(shell, flags, kind, env)
+  } catch {
+    return
+  }
+  if (child.pid === undefined) return
+  const idle = kind === 'powershell' ? POWERSHELL_IDLE_MS : IDLE_MS
+  const entry: Waiting = { key, kind, child, timer: setTimeout(() => discard(entry), idle) }
   entry.timer.unref?.()
   child.unref()
   ;(child.stdout as unknown as { unref?: () => void })?.unref?.()
   ;(child.stderr as unknown as { unref?: () => void })?.unref?.()
   ;(child.stdin as unknown as { unref?: () => void })?.unref?.()
-  child.once('exit', () => {
+  const remove = () => {
     if (waiting.get(key) === entry) discard(entry)
-  })
+  }
+  child.once('exit', remove)
+  child.once('error', remove)
   waiting.set(key, entry)
   const hooks = [...waiting.values()].filter((e) => e.kind === 'bash-hook')
   if (hooks.length > MAX_WAITING_HOOKS) discard(hooks[0]!)
-  return taken
 }
 
-/** Hands `scriptPath` to a taken shell; it starts running the script now.
- *  With `keepStdin` the caller writes the script's stdin and ends it. */
-export function startWarmShell(child: ChildProcess, cwd: string, scriptPath: string, keepStdin = false): ChildProcess {
+/** The waiting process reads two lines. Fall back to normal spawn for paths
+ *  that cannot round-trip, before acquiring or starting a waiting process. */
+export function tryWarmShell(
+  kind: WarmKind, shell: string, flags: string[], env: NodeJS.ProcessEnv, cwd: string, scriptPath: string,
+): ChildProcess | null {
+  if (process.env.KAMIN_WARM_SHELL === '0' || /[\r\n]/.test(cwd) || /[\r\n]/.test(scriptPath)) return null
+  return handOff(takeWarmShell(warmKey(shell, flags, env), shell, flags, kind, env), kind, cwd, scriptPath)
+}
+
+function handOff(child: ChildProcess | null, kind: WarmKind, cwd: string, scriptPath: string) {
+  if (!child) return null
   ;(child as unknown as { ref?: () => void }).ref?.()
   for (const stream of [child.stdout, child.stderr, child.stdin]) (stream as unknown as { ref?: () => void })?.ref?.()
   const start = `${cwd}\n${scriptPath}\n`
-  if (keepStdin) child.stdin?.write(start)
+  if (kind === 'bash-hook') child.stdin?.write(start)
   else child.stdin?.end(start)
   return child
 }
 
+// Starting two cold pwsh processes together can stall the first command on Windows.
+// A new call (including a background one) cancels the speculative launch.
+let refillTimer: ReturnType<typeof setTimeout> | undefined
+let generation = 0
+export function powerShellStandby(
+  shell: string, flags: string[], env: NodeJS.ProcessEnv, directory: string | undefined, scriptPath: string,
+) {
+  clearTimeout(refillTimer)
+  const current = ++generation
+  let key: string | undefined
+  return {
+    take() {
+      const cwd = directory ?? process.cwd()
+      if (process.platform !== 'win32') return tryWarmShell('powershell', shell, flags, env, cwd, scriptPath)
+      if (process.env.KAMIN_WARM_SHELL === '0' || /[\r\n]/.test(cwd + scriptPath)) return null
+      key = warmKey(shell, flags, env)
+      return handOff(takeWarmShell(key, shell, flags, 'powershell', env, false), 'powershell', cwd, scriptPath)
+    },
+    finish() {
+      if (!key || current !== generation) return
+      const slot = 'powershell:' + key
+      key = undefined
+      refillTimer = setTimeout(() => {
+        if (current === generation && !waiting.has(slot)) startStandby(slot, shell, flags, 'powershell', env)
+      }, 150)
+      refillTimer.unref()
+    },
+  }
+}
+
 /** Ends every waiting shell (host shutdown, tests). */
 export function disposeWarmShells(): void {
+  generation++
+  clearTimeout(refillTimer)
   for (const entry of [...waiting.values()]) discard(entry)
 }

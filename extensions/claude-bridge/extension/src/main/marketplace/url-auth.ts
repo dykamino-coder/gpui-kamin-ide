@@ -51,3 +51,9 @@ export function redactUrl(url: string): string {
 export function redactUrlsInText(text: string): string {
   return text.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, '$1$2:***@')
 }
+
+/** The CLI keeps its authenticated origin on disk. Only the display URL
+ * crosses the renderer boundary. */
+export function displaySource(source: Record<string, unknown>): Record<string, unknown> {
+  return typeof source.url === 'string' ? { ...source, url: redactUrl(source.url) } : source
+}

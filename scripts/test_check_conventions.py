@@ -67,6 +67,25 @@ class BridgeSizeTests(unittest.TestCase):
         self.assertIn(detail, output.getvalue())
         return output.getvalue()
 
+    def test_batch_reads_binary_lengths_across_mixed_changes(self):
+        root = "extensions/claude-bridge/server/src/"
+        first = root + "a space.ts"
+        last = root + "z.tsx"
+        self.write(first, 300, "// " + WORD + "\n")
+        self.write(last, 270)
+        base = self.commit()
+        self.write(first, 301, "// " + WORD + "\n")
+        self.write(root + "b empty.ts", 0)
+        self.write(root + "c.ts", 20000, "// @generated\n")
+        self.write(root + "d.ts", 251)
+        self.write(last, 271)
+        head = self.commit()
+        with patch.object(conventions, "git", wraps=conventions.git) as run:
+            found = list(conventions.bridge_size_debt(base, head))
+        self.assertEqual([(name, size) for _, name, size in found],
+                         [(first, "301 -> 302"), (root + "d.ts", "0 -> 251"), (last, "270 -> 271")])
+        self.assertFalse(any(call.args[0] == "show" for call in run.call_args_list))
+
     def test_new_file_boundary_for_all_bridge_roots_and_tsx(self):
         base = self.commit()
         for part, suffix in (("server", "ts"), ("extension", "ts"), ("webview", "tsx")):

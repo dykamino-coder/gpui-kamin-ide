@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { PtySessions } from '../../../../src/kamin-host/services/pty-sessions.js'
 import { alive, fixture, nodeCommand, until } from './terminal-fixture.js'
+
+test('concurrent socket frames preserve resize and input order across views', async t => {
+  const f = await fixture(t)
+  const a = f.attach(), b = f.attach()
+  const ptyId = await a.spawn()
+  const calls: (number | string)[] = []
+  t.mock.method(PtySessions.prototype, 'resizeSession', (_id: string, cols: number) => calls.push(cols))
+  t.mock.method(PtySessions.prototype, 'writeToSession', (_id: string, data: string) => calls.push(data))
+  await Promise.all([
+    a.send('pty:resize', { ptyId, cols: 93, rows: 31 }),
+    b.send('pty:write', { ptyId, data: 'first' }),
+    b.send('pty:resize', { ptyId, cols: 99, rows: 32 }),
+    a.send('pty:write', { ptyId, data: 'second' }),
+  ])
+  assert.deepEqual(calls, [93, 'first', 99, 'second'])
+})
 
 test('shared terminal executes in cwd with TTY size; data, resize and natural exit match bridge frames', async t => {
   const f = await fixture(t)
@@ -21,6 +38,9 @@ test('shared terminal executes in cwd with TTY size; data, resize and natural ex
   const exited = a.frames.find(frame => frame.channel === 'pty:exit')!
   assert.equal((exited.args as { exitCode: number }[])[0].exitCode, 7)
   await assert.rejects(a.send('pty:write', { ptyId: id, data: 'echo stale\r' }), /has exited/)
+  await a.send('pty:kill', { ptyId: id })
+  assert.equal(a.frames.filter(frame => frame.channel === 'pty:exit').length, 1)
+  assert.equal(a.frames.filter(frame => frame.channel === 'workspace:terminal-removed').length, 1)
   assert.ok(a.frames.filter(frame => frame.kind === 'invoke-reply').every(frame => frame.generation === 'terminal-fixture'))
 })
 

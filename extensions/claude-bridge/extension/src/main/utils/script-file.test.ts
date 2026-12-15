@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import os from 'node:os'
+import { shellStorage } from './shell-storage'
+import path from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import {
   assertCmdLineFits,
   CMD_LINE_LIMIT,
@@ -11,6 +14,71 @@ import {
 } from './script-file'
 
 describe('script files', () => {
+  it('removes abandoned snapshots but preserves live, unknown and unrelated files', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snapshot-owners-'))
+    const scripts = shellStorage('scripts', dir)
+    fs.mkdirSync(scripts, { mode: 0o700 })
+    const names = ['snapshot-1001-1234567890abcdef.sh', 'snapshot-1002-1234567890abcdef.sh',
+      'snapshot-1003-1234567890abcdef.sh', 'snapshot-1001-unrelated.sh', 'cmd-not-owned.sh']
+    for (const name of names) {
+      const file = path.join(scripts, name)
+      fs.writeFileSync(file, '')
+      fs.utimesSync(file, 1, 1)
+    }
+    vi.resetModules()
+    const { writeScriptFile } = await import('./script-file')
+    const tmp = vi.spyOn(os, 'tmpdir').mockReturnValue(dir)
+    const kill = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (signal !== 0) throw new Error('unexpected signal')
+      if (pid === 1002) return true
+      throw Object.assign(new Error(), { code: pid === 1001 ? 'ESRCH' : 'EPERM' })
+    })
+    try {
+      writeScriptFile('echo test', '.sh').dispose()
+      expect(fs.readdirSync(scripts).sort()).toEqual(names.slice(1).sort())
+      expect(kill.mock.calls.every(([, signal]) => signal === 0)).toBe(true)
+    } finally {
+      kill.mockRestore()
+      tmp.mockRestore()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a redirected script directory before writing or sweeping', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'script-link-'))
+    const target = path.join(dir, 'target')
+    fs.mkdirSync(target, { mode: 0o700 })
+    const tmp = vi.spyOn(os, 'tmpdir').mockReturnValue(dir)
+    try {
+      fs.symlinkSync(target, shellStorage('scripts', dir), 'junction')
+      expect(() => writeScriptFile('echo test', '.sh')).toThrow()
+      expect(fs.readdirSync(target)).toEqual([])
+    } finally {
+      tmp.mockRestore()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('removes a partially written script when persistence fails', () => {
+    let created = ''
+    const open = fs.openSync
+    const spy = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+      const fd = open(file, flags, mode)
+      if (flags === 'wx') created = String(file)
+      return fd
+    })
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw new Error('disk full') })
+    try {
+      expect(() => writeScriptFile('echo test', '.sh')).toThrow('disk full')
+      expect(created).not.toBe('')
+      expect(fs.existsSync(created)).toBe(false)
+    } finally {
+      spy.mockRestore()
+      write.mockRestore()
+      if (created && fs.existsSync(created)) fs.unlinkSync(created)
+    }
+  })
+
   it('stores the script byte for byte: UTF-8 without BOM, line endings untouched', () => {
     const content = 'echo привет\r\necho ok\n'
     const file = writeScriptFile(content, '.sh')

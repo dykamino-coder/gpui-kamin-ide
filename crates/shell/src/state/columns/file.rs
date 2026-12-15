@@ -55,7 +55,7 @@ impl RootView {
                 .on_drop(
                     cx.listener(|this, f: &crate::ui::file_list::DraggedFile, _, cx| {
                         // Мультивыбор открывается целиком (`dragPaths`)
-                        for path in &f.paths {
+                        for path in f.paths.iter() {
                             let _ = this
                                 .tx
                                 .try_send(ShellEvent::Ed(EdEvent::OpenFile(path.clone())));

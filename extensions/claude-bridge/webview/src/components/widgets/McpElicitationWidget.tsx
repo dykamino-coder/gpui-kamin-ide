@@ -4,11 +4,12 @@
 // primitives as the CLI ElicitationWidget but responds over the MCP channel
 // (`respondMcpElicitation`, action accept|cancel) instead of respondElicitation.
 import { useRef, useEffect } from 'preact/hooks'
-import { useSignal } from '@preact/signals'
-import { activeWidgets } from '../../signals/widgets'
+import { formDraft } from './question-draft'
+import { settleQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
+import { schemaAnswer } from './schema-answer'
 import { WidgetSchemaField } from './WidgetSchemaField'
 import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
@@ -30,25 +31,17 @@ export function McpElicitationWidget({ data }: { data: McpElicitationData }) {
     ? ((schema as any).properties as Record<string, any> | undefined)
     : undefined
   const fieldKeys = properties ? Object.keys(properties) : []
-  const fieldValues = useSignal<Record<string, string>>(
-    Object.fromEntries(fieldKeys.map(k => [k, '']))
-  )
-  const simpleResponse = useSignal('')
+  const { fieldValues, simpleResponse } = formDraft(data)
 
   useEffect(() => { firstInputRef.current?.focus() }, [])
 
   function dismissCard() {
-    activeWidgets.value = activeWidgets.value.filter(w => w.requestId !== data.requestId)
+    settleQuestion('', data.requestId, 'mcpElicitation')
   }
 
   function handleAccept() {
-    const content: Record<string, unknown> = {}
-    if (fieldKeys.length > 0) {
-      for (const key of fieldKeys) {
-        const val = fieldValues.value[key] ?? ''
-        content[key] = val === 'true' ? true : val === 'false' ? false : val
-      }
-    } else {
+    const content = schemaAnswer(properties, fieldValues.value)
+    if (!fieldKeys.length) {
       // No schema → free-text under a conventional `answer` key (mirrors the
       // former prompt's JSON-or-string fallback).
       content['answer'] = simpleResponse.value

@@ -1,3 +1,5 @@
+import { encodeRecording } from './encode-recording'
+import { VOICE_DURATION_MS } from '../../../extension/src/shared/voice'
 import { useState, useCallback, useRef, useEffect } from 'preact/hooks'
 import { useBridge } from './useBridge'
 import { captureDraftOwner, draftOperations, startDraftOperation, type DraftOperation } from '../lib/draft-owner'
@@ -14,8 +16,6 @@ export interface VoiceInputHandlers {
   toggle: () => void
   setVisible: (v: boolean) => void
 }
-
-const MAX_RECORDING_MINUTES = 5
 
 function getSupportedMimeType(): string {
   const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
@@ -61,53 +61,6 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
     if (maxDurationRef.current) { clearInterval(maxDurationRef.current); maxDurationRef.current = null }
   }
 
-  async function encodeRecording(audioBlob: Blob): Promise<string> {
-      const arrayBuffer = await audioBlob.arrayBuffer()
-      const ctx = new AudioContext()
-      let audioBuffer: AudioBuffer
-      try { audioBuffer = await ctx.decodeAudioData(arrayBuffer) }
-      finally { await ctx.close() }
-      // Resample to 16kHz mono
-      const TARGET_RATE = 16000
-      const targetLength = Math.round(audioBuffer.duration * TARGET_RATE)
-      const offlineCtx = new OfflineAudioContext(1, targetLength, TARGET_RATE)
-      const source = offlineCtx.createBufferSource()
-      source.buffer = audioBuffer
-      source.connect(offlineCtx.destination)
-      source.start(0)
-      const resampled = await offlineCtx.startRendering()
-      // Encode to WAV
-      const length = resampled.length
-      const sampleRate = resampled.sampleRate
-      const bytesPerSample = 2
-      const blockAlign = bytesPerSample
-      const byteRate = sampleRate * blockAlign
-      const dataSize = length * blockAlign
-      const ab = new ArrayBuffer(44 + dataSize)
-      const v = new DataView(ab)
-      const w = (off: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)) }
-      w(0, 'RIFF'); v.setUint32(4, ab.byteLength - 8, true); w(8, 'WAVE')
-      w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true)
-      v.setUint16(22, 1, true); v.setUint32(24, sampleRate, true)
-      v.setUint32(28, byteRate, true); v.setUint16(32, blockAlign, true)
-      v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, dataSize, true)
-      let off = 44
-      const ch = resampled.getChannelData(0)
-      for (let i = 0; i < length; i++) {
-        const val = Math.max(-1, Math.min(1, ch[i]))
-        v.setInt16(off, val < 0 ? val * 0x8000 : val * 0x7FFF, true)
-        off += 2
-      }
-      // Chunked base64 encoding — avoids call stack overflow and main thread freeze on large audio
-      const bytes = new Uint8Array(ab)
-      let wavBase64 = ''
-      for (let i = 0; i < bytes.length; i += 8192) {
-        wavBase64 += String.fromCharCode(...bytes.subarray(i, i + 8192))
-      }
-      wavBase64 = btoa(wavBase64)
-      return wavBase64
-  }
-
   function stopRecording(): void {
     const s = stateRef.current
     if (s !== 'recording' && s !== 'countdown') return
@@ -130,7 +83,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
     let encoded: string | undefined
     let firstAttempt = true
     operation.current = startDraftOperation(owner, 'Dictation', async (_id, signal, setType) => {
-      setType(recording ? 'transcribing' : 'microphone')
+      setType(recording || encoded ? 'transcribing' : 'microphone')
       const initial = firstAttempt
       firstAttempt = false
       let recorder: MediaRecorder | undefined
@@ -143,7 +96,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
       signal.addEventListener('abort', abort, { once: true })
       try {
         signal.throwIfAborted()
-        if (!recording) {
+        if (!recording && !encoded) {
           if (!initial && !controlsMicrophone()) {
             if (stateRef.current !== 'idle') throw new Error('Microphone is in use. Try again after recording finishes.')
             operation.current = draftOperations.peek().find(op => op.id === _id) ?? null
@@ -173,17 +126,23 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
               mr.start()
               setType('recording')
               updateState('recording')
-              maxDurationRef.current = setTimeout(stopRecording, MAX_RECORDING_MINUTES * 60 * 1000)
+              maxDurationRef.current = setTimeout(stopRecording, VOICE_DURATION_MS)
               try { return await result }
-              finally { signal.removeEventListener('abort', rejectAborted) }
+              finally {
+                signal.removeEventListener('abort', rejectAborted)
+                mr.ondataavailable = mr.onerror = mr.onstop = null
+              }
             } finally { stream.getTracks().forEach(track => track.stop()) }
           })()
           recording.catch(() => { recording = undefined })
         }
-        const blob = await recording
-        signal.throwIfAborted()
-        setType('transcribing')
-        encoded ??= await encodeRecording(blob)
+        if (!encoded) {
+          const blob = await recording!
+          signal.throwIfAborted()
+          setType('transcribing')
+          encoded = await encodeRecording(blob, signal)
+          recording = undefined
+        }
         signal.throwIfAborted()
         if (controlsMicrophone()) updateState('processing')
         const result = await bridge.whisperTranscribe(encoded, 'audio/wav')

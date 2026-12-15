@@ -5,9 +5,7 @@ mod state;
 use std::{
     cell::{Cell, RefCell},
     num::NonZeroIsize,
-    path::PathBuf,
     rc::{Rc, Weak},
-    str::FromStr,
     sync::{Arc, Once, atomic::AtomicBool},
     time::{Duration, Instant},
 };
@@ -16,7 +14,6 @@ use anyhow::{Context as _, Result};
 use futures::channel::oneshot::{self, Receiver};
 use gpui_util::ResultExt;
 use raw_window_handle as rwh;
-use smallvec::SmallVec;
 use windows::{
     Win32::{
         Foundation::*,
@@ -1321,30 +1318,11 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     ) -> windows::core::Result<()> {
         unsafe {
             let idata_obj = pdataobj.ok()?;
-            let config = FORMATETC {
-                cfFormat: CF_HDROP.0,
-                ptd: std::ptr::null_mut() as _,
-                dwAspect: DVASPECT_CONTENT.0,
-                lindex: -1,
-                tymed: TYMED_HGLOBAL.0 as _,
-            };
+            // KaminIDE patch: only a successful file transfer starts a GPUI drag.
             let cursor_position = POINT { x: pt.x, y: pt.y };
-            if idata_obj.QueryGetData(&config as _) == S_OK {
-                *pdweffect = DROPEFFECT_COPY;
-                let Some(mut idata) = idata_obj.GetData(&config as _).log_err() else {
-                    return Ok(());
-                };
-                if idata.u.hGlobal.is_invalid() {
-                    return Ok(());
-                }
-                let hdrop = HDROP(idata.u.hGlobal.0);
-                let mut paths = SmallVec::<[PathBuf; 2]>::new();
-                with_file_names(hdrop, |file_name| {
-                    if let Some(path) = PathBuf::from_str(&file_name).log_err() {
-                        paths.push(path);
-                    }
-                });
-                ReleaseStgMedium(&mut idata);
+            let paths = self.0.drop_target.enter(idata_obj);
+            *pdweffect = self.0.drop_target.effect();
+            if let Some(paths) = paths {
                 let mut cursor_position = cursor_position;
                 ScreenToClient(self.0.hwnd, &mut cursor_position)
                     .ok()
@@ -1356,11 +1334,9 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                         cursor_position.y as f32,
                         scale_factor,
                     ),
-                    paths: ExternalPaths(paths),
+                    paths,
                 });
                 self.handle_drag_drop(input);
-            } else {
-                *pdweffect = DROPEFFECT_NONE;
             }
             self.0
                 .drop_target_helper
@@ -1378,11 +1354,14 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     ) -> windows::core::Result<()> {
         let mut cursor_position = POINT { x: pt.x, y: pt.y };
         unsafe {
-            *pdweffect = DROPEFFECT_COPY;
+            *pdweffect = self.0.drop_target.effect();
             self.0
                 .drop_target_helper
                 .DragOver(&cursor_position, *pdweffect)
                 .log_err();
+            if *pdweffect == DROPEFFECT_NONE {
+                return Ok(());
+            }
             ScreenToClient(self.0.hwnd, &mut cursor_position)
                 .ok()
                 .log_err();
@@ -1404,8 +1383,9 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         unsafe {
             self.0.drop_target_helper.DragLeave().log_err();
         }
-        let input = PlatformInput::FileDrop(FileDropEvent::Exited);
-        self.handle_drag_drop(input);
+        if self.0.drop_target.finish() {
+            self.handle_drag_drop(PlatformInput::FileDrop(FileDropEvent::Exited));
+        }
 
         Ok(())
     }
@@ -1420,11 +1400,15 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         let idata_obj = pdataobj.ok()?;
         let mut cursor_position = POINT { x: pt.x, y: pt.y };
         unsafe {
-            *pdweffect = DROPEFFECT_COPY;
+            *pdweffect = self.0.drop_target.effect();
+            let accepted = self.0.drop_target.finish();
             self.0
                 .drop_target_helper
                 .Drop(idata_obj, &cursor_position, *pdweffect)
                 .log_err();
+            if !accepted {
+                return Ok(());
+            }
             ScreenToClient(self.0.hwnd, &mut cursor_position)
                 .ok()
                 .log_err();

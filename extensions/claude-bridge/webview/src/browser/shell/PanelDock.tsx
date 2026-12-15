@@ -9,7 +9,7 @@ const icons: Record<Panel, string> = { chat: 'fa-comment', console: 'fa-terminal
 const slots: Slot[] = ['main', 'bottom', 'right']
 
 /** One mounted instance per tool: moving panels never remounts the chat listeners. */
-export function PanelDock({ children }: { children: Record<Panel, ComponentChildren> }) {
+export function PanelDock({ children, single }: { single?: Panel; children: Record<Panel, ComponentChildren> }) {
   const state = shellState.value
   const ref = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<Slot | null>(null)
@@ -49,7 +49,7 @@ export function PanelDock({ children }: { children: Record<Panel, ComponentChild
     </div>)}
     {(['chat', 'console', 'agents'] as Panel[]).map(panel => {
       const slot = panelSlot(panel)
-      return <section key={panel} aria-label={titles[panel]} class={'ws-panel-content ws-content-' + slot} hidden={state.active[slot] !== panel}>{children[panel]}</section>
+      return <section key={panel} aria-label={titles[panel]} class={'ws-panel-content ws-content-' + slot} hidden={single ? single !== panel : state.active[slot] !== panel}>{children[panel]}</section>
     })}
     {hasBottom && <div class="ws-dock-split ws-bottom-split" role="separator" aria-label="Resize console area" aria-orientation="horizontal" tabIndex={0}
       onPointerDown={e => resize(e, 'bottom')} onKeyDown={e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); updateShell({ type: 'resize', mainRatio: Math.max(.2, Math.min(.85, state.mainRatio + (e.key === 'ArrowDown' ? .02 : -.02))) }) } }} />}

@@ -40,11 +40,9 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
     owners: ['extension/src/session-record.ts', 'extension/src/main/ipc/sessions.ts'], hostsOnly: true },
   { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
     owners: ['webview/shared/workspace-draft.ts'] },
-  // An image preview check is the draft contract's; the two renderers of tool
-  // results decide what they draw, not what a draft keeps.
+  // Both clients classify inline images through the same draft contract.
   { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
-    owners: ['webview/shared/workspace-draft.ts', 'webview/src/lib/legacy-drafts.ts',
-      'webview/src/components/jsonl-viewer/ToolResultBlock.tsx', 'webview/src/signals/heavy-tool-result.ts'] },
+    owners: ['webview/shared/workspace-draft.ts'] },
   // A view that missed frames is caught up by one composer, whatever the host.
   { what: 'a catch-up composed beside the library one',
     pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,

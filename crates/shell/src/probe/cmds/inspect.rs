@@ -149,7 +149,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
             // {"cmd":"treesel"} — выделение файлового дерева и якорь Shift
             "treesel" => {
                 let (sel, anchor) = crate::probe::registry::tree_selection();
-                json!({"ok": true, "selected": sel, "anchor": anchor})
+                json!({"ok": true, "selected": sel.as_ref(), "anchor": anchor})
             }
             // {"cmd":"shape","text":"…","size":11,"weight":600,"spacing":0.66}
             // → кладёт запрос; следующий вызов без "text" вернёт ширину.

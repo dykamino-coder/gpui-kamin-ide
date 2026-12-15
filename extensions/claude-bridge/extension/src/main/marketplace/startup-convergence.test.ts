@@ -36,16 +36,40 @@ describe('startup source/cache convergence (INC-2026-0044)', () => {
   expect(fs.readFileSync(path.join(entry.installPath,'payload.txt'),'utf8')).toBe('new source bytes')
   expect(sweep.results[0]?.changed).toBe(true)
  })
+ it('refuses broken dependencies without publishing or restarting services', async () => {
+  setup()
+  const before = fs.readFileSync(installed, 'utf8')
+  const reload = vi.fn()
+  fs.writeFileSync(path.join(source, '.claude-plugin/plugin.json'), JSON.stringify({
+    name: 'synthetic', version: '2.0.0', dependencies: ['missing'],
+  }))
+  const result = await refreshAllMarketplaces(undefined, reload)
+  expect(result.ok).toBe(false)
+  expect(result.results[0]?.error).toContain('missing')
+  expect(fs.readFileSync(installed, 'utf8')).toBe(before)
+  expect(reload).not.toHaveBeenCalled()
+ })
+
  it('reports cache-copy failure and repairs it on the next unchanged launch', async () => {
-  setup(); const before=fs.readFileSync(installed,'utf8'); const oldCache=readInstalled().plugins['synthetic@fixture'][0].installPath; const copy=vi.spyOn(fs,'copyFileSync').mockImplementationOnce(() => {throw new Error('Synthetic cache copy failure')})
+  setup(); const before=fs.readFileSync(installed,'utf8'); const oldCache=readInstalled().plugins['synthetic@fixture'][0].installPath; const copy=vi.spyOn(fs.promises,'copyFile').mockImplementationOnce(() => {throw new Error('Synthetic cache copy failure')})
   const failed=await refreshAllMarketplaces(); expect(failed.ok).toBe(false); expect(failed.results[0]?.error).toContain('cache')
   expect(fs.readFileSync(installed,'utf8')).toBe(before)
   expect(fs.readFileSync(path.join(oldCache,'payload.txt'),'utf8')).toBe('old installed bytes')
   copy.mockRestore(); expect((await refreshAllMarketplaces()).ok).toBe(true)
   const entry=readInstalled().plugins['synthetic@fixture'][0]; expect(entry.version).toBe('2.0.0');expect(fs.readFileSync(path.join(entry.installPath,'payload.txt'),'utf8')).toBe('new source bytes')
  })
+ it('reloads the runtime only after publishing a repaired cache, even on an unchanged pull', async () => {
+  setup()
+  const reload = vi.fn(async () => {
+    expect(readInstalled().plugins['synthetic@fixture'][0].version).toBe('2.0.0')
+  })
+  await refreshAllMarketplaces(undefined, reload)
+  expect(reload).toHaveBeenCalledOnce()
+  await refreshAllMarketplaces(undefined, reload)
+  expect(reload).toHaveBeenCalledOnce()
+ })
  it('does not recopy an installed cache already stamped with the same source revision', async () => {
-  setup(); await refreshAllMarketplaces(); const copy=vi.spyOn(fs,'copyFileSync')
+  setup(); await refreshAllMarketplaces(); const copy=vi.spyOn(fs.promises,'copyFile')
   const again=await refreshAllMarketplaces();expect(again.ok).toBe(true);expect(again.results[0]?.changed).toBe(false);expect(copy).not.toHaveBeenCalled()
  })
  it.each([{autoUpdate:false},{git:false},{directory:true},{installed:false}])('preserves exclusions without phantom installs: %j', async options => {
@@ -60,7 +84,7 @@ describe('startup source/cache convergence (INC-2026-0044)', () => {
   fs.renameSync(path.join(root,'absent-source'),source)
   const known=path.join(plugins,'known_marketplaces.json');const data=JSON.parse(fs.readFileSync(known,'utf8'))
   const second=path.join(root,'second-market');fs.mkdirSync(second);data.second={installLocation:second,source:{source:'git'}};fs.writeFileSync(known,JSON.stringify(data))
-  vi.spyOn(fs,'copyFileSync').mockImplementationOnce(() => {throw new Error('Synthetic cache failure')})
+  vi.spyOn(fs.promises,'copyFile').mockImplementationOnce(() => {throw new Error('Synthetic cache failure')})
   const sweep=await refreshAllMarketplaces();expect(sweep.results.map(x=>[x.name,x.ok])).toEqual([['fixture',false],['second',true]])
  })
 

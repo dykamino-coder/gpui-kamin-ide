@@ -156,7 +156,18 @@ it('settles every outstanding request when a connected peer exits', async () => 
   expect(state.pendingRequests.size).toBe(0)
 }, 10_000)
 
+it('releases the initialize request when the binary cannot be spawned', async () => {
+  const { ctx, state } = await fixture(SERVER)
+  state.config.command = path.join(path.dirname(state.config.args![0]!), 'missing-peer.exe')
+  await expect(connectStdio(ctx, 's')).rejects.toThrow(/ENOENT/)
+  expect(state.pendingRequests.size).toBe(0)
+})
+
 it('stops a child that repeatedly reports a failed connection', async () => {
   const { ctx } = await fixture("process.stderr.write(('Error: connect ECONNREFUSED\\n').repeat(30))\n" + SERVER)
+  const exit = new Promise<string | undefined>(resolve => {
+    ctx.onUnexpectedDisconnect = (_id, _reason, kind) => resolve(kind)
+  })
   await expect(connectStdio(ctx, 's')).rejects.toThrow('Circuit breaker')
+  expect(await exit).toBe('stderr-flood')
 }, 30_000)

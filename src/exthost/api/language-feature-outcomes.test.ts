@@ -1,6 +1,8 @@
 import { expect, it } from "vitest"
 import { URI } from "vscode-uri"
-import { Location, Range } from "./classes-core.js"
+import { registerLspCommands } from "../lsp-commands.js"
+import { Registry } from "../registry.js"
+import { CancellationTokenSource, Location, Range } from "./classes-core.js"
 import { LanguageFeatures } from "./language-features.js"
 import { TextDocument } from "./text-document.js"
 
@@ -36,4 +38,45 @@ it('preserves active native provider failures across hover, definition and refer
     feature.register(() => feature.recovered)
     expect(await feature.query()).toHaveLength(1)
   }
+})
+
+it.each(["Hover", "Definition", "Reference"])("cancels a running %s provider without calling the next one", async name => {
+  const registry = new Registry()
+  const features = new LanguageFeatures()
+  registerLspCommands(registry, features, { documents: { get: () => undefined } })
+  const task = new AbortController()
+  let calls = 0
+  let cancelled = 0
+  const run = (raw: unknown) => {
+    const token = raw as CancellationTokenSource["token"]
+    calls++
+    token.onCancellationRequested(() => { cancelled++ })
+    task.abort()
+    return []
+  }
+  const doc = docFor("x", "ts")
+  for (let i = 0; i < 2; i++) {
+    features.registerHoverProvider("*", { provideHover: (_, __, token) => run(token) }, doc)
+    features.registerDefinitionProvider("*", { provideDefinition: (_, __, token) => run(token) }, doc)
+    features.registerReferenceProvider("*", { provideReferences: (_, __, ___, token) => run(token) }, doc)
+  }
+  const ask = () => registry.executeCommand(`vscode.execute${name}Provider`, "/a.ts", { line: 0, character: 0 }, task.signal)
+  await expect(ask()).rejects.toThrow(/abort|cancel/i)
+  expect(cancelled).toBe(1)
+  await expect(ask()).rejects.toThrow(/abort|cancel/i)
+  expect(calls).toBe(1)
+})
+
+it("delivers cancellation once and respects unsubscribed and disposed listeners", () => {
+  const source = new CancellationTokenSource()
+  const seen: boolean[] = []
+  source.token.onCancellationRequested(() => seen.push(false)).dispose()
+  source.token.onCancellationRequested(() => seen.push(source.token.isCancellationRequested))
+  source.cancel()
+  source.cancel()
+  const disposed = new CancellationTokenSource()
+  disposed.token.onCancellationRequested(() => seen.push(false))
+  disposed.dispose()
+  disposed.cancel()
+  expect(seen).toEqual([true])
 })

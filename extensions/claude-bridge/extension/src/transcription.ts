@@ -1,3 +1,7 @@
+import { MAX_VOICE_BYTES } from './shared/voice.js'
+import { responseText } from './response-text.js'
+import { isBase64 } from './base64.js'
+
 /** Shared host adapter for the existing browser MediaRecorder/Whisper flow. */
 export async function transcribeAudio(config: { whisperUrl?: string; whisperToken?: string; whisperModel?: string },
   base64: string, mimeType: string): Promise<{ text?: string; error?: string }> {
@@ -7,20 +11,22 @@ export async function transcribeAudio(config: { whisperUrl?: string; whisperToke
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid transcription URL')
     const extensions: Record<string, string> = { 'audio/wav': 'wav', 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3' }
     const mime = String(mimeType).split(';')[0].trim().toLowerCase()
-    if (!extensions[mime]) throw new Error('Unsupported audio format')
-    if (typeof base64 !== 'string' || base64.length > 11_184_812 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)) {
-      throw new Error('Invalid audio encoding or audio exceeds 8 MiB')
-    }
+    if (!Object.prototype.hasOwnProperty.call(extensions, mime)) throw new Error('Unsupported audio format')
+    const limit = mime === 'audio/wav' ? MAX_VOICE_BYTES : 8 * 1024 * 1024
+    if (!isBase64(base64, Math.ceil(limit / 3) * 4) || !base64.length) return { error: 'Invalid or oversized audio' }
     const bytes = Buffer.from(base64, 'base64')
-    if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error('Audio must contain 1 byte to 8 MiB')
+    if (bytes.length > limit) return { error: 'Oversized audio' }
     const body = new FormData()
     body.append('file', new Blob([bytes], { type: mime }), `recording.${extensions[mime]}`)
     body.append('model', config.whisperModel || 'whisper-1')
     const response = await fetch(url, { method: 'POST', body, redirect: 'error',
       headers: config.whisperToken ? { Authorization: `Bearer ${config.whisperToken}` } : undefined,
       signal: AbortSignal.timeout(120_000) })
-    if (!response.ok) return { error: `Transcription failed (HTTP ${response.status})` }
-    const result = await response.json() as { text?: unknown }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
+      return { error: `Transcription failed (HTTP ${response.status})` }
+    }
+    const result = JSON.parse(await responseText(response, 1024 * 1024)) as { text?: unknown }
     if (typeof result.text !== 'string') throw new Error('Transcription returned no text')
     return { text: result.text }
   } catch {

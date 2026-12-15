@@ -1,47 +1,16 @@
 // Tasks remain owned by the token's settings directory across PTY replacement.
-import { promises as fs } from 'node:fs'
+import { taskRoot } from './mcp-identity'
 import path from 'node:path'
-import os from 'node:os'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
 import type { PtySession } from '../types/pty'
+import { offerTaskPermission } from '../hooks/permission-request'
 import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
 import { McpTaskStore, taskDeadline, taskPending, taskView, type TaskRecord } from './mcp-task-store'
 import { errorLog } from '../logging'
 
-const root = path.join(os.homedir(), '.claude', 'bridge-mcp')
-export const mcpTasks = new McpTaskStore(path.join(root, 'tasks'))
-let keyPromise: Promise<Buffer> | undefined
-async function identityKey(): Promise<Buffer> {
-  keyPromise ??= (async () => {
-    await fs.mkdir(root, { recursive: true, mode: 0o700 })
-    const file = path.join(root, 'identity-key')
-    try {
-      await fs.writeFile(file, randomBytes(32), { flag: 'wx', mode: 0o600 })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    }
-    const key = await fs.readFile(file)
-    if (key.length !== 32) throw new Error('Invalid MCP identity key')
-    return key
-  })().catch((error) => {
-    keyPromise = undefined
-    throw error
-  })
-  return keyPromise
-}
-export async function mcpIdentity(tokenId: string, settingsDir: string): Promise<{ id: string; token: string }> {
-  const id = createHash('sha256')
-    .update(JSON.stringify([tokenId, path.resolve(settingsDir)]))
-    .digest('hex')
-  return {
-    id,
-    token: createHmac('sha256', await identityKey())
-      .update(id)
-      .digest('hex'),
-  }
-}
+export const mcpTasks = new McpTaskStore(path.join(taskRoot, 'tasks'))
+export { mcpIdentity } from './mcp-identity'
 
 let liveSessions: () => PtySession[] = () => []
 let timer: ReturnType<typeof setInterval> | undefined
@@ -88,6 +57,7 @@ async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
       await mcpTasks.offerLegacy(task.owner, task.taskId, (offered) => {
         const sent = sendToClient(session.ws, {
           type: 'mcp:call',
+          ...offerTaskPermission(session, offered.taskId, offered.toolName),
           requestId: offered.taskId,
           toolName: offered.toolName,
           input: offered.input,
@@ -122,6 +92,7 @@ async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
             }
           : {
               type: 'mcp:call',
+              ...offerTaskPermission(session, offered.taskId, offered.toolName),
               requestId: offered.taskId,
               toolName: offered.toolName,
               input: offered.input,

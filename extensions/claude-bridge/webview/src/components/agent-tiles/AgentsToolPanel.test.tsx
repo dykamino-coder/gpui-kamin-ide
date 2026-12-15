@@ -10,9 +10,11 @@ import { act } from 'preact/test-utils'
 // The panel here is fed as the KaminIDE host feeds it: the main transcript
 // through the tools projection, the subagent batches as the server sends them.
 
-const bridge = vi.hoisted(() => ({ selectSubagent: vi.fn(), warmSession: vi.fn(), downloadJsonl: vi.fn(), onJsonlDownloadProgress: () => () => {} }))
+const bridge = vi.hoisted(() => ({ onTabClosed: vi.fn(), selectSubagent: vi.fn(), warmSession: vi.fn(), downloadJsonl: vi.fn(), onJsonlDownloadProgress: () => () => {} }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
+import { SegmentIndexBuilder } from '../../../../server/src/core/pty/segment-index'
+import { setSegmentIndex, dropSegmentIndex } from '../../signals/all-segments'
 import { AgentsToolPanel } from './AgentsToolPanel'
 import { parseAgentEntries } from '../../hooks/useAgentTree'
 import { ingestAgentEntries, subagentTileState, tabAgentHistory, tabAgentTrees } from '../../signals/agents'
@@ -24,6 +26,7 @@ const TAB = 'tab-agents'
 let root: HTMLDivElement
 
 beforeEach(() => {
+  dropSegmentIndex(TAB)
   tabAgentTrees.value = new Map()
   tabAgentHistory.value = new Map()
   subagentTileState.value = new Map()
@@ -43,13 +46,89 @@ afterEach(() => {
 const main = (...records: unknown[]) => act(() => { parseAgentEntries(TAB, projectForTools(records)) })
 /** A subagent batch as the server sends it: named by the type, keyed by the file. */
 const sub = (agent: typeof ALPHA, stamped = true) =>
-  act(() => ingestAgentEntries(TAB, 'general-purpose', transcript(agent, stamped), `agent-${agent.id}`))
+  act(() => void ingestAgentEntries(TAB, 'general-purpose', transcript(agent, stamped), `agent-${agent.id}`))
 const draw = () => act(() => render(<AgentsToolPanel />, root))
 const click = (text: string) => {
   const target = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes(text))
   if (!target) throw new Error(`no button ${text}: ${root.textContent}`)
   act(() => target.click())
 }
+
+it('keeps filters and selected children in their own chats and forgets closed chats', () => {
+  let close!: (id: string) => void
+  bridge.onTabClosed.mockImplementation((cb: typeof close) => { close = cb; return () => {} })
+  main(spawn, result(ALPHA))
+  draw()
+  click('Completed')
+  click('Sleep then reply ALPHA')
+  const other = 'other'
+  act(() => {
+    parseAgentEntries(other, projectForTools([spawn]))
+    activeTabId.value = other
+  })
+  expect(root.textContent).toContain('Sleep then reply BETA')
+  click('Sleep then reply BETA')
+  expect(bridge.selectSubagent).toHaveBeenLastCalledWith(other, BETA.call)
+  act(() => { activeTabId.value = TAB })
+  expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, ALPHA.id)
+  click('Agents')
+  expect(root.textContent).toContain('Sleep then reply ALPHA')
+  expect(root.textContent).not.toContain('Sleep then reply BETA')
+  act(() => { close(other) })
+  act(() => { activeTabId.value = other })
+  expect(root.textContent).toContain('Sleep then reply BETA')
+  expect(root.textContent).not.toContain('Loading agent history')
+})
+
+it('distinguishes loading a finished child from empty history and allows retry', () => {
+  vi.useFakeTimers()
+  try {
+    main(spawn, result(ALPHA))
+    draw()
+    click('Completed')
+    click('Sleep then reply ALPHA')
+    expect(root.textContent).toContain('Loading agent history')
+    expect(root.textContent).not.toContain('No messages')
+    act(() => { vi.advanceTimersByTime(10_000) })
+    click('Retry')
+    expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, ALPHA.id)
+    expect(bridge.selectSubagent.mock.calls.filter(([, id]) => id === ALPHA.id)).toHaveLength(2)
+    sub(ALPHA)
+    expect(root.textContent).not.toContain('Loading agent history')
+    act(() => { vi.advanceTimersByTime(10_000) })
+    expect(root.textContent).not.toContain('Retry')
+  } finally { vi.useRealTimers() }
+})
+
+it('opens a child outside the latest page without duplicating overlapping live entries', () => {
+  const index = new SegmentIndexBuilder()
+  const rows = [spawn, result(ALPHA), result(BETA), ...Array(300).fill({ type: 'user', message: { content: 'later' } })]
+  rows.forEach((row, pos) => index.add(row, pos))
+  setSegmentIndex(TAB, index.build())
+  setSegmentIndex(TAB, index.build())
+  draw()
+  click('Completed')
+  click('Sleep then reply BETA')
+  expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, BETA.id)
+  click('Agents')
+  main(spawn, result(ALPHA), result(BETA))
+  expect(root.textContent).toContain('Completed2')
+  act(() => dropSegmentIndex(TAB))
+  expect(root.textContent).toContain('Completed2')
+})
+
+it('keeps a confirmed cancellation separate from an error or a successful completion', () => {
+  main(spawn, { type: 'user', message: { content: [
+    { type: 'tool_result', tool_use_id: ALPHA.call, asyncAgentId: ALPHA.id },
+  ] } })
+  draw()
+  main({ type: 'system', subtype: 'task_notification', task_id: ALPHA.id, status: 'stopped' })
+  click('Completed')
+  expect(root.textContent).toContain('Active1')
+  expect(root.textContent).toContain('Completed1')
+  expect(root.textContent).toContain('stopped')
+  expect(root.textContent).not.toContain('error')
+})
 
 it('two finished parallel subagents: each opens its own transcript', () => {
   main(spawn, result(ALPHA), result(BETA))
@@ -74,7 +153,12 @@ it('a running subagent is opened by its Agent call and shows what it wrote so fa
   click('Sleep then reply ALPHA')
   expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, ALPHA.call)
   sub(BETA)
+  expect(root.textContent).not.toContain(BETA.word)
+  expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, ALPHA.call)
+  expect(root.querySelector('[data-tooltip="Download full agent transcript"]')).toBeNull()
   sub(ALPHA)
+  expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, ALPHA.id)
+  expect(root.querySelector('[data-tooltip="Download full agent transcript"]')).not.toBeNull()
   expect(root.textContent).toContain(ALPHA.word)
   expect(root.textContent).not.toContain(BETA.word)
   // Its result arrives: the file id takes over, the transcript stays.

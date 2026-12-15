@@ -1,7 +1,7 @@
 // Панель Tools: тулы активной сессии с числом вызовов и временем последнего
 // вызова (свежие сверху). Клик раскрывает применения ИНЛАЙН в самой панели
 // (аналог панели Agents: Back возвращает к списку) — записи приходят от
-// хоста по запросу, панельный стор держит только plan/todo-срез (OOM-диета).
+// хоста по запросу.
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
@@ -21,18 +21,18 @@ function lastCallLabel(ts: string): string {
 }
 
 export function ToolsUsagePanel(): JSX.Element {
-  const bridge = useBridge()
-  void toolUsageVersion.value // подписка на изменения счётчиков
   const tabId = activeTabId.value
-  const usage = toolUsageForTab(tabId)
+  return <SessionToolUsage key={tabId ?? undefined} tabId={tabId} />
+}
+
+function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
+  const bridge = useBridge()
   const [selected, setSelected] = useState<string | null>(null)
   const [entries, setEntries] = useState<JsonlEntryData[]>([])
   const [loading, setLoading] = useState(false)
 
   // Команда claude-bridge.openToolUsage (e2e) открывает тот же инлайн-вид.
   useEffect(() => bridge.onToolUsageOpen((name) => { setSelected(name) }), [])
-  // Смена сессии закрывает просмотр — записи принадлежат прежнему табу.
-  useEffect(() => { setSelected(null) }, [tabId])
   useEffect(() => {
     if (!selected || !tabId) { setEntries([]); return }
     let dead = false
@@ -72,6 +72,8 @@ export function ToolsUsagePanel(): JSX.Element {
     )
   }
 
+  void toolUsageVersion.value
+  const usage = toolUsageForTab(tabId)
   if (usage.length === 0) {
     return (
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:8px;color:var(--text-disabled);text-align:center;padding:24px">

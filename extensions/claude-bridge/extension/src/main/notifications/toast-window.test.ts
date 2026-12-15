@@ -145,9 +145,9 @@ describe('shared notification navigation', () => {
   it('keeps the existing enabled gate and explicit bypass', async () => {
     const f = await fixture()
     f.configureToastGate({ notificationsEnabled: () => false })
-    f.spawnToast(finished)
+    expect(f.spawnToast(finished)).toBe(false)
     expect(show).not.toHaveBeenCalled()
-    f.spawnToast(finished, { bypassEnabledGate: true })
+    expect(f.spawnToast(finished, { bypassEnabledGate: true })).toBe(true)
     await flush()
     expect(f.route).toHaveBeenCalledExactlyOnceWith({ tabId: 'finished-tab' })
   })

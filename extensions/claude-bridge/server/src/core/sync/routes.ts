@@ -2,6 +2,7 @@
 // Per-token Sync API — stores user-level and project-level files for sessions
 // ============================================================================
 
+import { tokenHash } from '../../shared/sync-namespace'
 import { Hono } from 'hono'
 import crypto from 'crypto'
 import fs from 'fs'
@@ -16,9 +17,12 @@ import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
 import { getProjectSyncDir, getUserSyncDir, publishedProjects, publishedFileRoot, prepareSyncStorage } from './storage'
 
+export { tokenHash }
 export { getProjectSyncDir, getUserSyncDir } from './storage'
 import { writePluginModuleTree } from './plugin-modules'
 import { readSkillsReloadTelemetry, recordSkillsSnapshot } from './skills-reload-telemetry'
+import { fileMapEqual, readFileMap } from './read-file-map'
+import { writeFileMap } from './write-file-map'
 import { configurationTransaction } from './configuration-transaction'
 import { SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '../../shared/component-limits'
 import { sendToClient } from '../pty/session-io'
@@ -37,11 +41,6 @@ const MAX_SYNC_NODES = SYNC_MAX_NODES
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** First 16 chars of sha256(token) — deterministic, safe for dir names */
-export function tokenHash(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex').slice(0, 16)
-}
 
 async function requireOwnedToken(c: import('hono').Context): Promise<Response | null> {
   const hash = c.req.param('tokenId')
@@ -135,24 +134,6 @@ function validateSnapshotShape(root: unknown): void {
   }
 }
 
-/** Write a Record<relativePath, content> into a directory. Async so the sync
- *  upload handler (fires on every client poll) doesn't block the event loop on
- *  a recursive mkdir+write over the whole skills/agents/commands tree. */
-async function writeFileMap(baseDir: string, files: Record<string, string>): Promise<void> {
-  // A sync payload is a complete snapshot, not an additive patch. Removing the
-  // old tree first is what makes disable/uninstall/delete visible instead of
-  // leaving stale components discoverable forever.
-  await fsp.rm(baseDir, { recursive: true, force: true })
-  for (const [relPath, content] of Object.entries(files)) {
-    if (typeof content !== 'string' || !relPath || relPath.includes('\\')) continue
-    const fullPath = path.resolve(baseDir, relPath)
-    const relative = path.relative(path.resolve(baseDir), fullPath)
-    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue
-    await fsp.mkdir(path.dirname(fullPath), { recursive: true })
-    await fsp.writeFile(fullPath, content, 'utf-8')
-  }
-}
-
 function safePluginDirName(pluginId: string): string {
   const slug = pluginId.replace(/[^a-zA-Z0-9_.-]/g, '-') || 'plugin'
   return `${slug}-${crypto.createHash('sha256').update(pluginId).digest('hex').slice(0, 8)}`
@@ -194,18 +175,6 @@ async function writePluginSnapshots(userDir: string, plugins: SyncUserData['plug
   await fsp.writeFile(path.join(userDir, 'plugins.json'), JSON.stringify(index, null, 2), 'utf-8')
 }
 
-/** Compare an incoming {relPath: content} map against what's already on disk —
- *  used to skip the /reload-skills injection when a sync upload didn't actually
- *  change anything (the client re-uploads on a poll, so most uploads are no-ops). */
-async function fileMapEqual(dir: string, incoming: Record<string, string>): Promise<boolean> {
-  const current = await readFileMap(dir)
-  const ck = Object.keys(current),
-    ik = Object.keys(incoming)
-  if (ck.length !== ik.length) return false
-  for (const k of ik) if (current[k] !== incoming[k]) return false
-  return true
-}
-
 export interface SkillsSnapshotUpdate {
   present: boolean
   changed: boolean
@@ -217,10 +186,11 @@ export interface SkillsSnapshotUpdate {
 export async function syncSkillsSnapshot(
   skillsDir: string,
   incoming: Record<string, string> | undefined,
+  previous = skillsDir,
 ): Promise<SkillsSnapshotUpdate> {
   if (incoming === undefined) return { present: false, changed: false, count: 0 }
-  const changed = !(await fileMapEqual(skillsDir, incoming))
-  if (changed) await writeFileMap(skillsDir, incoming)
+  const changed = !(await fileMapEqual(previous, incoming))
+  if (changed || previous !== skillsDir) await writeFileMap(skillsDir, incoming)
   return { present: true, changed, count: Object.keys(incoming).length }
 }
 
@@ -235,22 +205,32 @@ function unchangedSkills(incoming: Record<string, string> | undefined): SkillsSn
 }
 
 /** Called while the authenticated upload still owns the snapshot lock. */
-function refreshUserConfigurations(tokenHash: string, projectPath?: string, telemetry?: SkillsReloadContext): void {
+function refreshUserConfigurations(
+  tokenHash: string,
+  projectPath: string | undefined,
+  telemetry: SkillsReloadContext | undefined,
+  validation: Awaited<ReturnType<typeof configurationTransaction>>['validation'],
+): void {
   for (const session of getAllSessions()) {
     if (session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath)) continue
     const capability = engineDriver(session.engine ?? 'claude').userConfiguration
     if (!capability) continue
     try {
-      capability.validate?.(tokenHash, session.cwd, {
-        user: getUserSyncDir(tokenHash),
-        project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
-      })
-      if (capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand) {
+      // prepare() builds a validated generation. Only repeat a rejected
+      // check, or run a missing check when there is no validated preparation.
+      const verdict = validation(session.engine ?? 'claude', session.cwd)
+      const idle = capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand
+      if (verdict === 'rejected' || (!verdict && !(idle && capability.prepare)))
+        capability.validate?.(tokenHash, session.cwd, {
+          user: getUserSyncDir(tokenHash),
+          project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
+        })
+      if (idle) {
         const prepared = capability.prepare?.(session)
         requestMaintenanceSubmission(
           session,
           'reload-skills',
-          capability.reloadSkillsCommand,
+          idle,
           telemetry,
           false,
           () => {
@@ -300,36 +280,6 @@ function reportConfigurationError(tokenHash: string, reason: string, projectPath
       })
 }
 
-/** Read all files recursively from a directory into a Record<relativePath,
- *  content>. Async: this recursive walk runs on every upload (via fileMapEqual)
- *  and on every GET /status — a sync readdir+readFile over the whole tree stalled
- *  the event loop. A missing dir just yields an empty map (readdir throws). */
-async function readFileMap(baseDir: string): Promise<Record<string, string>> {
-  const result: Record<string, string> = {}
-  const walk = async (dir: string, prefix: string): Promise<void> => {
-    let entries
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const entry of entries) {
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name
-      if (entry.isDirectory()) {
-        await walk(path.join(dir, entry.name), rel)
-      } else if (entry.isFile()) {
-        try {
-          result[rel] = await fsp.readFile(path.join(dir, entry.name), 'utf-8')
-        } catch {
-          /* unreadable file — skip */
-        }
-      }
-    }
-  }
-  await walk(baseDir, '')
-  return result
-}
-
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -363,7 +313,7 @@ export function createSyncRoutes(): Hono {
     const hash = tokenId // tokenId is already the hash from the client host
 
     return withUserSyncLock(hash, async () => {
-      const transaction = await configurationTransaction(hash, undefined, uploadDigest(body))
+      const transaction = await configurationTransaction(hash, undefined, uploadDigest(body), body)
       const userDir = transaction.directory
       try {
         let skillsUpdate = unchangedSkills(body.skills)
@@ -376,7 +326,7 @@ export function createSyncRoutes(): Hono {
               'utf8',
             )
           }
-          skillsUpdate = await syncSkillsSnapshot(path.join(userDir, 'skills'), body.skills)
+          skillsUpdate = await syncSkillsSnapshot(path.join(userDir, 'skills'), body.skills, transaction.previousSkills)
           if (body.rules !== undefined) await writeFileMap(path.join(userDir, 'rules'), body.rules)
 
           // Write agents
@@ -420,7 +370,7 @@ export function createSyncRoutes(): Hono {
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
           : undefined
-        refreshUserConfigurations(hash, undefined, telemetry)
+        refreshUserConfigurations(hash, undefined, telemetry, transaction.validation)
         return c.json({
           ok: true,
           ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
@@ -457,7 +407,7 @@ export function createSyncRoutes(): Hono {
     const hash = tokenId
 
     return withProjectSyncLock(hash, body.projectPath, async () => {
-      const transaction = await configurationTransaction(hash, body.projectPath, uploadDigest(body))
+      const transaction = await configurationTransaction(hash, body.projectPath, uploadDigest(body), body)
       const projDir = transaction.directory
       try {
         let skillsUpdate = unchangedSkills(body.skills)
@@ -473,7 +423,7 @@ export function createSyncRoutes(): Hono {
             )
           }
           await writePluginSnapshots(projDir, body.plugins ?? {})
-          skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills)
+          skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills, transaction.previousSkills)
 
           // Write rules
           await writeFileMap(path.join(projDir, 'rules'), body.rules ?? {})
@@ -562,7 +512,7 @@ export function createSyncRoutes(): Hono {
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
           : undefined
-        refreshUserConfigurations(hash, body.projectPath, telemetry)
+        refreshUserConfigurations(hash, body.projectPath, telemetry, transaction.validation)
         return c.json({
           ok: true,
           ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),

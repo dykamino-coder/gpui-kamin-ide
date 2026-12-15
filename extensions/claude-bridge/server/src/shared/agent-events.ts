@@ -62,12 +62,14 @@ export type AgentEvent = Base &
         durationMs?: number
       }
     | { kind: 'message.user'; id: string; turnId: string; text: string; media?: Array<{ type: 'image'; url: string }> }
+    | { kind: 'image.started'; id: string; turnId: string }
     | { kind: 'message.assistant.delta'; id: string; turnId: string; delta: string }
     | {
         kind: 'message.assistant'
         id: string
         turnId: string
         text: string
+        image?: import('./jsonl-types').ImageBlock
         /** The plan a Plan-mode turn proposes for approval (codex `plan` item). */
         plan?: true
       }
@@ -93,8 +95,8 @@ export type AgentEvent = Base &
         durationMs?: number
       }
     /** The engine began compacting the context (the compaction item started). */
-    | { kind: 'context.compacting'; turnId: string; id?: string }
-    | { kind: 'context.compaction'; turnId: string; id?: string }
+    | { kind: 'context.compacting'; turnId: string; id?: string; trigger?: 'manual' | 'auto' }
+    | { kind: 'context.compaction'; turnId: string; id?: string; trigger?: 'manual' | 'auto' }
     | {
         kind: 'usage'
         turnId: string
@@ -103,7 +105,15 @@ export type AgentEvent = Base &
         contextWindow: number | null
       }
     | { kind: 'model.rerouted'; turnId: string; from: string; to: string; reason: string }
-    | { kind: 'notice'; level: 'info' | 'warning' | 'error'; message: string; turnId?: string; willRetry?: boolean }
+    | {
+        kind: 'notice'
+        activity?: { thread: string; kind: string; id: string; who: string }
+        imageId?: string
+        level: 'info' | 'warning' | 'error'
+        message: string
+        turnId?: string
+        willRetry?: boolean
+      }
     /** An engine item Bridge does not render yet; surfaced instead of silently dropped. */
     | { kind: 'item.unsupported'; id?: string; turnId: string; itemType: string }
     | { kind: 'session.exited'; code: number | null; signal: string | null; reason?: string }

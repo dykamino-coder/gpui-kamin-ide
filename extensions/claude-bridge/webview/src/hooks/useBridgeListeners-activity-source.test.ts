@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
@@ -11,7 +11,12 @@ import type { KaminBridgeApi } from '../../shared/types'
 // process (an engine switch, a restart) or a closed tab starts over; one that
 // announced hooks once does not bind the tab's next engine to them.
 
-afterEach(() => { for (const cleanup of effects.splice(0)) cleanup() })
+// Closing a tab schedules a debounced save. This Node fixture has no webview.
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => {
+  for (const cleanup of effects.splice(0)) cleanup()
+  vi.useRealTimers()
+})
 
 function listen() {
   const listeners = new Map<string, (...args: any[]) => void>()
@@ -19,7 +24,7 @@ function listen() {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   return (name: string, ...args: unknown[]) => listeners.get(name)!(...args)
 }
 const working = (tabId: string) => tabActivity.value.get(tabId)?.isWorking
@@ -44,6 +49,9 @@ it('a closed tab forgets that its process sent hooks', () => {
   const emit = listen()
   emit('onSessionActivity', 'closed', { hookDriven: true, isWorking: false })
   emit('onTabClosed', 'closed')
+  emit('onSessionActivity', 'closed', { hookDriven: true, isWorking: true })
+  expect(working('closed')).toBeUndefined()
+  emit('onTabCreated', { id: 'closed', label: 'new process', status: 'connected' })
   emit('onSessionActivity', 'closed', { rawTitle: 'working', isWorking: true })
   expect(working('closed')).toBe(true)
 })

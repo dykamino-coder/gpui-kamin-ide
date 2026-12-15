@@ -112,6 +112,15 @@ pub fn focused_id() -> Option<String> {
     FRAME.lock().unwrap().1.clone()
 }
 
+/// Актуальный фокус на момент нажатия, включая переход Tab между кадрами.
+pub(crate) fn is_focused(id: &str, window: &Window) -> bool {
+    HANDLES
+        .lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|h| h.is_focused(window))
+}
+
 /// Сфокусировать элемент по id (если хэндл уже отчеканен). Нужно там, где
 /// оригинал ставит `autoFocus`/`ref.focus()` — например кнопке Confirm
 /// модалки (`ConfirmModal.tsx:46-56`).

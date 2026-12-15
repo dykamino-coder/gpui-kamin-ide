@@ -2,6 +2,10 @@
 // from JsonlViewer.tsx (Sprint 5 / Stage E1). Pure functions — no rendering.
 
 import {
+  groupConsecutiveToolCalls,
+  mergeAssistantEntriesByMessageId,
+  mergeConsecutiveCliEntries,
+  surfaceNarrationThinking,
   isInvisibleAssistantEntry,
   isToolResultEntry,
   isCaveatOnlyEntry,
@@ -21,57 +25,16 @@ export interface CompactSegmentRange {
 /** Report each unknown CLI entry type once while keeping it out of render slots. */
 const warnedUnknownTypes = new Set<string>()
 
-/** UUID set of entries that fall in the active segment range. tool_group
- *  synthetics wrap real entries under `_groupEntries`; their own uuid
- *  (`tool-group-<orig>`) is NOT in `currentEntries` so we drop them in by
- *  the wrapped uuids only. */
-export function buildUuidsInRange(
-  entries: JsonlEntryData[],
-  segs: CompactSegmentRange[],
-  segIdx: number,
-): Set<string> | null {
-  if (segs.length === 0) return null
-  const range = segs[segIdx]
-  if (!range) return null
-  const set = new Set<string>()
-  for (let i = range.from; i < range.to; i++) {
-    const u = (entries[i] as any)?.uuid
-    if (typeof u === 'string') set.add(u)
-  }
-  return set
-}
-
-export function inActiveRange(
-  e: JsonlEntryData,
-  uuidsInRange: Set<string> | null,
-  entries: JsonlEntryData[],
-  range: CompactSegmentRange | undefined,
-): boolean {
-  if (!uuidsInRange) return true
-  if (e.type === 'tool_group') {
-    const grp = (e as any)._groupEntries as JsonlEntryData[] | undefined
-    if (Array.isArray(grp)) {
-      for (const g of grp) {
-        const u = (g as any).uuid
-        if (typeof u === 'string' && uuidsInRange.has(u)) return true
-      }
-      return false
-    }
-  }
-  const u = (e as any).uuid
-  if (typeof u === 'string') return uuidsInRange.has(u)
-  // No uuid (legacy/synthetic without group) — fall back to identity
-  // lookup, then to "show" so we don't disappear bona fide entries
-  // silently.
-  const idx = entries.indexOf(e)
-  if (idx >= 0 && range) return idx >= range.from && idx < range.to
-  return true
+// Slice before grouping. Every derived row belongs to this segment, including
+// tools with no UUID. Filter sidechains before a wrapper can erase their marker.
+export function groupChatSegment(entries: JsonlEntryData[]): JsonlEntryData[] {
+  const main = entries.some(e => e.isSidechain) ? entries.filter(e => !e.isSidechain) : entries
+  return groupConsecutiveToolCalls(
+    mergeConsecutiveCliEntries(surfaceNarrationThinking(mergeAssistantEntriesByMessageId(main))),
+  )
 }
 
 export interface VisibilityCtx {
-  uuidsInRange: Set<string> | null
-  range: CompactSegmentRange | undefined
-  entries: JsonlEntryData[]
   toolResults: Map<string, any> | undefined
   isLatestSegment: boolean
   chainUuids: Set<string> | null
@@ -106,7 +69,6 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
   // chainUuids=null, и sidechain-строки проваливались в основной чат («ответы
   // субагентов в основном чате»). isSidechain от сервера — надёжный маркер.
   if ((e as { isSidechain?: boolean }).isSidechain) return false
-  if (!inActiveRange(e, ctx.uuidsInRange, ctx.entries, ctx.range)) return false
   // Bookkeeping rows have no rendering path — counting them as "visible" let a
   // run of them eat the whole render window and blank the chat (see the list).
   if (NON_RENDERING_ENTRY_TYPES.has(e.type)) return false
@@ -123,22 +85,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     return false
   }
   if (e.type === 'attachment') return isVisibleAttachment(e)
-  // SYSTEM: mirror SystemEntry's OWN null conditions. There was no system branch
-  // here at all, so `stop_hook_summary` — 928 across a real corpus, 757 in ONE
-  // session — counted as visible while drawing nothing: the same bug as `mode`,
-  // but keyed on `subtype`, which is why NON_RENDERING_ENTRY_TYPES can't catch
-  // it. Note it reads `content`, NOT `message`: no system entry in 1,043 sampled
-  // carries a `message` field, so the `!e.message` gates used elsewhere for this
-  // are testing a field that never exists.
-  if (e.type === 'system') {
-    const sub = (e as { subtype?: string }).subtype
-    // These three draw their own block regardless of content.
-    if (sub === 'compact_boundary' || sub === 'api_error' || sub === 'away_summary') return true
-    if (sub === 'hook_summary' || sub === 'model_fallback' || sub === 'init') return systemEntryDraws(e)
-    if (sub === 'turn_duration') return false // CLI timing bookkeeping
-    const content = (e as { content?: unknown }).content
-    if (typeof content !== 'string' || !content.trim()) return false
-  }
+  if (e.type === 'system') return systemEntryDraws(e)
   if (e.type === 'assistant' && isInvisibleAssistantEntry(e)) return false
   // Chain membership — orphans (cancelled prompts, dead /branch siblings)
   // are CLI-hidden, so we hide them too. Entries without uuid fall through.

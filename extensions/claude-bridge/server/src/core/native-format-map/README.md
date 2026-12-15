@@ -3,12 +3,25 @@
 This tool inventories client declarations and observed native records. It does not
 prove that another client can resume a transferred conversation.
 
-The baseline image is `docker.io/dykamino/open-claude-bridge:6.3.221`: Claude Code
-2.1.336, Codex 0.173.0, Antigravity 1.5.23. `data/managed-cli.json` pins the updated
-Dockerfile clients: Claude Code 2.1.336, Codex 0.174.0 and Antigravity 1.5.24.
-The updated binaries were inspected in an isolated container; the snapshot label
-is not a published image tag. Versions and SHA-256 fingerprints are both pinned.
-See [the update decisions](data/COMPARISON.md) and its collapsed full report.
+The managed snapshot combines the Claude Code 2.1.336 inspection and its
+original sample provenance with independent captures of Codex 0.177.3 and
+Antigravity 1.5.30. See [the review](data/COMPARISON.md). The image label
+identifies the input set. It does not denote a published build.
+
+## Inspect one installed client
+
+Run from the server directory with a trusted configuration. The following command
+reads the Antigravity binary named in the configuration and invokes its version
+command. It needs no account, conversation files, Claude installation or Codex sources.
+
+```sh
+npm run native-format-map -- inspect --engine antigravity --config src/core/native-format-map/data/image.json --out agy.json
+```
+
+Use the engine name codex with matching Rust source and archive paths, or claude
+with a supported embedded transcript module. Output contains the selected
+client's declarations, fingerprint and extraction boundaries. Only a full
+snapshot can establish coverage against a corpus.
 
 ## Commands
 

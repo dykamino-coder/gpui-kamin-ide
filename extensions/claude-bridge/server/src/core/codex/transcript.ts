@@ -17,6 +17,7 @@ import {
   type EngineContextFact,
 } from '../../shared/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import { projectActivity } from './agent-activity'
 import { codexImageBlock } from './codex-media'
 
 /** System entry with one model response's token usage (no content, not drawn). */
@@ -55,9 +56,7 @@ export type CodexTranscriptEntry = JsonlEntry & {
   turnId?: string
 }
 
-/** Codex built-in ThreadItem tools normalized to canonical viewer names:
- *  - `webSearch` → `WebSearch`
- *  - `commandExecution` (`command` in normalize-items.ts) → `Bash` */
+/** Built-in tools use the same viewer names as the other engines. */
 const BUILTIN_TOOL_NAMES: Record<string, string> = {
   web_search: 'WebSearch',
   command: 'Bash',
@@ -136,7 +135,7 @@ export class CodexTranscriptProjector {
         return [this.entry(event, event.id, 'user', { role: 'user', content })]
       }
       case 'message.assistant':
-        return [this.assistant(event, event.id, [{ type: 'text', text: event.text }])]
+        return [this.assistant(event, event.id, event.image ? [event.image] : [{ type: 'text', text: event.text }])]
       case 'reasoning': {
         const text = (event.summary.length ? event.summary : event.content).join('\n\n')
         if (!text) return []
@@ -193,7 +192,7 @@ export class CodexTranscriptProjector {
         // app-server contextCompaction has no plaintext summary. Its encrypted
         // replacement does not remove original messages/tools from the rollout;
         // native continuation transfers those originals, not this summary.
-        e.compactMetadata = { trigger: 'auto', contextExport: 'unavailable' }
+        e.compactMetadata = { trigger: event.trigger ?? 'auto', contextExport: 'unavailable' }
         return [e]
       }
       case 'turn.completed':
@@ -212,7 +211,8 @@ export class CodexTranscriptProjector {
         return []
       case 'notice':
         // Retried errors are transient; the final outcome arrives as turn.completed.
-        return event.level === 'error' && event.willRetry ? [] : [this.system(event, event.message, event.level)]
+        if (event.level === 'error' && event.willRetry) return []
+        return projectActivity(this, event, () => this.system(event, event.message, event.level))
       case 'item.unsupported':
         return [this.system(event, `Unsupported codex item: ${event.itemType}`, 'warning')]
       default:

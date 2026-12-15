@@ -75,7 +75,8 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           class={styles.action}
           title="Check the transcript before retrying in the replacement CLI session"
           onClick={() => {
-            if (!resendUndelivered(bridge, item.id)) action('push')
+            if (!submissions.peek().get(tabId)?.includes(item) || item.committed) return
+            if (!resendUndelivered(bridge, tabId, item.id)) action('push')
           }}
         >
           Retry

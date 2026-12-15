@@ -17,6 +17,25 @@ describe('skill files', () => {
     fs.rmSync(root, { recursive: true, force: true })
   })
 
+  it('does not remove a directory whose skill entry disappeared', () => {
+    const dir = path.join(roots.projectClaudeDir!, 'skills', 'repurposed')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'notes.txt'), 'keep')
+    expect(() => deleteSkillFile(roots, path.join(dir, 'SKILL.md'))).toThrow()
+    expect(fs.readFileSync(path.join(dir, 'notes.txt'), 'utf8')).toBe('keep')
+  })
+
+  it('can delete a listed nested project command without touching siblings', () => {
+    const dir = path.join(roots.projectClaudeDir!, 'commands', 'review')
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, 'diff.md')
+    fs.writeFileSync(file, 'review')
+    fs.writeFileSync(path.join(dir, 'sibling.md'), 'keep')
+    deleteSkillFile(roots, file)
+    expect(fs.existsSync(file)).toBe(false)
+    expect(fs.existsSync(path.join(dir, 'sibling.md'))).toBe(true)
+  })
+
   it('normalizes names to the skill naming rules', () => {
     expect(skillSlug('  Review Code!  ')).toBe('review-code')
     expect(skillSlug('my_skill.v2')).toBe('my-skill-v2')

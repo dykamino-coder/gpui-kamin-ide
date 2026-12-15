@@ -1,6 +1,5 @@
-import { signal } from '@preact/signals'
 import type { AgentEngineInfo, CodexModelInfo } from '../../../shared/types'
-import { currentEffort } from '../../signals/ui'
+import { currentEffort, pickedEffortByTab } from '../../signals/ui'
 import { engineInfo } from '../../signals/agent'
 
 // The CLI's `--effort` scale (`claude --help`: low, medium, high, xhigh, max).
@@ -78,7 +77,7 @@ export function effortShown(
   return EFFORT_OPTIONS.find((o) => o.value === effort) ?? EFFORT_OPTIONS[2]
 }
 
-/** Options for the Effort submenu, including Auto when active and Recommended badge on catalog default. */
+/** Recommend Medium where available, independently of the active level and engine default. */
 export function effortMenuOptions(
   entry: Pick<CodexModelInfo, 'efforts' | 'reasoningEfforts' | 'defaultReasoningEffort'> | undefined,
   info: Pick<AgentEngineInfo, 'reportsEffort'>,
@@ -90,11 +89,11 @@ export function effortMenuOptions(
       ? reportedEffortOptions(entry?.reasoningEfforts)
       : EFFORT_OPTIONS
   const withAuto = current.value === 'auto' && !base.some((o) => o.value === 'auto') ? [AUTO_EFFORT, ...base] : base
-  return withAuto.map((opt) => (entry?.defaultReasoningEffort === opt.value ? { ...opt, recommended: true } : opt))
+  return withAuto.map((opt) => (opt.value === 'medium' ? { ...opt, recommended: true } : opt))
 }
 
 /** The level last picked in each tab for an engine that does not report its own. */
-export const pickedEffortByTab = signal<ReadonlyMap<string, string>>(new Map())
+export { pickedEffortByTab }
 
 /** What a tab without a reported level shows: its own pick, never another tab's. */
 export function pickedEffortFor(tabId: string | null): string | undefined {

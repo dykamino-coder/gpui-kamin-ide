@@ -32,6 +32,7 @@ export function isPublishableResource(relative: string): boolean {
 }
 
 export interface ResourceBudget {
+  canFit(bytes: number, files: number): boolean
   /** Reserve a component's resources; false leaves the budget unchanged. */
   reserve(bytes: number, files: number): boolean
 }
@@ -42,9 +43,11 @@ export function createResourceBudget(
 ): ResourceBudget {
   let remainingBytes = bytes
   let remainingFiles = files
+  const canFit = (need: number, count: number) => need <= remainingBytes && count <= remainingFiles
   return {
+    canFit,
     reserve(need, count) {
-      if (need > remainingBytes || count > remainingFiles) return false
+      if (!canFit(need, count)) return false
       remainingBytes -= need
       remainingFiles -= count
       return true

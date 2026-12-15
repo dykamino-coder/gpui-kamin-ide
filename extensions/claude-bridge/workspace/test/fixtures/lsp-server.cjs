@@ -15,11 +15,19 @@ function receive(message) {
   if (method === 'textDocument/didOpen' || method === 'textDocument/didChange') {
     const { uri } = params.textDocument
     documents.set(uri, method.endsWith('didOpen') ? params.textDocument.text : params.contentChanges[0].text)
-    send({ method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: [{
+    send({ method: 'textDocument/publishDiagnostics', params: { uri, version: params.textDocument.version, diagnostics: [{
       range: { start: { line: 1, character: 2 }, end: { line: 1, character: 3 } },
       severity: 2, source: 'workspace-fixture', code: 'fixture-warning', message: documents.get(uri),
     }] } })
   }
+  if (method === 'textDocument/didChange') {
+    // Older analysis can complete after the latest publish.
+    send({ method: 'textDocument/publishDiagnostics', params: {
+      uri: params.textDocument.uri, version: params.textDocument.version - 1, diagnostics: [{ message: 'obsolete' }],
+    } })
+  }
+  if (method === 'textDocument/hover' && params.position.line === 77) return
+  if (method === '$/cancelRequest') send({ id: params.id, result: { contents: 'late answer' } })
   if (id === undefined) return
   let result = null
   if (method === 'initialize') result = { capabilities: { textDocumentSync: 1, hoverProvider: true, definitionProvider: true, referencesProvider: true } }

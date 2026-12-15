@@ -5,7 +5,8 @@ import { engineDrivers } from '../pty/engine-drivers'
 import { engineEnabled } from '../engine/engine-enablement'
 import { getProjectSyncDir, getUserSyncDir, publishedProjects } from './storage'
 import { warnLog } from '../logging'
-import { forget, treeFingerprint as fingerprint } from './content-identity'
+import type { SyncUserData } from '../types/pty'
+import { forget, renamedTree, treeFingerprint as fingerprint } from './content-identity'
 
 export interface ConfigurationRejection {
   engine: string
@@ -22,11 +23,24 @@ const verdicts = new Map<string, { content: string; error?: string }>()
 // The upload each published tree was last built from, and that tree's content.
 const published = new Map<string, { upload: string; tree: string }>()
 
+// Eviction only forces a fresh content check. Do not retain every project
+// path and engine verdict ever seen by a long-running server.
+function cache<T>(entries: Map<string, T>, key: string, value: T) {
+  entries.delete(key)
+  entries.set(key, value)
+  if (entries.size > 4096) entries.delete(entries.keys().next().value!)
+}
+
 /** The caller owns the per-user snapshot lock throughout this transaction.
  *  `upload` identifies the request content: the same upload onto the tree it
  *  built last is `unchanged`, needs no copy and no writes (the caller skips
  *  them), and only has its verdicts reported. */
-export async function configurationTransaction(tokenHash: string, cwd?: string, upload?: string) {
+export async function configurationTransaction(
+  tokenHash: string,
+  cwd?: string,
+  upload?: string,
+  replacement?: Partial<Pick<SyncUserData, 'skills' | 'rules'>>,
+) {
   const destination = cwd ? getProjectSyncDir(tokenHash, cwd) : getUserSyncDir(tokenHash)
   await fsp.mkdir(path.dirname(destination), { recursive: true })
   const last = upload === undefined ? undefined : published.get(destination)
@@ -36,20 +50,33 @@ export async function configurationTransaction(tokenHash: string, cwd?: string, 
   if (!unchanged) {
     candidate = await fsp.mkdtemp(`${destination}.candidate-`)
     try {
-      if (fs.existsSync(destination)) await fsp.cp(destination, candidate, { recursive: true })
+      if (fs.existsSync(destination)) {
+        // Upload routes rebuild these top-level maps. Partial clients may
+        // omit skills and user rules. Preserve unknown files and nested names.
+        const replaced = new Set(['agents', 'commands', 'plugins'])
+        if (replacement?.skills !== undefined) replaced.add('skills')
+        if (cwd || replacement?.rules !== undefined) replaced.add('rules')
+        await fsp.cp(destination, candidate, {
+          recursive: true,
+          filter: replacement ? (file) => !replaced.has(path.relative(destination, file)) : undefined,
+        })
+      }
     } catch (error) {
       await fsp.rm(candidate, { recursive: true, force: true })
       throw error
     }
   }
   let committed = unchanged
+  const checks = new Map<string, 'accepted' | 'rejected'>()
   const configurationErrors: ConfigurationRejection[] = []
   return {
     directory: candidate,
+    previousSkills: path.join(destination, 'skills'),
+    validation: (engine: string, project: string) => checks.get(JSON.stringify([tokenHash, engine, project])),
     unchanged,
     configurationErrors,
     async commit() {
-      const candidateContent = await fingerprint(candidate)
+      const candidateContent = unchanged ? last.tree : await fingerprint(candidate)
       const changed = !unchanged && (await fingerprint(destination)) !== candidateContent
       const projects = new Set<string>(cwd ? [cwd] : [''])
       if (!cwd) {
@@ -74,8 +101,9 @@ export async function configurationTransaction(tokenHash: string, cwd?: string, 
             } catch (error) {
               verdict.error = String(error)
             }
-            verdicts.set(key, verdict)
+            cache(verdicts, key, verdict)
           }
+          checks.set(key, verdict.error === undefined ? 'accepted' : 'rejected')
           if (verdict.error !== undefined)
             configurationErrors.push({ engine: driver.id, projectPath: project, error: verdict.error })
         }
@@ -83,7 +111,7 @@ export async function configurationTransaction(tokenHash: string, cwd?: string, 
       // Source files are shared. Conversion rejection belongs to the engine's
       // transaction and must not prevent another engine from accepting them.
       if (!changed) {
-        if (upload !== undefined) published.set(destination, { upload, tree: candidateContent })
+        if (upload !== undefined) cache(published, destination, { upload, tree: candidateContent })
         return false
       }
       const backup = `${destination}.previous`
@@ -103,10 +131,8 @@ export async function configurationTransaction(tokenHash: string, cwd?: string, 
       } catch (error) {
         warnLog('Configuration published; previous snapshot cleanup deferred', { destination, error: String(error) })
       }
-      forget(candidate)
-      // Read once now, under its published name: a repeat is then stat only.
-      const tree = await fingerprint(destination)
-      if (upload !== undefined) published.set(destination, { upload, tree })
+      renamedTree(candidate, destination)
+      if (upload !== undefined) cache(published, destination, { upload, tree: candidateContent })
       else published.delete(destination)
       return true
     },

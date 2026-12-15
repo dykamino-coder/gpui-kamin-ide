@@ -238,7 +238,9 @@ class GitRatchetTests(unittest.TestCase):
             directory = root / 'scripts/computed_manifest'
             directory.mkdir(parents=True)
             base = commit(root)
-            self.assertEqual(check(root, base, write=True)[0], [])
+            with patch('check_computed.aggregate', wraps=aggregate) as census:
+                self.assertEqual(check(root, base, write=True)[0], [])
+                self.assertEqual(census.call_count, 1)
             registered = commit(root)
             # Bootstrap against a base without registry cannot hide new debt.
             (root / LAYOUT).write_text('s.width = 1; s.height = 2;', encoding='utf-8')

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "engine": "codex",
-  "clientVersion": "0.174.0",
+  "clientVersion": "0.177.3",
   "definitions": {
     "app-server::AbsolutePathBuf": {
       "action": "skip",
@@ -946,54 +946,52 @@
     },
     "app-server::ThreadItem::imageGeneration": {
       "action": "show",
-      "reason": "Unmapped ThreadItem surfaced as visible item.unsupported warning system entry",
-      "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
-      "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
+      "reason": "Completed inline Codex images appear in assistant messages when this event is supplied",
+      "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
+      "chatRef": "webview/src/components/common/ChatImage.tsx:ChatImage",
       "fields": {
         "failure": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
         "fileId": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
         "generationId": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
         "id": {
           "action": "process",
-          "reason": "Attached to item.unsupported event",
-          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+          "reason": "Correlates repeated completions",
+          "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
         },
         "imageMetadata": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
         "inputImages": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
-        "result": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
-        },
+        "result": null,
         "revisedPrompt": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
         "savedPath": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
         "status": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Require completed generation",
+          "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
         },
         "transparentBackground": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "No path or file lookup required for inline images"
         },
         "type": null
       }
@@ -1409,6 +1407,7 @@
         "observation_clock_floor_ms": null,
         "previous_turn_settings": null,
         "rejected_audio_file_ids": null,
+        "spawn_environment_grant": null,
         "turn_attribution": null
       }
     },
@@ -1428,6 +1427,14 @@
         "cyber_access_program": null,
         "model": null,
         "realtime_active": null
+      }
+    },
+    "codex-rs/history/src/compaction_resume_metadata.rs::SpawnEnvironmentGrant": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "environment_ids": null,
+        "thread_id": null
       }
     },
     "codex-rs/history/src/guardian_history.rs::GuardianHistoryCheckpoint": {
@@ -1474,6 +1481,8 @@
         "compaction_without_file_error_sources": null,
         "delivered_assistant_message": null,
         "delivered_assistant_message_incomplete": null,
+        "file_audio_transcripts": null,
+        "guardian_mcp_handoff": null,
         "guardian_retained_omissions": null,
         "guardian_review_ids": null,
         "guardian_source_order_guidance": null,
@@ -1483,6 +1492,8 @@
         "history_truncation_token_limit": null,
         "image_replay_sources": null,
         "inherited_user_message": null,
+        "inline_audio_transcripts": null,
+        "omitted_tool_audio_transcripts": null,
         "producer_bounded_tool_audio": null,
         "realtime_handoff": null,
         "realtime_session_end_input": null,
@@ -1512,6 +1523,13 @@
         "retained_context": null,
         "window_id": null,
         "window_number": null
+      }
+    },
+    "codex-rs/history/src/lib.rs::GuardianMcpHandoff": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "recipient": null
       }
     },
     "codex-rs/history/src/lib.rs::ImageReplaySource": {
@@ -2850,7 +2868,8 @@
         "defer_loading": null,
         "description": null,
         "input_schema": null,
-        "name": null
+        "name": null,
+        "output_schema": null
       }
     },
     "codex-rs/protocol/src/dynamic_tools.rs::DynamicToolNamespaceSpec": {
@@ -2898,13 +2917,44 @@
         "0": null
       }
     },
+    "codex-rs/protocol/src/error.rs::AudioInputErrorKind": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "CombinedTooLarge": null,
+        "Recording": null,
+        "RecordingTooLong": null,
+        "UnknownSizeLimit": null
+      }
+    },
+    "codex-rs/protocol/src/error.rs::AudioInputErrorKind::CombinedTooLarge": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/error.rs::AudioInputErrorKind::Recording": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/error.rs::AudioInputErrorKind::RecordingTooLong": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/error.rs::AudioInputErrorKind::UnknownSizeLimit": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
     "codex-rs/protocol/src/error.rs::CodexErr": {
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
         "agent_context": null,
         "details": null,
-        "retry_after": null
+        "retry_after": null,
+        "subreason": null
       }
     },
     "codex-rs/protocol/src/error.rs::CodexErrorDetails": {
@@ -3079,8 +3129,8 @@
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
-        "message": null,
-        "per_recording": null
+        "kind": null,
+        "message": null
       }
     },
     "codex-rs/protocol/src/error.rs::CodexErrorDetails::InvalidImageRequest": {
@@ -3310,6 +3360,36 @@
       "fields": {
         "0": null
       }
+    },
+    "codex-rs/protocol/src/error.rs::CodexErrorSubreason": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "ModelNotInAccessibleCatalog": null,
+        "RequestAuthorizationDenied": null,
+        "RouteRateLimitExceeded": null,
+        "UnsupportedValue": null
+      }
+    },
+    "codex-rs/protocol/src/error.rs::CodexErrorSubreason::ModelNotInAccessibleCatalog": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/error.rs::CodexErrorSubreason::RequestAuthorizationDenied": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/error.rs::CodexErrorSubreason::RouteRateLimitExceeded": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/error.rs::CodexErrorSubreason::UnsupportedValue": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
     },
     "codex-rs/protocol/src/error.rs::ConnectionFailedError": {
       "action": "skip",
@@ -4829,72 +4909,69 @@
     },
     "codex-rs/protocol/src/models.rs::ResponseItem": {
       "action": "show",
-      "reason": "Native Codex Responses API item union written on cross-engine transfer via thread/inject_items",
-      "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems",
+      "reason": "Cross-engine transfer items and inline image completions from raw events",
+      "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems, server/src/core/codex/generated-images.ts:GeneratedImages",
       "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
       "fields": {
         "AdditionalTools": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "AgentMessage": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "Compaction": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "CompactionTrigger": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "ConfigurationUpdate": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "ContextCompaction": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "CustomToolCall": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "CustomToolCallOutput": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "FunctionCall": null,
         "FunctionCallOutput": null,
-        "ImageGenerationCall": {
-          "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
-        },
+        "ImageGenerationCall": null,
         "LocalShellCall": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "Message": null,
         "Other": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "Reasoning": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "ToolSearchCall": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "ToolSearchOutput": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         },
         "WebSearchCall": {
           "action": "skip",
-          "reason": "Not written by codex-continuation.ts; live chat reads app-server::ThreadItem instead"
+          "reason": "Other live items use app-server::ThreadItem"
         }
       }
     },
@@ -5042,15 +5119,34 @@
       }
     },
     "codex-rs/protocol/src/models.rs::ResponseItem::ImageGenerationCall": {
-      "action": "skip",
-      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "action": "show",
+      "reason": "Completed inline Codex images appear in assistant messages when this event is supplied",
+      "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
+      "chatRef": "webview/src/components/common/ChatImage.tsx:ChatImage",
       "fields": {
-        "encrypted_content": null,
-        "id": null,
-        "internal_chat_message_metadata_passthrough": null,
+        "encrypted_content": {
+          "action": "skip",
+          "reason": "No path or file lookup required for inline images"
+        },
+        "id": {
+          "action": "process",
+          "reason": "Correlates repeated completions",
+          "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
+        },
+        "internal_chat_message_metadata_passthrough": {
+          "action": "skip",
+          "reason": "No path or file lookup required for inline images"
+        },
         "result": null,
-        "revised_prompt": null,
-        "status": null
+        "revised_prompt": {
+          "action": "skip",
+          "reason": "No path or file lookup required for inline images"
+        },
+        "status": {
+          "action": "process",
+          "reason": "Require completed generation",
+          "codeRef": "server/src/core/codex/generated-images.ts:GeneratedImages"
+        }
       }
     },
     "codex-rs/protocol/src/models.rs::ResponseItem::LocalShellCall": {
@@ -5587,12 +5683,20 @@
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
+        "InheritedMetadata": null,
         "Minimal": null,
         "ProjectRoots": null,
         "Root": null,
         "SlashTmp": null,
         "Tmpdir": null,
         "Unknown": null
+      }
+    },
+    "codex-rs/protocol/src/permissions.rs::FileSystemSpecialPath::InheritedMetadata": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "source": null
       }
     },
     "codex-rs/protocol/src/permissions.rs::FileSystemSpecialPath::Minimal": {
@@ -6277,6 +6381,7 @@
         "PatchApplyBegin": null,
         "PatchApplyEnd": null,
         "PatchApplyUpdated": null,
+        "PermissionReplyError": null,
         "PlanDelta": null,
         "PlanUpdate": null,
         "PrivateSessionEvent": null,
@@ -6669,6 +6774,13 @@
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
         "0": null
+      }
+    },
+    "codex-rs/protocol/src/protocol.rs::EventMsg::PermissionReplyError": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "message": null
       }
     },
     "codex-rs/protocol/src/protocol.rs::EventMsg::PlanDelta": {
@@ -7098,6 +7210,15 @@
         "rules": null,
         "sandbox_approval": null,
         "skill_approval": null
+      }
+    },
+    "codex-rs/protocol/src/protocol.rs::GuardianResponseAttribution": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "incomplete_error": null,
+        "model": null,
+        "parent_turn_id": null
       }
     },
     "codex-rs/protocol/src/protocol.rs::GuardianRetentionPolicy": {
@@ -7928,6 +8049,7 @@
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
+        "guardian": null,
         "response_id": null,
         "token_usage": null,
         "usage_metadata": null
@@ -8780,8 +8902,27 @@
         "limit": null,
         "remaining_percent": null,
         "resets_at": null,
+        "unit": null,
         "used": null
       }
+    },
+    "codex-rs/protocol/src/protocol.rs::SpendControlUnit": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "Credit": null,
+        "Usd": null
+      }
+    },
+    "codex-rs/protocol/src/protocol.rs::SpendControlUnit::Credit": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/protocol.rs::SpendControlUnit::Usd": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
     },
     "codex-rs/protocol/src/protocol.rs::StreamErrorEvent": {
       "action": "skip",
@@ -9023,6 +9164,7 @@
         "requested_approvals_reviewer": null,
         "runtime_workspace_roots": null,
         "service_tier": null,
+        "spawn_environment_ids": null,
         "spawn_service_tier_override": null
       }
     },
@@ -9116,6 +9258,7 @@
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
+        "client_turn_id": null,
         "completed_at": null,
         "duration_ms": null,
         "error": null,
@@ -9159,6 +9302,7 @@
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
+        "client_turn_id": null,
         "completed_at": null,
         "duration_ms": null,
         "error": null,
@@ -9210,6 +9354,7 @@
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
+        "client_turn_id": null,
         "collaboration_mode_kind": null,
         "model_context_window": null,
         "root_turn_id": null,
@@ -9529,6 +9674,7 @@
         "environment_id": null,
         "permissions": null,
         "reason": null,
+        "reply_id": null,
         "started_at_ms": null,
         "turn_id": null
       }
@@ -9541,6 +9687,7 @@
         "call_id": null,
         "is_blocking": null,
         "questions": null,
+        "reply_id": null,
         "turn_id": null
       }
     },
@@ -9704,6 +9851,7 @@
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
+        "client_turn_id": null,
         "initiating_agent_path": null,
         "parent_turn_id": null,
         "root_turn_id": null,

@@ -9,7 +9,7 @@ import type { AgentEvent } from '../../shared/agent-events'
 import { CodexTranscriptProjector, codexContextFact } from '../codex/transcript'
 import { agyContextReading } from './antigravity-context'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { codexPlanUsage } from './session-codex'
+import { CodexSessionBinding, codexPlanUsage } from './session-codex'
 import { engineContextUsage, parseSessionStatus } from './session-statusline-snapshot'
 
 const tokens = (input: number, cached: number, output: number, total: number) => ({
@@ -56,6 +56,46 @@ const agyBeforeTurn = {
 const agyStarting = { ...agyBeforeTurn, context_window_size: 0, remaining_percentage: 0 }
 
 describe('codex: its own count of its context window', () => {
+  it('resumes without appending the last report again and retains a new total in the same turn', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-replay-'))
+    try {
+      const file = path.join(dir, 't.jsonl')
+      const report = usage(codexAfterTurn, 475000)
+      const rows = new CodexTranscriptProjector().project(report)
+      fs.writeFileSync(file, rows.map((row) => JSON.stringify(row) + '\n').join(''))
+      let emit!: (event: AgentEvent) => void
+      const agent = {
+        conversationId: () => 't',
+        events: {
+          subscribe: (cb: typeof emit) => {
+            emit = cb
+            return () => {}
+          },
+        },
+        subagents: { subscribe: () => () => {}, ids: [] },
+      }
+      new CodexSessionBinding(
+        { engine: 'codex', settingsDir: dir, clients: new Set() } as any,
+        agent as any,
+        { rateLimits: async () => null } as any,
+        file,
+      )
+      emit({ ...report, at: report.at + 1 })
+      const next = { ...report, total: { ...report.total, totalTokens: 42936 } }
+      emit(next)
+      emit(next)
+      expect(
+        fs
+          .readFileSync(file, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line).uuid),
+      ).toEqual(['usage:u:21468', 'context:u:21468', 'usage:u:42936', 'context:u:42936'])
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('is the last report total of the model window; an empty report says nothing', () => {
     expect(codexContextFact(usage(codexAfterTurn, 475000))).toEqual({ tokens: 21468, window: 475000 })
     expect(codexContextFact(usage(codexBeforeTurn, 475000))).toEqual({ tokens: 9288, window: 475000 })
@@ -113,6 +153,13 @@ describe('codex: its own count of its context window', () => {
 })
 
 describe('Antigravity: its status line count, zero included', () => {
+  it('keeps raw capacity separate from the agy 1.5.30 compaction ceiling', () => {
+    const reading = { ...agyAfterTurn, used_percentage: 50 }
+    expect(agyContextReading(reading, 469200)).toEqual({ window: 1048576, fact: { tokens: 234600, window: 1048576 } })
+    expect(agyContextReading(reading, 0)?.fact).toBeNull()
+    expect(agyContextReading({ ...reading, context_window_size: 200000 }, 469200)?.fact?.tokens).toBe(100000)
+  })
+
   it('reads the recorded status lines', () => {
     expect(agyContextReading(agyAfterTurn)).toEqual({ window: 1048576, fact: { tokens: 30681, window: 1048576 } })
     // Nothing measured yet: the window is known, the occupancy is not.

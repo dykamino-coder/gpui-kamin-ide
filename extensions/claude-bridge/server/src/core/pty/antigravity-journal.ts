@@ -14,6 +14,7 @@ import type { ConversationContinuation } from '../conversation/continuation'
 import { portableTurns, contentText } from '../conversation/portable-turns'
 import type { LogItem } from '../conversation/unified-log'
 import { defaultAntigravityHome } from './antigravity-home'
+import { AntigravityImports } from './antigravity-import-reader'
 import { warnLog } from '../logging'
 
 export function antigravityDatabase(id: string): string | null {
@@ -393,20 +394,8 @@ export function rollbackAntigravityImport(id: string, key: string): void {
   }
 }
 
-/** Ignore a CLI projection of a step imported from the unified log. The
- * current native metadata must still match: an index alone fails on rewind. */
-export function importedAntigravityStep(id: string, index: number): boolean {
-  const file = antigravityDatabase(id)
-  if (!file || !fs.existsSync(file)) return false
-  const db = new Database(file, { readonly: true, fileMustExist: true })
-  try {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_imports'").get()) return false
-    return !!db
-      .prepare('SELECT 1 FROM bridge_imports b JOIN steps s ON s.idx=b.idx AND s.metadata=b.metadata WHERE b.idx=?')
-      .get(index)
-  } finally {
-    db.close()
-  }
+export function antigravityImports(id: string): AntigravityImports {
+  return new AntigravityImports(antigravityDatabase(id))
 }
 
 export const antigravityContinuation: ConversationContinuation = {
@@ -435,13 +424,7 @@ export const antigravityContinuation: ConversationContinuation = {
     const file = antigravityDatabase(id)!
     let seeded: boolean
     try {
-      seeded = write(
-        file,
-        await nativeMedia(items, context.log, context.conversationDir, context.readAttachment),
-        context.earlier,
-        id,
-        context.cwd,
-      )
+      seeded = write(file, await nativeMedia(items, context), context.earlier, id, context.cwd)
     } catch (error) {
       fs.rmSync(file, { force: true })
       throw error
@@ -453,7 +436,7 @@ export const antigravityContinuation: ConversationContinuation = {
     const file = antigravityDatabase(target.nativeId)
     if (!file || !fs.existsSync(file))
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'native database missing' }
-    write(file, await nativeMedia(items, context.log, context.conversationDir, context.readAttachment), context.earlier)
+    write(file, await nativeMedia(items, context), context.earlier)
     return { kind: 'delivered' }
   },
   async discard(target) {

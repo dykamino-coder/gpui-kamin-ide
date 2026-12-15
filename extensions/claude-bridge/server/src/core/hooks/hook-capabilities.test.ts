@@ -100,8 +100,23 @@ describe('hook portability never rejects a chat', () => {
     },
   )
 
+  it.each(engines)('%s: rejects unsupported permission conditions', (engine) => {
+    const foreign = engine === 'antigravity' ? 'mcp__bridge__' : 'mcp_bridge_'
+    for (const condition of ['', 'TodoWrite(secret)', foreign + 'Bash(git *)']) {
+      const selected = selectEngineHooks(
+        engine,
+        {
+          PermissionRequest: [{ hooks: [{ type: 'command', command: 'check', if: condition }] }],
+        },
+        { kind: 'user', client: true },
+      )
+      expect(selected.notices).toHaveLength(1)
+      expect(selected.hooks.PermissionRequest).toBeUndefined()
+    }
+  })
+
   it.each(['codex', 'antigravity'] as const)('%s: supported tool conditions remain executable', (engine) => {
-    for (const event of TOOL_HOOK_EVENTS) {
+    for (const event of [...TOOL_HOOK_EVENTS, 'PermissionRequest'] as const) {
       const selected = selectEngineHooks(
         engine,
         { [event]: [{ hooks: [{ type: 'command', command: 'check', if: 'Read(*)' }] }] },

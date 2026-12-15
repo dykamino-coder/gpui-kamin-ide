@@ -1,14 +1,14 @@
 // A live child must not move pending restoration or late callbacks between roots.
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { expect, it, vi } from "vitest"
 import { Webviews } from "../../exthost/api/webview.js"
 import { initStorage, loadWebviewPanels, saveWebviewPanels } from "../services/storage.js"
 import { getWorkspaceFolder, onWorkspaceChange, setWorkspaceFolderMirror } from "../services/workspace.js"
+import { testDirectories } from "../test-directories.js"
+
+const tmp = testDirectories()
 
 it.each([false, true])("keeps project-owned pending and running restorations isolated (running=%s)", async (running) => {
-  initStorage(mkdtempSync(join(tmpdir(), "kamin-panel-roots-")))
+  initStorage(tmp())
   const entry = (viewType: string) => ({ extensionId: "", viewType, title: viewType, state: { draft: viewType } })
   setWorkspaceFolderMirror("B")
   saveWebviewPanels([entry("B")])

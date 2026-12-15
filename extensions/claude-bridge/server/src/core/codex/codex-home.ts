@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { engineNetworkEnvironment } from '../network/environment'
-import { codexUserConfig, renderToml } from './config-toml'
+import { codexUserConfig, renderToml, type TomlTable } from './config-toml'
 import { CODEX_HOME_LOCK_FILE } from './codex-home-lock'
 import type { ModelCatalog } from './model-catalog'
 
@@ -97,6 +97,7 @@ export interface PreparedCodexHome {
   home: string
   configPath: string
   catalogPath: string
+  subagents?: (tokenId: string) => TomlTable
 }
 
 /**
@@ -104,7 +105,7 @@ export interface PreparedCodexHome {
  * preparation writes identical bytes for one binary version, so a concurrent
  * second writer is harmless; per-session settings travel in thread requests.
  */
-export function prepareCodexHome(home: string, catalog: ModelCatalog): PreparedCodexHome {
+export function prepareCodexHome(home: string, catalog: ModelCatalog, subagentTokenId?: string): PreparedCodexHome {
   assertBridgeOwnedHome(home)
   fs.mkdirSync(home, { recursive: true, mode: 0o700 })
   if (process.platform !== 'win32') fs.chmodSync(home, 0o700)
@@ -112,7 +113,21 @@ export function prepareCodexHome(home: string, catalog: ModelCatalog): PreparedC
   const configPath = path.join(home, 'config.toml')
   writeAtomic(catalogPath, JSON.stringify(catalog))
   writeAtomic(configPath, renderToml(codexUserConfig({ catalogPath })))
-  return { home, configPath, catalogPath }
+  const prepared: PreparedCodexHome = { home, configPath, catalogPath }
+  // An administrator can opt one Bridge identity into Astra collaboration.
+  // Keep the process catalog locked for every other chat and for console use.
+  if (subagentTokenId && catalog.models.some((model) => model.slug === 'gpt-6.3-astra')) {
+    const file = path.join(home, 'astra-agents.json')
+    const models = catalog.models.map((model) =>
+      model.slug === 'gpt-6.3-astra' ? { ...model, multi_agent_version: 'v2' } : model,
+    )
+    writeAtomic(file, JSON.stringify({ ...catalog, models }))
+    prepared.subagents = (tokenId) =>
+      tokenId === subagentTokenId
+        ? { model_catalog_json: file, agents: { enabled: true, max_threads: 2, max_depth: 1 } }
+        : {}
+  }
+  return prepared
 }
 
 /** Variables a codex child may inherit; everything else (provider keys, Bridge secrets) is dropped. */

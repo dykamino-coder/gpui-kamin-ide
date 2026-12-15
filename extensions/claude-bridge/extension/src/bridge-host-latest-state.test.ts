@@ -36,6 +36,74 @@ import { afterEach, beforeEach } from 'vitest'
 import { BridgeHost } from './bridge-host'
 import { NativeSubmissions } from './main/native-submissions'
 
+it('exposes the missing conversation to native callers and refuses sends before submission', () => {
+  const conn = {
+    isIdentityHeld: () => true, getEngine: () => 'claude', getLastModel: () => null, lastEffort: null,
+    getExtendedState: () => ({ status: 'error', resumeNotFound: true, error: 'private diagnostic' }),
+  }
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => conn, getTab: () => ({ connection: conn }), submitText: vi.fn() }
+  const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
+  expect(host.cmdGetSessionInfo()).toEqual({ tabId: 'chat', engine: 'claude', model: null, effort: null, status: 'error', resumeNotFound: true })
+  expect(host.cmdSendMessage('hello', 'chat')).toBe(false)
+  expect(host.cmdRegenerateTitle('chat')).toBe(false)
+  expect(tabManager.submitText).not.toHaveBeenCalled()
+})
+
+it('rejects malformed model and engine ids without falling back to the active engine', () => {
+  const changeModel = vi.fn()
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({}), changeModel }
+  const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
+  expect(host.cmdChangeModel('opus', 'bad engine')).toBe(false)
+  expect(host.cmdChangeModel('invalid id', 'claude')).toBe(false)
+  expect(host.cmdChangeModel('opus[1m]')).toBe(true)
+  expect(changeModel).toHaveBeenCalledExactlyOnceWith('chat', 'opus[1m]', undefined)
+})
+
+it('reports a rejected prompt or effort instead of confirming the presence of a tab', () => {
+  const decline = vi.fn(() => false)
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({ isIdentityHeld: () => false }), submitText: decline, changeEffort: decline }
+  const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
+  expect(host.cmdSendMessage('first', 'chat')).toBe(false)
+  expect(host.cmdChangeEffort('high', 'chat')).toBe(false)
+  expect(decline).toHaveBeenCalledTimes(2)
+})
+
+it('uses the chat queue with distinct receipt IDs and the engine interrupt command', () => {
+  const submitText = vi.fn().mockReturnValue(true)
+  const interruptSession = vi.fn()
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({ isIdentityHeld: () => false }), submitText, interruptSession }
+  const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
+  expect(host.cmdSendMessage('repeat')).toBe(true)
+  host.cmdSendMessage('repeat', 'chat')
+  expect(submitText).toHaveBeenCalledTimes(2)
+  expect(submitText).toHaveBeenCalledWith('chat', 'repeat', expect.stringMatching(/^[a-f0-9-]{36}$/))
+  expect(submitText.mock.calls[0]?.[2]).not.toBe(submitText.mock.calls[1]?.[2])
+  expect(host.cmdInterrupt('chat')).toBe(true)
+  expect(interruptSession).toHaveBeenCalledWith('chat')
+})
+
+it.each(['previous', '', null, 0, {}, 'active', undefined])('guards direct commands against tab changes (%j)', (target) => {
+  const invoke = vi.fn(() => true)
+  const tabManager = {
+    getActiveTabId: () => 'active',
+    getConnection: () => ({ selectPermissionMode: invoke, isIdentityHeld: () => false }),
+    submitText: invoke,
+    interruptSession: invoke,
+    changeEffort: invoke,
+    changeModel: invoke,
+    closeTab: invoke,
+  }
+  const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
+  const allowed = target === 'active' || target === undefined
+  expect(host.cmdSendMessage('hello', target)).toBe(allowed)
+  expect(host.cmdChangeEffort('high', target)).toBe(allowed)
+  expect(host.cmdChangeModel('model', 'codex', target)).toBe(allowed)
+  expect(host.cmdInterrupt(target)).toBe(allowed)
+  expect(host.cmdSetPermissionMode('default', target)).toBe(allowed)
+  expect(host.cmdCloseSession(target)).toBe(allowed)
+  expect(invoke).toHaveBeenCalledTimes(allowed ? 6 : 0)
+})
+
 // A KaminIDE chat panel opened or reloaded after the fact gets the latest
 // state of every chat back, as a browser view does at workspace:sync: what
 // it is doing, its usage, its title, MCP calls still waiting, whether it can

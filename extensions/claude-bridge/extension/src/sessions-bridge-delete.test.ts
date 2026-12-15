@@ -64,7 +64,7 @@ function setup(opts: { answer?: Answer; connected?: boolean; openTab?: OpenTab }
     getConnection: () => undefined,
     // No chat is connected unless a test says so: the normal state after start.
     getFirstConnection: () => (opts.connected ? { deleteConversationData } : undefined),
-    closeTab,
+    disconnectTab: vi.fn(), closeTab,
   }
   const host = {
     getTabManager: () => tm,
@@ -76,7 +76,7 @@ function setup(opts: { answer?: Answer; connected?: boolean; openTab?: OpenTab }
   const bridge = new SessionsBridge(host as any, () => {})
   bridge.install()
   if (opts.openTab) (bridge as any).kaminToTab.set(opts.openTab.kaminId, 'tab-open')
-  return { bridge, fetch, deleteConversationData, removeSavedSession, closeTab }
+  return { bridge, fetch, deleteConversationData, removeSavedSession, closeTab, disconnectTab: tm.disconnectTab }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -189,22 +189,44 @@ describe('SessionsBridge explicit conversation deletion', () => {
     kaminState.all = [
       { id: 'kamin-open', name: 'Open chat', metadata: { bridge: { conversationId: 'conv-open', engine: 'claude' } } },
     ]
-    const order: string[] = []
     const open = setup({ openTab: { kaminId: 'kamin-open', conversationId: 'conv-open' } })
-    const close = open.closeTab.getMockImplementation()!
-    open.closeTab.mockImplementation((id: string) => {
-      order.push('close')
-      close(id)
-    })
-    open.fetch.mockImplementation(async () => {
-      order.push('server')
-      return Response.json({ ok: true })
-    })
     expect(await open.bridge.deleteSession('kamin-open')).toEqual({ ok: true })
-    expect(order).toEqual(['close', 'server'])
+    expect(open.disconnectTab).toHaveBeenCalledBefore(open.fetch)
+    expect(open.fetch).toHaveBeenCalledBefore(open.closeTab)
     expect(open.closeTab).toHaveBeenCalledWith('tab-open')
     expect(kaminState.deleteSession).toHaveBeenCalledExactlyOnceWith('kamin-open')
     open.bridge.dispose()
+  })
+
+  it('keeps the tab for a retry after refusal and closes it only on confirmation', async () => {
+    const openTab = { kaminId: 'retry', conversationId: 'conv-retry' }
+    kaminState.all = [{ id: openTab.kaminId, name: 'Retry' }]
+    const { bridge, fetch, closeTab, disconnectTab, removeSavedSession } = setup({ openTab })
+    fetch.mockResolvedValueOnce(Response.json({ error: 'busy' }, { status: 409 }))
+    expect(await bridge.deleteSession('retry')).toEqual({ ok: false, error: 'busy' })
+    expect(disconnectTab).toHaveBeenCalledExactlyOnceWith('tab-open', 'delete')
+    expect(closeTab).not.toHaveBeenCalled()
+    expect(removeSavedSession).not.toHaveBeenCalled()
+    expect(kaminState.deleteSession).not.toHaveBeenCalled()
+    expect(await bridge.deleteSession('retry')).toEqual({ ok: true })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith('tab-open')
+    expect(removeSavedSession).toHaveBeenCalledExactlyOnceWith('conv-retry')
+    bridge.dispose()
+  })
+
+  it('keeps a replacement conversation bound to the same session during DELETE', async () => {
+    const metadata = { bridge: { conversationId: 'before' } }
+    kaminState.all = [{ id: 'changed', metadata }]
+    const { bridge, fetch, removeSavedSession } = setup()
+    fetch.mockImplementation(async () => {
+      metadata.bridge.conversationId = 'after'
+      return Response.json({ ok: true })
+    })
+    expect(await bridge.deleteSession('changed')).toEqual({ ok: true })
+    expect(removeSavedSession).toHaveBeenCalledExactlyOnceWith('before')
+    expect(kaminState.deleteSession).not.toHaveBeenCalled()
+    bridge.dispose()
   })
 
   it('drops an entry whose server copy is already gone; keeps one the server refuses', async () => {

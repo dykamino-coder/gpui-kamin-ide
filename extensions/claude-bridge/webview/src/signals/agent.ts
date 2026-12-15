@@ -3,8 +3,12 @@
 // user's main agent. Nothing here names an engine: the server's registry
 // (agent:preferences `engines`) is the one list, KNOWN_ENGINES only stands in
 // for a server that does not send it yet.
-import { computed, signal } from '@preact/signals'
-import { modelsOf } from '../lib/model-options'
+import { batch, computed, signal } from '@preact/signals'
+import { registrySupport } from '../../shared/agent-preferences'
+import { reconnectNonce } from './connection'
+import { FALLBACK_MODELS } from '../lib/model-options'
+import { lastModelNames, rememberModelNames, withPastNames } from './model-names'
+export { keepModelNames, lastModelNames, type NamedModel, type ModelNames } from './model-names'
 import {
   isAgentEngine,
   KNOWN_ENGINES,
@@ -20,6 +24,7 @@ import {
   type CodexModelsPayload,
   type EngineAuthState,
   type EngineModelsPayload,
+  type TabInfo,
 } from '../../shared/types'
 
 /** Main agent for new chats; the server stores it per token (agent:preferences). */
@@ -43,77 +48,60 @@ export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = e
 /** Last engine:models reply per engine; absent until the selector first asks. */
 export const engineCatalogs = signal<Partial<Record<AgentEngine, EngineModelsPayload>>>({})
 
-// The names of models are their engine's: its list (engine:models). The last
-// list each engine reported is kept — through a read that fails, and across a
-// restart in the host's settings (layout `engineModelNames`) — so a chat that
-// is not connected yet, a reopened one, and the switch dividers of its history
-// name models as the engine does, never by an internal id. Only what names a
-// model is kept, not what the selector offers.
-export type NamedModel = Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>
-export type ModelNames = Partial<Record<AgentEngine, readonly NamedModel[]>>
-
-function namedModels(list: unknown): NamedModel[] {
-  if (!Array.isArray(list)) return []
-  return list.flatMap((m) => {
-    if (!m || typeof m !== 'object') return []
-    const { id, model, displayName, efforts } = m as Record<string, unknown>
-    if (typeof id !== 'string' || typeof model !== 'string' || !model || typeof displayName !== 'string' || !displayName)
-      return []
-    const variants = efforts && typeof efforts === 'object' && !Array.isArray(efforts)
-      ? Object.fromEntries(Object.entries(efforts).filter((e): e is [string, string] => typeof e[1] === 'string'))
-      : undefined
-    return [{ id, model, displayName, ...(variants ? { efforts: variants } : {}) }]
-  })
-}
-
-/** The last list each engine reported, as far as it names models. */
-export const lastModelNames = signal<ModelNames>({})
-
-let saveModelNames: ((names: ModelNames) => void) | null = null
-
-/** At start-up: the names the host kept, and where to keep new ones. A list
- *  that arrived before them is newer and stays. */
-export function keepModelNames(saved: unknown, save: (names: ModelNames) => void): void {
-  saveModelNames = save
-  const restored: ModelNames = {}
-  if (saved && typeof saved === 'object') {
-    for (const [engine, list] of Object.entries(saved)) {
-      const named = isAgentEngine(engine) ? namedModels(list) : []
-      if (named.length) restored[engine as AgentEngine] = named
-    }
-  }
-  lastModelNames.value = { ...restored, ...lastModelNames.value }
-}
-
-function rememberModelNames(engine: AgentEngine, models: readonly CodexModelInfo[]): void {
-  const named = namedModels(models)
-  if (!named.length) return
-  lastModelNames.value = { ...lastModelNames.value, [engine]: named }
-  try { saveModelNames?.(lastModelNames.value) } catch { /* the in-memory names still serve */ }
-}
 /** The entries that name `engine`'s models: its current list first, then the
  *  last one it reported. For naming only; the selector offers the current list. */
 export function namingModels(engine: AgentEngine): readonly CodexModelInfo[] {
-  const current = modelsOf(engine, engineCatalogs.value[engine]?.models)
-  const last = (lastModelNames.value[engine] ?? []) as readonly CodexModelInfo[]
-  return last.length ? [...current, ...last] : current
+  return labels.value.get(engine) ?? (engine === LEGACY_ENGINE ? FALLBACK_MODELS : [])
 }
+
+const labels = computed(() => {
+  const lists = engineCatalogs.value
+  const saved = lastModelNames.value
+  const result = new Map<AgentEngine, readonly CodexModelInfo[]>()
+  for (const engine of new Set([...Object.keys(lists), ...Object.keys(saved)] as AgentEngine[])) {
+    const names = withPastNames(lists[engine]?.models ?? [], saved[engine])
+    result.set(engine, (engine === LEGACY_ENGINE ? [...names, ...FALLBACK_MODELS] : names) as readonly CodexModelInfo[])
+  }
+  return result
+})
 
 /** Engines whose list was asked for and has not come back yet. */
 export const catalogsLoading = signal<ReadonlySet<AgentEngine>>(new Set())
 
 /** How long a list request may stay unanswered before the selector says so. */
 export const CATALOG_REPLY_MS = 15_000
-const catalogTimers = new Map<AgentEngine, ReturnType<typeof setTimeout>>()
+const catalogTimers = new Map<AgentEngine, { timer: ReturnType<typeof setTimeout>; tabId?: string; nonce: number }>()
+
+/** A request can serve another tab while its sending socket is alive. */
+export function orphanedCatalogs(tabs: readonly TabInfo[]): AgentEngine[] {
+  const lost: AgentEngine[] = []
+  for (const engine of catalogsLoading.value) {
+    const pending = catalogTimers.get(engine)
+    if (!pending) continue
+    if (pending.nonce !== reconnectNonce.value ||
+        (pending.tabId && !tabs.some(t => t.id === pending.tabId && t.status === 'connected'))) lost.push(engine)
+  }
+  return lost
+}
+
+export function releaseCatalogs(lost: readonly AgentEngine[]): void {
+  if (!lost.length) return
+  const loading = new Set(catalogsLoading.peek())
+  for (const id of lost) {
+    clearTimeout(catalogTimers.get(id)?.timer)
+    catalogTimers.delete(id)
+    loading.delete(id)
+  }
+  catalogsLoading.value = loading
+}
 
 /** A list request left: loading until its reply, or until `timeoutMs` passes
  *  without one (a dropped socket, a server that ignores it). Then loading ends;
  *  an engine with no list yet shows why, one with a list keeps it. Opening the
  *  menu asks again, and a late reply still lands. */
-export function requestingCatalog(engine: AgentEngine, timeoutMs = CATALOG_REPLY_MS): void {
-  catalogsLoading.value = new Set([...catalogsLoading.value, engine])
-  clearTimeout(catalogTimers.get(engine))
-  catalogTimers.set(engine, setTimeout(() => {
+export function requestingCatalog(engine: AgentEngine, timeoutMs = CATALOG_REPLY_MS, tabId?: string): void {
+  clearTimeout(catalogTimers.get(engine)?.timer)
+  const timer = setTimeout(() => {
     catalogTimers.delete(engine)
     if (!catalogsLoading.value.has(engine)) return
     const loading = new Set(catalogsLoading.value)
@@ -128,41 +116,37 @@ export function requestingCatalog(engine: AgentEngine, timeoutMs = CATALOG_REPLY
         error: `${engineInfo(engine).name} did not send its models. Open this menu again to retry.`,
       },
     }
-  }, timeoutMs))
+  }, timeoutMs)
+  catalogTimers.set(engine, { timer, tabId, nonce: reconnectNonce.peek() })
+  catalogsLoading.value = new Set([...catalogsLoading.peek(), engine])
 }
 
 export function receiveEngineModels(payload: EngineModelsPayload): void {
   const engine = payload.engine
   if (!isAgentEngine(engine)) return
-  clearTimeout(catalogTimers.get(engine))
-  catalogTimers.delete(engine)
   const models = Array.isArray(payload.models) ? payload.models : []
-  rememberModelNames(engine, models)
-  engineCatalogs.value = {
-    ...engineCatalogs.value,
-    [engine]: { ...payload, models },
-  }
-  const loading = new Set(catalogsLoading.value)
-  loading.delete(engine)
-  catalogsLoading.value = loading
+  batch(() => {
+    if (catalogTimers.has(engine)) releaseCatalogs([engine])
+    rememberModelNames(engine, models)
+    engineCatalogs.value = { ...engineCatalogs.peek(), [engine]: { ...payload, models } }
+  })
 }
 
 /** A chat on `engine` was refused for a missing sign-in: show it in the selector. */
 export function receiveEngineAccount(engine: unknown, account: CodexAccountInfo): void {
-  if (!isAgentEngine(engine)) return
+  if (!isAgentEngine(engine) || typeof account?.loggedIn !== 'boolean') return
   const catalog = engineCatalogs.value[engine] ?? { engine, models: [] }
-  engineCatalogs.value = {
-    ...engineCatalogs.value,
-    [engine]: {
-      ...catalog,
-      signedOut: account.loggedIn ? null : accountReason(engine, account),
-    },
-  }
+  const reason = account.loggedIn ? null : accountReason(engine, account)
+  batch(() => {
+    const auth = engineAuth.value
+    if (auth) engineAuth.value = { ...auth, [engine]: { loggedIn: account.loggedIn, reason } }
+    engineCatalogs.value = { ...engineCatalogs.value, [engine]: { ...catalog, signedOut: reason } }
+  })
 }
 
 function accountReason(engine: AgentEngine, account: CodexAccountInfo): string {
   return (
-    account.error?.message ??
+    (typeof account.error?.message === 'string' && account.error.message.trim()) ||
     `${engineInfo(engine).name} is not signed in. An administrator signs in from the Bridge dashboard.`
   )
 }
@@ -200,15 +184,13 @@ export function receiveLegacyModels(data: CodexModelsPayload): void {
 }
 
 export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
-  if (isAgentEngine(data.defaultEngine)) {
-    defaultEngine.value = data.defaultEngine
-    // A full payload (not an error reply): its `engines` tell the server's age.
-    serverListsEngines.value = Array.isArray(data.engines)
-  }
-  // The server's registry, as it is: an empty one (no engine registered) offers
-  // none, instead of keeping the stand-in list of engines the server lacks.
-  if (Array.isArray(data.engines)) engines.value = data.engines.filter((info) => isAgentEngine(info?.id))
-  if (data.auth && typeof data.auth === 'object') engineAuth.value = data.auth
+  batch(() => {
+    const support = registrySupport(data)
+    if (support !== null) serverListsEngines.value = support
+    if (isAgentEngine(data.defaultEngine)) defaultEngine.value = data.defaultEngine
+    if (Array.isArray(data.engines)) engines.value = data.engines.filter((info) => isAgentEngine(info?.id))
+    if (data.auth && typeof data.auth === 'object') engineAuth.value = data.auth
+  })
 }
 
 /** The engines the selector offers: the registry, less an engine an older
@@ -227,7 +209,7 @@ export function engineBlock(
 ): string | null {
   const name = engineInfo(engine).name
   if (catalog?.unavailable) return `${name} is unavailable: ${catalog.unavailable}`
-  // The live push (agent:preferences) is newer than the last list reply.
+  // The live push (preferences or account) is newer than the last list reply.
   const state = auth?.[engine]
   if (state?.loggedIn === false) return state.reason ?? `${name} is not signed in on this Bridge server.`
   if (state?.loggedIn === true) return null

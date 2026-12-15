@@ -1,6 +1,5 @@
 // GPUI's WS methods -> parent/child RPC -> a loaded extension's callbacks.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 import { ViewOwnerKey } from "../../exthost/api/webview-key.js"
@@ -11,11 +10,14 @@ import { RpcEndpoint } from "../rpc.js"
 import { initConfig } from "../services/config.js"
 import { initStorage } from "../services/storage.js"
 import { loadViewState, saveViewState } from "../services/webview-state-store.js"
+import { testDirectories } from "../test-directories.js"
 import { buildInvokeTable } from "./child-invoke.js"
 import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { exthostMethods } from "./parent-methods.js"
 import type { ExtHostHandle } from "./parent.js"
 import { CHILD_INVOKE, HOST_ENV } from "./protocol.js"
+
+const tmp = testDirectories()
 
 function endpoints(): [RpcEndpoint, RpcEndpoint] {
   const listeners: ((frame: RpcFrame) => void)[][] = [[], []]
@@ -27,7 +29,7 @@ function endpoints(): [RpcEndpoint, RpcEndpoint] {
 }
 
 it.each(["startup", "webview", "legacy"])("delivers snapshot and restores through real RPC with %s activation", async (activation) => {
-  const root = mkdtempSync(join(tmpdir(), "kamin-webview-rpc-"))
+  const root = tmp()
   const extensionRoot = join(root, "extensions", "fixture")
   mkdirSync(extensionRoot, { recursive: true })
   mkdirSync(join(root, "empty"), { recursive: true })

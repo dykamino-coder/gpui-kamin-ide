@@ -1,33 +1,13 @@
-// ============================================================================
-// Compact-segment index — built server-side from the authoritative transcript.
-//
-// The server owns the COMPLETE file, so this is the one reliable source for
-// "every compact segment + how many messages each holds". The client's local
-// mirror is a bounded tail and cannot see older segments — that is why the
-// strip used to drop them for long sessions, and why its counts (read off the
-// mirror) were inflated by resume-duplicated + protocol-noise records.
-//
-// `counts` are VISIBLE records only. A raw line count runs ~10x larger,
-// dominated by permission-mode/last-prompt/mode bookkeeping the chat never
-// draws (a 3 625-line session counted 19 411 across its segments). The filter
-// mirrors the webview's `entryIsVisible` (prepare-jsonl-entries.ts) minus the
-// streaming/range/chain concerns that only exist client-side. It counts visible
-// ENTRIES, not merged bubbles — a tool burst the chat collapses into one card
-// still counts as its N entries, so a badge can read slightly higher than the
-// opened segment's bubble count. That trade keeps this a single linear pass
-// with no burst-grouping logic duplicated from the renderer.
-// ============================================================================
-
+import { AgentHistoryIndex } from './agent-history-index'
 import type { JsonlEntry, ContentBlock } from '../../shared/jsonl-types'
 
 export interface SegmentIndex {
-  /** compact_boundary timestamps, in file (chronological) order. 	urnStart:
+  /** compact_boundary timestamps, in file (chronological) order. turnStart:
    *  the timestamp of the last prompt before the boundary, so a turn the
    *  compaction cut is timed from its prompt in the next segment too. */
   boundaries: SegmentBoundary[]
-  /** One MORE entry than `boundaries`: counts[0] is the original pre-compaction
-   *  segment; counts[k+1] is the segment starting AFTER boundaries[k]. Boundary
-   *  rows themselves are dividers and are never counted. */
+  agentRows?: unknown[]
+  /** One count per segment, including the open segment. */
   counts: number[]
 }
 
@@ -68,10 +48,17 @@ const NON_RENDERING = new Set<string>([
   'content-replacement',
   'progress',
   'speculation-accept',
-  // CLI 2.1.313+ ownership/resume/REPL bookkeeping.
   'session-owner',
   'resume-head-vouch',
   'repl-mode',
+  'api-request',
+  'api-request-shape',
+  'api-request-blob',
+  'api-request-resumed',
+  'api-request-route',
+  'cost-state',
+  'atis-latch',
+  'tools-used',
   // CLI 2.1.323+ session lineage and data-flow bookkeeping.
   'derived-from',
   'data-flow-records',
@@ -218,10 +205,9 @@ export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): Seg
   return { boundaries, counts }
 }
 
-/** Streaming form of `buildSegmentIndex`: fed entries in file order, holds
- *  only the running counts — never the entries themselves. Produces the same
- *  index as `buildSegmentIndex(all, boundaryIdx)` for the same sequence. */
+/** Streaming segment counters and bounded child lifecycle metadata. */
 export class SegmentIndexBuilder {
+  private agents = new AgentHistoryIndex()
   private boundaries: SegmentBoundary[] = []
   private counts: number[] = []
   private current = 0
@@ -233,10 +219,12 @@ export class SegmentIndexBuilder {
     copy.counts = [...this.counts]
     copy.current = this.current
     copy.prompt = this.prompt
+    copy.agents = this.agents.clone()
     return copy
   }
 
   add(e: JsonlEntry, pos?: number): void {
+    if (pos !== undefined) this.agents.add(e)
     if (e.type === 'system' && (e as { subtype?: string }).subtype === 'compact_boundary') {
       const ts = String(e.timestamp ?? '')
       if (ts) {
@@ -255,7 +243,8 @@ export class SegmentIndexBuilder {
     if (isVisibleEntry(e)) this.current++
   }
 
-  build(): SegmentIndex {
-    return { boundaries: [...this.boundaries], counts: [...this.counts, this.current] }
+  build(publish = true): SegmentIndex {
+    const agentRows = publish ? this.agents.snapshot() : undefined
+    return { boundaries: [...this.boundaries], counts: [...this.counts, this.current], ...(agentRows && { agentRows }) }
   }
 }

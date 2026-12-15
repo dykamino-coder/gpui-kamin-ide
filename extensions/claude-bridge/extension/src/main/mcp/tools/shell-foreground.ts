@@ -1,22 +1,16 @@
 // Owns bounded foreground shell output and process deadline settlement.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
+import { errorResult, textResult } from '../tool-result'
 import type { McpResult } from './shell'
 import { windowsJobRunner } from './windows-job-runner'
 import { StreamCapture } from './shell-output'
 import { endProcessTree } from '../../../../../server/src/shared/process-tree'
 
 const TERMINATION_GRACE_MS = 1000
+const EXIT_PIPE_IDLE_MS = 1500
 /** A tree kill that never reports back still ends the root at this point. */
 const TREE_KILL_CEILING_MS = 15_000
-const textResult = (text: string): McpResult => ({
-  content: [{ type: 'text', text }],
-})
-const errorResult = (message: string): McpResult => ({
-  ...textResult(`Error: ${message}`),
-  isError: true,
-})
-
 /**
  * The native shell tools drop leading blank lines and trailing whitespace of
  * the output and keep everything between, line endings included.
@@ -43,7 +37,7 @@ export function runForegroundCommand(
   if (signal?.aborted)
     return Promise.resolve({
       ...errorResult('Command cancelled'),
-      isError: true,
+      cancelled: true,
     })
   return new Promise((resolve) => {
     const stdoutCapture = new StreamCapture('stdout')
@@ -51,14 +45,17 @@ export function runForegroundCommand(
     let timedOut = false
     let cancelled = false
     let settled = false
+    let drainTimer: ReturnType<typeof setTimeout> | undefined
     let forceTimer: ReturnType<typeof setTimeout> | undefined
     /** `taskkill /T` is still enumerating the tree from its live root. */
     let treeKilling = false
 
-    const finish = (code: number | null, failure?: string): void => {
+    const finish = (code: number | null, failure?: string, pipesOpen = false): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      clearTimeout(drainTimer)
+      drainTimer = undefined
       if (!timedOut && !cancelled) clearTimeout(forceTimer)
       signal?.removeEventListener('abort', abort)
       child.stdout?.destroy()
@@ -73,14 +70,17 @@ export function runForegroundCommand(
       const parts: string[] = []
       const output = normalizeOutput(stdout + stderr)
       if (code !== null && code !== 0) parts.push(`Exit code ${code}`)
+      if (code === null && child.signalCode) parts.push(`Terminated by signal ${child.signalCode}`)
       if (output) parts.push(output)
+      if (pipesOpen) parts.push('[Shell exited with output pipes still open. A descendant may still be running and later output may be missing.]')
       if (cancelled) parts.push('[Command cancelled; termination requested]')
       if (timedOut)
         parts.push(
           `[Command timed out after ${timeout}ms; termination requested. Check for surviving processes before retrying.]`,
         )
-      const result = textResult(parts.join('\n') || `(${label} completed with no output)`)
+      const result: McpResult = textResult(parts.join('\n') || `(${label} completed with no output)`)
       result.exitCode = code
+      if (cancelled) result.cancelled = true
       if (timedOut || cancelled || code !== 0) result.isError = true
       resolve(result)
     }
@@ -117,6 +117,8 @@ export function runForegroundCommand(
     }
     const terminate = (): void => {
       if (forceTimer) return
+      clearTimeout(drainTimer)
+      drainTimer = undefined
       // Do not depend on close: descendants can keep inherited pipes open
       // after the shell exits, and .killed only means a signal was sent.
       forceTimer = setTimeout(() => {
@@ -151,6 +153,8 @@ export function runForegroundCommand(
       signalTree('SIGTERM')
     }
     const abort = (): void => {
+      if (timedOut) return
+      clearTimeout(timer)
       cancelled = true
       terminate()
     }
@@ -170,6 +174,7 @@ export function runForegroundCommand(
         const text = liveStdout.write(chunk)
         if (text) onOutput(text)
       }
+      drainTimer?.refresh()
       stdoutCapture.push(chunk)
     })
 
@@ -179,10 +184,17 @@ export function runForegroundCommand(
         if (text) onOutput(text)
       }
       // Each stream keeps its own bounded memory (head + tail) and its own file.
+      drainTimer?.refresh()
       stderrCapture.push(chunk)
     })
 
     child.on('error', (err) => finish(null, `Failed to execute command: ${err.message}`))
+    // A descendant can inherit either pipe and keep 'close' pending long after
+    // the shell has exited. Drain late writes, bounded by the original deadline.
+    child.once('exit', code => {
+      if (settled || forceTimer) return
+      drainTimer = setTimeout(() => finish(code, undefined, true), EXIT_PIPE_IDLE_MS)
+    })
     child.on('close', (code) => finish(code))
   })
 }

@@ -56,10 +56,12 @@ impl HostLsp {
     }
 
     /// Закрыть документ (звать при закрытии таба).
-    pub fn close(path: String) {
+    pub fn close(paths: Vec<String>) {
         std::thread::spawn(move || {
             if let Some(client) = crate::host_link::client() {
-                let _ = client.request("kamin:doc:close", vec![json!(path)]);
+                for path in paths {
+                    let _ = client.request("kamin:doc:close", vec![json!(path)]);
+                }
             }
         });
     }

@@ -1,4 +1,5 @@
 import './linux-browser-only.mjs'
+import { waitForHost } from './fixtures/host-read.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
@@ -20,7 +21,7 @@ test('shell session actions and dock commits survive another page and zero brows
   await strip.locator('[data-tab-id]').waitFor()
   const first = await strip.locator('[data-tab-id]').getAttribute('data-tab-id')
   await strip.getByRole('button', { name: 'Pin tab', exact: true }).press('Enter')
-  await page.waitForFunction(async id => (await window.kaminBridge.restoreTabsState()).some(t => t.id === id && t.pinned), first)
+  await waitForHost(page, 15000, async id => (await window.kaminBridge.restoreTabsState()).some(t => t.id === id && t.pinned), first)
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.ws-session-tabs [data-tab-id]').length === 2)
   await strip.locator(`[data-tab-id="${first}"]`).press('Enter')
@@ -42,7 +43,7 @@ test('shell session actions and dock commits survive another page and zero brows
   await second.getByRole('combobox', { name: 'Type a command', exact: true }).fill('layout.restore')
   await second.getByRole('combobox', { name: 'Type a command', exact: true }).press('Enter')
   await page.getByRole('tablist', { name: 'bottom panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
-  if (process.env.BRIDGEWEB_ACC_CONTAINER) await page.screenshot({ path: '/reports/browser-shell.png' })
+  if (process.env.BRIDGEWEB_ACC_CONTAINER) await page.screenshot({ path: '/reports/workspace-dock.png' })
   await second.close(); await page.close()
   page = await context.newPage()
   await page.goto(fixture.origin)

@@ -2,7 +2,7 @@
 //! soon as its stdin closes, which is what the OS does to the pipe when the
 //! extension host ends or is killed.
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -66,4 +66,29 @@ fn exits_when_its_host_goes_away() {
         status.is_some_and(|s| s.success()),
         "still running 10 s after stdin closed: {status:?}"
     );
+}
+
+#[test]
+fn completes_a_backpressured_reply_before_becoming_idle() {
+    let path = std::env::temp_dir().join(format!(
+        "kamin-search-backpressure-{}.txt",
+        std::process::id()
+    ));
+    let body = b"matched line\n".repeat(256 * 1024);
+    std::fs::write(&path, &body).unwrap();
+    let mut child = spawn(300);
+    let request = serde_json::json!({"id": 1, "cwd": path.parent(),
+        "args": ["--no-config", "-e", "matched", "--", path]});
+    writeln!(child.stdin.as_mut().unwrap(), "{request}").unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    let header: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(header["stdoutLen"], body.len());
+    std::thread::sleep(Duration::from_millis(750));
+    let mut actual = vec![0; body.len()];
+    stdout.read_exact(&mut actual).unwrap();
+    assert_eq!(actual.as_slice(), body.as_slice());
+    assert!(exits_within(&mut child, Duration::from_secs(10)).is_some_and(|s| s.success()));
+    std::fs::remove_file(path).unwrap();
 }

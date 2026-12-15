@@ -15,6 +15,8 @@ vi.mock('./ws/connection-manager', () => ({
     dispose = vi.fn()
     submitText = vi.fn()
     changeModel = vi.fn()
+    changeEffort = vi.fn()
+    getSettingsDir = () => null
     // A socket carries it once the tab is attached (not dormant).
     requestEngineModels = vi.fn(() => this.status !== 'disconnected')
     sendInput = vi.fn()
@@ -34,6 +36,7 @@ vi.mock('./sync/sync-client', () => ({
 }))
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
+import { confirmConversation } from './resume-identity'
 import { requestedTabId } from './tab-id'
 import { configureOwnedNotices } from './notifications/owned-notices'
 import type { ConnectionConfig } from '../shared/types'
@@ -187,6 +190,25 @@ describe('restored tabs are dormant until the user acts', () => {
     expect(tabs.listTabs()[0].dormant).toBeUndefined()
   })
 
+  it('wakes only the effort target and clears old settings on engine change', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
+    const other = tabs.resumeSession({ ...config, conversationId: 'other' }, { dormant: true })
+    tabs.changeEffort(id, 'medium')
+    await flush()
+    const connection = tabs.getConnection(id)!
+    expect(connection.connect).toHaveBeenCalledTimes(1)
+    expect(connection.changeEffort).toHaveBeenCalledExactlyOnceWith('medium')
+    expect(tabs.getConnection(other)!.connect).not.toHaveBeenCalled()
+    tabs.updateTabSessionInfo(id, 'max', 'claude-opus-5-5')
+    tabs.updateTabSessionInfo(id)
+    expect(tabs.getTab(id)?.effort).toBe('max')
+    vi.spyOn(connection, 'getEngine').mockReturnValue('codex')
+    tabs.updateTabSessionInfo(id)
+    expect(tabs.getTab(id)?.effort).toBeUndefined()
+    expect(tabs.getTab(id)?.model).toBeUndefined()
+  })
+
   it('its model menu asks over another attached chat and stays dormant', async () => {
     const { tabs } = manager()
     const live = tabs.createTab(config)
@@ -220,6 +242,36 @@ describe('resume follows the createTab contract', () => {
       'caller-resume-1',
     )
     expect(tabs.size).toBe(1)
+  })
+
+  it('reuses a resumed tab by its original ID after the server selects a chain tip', () => {
+    const { tabs } = manager()
+    const request = { ...config, conversationId: 'old' }
+    const id = tabs.resumeSession(request)
+    const tab = tabs.getTab(id)!
+    confirmConversation(tab, 'tip')
+    confirmConversation(tab, 'tip')
+    expect(tabs.resumeSession(request)).toBe(id)
+    expect(tabs.resumeSession(request, { id })).toBe(id)
+    expect(tabs.resumeSession({ ...config, conversationId: 'tip' })).toBe(id)
+    expect(tabs.size).toBe(1)
+    expect(tab.connection.connect).toHaveBeenCalledTimes(1)
+    tabs.closeTab(id)
+    expect(tabs.resumeSession(request)).not.toBe(id)
+  })
+
+  it('forgets a resume alias on reset or replacement and scopes it to the account', () => {
+    for (const next of [null, 'replacement']) {
+      const { tabs } = manager()
+      const request = { ...config, conversationId: 'old' }
+      const id = tabs.resumeSession(request)
+      const tab = tabs.getTab(id)!
+      confirmConversation(tab, 'tip')
+      expect(() => tabs.resumeSession({ ...request, token: 'other' }, { id })).toThrow(/another chat/)
+      confirmConversation(tab, next)
+      if (!next) confirmConversation(tab, 'fresh')
+      expect(tabs.resumeSession(request)).not.toBe(id)
+    }
   })
 
   it('rejects a caller id that already names a different chat', () => {

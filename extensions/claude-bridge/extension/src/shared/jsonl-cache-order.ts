@@ -19,7 +19,7 @@
 
 interface Positioned { _pos?: number; _ord?: number }
 
-function tagOf(e: Positioned): number | undefined {
+export function cachePosition(e: Positioned): number | undefined {
   if (typeof e._pos === 'number') return e._pos
   if (typeof e._ord === 'number') return e._ord
   return undefined
@@ -30,11 +30,11 @@ export function cacheFileOrderRanks(entries: readonly Positioned[]): Float64Arra
   const ranks = new Float64Array(entries.length)
   let maxTagged = -1
   for (const e of entries) {
-    const t = tagOf(e)
+    const t = cachePosition(e)
     if (t !== undefined && t > maxTagged) maxTagged = t
   }
   for (let i = 0; i < entries.length; i++) {
-    const t = tagOf(entries[i]!)
+    const t = cachePosition(entries[i]!)
     ranks[i] = t !== undefined ? t : maxTagged + 1 + i
   }
   return ranks
@@ -48,8 +48,17 @@ export function cacheFileOrder(entries: readonly Positioned[]): number[] {
   return idx
 }
 
-/** The newest `count` rows of the cache, oldest first. */
-export function newestInFileOrder<T extends Positioned>(entries: readonly T[], count: number): T[] {
-  const order = cacheFileOrder(entries)
-  return order.slice(Math.max(0, order.length - count)).map((i) => entries[i]!)
+/** Avoid allocating a permutation for a chronological page followed by live rows. */
+export function cacheReorderIfNeeded(entries: readonly Positioned[]): number[] | undefined {
+  return inCacheFileOrder(entries) ? undefined : cacheFileOrder(entries)
+}
+
+export function inCacheFileOrder(entries: readonly Positioned[]): boolean {
+  let prior = -Infinity
+  for (const row of entries) {
+    const rank = cachePosition(row) ?? Infinity
+    if (rank < prior) return false
+    prior = rank
+  }
+  return true
 }

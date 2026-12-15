@@ -67,3 +67,23 @@ it('a closed tab leaves nothing held', () => {
   dropColdOutput('d')
   expect(takeColdOutput('d')).toBeUndefined()
 })
+
+it('bounds tiny fragments, preserves their order and retains the last cumulative mark', () => {
+  const expected = 'abcd'.repeat(8192)
+  for (let i = 0; i < expected.length; i++) holdColdOutput('a', expected[i]!, i + 1)
+  for (let i = 1; i <= 512; i++) holdColdOutput('a', '', expected.length + i)
+  const held = takeColdOutput('a')!
+  expect(held.lost).toBe(false)
+  expect(held.chunks).toHaveLength(256)
+  expect(held.chunks.map(chunk => chunk.data).join('')).toBe(expected)
+  expect(held.chunks[0]?.mark).toBe(128)
+  expect(held.chunks.at(-1)?.mark).toBe(expected.length + 512)
+})
+
+it('keeps the last mark across unstamped output and resets the group on process replacement', () => {
+  for (let i = 0; i < 127; i++) holdColdOutput('a', 'old', i)
+  restartColdOutput('a')
+  holdColdOutput('a', 'new', 200)
+  for (let i = 0; i < 127; i++) holdColdOutput('a', '.')
+  expect(takeColdOutput('a')).toEqual({ chunks: [{ data: 'new' + '.'.repeat(127), mark: 200 }], lost: false })
+})

@@ -21,13 +21,31 @@ pub struct Modal {
     pub validate: Option<fn(&str) -> Option<&'static str>>,
     pub action: ModalAction,
 }
+
+impl Modal {
+    pub(crate) fn default_button(&self) -> &'static str {
+        match self.action {
+            ModalAction::QuitWithoutSaving
+            | ModalAction::DiscardEditorTabs(_)
+            | ModalAction::OverwriteEditor { .. } => "modal-cancel",
+            _ => "modal-confirm",
+        }
+    }
+}
+
 /// Что сделать при подтверждении (маршрутизируется в RootView::run_modal_action).
 #[derive(Clone, PartialEq)]
 pub enum ModalAction {
     /// Демо-модалка Design-панели — подтверждение без побочных эффектов.
     Noop,
+    QuitWithoutSaving,
     /// Снести старый Electron-Bridge (реимпорт сессий → uninstall).
     RemoveLegacyBridge,
+    DiscardEditorTabs(std::sync::Arc<[(gpui::EntityId, u64)]>),
+    OverwriteEditor {
+        editor: (gpui::EntityId, u64),
+        disk: Option<crate::editor_file::Revision>,
+    },
     DeleteSession(String),
     DeleteProject(String),
     /// Создать файл/папку в dir (имя — из prompt-инпута).

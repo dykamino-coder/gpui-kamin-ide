@@ -1,6 +1,9 @@
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { findWindowsJobRunner, type RunnerProbe } from './windows-job-runner'
+import { findWindowsJobRunner, windowsJobRunner, type RunnerProbe } from './windows-job-runner'
+
+vi.mock('node:child_process', () => ({ spawnSync: vi.fn(() => ({ status: 1 })) }))
 
 const hostDir = join('install', 'runtime')
 const shipped = join(hostDir, '..', 'kamin-jobrun.exe')
@@ -14,6 +17,16 @@ const probe = (over: Partial<RunnerProbe>): RunnerProbe => ({
 })
 
 describe('Windows job runner lookup', () => {
+  it('never retries an unavailable job probe during the host lifetime', () => {
+    vi.stubEnv('KAMIN_JOBRUN_EXE', process.execPath)
+    try {
+      for (let i = 0; i < 20; i++) expect(windowsJobRunner()).toBeNull()
+      expect(spawnSync).toHaveBeenCalledTimes(process.platform === 'win32' ? 1 : 0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('uses the runner shipped beside the runtime directory', () => {
     expect(findWindowsJobRunner(probe({}))).toBe(shipped)
   })

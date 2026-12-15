@@ -1,3 +1,4 @@
+import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { ContentBlock } from '../../types/jsonl'
@@ -8,7 +9,7 @@ import { prettyToolName } from './utils'
 interface ToolUseGroupProps {
   /** Precondition (owned by the caller in ContentBlocks): a run of ≥2 blocks. */
   blocks: ContentBlock[]
-  toolResults?: Map<string, { content: string; isError: boolean }>
+  toolResults?: ToolResultMap
 }
 
 /** A run of consecutive tool_use blocks WITHIN one assistant message, collapsed

@@ -6,8 +6,6 @@ import { WidgetBody } from '../widgets/WidgetBody'
 import { WidgetActions } from '../widgets/WidgetActions'
 import { WidgetButton } from '../widgets/WidgetButton'
 import { dropKept, keptRefusals, type KeptRefusal } from '../../signals/kept-refusals'
-import { returnToDraft } from '../../lib/draft-owner'
-import { withoutBridgeContext } from '../../utils/bridge-context'
 import { showToast } from '../../signals/toasts'
 import styles from './ResumeNotFoundNotice.module.css'
 
@@ -21,11 +19,20 @@ export async function putBack(bridge: KaminBridgeApi, tabId: string, item: KeptR
       'Clear or shorten the input first.' })
     return
   }
-  const items = (await bridge.claimRefusalRestores?.(tabId, [item.id])) ?? []
-  dropKept(tabId, item.id)
-  if (!items.length) showToast({ type: 'info', title: 'Message delivery', message: 'This message was already put back.' })
-  for (const { id, draft } of items)
-    returnToDraft(tabId, `submission:${id}:kept`, { text: withoutBridgeContext(draft.text), attachments: draft.attachments })
+  await resolveKept(bridge, tabId, item.id, 'restore')
+}
+
+export async function resolveKept(bridge: KaminBridgeApi, tabId: string, id: string, action: 'restore' | 'discard'): Promise<void> {
+  try {
+    const result = await bridge.resolveKeptRefusal(tabId, id, action)
+    dropKept(tabId, id)
+    if (result === 'missing') showToast({ type: 'info', title: 'Message delivery', message: 'This message is no longer pending.' })
+  } catch {
+    const message = action === 'restore'
+      ? 'Could not confirm recovery. Check the input and attached files, then try again.'
+      : 'Could not confirm removal. Please try again.'
+    showToast({ type: 'error', title: 'Message delivery', message })
+  }
 }
 
 /** One card per refused message the input could not take back. */
@@ -49,10 +56,7 @@ export function KeptRefusalNotice({ bridge, tabId, input }: {
             <WidgetButton variant="accept" onClick={() => void putBack(bridge, tabId, item, input())} label="Put back" />
             <WidgetButton
               variant="dismiss"
-              onClick={() => {
-                dropKept(tabId, item.id)
-                void bridge.claimRefusalRestores?.(tabId, [item.id])
-              }}
+              onClick={() => void resolveKept(bridge, tabId, item.id, 'discard')}
               label="Discard"
             />
           </WidgetActions>

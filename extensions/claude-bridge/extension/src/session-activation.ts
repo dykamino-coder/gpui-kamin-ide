@@ -9,8 +9,9 @@ export type ActivateSessionForTab = (tabId: string) => void
 
 let handler: ActivateSessionForTab | null = null
 
-export function setSessionActivateHandler(fn: ActivateSessionForTab): void {
+export function setSessionActivateHandler(fn: ActivateSessionForTab): { dispose(): void } {
   handler = fn
+  return { dispose: () => { if (handler === fn) handler = null } }
 }
 
 /** Whether a native session hook handled activation. Browser hosts use their

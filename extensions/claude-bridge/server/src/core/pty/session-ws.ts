@@ -1,3 +1,5 @@
+import { sleepAction, URGENT_WAKE } from './session-ws-policy'
+export { sleepAction } from './session-ws-policy'
 import {
   dismissSubmissionReceipt,
   publishSubmission,
@@ -38,7 +40,7 @@ import { traceAnswered } from './mcp-trace'
 import { lifecycleLog, type DestroyReason, type ResumeEnd } from '../logging/lifecycle'
 import { WebSocketServer, WebSocket as WS } from 'ws'
 import type { Server as HttpServer } from 'http'
-import crypto from 'crypto'
+import { tokenHash } from '../../shared/sync-namespace'
 import { subagentTranscriptPath } from './subagent-transcript-path'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { SessionAdmissionError } from './session-admission'
@@ -50,6 +52,7 @@ import { rememberModelSelection } from './model-selection'
 import { engineDriver } from './engine-drivers'
 import { settlePreparationAttachment } from './conversation-media'
 import type { SessionConfig } from '../types/pty'
+import { workspacePermission } from '../../shared/permission-policy'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
@@ -71,6 +74,7 @@ import { resolveToken } from '../auth/tokens'
 import { debugLog, warnLog, errorLog, infoLog } from '../logging'
 import type { ClientToServerMsg } from '../types/ws'
 import type { PtySession } from '../types/pty'
+import { OpeningAgentPreview } from './opening-agent-preview'
 import { ConfigMailbox, configPendingOpening } from './session-ws-opening'
 import {
   createSession,
@@ -93,12 +97,14 @@ import {
   hibernateSession,
 } from './session-manager'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
-import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
+import { checkTaskChanges } from '../hooks/task-completed'
+import { checkMcpPermission } from './mcp-permission'
+import { hasInflightMcpCall, reportMcpProgress, settleMcpResult } from './session-mcp-call'
 import { deletionFailure } from './deletion-error'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
 import { randomUUID } from 'node:crypto'
-import { isTerminalResponseInput } from './session-input-coordinator'
+import { isTerminalResponseInput, notifyAfterPreparation } from './session-input-coordinator'
 import { INPUT_BUDGET, inputBudget } from './session-input-budget'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 
@@ -228,18 +234,6 @@ async function untilInputReady(session: PtySession, limitMs: number): Promise<vo
 
 const IDLE_COMMANDS_REQUEST_MS = 10_000
 
-/** Messages from the user that need the CLI: their wake goes to the front of
- *  the pool. Everything else that wakes a chat (a transcript request when a tab
- *  is shown, say) waits behind them like a warm-up. */
-const URGENT_WAKE = new Set([
-  'session:submitText',
-  'session:input',
-  'session:change-effort',
-  'session:codex-collaboration',
-  'session:change-model',
-  'session:switch-engine',
-])
-
 // Preparation can read attachments through the source's workspace executor.
 // Its outcomes must settle before the switch can commit; only new commands wait.
 /** Messages that begin or end a session binding themselves. */
@@ -251,54 +245,28 @@ const SWITCH_COMPLETIONS = new Set([
   'session:end',
   'mcp:executor-ready',
   'mcp:receipt',
+  'mcp:permission-check',
+  'mcp:todo-check',
+  'mcp:progress',
   'mcp:response',
   'mcp:denied',
   'hook:response',
   'elicitation:response',
 ])
 
-export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' | 'release' {
-  switch (type) {
-    case 'session:warm':
-      return 'warm'
-    case 'session:create':
-    case 'session:resume':
-    case 'session:end':
-      return 'release'
-    case 'session:resize':
-    case 'session:interrupt':
-    case 'session:submission-action':
-    case 'session:conversation-id-ack':
-    case 'mcp:executor-ready':
-    case 'mcp:receipt':
-    case 'mcp:response':
-    case 'mcp:denied':
-    case 'elicitation:response':
-    case 'jsonl:subagent-select':
-    case 'mcp:register-external-tools':
-    case 'mcp:register-external-content':
-    case 'session:update-base-prompt':
-    case 'session:drawn':
-      return 'ignore'
-    case 'hook:response':
-    case 'agent:set-default-engine':
-    case 'codex:models':
-    case 'engine:models':
-    case 'session:delete-data':
-      return 'pass'
-    default:
-      return type.startsWith('commands:') ? 'pass' : 'wake'
-  }
-}
-
 export function getSessionWs(sessionId: string): WS | undefined {
   return sessionWsMap.get(sessionId)
 }
+// The CLI may have reported activity before the client learned this session id.
+function publishAttachedState(session: PtySession, title = false): void {
+  publishClaudePermissions(session)
+  if (title) resendSessionTitle(session)
+  codexBinding(session)?.pushPlanLimits()
+  const control = sessionCliControl(session)
+  if (control?.authoritative()) control.snapshot()
+}
 
-/**
- * Attach WebSocket server for client host ↔ server session communication.
- * Path: /ws/session
- */
+/** Attach the client host at /ws/session. */
 export function attachSessionWebSocket(_server: HttpServer): void {
   // perMessageDeflate: bulk frames (history pages, replays, top-ups, large
   // tool results) are repetitive JSON that deflates 5-10×, and the `ws` CLIENT
@@ -327,9 +295,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     // (a prompt typed right after the pick) wait for the new one instead of
     // failing with 'Not authenticated' and dropping the socket.
     let engineSwitch: Promise<unknown> | null = null
-    // A `configPending` resume shows its chat before the CLI starts: the
-    // session id the client was given while the start runs, and the client's
-    // hook upload result the start waits for (session-ws-opening.ts).
+    const openingAgent = new OpeningAgentPreview()
     let cliPending: string | null = null
     let startLost: string | null = null
     /** Messages that wait for that start, by submission id: a failed start
@@ -365,6 +331,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     const ownsStartup = (operation: Startup) =>
       startup === operation && !operation.reason && !socketGone && ws.readyState === WS.OPEN
     const cancelStartup = (reason: Startup['reason']) => {
+      openingAgent.stop()
+      configMailbox.reset()
       if (startup) {
         startup.reason ??= reason
         if (reason === 'ended') startup.destroyReason ??= 'explicit_end'
@@ -608,9 +576,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               model: fresh.model,
             }),
           )
-          publishClaudePermissions(fresh)
-          codexBinding(fresh)?.pushPlanLimits()
           sendHibernationState(fresh.id, 'awake')
+          publishAttachedState(fresh)
           const now = Date.now()
           // Phases: pool wait, server-side start (teardown wait, settings,
           // MCP endpoint, spawn), CLI boot until its input channel is up.
@@ -657,15 +624,18 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       }
       // Never waits behind the start: the start waits for it.
       if (msg.type === 'session:config-ready') {
-        configMailbox.deliver({
-          hookSyncFailed: msg.hookSyncFailed === true,
-          codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
-        })
+        configMailbox.deliver(
+          {
+            hookSyncFailed: msg.attachId === undefined ? msg.hookSyncFailed === true : msg.hookSyncFailed !== false,
+            codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
+          },
+          msg.attachId,
+        )
         return
       }
       // In arrival order: an answer meant for an earlier resume is void, one
       // that comes while this resume awaits its token is kept.
-      if (msg.type === 'session:resume' && msg.configPending === true) configMailbox.reset()
+      if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()
       const waited = holdWhileWaiting(msg)
       if (waited === false) return
       try {
@@ -675,9 +645,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       }
     })
 
-    // While a wake or an engine switch runs, input waits in this handler
-    // before any session takes it. It reserves its place in the chat's input
-    // budget first, or goes back to the client with the reason (false).
+    // Input waiting for a wake or switch reserves its budget first or goes
+    // back to the client with the reason (false).
     const holdWhileWaiting = (msg: ClientToServerMsg): (() => void) | false | undefined => {
       if (msg.type !== 'session:submitText' && msg.type !== 'session:input') return undefined
       if (!asleep && !engineSwitch) return undefined
@@ -756,6 +725,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           const reason = engineModeChangeBlocker(session, mode)
           if (reason) {
             publishClaudePermissions(session, reason)
+            // The startup command can own an apparently idle prompt. Report the
+            // current mode once it releases input. Only the client knows whether
+            // the user still wants to change it.
+            if (session.permissionModes.includes(mode)) {
+              notifyAfterPreparation(session, () => {
+                if (session.ws !== ws || sessionWsMap.get(id) !== ws || getSession(id) !== session) return
+                if (!asleep && !startup && !engineSwitch && !engineModeChangeBlocker(session, mode))
+                  publishClaudePermissions(session)
+              })
+            }
             return
           }
           if (selectedEngineMode(session) === mode) {
@@ -832,8 +811,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           return
         }
       }
-      // A message for a chat whose CLI is starting is confirmed at once: it
-      // waits in order and goes to the CLI once it takes input.
+      if (cliPending && msg.type === 'jsonl:subagent-select') void openingAgent.select(msg.agentId)
       if (cliPending && msg.type === 'session:submitText' && msg.submissionId) {
         heldForStart.set(msg.submissionId, msg.data)
         sendToClient(ws, {
@@ -846,7 +824,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           createdAt: Date.now(),
         })
       }
-      if (engineSwitch && !SWITCH_COMPLETIONS.has(msg.type)) {
+      // An earlier waiter can start another switch as the previous gate opens.
+      while (engineSwitch && !SWITCH_COMPLETIONS.has(msg.type)) {
         await engineSwitch.catch(() => {})
         if (socketGone || ws.readyState !== WS.OPEN) return
         if (restartLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
@@ -936,19 +915,19 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 ? await chooseEngineForNewChat(requested, { runtime: codexRuntime() })
                 : null
               if (!ownsStartup(operation)) return
-              const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
+              const sameEngine = !requested || engineChoice?.engine === requested
+              const bearerHash = tokenHash(msg.token)
               const session = await createSession(ws, resolved.userName, resolved.tokenId, {
                 // Explicit per chat: clients send the user's main agent (agent:preferences).
                 ...(engineChoice ? { engine: engineChoice.engine } : {}),
                 cwd: msg.cwd,
+                workspacePermission: workspacePermission(msg.workspacePermission),
                 cols: msg.cols,
                 rows: msg.rows,
-                effort: typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
-                // The chat's model as a launch argument: a model of the asked
-                // engine only, never one of the engine it fell back to.
-                ...(isSafeModelId(msg.model) && (!requested || engineChoice?.engine === requested)
-                  ? { model: msg.model }
-                  : {}),
+                // Model and effort belong to the requested engine, even when both support the same level.
+                effort:
+                  sameEngine && typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
+                ...(sameEngine && isSafeModelId(msg.model) ? { model: msg.model } : {}),
                 basePrompt: msg.basePrompt,
                 ...thinkingDisplayChoice(msg.thinkingDisplay),
                 transcriptMirrorDir: msg.transcriptMirrorDir,
@@ -992,11 +971,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
                 }),
               )
-              publishClaudePermissions(session)
-              resendSessionTitle(session)
-              codexBinding(session)?.pushPlanLimits()
+              publishAttachedState(session, true)
               void sendAgentPreferences(ws, resolved.tokenId)
-
               // Send initial tree to this client
               broadcastTree(resolved.tokenId)
 
@@ -1163,6 +1139,20 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           break
         }
 
+        case 'mcp:todo-check':
+        case 'mcp:permission-check': {
+          if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
+          const session = getSession(authenticatedSessionId)
+          if (session?.ws !== ws) return
+          if (msg.type === 'mcp:todo-check') await checkTaskChanges(session, msg.requestId, msg.ids, msg.createdIds)
+          else await checkMcpPermission(session, msg.requestId)
+          break
+        }
+        case 'mcp:progress': {
+          if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
+          reportMcpProgress(authenticatedSessionId, msg.requestId, msg.step)
+          break
+        }
         case 'mcp:executor-ready':
         case 'mcp:receipt': {
           if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
@@ -1244,9 +1234,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             }
 
             retireBinding('replace_resume')
-            // Canonicalize before the shared lock: compact-chain aliases must
-            // serialize on the same live conversation, with ownership checked
-            // after each await before a waiter can create or reattach a PTY.
+            // Lock aliases together, but preserve the client's identity for preview.
+            const requestedId = msg.conversationId
             if (msg.conversationId) {
               const canonical = followCompactLinks(msg.conversationId)
               if (canonical !== msg.conversationId) {
@@ -1289,11 +1278,13 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (!ownsStartup(operation)) return
             const live = findSessionByConversation(resolved.tokenId, msg.conversationId)
             if (live) {
+              let config
               try {
-                await engineDriver(live.engine ?? 'claude').userConfiguration?.verifyAttach?.(live, {
-                  hookSyncFailed: msg.hookSyncFailed === true,
-                  codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
-                })
+                config = await configMailbox.forAttach(ws, msg)
+                if (!ownsStartup(operation)) return
+                if (getSession(live.id) !== live)
+                  throw new Error('Session ended while synchronizing. Reconnect this chat.')
+                await engineDriver(live.engine ?? 'claude').userConfiguration?.verifyAttach?.(live, config)
               } catch (error) {
                 if (ownsStartup(operation)) {
                   resumeEnd = 'attach_refused'
@@ -1305,10 +1296,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               const reattach = engineDriver(live.engine ?? 'claude').reattach
               if (reattach) {
                 try {
-                  await reattach(live, {
-                    hookSyncFailed: msg.hookSyncFailed === true,
-                    codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
-                  })
+                  await reattach(live, config)
                 } catch (error) {
                   if (ownsStartup(operation)) {
                     resumeEnd = 'reattach_failed'
@@ -1319,8 +1307,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 if (!ownsStartup(operation)) return
               }
               if (live.launchConfig) {
-                live.launchConfig.hookSyncFailed = msg.hookSyncFailed === true
-                live.launchConfig.codexHookProtocol = msg.codexHookProtocol === 1 ? 1 : undefined
+                const mode = workspacePermission(msg.workspacePermission)
+                if (mode) {
+                  live.launchConfig.workspacePermission = mode
+                  live.agentInput?.setWorkspacePermission?.(mode)
+                }
+                Object.assign(live.launchConfig, config)
               }
               if (msg.basePrompt !== undefined) applyBasePromptUpdate(live, msg.basePrompt)
               lifecycleLog('resume_reuse', { sessionId: live.id, resumeConversationId: msg.conversationId })
@@ -1372,9 +1364,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   engine: live.engine ?? 'claude',
                 }),
               )
-              // The client accepts terminal bytes only after session:created.
-              // Reattach synchronously replays the live PTY buffer to this socket.
+              // The replayed PTY buffer must follow session:created.
               reattachSession(live, ws)
+              void sendAgentPreferences(ws, resolved.tokenId)
               publishClaudePermissions(live)
               if (msg.externalTools && Array.isArray(msg.externalTools)) {
                 // The reused CLI keeps its MCP connection: announce a changed
@@ -1409,9 +1401,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               // The client's engine of a chat this server does not have; any
               // engine it does not run is refused, not resumed as Claude.
               const resumeEngine = requestedEngine(msg.engine)
-              const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
+              const bearerHash = tokenHash(msg.token)
               const sessionConfig: SessionConfig = {
                 cwd: msg.cwd,
+                workspacePermission: workspacePermission(msg.workspacePermission),
                 cols: msg.cols,
                 rows: msg.rows,
                 resumeConversationId: msg.conversationId,
@@ -1434,21 +1427,23 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   ? { registeredTools: msg.externalTools }
                   : undefined,
               }
-              // A client still uploading its hooks sees the chat now; the
-              // engine starts after its `session:config-ready`.
               let openGate: (() => void) | undefined
               const opening =
                 msg.configPending === true
                   ? configPendingOpening({
                       ws,
+                      requestedId,
                       config: sessionConfig,
                       configReady: configMailbox.next(),
                       onPlaced: (placement) => {
+                        if (!ownsStartup(operation)) return
                         cliPending = placement.sessionId
                         startLost = null
                         const gate = new Promise<void>((resolve) => (openGate = resolve))
                         engineSwitch = gate
+                        openingAgent.begin(placement, (frame) => engineSwitch === gate && sendToClient(ws, frame))
                         void gate.then(() => {
+                          openingAgent.stop()
                           if (engineSwitch === gate) engineSwitch = null
                           if (cliPending === placement.sessionId) cliPending = null
                           heldForStart.clear()
@@ -1513,13 +1508,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               // Messages that waited for the start go once the CLI takes input.
               if (openGate) void untilInputReady(session, WAKE_INPUT_READY_MS).finally(openGate)
 
-              publishClaudePermissions(session)
-              resendSessionTitle(session)
-              codexBinding(session)?.pushPlanLimits()
-              // The requested conversation is not on this server — a fresh one
-              // was started. Nothing hits the JSONL until the first message, so
-              // without this the client sits in "Loading conversation…" until
-              // its 20s watchdog. Declare the (empty) replay complete right away.
+              publishAttachedState(session, true)
+              void sendAgentPreferences(ws, resolved.tokenId)
+              // Fresh sessions have no JSONL until the first message. Complete
+              // the empty replay now so the client can accept that message.
               if (session.resumeNotFound || session.resumedOnFreshThread) {
                 ws.send(
                   JSON.stringify({
@@ -1592,6 +1584,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             lifecycleLog('session_request_end', { requestKind: 'resume', requestEnd: resumeEnd })
           }
           break
+        }
+
+        case 'session:workspace-permission': {
+          const session = authenticatedSessionId && getSession(authenticatedSessionId)
+          const mode = workspacePermission(msg.mode)
+          if (!session || session.id !== msg.sessionId || !mode) return
+          if (session.launchConfig) session.launchConfig.workspacePermission = mode
+          session.agentInput?.setWorkspacePermission?.(mode)
+          return
         }
 
         case 'session:codex-collaboration': {
@@ -1980,8 +1981,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 ...(engineNotice ? { engineNotice } : {}),
               }),
             )
-            publishClaudePermissions(next)
-            codexBinding(next)?.pushPlanLimits()
+            publishAttachedState(next)
             // The leaving CLI's queue, after the client knows the new session
             // and before the gate lets later prompts through (their order).
             for (const item of [...carried.returned, ...carried.moved])

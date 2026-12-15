@@ -3,9 +3,36 @@
 export interface EngineRuntimeText {
   readonly cli: string
   readonly settingsHome: string
+  readonly discovery: string
+  readonly nativeAgents: string
+  readonly report: string
 }
 
-export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = { cli: 'Claude Code', settingsHome: '~/.claude' }
+export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = {
+  cli: 'Claude Code',
+  settingsHome: '~/.claude',
+  discovery: 'For deferred tools use `ToolSearch` with `select:<tool name>`.',
+  nativeAgents: 'Agent, SendMessage',
+  report: 'through the native `SendMessage` tool (`to: "team-lead"`)',
+}
+
+export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
+  cli: 'Codex',
+  settingsHome: '~/.codex',
+  discovery:
+    'In code mode, check ALL_TOOLS and call known tools in the same exec when possible. Otherwise use tool_search for deferred tools. Group related lookups.',
+  nativeAgents: 'agent tools',
+  report: 'to the parent through the available native agent channel',
+}
+
+export const ANTIGRAVITY_RUNTIME_TEXT: EngineRuntimeText = {
+  cli: 'Antigravity CLI',
+  settingsHome: '~/.gemini',
+  discovery:
+    'For on-demand tools read the schema listed by the bridge gateway with read_file, then use call_mcp_tool on that server.',
+  nativeAgents: 'agent tools',
+  report: 'to the parent via send_message',
+}
 
 // Модель может меняться после установки промпта; не фиксируем её имя в тексте.
 // `place` — объявленное хостом место исполнения; без него текст прежний.

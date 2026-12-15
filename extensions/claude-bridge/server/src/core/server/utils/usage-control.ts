@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import os from 'node:os'
 import { emptyPlanUsage, finalizePlanUsage } from './plan-usage'
 import type { PlanUsageData } from '../../../shared/plan-usage'
@@ -18,6 +19,8 @@ export function captureControlUsage(command: string, env: Record<string, string>
       },
     )
     let done = false
+    let exited = false
+    const decoder = new StringDecoder('utf8')
     let buffer = ''
     let bytes = 0
     let version: string | null = null
@@ -25,12 +28,13 @@ export function captureControlUsage(command: string, env: Record<string, string>
       if (done) return
       done = true
       clearTimeout(timer)
-      proc.kill()
+      if (!exited) proc.kill()
       if (data) resolve(data)
       else reject(new Error(error))
     }
     const timer = setTimeout(() => finish(undefined, 'Claude usage control request timed out'), 12_000)
-    const send = (id: string, subtype: string, extra = {}) =>
+    const send = (id: string, subtype: string, extra = {}) => {
+      if (done || exited) return
       proc.stdin.write(
         JSON.stringify({
           type: 'control_request',
@@ -38,20 +42,30 @@ export function captureControlUsage(command: string, env: Record<string, string>
           request: { subtype, ...extra },
         }) + '\n',
       )
-    proc.on('error', () => finish())
-    proc.on('exit', () => finish())
-    proc.stdin.on?.('error', () => finish())
+    }
+    // stdout may still deliver the final response between exit and close.
+    proc.once('exit', () => {
+      exited = true
+    })
+    proc.once('close', () => {
+      exited = true
+      finish()
+    })
+    for (const stream of [proc, proc.stdin, proc.stdout, proc.stderr]) stream.on('error', () => finish())
     // Drain stderr, but never publish arbitrary CLI output (it may contain account data).
     proc.stderr.on('data', () => {})
     proc.stdout.on('data', (chunk: Buffer) => {
+      if (done) return
       bytes += chunk.length
       if (bytes > 1024 * 1024) {
         finish(undefined, 'Claude usage control output exceeded its limit')
         return
       }
-      buffer += chunk.toString('utf8')
+      let start = buffer.length
+      buffer += decoder.write(chunk)
       let end: number
-      while (!done && (end = buffer.indexOf('\n')) >= 0) {
+      while (!done && (end = buffer.indexOf('\n', start)) >= 0) {
+        start = 0
         const line = buffer.slice(0, end)
         buffer = buffer.slice(end + 1)
         let message

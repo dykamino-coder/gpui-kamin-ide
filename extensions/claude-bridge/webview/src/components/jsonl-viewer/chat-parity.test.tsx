@@ -37,6 +37,31 @@ describe('cross-engine chat display parity', () => {
     expect(root.querySelector('.entry-model')?.textContent).toContain(model)
   })
 
+  it.each([
+    [undefined, 'claude-opus-5-5', 'claude'],
+    [undefined, 'gpt-6.3-astra', 'codex'],
+    [undefined, 'gemini-4-neon-high', 'antigravity'],
+    ['codex', 'custom-deployment', 'codex'],
+    ['antigravity', 'gemini-4-carbon', 'antigravity'],
+  ] as const)('identifies the answer from %s / %s without a role caption', (engine, model, expected) => {
+    const entry: JsonlEntryData = { type: 'assistant', uuid: 'history', engine, message: { role: 'assistant', model, content: 'Hi' } }
+    for (const visible of [false, true]) {
+      serverPathVisible.value = visible
+      act(() => render(<AssistantEntry entry={entry} />, root))
+      const header = root.querySelector('.entry-header')!
+      expect(header.querySelectorAll('[data-engine-icon]')).toHaveLength(1)
+      expect(header.querySelector('.entry-role [data-engine-icon]')?.getAttribute('data-engine-icon')).toBe(expected)
+      expect(header.textContent).not.toContain('Assistant')
+      expect(header.textContent?.includes(model)).toBe(visible)
+    }
+  })
+
+  it('labels the user icon for assistive technology only', () => {
+    act(() => render(<UserEntry entry={{ type: 'user', uuid: 'u', message: { role: 'user', content: 'Hello' } }} />, root))
+    expect(root.querySelector('.entry-role svg[aria-label="User"]')).not.toBeNull()
+    expect(root.querySelector('.entry-role')?.textContent).not.toContain('User')
+  })
+
   it('surfaces refusal, max_tokens and aborted-mid-stream badges even on empty content', () => {
     const refusal: JsonlEntryData = {
       type: 'assistant',

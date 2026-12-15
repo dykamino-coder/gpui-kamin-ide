@@ -30,39 +30,6 @@ const CLI_INTERNAL_TOOL_MATCHERS = new Set([
   'TodoList',
 ])
 
-/** Events whose handlers most naturally read/write host state. */
-const HOST_NATURAL_EVENTS = new Set<HookEvent>([
-  'PostToolUse',
-  'PostToolUseFailure',
-  'PostToolBatch',
-  'Notification',
-  'SessionStart',
-  'SessionEnd',
-  'Stop',
-  'StopFailure',
-  'Setup',
-  'PreCompact',
-  'PostCompact',
-  'PermissionRequest',
-  'PermissionDenied',
-  'MessageDisplay',
-  'InstructionsLoaded',
-  'ConfigChange',
-  'CwdChanged',
-  'DirectoryAdded',
-  'FileChanged',
-  'WorktreeCreate',
-  'WorktreeRemove',
-  'TeammateIdle',
-  'BridgeReconnect',
-  'MicAudioDetected',
-  'ConnectorStatusChanged',
-  'AutoUpdateAvailable',
-  'PluginInstalled',
-  'PluginUninstalled',
-  'MarketplaceUpdated',
-])
-
 /** Events where the payload is already known to bridge before the event
  *  fires (we synced it / proxied it ourselves) — local handler is technically
  *  possible but informationally redundant. We default to server but allow
@@ -85,7 +52,6 @@ const SERVER_PREFERRED_EVENTS = new Set<HookEvent>([
  *   - non-command types (prompt/agent) always 'server'   (pure LLM)
  *   - command + 'http' as URL-target                     handled separately
  *   - PreToolUse with CLI-internal matcher               'server'
- *   - HOST_NATURAL_EVENTS                                'local'
  *   - SERVER_PREFERRED_EVENTS                            'server'
  *   - anything else                                      'local' (safe default)
  */
@@ -110,8 +76,6 @@ export function resolveHost(event: HookEvent, handler: HookHandler, matcher?: st
   }
 
   if (SERVER_PREFERRED_EVENTS.has(event)) return 'server'
-  if (HOST_NATURAL_EVENTS.has(event)) return 'local'
-
-  // Unknown / wildcard → local is the safe default (host strictly more capable).
+  // Host state, Bridge events and unknown names all default to local.
   return 'local'
 }

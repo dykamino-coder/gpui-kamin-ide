@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals'
+import { computed, signal } from '@preact/signals'
 
 export type WidgetType = 'elicitation' | 'permission' | 'askUser' | 'mcpElicitation'
 
@@ -6,11 +6,29 @@ export interface ActiveWidget {
   requestId: string
   /** Answered here and sent; the card stays until its recipient's receipt. */
   resolved: boolean
+  receiptDue?: number
   type: WidgetType
   data: any
 }
 
 export const activeWidgets = signal<ActiveWidget[]>([])
+
+// Reconcile only after the host finishes replaying. Keeping the original
+// objects preserves focus and unsent input. An interrupted replay holds no
+// strong references and the next start supersedes it.
+let unseen: WeakSet<object> | undefined
+export function beginQuestionSnapshot(): void {
+  unseen = new WeakSet(activeWidgets.peek().map(widget => widget.data))
+}
+
+export function endQuestionSnapshot(): void {
+  const stale = unseen
+  unseen = undefined
+  if (!stale) return
+  const list = activeWidgets.peek()
+  const kept = list.filter(widget => !stale.has(widget.data))
+  if (kept.length !== list.length) activeWidgets.value = kept
+}
 
 // A question card is identified by its tab, its kind and its request id:
 // request ids come from different sources (each server session, each tool) and
@@ -25,20 +43,60 @@ export function showQuestion(tabId: string, type: WidgetType, requestId: string,
   const card: ActiveWidget = { requestId, resolved: false, type, data }
   const list = activeWidgets.value
   const at = list.findIndex(widget => same(widget, tabId, type, requestId))
+  // A replay on reconnect may resend the same question. Keep the local
+  // draft only for identical input, never for a changed schema or prompt.
+  const previous = list[at]
+  if (previous && JSON.stringify(previous.data) === JSON.stringify(data)) {
+    unseen?.delete(previous.data)
+    if (!previous.resolved) return
+    card.data = previous.data
+  }
   activeWidgets.value = at < 0 ? [...list, card] : list.map((widget, i) => i === at ? card : widget)
 }
 
 /** The answer left this view: the card waits, disabled, for the receipt. */
 export function markAnswered(tabId: string, type: WidgetType, requestId: string): void {
+  const receiptDue = performance.now() + 30_000
   activeWidgets.value = activeWidgets.value.map(widget =>
-    same(widget, tabId, type, requestId) ? { ...widget, resolved: true } : widget)
+    same(widget, tabId, type, requestId) ? { ...widget, resolved: true, receiptDue } : widget)
+}
+
+// A local transport may report failure synchronously during send.
+export function submitQuestion(tabId: string, type: WidgetType, requestId: string, send: () => void): void {
+  if (activeWidgets.peek().some(widget => same(widget, tabId, type, requestId) && widget.resolved)) return
+  markAnswered(tabId, type, requestId)
+  try { send() } catch (error) {
+    reopenQuestion(tabId, type, requestId)
+    throw error
+  }
+}
+
+// One timer for the earliest outstanding receipt. Updating a different card
+// must never postpone this deadline or reopen a newer answer too early.
+const nextReceipt = computed(() => activeWidgets.value.reduce((next, w) =>
+  w.resolved ? Math.min(next, w.receiptDue ?? Infinity) : next, Infinity))
+
+export function watchReceipts() {
+  const due = nextReceipt.value
+  if (!Number.isFinite(due)) return
+  function check() {
+    const now = performance.now()
+    if (now < due) {
+      timer = setTimeout(check, Math.ceil(due - now))
+      return
+    }
+    activeWidgets.value = activeWidgets.value.map(w =>
+      w.resolved && (w.receiptDue ?? Infinity) <= now ? { ...w, resolved: false, receiptDue: undefined } : w)
+  }
+  let timer = setTimeout(check, Math.max(0, Math.ceil(due - performance.now())))
+  return () => clearTimeout(timer)
 }
 
 /** The answer did not reach the card's chat: the card can be answered again. */
 export function reopenQuestion(tabId: string, type: WidgetType, requestId: string): boolean {
   if (!activeWidgets.value.some(widget => same(widget, tabId, type, requestId) && widget.resolved)) return false
   activeWidgets.value = activeWidgets.value.map(widget =>
-    same(widget, tabId, type, requestId) ? { ...widget, resolved: false } : widget)
+    same(widget, tabId, type, requestId) ? { ...widget, resolved: false, receiptDue: undefined } : widget)
   return true
 }
 

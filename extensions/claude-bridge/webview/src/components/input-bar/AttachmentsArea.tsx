@@ -6,8 +6,11 @@ export function AttachmentsArea(): JSX.Element {
   const attachments = pendingAttachments.value
 
   function removeAttachment(index: number): void {
-    const next = [...pendingAttachments.value]
-    next.splice(index, 1)
+    const current = pendingAttachments.value
+    const target = current.indexOf(attachments[index])
+    if (target < 0) return
+    const next = [...current]
+    next.splice(target, 1)
     pendingAttachments.value = next
   }
 

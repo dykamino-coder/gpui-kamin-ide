@@ -1,8 +1,12 @@
 import { computed, signal } from '@preact/signals'
-import type { TabInfo, TreeNode, PersistedTabState } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo, PersistedTabState } from '../../shared/types'
 
 export const tabs = signal<TabInfo[]>([])
 export const activeTabId = signal<string | null>(null)
+export const activeResumeMissing = computed(() => {
+  const id = activeTabId.value
+  return !!id && tabs.value.find(tab => tab.id === id)?.resumeNotFound === true
+})
 
 /** Титул АКТИВНОЙ сессии — узкий срез широкого `tabs`: подписчики (каждый
  *  бабл ленты красит рамку цветом сессии) ререндерились на ЛЮБУЮ запись
@@ -48,6 +52,12 @@ export function switchTabLocal(tabId: string | null): void {
   activeTabId.value = tabId
 }
 
+/** Keep local selection and the host's active session in sync for every explicit pick. */
+export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: string): void {
+  switchTabLocal(id)
+  bridge.switchTab(id)
+}
+
 /** Apply an extension-driven tab switch, rejecting one that a newer switch — or
  *  a FRESH LOCAL intent — has already superseded. Returns whether it was applied.
  *  `null` is the host's "no active tab". A switch without a sequence applies
@@ -70,7 +80,6 @@ export function applyTabSwitch(tabId: string | null, seq?: number, generation = 
   activeTabId.value = tabId
   return true
 }
-export const sessionTree = signal<TreeNode[] | null>(null)
 
 /** Pinned set — source of truth for `pinned` UI state.
  *  Runtime pin toggles patch both this set and the `tabs` array so listeners

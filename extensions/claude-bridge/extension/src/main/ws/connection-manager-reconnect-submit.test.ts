@@ -20,6 +20,20 @@ function fixture() {
   return { manager, internal, socket, frames, rows }
 }
 
+it.each(['cancel', 'push'] as const)('recovers a queue whose owner vanished without a final receipt (%s)', action => {
+  const f = fixture()
+  f.manager.submitText('first draft', 'one')
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'old', id: 'one', state: 'queued' })
+  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  expect(f.rows().at(-1)).toMatchObject({ id: 'one', state: 'queued' })
+  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
+  expect(f.rows().at(-1)).toMatchObject({ id: 'one', state: 'uncertain', retryable: true, cancelable: true })
+  expect(f.frames.filter(m => m.type === 'session:submitText')).toHaveLength(1)
+  f.manager.submissionAction('one', action)
+  expect(f.rows().at(-1)).toMatchObject({ id: 'one', state: action === 'cancel' ? 'cancelled' : 'queued' })
+  expect(f.frames.filter(m => m.type === 'session:submitText')).toHaveLength(action === 'cancel' ? 1 : 2)
+})
+
 it.each([0, 2, 3, undefined])('explicitly rejects text while socket is %s, without replay after resume', readyState => {
   const f = fixture()
   f.internal.ws = readyState === undefined ? undefined : { ...f.socket, readyState }

@@ -32,13 +32,34 @@ const LEGACY_NOT_FOUND = 'Conversation not found in caller token namespace'
 export interface ConversationTabs {
   listTabs(): { id: string }[]
   getTab(tabId: string): { conversationId?: string | null } | undefined
+  disconnectTab(tabId: string, reason: 'delete'): void
   closeTab(tabId: string): void
+  getFirstConnection(): DeletionConnection | null | undefined
 }
 
-/** Ends every chat of the conversation (`session:end`): the server deletes
- *  only a conversation no CLI runs, and waits for the ones being ended. */
-export function closeConversationTabs(tabs: ConversationTabs, conversationId: string): void {
-  for (const { id } of tabs.listTabs()) if (tabs.getTab(id)?.conversationId === conversationId) tabs.closeTab(id)
+/** End the CLI before DELETE, but keep the transcript, draft and retry action
+ *  until the server confirms. Never close a replacement tab after the await. */
+export async function deleteConversationWithTabs(
+  server: DeletionServer,
+  conversationId: string,
+  tabs: ConversationTabs | null,
+  ownerId?: string,
+): Promise<DeletionResult> {
+  if (!conversationId) return { ok: false, error: 'Missing conversation id.' }
+  if (!tabs || !server.token || !server.serverUrl) return deleteConversationOnServer(server, conversationId)
+  const targets = new Map<string, { conversationId?: string | null }>()
+  for (const { id } of tabs.listTabs()) {
+    const tab = tabs.getTab(id)
+    if (tab && (tab.conversationId === conversationId || id === ownerId)) targets.set(id, tab)
+  }
+  for (const id of targets.keys()) tabs.disconnectTab(id, 'delete')
+  const result = await deleteConversationOnServer(server, conversationId, () => tabs.getFirstConnection() ?? null)
+  if (result.ok) {
+    for (const [id, tab] of targets) {
+      if (tabs.getTab(id) === tab && (!tab.conversationId || tab.conversationId === conversationId)) tabs.closeTab(id)
+    }
+  }
+  return result
 }
 
 /** Same origin as the session WebSocket (connection-manager.ts connect). */

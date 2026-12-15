@@ -1,5 +1,6 @@
 // Trusted application bytes are snapshotted at startup, never read from a
 // browser-supplied filesystem path or the agent's mutable project directory.
+import { createHash } from 'node:crypto'
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
@@ -15,7 +16,7 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
   '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
 }
-interface Asset { bytes: Buffer; mime: string }
+interface Asset { bytes: Buffer; mime: string; etag: string | undefined }
 
 /** Load only browser.html and supported assets/ files from a dedicated Vite
  * build directory. Missing entry, links, special files and oversized builds
@@ -33,7 +34,12 @@ export async function createAppAssetHandler(directory: string) {
     const bytes = await readFile(filename)
     total += bytes.length
     if (bytes.length > MAX_FILE || total > MAX_TOTAL) throw new Error('Application build exceeds asset byte limits')
-    files.set('/' + relative.split(path.sep).join('/'), { bytes, mime })
+    // Only Vite's versioned application bundles may be stored privately.
+    // Revalidate against the real bytes even if a build reuses the same name.
+    const etag = /-[\w-]{8}\.(?:js|css)$/.test(relative)
+      ? '"' + createHash('sha256').update(bytes).digest('base64url') + '"'
+      : undefined
+    files.set('/' + relative.split(path.sep).join('/'), { bytes, mime, etag })
   }
   async function walk(relative: string, depth: number): Promise<void> {
     if (depth > 8) throw new Error('Application assets exceed directory depth limit')
@@ -67,6 +73,13 @@ export async function createAppAssetHandler(directory: string) {
       response.writeHead(405, { Allow: 'GET, HEAD' }); response.end(); return
     }
     if (!asset) { response.writeHead(404); response.end(); return }
+    if (asset.etag) {
+      response.setHeader('Cache-Control', 'private, no-cache')
+      response.setHeader('ETag', asset.etag)
+      if (request.headers['if-none-match'] === asset.etag) {
+        response.writeHead(304); response.end(); return
+      }
+    }
     response.writeHead(200, { 'Content-Type': asset.mime, 'Content-Length': asset.bytes.length })
     response.end(request.method === 'HEAD' ? undefined : asset.bytes)
   }

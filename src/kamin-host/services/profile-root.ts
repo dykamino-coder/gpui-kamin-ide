@@ -5,9 +5,9 @@
 
 /** Корень размером с профиль пользователя — не проект. */
 export function isProfileSizedRoot(root: string): boolean {
-  const norm = root.replace(/\//g, "\\").replace(/\\+$/, "")
-  if (/^[a-z]:$/i.test(norm)) return true
-  const home = (process.env.USERPROFILE ?? process.env.HOME ?? "").replace(/\\+$/, "")
-  if (home !== "" && norm.toLowerCase() === home.toLowerCase()) return true
-  return /^[a-z]:\\Users\\[^\\]+$/i.test(norm)
+  const norm = root.replace(/\\/g, "/").replace(/\/+$/, "")
+  if (!norm) return root.length > 0
+  if (/^[a-z]:$/i.test(norm) || /^[a-z]:\/Users\/[^/]+$/i.test(norm)) return true
+  const home = (process.env.USERPROFILE ?? process.env.HOME ?? "").replace(/\\/g, "/").replace(/\/+$/, "")
+  return /^[a-z]:/i.test(norm) ? norm.toLowerCase() === home.toLowerCase() : norm === home
 }

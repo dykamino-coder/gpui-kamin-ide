@@ -40,6 +40,7 @@ export interface AccountLimits {
 const MAX_FILE_BYTES = 4096
 let filePath: string | null = null
 let cache: AccountLimits | null | undefined
+let needsRetry = false
 const listeners = new Set<() => void>()
 
 function storePath(): string {
@@ -90,7 +91,9 @@ function persist(value: AccountLimits): void {
     const tmp = `${p}.${process.pid}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 })
     fs.renameSync(tmp, p)
+    needsRetry = false
   } catch (error) {
+    needsRetry = true
     warnLog('Status-line limits store write failed', { error: String(error) })
   }
 }
@@ -112,6 +115,7 @@ export function recordAccountLimits(windows: readonly unknown[], observedAt: str
   if (current && Date.parse(current.observedAt) > Date.parse(observedAt)) return false
   const next: AccountLimits = { windows: fresh, observedAt }
   const changed = !current || JSON.stringify(current.windows) !== JSON.stringify(fresh)
+  if (!needsRetry && !changed && current?.observedAt === observedAt) return false
   cache = next
   persist(next)
   if (changed) for (const listener of [...listeners]) listener()
@@ -127,4 +131,5 @@ export function onAccountLimitsChanged(listener: () => void): () => void {
 export function resetAccountLimitsForTests(file: string | null): void {
   filePath = file
   cache = undefined
+  needsRetry = false
 }

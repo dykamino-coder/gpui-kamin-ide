@@ -1,14 +1,14 @@
-import { skillCommands } from '../lib/session-commands'
 import { useEffect } from 'preact/hooks'
 
-import type { KaminBridgeApi, PersistedTabState, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '../../shared/types'
 
-// Signals
+import { tabJsonlLive } from '../signals/agents'
+import { tabNeedsRefill } from '../signals/jsonl'
+import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
   sidebarMode,
   activeCustomizePanel,
-  installedSkills,
   hasToken,
   filePanelVisible,
   filePanelBottomVisible,
@@ -20,7 +20,7 @@ import { hydrateHideSystemLines } from '../signals/system-lines'
 import { hydrateTurnSteps } from '../signals/turn-steps'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
-import type { WebviewRole } from './useBridgeListeners'
+import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
@@ -37,10 +37,10 @@ const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
  * Runs the one-time initialization logic on mount:
  * - Fetches existing tabs from the bridge
  * - Sets the active tab
- * - Requests tree update and JSONL replay
+ * - Requests history only in panels rendering transcript data
  * - Falls back to customize/settings only if no config exists (first launch)
  */
-export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): void {
+export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', section?: ToolsSection): void {
   useEffect(() => {
     // Name what THIS panel retains in freeze/OOM reports. The shared heap number
     // is identical from every panel (one same-origin renderer), so counts are the
@@ -72,56 +72,17 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
   }, [role])
 
   useEffect(() => {
-    // Load installed skills so the slash-command autocomplete can surface them.
-    // CLI's `findCommand` (src/commands.ts) accepts either the canonical
-    // `<pluginName>:<cmdSlug>` form (its `cmd.name`) or `userFacingName()`
-    // which is `frontmatter.name ?? cmd.name`. We mirror the CLI's own
-    // typeahead: when the plugin author supplied `name:` in frontmatter, use
-    // that short form (matches what the CLI prints); otherwise use the
-    // canonical `<pluginName>:<slug>` form. No `/plugin:` prefix — CLI has
-    // no such prefix and would reject it.
-    //
-    // Collision handling — mirrors CLI semantics (formatDescriptionWithSource
-    // in src/commands.ts:728): when two plugins both ship a command with the
-    // same frontmatter `name`, both rows stay in the list (CLI intentionally
-    // does not deduplicate — see commentary in commandSuggestions.ts:476) and
-    // the description is prefixed with `(pluginName)` to disambiguate. On top
-    // of that we do one thing CLI can't: for the SECOND+ colliding row we
-    // switch the inserted slash text to the canonical `<plugin>:<slug>` form,
-    // which `findCommand` also accepts — so picking the "right" row routes to
-    // the right plugin instead of silently hitting whichever one CLI loaded
-    // first.
-    const loadSkills = (): void => {
-      bridge
-        .listSkills()
-        .then((list) => {
-          installedSkills.value = skillCommands(list)
-        })
-        .catch(() => {
-          /* skills dir may not exist yet */
-        })
+    // Restore names before publishing the first tab. Older hosts still
+    // deliver the layout separately, without delaying the rest of startup.
+    function hydrateLayout(l?: LayoutState): void {
+      if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
+      if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
+      if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
+        filePanelSplit.value = l.filePanelSplit
+      if (typeof l?.hideSystemLines === 'boolean') hydrateHideSystemLines(l.hideSystemLines)
+      hydrateTurnSteps(l?.turnSteps)
+      keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
     }
-    loadSkills()
-
-    // Hydrate persisted file-panel visibility + split. The width itself
-    // is hydrated inside FilePanel.tsx so it can compute the intended
-    // ratio against the live viewport at the same moment, instead of
-    // racing the panel's own mount.
-    bridge
-      .getLayout()
-      .then((l) => {
-        if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
-        if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
-        if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
-          filePanelSplit.value = l.filePanelSplit
-        if (typeof l?.hideSystemLines === 'boolean') hydrateHideSystemLines(l.hideSystemLines)
-        hydrateTurnSteps(l?.turnSteps)
-        keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
-      })
-      .catch(() => {
-        /* first run: defaults stand */
-        keepModelNames(undefined, (names) => bridge.setLayout({ engineModelNames: names }))
-      })
 
     // What start-up already read survives a retry; `stage` names the step that
     // failed. A failure is shown as such (initFailure), never as "no sessions".
@@ -131,6 +92,23 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     let persisted: PersistedTabState[] | null | undefined
     let startActive: string | null | undefined
     let startedOnce = false
+    let stopHistory: (() => void) | undefined
+    let disposed = false
+    let ticket = 0
+    function showHistory(id: string | null): void {
+      const current = ++ticket
+      if (!id) return
+      // A burst of switches only needs the final tab. Eviction can remove
+      // task rows while the stream is still live.
+      queueMicrotask(() => {
+        if (disposed || current !== ticket || activeTabId.peek() !== id || isClosedTab(id)) return
+        if (tabJsonlLive.peek().has(id) && !tabNeedsRefill(id)) return
+        try { bridge.requestJsonlReplay(id) } catch (error) {
+          console.warn('[bridge] tool history request failed', error)
+        }
+      })
+    }
+    let layoutRequested = false
     let stage = 'get-config'
 
     // The reads below in one reply (lib/start-state.ts). A host without it
@@ -149,6 +127,10 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
           }
           return bridge.getStartState!()
         })
+        if (start.layout) {
+          hydrateLayout(start.layout)
+          layoutRequested = true
+        }
         config = start.config
         existingTabs = start.tabs
         persisted = start.persisted
@@ -161,12 +143,13 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
 
     async function init(): Promise<void> {
       await readStart()
+      if (!layoutRequested) {
+        layoutRequested = true
+        void bridge.getLayout().then(hydrateLayout, () => hydrateLayout())
+      }
       // Start-up reads are re-asked when a reply is lost (INC-2026-0065): a lost
       // reply used to keep `initializing` true — the loader — forever.
-      // Seed the gate signal first so NoTokenGateModal can decide to render
-      // before any tab/jsonl work. If there's no token, the gate appears
-      // immediately on top of everything; the rest of init still runs so
-      // saved tabs are ready to display once the user unblocks.
+      // Resolve the token gate before loading tabs and history.
       stage = 'get-config'
       config ??= await readWithRetry('get-config', () => bridge.getConfig())
       hasToken.value = !!(config.serverUrl && config.token)
@@ -202,25 +185,14 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         // его stale-значением — кадр «не тот чат» после reload (аудит #70 C8).
         const shownId = activeId || existingTabs[0].id
         applyTabSwitch(shownId, 0)
-        bridge.requestTreeUpdate()
-        // The customize sections render none of the conversation and the host
-        // withholds jsonl from them — a replay they can't receive is a full
-        // server-side transcript re-read per section (×10) thrown away. Only the
-        // panels that consume the stream ask for it.
-        // The chat's own viewer asks the tab it shows (useJsonlReplay), and
-        // each other tab when it is shown: their histories sent ahead filled
-        // the page's message line while the shown chat's was arriving. After a
-        // folder switch the chat asks again for the chat it now shows.
-        if (role === 'chat') {
-          if (startedOnce) bridge.requestJsonlReplay(shownId)
-        } else if (role !== 'customize') {
-          try {
-            bridge.requestJsonlReplay()
-          } catch {
-            /* preload not yet rebuilt */
-          }
-        }
+        // The chat viewer handles cold start. Refresh its visible tab on folder changes.
+        const active = activeTabId.peek()
+        if (role === 'chat' && startedOnce && active) bridge.requestJsonlReplay(active)
         startedOnce = true
+      }
+      if (!disposed && role === 'tools' && section !== 'console') {
+        stopHistory?.()
+        stopHistory = activeTabId.subscribe(showHistory)
       }
       // No chat to draw: nothing the page asks waits for one.
       if (existingTabs.length === 0) firstScreenShown()
@@ -248,15 +220,17 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     // What came from the previous folder is dropped and read again by the same
     // reads a cold start makes; tab content follows the switch to the new chat.
     const unsubFolder = bridge.onWorkspaceFolderChanged?.(() => {
-      installedSkills.value = []
+      stopHistory?.()
+      ticket++
       config = undefined
       existingTabs = undefined
       persisted = undefined
       startActive = undefined
-      loadSkills()
       run(true)
     })
     return () => {
+      disposed = true
+      stopHistory?.()
       unsubFolder?.()
     }
   }, [])

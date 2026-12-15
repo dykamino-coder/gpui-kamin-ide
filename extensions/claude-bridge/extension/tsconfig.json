@@ -15,5 +15,5 @@
       "@kaminide/host-compat": ["./src/shim/host-compat.ts"]
     }
   },
-  "include": ["src/**/*.ts", "build.mjs"]
+  "include": ["src/**/*.ts", "bench/**/*.ts", "build.mjs"]
 }

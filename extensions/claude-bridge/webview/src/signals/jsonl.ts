@@ -1,37 +1,30 @@
+import { isRealPrompt } from '../lib/prompt-entry'
+import { completedReplays } from './tab-load'
+import { PendingHistory } from './pending-history'
+import type { HistoryRange } from '../../shared/history-range'
+import { bumpStructureVersion, forgetStructure } from './jsonl-structure'
 import { signal, computed } from '@preact/signals'
+import { setGeneratingImage } from './image-generation'
 import { noteCompactionStream } from './compaction'
 import { activeTabId } from './tabs'
 import type { JsonlEntryData } from '../types/jsonl'
 import { appendInOrder, carryOrder, orderEntries } from './order-entries'
-import { mergeAssistantEntry, foldAssistantEntries } from './merge-assistant'
+import { mergeAssistantEntry, foldAssistantEntries, foldAssistantParts } from './merge-assistant'
 import { setReplayProgress } from './replay-progress'
 import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
 import { trimHeavyToolResults } from './heavy-tool-result'
-import { appendStreamingText } from '../../../extension/src/shared/streaming-delta'
+import { appendStreamingText, STREAM_STUB_TTL_MS as STUB_TTL_MS, type StreamingTextDelta } from '../../../extension/src/shared/streaming-delta'
 import { isChatStoredEntry } from '../../../extension/src/shared/chat-stored-entries'
 import { stripBridgeContext } from '../utils/bridge-context'
 import { setThinkingExpanded, clearThinkingExpanded } from './thinking-display'
 
-// Global per-tab JSONL entries store — single source of truth.
-// Updated by useBridgeListeners (onJsonlEntries handler).
-export const jsonlEntriesByTab = signal<Map<string, JsonlEntryData[]>>(new Map())
+import { jsonlEntriesByTab } from './jsonl-store'
+import { clearTaskProjection } from './jsonl-project'
+import { scheduleQueueReconciliation } from './queue'
 
-// Per-tab STRUCTURE version — bumped ONLY when a tab's entry set changes shape
-// (entry added/removed/reordered/merged, or an entry replaced by a structurally
-// different one). A pure streaming TEXT delta (in-place stub growth + the per-rAF
-// ref-refresh clone) does NOT bump it. The render pipeline (derived-cache) keys
-// its heavy merge/group/chain/visibility memo on this: while it's unchanged, a
-// 30×/s stream flush reuses the cached model and only re-points the live stub
-// objects (O(tail)) instead of recomputing over the whole segment (the huge-
-// session freeze). Non-reactive: it's read synchronously during the render that
-// the entries-signal write already triggers, never subscribed to on its own.
-const structureVersionByTab = new Map<string, number>()
-export function getJsonlStructureVersion(tabId: string): number {
-  return structureVersionByTab.get(tabId) ?? 0
-}
-function bumpStructureVersion(tabId: string): void {
-  structureVersionByTab.set(tabId, (structureVersionByTab.get(tabId) ?? 0) + 1)
-}
+export { jsonlEntriesByTab }
+
+export { getJsonlStructureVersion } from './jsonl-structure'
 // INVARIANT: a tab's seen set holds exactly the uuids its store holds (including
 // every uuid folded into a merged assistant bubble). Every path that removes
 // rows rebuilds it from what is left (`reindexSeen`), so a row that left the
@@ -89,37 +82,36 @@ export const STORE_WINDOW = 4000
 export const STORE_SLACK = 500
 export const SCROLL_UP_MAX = 16000
 
-// Tab → the boundary ts of the ARCHIVED compact segment the user is currently
-// viewing (loaded from the mirror, out of the live window). While set, live
-// entries for that tab are NOT appended: they belong to the CURRENT segment, not
-// the archived snapshot on screen, and folding them in would corrupt the view
-// (and re-grow it toward the OOM). They aren't lost — they stay in the server +
-// mirror and reappear when the user returns to Current (which clears this and
-// re-requests the live tail). Non-reactive: read as a gate, set by the loader.
-const archivedViewByTab = new Map<string, string>()
+// Readers track transitions, while the hot ingest path only peeks at the gate.
+const archivedViewByTab = signal<ReadonlyMap<string, HistoryRange>>(new Map())
+export const archivedRange = (tabId: string) => archivedViewByTab.value.get(tabId)
+function clearArchive(tabId: string): void {
+  if (!archivedViewByTab.peek().has(tabId)) return
+  const next = new Map(archivedViewByTab.peek())
+  next.delete(tabId)
+  archivedViewByTab.value = next
+}
 const liveWindows = new Map<string, JsonlEntryData[]>()
-const archivedLiveEntries = new Map<string, JsonlEntryData[]>()
+const archivedLiveEntries = new Map<string, PendingHistory>()
 const archivedStreams = new Map<string, Map<string, JsonlEntryData>>()
-export function setArchivedView(tabId: string, ts: string | null): void {
+export function setArchivedView(tabId: string, ts: string | null, toTs = ''): void {
   if (ts === null) {
-    archivedViewByTab.delete(tabId)
+    clearArchive(tabId)
     const live = liveWindows.get(tabId)
     const pending = archivedLiveEntries.get(tabId)
     liveWindows.delete(tabId)
     archivedLiveEntries.delete(tabId)
     if (live) replaceWindowWithSegment(tabId, live)
-    if (pending) appendJsonlEntries(tabId, pending)
+    if (pending) appendJsonlEntries(tabId, pending.ordered())
     const streams = archivedStreams.get(tabId)
     archivedStreams.delete(tabId)
-    if (streams) for (const entry of streams.values()) applyStreamingEntry(tabId, entry)
+    if (streams) for (const [id, entry] of streams) publishStream(tabId, entry, id)
   } else {
-    if (!archivedViewByTab.has(tabId)) liveWindows.set(tabId, jsonlEntriesByTab.value.get(tabId) ?? [])
-    archivedViewByTab.set(tabId, ts)
+    if (!archivedViewByTab.peek().has(tabId)) liveWindows.set(tabId, jsonlEntriesByTab.value.get(tabId) ?? [])
+    archivedViewByTab.value = new Map(archivedViewByTab.peek()).set(tabId, { fromTs: ts, toTs })
   }
 }
-export function archivedViewTs(tabId: string): string | undefined {
-  return archivedViewByTab.get(tabId)
-}
+export const archivedViewTs = (tabId: string) => archivedRange(tabId)?.fromTs
 
 // ── #78 delivery diagnostic ──────────────────────────────────────────────
 // A capped ring of entries the store DROPPED (dedup) — so "message showed in
@@ -178,42 +170,20 @@ export function collectSessionDiag(tabId: string): unknown {
   }
 }
 
-// Message ids the user INTERRUPTED (Esc / Stop → \x03 SIGINT to the CLI). The
-// console (raw PTY) stops instantly on SIGINT, but the server's MITM proxy keeps
-// flushing already-buffered stream frames → the chat "kept spewing the whole
-// answer" past the stop. Drop further STREAM frames for these ids so the chat
-// freezes where the console did. The canonical JSONL (the partial answer the CLI
-// actually committed + the `[Request interrupted by user]` marker) still lands
-// via onJsonlEntries → appendJsonlEntries (a DIFFERENT channel, not blocked) and
-// reconciles by message.id. Keyed by msgId (unique per turn) so the NEXT turn
-// streams normally; capped so it can't grow unbounded.
-const abortedStreamIds = new Set<string>()
-const ABORTED_STREAM_IDS_CAP = 100
-
-/** Freeze the tab's in-flight streamed answer(s) on user interrupt: mark the
- *  currently-streaming message ids so subsequent MITM stream frames are dropped.
- *  Idempotent; safe to call when nothing is streaming. */
+// Freeze only the interrupted tab. Canonical rows still reconcile normally.
+const abortedStreams = new Map<string, Set<string>>()
 export function abortStreamingForTab(tabId: string): void {
-  const entries = jsonlEntriesByTab.value.get(tabId)
-  if (!entries) return
-  for (const e of entries) {
-    if (e.__streaming !== undefined && e.message?.id) abortedStreamIds.add(e.message.id)
+  const stopped = abortedStreams.get(tabId) ?? new Set<string>()
+  const live = liveWindows.get(tabId) ?? jsonlEntriesByTab.peek().get(tabId)
+  if (live) for (const e of live) {
+    if (e.__streaming !== undefined && e.message?.id) stopped.add(e.message.id)
   }
-  while (abortedStreamIds.size > ABORTED_STREAM_IDS_CAP) {
-    const first = abortedStreamIds.values().next().value
-    if (first === undefined) break
-    abortedStreamIds.delete(first)
-  }
+  const buffered = archivedStreams.get(tabId)
+  if (buffered) for (const id of buffered.keys()) stopped.add(id)
+  while (stopped.size > 100) stopped.delete(stopped.values().next().value!)
+  if (stopped.size) abortedStreams.set(tabId, stopped)
 }
 
-/** Apply or replace a single streaming assistant entry by message.id. Used
- *  by the bridge MITM proxy stream — emits `streaming:entry` updates that
- *  carry a synthetic `stream-${messageId}` uuid. We replace any existing
- *  entry that carries the same `message.id` (a previous streaming snapshot
- *  OR a real watcher-delivered entry that arrived first). */
-/** Поиск записи по message.id С ХВОСТА: цель стрима (стаб/свежий ход) живёт
- *  у конца стора, а findIndex с фронта на 16k-сторе сканировал почти всё
- *  30 раз в секунду (аудит #70 B3/B5). Корректность та же — id уникален. */
 // Assistant message.id → its (last) position, kept with the exact window array
 // it indexes. A batch of new answers looks each id up in O(1) instead of
 // scanning the window per id; the index moves to the next window when the rows
@@ -242,24 +212,28 @@ function carryWindow(from: readonly JsonlEntryData[], to: readonly JsonlEntryDat
 }
 
 function findByMsgIdFromTail(entries: JsonlEntryData[], msgId: string): number {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i]!.message?.id === msgId) return i
-  }
+  for (let i = entries.length - 1; i >= 0; i--) if (entries[i]!.message?.id === msgId) return i
   return -1
 }
 
 export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void {
+  if (entry.__imageGeneration) return setGeneratingImage(tabId, entry.__streaming === true)
   if (noteCompactionStream(tabId, entry)) return // a status, not an answer
   const msgId = entry.message?.id
   if (!msgId) return
-  if (abortedStreamIds.has(msgId)) return // user interrupted this turn — freeze
-  if (archivedViewByTab.has(tabId)) {
+  if (abortedStreams.get(tabId)?.has(msgId)) return // user interrupted this turn — freeze
+  if (archivedViewByTab.peek().has(tabId)) {
     const streams = archivedStreams.get(tabId) ?? new Map<string, JsonlEntryData>()
     streams.set(msgId, entry)
     while (streams.size > 100) streams.delete(streams.keys().next().value!)
     archivedStreams.set(tabId, streams)
     return
   }
+  publishStream(tabId, entry, msgId)
+}
+
+// Buffered snapshots were accepted before a possible Stop while reading the archive.
+function publishStream(tabId: string, entry: JsonlEntryData, msgId: string): void {
   const existing = jsonlEntriesByTab.value.get(tabId) ?? []
   const idx = findByMsgIdFromTail(existing, msgId)
   // Canonical always wins: once the watcher delivered the real entry
@@ -295,7 +269,7 @@ export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void 
   nextMap.set(tabId, next)
   // Structural: this either appends a brand-new stub or swaps a stub for a
   // fresh snapshot (block count can change). Always a shape change.
-  bumpStructureVersion(tabId)
+  bumpStructureVersion(tabId, idx < 0 ? Infinity : idx)
   jsonlEntriesByTab.value = nextMap
   ensureStubSweeper(tabId)
   if (entry.uuid) {
@@ -368,27 +342,21 @@ function scheduleStreamFlush(): void {
  *  precedes a block's deltas, so a missing stub or missing block means the
  *  entry was already canonicalized (watcher won) or suppressed (side-quest /
  *  thinking filter) — drop the delta; the next boundary snapshot self-heals. */
-export function applyStreamingDelta(
-  tabId: string,
-  d: { msgId: string; blockIdx: number; appendText: string; kind: 'text' | 'thinking' },
-): void {
-  if (abortedStreamIds.has(d.msgId)) return // user interrupted this turn — freeze
-  const existing = jsonlEntriesByTab.value.get(tabId)
+export function applyStreamingDelta(tabId: string, d: StreamingTextDelta): void {
+  if (abortedStreams.get(tabId)?.has(d.msgId)) return
+  const live = liveWindows.get(tabId)
+  if (live) {
+    // Prefer the latest snapshot, falling back to a turn already in flight
+    // when the archive opened. Never redraw the archive for a live delta.
+    const pending = archivedStreams.get(tabId)?.get(d.msgId)
+    const stub = pending ?? live[assistantIdsOf(live).get(d.msgId) ?? -1]
+    if (stub && appendStreamingText(stub, d)) stub.__streamStartedAt = Date.now()
+    return
+  }
+  const existing = jsonlEntriesByTab.peek().get(tabId)
   if (!existing) return
   const idx = findByMsgIdFromTail(existing, d.msgId)
-  if (idx < 0) return
-  const stub = existing[idx]!
-  // Canonical wins — never mutate a watcher-delivered entry (mirrors the
-  // applyStreamingEntry guard at line 31).
-  if (stub.__streaming === undefined) return
-  // INVARIANT (load-bearing): a delta only ever appends text to an ALREADY-
-  // EXISTING block — it never creates, removes, or reorders one. This is what
-  // lets scheduleStreamFlush stay TEXT-ONLY (no structureVersion bump): the
-  // render-model cache reuses the whole segment and only re-points stub objects.
-  // Materializing a missing block here would silently change structure with no
-  // bump → stale-cache frozen chat. New blocks arrive via applyStreamingEntry
-  // (a snapshot, which DOES bump). So: bail if the block isn't there yet.
-  if (!appendStreamingText(stub, d)) return
+  if (idx < 0 || !appendStreamingText(existing[idx], d)) return
   // Block mutated IN PLACE above; defer the ref-snapshot + signal write to a
   // coalesced rAF flush (was a per-delta reassign → per-delta O(N) memo+reconcile).
   let dirty = dirtyStreamTabs.get(tabId)
@@ -400,7 +368,6 @@ export function applyStreamingDelta(
 // TTL for an unreplaced streaming stub. Real canonical entries arrive within
 // ~100ms–2s of the stream finishing; 20s is comfortably past that, so anything
 // still marked `__streaming` after it is orphaned and gets swept.
-const STUB_TTL_MS = 20_000
 let stubSweeper: ReturnType<typeof setInterval> | null = null
 /** Tabs with a stub still streaming (written within the TTL): the only ones
  *  the periodic sweep visits. */
@@ -440,8 +407,7 @@ export function stubSuperseded(entries: JsonlEntryData[], i: number): boolean {
   const msgId = stub.message?.id
   for (let j = i + 1; j < entries.length; j++) {
     const e = entries[j]!
-    if (e.type === 'user') return true
-    if (e.type === 'assistant' && e.__streaming === undefined && e.message?.id && e.message.id !== msgId) return true
+    if (e.__streaming === undefined && startsTurn(e, msgId)) return true
   }
   // orderEntries sorts every stub after all canonical rows (it has no timestamp
   // or position), so the loop above never sees a successor in a sorted store.
@@ -460,10 +426,8 @@ export function stubSuperseded(entries: JsonlEntryData[], i: number): boolean {
 /** A canonical row that begins a new turn: a real user message (not a tool
  *  result or meta row, which the CLI writes inside a turn), or another API message. */
 function startsTurn(e: JsonlEntryData, msgId: string | undefined): boolean {
-  if (e.type === 'assistant') return !!e.message?.id && e.message.id !== msgId
-  if (e.type !== 'user' || e.isMeta) return false
-  const c = e.message?.content
-  return !(Array.isArray(c) && c.length > 0 && c.every((b) => b?.type === 'tool_result'))
+  if (e.type === 'assistant') return !e.isSidechain && !!e.message?.id && e.message.id !== msgId
+  return isRealPrompt(e)
 }
 
 /** Newest CLI timestamp among the canonical rows near the end of the store. */
@@ -501,7 +465,7 @@ function holdStreamedProse(target: JsonlEntryData, merged: JsonlEntryData): Json
 function foldHeldParts(stub: JsonlEntryData): JsonlEntryData | null {
   const parts = stub.__assistantParts
   if (!parts || parts.length === 0) return null
-  return parts.slice(1).reduce((acc, p) => mergeAssistantEntry(acc, p), parts[0]!)
+  return foldAssistantParts(parts)
 }
 
 /** One tab's stubs at `now`: which still stream, which stalled with text on
@@ -589,32 +553,19 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
       setThinkingExpanded(tabId, entry.thinkingExpanded)
     }
   }
-  entries = entries.filter(entry => entry.subtype !== 'engine_thinking_display')
-  // Drop the rows nothing reads before they enter the store, or the archived
-  // view's pending buffer. They used to reach the renderer and be filtered at the
-  // last moment, so each one still took a slot, a vnode and a place in every
-  // derived model.
-  entries = entries.filter(isStoredEntry)
+  entries = entries.filter(entry => entry.subtype !== 'engine_thinking_display' && isStoredEntry(entry))
   if (entries.length === 0) return false
-  // The history an engine got with its first turn is not the user's text.
-  for (const e of entries) stripBridgeContext(e)
-  // Viewing an archived compact segment: live entries belong to the CURRENT
-  // segment, not this snapshot — dropping them here keeps the archived view
-  // intact (they persist server-side and return when the user goes back to
-  // Current). See archivedViewByTab.
-  if (!ofShownWindow && archivedViewByTab.has(tabId)) {
-    const pending = archivedLiveEntries.get(tabId) ?? []
-    const next = pending.concat(entries)
-    // Overflow loses live rows. Going back to Current re-requests a replay
-    // (openDisplaySegment), and the debt makes sure that refill is owed.
-    if (next.length > STORE_WINDOW) needsRefill.add(tabId)
-    archivedLiveEntries.set(tabId, next.slice(-STORE_WINDOW))
+  // Both live and archived views keep only the display prefix of tool output.
+  for (const entry of entries) {
+    stripBridgeContext(entry)
+    trimHeavyToolResults(entry)
+  }
+  if (!ofShownWindow && archivedViewByTab.peek().has(tabId)) {
+    let pending = archivedLiveEntries.get(tabId)
+    if (!pending) archivedLiveEntries.set(tabId, pending = new PendingHistory(STORE_WINDOW))
+    if (pending.append(entries)) needsRefill.add(tabId)
     return false
   }
-  // Offload the bytes of fat tool_result bodies before they enter the store —
-  // the UI never shows past 2000 chars of one, and holding whole multi-hundred-KB
-  // results is what drove the renderer to OUT_OF_MEMORY. Image payloads untouched.
-  for (const e of entries) trimHeavyToolResults(e)
 
   let seen = jsonlSeenUuidsByTab.value.get(tabId)
   let seenIsNew = false
@@ -623,10 +574,6 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   if (!keySeen) { keySeen = new Set<string>(); seenRowKeysByTab.set(tabId, keySeen) }
   const existing = jsonlEntriesByTab.value.get(tabId) ?? []
 
-  // Reconcile UUIDs and split messages first; order their source rows and the
-  // resulting bubbles below, independently of replay/page delivery order.
-  const ordered = entries
-
   // Walk the batch building a NEW list lazily. Track per-batch
   // `message.id → index` so multiple watcher entries with the same id
   // (CLI's per-content-block split) merge into one entry instead of
@@ -634,10 +581,10 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   let mutated = false
   // A batch that only adds rows after the window keeps the window's order
   // proof and answer index; one that folds into a held row is ordered whole.
-  let foldedIntoHeld = false
+  let changedFrom = Infinity
   let nextEntries: JsonlEntryData[] = existing
   const msgIdToIdx = new Map<string, number>()
-  for (const e of ordered) {
+  for (const e of entries) {
     // uuid first; uuid-less rows by file position (see seenRowKeysByTab).
     // `_ord` is re-tagged on every server replay, so it is only the fallback
     // for a row that has no position.
@@ -660,7 +607,7 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
         targetIdx = assistantIdsOf(existing).get(incomingMsgId) ?? -1
       }
       if (targetIdx >= 0) {
-        if (targetIdx < existing.length) foldedIntoHeld = true
+        if (targetIdx < existing.length) changedFrom = Math.min(changedFrom, targetIdx)
         if (!mutated) { nextEntries = existing.slice(); mutated = true }
         const target = nextEntries[targetIdx]!
         nextEntries[targetIdx] = holdStreamedProse(target, mergeAssistantEntry(target, e))
@@ -681,7 +628,7 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   // continuation is checked against the window's order proof (suffix only);
   // a late row, a missing parent's arrival or a fold orders the window whole.
   const seenUuids = seen
-  if (!foldedIntoHeld && appendInOrder(existing, nextEntries, (u) => seenUuids.has(u))) {
+  if (changedFrom === Infinity && appendInOrder(existing, nextEntries, (u) => seenUuids.has(u))) {
     const index = assistantIndex.get(existing)
     if (index) {
       for (const [id, i] of msgIdToIdx) index.set(id, i)
@@ -689,7 +636,9 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
       assistantIndex.set(nextEntries, index)
     }
   } else {
-    nextEntries = orderEntries(nextEntries)
+    const sorted = orderEntries(nextEntries)
+    if (sorted !== nextEntries) changedFrom = 0
+    nextEntries = sorted
     // This batch already paid a pass over the window; index it now so the next
     // continuation does not.
     assistantIdsOf(nextEntries)
@@ -697,7 +646,7 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
 
   const nextMap = new Map(jsonlEntriesByTab.value)
   nextMap.set(tabId, nextEntries)
-  bumpStructureVersion(tabId) // entries added / merged / reordered — shape change
+  bumpStructureVersion(tabId, changedFrom)
   jsonlEntriesByTab.value = nextMap
 
   if (seenIsNew) {
@@ -709,11 +658,7 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   enforceTabCap(tabId)
   settleStalledStubs(tabId)
 
-  // Best-effort reconcile of the local visual queue: pops items that the CLI
-  // has now recorded as user entries. Lazy-imported to avoid circular deps.
-  try {
-    import('./queue').then(q => q.reconcileQueueWithEntries?.(tabId)).catch(() => {})
-  } catch { /* skip on SSR edge */ }
+  scheduleQueueReconciliation(tabId)
 
   return true
 }
@@ -762,12 +707,15 @@ export function getJsonlGeneration(tabId: string): number {
 }
 
 export function clearJsonlEntries(tabId: string): void {
+  clearTaskProjection(tabId)
+  completedReplays.delete(tabId)
   clearThinkingExpanded(tabId)
+  dirtyStreamTabs.delete(tabId)
   generationByTab.set(tabId, getJsonlGeneration(tabId) + 1)
   liveWindows.delete(tabId)
   archivedLiveEntries.delete(tabId)
   archivedStreams.delete(tabId)
-  archivedViewByTab.delete(tabId)
+  clearArchive(tabId)
   needsRefill.add(tabId)
   const nextMap = new Map(jsonlEntriesByTab.value)
   nextMap.delete(tabId)
@@ -796,6 +744,8 @@ export function forgetJsonlTab(tabId: string): void {
   streamingStubTabs.delete(tabId)
   stalledStubTabs.delete(tabId)
   generationByTab.delete(tabId)
+  abortedStreams.delete(tabId)
+  forgetStructure(tabId)
   needsRefill.delete(tabId)
 }
 

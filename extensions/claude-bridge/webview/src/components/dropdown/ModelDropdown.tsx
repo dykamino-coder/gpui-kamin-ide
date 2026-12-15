@@ -17,7 +17,7 @@ import {
 } from './effort-state'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
-import { switchTurnSnapshot } from '../../signals/switch-turn-snapshot'
+import { switchChatEngine } from '../../lib/switch-chat-engine'
 import {
   catalogRequest,
   catalogsLoading,
@@ -30,6 +30,8 @@ import {
   namingModels,
   noEngineNotice,
   offeredEngines,
+  orphanedCatalogs,
+  releaseCatalogs,
   requestingCatalog,
   serverListsEngines,
 } from '../../signals/agent'
@@ -73,11 +75,11 @@ export function ModelDropdown(): JSX.Element {
 
   // Per-tab model wins — the session's own history (JSONL → lastModel →
   // tab.model) is authoritative. A dormant chat reports none: its history's
-  // last answer names it. A fresh chat without either shows its engine's
+  // last answer or switch names it. A fresh chat without either shows its engine's
   // default; `currentModel` is only consulted when there is no active tab.
   const shownModels = models(shownEngine)
   const model = activeTab
-    ? (activeTab.model || historyModel(jsonlEntriesByTab.value.get(activeTab.id)) ||
+    ? (activeTab.model || historyModel(jsonlEntriesByTab.value.get(activeTab.id), shownEngine) ||
       shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
     : currentModel.value
   const shownEngineInfo = engineInfo(shownEngine, engines)
@@ -90,38 +92,35 @@ export function ModelDropdown(): JSX.Element {
   const effortOptions = effortMenuOptions(effortEntry, shownEngineInfo, effortCurrent)
   const showEffort = effortOptions.length > 0
 
-  // Load the engines' lists before the user can pick from them: ask once the
-  // active chat is connected (the request rides its socket), then keep the
-  // reply — opening the menu refreshes them but already shows the cached ones.
+  const lost = orphanedCatalogs(tabs.value)
   const tabConnected = activeTab?.status === 'connected'
-  // A server without engine:models (no registry in agent:preferences) gets
-  // only the list request it knows; an engine it has no list for is not asked.
   const listsEngines = serverListsEngines.value
   function ask(id: ModelEngine, preferences: boolean): boolean {
-    if (!tabId) return false
+    if (!tabId || catalogsLoading.peek().has(id)) return false
     const request = catalogRequest(id)
     if (!request) return false
-    // A host without the request has no reply to wait for: never "loading".
     if (!(request === 'codex:models' ? bridge.requestCodexModels : bridge.requestEngineModels)) return false
-    requestingCatalog(id)
+    requestingCatalog(id, undefined, tabConnected ? tabId : undefined)
     if (request === 'codex:models') bridge.requestCodexModels?.(tabId)
     else bridge.requestEngineModels?.(tabId, id, preferences)
     return true
   }
   useEffect(() => {
-    // The server's age arrives with its first agent:preferences: ask after it.
-    if (!tabId || !tabConnected || listsEngines === null) return
-    for (const info of engines) {
-      if (engineCatalogs.peek()[info.id] || catalogsLoading.peek().has(info.id)) continue
-      ask(info.id, false)
+    if (lost.length) releaseCatalogs(orphanedCatalogs(tabs.peek()))
+    if (!tabId || !tabConnected) return
+    let preferences = listsEngines === null
+    for (const { id } of engines) {
+      if (listsEngines === null && !lost.includes(id)) continue
+      const cached = engineCatalogs.peek()[id]
+      if (cached && !cached.error && !lost.includes(id)) continue
+      if (ask(id, preferences)) preferences = false
     }
-  }, [tabId, tabConnected, listsEngines, engines.map(info => info.id).join()])
+  }, [tabId, tabConnected, listsEngines, engines.map(info => info.id).join(), lost.join()])
 
   function toggle(): void {
     const next = !open
     setOpen(next)
     setExpanded(null)
-    // Fresh lists every time the menu opens, and one fresh sign-in state.
     if (next && tabId) {
       let preferences = true
       for (const info of engines) if (ask(info.id, preferences)) preferences = false
@@ -144,7 +143,7 @@ export function ModelDropdown(): JSX.Element {
     // every engine alike: the submenu says so above its models, the switch can
     // be undone the same way, and the transcript marks where it happened.
     if (plan.kind === 'switch') {
-      if (tabId) bridge.changeModel(tabId, picked, engine, switchTurnSnapshot(jsonlEntriesByTab.peek().get(tabId) ?? []))
+      if (tabId) switchChatEngine(bridge, tabId, picked, engine)
       return
     }
     if (plan.kind === 'remember') {

@@ -33,7 +33,7 @@ function listen(host: { revision: number; tabs: TabInfo[] }, snapshots = true) {
     if (name === 'listTabs') return () => Promise.resolve([...host.tabs])
     return () => Promise.resolve(null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   return { emit: (name: string, ...args: unknown[]) => { for (const listener of listeners.get(name)!) listener(...args) }, asked }
 }
 const ids = () => tabs.value.map((t) => t.id).sort()

@@ -3,9 +3,11 @@ import os from 'node:os'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import type { TransportContext } from './transports/context'
+import { executeTool, setExternalMcpManager } from './executor'
 import { McpServerManager } from './manager'
 
 // Keep operator files and real connector processes out of this lifecycle test.
+vi.mock('vscode', () => ({}))
 vi.mock('./state-persistence', () => ({
   getMcpStore: () => ({ get: () => [] }),
   loadToolSchemaCache: () => ({}),
@@ -42,6 +44,44 @@ function manager() {
   return { instance, send }
 }
 afterEach(() => { for (const instance of managers.splice(0)) instance.dispose(); vi.clearAllMocks() })
+
+it('routes catalog calls to the negotiated SSE endpoint and cancels only the owner', async () => {
+  const { instance } = manager()
+  const pendingRequests = new Map()
+  instance.servers.set('fixture', {
+    config: { ...config, type: 'sse', url: 'http://fixture.invalid/stream' },
+    status: 'connected', nextRequestId: 1, sseMessageEndpoint: 'http://fixture.invalid/messages',
+    pendingRequests, resources: [{ uri: 'example:item', name: 'item' }], resourceTemplates: [],
+    prompts: [{ name: 'info' }], tools: [], toolSchemas: new Map(), capabilities: {}, inputBuffer: '', testLog: [],
+  })
+  const calls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url === 'data:,') return new Response()
+    const body = JSON.parse(String(init.body))
+    calls.push(url + ' ' + body.method)
+    if (url.endsWith('/stream')) return new Response(null, { status: 405 })
+    return new Response(null, { status: 202 })
+  }))
+  const owner = new AbortController()
+  setExternalMcpManager(instance)
+  try {
+    const { resources, prompts } = instance.getExternalContentCatalog()
+    const read = executeTool('__bridge_mcp_resource_read', { uri: resources[0]!.uri }, { signal: owner.signal })
+    const prompt = executeTool('__bridge_mcp_prompt_get', { name: prompts[0]!.name })
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls).toEqual(['http://fixture.invalid/messages resources/read', 'http://fixture.invalid/messages prompts/get'])
+    owner.abort()
+    expect(pendingRequests.has(1)).toBe(false)
+    expect((await read).isError).toBe(true)
+    pendingRequests.get(2).resolve({ messages: [] })
+    expect(await prompt).toEqual({ messages: [] })
+    expect(pendingRequests.size).toBe(0)
+    await vi.waitFor(() => expect(calls[2]).toBe('http://fixture.invalid/messages notifications/cancelled'))
+  } finally {
+    setExternalMcpManager(null)
+    vi.unstubAllGlobals()
+  }
+})
 
 describe('MCP manager final shutdown', () => {
   it('ignores discovery that finishes after disposal and cannot reinitialize', async () => {
@@ -114,6 +154,65 @@ it('keeps a permanent startup diagnosis and retries only on explicit Test or cha
   expect(connectStdio).toHaveBeenCalledTimes(3)
 })
 
+it.each([false, true])('ignores a late handshake failure after disconnect (re-enable: %s)', async reenable => {
+  const { instance } = manager()
+  const started = deferred<void>()
+  const finish = deferred<void>()
+  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([{ ...config, autoDiscovered: true }])
+  vi.mocked(connectStdio).mockImplementationOnce(async () => {
+    started.resolve()
+    await finish.promise
+    throw new Error('retired connection')
+  })
+  if (reenable) vi.mocked(connectStdio).mockResolvedValueOnce(undefined)
+  const pending = instance.initAll()
+  await started.promise
+  await instance.toggleServer(config.id, false)
+  const next = reenable ? instance.toggleServer(config.id, true) : undefined
+  finish.resolve()
+  await Promise.all([pending, next])
+  const state = instance.servers.get(config.id)
+  expect(state?.status).toBe(reenable ? 'connected' : 'disconnected')
+  expect(state?.error).toBeUndefined()
+  expect(connectStdio).toHaveBeenCalledTimes(reenable ? 2 : 1)
+})
+
+it('tests the live peer without replacing it, even when the peer rejects a ping', async () => {
+  const transport = await vi.importActual<typeof import('./transports/stdio')>('./transports/stdio')
+  vi.mocked(connectStdio).mockImplementation(transport.connectStdio)
+  const script = `
+    let pings = 0
+    process.on('SIGTERM', () => {})
+    // Keep the process alive even when its input stream ends.
+    setInterval(() => {}, 5000)
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method } = JSON.parse(line)
+      if (id === undefined) return
+      const reply = method === 'ping' && ++pings === 2
+        ? { error: { code: -32603, message: 'probe rejected' } }
+        : { result: method === 'tools/list' ? { tools: [{ name: 'echo' }] } : { capabilities: {} } }
+      console.log(JSON.stringify({ jsonrpc: '2.0', id, ...reply }))
+    })
+  `
+  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([{ ...config, autoDiscovered: true,
+    workingDirectory: os.tmpdir(), command: process.execPath, args: ['-e', script] }])
+  const { instance } = manager()
+  await instance.initAll()
+  const peer = instance.servers.get(config.id)?.process
+  if (!peer) throw new Error('Missing stdio peer')
+  try {
+    expect(await instance.testServer(config.id)).toMatchObject({ ok: true, tools: ['echo'] })
+    expect(await instance.testServer(config.id)).toMatchObject({ ok: false, error: expect.stringContaining('probe rejected') })
+    await instance.toggleServer(config.id, true)
+    expect(instance.servers.get(config.id)?.process).toBe(peer)
+    expect(connectStdio).toHaveBeenCalledOnce()
+    instance.dispose()
+    await vi.waitFor(() => expect(peer.exitCode !== null || peer.signalCode !== null).toBe(true), { timeout: 2500 })
+  } finally {
+    if (peer.exitCode === null && peer.signalCode === null) peer.kill('SIGKILL')
+  }
+})
+
 it('reports the missing dependency from a real stdio process after an unchanged rescan', async () => {
   const transport = await vi.importActual<typeof import('./transports/stdio')>('./transports/stdio')
   vi.mocked(connectStdio).mockImplementation(transport.connectStdio)
@@ -126,6 +225,24 @@ it('reports the missing dependency from a real stdio process after an unchanged 
   await instance.initAll()
   expect(connectStdio).toHaveBeenCalledTimes(1)
   expect(instance.getServers()[0]?.status).toBe('error')
+})
+
+it('waits a minute after a stderr flood and recovers without a manual restart', async () => {
+  vi.useFakeTimers()
+  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([{ ...config, autoDiscovered: true }])
+  vi.mocked(connectStdio).mockImplementationOnce(async (context, id) => {
+    context.onUnexpectedDisconnect?.(id, 'killed', 'stderr-flood')
+    throw new Error('Circuit breaker')
+  }).mockResolvedValueOnce(undefined)
+  const { instance } = manager()
+  try {
+    await instance.initAll()
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(connectStdio).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(connectStdio).toHaveBeenCalledTimes(2)
+    expect(instance.getServers()[0]?.status).toBe('connected')
+  } finally { vi.useRealTimers() }
 })
 
 it('exhausts ordinary exit retries with bounded backoff and leaves the server idle', async () => {

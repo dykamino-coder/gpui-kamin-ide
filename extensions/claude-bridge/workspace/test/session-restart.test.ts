@@ -71,6 +71,16 @@ test('real host restores open conversations, titles and active selection from di
         await runtime.exited
       } }
   }
+  async function todo(sessionId: string, requestId: string, todos?: unknown[]) {
+    const peer = sockets.get(sessionId)!
+    peer.send(JSON.stringify({ type: 'mcp:call', requestId, toolName: todos ? 'TodoWrite' : 'TodoList', input: { todos } }))
+    const answer = await waitFrame(upstreamFrames, upstreamEvents, f => f.requestId === requestId &&
+      (f.type === 'mcp:response' || f.type === 'mcp:denied'))
+    peer.send(JSON.stringify({ type: 'mcp:result-ack', requestId, sessionId, accepted: true }))
+    assert.equal(answer.type, 'mcp:response')
+    assert.ok(!answer.result.isError)
+    return answer.result.content[0].text
+  }
   let view = await boot()
   const first = '00000000-0000-4000-8000-000000000001'
   const second = '00000000-0000-4000-8000-000000000002'
@@ -111,6 +121,9 @@ test('real host restores open conversations, titles and active selection from di
   assert.equal(disk.includes('synthetic-workspace-token'), false)
   view.send('pty-submit-text', firstTab, 'restart delivery sentinel', 'restart-identity')
   await waitFrame(upstreamFrames, upstreamEvents, f => f.type === 'session:submitText' && f.submissionId === 'restart-identity')
+  const todos = [{ content: 'Recover the list', status: 'in_progress' }]
+  await todo(first, 'write', todos)
+  assert.deepEqual(JSON.parse(await todo(first, 'before-crash')), todos)
   await view.stop(true) // Persistence cannot depend on a graceful-shutdown hook.
   view = await boot()
   const restored = await view.invoke('tab:list')
@@ -156,9 +169,20 @@ test('real host restores open conversations, titles and active selection from di
   assert.deepEqual(await view.invoke('workspace:draft:update', firstTab, 0, { text: 'stale page', attachments: [] }),
     { accepted: false, state: savedDraft })
   assert.equal((await view.invoke('tabs:restore-state')).find((tab: any) => tab.conversationId === first).pinned, true)
+  // The upstream transcript, not a second local database, restores the tool.
+  sockets.get(first)!.send(JSON.stringify({ type: 'jsonl:entries', replay: true, entries: [
+    { type: 'assistant', uuid: 'write-row', message: { content: [
+      { type: 'tool_use', id: 'saved-write', name: 'mcp__bridge__TodoWrite', input: { todos } },
+    ] } },
+    { type: 'user', uuid: 'result-row', message: { content: [
+      { type: 'tool_result', tool_use_id: 'saved-write', content: 'ok' },
+    ] } },
+  ] }))
+  assert.deepEqual(JSON.parse(await todo(first, 'after-crash')), todos)
   view.send('tab:close', active.id)
   await waitFrame(view.frames, view.events, f => f.channel === 'connection-state-changed' && f.args[0] === secondTab && f.args[1].status === 'connected' && f.args[1].sessionId === second)
   assert.equal(await view.invoke('tab:get-active'), secondTab, 'Closing the active restored tab must connect its lazy replacement')
+  assert.equal(await todo(second, 'other-tab'), 'No todos.')
   await view.invoke('tab:list') // Ordered dispatch barrier.
   await view.stop()
   view = await boot()

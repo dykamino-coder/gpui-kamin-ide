@@ -13,7 +13,9 @@ it.each(['accept', 'deny', 'dismiss'] as const)('plan approval %s controls nativ
     launchConfig: { permissionMode: 'plan' },
     pendingElicitations: new Map(),
   } as unknown as PtySession
-  const change = vi.fn(async () => {})
+  const change = vi.fn(async (s: PtySession, mode: string) => {
+    s.launchConfig!.permissionMode = mode
+  })
   const driver = { planModeGateway: change } as unknown as EngineDriver
   const pending = runPlanModeTool(
     session,
@@ -64,3 +66,28 @@ it.each(['abort', 'conversation'])('invalidates approval after %s', async (event
   expect(change).not.toHaveBeenCalled()
   expect(session.pendingElicitations.size).toBe(0)
 })
+
+it.each(['abort', 'stale mode', 'different conversation'])(
+  'does not announce write access after %s during native confirmation',
+  async (race) => {
+    const session = {
+      id: 's',
+      cliConversationId: 'first',
+      launchConfig: { permissionMode: 'plan' },
+      pendingElicitations: new Map(),
+    } as unknown as PtySession
+    const controller = new AbortController()
+    const driver = {
+      planModeGateway: async (_session: PtySession, mode: string) => {
+        if (race !== 'stale mode') session.launchConfig!.permissionMode = mode
+        if (race === 'abort') controller.abort(new Error('Cancelled'))
+        if (race === 'different conversation') session.cliConversationId = 'second'
+      },
+    } as unknown as EngineDriver
+    const result = runPlanModeTool(session, driver, 'ExitPlanMode', { plan: 'Write.' }, controller.signal)
+    session.pendingElicitations.values().next().value!.resolve({ action: 'accept' })
+    const reply = await result
+    expect(reply.isError).toBe(true)
+    expect(reply.content[0]!.text).not.toContain('You may execute')
+  },
+)

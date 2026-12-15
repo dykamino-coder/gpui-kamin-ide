@@ -46,6 +46,27 @@ describe('cross-platform command runtime', () => {
 })
 
 describe('whereOnPath', () => {
+  it('shares a pending directory across simultaneous commands and forgets it after settlement', async () => {
+    const calls: string[] = []
+    let names = ['GIT.EXE', 'pwsh.cmd']
+    const list = async (dir: string) => { calls.push(dir); return names }
+    const lookup = (command: string) => whereOnPath(command, { PATH: 'C:\\bin;C:\\bin' }, list, 'C:\\bin')
+    expect(await Promise.all([lookup('git'), lookup('pwsh')])).toEqual(['C:\\bin\\GIT.EXE', 'C:\\bin\\pwsh.cmd'])
+    expect(calls).toEqual(['C:\\bin'])
+    names = []
+    expect(await lookup('git')).toBeNull()
+    expect(calls).toHaveLength(2)
+  })
+
+  it('does not wait for a later path when an earlier directory already won', async () => {
+    let resume!: (names: string[]) => void
+    const slow = new Promise<string[]>(resolve => { resume = resolve })
+    const list = async (dir: string) => dir === 'C:\\first' ? ['git.cmd'] : slow
+    try {
+      expect(await whereOnPath('git', { PATH: 'C:\\last' }, list, 'C:\\first')).toBe('C:\\first\\git.cmd')
+    } finally { resume(['git.exe']) }
+  }, 1500)
+
   const tree = (files: Record<string, string[]>) => async (dir: string) => {
     const hit = Object.entries(files).find(([d]) => d.toLowerCase() === dir.toLowerCase())
     if (!hit) throw new Error('ENOENT')

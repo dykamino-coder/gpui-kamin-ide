@@ -1,16 +1,24 @@
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
 import type { AgentEngineId } from '../../shared/agent-events'
 
+// session-core resolves compact-links.json at import time. An empty home
+// here would write every test's links into the checkout.
+const root = await vi.hoisted(async () => {
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const os = await vi.importActual<typeof import('node:os')>('node:os')
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'switch-transaction-'))
+})
 const h = vi.hoisted(() => ({
-  root: '',
+  root,
   fail: '',
   busy: false,
+  targetBusy: false,
   events: [] as string[],
   received: [] as string[],
   source: null as PtySession | null,
@@ -57,7 +65,7 @@ vi.mock('./engine-drivers', () => {
     openedNativeId: (s) => s.cliConversationId,
     conversationAssigned: () => h.events.push('assigned'),
     switchTurn: {
-      working: (s) => s === h.source && h.busy,
+      working: (s) => (s === h.source ? h.busy : h.targetBusy),
       interrupt: () => {
         h.events.push('interrupt')
         h.onInterrupt?.()
@@ -122,18 +130,15 @@ vi.mock('./engine-drivers', () => {
         conversation: launch.config.conversation,
         pty: {
           pid: 0,
-          kill: () =>
+          kill: (signal?: string) =>
             queueMicrotask(() => {
+              h.events.push(signal === (process.platform === 'win32' ? undefined : 'SIGKILL') ? 'hard-exit' : 'exit')
               for (const cb of exits) cb()
               launch.host.finalizeExit(launch.sessionId, 0)
             }),
           onExit: (cb: () => void) => {
             exits.add(cb)
-            return {
-              dispose() {
-                exits.delete(cb)
-              },
-            }
+            return { dispose: () => exits.delete(cb) }
           },
           write() {},
           resize() {},
@@ -141,8 +146,7 @@ vi.mock('./engine-drivers', () => {
       } as unknown as PtySession
       if (h.userHooks) {
         session.bearerHash = 'synced-owner'
-        // Exercise the real target preparation and registration boundary. PTY
-        // launch is simulated; hook classification/relay registration is not.
+        // Exercise real hook registration with a simulated PTY.
         const { registerAntigravityHooks } = await import('../hooks/antigravity-hooks')
         const { registerCodexToolHooks } = await import('../hooks/codex-tool-hooks')
         if (id === 'antigravity') registerAntigravityHooks(session)
@@ -174,10 +178,11 @@ const ws = { readyState: 1, send: vi.fn(), close: vi.fn(), once: vi.fn(), off: v
 const engines = ['claude', 'codex', 'antigravity'] as const
 const pairs = engines.flatMap((from) => engines.filter((to) => to !== from).map((to) => ({ from, to })))
 beforeEach(() => {
-  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-transaction-'))
+  fs.mkdirSync(h.root, { recursive: true })
   Object.assign(h, {
     fail: '',
     busy: false,
+    targetBusy: false,
     events: [],
     received: [],
     source: null,
@@ -301,7 +306,11 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     expect(signals).toEqual([hard])
     expect(exited).toBe(true)
     expect(order).toEqual(['sigkill_sent', 'old_exited', 'switch_returned'])
-    expect(result.timings.retireMs).toBeLessThan(200)
+    const { prepareMs, startMs, deliveryMs, settleMs, retireMs, tailMs, finishMs, totalMs } = result.timings
+    expect(retireMs).toBeLessThan(200)
+    const phases = [prepareMs, startMs, deliveryMs, settleMs, retireMs, tailMs, finishMs]
+    expect(phases.every((ms) => Number.isInteger(ms) && ms >= 0)).toBe(true)
+    expect(phases.reduce((sum, ms) => sum + ms, 0)).toBe(totalMs)
     core.destroySession(result.session.id)
   },
 )
@@ -339,6 +348,11 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
         )
         expect(result.engineNotice).toBeUndefined()
         current = result.session
+        // The first native file deliberately has no engine field. A planned
+        // return owns its engine even when a legacy row looks like Claude.
+        expect(current.engine).toBe(engine)
+        expect(current.launchConfig!.engine).toBe(engine)
+        if (smaller) expect(current.launchConfig!.model).toBe('small')
         // The transaction also passes switch metadata; native adapters write
         // only portable turns. Count those records, rather than marker UUIDs.
         const log = readLogEntries(unifiedLogPath(ref))
@@ -566,22 +580,23 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
     expect(core.getSession(source.id)).toBe(source)
     expect(h.busy).toBe(true)
   })
-  it('closes a file writer, appends assistant history and reopens the same native session', async () => {
+  it.each([false, true])('closes and reopens the same file writer (busy: %s)', async (busy) => {
     const { source } = await start(from, true)
+    h.targetBusy = busy
+    const id = 'file-tail'
     h.offline = true
     h.onLaunch = () =>
       observeSwitchTurn({
         type: 'streaming:entry',
         sessionId: source.id,
-        entry: {
-          type: 'assistant',
-          uuid: 'file-tail',
-          message: { id: 'file-tail', role: 'assistant', content: 'Shown file tail' },
-        },
+        entry: { type: 'assistant', uuid: id, message: { id, role: 'assistant', content: 'Shown file tail' } },
       })
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     expect(h.events.filter((e) => e === 'launch')).toHaveLength(2)
     expect(h.events).not.toContain('sync')
+    const exit = busy && process.platform !== 'win32' ? 'exit' : 'hard-exit'
+    expect(h.events).toContain(exit)
+    expect(h.events.indexOf(exit)).toBeLessThan(h.events.indexOf('closed-sync'))
     expect(h.events.indexOf('closed-sync')).toBeLessThan(h.events.indexOf('interrupt'))
     expect(result.session.cliConversationId).toBe(result.session.launchConfig?.segmentStart?.resume)
     expect(h.received.filter((id) => id === 'question')).toHaveLength(1)

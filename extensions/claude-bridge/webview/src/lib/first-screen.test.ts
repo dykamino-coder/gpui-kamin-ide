@@ -9,19 +9,19 @@ afterEach(() => {
 it('a read the first screen does not need is asked once the chat shows its rows', async () => {
   const asked: string[] = []
   const bridge: Record<string, unknown> = {
-    getMcpStatus: async () => { asked.push('mcp'); return true },
+    listSkills: async () => { asked.push('skills'); return true },
     getDraft: async () => { asked.push('draft'); return 'd' },
   }
-  holdUntilFirstScreen(bridge, ['getMcpStatus'])
-  const mcp = (bridge.getMcpStatus as () => Promise<unknown>)()
+  holdUntilFirstScreen(bridge, ['listSkills'])
+  const skills = (bridge.listSkills as () => Promise<unknown>)()
   await (bridge.getDraft as () => Promise<unknown>)()
   expect(asked, 'what is not held goes at once').toEqual(['draft'])
 
   firstScreenShown()
-  await expect(mcp).resolves.toBe(true)
-  expect(asked).toEqual(['draft', 'mcp'])
-  await (bridge.getMcpStatus as () => Promise<unknown>)()
-  expect(asked, 'after the first screen nothing waits').toEqual(['draft', 'mcp', 'mcp'])
+  await expect(skills).resolves.toBe(true)
+  expect(asked).toEqual(['draft', 'skills'])
+  await (bridge.listSkills as () => Promise<unknown>)()
+  expect(asked, 'after the first screen nothing waits').toEqual(['draft', 'skills', 'skills'])
 })
 
 it('a page that never draws rows lets the held reads go after a while', async () => {

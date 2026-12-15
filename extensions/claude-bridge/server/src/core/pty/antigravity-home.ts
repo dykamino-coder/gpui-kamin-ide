@@ -30,7 +30,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { acquireCodexHomeLock, CodexHomeBusyError, type CodexHomeLock } from '../codex/codex-home-lock'
-import { buildHookCommandRelay } from '../hooks/proxy-rewriter'
+import { buildHookCommandRelay } from '../hooks/command-relay'
 import { observationTime } from '../engine/observation'
 
 export const ANTIGRAVITY_HOME_ENV = 'BRIDGE_ANTIGRAVITY_HOME'
@@ -64,15 +64,15 @@ export type AgyHookEvent = (typeof AGY_HOOK_EVENTS)[number]
 
 const UNAVAILABLE_DENY = JSON.stringify({ decision: 'deny', reason: 'Bridge hook unavailable' })
 
-/** The shared command relay (proxy-rewriter.ts) for one agy event. A broken
- *  Bridge refuses only a tool call (PreToolUse prints deny); Stop and every
- *  other event print nothing and exit 0, so a down Bridge never blocks or
- *  loops a turn (docs/hooks: only Stop decision "continue" keeps it going). */
+/** Only PreToolUse fails closed. Other hooks must not block the CLI on failure. */
 export function agyRelayScript(event: AgyHookEvent): string {
-  return buildHookCommandRelay(`/${event}/native`, { event, type: 'command', host: 'server' }, false, {
+  const relay = buildHookCommandRelay(`/${event}/native`, { event, type: 'command', host: 'server' }, false, {
     baseUrlEnv: AGY_HOOK_BASE_ENV,
     failure: event === 'PreToolUse' ? { stdout: UNAVAILABLE_DENY, exitCode: 0 } : { stdout: '', exitCode: 0 },
   })
+  // Status is periodic and carries no decision. Its shell can outlive the CLI
+  // with an open input pipe. Cover both stdin and HTTP without keeping it alive.
+  return event === 'Status' ? 'setTimeout(()=>process.exit(0),5000).unref();' + relay : relay
 }
 
 /** Bridge's settings of one chat's agy, passed with `--settings` ("Settings

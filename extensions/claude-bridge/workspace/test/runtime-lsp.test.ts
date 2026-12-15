@@ -5,28 +5,20 @@ import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { installLspPlugin } from './fixtures/lsp-plugin.js'
+import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { assertProcessStopped } from './fixtures/external-mcp.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
-import { waitFrame } from './fixtures/runtime-protocol.js'
+import { FRAME_WAIT_MS, waitFrame } from './fixtures/runtime-protocol.js'
 
 test('shared browser host discovers plugin LSP, routes four tools and owns project process lifetime', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-lsp-'))
   const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
-  const plugin = path.join(home, '.claude', 'plugins', 'cache', 'fixture')
-  for (const directory of [tmp, path.join(plugin, '.claude-plugin')]) fs.mkdirSync(directory, { recursive: true })
+  fs.mkdirSync(tmp)
   const trace = path.join(root, 'lsp-trace.jsonl')
-  fs.copyFileSync(fileURLToPath(new URL('./fixtures/lsp-server.cjs', import.meta.url)), path.join(plugin, 'server.cjs'))
-  fs.writeFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'fixture', lspServers: {
-    fixture: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server.cjs'], extensionToLanguage: { '.proof': 'plaintext' },
-      env: { BRIDGEWEB_LSP_TRACE: trace }, restartOnCrash: false },
-    broken: { command: 'bridgeweb-nonexistent-lsp-fixture', extensionToLanguage: { '.broken': 'plaintext' }, restartOnCrash: false },
-  } }))
-  fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2,
-    plugins: { 'fixture@local': [{ installPath: plugin }] } }))
-  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'fixture@local': true } }))
+  installLspPlugin(home, trace)
   const cleanup: Array<() => void | Promise<void>> = []
   t.after(async () => {
     for (const close of cleanup.reverse()) await close()
@@ -127,6 +119,24 @@ test('shared browser host discovers plugin LSP, routes four tools and owns proje
     })
   }
   const records = () => fs.readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  await t.test('MCP cancellation reaches just the pending LSP request on the shared process', async () => {
+    const requestId = 'cancel-hover'
+    first.socket.send(JSON.stringify({ type: 'mcp:call', requestId, toolName: 'LspHover', input: { file, line: 77 } }))
+    const deadline = Date.now() + FRAME_WAIT_MS
+    while (!fs.readFileSync(trace, 'utf8').includes('"line":77')) {
+      assert.ok(Date.now() < deadline, 'LSP did not receive the pending hover')
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    first.socket.send(JSON.stringify({ type: 'mcp:cancel', requestId }))
+    const response = await waitFrame(frames, events, frame => frame.type === 'mcp:response' && frame.requestId === requestId)
+    assert.equal(response.result.isError, true)
+    assert.match(response.result.content[0].text, /abort|cancel/i)
+    assert.match(await tool(shared.socket, 'LspHover', file), /updated document/)
+    const log = records()
+    const pending = log.find(row => row.method === 'textDocument/hover' && row.params.position.line === 77)
+    assert.deepEqual(log.filter(row => row.method === '$/cancelRequest').map(row => row.params.id), [pending.id])
+    assert.equal(frames.filter(row => row.type === 'mcp:response' && row.requestId === requestId).length, 1)
+  })
   const initial = records()
   assert.equal(new Set(initial.map(row => row.pid)).size, 1, 'Same-project tabs must share the server')
   const firstPid = initial[0].pid
@@ -154,6 +164,15 @@ test('shared browser host discovers plugin LSP, routes four tools and owns proje
   assert.equal((await invoke('tab:list')).some((tab: any) => tab.id === shared.tab), false)
   await assertProcessStopped(firstPid, 'last project LSP owner')
   assert.match(await tool(other.socket, 'LspHover', otherFile), /isolated project/)
+  const failedRoot = path.join(root, 'failed-project')
+  fs.mkdirSync(failedRoot)
+  const failed = await session(failedRoot)
+  await tool(failed.socket, 'LspHover', path.join(failedRoot, 'missing.proof'), /ENOENT|no such file/i)
+  const failedInit = records().find(row => row.method === 'initialize' && row.cwd === failedRoot)
+  assert.ok(failedInit)
+  page.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: [failed.tab] }))
+  await invoke('tab:list')
+  await assertProcessStopped(failedInit.pid, 'failed first synchronization')
   child.send('shutdown')
   const [code, signal] = await Promise.race([exited, new Promise<never>((_, reject) => {
     const timer = setTimeout(() => reject(new Error('LSP runtime did not dispose naturally')), 5000)

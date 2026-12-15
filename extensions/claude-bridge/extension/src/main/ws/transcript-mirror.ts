@@ -18,6 +18,7 @@
 import { createWriteStream, type WriteStream } from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
+import { invalidateTail, readMirrorTail } from './mirror-tail'
 
 /** Максимальный допустимый разрыв между курсором и началом append-батча.
  *  Живой хвост примыкает к курсору с точностью до пропущенных torn-строк
@@ -124,6 +125,8 @@ export class TranscriptMirror {
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
+    invalidateTail(this.file)
+    this.readingCursor = undefined
     const previous = fileQueues.get(this.file) ?? Promise.resolve()
     const next = previous.then(task).catch((error: unknown) => this.stop('failed', error))
     fileQueues.set(this.file, next)
@@ -141,8 +144,23 @@ export class TranscriptMirror {
   }
 
   /** What we can prove we already hold. `null` = nothing usable. */
-  async readCursor(): Promise<MirrorCursor | null> {
-    if (this.cursor) return this.cursor
+  readCursor(): Promise<MirrorCursor | null> {
+    if (this.resetting) return Promise.resolve(null)
+    if (this.cursor) return Promise.resolve(this.cursor)
+    if (this.readingCursor) return this.readingCursor
+    const read = this.loadCursor(this.resetEpoch).finally(() => {
+      if (this.readingCursor === read) this.readingCursor = undefined
+    })
+    this.readingCursor = read
+    return read
+  }
+
+  private readingCursor?: Promise<MirrorCursor | null>
+
+  private resetEpoch = 0
+  private resetting = false
+
+  private async loadCursor(epoch: number): Promise<MirrorCursor | null> {
     try {
       const raw = await fsp.readFile(this.sidecar, 'utf8')
       const parsed = JSON.parse(raw) as Sidecar
@@ -156,6 +174,7 @@ export class TranscriptMirror {
       // permanent history hole. `>=` is fine — appends after the debounced
       // sidecar write only make the file longer.
       if (typeof parsed.size === 'number' && stat.size < parsed.size) return null
+      if (epoch !== this.resetEpoch || this.cursor) return this.cursor
       this.cursor = { head: parsed.head, pos: parsed.pos, lastUuid: parsed.lastUuid, lastPos: parsed.lastPos }
       return this.cursor
     } catch {
@@ -218,39 +237,11 @@ export class TranscriptMirror {
     return out.slice(-count)
   }
 
-  /** Read the mirror back, newest records first — the chat paints its tail.
-   *
-   *  A BOUNDED read of a byte window ending at EOF, not the whole file: the chat
-   *  needs only the last `maxRecords`, and on a marathon transcript (measured:
-   *  85MB / 509ms to parse in full) reading + splitting the entire thing to keep
-   *  the tail was a big synchronous stall for nothing. A window too small to hold
-   *  `maxRecords` just returns fewer — the caller paints what it gets. */
-  async readTail(maxRecords: number): Promise<unknown[]> {
-    let size: number
-    try { size = (await fsp.stat(this.file)).size } catch { return [] }
-    if (size === 0 || maxRecords <= 0) return []
-    const window = Math.min(size, Math.max(256 * 1024, maxRecords * 4096))
-    const start = size - window
-    let text: string
-    try {
-      const fh = await fsp.open(this.file, 'r')
-      try {
-        const buf = Buffer.alloc(window)
-        const { bytesRead } = await fh.read(buf, 0, window, start)
-        text = buf.subarray(0, bytesRead).toString('utf8')
-      } finally { await fh.close() }
-    } catch {
-      return []
-    }
-    const lines = text.split('\n')
-    if (start > 0 && lines.length) lines.shift() // drop the partial leading line
-    const recs: { timestamp?: string }[] = []
-    for (const line of lines) {
-      if (!line) continue
-      try { recs.push(JSON.parse(line) as { timestamp?: string }) } catch { /* torn line — skip */ }
-    }
-    // Records share a source fingerprint and retain physical file order.
-    return recs.slice(-maxRecords)
+  async readTail(maxRecords: number, keep?: (row: { type?: unknown }) => boolean): Promise<unknown[]> {
+    if (this.resetting) return []
+    const epoch = this.resetEpoch
+    const rows = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep)
+    return epoch === this.resetEpoch ? rows : []
   }
 
   /** Append records as they arrive. Never rewrites the file: an append-only
@@ -392,10 +383,15 @@ export class TranscriptMirror {
   async reset(): Promise<void> {
     if (this.closed) return this.queue
     return this.enqueue(async () => {
-      await this.closeStream()
-      this.cursor = null
-      await fsp.rm(this.file, { force: true })
-      await fsp.rm(this.sidecar, { force: true })
+      this.resetEpoch++
+      this.resetting = true
+      this.readingCursor = undefined
+      try {
+        await this.closeStream()
+        this.cursor = null
+        await fsp.rm(this.file, { force: true })
+        await fsp.rm(this.sidecar, { force: true })
+      } finally { this.resetting = false }
       // A fresh file: an earlier stop no longer describes it.
       this.state = 'ok'
       this.error = undefined

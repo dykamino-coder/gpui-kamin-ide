@@ -2,16 +2,17 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
+import { json, readLogin } from './http-json.js'
 import { readSessionCookie, type WorkspaceAuthPolicy } from './auth.js'
 import { parseClientFrame, type ClientView, type HostAttachment, type WorkspaceBackend } from './protocol.js'
 import { createPreviewFeed } from './preview-feed.js'
 import type { WorkspacePreview } from './preview.js'
 import { proxyHttp, proxyUpgrade } from './preview-proxy.js'
 import type { Duplex } from 'node:stream'
-import { partsOf } from '../../extension/src/webview-parts.js'
+import { MAX_FRAME } from '../../browser-client/src/socket-limits.js'
+import { postFrame } from './socket-frames.js'
+import { ExportStream } from './export-stream.js'
 
-const MAX_FRAME = 16 * 1024 * 1024
-const MAX_BUFFER = 32 * 1024 * 1024
 const MAX_INFLIGHT = 64
 
 export interface WorkspaceServerOptions {
@@ -32,23 +33,6 @@ export interface WorkspaceServerOptions {
   serveApp?: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
 }
 
-function json(response: ServerResponse, status: number, value: unknown): void {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-  response.end(JSON.stringify(value))
-}
-
-async function readLogin(request: IncomingMessage): Promise<unknown> {
-  if (request.headers['content-type']?.split(';')[0] !== 'application/json') throw new Error('Expected JSON')
-  let size = 0
-  const chunks: Buffer[] = []
-  for await (const chunk of request) {
-    size += chunk.length
-    if (size > 8192) throw new Error('Request too large')
-    chunks.push(chunk)
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-}
-
 export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   const bind = options.bind ?? '127.0.0.1'
   if (!options.origin && bind !== '127.0.0.1' && bind !== '::1') {
@@ -60,6 +44,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     throw new Error('Automatic login requires a loopback browser origin')
   }
   if (options.autoLogin && !options.auth.loginLocal) throw new Error('Automatic login requires an auth policy with loginLocal')
+  const exports = new ExportStream()
   const sockets = new Map<WebSocket, string>()
   const alive = new Set<WebSocket>()
   const previewSockets = new Map<Duplex, string>()
@@ -136,19 +121,24 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       json(response, 200, { authenticated })
       return
     }
+    if (request.url?.startsWith('/bridge/export/')) return exports.handle(request, response, options.auth)
     if (request.url?.startsWith('/preview/')) {
       if (!options.preview) { json(response, 404, { error: 'Preview is not configured' }); return }
       const session = readSessionCookie(request.headers.cookie)
       if (!await options.auth.validate(session)) { json(response, 401, { error: 'Authentication required' }); return }
       if (request.url === '/preview/state' && request.method === 'GET') {
-        json(response, 200, await options.preview.snapshot()); return
+        const probe = new AbortController()
+        response.once('close', () => probe.abort())
+        const state = await options.preview.snapshot(probe.signal)
+        if (!response.destroyed) json(response, 200, state)
+        return
       }
       const target = options.preview.target(request.url)
       if (target) {
         if (!['GET', 'HEAD'].includes(request.method ?? '') && !sameOrigin(request)) {
           json(response, 403, { error: 'Invalid preview origin' }); return
         }
-        proxyHttp(request, response, target, origin, `/preview/remotes/${options.preview.copy()!.name}`); return
+        proxyHttp(request, response, target, origin, `/preview/remotes/${options.preview.remoteName}`); return
       }
       if (request.method !== 'POST' || !sameOrigin(request)) { json(response, 403, { error: 'Invalid preview origin' }); return }
       if (request.url === '/preview/unmount') { options.preview.unmount(); json(response, 200, null); return }
@@ -212,18 +202,8 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     socket.on('error', () => { /* close releases the owned attachment */ })
     socket.once('close', () => { sockets.delete(socket); alive.delete(socket); stopPreview?.(); attachment?.dispose() })
     const view: ClientView = {
-      async postMessage(frame) {
-        if (socket.readyState !== WebSocket.OPEN) return false
-        const text = JSON.stringify(frame)
-        if (socket.bufferedAmount + Buffer.byteLength(text) > MAX_BUFFER) {
-          socket.close(4008, 'Client too slow'); return false
-        }
-        // Any frame larger than one part goes in parts, whatever its channel;
-        // the socket keeps their order and the page joins them.
-        const posts = partsOf(text)?.map(part => JSON.stringify(part)) ?? [text]
-        const sent = posts.map(post => new Promise<boolean>(resolve => socket.send(post, error => resolve(!error))))
-        return (await Promise.all(sent)).every(Boolean)
-      },
+      offerExport: exports.forSession(sockets.get(socket)!),
+      postMessage: frame => postFrame(socket, frame),
     }
     try { attachment = options.backend.attach(view) } catch { socket.close(1011, 'Host attachment failed'); return }
     // Preview state belongs to this host, not to the shared BridgeHost graph.

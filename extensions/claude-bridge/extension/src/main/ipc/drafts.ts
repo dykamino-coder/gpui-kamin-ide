@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
 import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
+import type { DraftReturn, Returned } from '../../../../workspace/src/draft-recovery'
 import type { HostFrame } from '../../../../workspace/src/protocol'
 import type { DraftRef } from '../../../../workspace/src/submission-window'
 import type { CheckedDraft, WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
@@ -17,6 +18,7 @@ export interface DraftsIpcContext {
   claimRestore?: (tabId: string, id: string) => CheckedDraft | undefined
   /** A refused draft the input could not take: kept by the tab, and its
    *  receipt (kept, with the reason) told to every view. */
+  savedRestore?: (tabId: string, id: string) => WorkspaceDraft | null | undefined
   keepRestore?: (tabId: string, id: string, draft: WorkspaceDraft) => void
   keptNotice?: (tabId: string, update: Record<string, unknown>) => void
   /** Every view hears an accepted draft (workspace:draft:state). */
@@ -66,6 +68,8 @@ export interface NativeDrafts {
    *  queue row, a refusal): the next save is the user's text, never a late
    *  copy of a message on its way, so it is not cleared. */
   forgetSent(tabId: string): void
+  returned: Returned
+  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean
 }
 
 /** What a message was composed from: the input's text and attachments. */
@@ -115,9 +119,9 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     let result = drafts().update(chats.key(tabId), revision, value)
     if (result.accepted) ctx.published(tabId, result.state)
     const sent = inFlight.get(tabId)
-    inFlight.delete(tabId)
+    if (result.accepted || (sent && sent.until <= Date.now())) inFlight.delete(tabId)
     if (result.accepted && sent && sent.until > Date.now() && revision === sent.revision &&
-        draftDigest({ text: result.state.value.text, attachments: result.state.value.attachments ?? [] }) === sent.digest) {
+        draftDigest(drafts().get(chats.key(tabId)).value) === sent.digest) {
       const cleared = drafts().update(chats.key(tabId), result.state.revision, { text: '', attachments: [] })
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state)
@@ -129,7 +133,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   // The same store under the tab's chat: what a view sees for this tab.
   const byTab = {
     get: (tabId: string) => drafts().get(chats.key(tabId)),
-    update: (tabId: string, revision: unknown, value: unknown) => drafts().update(chats.key(tabId), revision, value),
+    update: (tabId: string, revision: unknown, value: unknown, batch?: DraftReturn) => drafts().update(chats.key(tabId), revision, value, batch),
   }
   const refusals = new WorkspaceRefusalRestores(
     byTab,
@@ -137,12 +141,18 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     (tabId, state) => ctx.published(tabId, state),
     (tabId, text) => ctx.notice?.(tabId, text),
     {
+      saved: ctx.savedRestore,
       keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
       notice: (tabId, update) => ctx.keptNotice?.(tabId, update),
     },
     // A refused message comes back to the input: its save is the user's text.
     (tabId) => inFlight.delete(tabId),
   )
+  ipcMain.handle('submission:resolve-kept', (_event: unknown, tabId: unknown, id: unknown, action: unknown) => {
+    if (typeof tabId !== 'string' || !ctx.tabIds().includes(tabId) || typeof id !== 'string' || !id)
+      throw new Error('Unknown draft or message')
+    return refusals.resolve(tabId, id, action)
+  })
   const boundListeners: Array<(tabId: string) => void> = []
   const guard = (what: string, run: () => void): void => {
     try {
@@ -152,7 +162,11 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     }
   }
   return {
-    prune: () => guard('drop the drafts of closed chats', () => drafts().prune(chats.live())),
+    prune: () => guard('drop the drafts of closed chats', () => {
+      const open = new Set(ctx.tabIds())
+      for (const [id, sent] of inFlight) if (!open.has(id) || sent.until <= Date.now()) inFlight.delete(id)
+      drafts().prune(chats.live())
+    }),
     useChats: (next) => {
       chats = next
     },
@@ -164,6 +178,8 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))
     },
     observe: (frame) => refusals.observe(frame),
+    returned: (tabId) => drafts().returned(chats.key(tabId)),
+    returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener)

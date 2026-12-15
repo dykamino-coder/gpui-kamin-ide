@@ -3,6 +3,7 @@
 // for that tool puts the plan card into the chat as well; the CLI keeps its own
 // dialog, so the plan can be approved in either place. A chat approval leaves
 // Plan for the mode the chat had before it (or the mode picked in the menu).
+import { engineOrLegacy } from '../engine/engines'
 import type { PtySession } from '../types/pty'
 import type { HookInputPayload } from '../hooks/types'
 import { approvedMode, askPlanApproval, settlePlanApproval } from './plan-approval'
@@ -22,6 +23,7 @@ export async function answerNativePlanApproval(
   payload: HookInputPayload,
   signal: AbortSignal,
 ): Promise<object | undefined> {
+  if (engineOrLegacy(session.engine) !== 'claude') return undefined
   if (payload.tool_name !== PLAN_APPROVAL_TOOL || payload.agent_id || session.isSubAgent) return undefined
   // A new plan replaces one the CLI no longer waits for (refused in its Console).
   endNativePlanApproval(session)
@@ -61,5 +63,6 @@ export async function answerNativePlanApproval(
 
 /** The turn ended: no plan of it waits for approval any more. */
 export function endNativePlanApproval(session: PtySession): void {
-  settlePlanApproval(session, { action: 'dismiss' })
+  // A delayed Claude Stop can arrive while another engine owns the plan card.
+  if (engineOrLegacy(session.engine) === 'claude') settlePlanApproval(session, { action: 'dismiss' })
 }

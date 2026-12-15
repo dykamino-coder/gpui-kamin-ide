@@ -21,11 +21,11 @@ function assert(cond: boolean, msg: string): void {
 
 let uid = 0
 const user = (t: string): JsonlEntryData =>
-  ({ type: 'user', uuid: `u${uid++}`, message: { role: 'user', content: [{ type: 'text', text: t }] } }) as never
+  ({ type: 'user', _pos: uid, uuid: `u${uid++}`, message: { role: 'user', content: [{ type: 'text', text: t }] } }) as never
 const asst = (t: string): JsonlEntryData =>
-  ({ type: 'assistant', uuid: `a${uid++}`, message: { id: `m${uid}`, role: 'assistant', content: [{ type: 'text', text: t }] } }) as never
+  ({ type: 'assistant', _pos: uid, uuid: `a${uid++}`, message: { id: `m${uid}`, role: 'assistant', content: [{ type: 'text', text: t }] } }) as never
 const boundary = (): JsonlEntryData =>
-  ({ type: 'system', subtype: 'compact_boundary', uuid: `b${uid++}`, timestamp: '2026-07-17T00:00:00Z' }) as never
+  ({ type: 'system', subtype: 'compact_boundary', _pos: uid, uuid: `b${uid++}`, timestamp: new Date(Date.UTC(2026, 6, 17, 0, 0, uid)).toISOString() }) as never
 
 /** A session with `turns` turns and a compact boundary every `every` turns. */
 function build(turns: number, every: number): JsonlEntryData[] {

@@ -1,0 +1,38 @@
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { LoadingCue } from '../../components/common/LoadingCue'
+import { hostConsoles } from '../../signals/terminal-cold'
+
+const loadConsole = () => import('../../components/terminal/TerminalPanel')
+const loadSettings = () => import('./SettingsPanels')
+
+// Once opened, keep the module (and the live console) across panel changes.
+// A chunk failure stays local so the user can still work in the chat.
+function usePanel<T extends object>(requested: boolean, load: () => Promise<T>) {
+  const [panel, setPanel] = useState<T | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!requested || panel || failed) return
+    let active = true
+    load().then(value => { if (active) setPanel(value) }, () => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [requested, load, panel, failed])
+  const pending = failed
+    ? <div class="ws-layout-error" role="alert">Panel unavailable. <button onClick={() => setFailed(false)}>Retry</button></div>
+    : <LoadingCue title="Loading…" compact />
+  return { panel, pending }
+}
+
+export function WorkspaceConsole({ requested }: { requested: boolean }) {
+  // Buffer PTY output before the first reveal, including while xterm downloads.
+  useLayoutEffect(hostConsoles, [])
+  const { panel, pending } = usePanel(requested, loadConsole)
+  return panel ? <panel.TerminalPanel visible showResizeHandle={false} fill /> : requested ? pending : null
+}
+
+export function useSettingsPanels(requested: boolean, sidebar: boolean, close: () => void) {
+  const { panel, pending } = usePanel(requested, loadSettings)
+  return {
+    navigation: panel ? <panel.Navigation close={close} /> : sidebar ? pending : null,
+    content: panel ? <panel.Content /> : sidebar ? null : pending,
+  }
+}

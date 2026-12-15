@@ -37,3 +37,35 @@ test('a refusal the input cannot take is kept whole and announced, the input unc
   assert.equal(JSON.stringify(update).length < 1024, true, 'the notice does not carry the text')
   assert.equal(warn.mock.callCount(), 0, 'nothing is swallowed into a console warning')
 })
+
+test('resolution survives a failed write and disconnected view without a second return', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-resolve-'))
+  t.after(() => fs.rmSync(root, { recursive: true }))
+  const drafts = new WorkspaceDrafts(root, '/workspace', 'ws://fixture', 'synthetic')
+  const refused: WorkspaceDraft = { text: 'first', attachments: [] }
+  const pending = new Map([['a', refused], ['b', refused]])
+  const resolved: unknown[] = []
+  const warn = t.mock.method(console, 'warn', () => {})
+  const restores = new WorkspaceRefusalRestores(drafts, (_, id) => {
+    const draft = pending.get(id)
+    pending.delete(id)
+    return draft ? { draft, unrestored: [] } : undefined
+  }, () => { throw new Error('view closed') }, undefined, {
+    keep: (_, id, draft) => { pending.set(id, draft) },
+    notice: (_, update) => resolved.push(update.id),
+  })
+  const lock = t.mock.method(drafts, 'update', () => { throw new Error('disk full') })
+  assert.throws(() => restores.resolve('tab', 'a', 'restore'), /disk full/)
+  assert.throws(() => restores.resolve('tab', 'a', 'typo'), /Unknown/)
+  assert.equal(pending.get('a'), refused)
+  assert.deepEqual(resolved, [])
+  lock.mock.restore()
+  drafts.update('tab', 0, { text: 'next', attachments: [] })
+  assert.equal(restores.resolve('tab', 'a', 'restore'), 'done')
+  assert.equal(restores.resolve('tab', 'a', 'restore'), 'missing')
+  assert.equal(restores.resolve('tab', 'b', 'discard'), 'done')
+  assert.deepEqual(resolved, ['a', 'b'])
+  assert.equal(pending.size, 0)
+  assert.equal(warn.mock.callCount(), 1)
+  assert.equal(drafts.get('tab').value.text, 'first\nnext')
+})

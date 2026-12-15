@@ -35,3 +35,20 @@ it('a page the mirror does not hold or cannot read is unavailable, not the start
   await broken.manager.loadOlderPage(100, 10)
   expect(broken.pages()).toEqual([expect.objectContaining({ beforePos: 100, records: [], unavailable: true })])
 })
+
+it('never serves an unbounded mirror page into the first archive', async () => {
+  const read = vi.fn(async () => [{ uuid: 'live' }])
+  const f = offline(read)
+  const range = { fromTs: '', toTs: '2026-12-01' }
+  await f.manager.loadOlderPage(100, 10, range)
+  expect(read).not.toHaveBeenCalled()
+  expect(f.pages()).toEqual([{ beforePos: 100, ...range, unavailable: true, records: [] }])
+})
+
+it('discards an offline read if the tab changes conversations', async () => {
+  const f = offline(async () => [{ uuid: 'old' }])
+  const loading = f.manager.loadOlderPage(100, 10)
+  ;(f.manager as any).conversationId = 'other'
+  await loading
+  expect(f.pages()).toEqual([])
+})

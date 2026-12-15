@@ -4,23 +4,24 @@
 // differ by trigger, their order and their frames do not. Everything goes
 // through the host's per-view queue, so live frames wait behind it.
 import { entryFrames } from '../../workspace/src/view-outbox'
-import type { HostFrame } from '../../workspace/src/protocol'
+import type { DeliveryScope, HostFrame } from '../../workspace/src/protocol'
 import type { TabManager } from './main/tab-manager'
 
 type Send = (channel: string, ...args: unknown[]) => void
 type Event = { kind: 'event'; channel: string; args: unknown[] }
 
-export interface CatchUpHost {
+export interface CatchUpHost<View = never> {
   getTabManager(): Pick<TabManager, 'tabListSnapshot' | 'activeSwitch' | 'getConnection'>
-  catchUpSink(views: never[]): Send
-  catchUpFrames?(): Array<{ channel: string; args: unknown[] }>
+  catchUpSink(views: View[], syncId?: number): Send
+  needsTranscript?(view: View): boolean
+  catchUpFrames?(scope?: DeliveryScope): Array<{ channel: string; args: unknown[] }>
   openQuestions?(): Array<{ channel: string; args: unknown[] }>
 }
 
 export interface CatchUpParts {
   /** The browser's whole-page sync: bracketed by snapshot-start/end, which
    *  carry the active tab and the open set's recovery report. */
-  bracket?: { recovery: unknown }
+  bracket?: { recovery: unknown; syncId?: number }
   /** The tab list with its revision. */
   list?: boolean
   /** The last tab switch again, with its own sequence number. */
@@ -55,9 +56,9 @@ export function resyncParts(tabId: string | null | undefined): CatchUpParts {
 
 /** `send`: where the frames go instead of the host's catch-up sink (a resync
  *  whose frames are judged together). */
-export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: CatchUpParts, sink?: Send): void {
+export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], parts: CatchUpParts, sink?: Send): void {
   const tabs = host.getTabManager()
-  const send = sink ?? host.catchUpSink(views as never[])
+  const send = sink ?? host.catchUpSink(views as View[], parts.bracket?.syncId)
   const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : undefined
   if (parts.bracket) send('workspace:snapshot-start', list!.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery)
   if (list) send('tab:list-changed', list.tabs, list.revision)
@@ -65,14 +66,17 @@ export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: Cat
     const { tabId, seq, generation } = tabs.activeSwitch()
     send('tab:switched', tabId, seq, generation)
   }
-  const transcript = parts.transcript
+  const transcript = parts.transcript && (!host.needsTranscript || views.some(view => host.needsTranscript?.(view)))
+    ? parts.transcript : undefined
   if (transcript?.source === 'replay') {
     tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted })
   }
   else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args)
   if (parts.delivery || parts.receipts) {
     const shown = typeof parts.delivery === 'object' ? parts.delivery.shown : undefined
-    const frames = host.catchUpFrames?.() ?? host.openQuestions?.() ?? []
+    const scope = typeof parts.delivery === 'object' ? parts.delivery
+      : !parts.delivery && parts.receipts ? { receipts: parts.receipts } : undefined
+    const frames = host.catchUpFrames?.(scope) ?? host.openQuestions?.() ?? []
     for (const frame of frames) {
       const chat = receiptChat(frame)
       if (parts.delivery ? chat === undefined || shown === undefined || chat === shown : chat === parts.receipts)
@@ -96,5 +100,5 @@ function* windowFrames(tabs: Pick<TabManager, 'getConnection'>, id: string): Gen
   }
   if (state?.boundaries) yield event('jsonl:boundaries-result', id, state.boundaries)
   yield event('jsonl-status', id, state?.status ?? { status: 'watching', replayComplete: true, unknownTab: true })
-  if (state?.streaming) yield event('streaming-entry', id, state.streaming)
+  for (const entry of state?.streams ?? []) yield event('streaming-entry', id, entry)
 }

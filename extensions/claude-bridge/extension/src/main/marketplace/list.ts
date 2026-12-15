@@ -1,3 +1,4 @@
+import { displaySource } from './url-auth'
 import { readKnownMarketplaces } from './known-store'
 
 export interface MarketplaceListItem {
@@ -13,7 +14,7 @@ export function listMarketplaces(): MarketplaceListItem[] {
   const data = readKnownMarketplaces()
   return Object.entries(data).map(([name, info]: [string, any]) => ({
     name,
-    source: info.source || {},
+    source: displaySource(info.source || {}),
     installLocation: info.installLocation || '',
     lastUpdated: info.lastUpdated || '',
     // Mirror known_marketplaces.json semantics: missing ⇒ true (auto-update on).

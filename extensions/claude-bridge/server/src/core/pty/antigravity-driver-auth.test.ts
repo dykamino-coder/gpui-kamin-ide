@@ -1,0 +1,147 @@
+import { h, rows, chat } from './antigravity-test-env'
+import { start, exited, signIn } from './antigravity-test-driver'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+
+describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 30_000 }, () => {
+  it('never hands a chat the sign-in link: it tells the user to ask an administrator and stops the CLI', async () => {
+    const home = await import('./antigravity-home')
+    const cli = await start({ deferred: true })
+    expect(h.watches).toHaveLength(0)
+    cli.session.attachTranscript?.()
+    expect(h.watches).toHaveLength(1)
+    cli.session.pty.write('/child\r')
+    const pidFile = path.join(cli.session.settingsDir, 'fake-child.pid')
+    await expect.poll(() => fs.existsSync(pidFile)).toBe(true)
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+    expect(cli.session.nativeHooks).toBeTypeOf('function')
+    const exit = exited(cli.session)
+    cli.session.pty.write('/auth\r')
+    await exit
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+    )
+    // No message carries the link (or any Google sign-in URL) to the chat.
+    expect(JSON.stringify(cli.messages)).not.toMatch(/accounts\.google\.com|antigravity\.google\//)
+    expect(cli.messages.some((m) => m.type === 'session:engine-auth')).toBe(false)
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'), 'utf8')).toContain(
+      '"trigger":"output"',
+    )
+    // An absent token store remains signed out after a metadata refresh.
+    expect(home.antigravityAccount()).toEqual({ loggedIn: false, error: null })
+    expect(home.antigravityAccount(true)).toEqual({ loggedIn: false, error: null })
+    expect(cli.session.nativeHooks).toBeUndefined()
+    await expect
+      .poll(
+        () => {
+          try {
+            process.kill(pid, 0)
+            return true
+          } catch {
+            return false
+          }
+        },
+        { timeout: 10000 },
+      )
+      .toBe(false)
+  }, 40000)
+
+  it('takes the authenticating state agy reports at start as loading a valid token, not as a sign-in request', async () => {
+    const home = await import('./antigravity-home')
+    signIn()
+    const cli = await start()
+    // The fake starts as agy 1.5.20 does: authenticating, initializing, idle.
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
+      .toBe(2)
+    expect(cli.session.state).not.toBe('exited')
+    expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 15000 }).toBe(true)
+  }, 40000)
+
+  it('tells a chat whose agy never finishes starting with a token so, and keeps the account state', async () => {
+    const home = await import('./antigravity-home')
+    const launch = await import('./antigravity-launch')
+    signIn()
+    vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    launch.setAntigravitySignInGraceForTests(300)
+    try {
+      const cli = await start({ prompt: false })
+      const exit = exited(cli.session)
+      await exit
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_START_UNFINISHED }),
+      )
+      // The refusal promises the receipt: SessionEnd relay keeps the socket
+      // until session:closed, which the finalizer sends after the error.
+      const refusal = cli.messages.findIndex((m: { type?: string }) => m.type === 'session:error')
+      expect(cli.messages[refusal]).toMatchObject({ awaitClosed: true })
+      await vi.waitFor(() =>
+        expect(cli.messages.slice(refusal)).toContainEqual(expect.objectContaining({ type: 'session:closed' })),
+      )
+      expect(cli.messages).not.toContainEqual(expect.objectContaining({ error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }))
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ reason: 'start refusal', trigger: 'start' }),
+      )
+      // A state alone does not prove a signed-out account: later chats are not locked out.
+      expect(home.antigravityObservedSignIn()).not.toBe(false)
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
+  it('refuses at once, as signed out, an agy that is authenticating without a token in the shared home', async () => {
+    const home = await import('./antigravity-home')
+    const launch = await import('./antigravity-launch')
+    vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    // A long limit: the refusal must not wait for it.
+    launch.setAntigravitySignInGraceForTests(60_000)
+    try {
+      const cli = await start({ prompt: false })
+      await exited(cli.session)
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+      )
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ reason: 'sign-in refusal', trigger: 'token' }),
+      )
+      expect(home.antigravityObservedSignIn()).toBe(false)
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
+  it('keeps a started chat that stays quiet, also when a late authenticating status arrives', async () => {
+    const launch = await import('./antigravity-launch')
+    signIn()
+    // Long enough for a loaded machine to relay agy's start states (each
+    // status is its own relay process); the late state below waits longer.
+    launch.setAntigravitySignInGraceForTests(1500)
+    try {
+      const cli = await start()
+      // A token refresh or a stale status run after the start; then nothing more.
+      cli.session.pty.write('/auth-stuck\r')
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      expect(cli.session.state).toBe('running')
+      expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+      // Only the status line's shapes are recorded, no refusal.
+      const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
+      expect(
+        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter(
+          (row) =>
+            ![
+              'status line model',
+              'status line cost',
+              'status line shape',
+              'gateway tool loading',
+              'declared tools unknown',
+            ].includes(String(row.reason)),
+        ),
+      ).toEqual([])
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+})

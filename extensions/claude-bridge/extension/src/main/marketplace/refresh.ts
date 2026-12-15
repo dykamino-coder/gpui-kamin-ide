@@ -3,6 +3,7 @@ import type { BrowserWindow } from '@kaminide/host-compat'
 import { assertValidName, assertAbsolutePath } from '../validators'
 import { redactUrlsInText } from './url-auth'
 import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces } from './known-store'
+import type { PluginPublication } from '../plugins/publish'
 import { pullAllSubClones, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '../lib/git-async'
 
@@ -35,7 +36,7 @@ export interface RefreshSweepResult {
 // edits files in place — so we no-op. Returns the refreshed metadata so
 // the caller can update its lastUpdated display without re-listing all
 // marketplaces.
-export async function refreshMarketplaceOnce(name: string): Promise<RefreshResult> {
+export async function refreshMarketplaceOnce(name: string, onPublish?: (publication: PluginPublication) => Promise<void>): Promise<RefreshResult> {
   if (!fs.existsSync(knownMarketplacesPath())) return { ok: false, error: 'known_marketplaces.json not found' }
   assertValidName(name, 'marketplace name')
   const known = readKnownMarketplaces()
@@ -80,7 +81,8 @@ export async function refreshMarketplaceOnce(name: string): Promise<RefreshResul
           continue
         }
         if (!r.skipped) {
-          const sync = syncPluginCacheFromSubClone(r.pluginName, name, loc, r.revision)
+          const sync = await syncPluginCacheFromSubClone(r.pluginName, name, loc, r.revision)
+          if (sync.ok && sync.publication) await onPublish?.(sync.publication)
           changed = changed || !!r.changed || !!sync.changed
           if (!sync.ok) {
             sourceErrors.push(`${r.pluginName}: cache sync failed: ${sync.error ?? 'unknown error'}`)
@@ -123,15 +125,21 @@ export async function refreshMarketplaceOnce(name: string): Promise<RefreshResul
 // an `mcp-servers-changed`-style broadcast (`marketplaces:updated`) so
 // the marketplace bar refreshes its chips when pulls finish. Один отказавший
 // маркетплейс не останавливает остальные, но и не выдаётся за успех.
-export async function refreshAllMarketplaces(window?: BrowserWindow): Promise<RefreshSweepResult> {
+export async function refreshAllMarketplaces(
+  window?: BrowserWindow, reloadPlugins?: () => Promise<void>, review?: (publication: PluginPublication) => Promise<void>,
+): Promise<RefreshSweepResult> {
   if (!fs.existsSync(knownMarketplacesPath())) return { ok: true, results: [] }
   const known = readKnownMarketplaces() as any
   const names = Object.keys(known).filter(n => known[n]?.autoUpdate !== false)
   const results: MarketplaceOutcome[] = []
+  let published = false
   for (const name of names) {
     let outcome: MarketplaceOutcome
     try {
-      const result = await refreshMarketplaceOnce(name)
+      const result = await refreshMarketplaceOnce(name, async publication => {
+        published = true
+        await review?.(publication)
+      })
       outcome = result.ok
         ? { name, ok: true, changed: result.changed }
         : { name, ok: false, error: result.error ?? 'Update failed' }
@@ -160,5 +168,6 @@ export async function refreshAllMarketplaces(window?: BrowserWindow): Promise<Re
       emitBridgeHookEvent('MarketplaceUpdated', { name })
     } catch { /* ignore */ }
   }
+  if (published) await reloadPlugins?.()
   return { ok: results.every(r => r.ok), results }
 }

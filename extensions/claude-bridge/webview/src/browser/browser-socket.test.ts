@@ -105,6 +105,28 @@ it('rejects credential-bearing or non-protocol URLs', () => {
     expect(() => createBrowserSocket({ url })).toThrow('Invalid workspace socket URL')
   }
 })
+it('handles the console send on this page and retires its owner without socket traffic', async () => {
+  vi.resetModules()
+  const { api, sockets } = fixture()
+  const { installBrowserApi, onBrowserConsoleRequest } = await import('../lib/webview-api')
+  installBrowserApi(api)
+  const { snd } = await import('../lib/bridge-transport')
+  sockets[0].open()
+  const stale = vi.fn(), current = vi.fn()
+  const off = onBrowserConsoleRequest(stale)
+  const close = onBrowserConsoleRequest(current)
+  off()
+  for (const id of [undefined, '', 1, 'active']) snd('bridge:open-console', id)
+  close()
+  snd('bridge:open-console', 'later')
+  expect(stale).not.toHaveBeenCalled()
+  expect(current.mock.calls).toEqual([['active']])
+  expect(sockets[0].sent).toEqual([])
+  snd('tab:switch', 'next')
+  expect(sockets[0].sent.map(row => JSON.parse(row))).toEqual([{ kind: 'send', channel: 'tab:switch', args: ['next'] }])
+  api.dispose()
+})
+
 it('settles pending invokes only through the private socket path and rejects lost calls', async () => {
   vi.resetModules()
   const listeners = new Map<string, (event: unknown) => void>()
@@ -176,4 +198,68 @@ it('a page kept in the back/forward cache suspends the same transport and resume
   api.postMessage({ kind: 'send', channel: 'test', args: [] })
   expect(sockets[1].sent).toHaveLength(1)
   api.dispose()
+})
+it('joins large replies before dispatch and validates the reconstructed frame', () => {
+  const { api, sockets, received } = fixture()
+  const socket = sockets[0]
+  socket.open()
+  const part = (index: number, data: string) =>
+    socket.receive(JSON.stringify({ kind: 'part', key: 'reply', count: 2, index, data }))
+  part(0, '{"kind":"event",')
+  expect(received).toEqual([])
+  part(1, '"channel":"chat"}')
+  expect(received).toEqual([{ kind: 'event', channel: 'chat' }])
+  expect(socket.close).not.toHaveBeenCalled()
+  part(0, '{"kind":"event",')
+  part(1, '"channel":0}')
+  expect(socket.close).toHaveBeenCalledWith(4002, 'Invalid host frame')
+  expect(received).toHaveLength(1)
+  api.dispose()
+})
+
+it('applies byte limits at the exact UTF-8 boundary even for mixed strings', () => {
+  const { api, sockets } = fixture()
+  const socket = sockets[0]
+  socket.open()
+  for (const value of ['abc', 'Привет', '東京', '🚀', 'a🚀б']) {
+    socket.bufferedAmount = 32 * 1024 * 1024 - new TextEncoder().encode(JSON.stringify(value)).length
+    api.postMessage(value)
+    socket.bufferedAmount++
+    expect(() => api.postMessage(value)).toThrow('output limit')
+  }
+  expect(socket.sent).toHaveLength(5)
+  api.dispose()
+})
+
+it('drops the partial reply and isolates failing listeners across a reconnect', () => {
+  const { api, sockets, received } = fixture()
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    api.onDisconnect(() => { throw new Error('disconnect') })
+    api.onHostMessage(() => { throw new Error('reconnect') })
+    const listener = vi.fn()
+    api.onHostMessage(listener)
+    sockets[0].open()
+    const part = (index: number, data: string) => JSON.stringify({ kind: 'part', key: 'k', count: 2, index, data })
+    sockets[0].receive(part(0, '{"kind":"event",'))
+    sockets[0].ended()
+    expect(sockets[0].onmessage).toBeNull()
+    vi.advanceTimersByTime(250)
+    sockets[1].open()
+    sockets[1].receive(part(1, '"channel":"old"}'))
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(received).toEqual([{ kind: 'event', channel: 'bridge:reconnected', args: [] }])
+    expect(report).toHaveBeenCalledTimes(2)
+  } finally {
+    api.dispose()
+    report.mockRestore()
+  }
+})
+
+it('does not schedule another connection when a disconnect listener disposes the client', () => {
+  const { api, sockets } = fixture()
+  api.onDisconnect(() => api.dispose())
+  sockets[0].open()
+  sockets[0].ended()
+  expect(vi.getTimerCount()).toBe(0)
 })

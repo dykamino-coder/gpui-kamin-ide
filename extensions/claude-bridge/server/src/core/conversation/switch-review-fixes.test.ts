@@ -250,6 +250,38 @@ describe('review fixes for feat/bridge-switch-record-in-history', () => {
     expect(manifest.segments[0]!.syncedTo).toBe(Buffer.byteLength(line1) + expectedExtra)
   })
 
+  it('closes the source transcript if the staged journal cannot be opened', () => {
+    const src = path.join(tmp, 'source.jsonl')
+    const dst = path.join(tmp, 'target.jsonl')
+    fs.writeFileSync(src, '')
+    appendSingleEngineSwitch(
+      src,
+      0,
+      buildSwitchEntry({
+        from: { engine: 'claude', model: 'sonnet' },
+        to: { engine: 'claude', model: 'opus', label: 'opus' },
+        sessionId: 's1',
+      }),
+    )
+    const open = fs.openSync
+    const failure = new Error('cannot open staged output')
+    let sourceFd: number | undefined
+    const spy = vi.spyOn(fs, 'openSync').mockImplementation((name, flags, mode) => {
+      if (flags === 'w') throw failure
+      const fd = open(name, flags, mode)
+      if (name === src) sourceFd = fd
+      return fd
+    })
+    try {
+      expect(() => seedUnifiedLog(dst, src)).toThrow(failure)
+      expect(sourceFd).toBeDefined()
+      expect(() => fs.fstatSync(sourceFd!)).toThrow(expect.objectContaining({ code: 'EBADF' }))
+      expect(fs.existsSync(dst)).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('6: seedUnifiedLog streams >128KB transcripts with sidecar switches and drops torn tail', () => {
     const src = path.join(tmp, 'big.jsonl')
     const dst = path.join(tmp, 'seeded.jsonl')

@@ -10,6 +10,7 @@ import { mcpStartup } from './main/mcp/startup'
 import * as vscode from "vscode"
 import path from "node:path"
 import { Console } from "node:console"
+import { randomUUID } from 'node:crypto'
 import { ResyncTracker } from "./resync-tracker"
 import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
@@ -27,10 +28,11 @@ import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
-import type { HostFrame } from "../../workspace/src/protocol"
+import type { DeliveryScope, HostFrame } from "../../workspace/src/protocol"
 import { ViewOutbox } from "../../workspace/src/view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
+import { projectForChat } from "../../webview/shared/chat-preview"
 import { projectForTools } from "../../webview/shared/tools-projection"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
@@ -44,12 +46,11 @@ import { registerMonitorsIPC } from "./main/ipc/monitors"
 import { setMonitorsWindow, startMonitorsForTab, stopMonitorsForTab } from "./main/plugin-monitors"
 import { pluginLspManager, setPluginLspProjectResolver } from "./main/plugin-lsp"
 import { resetSyncTimers, syncUserData } from "./main/sync/sync-client"
-import { installConsoleCapture } from "./main/error-log"
-import { cancelTabQuestions, setupUiTools, updateUiToolsWindow } from "./main/mcp/tools/ui-tools"
+import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "./main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "./main/notifications/toast-window"
 import { setPermissionStorageDir } from "./main/mcp/permission-manager"
 import { McpServerManager } from "./main/mcp/manager"
-import { probeHostDeclaration, USER_MACHINE_TRAITS, type HostDeclaration, type HostTraits } from "./main/mcp/host-declaration"
+import { probeHostDeclaration, USER_MACHINE_TRAITS, HostToolCatalog, type HostTraits } from "./main/mcp/host-declaration"
 import { setExternalMcpManager } from "./main/mcp/executor"
 import { registerShimWindow, unregisterShimWindow } from "@kaminide/host-compat"
 import { setHookEmitConfigStore } from "./main/hooks/emit-bridge-event"
@@ -60,14 +61,15 @@ import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary 
 import { InvokeDiagnostics } from './invoke-diagnostics'
 import { initBridgeState } from './main/bridge-state'
 import { eventForView, type QueueEntry } from '../../webview/shared/submission-queue'
-import { postsFor } from './webview-parts'
+import { postsFor } from '../../browser-client/src/message-parts'
 
 /** KaminIDE gives up on a post its page did not acknowledge after 10 s; a
  *  refusal that took about that long is that deadline. */
 const ACK_WAIT_MS = 9_000
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
-import type { AgentEngine, StartState } from './shared/types'
+import type { StartState } from './shared/types'
+import { isModelSelection } from '../../webview/shared/agent-preferences'
 
 // The global console is captured into logs:entry. Reporting a failed delivery
 // there would send another failing delivery, including asynchronous refusals.
@@ -132,7 +134,7 @@ const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:outpu
  *  shows them inside its chat page, attached as `shell`). An MCP server writing
  *  to stderr kept them flowing to the chat and tools panels, ahead of a chat's
  *  history, while nothing showed them. */
-const CUSTOMIZE_ONLY_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"])
+const CUSTOMIZE_ONLY_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"])
 /** Frames from before a restart that a repeat cannot change (see replayed()). */
 const REPLAYABLE_CHANNELS = new Set<string>(["pty-submit-text", "workspace:draft:update"])
 
@@ -190,19 +192,18 @@ export class BridgeHost {
     return true
   }
 
-  /** The frame as a view of its role reads it: a tools panel gets the part of a
-   *  transcript batch it reads, projected once per frame for all of them. */
-  private toolsFrames?: WeakMap<object, Record<string, unknown>>
+  private projectedFrames?: Partial<Record<WebviewRole, WeakMap<object, Record<string, unknown>>>>
   private forView<F extends Record<string, unknown>>(view: vscode.Webview, frame: F): F {
-    if (frame.channel !== 'jsonl-entries' || this.webviewRoles.get(view) !== 'tools' || !Array.isArray(frame.args)) return frame
-    const cache = this.toolsFrames ??= new WeakMap()
-    let shown = cache.get(frame)
-    if (!shown) {
-      const [tabId, entries, ...rest] = frame.args as unknown[]
-      shown = { ...frame, args: [tabId, Array.isArray(entries) ? projectForTools(entries) : entries, ...rest] }
-      cache.set(frame, shown)
-    }
-    return shown as F
+    if (frame.channel !== 'jsonl-entries' || !Array.isArray(frame.args) || !Array.isArray(frame.args[1])) return frame
+    const role = this.webviewRoles.get(view) ?? 'chat'
+    const cache = (this.projectedFrames ??= {})[role] ??= new WeakMap()
+    const cached = cache.get(frame)
+    if (cached) return cached as F
+    const [id, rows, ...rest] = frame.args
+    const entries = role === 'tools' ? projectForTools(rows) : projectForChat(rows)
+    const shown = entries === rows ? frame : { ...frame, args: [id, entries, ...rest] }
+    cache.set(frame, shown)
+    return shown
   }
 
   /** A page's first message: it listens now. What it missed while loading and
@@ -224,68 +225,63 @@ export class BridgeHost {
   private disposed = false
   private readonly mcpStartup: ReturnType<typeof mcpStartup>
   private cancelMarketplaceStartup: (() => void) | undefined
+  private readonly releaseLogs: () => void
   private readonly sink: BrowserWindow
   private readonly event: { sender: WebContents }
   private readonly tabManager: TabManager
 
-  // ── Системные команды (правило: ВСЁ системное тестируемо через
-  // executeCommand). Тонкие обёртки над активной вкладкой; регистрируются
-  // в index.ts как claude-bridge.*. ─────────────────────────────
-  private activeConn() {
+  // Commands registered in index.ts target only the active tab.
+  private activeTarget(expectedTabId?: unknown) {
     const id = this.tabManager.getActiveTabId()
+    return expectedTabId === undefined || expectedTabId === id ? id : null
+  }
+  private activeConn(expectedTabId?: unknown) {
+    const id = this.activeTarget(expectedTabId)
     return id ? { id, conn: this.tabManager.getConnection(id) } : null
   }
-  cmdSendMessage(text: string): boolean {
-    const a = this.activeConn()
-    if (!a?.conn) return false
-    // submitText, НЕ сырой `text\r`: сервер оборачивает вставку в bracketed
-    // paste и жмёт Enter после затишья эха. Сырой `\r` в конце вставки Ink
-    // трактует как перевод строки ВНУТРИ пасты — сообщение оставалось стоять
-    // в инпуте CLI неотправленным (поймано e2e-прогоном Session 6).
-    a.conn.submitText(text)
-    return true
+  cmdSendMessage(text: string, expectedTabId?: unknown): boolean {
+    const a = this.activeConn(expectedTabId)
+    if (!a?.conn || a.conn.isIdentityHeld()) return false
+    return this.tabManager.submitText(a.id, text, randomUUID())
   }
   cmdRegenerateTitle(tabId: string): boolean {
-    if (!this.tabManager.getTab(tabId)) return false
-    this.tabManager.submitText(tabId, '/rename')
+    if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false
+    return this.tabManager.submitText(tabId, '/rename')
+  }
+  cmdChangeModel(model: string, engine?: unknown, expectedTabId?: unknown): boolean {
+    const a = this.activeConn(expectedTabId)
+    if (!a?.conn || !isModelSelection(model, engine)) return false
+    this.tabManager.changeModel(a.id, model, engine)
     return true
   }
-  cmdChangeModel(model: string, engine?: AgentEngine): boolean {
-    const a = this.activeConn()
+  cmdChangeEffort(effort: string, expectedTabId?: unknown): boolean {
+    const a = this.activeConn(expectedTabId)
     if (!a?.conn) return false
-    a.conn.changeModel(model, engine)
-    return true
+    return this.tabManager.changeEffort(a.id, effort)
   }
-  cmdChangeEffort(effort: string): boolean {
-    const a = this.activeConn()
+  cmdInterrupt(expectedTabId?: unknown): boolean {
+    const a = this.activeConn(expectedTabId)
     if (!a?.conn) return false
-    a.conn.changeEffort(effort)
+    this.tabManager.interruptSession(a.id)
     return true
   }
-  cmdInterrupt(): boolean {
-    const a = this.activeConn()
-    if (!a?.conn) return false
-    a.conn.sendInput('\x03')
-    return true
-  }
-  cmdGetSessionInfo(): { tabId: string; status: string; model: string | null; effort: string | null; engine: string } | null {
+  cmdGetSessionInfo() {
     const a = this.activeConn()
     if (!a?.conn) return null
+    const { status, resumeNotFound } = a.conn.getExtendedState()
     return {
-      tabId: a.id,
-      status: a.conn.getExtendedState().status,
-      model: a.conn.lastModel,
+      tabId: a.id, status, resumeNotFound: resumeNotFound === true && status === 'error',
+      model: a.conn.getLastModel(),
       effort: a.conn.lastEffort,
       engine: a.conn.getEngine(),
     }
   }
-  cmdSetPermissionMode(mode: string): boolean {
-    const a = this.activeConn()
-    if (!a?.conn) return false
-    return a.conn.selectPermissionMode(mode)
+  cmdSetPermissionMode(mode: string, expectedTabId?: unknown): boolean {
+    const a = this.activeConn(expectedTabId)
+    return a?.conn?.selectPermissionMode(mode) ?? false
   }
-  cmdCloseSession(): boolean {
-    const id = this.tabManager.getActiveTabId()
+  cmdCloseSession(expectedTabId?: unknown): boolean {
+    const id = this.activeTarget(expectedTabId)
     if (!id) return false
     this.tabManager.closeTab(id)
     return true
@@ -306,8 +302,7 @@ export class BridgeHost {
      *  names its workspace and keeps the delivery state by tab in its own
      *  storage, restored at once (`restoreDelivery`). */
     ledgers?: { root: string; submissions: SubmissionStorage }
-    /** Its pages take a bounded post (KaminIDE: 1 MiB): a larger frame goes in
-     *  parts (webview-parts.ts), joined by the page's transport. */
+    /** Split frames larger than a KaminIDE page post (1 MiB). */
     partedPosts?: boolean
   }) {
     this.partedPosts = !!opts?.partedPosts
@@ -347,12 +342,15 @@ export class BridgeHost {
     })
 
     const getUserCwd = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null
+    const keptNotice = (tabId: string, update: Record<string, unknown>) => this.broadcast('session:submission', tabId, update)
     const ctx = {
       configStore: this.configStore,
       getTabManager: () => this.tabManager,
       getMainWindow: () => this.sink as unknown as BrowserWindow,
-      getUserCwd,
-      forgetDeliverySessions: () => this.forgetDeliverySessions(),
+      getUserCwd, forgetDeliverySessions: () => this.forgetDeliverySessions(),
+      claimedRestore: (tabId: string, id: string) => {
+        if (this.submissions?.keptDraft(tabId, id)) keptNotice(tabId, { id, state: 'cancelled', rejected: true, kept: null })
+      },
     }
 
     // External MCP servers (Connectors panel): the manager owns discovery +
@@ -375,20 +373,19 @@ export class BridgeHost {
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast('workspace:draft:state', id, state),
       tabIds: () => this.tabManager.listTabs().map(tab => tab.id),
+      savedRestore: (tabId, id) => this.submissions?.keptDraft(tabId, id),
       claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
       notice: (tabId, text) => this.broadcast('workspace:draft:notice', tabId, text),
       keepRestore: (tabId, id, draft) => this.tabManager.keepRestore(tabId, id, draft),
-      keptNotice: (tabId, update) => this.broadcast('session:submission', tabId, update),
+      keptNotice,
       root: opts?.ledgers?.root,
     })
     const submissions = this.submissions = new NativeSubmissions({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       publish: (channel, ...args) => this.broadcast(channel, ...args),
-      entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
-      chat: (tabId) => drafts.chat(tabId),
-      // The local mirror of the chat: a restored receipt it already shows is
-      // settled before any view reads "delivery is uncertain".
+      entries: (tabId) => this.tabManager.getConnection(tabId)?.getChatEntries() ?? [],
+      chat: (tabId) => drafts.chat(tabId), returned: drafts.returned,
       transcriptOnDisk: async (tabId) =>
         ((await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
       attach: (tabId) => this.tabManager.attachDormant(tabId),
@@ -398,8 +395,8 @@ export class BridgeHost {
     bindSentDrafts(submissions, drafts)
     ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
       if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
-      drafts.forgetSent(tabId)
       submissions.dismissQueue(tabId, ids)
+      drafts.forgetSent(tabId)
     })
     // A view holds only a preview of a long message: the whole when the user
     // edits it or takes it back.
@@ -409,7 +406,7 @@ export class BridgeHost {
     registerHooksIPC({ configStore: this.configStore })
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
-      openUrlInBrowser: async (url: string) => { await vscode.env.openExternal(vscode.Uri.parse(url)) },
+      openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
     })
     // Plugin monitors (long-running plugin-declared processes). Start a tab's
     // monitors after its bridge session authenticates; stop them on close.
@@ -460,10 +457,9 @@ export class BridgeHost {
     }
     // Plugins + marketplace (install/uninstall/clone/browse). Runtime refresh
     // updates sync metadata, MCP servers and per-session host monitors.
-    registerPluginsIPC({ reloadPluginRuntime })
-    this.cancelMarketplaceStartup = registerMarketplaceIPC(() => this.sink)
-    installConsoleCapture()
-    registerLogsIPC(() => this.sink)
+    const reloadPlugins = registerPluginsIPC({ reloadPluginRuntime })
+    this.cancelMarketplaceStartup = registerMarketplaceIPC(() => this.sink, reloadPlugins)
+    this.releaseLogs = registerLogsIPC(this.sink)
     registerSyncIPC({
       configStore: this.configStore,
       getProjectPaths: () => {
@@ -485,11 +481,10 @@ export class BridgeHost {
     ConnectionManager.getExternalToolSchemas = buildPayload
     // Declare what this host can execute (registered tools minus the ones with
     // no shell, git or preview behind them); the connection caches the result.
-    ConnectionManager.hostDeclaration = undefined
-    ConnectionManager.getHostDeclaration = async (): Promise<HostDeclaration> => {
+    ConnectionManager.hostTools = new HostToolCatalog(async () => {
       const { getRegisteredTools } = await import("./main/mcp/tool-registry")
       return probeHostDeclaration(getRegisteredTools(), opts?.hostTraits ?? USER_MACHINE_TRAITS)
-    }
+    })
     // The user's standing instructions ride every session:create/resume and are
     // APPENDED server-side to the technical prompt. Read through the store on
     // each session so an edit takes effect on the next one, and so it follows
@@ -543,10 +538,10 @@ export class BridgeHost {
 
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
     setupUiTools(this.sink, () => this.tabManager.getActiveTabId(),
-      tabId =>this.tabManager.getConnection(tabId)?.finishPlanMode(),
+      tabId => planApprovalFor(() => this.tabManager.getConnection(tabId)),
       tabId => this.tabManager.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false)
 
-    // The sidebar asks to reveal the center chat panel when a session activates.
+    ipcMain.on('toolusage:open', (_event, name: unknown) => this.openToolUsage(name))
     if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id: string) => {
       if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.hasConsole()) {
         opts.onOpenPermissionConsole?.(id)
@@ -584,7 +579,6 @@ export class BridgeHost {
     // в resolveWebviewView (setVisible(true)) тут же превратит это в resync.
     // A page attached until ready asks for its transcripts itself when it loads.
     if (role !== "customize" && !opts?.untilReady) this.resync.markStale(webview)
-    updateUiToolsWindow(this.sink)
     const sub = webview.onDidReceiveMessage((raw) => this.onMessage(raw as InboundMessage, webview))
     return {
       dispose: () => {
@@ -625,19 +619,19 @@ export class BridgeHost {
   /** What a view that lost everything gets back besides its transcript: the
    *  questions still waiting, every message's delivery state and the latest
    *  state of each chat (activity, usage, title, MCP calls still waiting). */
-  catchUpFrames(): Array<{ channel: string; args: unknown[] }> {
-    const latest = this.deliverySnapshot().flatMap((frame) =>
+  catchUpFrames(scope?: DeliveryScope): Array<{ channel: string; args: unknown[] }> {
+    const latest = this.deliverySnapshot(scope).flatMap((frame) =>
       typeof frame.channel === 'string' && !QUESTION_CHANNELS.has(frame.channel)
         ? [{ channel: frame.channel, args: Array.isArray(frame.args) ? frame.args : [] }]
         : [],
     )
-    return [...this.openQuestions(), ...latest]
+    return scope && 'receipts' in scope ? latest : [...this.openQuestions(), ...latest]
   }
 
   /** Every message's delivery state, the latest state of each chat and the
    *  questions still waiting, as frames for a view that lost everything. */
-  deliverySnapshot(): HostFrame[] {
-    return this.submissions?.snapshot() ?? []
+  deliverySnapshot(scope?: DeliveryScope): HostFrame[] {
+    return this.submissions?.snapshot(scope) ?? []
   }
 
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
@@ -655,10 +649,10 @@ export class BridgeHost {
    *  role that renders the channel), in order, paced by what each view takes.
    *  The catch-up of a revealed view goes here instead of to every view; live
    *  events sent after it wait behind it in the view's queue. */
-  catchUpSink(views: vscode.Webview[]): (channel: string, ...args: unknown[]) => void {
+  catchUpSink(views: vscode.Webview[], syncId?: number): (channel: string, ...args: unknown[]) => void {
     for (const view of views) this.viewFrames.forget(view)
     return (channel, ...args) => {
-      const msg = { kind: "event", channel, args } as HostFrame
+      const msg = { kind: "event", channel, args, ...(syncId === undefined ? {} : { syncId }) } as HostFrame
       for (const wv of views) {
         if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
         if (this.withheldWhileLoading(wv, true)) continue
@@ -760,6 +754,8 @@ export class BridgeHost {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.releaseLogs?.()
+    disposeUiTools(this.sink)
     this.folderSubscription?.dispose()
     this.cancelMarketplaceStartup?.()
     this.mcpStartup.dispose()
@@ -786,11 +782,10 @@ export class BridgeHost {
     this.post({ kind: "event", channel, args })
   }
 
-  /** Broadcast a host→renderer event to every attached webview — except the
-   *  heavy per-session streams, which are withheld from panels that render none
-   *  of the conversation (the customize sections). Skipping the send avoids the
-   *  per-panel structured-clone on the host thread; the webview side (role-gated
-   *  useBridgeListeners) is the belt to this suspenders. */
+  readonly openToolUsage = (name: unknown): void => {
+    if (typeof name === 'string' && name.trim()) this.broadcast('toolusage-open', name)
+  }
+
   // Views whose last delivery was refused: they are sent no console output.
   private deliveryFailures?: Set<vscode.Webview>
   // One resync per view at a time, judged as a whole (view-resyncs.ts): the
@@ -858,7 +853,6 @@ export class BridgeHost {
     }
   }
 
-  /** Whether a view of this role renders the channel at all. */
   /** What a page gets of a frame: receipts without the message text (the host
    *  ledgers keep it; a status change must not cost the size of the message),
    *  and on a host that bounds posts any frame over one post in parts, in
@@ -870,6 +864,7 @@ export class BridgeHost {
     const shown = frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args)
       ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame
     const posts = this.partedPosts ? postsFor(shown) : [shown]
+    if (!posts.length) return false
     const tails = (this.partedTails ??= new WeakMap())
     const before = tails.get(view)
     if (!before && posts.length === 1) return this.postOne(view, frame, posts[0], posts.length)
@@ -909,16 +904,17 @@ export class BridgeHost {
     return waitMs >= ACK_WAIT_MS ? 'deadline' : 'refused at once (quota or a failed document)'
   }
 
-  /** Whether a view needs this chat's console output: one that draws consoles,
-   *  or any page while the chat has no hooks (it guesses the prompt from it). */
+  /** Without hooks, pages infer prompt state from the console output. */
   private drawsConsole(wv: vscode.Webview, tabId: unknown): boolean {
     return this.consoleViews?.has(wv) === true || this.shellViews?.has(wv) === true || this.viewFrames.outputNeeded(tabId)
   }
 
+  needsTranscript(view: vscode.Webview): boolean { return this.renders(view, 'jsonl-entries') }
   private renders(wv: vscode.Webview, channel: string): boolean {
     const role = this.webviewRoles.get(wv)
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
     if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
+    if (this.consoleViews?.has(wv) && (channel.startsWith('jsonl-') || channel.startsWith('jsonl:'))) return false
     if (role === "tools" && channel === "jsonl-subagent-entries") return this.agentPanels?.has(wv) === true
     if (role !== "customize" && CUSTOMIZE_ONLY_CHANNELS.has(channel)) return this.shellViews?.has(wv) === true
     return true
@@ -1043,10 +1039,8 @@ export class BridgeHost {
   private post(msg: Record<string, unknown>): void {
     const channel = typeof msg.channel === "string" ? msg.channel : ""
     if (msg.kind === "event") {
-      // A refused message goes back into its chat's stored draft, here and not
-      // in a panel that may be closed (the browser host does the same).
-      this.drafts?.observe(msg as unknown as HostFrame)
-      this.submissions?.observe(msg as unknown as HostFrame)
+      if (!this.submissions || channel !== 'session:submission') this.drafts?.observe(msg)
+      if (this.submissions?.observe(msg, this.drafts) === false) return
     }
     // A card a hidden view missed is caught up from the open questions.
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
@@ -1110,7 +1104,7 @@ export class BridgeHost {
       // late report from its terminal must not make a CLI wait for it again.
       if (msg.channel === "pty-drawn" && args[1] !== null
         && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return
-      // An answer on its way also keeps its card out of the next catch-up.
+      if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
       if (!this.acceptSubmission(msg.channel, args)) return
       // `view` names the sender for handlers that track views (console flow);
       // `to` answers that view alone, behind what it was sent before; `replay`

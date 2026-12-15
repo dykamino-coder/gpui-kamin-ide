@@ -29,6 +29,7 @@ export const PERMISSION_OPTIONS = [
   },
 ] as const
 
+export type PermissionDecision = 'allow_once' | 'allow_session' | 'always' | 'deny'
 export type ChatPermissionPolicy = (typeof PERMISSION_OPTIONS)[number]['value']
 
 /** Durable intent, distinct from the engine's last applied receipt. */

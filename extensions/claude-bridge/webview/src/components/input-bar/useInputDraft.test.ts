@@ -15,7 +15,7 @@ vi.mock('preact/hooks', () => ({
   useCallback: <T extends (...args: never[]) => unknown>(callback: T) => callback,
 }))
 vi.mock('../../lib/storage', () => ({
-  storage: {
+  storage: { batch: (apply: () => void) => apply(),
     getItem: (key: string) => mocked.values.get(key) ?? null,
     setItem: mocked.setItem,
     removeItem: mocked.removeItem,

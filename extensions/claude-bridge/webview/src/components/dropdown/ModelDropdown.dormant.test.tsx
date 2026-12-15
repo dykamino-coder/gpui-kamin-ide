@@ -75,6 +75,22 @@ describe('a dormant chat shows its own model', () => {
     expect(label({}, [{ type: 'user', uuid: 'u' }])).toBe('Opus 5.5')
   })
 
+  it('uses the last switch before the new model answers, even within one engine', () => {
+    const switched = { type: 'system', subtype: 'engine_switch', engine: 'codex', model: 'gpt-6.3-astra' }
+    const history = [answer('claude-haiku-5-5'), switched, answer('<synthetic>')]
+    expect(label({ engine: 'codex' }, history)).toBe('GPT-6.3-Astra')
+    expect(label({ engine: 'codex' }, [...history, { ...switched, model: 'gpt-6.2-sol' }])).toBe('GPT-6.2-Sol')
+    expect(label({ engine: 'codex' }, [...history, answer('gpt-6.2-sol')])).toBe('GPT-6.2-Sol')
+  })
+
+  it('does not borrow a model from another engine when replay is incomplete', () => {
+    const old = { ...answer('claude-haiku-5-5'), engine: 'claude' }
+    const switched = { type: 'system', subtype: 'engine_switch', engine: 'codex', model: null }
+    expect(label({ engine: 'codex' }, [old])).toBe('ChatGPT')
+    expect(label({ engine: 'codex' }, [answer('claude-haiku-5-5'), switched])).toBe('ChatGPT')
+    expect(label({ engine: 'claude' }, [old, { ...switched, model: 'gpt-6.3-astra' }])).toBe('Opus 5.5')
+  })
+
   it('lets the model the connection reports win over the history', () => {
     expect(label({ model: 'claude-sonnet-5-5' }, [answer('claude-haiku-5-5')])).toBe('Sonnet 5.5')
   })

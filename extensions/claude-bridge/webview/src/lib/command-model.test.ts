@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { busyOf, previewEntry, quiescenceKey, waitingCount, type BridgeState } from './command-model'
 
 const base: BridgeState = {
+  connectionStatus: 'connected',
   activeTabId: 't1', boundTabId: 't1', mcpLoading: false, promptReady: true,
   working: false, replayPct: null, entryCount: 10, segmentCount: 2,
   activeSegment: 1, archived: false, settling: false, compacting: false, busy: false, queued: 0,
@@ -31,6 +32,7 @@ describe('previewEntry', () => {
 describe('quiescenceKey', () => {
   it('changes when the view rebuilds', () => {
     const before = quiescenceKey(base)
+    expect(quiescenceKey({ ...base, connectionStatus: 'connecting' })).not.toBe(before)
     expect(quiescenceKey({ ...base, entryCount: 11 })).not.toBe(before)
     expect(quiescenceKey({ ...base, segmentCount: 3 })).not.toBe(before)
     expect(quiescenceKey({ ...base, boundTabId: 't2' })).not.toBe(before)
@@ -67,6 +69,7 @@ describe('waitingCount', () => {
     const held = [
       { id: 'a', state: 'read' },
       { id: 'b', state: 'sending' },
+      { id: 'committed', state: 'native', committed: true },
       { id: 'c', state: 'queued', rejected: true },
       { id: 'd', state: 'queued', localResponse: { text: 'ok' } },
     ]

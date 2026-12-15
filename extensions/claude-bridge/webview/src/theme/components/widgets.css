@@ -1,5 +1,6 @@
 /* ─── Input Bar ──────────────────────────────── */
 .input-bar {
+  position: relative;
   display: flex;
   flex-direction: column;
   padding: 0 var(--chat-pad-x) var(--chat-pad-x);
@@ -12,6 +13,7 @@
   box-sizing: border-box;
 }
 .input-wrapper {
+  container: composer / inline-size;
   display: flex;
   flex-direction: column;
   background: var(--bg-surface);
@@ -152,7 +154,7 @@
   line-height: var(--lh-base);
   overflow-y: auto;
 }
-#prompt-input::placeholder { color: var(--text-disabled); }
+#prompt-input::placeholder { white-space: nowrap; text-overflow: ellipsis; color: var(--text-disabled); }
 .input-textarea-row {
   display: flex;
   align-items: flex-end;
@@ -189,6 +191,18 @@
 }
 .input-control-select:hover { background: var(--bg-overlay); color: var(--text-primary); }
 .input-control-select:focus { background: var(--text-disabled); color: var(--text-primary); }
+
+@container composer (max-width: 460px) {
+  #input-controls { flex-wrap: nowrap; padding-inline: var(--space-2); gap: 4px; }
+  #input-controls .perm-trigger { font-size: var(--fs-xs); padding-inline: 4px; gap: 4px; min-height: 28px; }
+  #input-controls .input-controls-spacer:empty { flex-basis: 0; }
+  #input-controls .perm-trigger-owner { display: none; }
+  #input-controls .perm-trigger-secondary { color: var(--text-secondary); }
+}
+@container composer (max-width: 350px) {
+  #input-controls .perm-trigger-secondary { display: none; }
+  #input-controls .perm-trigger { gap: 3px; }
+}
 
 /* ─── Custom Permissions Dropdown ────────── */
 .perm-dropdown { position: relative; display: inline-block; max-width: 100%; min-width: 0; }

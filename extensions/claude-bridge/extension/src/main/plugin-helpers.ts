@@ -1,5 +1,5 @@
-// Shared helpers for plugin-sourced listings (skills, agents, commands, etc.).
-//
+import { PluginScan } from './plugins/scan'
+import type { PluginCatalog } from './plugins/catalog'
 // These mirror how the Claude CLI reads the same files, so our IPC handlers
 // expose the identical feature surface to the renderer. Keeping the logic in
 // one place avoids drift between `skills:list`, `agents:list` and any future
@@ -7,6 +7,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readJsonObject } from './json-settings'
 import os from 'os'
 import YAML from 'yaml'
 
@@ -197,32 +198,12 @@ export function matchYamlField(fm: string, key: string): string | undefined {
  *  parsed manifest object or null on missing / malformed JSON. */
 export async function readPluginManifest(pluginRoot: string): Promise<any | null> {
   const manifestPath = path.join(pluginRoot, '.claude-plugin', 'plugin.json')
-  let raw: string
-  try { raw = await fs.promises.readFile(manifestPath, 'utf-8') } catch { return null }
-  try { return JSON.parse(raw) } catch { return null }
+  try { return JSON.parse((await fs.promises.readFile(manifestPath, 'utf-8')).replace(/^\uFEFF/, '')) }
+  catch { return null }
 }
 
-/** Read the plugin's entry from its configured marketplace catalog. Claude
- * Code allows manifest component fields on this entry as well as in
- * `.claude-plugin/plugin.json`, so harness discovery must not treat the local
- * manifest as the only source of truth. */
-export async function readMarketplacePluginEntry(pluginName: string, marketplace: string): Promise<any | null> {
-  if (!pluginName || !marketplace || marketplace === 'local') return null
-  try {
-    const known = JSON.parse(await fs.promises.readFile(
-      path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json'),
-      'utf-8',
-    ))
-    const root = known?.[marketplace]?.installLocation
-    if (typeof root !== 'string') return null
-    const catalog = JSON.parse(await fs.promises.readFile(path.join(root, '.claude-plugin', 'marketplace.json'), 'utf-8'))
-    const entry = Array.isArray(catalog?.plugins)
-      ? catalog.plugins.find((candidate: any) => candidate?.name === pluginName)
-      : null
-    return entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : null
-  } catch {
-    return null
-  }
+export function readMarketplacePluginEntry(pluginName: string, marketplace: string) {
+  return new PluginScan().entry(pluginName, marketplace)
 }
 
 function mergeDeclaration(entryValue: unknown, manifestValue: unknown): unknown {
@@ -284,11 +265,11 @@ export function mergePluginDeclarations(
 export async function readEffectivePluginManifest(
   pluginRoot: string,
   pluginName: string,
-  marketplace: string,
+  marketplace: string, catalog?: PluginCatalog | PluginScan,
 ): Promise<Record<string, any>> {
   const [entry, manifest] = await Promise.all([
-    readMarketplacePluginEntry(pluginName, marketplace),
-    readPluginManifest(pluginRoot),
+    catalog && marketplace !== 'local' ? catalog.entry(pluginName, marketplace) ?? null : readMarketplacePluginEntry(pluginName, marketplace),
+    catalog instanceof PluginScan ? catalog.manifest(pluginRoot, readPluginManifest) : readPluginManifest(pluginRoot),
   ])
   return mergePluginDeclarations(pluginRoot, pluginName, entry, manifest)
 }
@@ -303,7 +284,7 @@ export function readEffectivePluginManifestSync(
   let manifest: Record<string, any> | null = null
   let entry: Record<string, any> | null = null
   try {
-    manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, '.claude-plugin', 'plugin.json'), 'utf-8'))
+    manifest = readJsonObject(path.join(pluginRoot, '.claude-plugin', 'plugin.json'))
   } catch { /* optional local manifest */ }
   if (marketplace && marketplace !== 'local') {
     try {
@@ -412,7 +393,7 @@ export function selectPluginNamespaceWinners(
  *  yourself — different CLI versions lay them out differently (cache/ vs
  *  marketplaces/external_plugins/ vs marketplaces/plugins/mcp/), and this
  *  helper normalises over all of them by trusting `installPath`. */
-export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }): Promise<InstalledPlugin[]> {
+export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, catalog?: PluginCatalog | PluginScan): Promise<InstalledPlugin[]> {
   const [installedMap, enabled] = await Promise.all([
     loadInstalledPluginsMap(workspace),
     loadEnabledPluginsMap(),
@@ -427,7 +408,9 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }):
     }
   }
   const out: InstalledPlugin[] = []
+  const signal = catalog instanceof PluginScan ? catalog.signal : undefined
   for (const [key, entry] of installedMap) {
+    signal?.throwIfAborted()
     if (enabled.get(key) === false) continue
     if (!entry.installPath) continue
     let exists = false
@@ -441,7 +424,8 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }):
     // from the marketplace entry (which itself wins over plugin.json) keeps
     // externally-installed opt-in plugins inert until the user enables them.
     if (!enabled.has(key)) {
-      const manifest = await readEffectivePluginManifest(entry.installPath, name, marketplace)
+      const manifest = await readEffectivePluginManifest(entry.installPath, name, marketplace, catalog)
+      signal?.throwIfAborted()
       if (manifest.defaultEnabled === false) continue
     }
     out.push({ name, marketplace, key, installPath: entry.installPath })

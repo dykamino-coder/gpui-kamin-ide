@@ -22,6 +22,7 @@ const settings: HookSettings = {
   PostCompact: [{ hooks: [command('after-any')] }],
   SubagentStart: [{ matcher: 'reviewer', hooks: [command('reviewer-start')] }],
   SubagentStop: [{ hooks: [command('any-stop')] }],
+  TeammateIdle: [{ hooks: [command('idle')] }],
   Notification: [{ matcher: 'permission_prompt', hooks: [command('permission')] }],
   UserPromptSubmit: [{ hooks: [command('prompt')] }],
 }

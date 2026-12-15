@@ -68,19 +68,39 @@ pub const KNOWN_WEBVIEWS: &[&str] = &[
     "claudeBridgeConsoleView",
 ];
 
-/// Contributed Customize webview IDs.
-pub(crate) fn dynamic_webviews() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
-    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-        std::sync::OnceLock::new();
-    S.get_or_init(Default::default)
-}
+// Registration permits routing. Only views requested by the UI or the
+// activity bar should reconnect automatically after a host restart.
+static DYNAMIC: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> =
+    std::sync::LazyLock::new(Default::default);
 
 pub fn register_dynamic_webview(id: &str) {
-    dynamic_webviews().lock().unwrap().insert(id.to_string());
+    DYNAMIC.lock().unwrap().entry(id.into()).or_default();
 }
 
 pub fn webview_known(id: &str) -> bool {
-    KNOWN_WEBVIEWS.contains(&id) || dynamic_webviews().lock().unwrap().contains(id)
+    KNOWN_WEBVIEWS.contains(&id) || DYNAMIC.lock().unwrap().contains_key(id)
+}
+
+pub(super) fn mark_open(id: &str) {
+    if !KNOWN_WEBVIEWS.contains(&id)
+        && let Some(open) = DYNAMIC.lock().unwrap().get_mut(id)
+    {
+        *open = true;
+    }
+}
+
+pub(super) fn open_views() -> Vec<String> {
+    let views = DYNAMIC.lock().unwrap();
+    KNOWN_WEBVIEWS
+        .iter()
+        .map(|id| (*id).to_owned())
+        .chain(
+            views
+                .iter()
+                .filter(|(_, open)| **open)
+                .map(|(id, _)| id.clone()),
+        )
+        .collect()
 }
 
 /// Retry через RETRY_DELAY_MS только к тому же хосту; новый ведёт on_endpoint.

@@ -1,3 +1,4 @@
+import { clearFileCache } from '../utils/file-read-cache'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,7 +7,7 @@ vi.mock('./plugin-snapshot', () => ({
   buildPluginSnapshots: async () => ({}),
   scopedToolHookPlugins: async () => [],
 }))
-import { refreshComponents, syncUserData, syncProjectData } from './sync-client'
+import { readEntrypointMd, refreshComponents, syncUserData, syncProjectData } from './sync-client'
 
 let root: string | undefined
 afterEach(() => {
@@ -73,4 +74,99 @@ it('ordinary sync joins forced publication instead of racing it with an older up
   finish()
   await Promise.all([forced, ordinary])
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('collects fresh files once for all refreshes arriving during an older upload', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-refresh-order-'))
+  vi.spyOn(os, 'homedir').mockReturnValue(root)
+  const file = path.join(root, '.claude/skills/check/SKILL.md')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'before')
+  const uploaded: string[] = []
+  let uploading!: () => void
+  let release!: () => void
+  const started = new Promise<void>(resolve => { uploading = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    uploaded.push(JSON.parse(String(options.body)).skills['check/SKILL.md'])
+    if (uploaded.length === 1) { uploading(); await gate }
+    return { ok: true }
+  })
+  const first = refreshComponents('ws://test', root)
+  await started
+  fs.writeFileSync(file, 'after')
+  const later = Array.from({ length: 10 }, () => refreshComponents('ws://test', root!))
+  release()
+  await Promise.all([first, ...later])
+  expect(uploaded.map(text => text.split('\n')[0])).toEqual(['before', 'after'])
+})
+
+it('shares user collection across simultaneous projects and keeps project publications separate', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-refresh-scopes-'))
+  vi.spyOn(os, 'homedir').mockReturnValue(root)
+  const uploads: string[] = []
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    uploads.push(JSON.parse(String(options.body)).projectPath ?? 'user')
+    return { ok: true }
+  })
+  const projects = ['a', 'b', 'c'].map(p => path.join(root!, p))
+  await Promise.all([...projects, ...projects].map(p => refreshComponents('ws://test', root!, p)))
+  expect(uploads.sort()).toEqual(['user', ...projects].sort())
+})
+
+it('bounds parallel work across a wide tree of nested commands and retains all paths', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-refresh-tree-'))
+  vi.spyOn(os, 'homedir').mockReturnValue(root)
+  const files = Array.from({ length: 96 }, (_, i) => 'group-' + i + '/sub/test.md')
+  for (const file of files) {
+    const full = path.join(root, '.claude/commands', file)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, 'body')
+  }
+  let active = 0
+  let peak = 0
+  const read = fs.promises.open
+  vi.spyOn(fs.promises, 'open').mockImplementation(async (file, options) => {
+    if (!String(file).endsWith('test.md')) return read(file, options)
+    peak = Math.max(peak, ++active)
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      return await read(file, options)
+    } finally {
+      active--
+    }
+  })
+  const result = await readEntrypointMd(path.join(root, '.claude/commands'), 'commands')
+  expect(Object.keys(result).sort()).toEqual(files.sort())
+  expect(peak).toBeGreaterThan(0)
+  expect(peak).toBeLessThanOrEqual(16)
+})
+
+it('sends byte-identical file maps when disk operations finish in opposite orders', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-refresh-order-'))
+  vi.spyOn(os, 'homedir').mockReturnValue(root)
+  const commands = path.join(root, '.claude/commands')
+  fs.mkdirSync(commands, { recursive: true })
+  for (const file of ['a.md', 'z.md']) fs.writeFileSync(path.join(commands, file), file)
+  const uploads: string[] = []
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    uploads.push(String(options.body))
+    return { ok: true }
+  })
+  for (const last of ['a.md', 'z.md']) {
+    let release!: () => void
+    const otherDone = new Promise<void>(resolve => { release = resolve })
+    const read = fs.promises.open
+    const reader = vi.spyOn(fs.promises, 'open').mockImplementation(async (file, options) => {
+      if (String(file) === path.join(commands, last)) await otherDone
+      const body = await read(file, options)
+      if (path.dirname(String(file)) === commands) setImmediate(release)
+      return body
+    })
+    clearFileCache()
+    await refreshComponents('ws://test', root)
+    reader.mockRestore()
+  }
+  expect(uploads).toHaveLength(2)
+  expect(uploads[0]).toEqual(uploads[1])
 })

@@ -121,7 +121,8 @@ describe('ModelDropdown unified effort level', () => {
 
     expect(effortPanel().hidden).toBe(false)
     expect(effortPanel().textContent).toContain('Higher effort gives more thorough answers')
-    expect(effortItem('High')?.querySelector('.perm-option-badge')?.textContent).toBe('Recommended')
+    expect(effortItem('Medium')?.querySelector('.perm-option-badge')?.textContent).toBe('Recommended')
+    expect(effortItem('High')?.querySelector('.perm-option-badge')).toBeNull()
     expect(effortItem('Max')?.textContent).toContain('uses significantly more of your limit')
 
     await act(() => effortItem('Medium')!.click())

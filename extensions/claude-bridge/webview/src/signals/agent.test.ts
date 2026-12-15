@@ -29,10 +29,25 @@ const gpt = {
 
 describe('agent engine signals', () => {
   beforeEach(() => {
+    engineAuth.value = null
     engineCatalogs.value = {}
     catalogsLoading.value = new Set()
     engines.value = KNOWN_ENGINES
     defaultEngine.value = 'claude'
+  })
+
+  it('honours a live sign-out and recovery over earlier preferences and catalog replies', () => {
+    const on = { loggedIn: true, reason: null }
+    receiveAgentPreferences({ defaultEngine: 'codex', auth: { claude: on, codex: on } })
+    const block = () => engineBlock('codex', engineAuth.value, engineCatalogs.value.codex)
+    receiveEngineAccount('codex', { loggedIn: false })
+    receiveEngineModels({ engine: 'codex', models: [gpt], signedOut: null })
+    expect(block()).toContain('not signed in')
+    receiveEngineAccount('codex', { loggedIn: true })
+    receiveEngineModels({ engine: 'codex', models: [gpt], signedOut: 'expired' })
+    expect(block()).toBeNull()
+    expect(engineAuth.value?.claude).toEqual(on)
+    expect(engineCatalogs.value.codex?.models).toEqual([gpt])
   })
 
   it('stores an engine list and ends its loading state', () => {

@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computeProjectSlug } from './native-paths'
 
 const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
@@ -88,7 +89,7 @@ describe('consecutive switches and compaction preservation', () => {
     const sessionsDir = path.join(tmp, 'sessions')
     const claudeDir = path.join(sessionsDir, 'seg-claude')
     const claudeId = '00000000-0000-4000-8000-0000000000aa'
-    const slug = path.join(tmp, '.claude', 'projects', path.resolve(claudeDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const slug = path.join(tmp, '.claude', 'projects', computeProjectSlug(claudeDir))
     fs.mkdirSync(slug, { recursive: true })
     fs.writeFileSync(
       path.join(slug, `${claudeId}.jsonl`),

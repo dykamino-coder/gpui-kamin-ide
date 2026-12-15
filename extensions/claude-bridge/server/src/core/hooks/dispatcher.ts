@@ -7,6 +7,7 @@
 //   http   → forward as-is to user's URL (rare; usually pre-resolved)
 
 import { spawn } from 'node:child_process'
+import { collectHookResult } from '../../shared/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
 import { getHook } from './registry'
@@ -20,8 +21,7 @@ import type { PathRuleContext } from './path-rule'
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000.
 // Long-running hooks (formatters, test runners) need this room.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
-/** How long an exited hook's result waits for its output pipes to end. */
-export const HOOK_OUTPUT_DRAIN_MS = 1000
+export { HOOK_OUTPUT_DRAIN_MS } from '../../shared/hook-process'
 
 interface PendingHookExec {
   ws: WS
@@ -302,110 +302,19 @@ async function dispatchServer(
   const shell = (reg.handler as { shell?: string }).shell ?? 'bash'
   const hook = reg.handler
 
-  return new Promise<HookExecutionResult>((resolve) => {
-    const executable = hook.args ? command : shell === 'powershell' ? 'pwsh' : shell
-    const args = hook.args ?? ['-c', command]
+  const executable = hook.args ? command : shell === 'powershell' ? 'pwsh' : shell
+  const args = hook.args ?? ['-c', command]
+  try {
     const proc = spawn(executable, args, {
       env: { ...process.env, CLAUDE_BRIDGE_HOOK: '1' },
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      windowsHide: true,
     })
-    let stdout = ''
-    let stderr = ''
-    // Cap accumulation: a hook that streams unbounded output (e.g. `yes` or a
-    // stuck loop) would otherwise grow these strings until the server OOMs.
-    // 1 MiB is far more than any legitimate hook JSON/log; excess is dropped.
-    const MAX_HOOK_OUTPUT = 1024 * 1024
-    let stdoutDropped = 0
-    // setEncoding decodes across chunk boundaries; per-chunk toString split
-    // multi-byte characters into U+FFFD.
-    proc.stdout?.setEncoding('utf8')
-    proc.stderr?.setEncoding('utf8')
-    proc.stdout?.on('data', (d: string) => {
-      const room = MAX_HOOK_OUTPUT - stdout.length
-      if (room > 0) stdout += d.slice(0, room)
-      stdoutDropped += Math.max(0, d.length - Math.max(0, room))
-    })
-    proc.stderr?.on('data', (d: string) => {
-      if (stderr.length < MAX_HOOK_OUTPUT) stderr += d.slice(0, MAX_HOOK_OUTPUT - stderr.length)
-    })
-    // A cut stdout is reported, never passed on as the hook's whole output.
-    const cutNote = (): string =>
-      stdoutDropped ? `\n[hook stdout exceeded ${MAX_HOOK_OUTPUT} characters; ${stdoutDropped} were dropped]` : ''
-
-    const killer = setTimeout(() => {
-      try {
-        proc.kill('SIGKILL')
-      } catch {
-        /* ok */
-      }
-      resolve({
-        stdout,
-        stderr: stderr + cutNote() + `\n[hook killed after ${timeoutMs}ms]`,
-        exitCode: 124,
-        outcome: 'timeout',
-        durationMs: Date.now() - start,
-      })
-    }, timeoutMs)
-
-    // `exit` can arrive before the last output: only `close` means the pipes
-    // have ended (BR-18B). A background child of the hook may keep them open,
-    // so after `exit` the result waits for `close` only for a short window.
-    let drain: ReturnType<typeof setTimeout> | undefined
-    let exitCode: number | null = null
-    const report = (code: number | null): void => {
-      clearTimeout(killer)
-      clearTimeout(drain)
-      let jsonOutput: Record<string, unknown> | undefined
-      if (code === 0 && !stdoutDropped) {
-        try {
-          const trimmed = stdout.trim()
-          if (trimmed.startsWith('{')) jsonOutput = JSON.parse(trimmed)
-        } catch {
-          /* not JSON */
-        }
-      }
-      resolve({
-        stdout,
-        stderr: stderr + cutNote(),
-        exitCode: code ?? 0,
-        outcome: code === 0 ? 'success' : 'error',
-        jsonOutput,
-        durationMs: Date.now() - start,
-      })
-    }
-    proc.on('exit', (code) => {
-      clearTimeout(killer)
-      exitCode = code
-      drain = setTimeout(() => report(code), HOOK_OUTPUT_DRAIN_MS)
-    })
-    proc.on('close', (code) => report(code ?? exitCode))
-
-    proc.on('error', (err) => {
-      clearTimeout(killer)
-      clearTimeout(drain)
-      resolve({
-        stdout,
-        stderr: stderr + `\nspawn error: ${err.message}`,
-        exitCode: 127,
-        outcome: 'error',
-        durationMs: Date.now() - start,
-      })
-    })
-
-    // A hook that never reads stdin (or exits early) makes our write emit an
-    // async 'error' (EPIPE) on the stdin stream — the try/catch below only
-    // covers the synchronous write, so without this listener EPIPE escapes as
-    // an uncaughtException.
-    proc.stdin?.on('error', () => {
-      /* ignore EPIPE — hook didn't read stdin */
-    })
-    try {
-      proc.stdin?.write(JSON.stringify(payload))
-      proc.stdin?.end()
-    } catch {
-      /* ignore EPIPE */
-    }
-  })
+    return collectHookResult(proc, payload, start, timeoutMs)
+  } catch (err) {
+    return errorResult(`spawn failed: ${err instanceof Error ? err.message : String(err)}`, start)
+  }
 }
 
 async function dispatchHttp(

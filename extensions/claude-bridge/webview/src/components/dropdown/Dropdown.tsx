@@ -11,6 +11,7 @@ interface DropdownProps {
   onToggle: () => void
   children: ComponentChildren
   align?: 'left' | 'right'
+  placement?: 'above' | 'auto'
 }
 
 // Module-level coordinator: only one dropdown stays open at a time.
@@ -22,7 +23,7 @@ interface OpenEntry { id: number; close: () => void }
 let currentEntry: OpenEntry | null = null
 let nextDropdownId = 0
 
-export function Dropdown({ trigger, open, onToggle, children, align = 'left' }: DropdownProps): JSX.Element {
+export function Dropdown({ trigger, open, onToggle, children, align = 'left', placement = 'above' }: DropdownProps): JSX.Element {
   const triggerRef = useRef<HTMLDivElement>(null)
   const onToggleRef = useRef(onToggle)
   onToggleRef.current = onToggle
@@ -73,7 +74,7 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left' }: 
       <div onClick={(e) => { e.stopPropagation(); onToggle() }}>
         {trigger}
       </div>
-      <DropdownMenu anchorRef={triggerRef as RefObject<HTMLElement>} open={open} align={align}>
+      <DropdownMenu anchorRef={triggerRef as RefObject<HTMLElement>} open={open} align={align} placement={placement}>
         {children}
       </DropdownMenu>
     </div>

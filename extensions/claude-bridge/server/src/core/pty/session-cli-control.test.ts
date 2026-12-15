@@ -48,6 +48,40 @@ const storedPrompt = (content: string, uuid: string) =>
   ({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { role: 'user', content } }) as any
 
 describe('interactive CLI control', () => {
+  it('does not interrupt an idle Antigravity startup panel as a model turn', async () => {
+    const { clearSessionInputState, prepareAtFirstPrompt, setSessionPromptReady } =
+      await import('./session-input-coordinator')
+    const { session, control } = fixture()
+    const switchTurn = engineDrivers().find((driver) => driver.id === 'antigravity')!.switchTurn!
+    try {
+      control.nativeStatus('idle')
+      setSessionPromptReady(session, false)
+      expect(switchTurn.working(session)).toBe(true)
+      prepareAtFirstPrompt(
+        session,
+        ({ ended }) =>
+          new Promise((resolve) => {
+            ended.addEventListener('abort', () => resolve('drop'), { once: true })
+          }),
+      )
+      setSessionPromptReady(session, true)
+      setSessionPromptReady(session, false)
+      expect(switchTurn.working(session)).toBe(false)
+      for (const status of ['working', 'blocked', 'error'] as const) {
+        control.nativeStatus(status)
+        setSessionPromptReady(session, false)
+        expect(switchTurn.working(session)).toBe(true)
+      }
+      control.nativeStatus('idle')
+      control.rawInput('draft')
+      setSessionPromptReady(session, false)
+      expect(switchTurn.working(session)).toBe(true)
+    } finally {
+      clearSessionInputState(session)
+      control.close()
+    }
+  })
+
   it('delivers chat input through the recorded fullscreen W19 Claude composer', async () => {
     const f = fixture()
     f.control.close()

@@ -20,12 +20,12 @@ export async function forceSync(ctx: ForceSyncContext): Promise<ForceSyncResult>
   }
 
   resetSyncTimers()
-  const user = await syncUserData(cfg.serverUrl, cfg.token)
+  const user = await syncUserData(cfg.serverUrl, cfg.token, { force: true })
   if (!user.ok) return { ok: false, error: user.error ?? 'User sync failed' }
 
   const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))]
   for (const projectPath of projectPaths) {
-    const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath)
+    const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath, { force: true })
     if (!project.ok) return { ok: false, error: project.error ?? 'Project sync failed', projectPath }
   }
 

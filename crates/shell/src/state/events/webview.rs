@@ -89,7 +89,7 @@ impl RootView {
                 Ok(()) => {
                     // Тот же путь, что у установки обновления: раскладка
                     // сохраняется, окно закрывается штатно (`frame/focus.rs`).
-                    self.request_quit(cx);
+                    self.request_quit(true, cx);
                     None
                 }
                 Err(e) => Some(format!("Could not restart KaminIDE: {e}")),

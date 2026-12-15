@@ -1,12 +1,13 @@
+import { isModelSelection } from '../../../../webview/shared/agent-preferences'
+import type { HistoryRange } from '../../../../webview/shared/history-range'
 import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import fs from 'fs'
-import path from 'path'
+import { exportTranscripts } from '../export-transcripts'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
 import { ConnectionManager } from '../ws/connection-manager'
-import { closeConversationTabs, deleteConversationOnServer } from '../conversation-delete'
-import { updateUiToolsActiveTab } from '../mcp/tools/ui-tools'
+import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
 import { isAgentEngine, type ConnectionConfig, type PermissionDecision, type PersistedTabState, type StartState } from '../../shared/types'
@@ -17,7 +18,7 @@ export interface SessionsIpcContext {
   getTabManager: () => TabManager | null
   getMainWindow: () => BrowserWindow | null
   getUserCwd: () => string | null
-  /** Every session ended at once: the host's receipts, queues and cards of them go. */
+  claimedRestore?: (tabId: string, id: string) => void
   forgetDeliverySessions?: () => void
 }
 
@@ -32,6 +33,11 @@ export function tabConfigProblem(config: unknown): string | null {
 
 export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   const tm = () => ctx.getTabManager()
+  const requireTabs = () => {
+    const manager = tm()
+    if (!manager) throw new Error('Tab manager is not ready')
+    return manager
+  }
 
   ipcMain.on(
     'commands:action',
@@ -40,38 +46,33 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     },
   )
 
+  // ConfigStore.set synchronously replaces the entire settings file. Opening
+  // another chat on the same connection should not touch disk.
+  const rememberConnection = ({ serverUrl, token }: ConnectionConfig) => {
+    const current = ctx.configStore.get()
+    if (current.serverUrl !== serverUrl || current.token !== token) {
+      ctx.configStore.set({ ...current, serverUrl, token })
+    }
+  }
+  const prepareNew = (config: ConnectionConfig) => {
+    const cwd = 'cwd' in config ? undefined : ctx.getUserCwd()
+    const engine = isAgentEngine(config.engine) ? config.engine : ctx.configStore.getDefaultEngine()
+    rememberConnection(config)
+    return { ...config, ...(cwd ? { cwd } : {}), engine }
+  }
+
   // ─── Tabs ──────────────────────────────────────────
   ipcMain.handle('tab:create', (_event: IpcMainInvokeEvent, config: ConnectionConfig) => {
-    // The server URL and token of a new tab also become the global config.
-    // A partial config used to be written as is: `createTab({})` erased the
-    // stored token, and every later new chat failed silently (acceptance
-    // 2026-11-12). It is now an error for the caller, and nothing changes.
     const problem = tabConfigProblem(config)
     if (problem) throw new Error(`tab:create: ${problem}`)
-    const userCwd = ctx.getUserCwd()
-    if (!('cwd' in config) && userCwd) {
-      config.cwd = userCwd
-    }
-    // A new chat opens on the user's main agent unless the caller chose one.
-    if (!isAgentEngine(config.engine)) config.engine = ctx.configStore.getDefaultEngine()
-    ctx.configStore.set({
-      ...ctx.configStore.get(),
-      serverUrl: config.serverUrl,
-      token: config.token,
-    })
-    // The caller mints the id, so it can target this tab even when the reply
-    // is lost or arrives after its own timeout (never "whatever is active").
     const { tabId: requested, ...tabConfig } = config
     const id = requestedTabId(requested)
-    const tabId = tm()?.createTab(tabConfig, id ? { id } : {}) ?? null
-    if (tabId) updateUiToolsActiveTab(tabId)
-    return tabId
+    return requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {})
   })
 
   ipcMain.on('tab:close', (_event: IpcMainEvent, tabId: string) => {
     forgetDisplayedTab(tabId) // else the gap check compares against a dead tab
     tm()?.closeTab(tabId)
-    updateUiToolsActiveTab(tm()?.getActiveTabId() ?? null)
   })
 
   // A switch made in the webview's own tab strip has to move the HOST's active
@@ -86,7 +87,6 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // when the session is already active.
   ipcMain.on('tab:switch', (_event: IpcMainEvent, tabId: string) => {
     tm()?.switchTab(tabId)
-    updateUiToolsActiveTab(tabId)
     activateSessionForTab(tabId)
   })
 
@@ -119,32 +119,23 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (config.token) {
       try { persisted = loadTabsState(config.token) ?? [] } catch { persisted = null }
     }
-    return { config, tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null }
+    return { config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null }
   })
 
   // A composer takes back the drafts of its tab's refused messages, once each.
   ipcMain.handle('submission:claim-restores', (_event: IpcMainInvokeEvent, tabId: string, ids?: unknown) => {
     if (typeof tabId !== 'string') return []
     const wanted = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined
-    return tm()?.claimRestores(tabId, wanted) ?? []
+    const claimed = tm()?.claimRestores(tabId, wanted) ?? []
+    for (const { id } of claimed) ctx.claimedRestore?.(tabId, id)
+    return claimed
   })
 
   // ─── Connection (legacy) ──────
   ipcMain.on('connect', (_event: IpcMainEvent, config: ConnectionConfig) => {
     // A send has no reply to carry an error: a partial config changes nothing.
     if (tabConfigProblem(config)) return
-    const userCwd = ctx.getUserCwd()
-    if (!('cwd' in config) && userCwd) {
-      config.cwd = userCwd
-    }
-    // A new chat opens on the user's main agent unless the caller chose one.
-    if (!isAgentEngine(config.engine)) config.engine = ctx.configStore.getDefaultEngine()
-    ctx.configStore.set({
-      ...ctx.configStore.get(),
-      serverUrl: config.serverUrl,
-      token: config.token,
-    })
-    tm()?.createTab(config)
+    tm()?.createTab(prepareNew(config))
   })
 
   ipcMain.on('disconnect', (_event: IpcMainEvent) => {
@@ -254,7 +245,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   ipcMain.on(
     'elicitation-response',
     (_event: IpcMainEvent, requestId: string, action: string, content?: Record<string, unknown>, tabId?: unknown) => {
-      tm()?.respondElicitation(requestId, action as 'accept' | 'deny' | 'dismiss', content,
+      tm()?.respondElicitation(requestId, action as 'accept' | 'deny' | 'dismiss', content ?? undefined,
         typeof tabId === 'string' ? tabId : undefined)
     },
   )
@@ -289,14 +280,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   })
 
   ipcMain.on('change-effort', (_event: IpcMainEvent, tabId: string, effort: string) => {
-    const conn = tm()?.getConnection(tabId)
-    if (conn) conn.changeEffort(effort)
+    tm()?.changeEffort(tabId, effort)
   })
 
-  ipcMain.on(
-    'change-model',
+  ipcMain.on('change-model',
     (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown, shownTurn?: unknown) => {
-      tm()?.changeModel(tabId, model, isAgentEngine(engine) ? engine : undefined, shownTurn)
+      if (isModelSelection(model, engine)) tm()?.changeModel(tabId, model, engine, shownTurn)
     },
   )
 
@@ -344,32 +333,19 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       // both and leave the tab connecting forever (2026-12-08).
       const problem = tabConfigProblem(config)
       if (problem) throw new Error(`session:resume: ${problem}`)
-      const userCwd = ctx.getUserCwd()
-      if (!config.cwd && userCwd) {
-        config.cwd = userCwd
+      if (typeof config.conversationId !== 'string' || !config.conversationId.trim()) {
+        throw new Error('session:resume: conversationId is required')
       }
-      ctx.configStore.set({
-        ...ctx.configStore.get(),
-        serverUrl: config.serverUrl,
-        token: config.token,
-      })
-      // History callers need not carry the label. Seed it before the server's
-      // conversation-id confirmation saves this tab back into history.
-      const saved = ctx.configStore
-        .getSavedSessions()
-        .find((session) => session.conversationId === config.conversationId)
-      // Same contract as tab:create: the caller names the tab it will target.
       const { tabId: requested, ...resumeConfig } = config
       const id = requestedTabId(requested)
-      return (
-        tm()?.resumeSession(
-          {
-            ...resumeConfig,
-            sessionLabel: config.sessionLabel ?? saved?.label,
-          },
-          id ? { id } : {},
-        ) ?? null
-      )
+      const manager = requireTabs()
+      const cwd = config.cwd || ctx.getUserCwd()
+      if (cwd) resumeConfig.cwd = cwd
+      // Saved labels are scoped to the selected account.
+      rememberConnection(config)
+      resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions()
+        .find((session) => session.conversationId === config.conversationId)?.label
+      return manager.resumeSession(resumeConfig, id ? { id } : {})
     },
   )
 
@@ -386,9 +362,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // connected chat: the client's token authorises the deletion. Its own open
   // chat is ended first, as the server deletes only a conversation no CLI runs.
   ipcMain.handle('session:delete-data', (_event: IpcMainInvokeEvent, conversationId: string) => {
-    const tabs = tm()
-    if (tabs) closeConversationTabs(tabs, conversationId)
-    return deleteConversationOnServer(ctx.configStore.get(), conversationId, () => tabs?.getFirstConnection() ?? null)
+    return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm())
   })
 
   // ─── Session Tree (re-send cached tree on renderer request) ───────────────
@@ -398,12 +372,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // транзиентных строк в хосте. Реплей живёт на своём канале
   // jsonl:request-replay, который зовут только панели, которым он нужен.
   ipcMain.on('tree:request', (event) => {
-    if (ConnectionManager.lastTree) {
-      if (ConnectionManager.enrichTree) {
-        ConnectionManager.enrichTree(ConnectionManager.lastTree as any[])
-      }
-      event.sender.send('tree-update', ConnectionManager.lastTree)
-    }
+    const tree = ConnectionManager.currentTree()
+    if (tree) event.sender.send('tree-update', tree)
   })
 
   // ─── JSONL Replay (after renderer reload) ────────────────
@@ -461,11 +431,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   // ─── JSONL older-page (scroll-up for the windowed store) ───────────────
   // The webview holds only a recent window; when the reader scrolls to the top
-  // it asks for the page just before its oldest held byte offset. Served from
-  // the local mirror (disk, not network), delivered on `jsonl:older-page`.
-  ipcMain.on('jsonl:load-older', (_event: IpcMainEvent, tabId: string, beforePos: number, count: number) => {
+  // it asks for the page just before its oldest held byte offset. The range belongs to
+  // the requesting view. Results arrive on `jsonl:older-page`.
+  ipcMain.on('jsonl:load-older', (_event: IpcMainEvent, tabId: string, beforePos: number, count: number, range?: HistoryRange) => {
+    if (range && (typeof range.fromTs !== 'string' || typeof range.toTs !== 'string')) return
     const conn = tm()?.getConnection(tabId)
-    if (conn) void conn.loadOlderPage(beforePos, count)
+    if (conn) void conn.loadOlderPage(beforePos, count, range)
   })
 
   // Full compact-boundary index (all segments, from the disk mirror), delivered
@@ -519,28 +490,14 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     })
     if (canceled || !filePath) return { success: false, error: 'Cancelled' }
 
-    const result = await conn.requestJsonlDownload(agentId)
-    if (result.error || !result.content) {
-      return { success: false, error: result.error || 'No content' }
-    }
-
-    // Async write: a big transcript is megabytes, and writeFileSync blocked the
-    // extension host's event loop for the whole flush.
-    await fs.promises.writeFile(filePath, result.content, 'utf-8')
+    const result = await conn.requestJsonlDownload(filePath, agentId)
+    if (result.error) return { success: false, error: result.error }
     return { success: true, filePath }
   })
 
-  // ─── Bulk export: every transcript for the current token → a chosen folder ──
-  // Pull each file in byte-range BATCHES (not one WS message like jsonl:download,
-  // which times out on a big transcript) straight from the server's HTTP API,
-  // which scopes the listing + every range to the caller's own token.
   ipcMain.handle('jsonl:download-all', async () => {
     const cfg = ctx.configStore.get()
     if (!cfg.token) return { success: false, error: 'No token configured' }
-    // The server URL is a ws(s):// endpoint; the export API is HTTP on the same host.
-    const httpBase = cfg.serverUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/+$/, '')
-    const headers = { Authorization: `Bearer ${cfg.token}` }
-
     const { dialog } = await import('@kaminide/host-compat')
     const win = ctx.getMainWindow()
     if (!win) return { success: false, error: 'No main window' }
@@ -549,86 +506,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       properties: ['openDirectory', 'createDirectory'],
     })
     if (picked.canceled || !picked.filePaths[0]) return { success: false, error: 'Cancelled' }
-    const dir = picked.filePaths[0]
-
-    let transcripts: { conversationId: string; size: number }[]
-    try {
-      const res = await fetch(`${httpBase}/api/dashboard/transcripts`, {
-        headers,
-      })
-      if (!res.ok)
-        return {
-          success: false,
-          error: `List failed (HTTP ${String(res.status)})`,
-        }
-      transcripts =
-        (
-          (await res.json()) as {
-            transcripts?: { conversationId: string; size: number }[]
-          }
-        ).transcripts ?? []
-    } catch (err) {
-      return {
-        success: false,
-        error: `List failed: ${err instanceof Error ? err.message : String(err)}`,
-      }
-    }
-    if (transcripts.length === 0) return { success: true, dir, count: 0 }
-
-    const BATCH = 4 * 1024 * 1024 // 4MB per range request — well under the server cap
-    let done = 0
-    const errors: string[] = []
-    for (const t of transcripts) {
-      // conversationId is a CLI-minted UUID (the JSONL basename) — no path
-      // separators — but basename() defends the write path regardless.
-      const outPath = path.join(dir, `${path.basename(t.conversationId)}.jsonl`)
-      try {
-        const fh = await fs.promises.open(outPath, 'w')
-        try {
-          let offset = 0
-          // size can be stale (the file may have grown); loop until a short/empty
-          // range says we've reached the end, not just until the listed size.
-          for (;;) {
-            const url = `${httpBase}/api/dashboard/transcripts/${encodeURIComponent(t.conversationId)}?offset=${String(offset)}&len=${String(BATCH)}`
-            const res = await fetch(url, { headers })
-            if (!res.ok) throw new Error(`HTTP ${String(res.status)} at offset ${String(offset)}`)
-            const chunk = Buffer.from(await res.arrayBuffer())
-            if (chunk.length === 0) break
-            await fh.write(chunk)
-            offset += chunk.length
-            win.webContents.send('jsonl:download-all-progress', {
-              fileIndex: done,
-              fileTotal: transcripts.length,
-              conversationId: t.conversationId,
-              bytes: offset,
-              size: t.size,
-            })
-            if (chunk.length < BATCH) break // last (short) range
-          }
-        } finally {
-          await fh.close()
-        }
-      } catch (err) {
-        errors.push(`${t.conversationId}: ${err instanceof Error ? err.message : String(err)}`)
-      }
-      done++
-      win.webContents.send('jsonl:download-all-progress', {
-        fileIndex: done,
-        fileTotal: transcripts.length,
-        conversationId: t.conversationId,
-        bytes: t.size,
-        size: t.size,
-      })
-    }
-    if (errors.length > 0) {
-      return {
-        success: false,
-        dir,
-        count: done - errors.length,
-        error: `${String(errors.length)}/${String(transcripts.length)} failed: ${errors.slice(0, 3).join('; ')}`,
-      }
-    }
-    return { success: true, dir, count: transcripts.length }
+    return exportTranscripts(cfg.serverUrl, cfg.token, picked.filePaths[0],
+      progress => win.webContents.send('jsonl:download-all-progress', progress))
   })
 
   // ─── Session diagnostic → file ──────────────────────────

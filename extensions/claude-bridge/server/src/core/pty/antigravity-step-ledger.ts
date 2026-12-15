@@ -6,6 +6,7 @@
 // instead of whole. Records reach the file only through flush(), which the
 // projection calls after its cursor: the file never runs ahead of the cursor.
 import fs from 'node:fs'
+import { LedgerPages } from './antigravity-ledger-pages'
 
 export type StepRecord = {
   digest: string
@@ -16,8 +17,6 @@ export type StepRecord = {
 
 /** Newest records kept in memory: repeated and recent lines resolve without I/O. */
 const WINDOW = 1024
-/** One page start remembered per this many records on disk. */
-const PAGE = 256
 const CHUNK = 65536
 
 function parse(line: string): [number, StepRecord] | null {
@@ -35,7 +34,7 @@ export function stepRecordLine(index: number, record: StepRecord): string {
 }
 
 /** Each complete line of `file` from byte `from`, with its start offset, read in chunks. */
-function* lines(file: string, from = 0): Generator<[string, number]> {
+function* lines(file: string, from = 0, until = Infinity): Generator<[string, number]> {
   let fd: number
   try {
     fd = fs.openSync(file, 'r')
@@ -47,8 +46,8 @@ function* lines(file: string, from = 0): Generator<[string, number]> {
     const buffer = Buffer.allocUnsafe(CHUNK)
     let carry = Buffer.alloc(0)
     let carryAt = from
-    for (let position = from; ;) {
-      const n = fs.readSync(fd, buffer, 0, CHUNK, position)
+    for (let position = from; position < until;) {
+      const n = fs.readSync(fd, buffer, 0, Math.min(CHUNK, until - position), position)
       if (!n) break
       position += n
       const data = carry.length ? Buffer.concat([carry, buffer.subarray(0, n)]) : buffer.subarray(0, n)
@@ -70,16 +69,11 @@ export class StepLedger {
   private window = new Map<number, StepRecord>()
   /** Records set since the last flush, not yet on disk. */
   private pending = new Map<number, StepRecord>()
-  /** [step_index, byte offset] of every PAGE-th record on disk. */
-  private pages: [number, number][] = []
+  private pages = new LedgerPages()
   private onDisk = 0
   /** End of the last record read or written. */
   private end = 0
-  /** Records on disk are in rising step_index order: page lookups are valid. */
-  private sorted = true
   private lastIndex = -1
-  /** The page of disk records read last. */
-  private page: { number: number; records: Map<number, StepRecord> } | null = null
   /** Disk records with step_index at or above this were dropped by a rewind. */
   private cutoff = Infinity
   /** The file is rewritten at the next flush (a rewind, or a new ledger). */
@@ -103,18 +97,18 @@ export class StepLedger {
 
   /** Records kept in memory. */
   get resident(): number {
-    return this.window.size + this.pending.size + (this.page?.records.size ?? 0)
+    return this.window.size + this.pending.size + this.pages.resident
   }
 
   private adopt(text: string, offset: number): void {
     const parsed = parse(text)
-    this.end = offset + Buffer.byteLength(text) + 1
-    if (!parsed) return
-    const [index, record] = parsed
-    this.page = null
-    if (this.onDisk % PAGE === 0) this.pages.push([index, offset])
+    if (parsed) this.index(parsed[0], parsed[1], offset, Buffer.byteLength(text) + 1)
+  }
+
+  private index(index: number, record: StepRecord, offset: number, length: number): void {
+    this.end = offset + length
+    this.pages.add(index, offset, this.end)
     this.onDisk++
-    if (index <= this.lastIndex) this.sorted = false
     this.lastIndex = Math.max(this.lastIndex, index)
     this.window.delete(index)
     this.window.set(index, record)
@@ -128,52 +122,18 @@ export class StepLedger {
     const recent = this.window.get(index)
     if (recent) return recent
     if (index > this.lastIndex || !this.onDisk) return
-    return this.scan(index)
+    return this.pages.get(index, (from, until) => {
+      const records = new Map<number, StepRecord>()
+      for (const [text] of lines(this.file, from, until)) {
+        const parsed = parse(text)
+        if (parsed) records.set(parsed[0], parsed[1])
+      }
+      return records
+    })
   }
 
   has(index: number): boolean {
     return this.get(index) !== undefined
-  }
-
-  /** Read the record from its page on disk (all of it when out of order: last wins). */
-  private scan(index: number): StepRecord | undefined {
-    let from = 0
-    if (this.sorted) {
-      let page = -1
-      let low = 0
-      let high = this.pages.length - 1
-      while (low <= high) {
-        const middle = (low + high) >> 1
-        if (this.pages[middle]![0] <= index) {
-          page = middle
-          low = middle + 1
-        } else high = middle - 1
-      }
-      if (page === -1) return
-      // A rewritten file is compared step after step: one page is read once.
-      if (this.page?.number !== page) {
-        const records = new Map<number, StepRecord>()
-        const until = this.pages[page + 1]?.[1] ?? this.end
-        for (const [text, offset] of lines(this.file, this.pages[page]![1])) {
-          if (offset >= until) break
-          const parsed = parse(text)
-          if (parsed) records.set(parsed[0], parsed[1])
-        }
-        this.page = { number: page, records }
-      }
-      return this.page.records.get(index)
-    }
-    let found: StepRecord | undefined
-    for (const [text, offset] of lines(this.file, from)) {
-      if (offset >= this.end) break
-      const parsed = parse(text)
-      if (!parsed) continue
-      if (parsed[0] === index) {
-        found = parsed[1]
-        if (this.sorted) break
-      } else if (this.sorted && parsed[0] > index) break
-    }
-    return found
   }
 
   set(index: number, record: StepRecord): void {
@@ -194,26 +154,28 @@ export class StepLedger {
   flush(): void {
     if (!this.rewrite) {
       if (!this.pending.size) return
-      const encoded = [...this.pending].map(([index, record]) => stepRecordLine(index, record)).join('')
-      const at = this.size()
-      fs.appendFileSync(this.file, encoded, { mode: 0o600 })
-      let offset = at
+      const encoded = Array.from(this.pending, ([index, record]) => stepRecordLine(index, record))
+      let offset = this.size()
+      fs.appendFileSync(this.file, encoded.join(''), { mode: 0o600 })
+      let i = 0
       for (const [index, record] of this.pending) {
-        const text = stepRecordLine(index, record)
-        this.adopt(text.slice(0, -1), offset)
-        offset += Buffer.byteLength(text)
+        const length = Buffer.byteLength(encoded[i++]!)
+        this.index(index, record, offset, length)
+        offset += length
       }
       this.pending.clear()
       return
     }
     const next = `${this.file}.next`
+    const replacement = new StepLedger(this.file)
     const fd = fs.openSync(next, 'w', 0o600)
     try {
       let batch = ''
-      const write = (text: string) => {
+      const write = (index: number, record: StepRecord, text = stepRecordLine(index, record)) => {
+        replacement.index(index, record, replacement.end, Buffer.byteLength(text))
         batch += text
         if (batch.length >= CHUNK) {
-          fs.writeSync(fd, batch)
+          fs.writeFileSync(fd, batch)
           batch = ''
         }
       }
@@ -221,30 +183,24 @@ export class StepLedger {
         for (const [text, offset] of lines(this.file)) {
           if (offset >= this.end) break
           const parsed = parse(text)
-          if (parsed && parsed[0] < this.cutoff && !this.pending.has(parsed[0])) write(`${text}\n`)
+          if (parsed && parsed[0] < this.cutoff && !this.pending.has(parsed[0]))
+            write(parsed[0], parsed[1], `${text}\n`)
         }
-      for (const [index, record] of this.pending) write(stepRecordLine(index, record))
-      if (batch) fs.writeSync(fd, batch)
+      for (const [index, record] of this.pending) write(index, record)
+      if (batch) fs.writeFileSync(fd, batch)
     } finally {
       fs.closeSync(fd)
     }
     fs.renameSync(next, this.file)
-    this.reload()
-  }
-
-  /** Read the rewritten file again: its window and pages only. */
-  private reload(): void {
-    this.window = new Map()
-    this.pending = new Map()
-    this.pages = []
-    this.onDisk = 0
-    this.end = 0
-    this.sorted = true
-    this.lastIndex = -1
+    // Publish the new index only after the atomic rename succeeds.
+    this.window = replacement.window
+    this.pages = replacement.pages
+    this.onDisk = replacement.onDisk
+    this.end = replacement.end
+    this.lastIndex = replacement.lastIndex
+    this.pending.clear()
     this.cutoff = Infinity
     this.rewrite = false
-    this.page = null
-    for (const [text, offset] of lines(this.file)) this.adopt(text, offset)
   }
 
   private size(): number {

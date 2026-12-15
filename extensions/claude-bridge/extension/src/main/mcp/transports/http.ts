@@ -7,7 +7,9 @@
 // ask the user to re-authorize; on subsequent 401s we try a refresh once
 // before surfacing the error.
 
-import type { McpResult } from '../tool-registry'
+import { type McpResult, errorResult, externalToolResult } from '../tool-result'
+import { sseEvents } from './sse-events'
+import { httpFetch } from './http-fetch'
 import { collectMcpList } from '../pagination'
 import type { TransportContext } from './context'
 import { fetchDeadline, fetchDispatcher } from './fetch-deadline'
@@ -92,15 +94,7 @@ export async function callHttpTool(
     params: withProgressToken('tools/call', reqId, { name: toolName, arguments: input }),
   })
 
-  if (result.error) {
-    return { content: [{ type: 'text', text: `MCP Error: ${result.error.message}` }] }
-  }
-
-  if (result.result?.content && Array.isArray(result.result.content)) {
-    return result.result
-  }
-
-  return { content: [{ type: 'text', text: typeof result.result === 'string' ? result.result : JSON.stringify(result.result) }] }
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result)
 }
 
 /**
@@ -149,7 +143,10 @@ export async function httpJsonRpcAuth(
     }
   }
 
-  if (res.status === 202) return {}
+  if (res.status === 202) {
+    void res.body?.cancel().catch(() => {})
+    return {}
+  }
   if (!res.ok) {
     throw new HttpStatusError(res.status, await res.text())
   }
@@ -157,27 +154,36 @@ export async function httpJsonRpcAuth(
   const contentType = res.headers.get('content-type') || ''
 
   if (contentType.includes('text/event-stream')) {
-    const text = await res.text()
-    // Streamable HTTP: a single response body may include multiple
-    // JSON-RPC messages — our response, plus server-initiated requests
-    // or progress notifications. We dispatch server messages through the
-    // normal handler and return only the message that matches our id.
-    const requestId = (body as any).id
-    let matched: any = {}
-    for (const line of text.split('\n')) {
-      if (!line.startsWith('data: ')) continue
-      let parsed: any
-      try { parsed = JSON.parse(line.slice(6)) } catch { continue }
-      if (parsed.id === requestId && requestId !== undefined) {
-        matched = parsed
-      } else {
-        // Notifications / server requests — dispatch. Server requests over
-        // streaming HTTP can't be answered inside this one-shot request, so
-        // we log and skip (MCP servers typically use WS/stdio for that).
-        ctx.handleServerMessage(id, parsed, () => { /* no reply channel */ })
+    let prompts: AbortController | undefined
+    try {
+      for await (const { data } of sseEvents(res)) {
+        let message
+        try { message = JSON.parse(data) } catch { continue }
+        if (!message || typeof message !== 'object') continue
+        if (message.method) {
+          if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
+              message.params?.progressToken === body.id) ctx.onProgress?.()
+          if (message.method === 'elicitation/create') prompts ??= new AbortController()
+          ctx.handleServerMessage(id, message, reply => {
+            if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return
+            // A response to a server request is acknowledged with HTTP 202.
+            // Never feed the acknowledgement back into the request dispatcher.
+            void httpFetch(url, headers, reply, signal, dispatcher).then(ack => {
+              void ack.body?.cancel().catch(() => {})
+              if (!ack.ok) ctx.appendLog(id, 'error', '[http] reply rejected: ' + ack.status)
+            }).catch(() => {
+              if (!signal.aborted) ctx.appendLog(id, 'error', '[http] failed to send server response')
+            })
+          }, prompts?.signal)
+        } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
+          return message
+        }
       }
+    } finally {
+      prompts?.abort()
     }
-    return matched
+    if (body.id !== undefined) throw new Error('MCP event stream closed before the matching reply')
+    return {}
   }
 
   return res.json() as Promise<{ result?: any; error?: { code: number; message: string } }>
@@ -225,63 +231,4 @@ async function tryDiscoverOAuthFrom401(
   } catch {
     return null
   }
-}
-
-async function httpFetch(
-  url: string,
-  headers: Record<string, string>,
-  body: Record<string, unknown>,
-  signal: AbortSignal | undefined,
-  dispatcher: unknown,
-) {
-  try {
-    return await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json, text/event-stream',
-        ...headers,
-      },
-      body: JSON.stringify(body),
-      signal,
-      // Node's fetch option (undici); see fetch-deadline.ts.
-      ...(dispatcher ? { dispatcher } : {}),
-    } as RequestInit)
-  } catch (err: any) {
-    // Node's undici throws a bare `TypeError: fetch failed` with the real
-    // cause buried on `.cause`. Unwrap it so the user sees what actually
-    // went wrong (DNS, connection refused, TLS error, etc.) in the MCP
-    // test log instead of a useless "fetch failed".
-    const cause: any = err?.cause
-    const host = (() => { try { return new URL(url).host } catch { return url } })()
-    const parts: string[] = []
-    parts.push(err instanceof Error ? err.message : String(err))
-    if (cause?.code) parts.push(`code=${cause.code}`)
-    if (cause?.errno) parts.push(`errno=${cause.errno}`)
-    if (cause?.hostname) parts.push(`host=${cause.hostname}`)
-    if (cause?.syscall) parts.push(`syscall=${cause.syscall}`)
-    if (cause?.address) parts.push(`addr=${cause.address}`)
-    if (cause?.port) parts.push(`port=${cause.port}`)
-    if (cause instanceof Error && cause.message && cause.message !== err?.message) parts.push(`cause="${cause.message}"`)
-    const detailed = parts.join(' · ')
-    const wrapped = new Error(`POST ${url} → ${detailed}`)
-    ;(wrapped as any).cause = cause ?? err
-    ;(wrapped as any).hint = suggestFetchHint(cause, host)
-    throw wrapped
-  }
-}
-
-function suggestFetchHint(cause: any, host: string): string | null {
-  if (!cause) return null
-  const code = cause?.code || cause?.cause?.code
-  if (code === 'ENOTFOUND') return `DNS lookup failed — is "${host}" reachable from this machine? (VPN or private DNS?)`
-  if (code === 'ECONNREFUSED') return `Nothing listening on ${host} — check the port and that the service is running.`
-  if (code === 'ECONNRESET') return `Connection reset by ${host} — remote closed mid-handshake (TLS mismatch, firewall, service crashed).`
-  if (code === 'CERT_HAS_EXPIRED') return `TLS certificate has expired for ${host} — renew the certificate.`
-  if (code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' || code === 'SELF_SIGNED_CERT_IN_CHAIN') {
-    return `TLS certificate chain validation failed (${code}) — fix the server certificate chain or configure the issuing CA with NODE_EXTRA_CA_CERTS before starting the Bridge process.`
-  }
-  if (code === 'ETIMEDOUT') return `Connection to ${host} timed out — firewall or VPN may be blocking.`
-  if (String(code).startsWith('DEPTH_ZERO')) return `TLS chain validation failed — likely missing private CA root.`
-  return null
 }

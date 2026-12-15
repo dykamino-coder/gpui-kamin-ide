@@ -23,6 +23,16 @@ afterEach(() => {
 })
 
 describe('replaceSkillsOverlay', () => {
+  it('stages skills inside a session whose temporary path exceeds 260 characters', () => {
+    const root = tempDir()
+    const source = path.join(root, 'user')
+    const session = path.join(root, ...Array(8).fill('project-with-a-long-workspace-name'))
+    write(source, 'docs/SKILL.md', 'instructions')
+    replaceSkillsOverlay(path.join(session, 'skills'), source)
+    expect(fs.readFileSync(path.join(session, 'skills/docs/SKILL.md'), 'utf8')).toBe('instructions')
+    expect(fs.readdirSync(session)).toEqual(['skills'])
+  })
+
   it('copies large resources without loading their contents and preserves executable permissions', () => {
     const root = tempDir()
     const user = path.join(root, 'user')

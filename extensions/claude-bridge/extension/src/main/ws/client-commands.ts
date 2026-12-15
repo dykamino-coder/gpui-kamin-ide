@@ -1,5 +1,6 @@
 // Merge server tasks with the tab's authoritative local legacy shell registry.
-import type { CommandSnapshot } from '../../shared/commands'
+import { isDeepStrictEqual } from 'node:util'
+import { shellCommand, type CommandSnapshot } from '../../shared/commands'
 import {
   localBackgroundShellSnapshot,
   onLocalShellChange,
@@ -16,7 +17,7 @@ const SERVER_ASK_AFTER_MS = 12_000
 
 export class ClientCommands {
   private remote?: { snapshot: CommandSnapshot; at: number }
-  private published?: string
+  private published?: CommandSnapshot
   private sessionId = ''
   private stale?: ReturnType<typeof setTimeout>
   private readonly offShells: () => void
@@ -47,14 +48,16 @@ export class ClientCommands {
   }
 
   reset(): void {
+    if (this.stale) clearTimeout(this.stale)
+    this.stale = undefined
+    this.sessionId = ''
     this.remote = undefined
     this.published = undefined
   }
 
   dispose(): void {
     this.offShells()
-    if (this.stale) clearTimeout(this.stale)
-    this.stale = undefined
+    this.reset()
   }
 
   /** Whether a `commands:list` request is worth sending: the server's own
@@ -67,39 +70,19 @@ export class ClientCommands {
    *  or always with `force` (a view that just mounted has none). */
   list(sessionId: string, force = false): void {
     this.sessionId = sessionId
-    const shells = localBackgroundShellSnapshot(this.tabId)
+    const shells = localBackgroundShellSnapshot(this.tabId, false)
     const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS
+    const localIds = serverAvailable && shells.length ? new Set(shells.map(s => s.id)) : undefined
     const commands: CommandSnapshot['commands'] = serverAvailable
-      ? this.remote!.snapshot.commands.filter((c) => !shells.some((s) => s.id === c.id))
+      ? this.remote!.snapshot.commands.filter((c) => !localIds?.has(c.id))
       : []
     for (const shell of shells) {
-      if (!shell.hiddenFromCommands) {
-        commands.push({
-          id: shell.id,
-          tool: shell.tool,
-          command: shell.command,
-          description: shell.description,
-          finishedAt: shell.finishedAt,
-          exitCode: shell.exitCode,
-          startedAt: shell.startedAt,
-          background: true,
-          status: shell.running
-            ? shell.stopped
-              ? 'stopping'
-              : 'running'
-            : shell.stopped
-              ? 'stopped'
-              : shell.exitCode === 0
-                ? 'completed'
-                : 'failed',
-        })
-      }
+      if (!shell.hiddenFromCommands) commands.push(shellCommand(shell))
     }
     commands.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt)
     const snapshot = { sessionId, commands, serverAvailable } satisfies CommandSnapshot
-    const key = JSON.stringify(snapshot)
-    if (!force && key === this.published) return
-    this.published = key
+    if (!force && isDeepStrictEqual(snapshot, this.published)) return
+    this.published = snapshot
     this.publish('commands:snapshot', snapshot)
   }
 
@@ -109,13 +92,13 @@ export class ClientCommands {
       this.remote.snapshot = {
         ...this.remote.snapshot,
         commands: this.remote.snapshot.commands.filter((c) =>
-          ['running', 'stopping', 'disconnected'].includes(c.status),
+          ['running', 'stopping', 'disconnected', 'indeterminate'].includes(c.status),
         ),
       }
   }
 
   localAction(action: 'stop' | 'output', id: string): boolean {
-    const shell = localBackgroundShellSnapshot(this.tabId).find((s) => s.id === id)
+    const shell = localBackgroundShellSnapshot(this.tabId, action === 'output', id).find((s) => s.id === id)
     if (!shell) return false
     if (action === 'stop') void stopLocalBackgroundShell(this.tabId, id)
     else this.publish('commands:output', { id, output: shell.output })

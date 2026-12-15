@@ -11,8 +11,9 @@
 // it; other descendants cannot be enumerated without WMI, so the verdict
 // says the tree was not confirmed.
 // POSIX: the root leads its own process group (spawned detached); the group
-// gets SIGKILL and is confirmed empty when signalling it finds no process.
+// gets SIGKILL by default. Signal 0 checks when the group is empty.
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from 'node:child_process'
+import { readFile, readdir, readlink } from 'node:fs/promises'
 
 /** A spawned child, or just a pid (`kill` and the exit fields are optional). */
 export interface TreeRoot {
@@ -35,6 +36,8 @@ export interface TreeEnd {
 export interface TreeKillOptions {
   /** How long the tree killer may take before the root is ended directly. */
   deadlineMs?: number
+  /** POSIX background shells request a graceful stop of their group. */
+  groupSignal?: 'SIGTERM' | 'SIGKILL'
   /** Tests replace the tree killer. */
   spawn?: typeof nodeSpawn
   platform?: NodeJS.Platform
@@ -69,7 +72,7 @@ export function endProcessTree(root: TreeRoot, options: TreeKillOptions = {}): P
   const pid = root.pid
   if (!pid) return Promise.resolve({ tree: false, via: 'gone', reason: 'the process has no pid' })
   const deadlineMs = options.deadlineMs ?? TREE_KILL_DEADLINE_MS
-  if ((options.platform ?? process.platform) !== 'win32') return endGroup(root, pid, deadlineMs)
+  if ((options.platform ?? process.platform) !== 'win32') return endGroup(root, pid, deadlineMs, options.groupSignal)
   // A gone root can no longer lead taskkill to its descendants (it walks
   // parent pids from a live root): nothing is left to end through it.
   if (root.exitCode != null || root.signalCode != null)
@@ -112,6 +115,40 @@ export function endProcessTree(root: TreeRoot, options: TreeKillOptions = {}): P
   })
 }
 
+// When Node itself is PID 1, orphaned zombies can keep kill(-pgid, 0)
+// positive forever. Only trust a complete, stable view of the PID namespace.
+// This exceptional path never runs under the standard tini entrypoint.
+async function onlyAdoptedZombies(group: number, until: number): Promise<boolean> {
+  try {
+    if ((await readlink('/proc/self')) !== '1') return false
+    const mounts = await readFile('/proc/self/mounts', 'utf8')
+    if (!/^\S+ \/proc proc /m.test(mounts) || mounts.includes('hidepid=')) return false
+    const list = async () => (await readdir('/proc')).filter((name) => /^\d+$/.test(name))
+    const pids = await list()
+    if (pids.length > 512) return false
+    let found = false
+    for (let i = 0; i < pids.length; i += 16) {
+      if (Date.now() >= until) return false
+      const rows = await Promise.all(pids.slice(i, i + 16).map((id) => readFile(`/proc/${id}/stat`, 'utf8')))
+      for (const row of rows) {
+        // comm may itself contain spaces, newlines and closing parentheses.
+        const end = row.lastIndexOf(') ')
+        const fields = row.slice(end + 2).split(' ', 19)
+        if (end < 0 || fields.length < 18 || !/^\d+$/.test(fields[2]!)) return false
+        if (Number(fields[2]) !== group) continue
+        // A zombie leader can still have other threads that are running.
+        if (fields[0] !== 'Z' || fields[1] !== '1' || fields[17] !== '1') return false
+        found = true
+      }
+    }
+    if (!found) return false
+    const current = await list()
+    return Date.now() < until && current.length === pids.length && current.every((id, i) => id === pids[i])
+  } catch {
+    return false
+  }
+}
+
 function groupEmpty(pid: number): boolean {
   try {
     process.kill(-pid, 0)
@@ -121,21 +158,35 @@ function groupEmpty(pid: number): boolean {
   }
 }
 
-async function endGroup(root: TreeRoot, pid: number, deadlineMs: number): Promise<TreeEnd> {
+async function endGroup(
+  root: TreeRoot,
+  pid: number,
+  deadlineMs: number,
+  signal: NodeJS.Signals = 'SIGKILL',
+): Promise<TreeEnd> {
   try {
-    process.kill(-pid, 'SIGKILL')
+    process.kill(-pid, signal)
   } catch {
     // Not a group leader (spawned without `detached`), or already gone.
     const wasAlive = alive(root)
-    terminateRoot(root)
+    terminateRoot(root, signal)
     return wasAlive
       ? { tree: false, via: 'root', reason: 'the process does not lead its own group' }
       : { tree: false, via: 'gone' }
   }
   const until = Date.now() + deadlineMs
+  // Most killed groups disappear on the first event loop turn.
+  let delay = 1
+  let inspect = process.platform === 'linux' && process.pid === 1
   while (!groupEmpty(pid)) {
-    if (Date.now() >= until) return { tree: false, via: 'tree', reason: `the group outlived ${deadlineMs} ms` }
-    await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS))
+    if (inspect && delay === GROUP_POLL_MS && !alive(root)) {
+      inspect = false
+      if (await onlyAdoptedZombies(pid, until)) return { tree: true, via: 'tree' }
+    }
+    const remaining = until - Date.now()
+    if (remaining <= 0) return { tree: false, via: 'tree', reason: `the group outlived ${deadlineMs} ms` }
+    await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)))
+    delay = Math.min(delay * 2, GROUP_POLL_MS)
   }
   return { tree: true, via: 'tree' }
 }

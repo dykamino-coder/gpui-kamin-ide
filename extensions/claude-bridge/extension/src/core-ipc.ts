@@ -5,11 +5,15 @@
 // ipc/system.ts, and reproduces the slimmed setup-connection-callbacks (minus
 // the external-MCP-server manager, a later phase).
 import * as vscode from "vscode"
+import { confirmConversation } from './main/resume-identity'
 import { humanWindow } from './human-window'
 import fs from "fs"
 import path from "path"
+import { folderReceiver } from './folder-receiver'
 import { randomUUID } from 'node:crypto'
-import { saveAttachment } from './attachments'
+import { clipboardImageName } from './shared/attachment-formats'
+import { imageMime, imageExtensions, imageRoot, readCommittedUpload, uploadImage } from './upload-image'
+import { saveAttachment, saveAttachmentBytes, savePickedFile } from './attachments'
 import { transcribeAudio } from './transcription'
 import type { IpcMainInvokeEvent } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
@@ -22,11 +26,6 @@ import type { ServerFetchInit } from "./main/sync/request-auth"
 import { createServerHttp } from './server-http'
 import { spawnToast, closeToastsMatching, showTimedNotice } from "./main/notifications/toast-window"
 import { getDisplayedTab } from "./displayed-tab"
-
-const MIME: Record<string, string> = {
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-  ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
-}
 
 export function registerCoreIpc(context: vscode.ExtensionContext, configStore: Pick<ConfigStore, "get">, tabs: TabManager): void {
   ipcMain.handle("get-version", () => String(context.extension.packageJSON.version ?? ""))
@@ -67,7 +66,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   })
 
   ipcMain.handle("open-external", async (_e: IpcMainInvokeEvent, url: string) => {
-    try { await vscode.env.openExternal(vscode.Uri.parse(url)); return true } catch { return false }
+    try { return await vscode.env.openExternal(vscode.Uri.parse(url)) !== false } catch { return false }
   })
 
   ipcMain.handle("select-folder", async () => {
@@ -75,27 +74,29 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
     return picked?.[0]?.fsPath ?? null
   })
 
-  // Attach-file picker (paperclip). The webview can't open a native dialog, so it
-  // runs here (vscode.window.showOpenDialog); images are read to base64 for the
-  // inline thumbnail. Returns the shape AttachButton expects. `open-image-dialog`
-  // is the same picker limited to image types.
-  const IMG_EXT = ["png", "jpg", "jpeg", "gif", "webp", "svg"]
+  // The sandboxed webview delegates both pickers to the host.
+  const storage = context.globalStorageUri.fsPath
+  const receiveFolder = folderReceiver(storage)
+  ipcMain.handle('attachment:folder', (_e, request) => receiveFolder(request))
   const pickAttachments = async (imagesOnly: boolean): Promise<Array<{ path: string; name: string; ext: string; base64: string; mimeType: string; isImage: boolean }>> => {
     const picked = await humanWindow.showOpenDialog({
       canSelectFiles: true, canSelectFolders: false, canSelectMany: true,
-      ...(imagesOnly ? { filters: { Images: IMG_EXT } } : {}),
+      ...(imagesOnly ? { filters: { Images: imageExtensions } } : {}),
     })
     if (!picked) return []
     const out = []
     for (const uri of picked) {
       const p = uri.fsPath
       const ext = path.extname(p).replace(/^\./, "").toLowerCase()
-      const isImage = IMG_EXT.includes(ext)
-      // Capture once where the original lives; sends only carry this reference.
-      const encoded = (await fs.promises.readFile(p)).toString('base64')
-      const saved = await saveAttachment(encoded, path.basename(p), undefined, randomUUID())
-      const base64 = isImage ? encoded : ''
-      const mimeType = isImage ? MIME[`.${ext}`] ?? 'application/octet-stream' : ''
+      const isImage = imageExtensions.includes(ext)
+      // Browser picks already have a committed payload. Native picks need a snapshot.
+      const uploaded = await readCommittedUpload(p, storage, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath)
+      const bytes = uploaded ?? (isImage ? await fs.promises.readFile(p) : null)
+      const saved = uploaded ? p : bytes
+        ? await saveAttachmentBytes(bytes, path.basename(p), imageRoot(storage, p), randomUUID())
+        : await savePickedFile(p)
+      const base64 = isImage && bytes ? bytes.toString('base64') : ''
+      const mimeType = isImage ? imageMime(p) ?? 'application/octet-stream' : ''
       out.push({ path: saved, name: path.basename(p), ext, base64, mimeType, isImage })
     }
     return out
@@ -103,23 +104,16 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   ipcMain.handle("open-file-dialog", () => pickAttachments(false))
   ipcMain.handle("open-image-dialog", () => pickAttachments(true))
 
-  // Pasted / dropped clipboard image → temp file, returns its path (the send
-  // path reads it back to base64 like any picked attachment). Ported from the
-  // Electron app's ipc/system.ts; without it `bridge.saveClipboardImage` hit an
-  // unimplemented channel (resolved null) and Ctrl+V of a screenshot silently
-  // did nothing (the paste handler then threw on `null.split`).
+  ipcMain.handle('attachment:image', (_e: IpcMainInvokeEvent, file: string) =>
+    uploadImage(file, storage, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath))
+
   ipcMain.handle("save-clipboard-image", async (_e: IpcMainInvokeEvent, base64Data: string, mimeType: string) => {
-    const ext = mimeType === "image/jpeg" ? ".jpg" : ".png"
-    return saveAttachment(base64Data, `pasted-image${ext}`)
+    const name = clipboardImageName(mimeType)
+    return saveAttachment(base64Data, name, imageRoot(storage, name), randomUUID())
   })
 
-  // Non-image drop/paste attachment: the sandboxed webview can't resolve a
-  // dropped File's OS path (Electron's webUtils is gone), so it ships the
-  // BYTES instead; we land them in temp under the original file name so the
-  // CLI can reference a real path (audit #70 A3 — the old getDroppedFilePath
-  // stub made these flows a silent no-op).
   ipcMain.handle("save-dropped-file", async (_e: IpcMainInvokeEvent, base64Data: string, name: string, operationId?: string) => {
-    return saveAttachment(base64Data, name, undefined, operationId)
+    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? randomUUID())
   })
 
   const revealInOs = (_e: unknown, p: string): void => {
@@ -130,15 +124,14 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   ipcMain.on("open-folder", revealInOs)
   ipcMain.on("reveal-in-explorer", revealInOs)
 
-  ipcMain.handle("fs:path-exists", (_e: IpcMainInvokeEvent, p: string) => {
-    try { return fs.existsSync(p) } catch { return false }
+  ipcMain.handle("fs:path-exists", async (_e: IpcMainInvokeEvent, p: string) => {
+    try { await fs.promises.access(p); return true } catch { return false }
   })
 
   ipcMain.handle("fs:read-base64", async (_e: IpcMainInvokeEvent, filePath: string) => {
     try {
       const buf = await fs.promises.readFile(filePath)
-      const ext = path.extname(filePath).toLowerCase()
-      return { ok: true, base64: buf.toString("base64"), mimeType: MIME[ext] ?? "application/octet-stream" }
+      return { ok: true, base64: buf.toString("base64"), mimeType: imageMime(filePath) ?? "application/octet-stream" }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
@@ -186,11 +179,8 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
  *  persistence, and elicitation/idle toasts. External-MCP-tool registration is
  *  deferred to a later phase. */
 export function wireConnectionCallbacks(tabManager: TabManager, configStore: ConfigStore): void {
-  ConnectionManager.enrichTree = (tree: any[]) => {
-    const enriched = enrichTreeWithTabs(tree, tabManager)
-    tree.length = 0
-    tree.push(...enriched)
-  }
+  ConnectionManager.lastTree = null
+  ConnectionManager.enrichTree = tree => enrichTreeWithTabs(tree, tabManager)
 
   ConnectionManager.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model)
@@ -212,10 +202,9 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
   ConnectionManager.onConversationId = (tabId, conversationId) => {
     const tab = tabManager.getTab(tabId)
     if (!tab) return
-    tab.conversationId = conversationId ?? undefined
+    confirmConversation(tab, conversationId)
     if (conversationId === null) {
       tab.sessionTitle = undefined
-      tab.label = 'New conversation'
       tabManager.notifyTabListChangedPublic()
       return
     }

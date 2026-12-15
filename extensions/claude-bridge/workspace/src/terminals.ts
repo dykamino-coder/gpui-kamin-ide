@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { PtySessions, pickProfile } from '../../../../src/kamin-host/services/pty-sessions.js'
 import { discoverShells, type ShellProfile } from '../../../../src/kamin-host/services/shells.js'
-import { TerminalScreen, SCROLLBACK } from './terminal-screen.js'
+import { TerminalScreen, TerminalSnapshotCache, SCROLLBACK } from './terminal-screen.js'
 import type { ClientFrame, ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
 
 const SENDS = new Set(['pty:write', 'pty:resize', 'pty:kill', 'workspace:terminal-sync'])
@@ -11,6 +11,8 @@ const INVOKES = new Set(['shells:list', 'pty:spawn'])
 const MAX_TOTAL = 32, MAX_CELLS = 8_000_000, MAX_INPUT = 64 * 1024
 interface TerminalRecord {
   ptyId: string; tabId: string; profile: ShellProfile; cwd: string; cols: number; rows: number
+  resizing?: Promise<void>
+  publish(data: string): void
   screen: TerminalScreen; sequence: number; reserved: number; exitCode?: number; outputError?: string
 }
 interface SpawnJob { cancelled: boolean; promise: Promise<{ ptyId: string; profile: ShellProfile }> }
@@ -35,6 +37,7 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
   private readonly attachments = new Set<{ deliver(frame: Record<string, unknown>): Promise<void>; dispose(): void }>()
   private readonly records = new Map<string, TerminalRecord>()
   private readonly pending = new Map<string, SpawnJob>()
+  private readonly snapshots = new TerminalSnapshotCache()
   private readonly sessions: PtySessions
   private reservedCells = 0
   private closed = false
@@ -44,7 +47,7 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
     this.sessions = new PtySessions({
       onData: (ptyId, data) => {
         const record = this.records.get(ptyId)
-        record?.screen.write(data, () => this.broadcast('pty:data', { ptyId, data, sequence: ++record.sequence }))
+        record?.screen.write(data, record.publish)
       },
       onExit: (ptyId, exitCode, signal) => {
         const record = this.records.get(ptyId)
@@ -66,7 +69,9 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
     this.reservedCells -= record.reserved
     this.sessions.disposeSession(record.ptyId)
     record.screen.dispose()
-    this.broadcast('pty:exit', { ptyId: record.ptyId, exitCode: record.exitCode ?? -1, sequence: ++record.sequence })
+    if (record.exitCode === undefined) {
+      this.broadcast('pty:exit', { ptyId: record.ptyId, exitCode: -1, sequence: ++record.sequence })
+    }
     this.broadcast('workspace:terminal-removed', { ptyId: record.ptyId, tabId: record.tabId })
   }
 
@@ -111,11 +116,15 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
             record.outputError = 'Terminal parser input limit exceeded'
             this.sessions.disposeSession(ptyId)
           }
-        }, data => this.sessions.writeToSession(ptyId, data)) } catch (error) {
+        }, data => this.sessions.writeToSession(ptyId, data), this.snapshots) } catch (error) {
           this.sessions.disposeSession(ptyId)
           throw error
         }
-        this.records.set(ptyId, { ptyId, tabId, profile, cwd, cols, rows, screen, sequence: 0, reserved })
+        const record: TerminalRecord = {
+          ptyId, tabId, profile, cwd, cols, rows, screen, sequence: 0, reserved,
+          publish: data => this.broadcast('pty:data', { ptyId, data, sequence: ++record.sequence }),
+        }
+        this.records.set(ptyId, record)
         retained = true
         return { ptyId, profile }
       } finally {
@@ -177,6 +186,9 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
           if (record.exitCode !== undefined || record.outputError) throw new Error('Terminal has exited')
           if (frame.channel === 'pty:write') {
             if (typeof opts.data !== 'string' || Buffer.byteLength(opts.data) > MAX_INPUT) throw new Error('Terminal input exceeds limit')
+            // Socket frames run concurrently. Only wait for preceding geometry changes,
+            // so ordinary input (including Ctrl+C) need not drain the output parser.
+            if (record.resizing) await record.resizing
             this.sessions.writeToSession(record.ptyId, opts.data)
           } else {
             dimensions(opts.cols, opts.rows)
@@ -185,11 +197,13 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
             if (this.reservedCells + delta > MAX_CELLS) throw new Error('Terminal screen resource limit reached')
             this.reservedCells += delta
             record.reserved = reserved
-            await record.screen.order(() => {
+            const resize = record.screen.order(() => {
               record.screen.resize(cols, rows)
               record.cols = cols; record.rows = rows
               this.sessions.resizeSession(record.ptyId, cols, rows)
             })
+            record.resizing = resize
+            try { await resize } finally { if (record.resizing === resize) record.resizing = undefined }
           }
           return
         }

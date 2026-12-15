@@ -41,20 +41,9 @@ impl RootView {
         div()
             .flex()
             .flex_col()
-            // `.viewer { flex: 1 }` — карта ДЕЛИТ место колонки, а не
-            // берёт её ширину целиком: при `size_full` поля `mx(6)`
-            // прибавлялись СНАРУЖИ 100 %, и карта вылезала на 12 px
-            // вправо, в правую панель (баг найден юзером
-            // отметило `flex: 1` против `size_full` отдельно)
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
-            // `.viewer { margin: 0 6px 6px; background: bg-mantle;
-            // border-radius: radius-md; overflow: hidden }` — карта
-            // держит И таб-стрип, И тело; раньше инсеты висели на
-            // теле, и стрип оказывался ВНЕ рамки
-            .mx(px(6.0))
-            .mb(px(6.0))
             // Досье 108 — КАРТА целиком; `file-tabs` это её полоса
             // табов, общий регион давал один кроп
             .child(crate::probe::registry::probe_area("file-viewer-wrapper"))
@@ -125,7 +114,14 @@ impl RootView {
             .child({
                 let apath = self.ed.editor_tabs[active].path.clone();
                 let input = input.clone();
-                self.file_editor_body(&input, apath, cx, p)
+                self.file_editor_body(
+                    &input,
+                    apath,
+                    self.ed.editor_tabs[active].base.is_none(),
+                    self.ed.editor_tabs[active].revision(),
+                    cx,
+                    p,
+                )
             })
             .into_any_element()
     }

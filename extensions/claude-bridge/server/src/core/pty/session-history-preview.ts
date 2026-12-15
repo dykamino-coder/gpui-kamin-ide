@@ -63,7 +63,7 @@ export function previewHistory(options: {
     () => frames.reset(),
     undefined,
     () => socketWritable(ws),
-    { mode: 'paged', ...(options.history?.cursor ? { cursor: options.history.cursor } : {}) },
+    { ...options.history, mode: 'paged' },
   )
   watcher.start(transcript)
   return {

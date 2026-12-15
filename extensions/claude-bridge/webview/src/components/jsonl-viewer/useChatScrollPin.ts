@@ -1,21 +1,6 @@
-// Auto-scroll-to-bottom + tab-switch scroll memory for the JSONL chat viewer.
-//
-// Behaviour:
-//   - On mount + tab switch: restore the saved scroll position (or anchor to
-//     bottom for fresh tabs). `stick` is derived from the ACTUAL landed
-//     position, never trusted blindly — this fixes the "physically at bottom
-//     but pin stuck false" desync where a clamped restore left the pill up and
-//     killed autoscroll.
-//   - On new entries OR streaming text growth: snap to bottom only while
-//     `stick` holds — never yank the user away mid-scroll.
-//   - On user scroll-up: release `stick`; re-stick when the user lands back at
-//     the bottom.
-//
-// Growth detection uses a MutationObserver, NOT a ResizeObserver: the inner
-// `.container` is `flex:1` inside the scrolling `.chat-panel`, so its border-box
-// is clamped to the panel height and never changes when entries are appended —
-// a ResizeObserver on it would never fire (verified live). MutationObserver
-// catches both new nodes (childList) and word-by-word streaming (characterData).
+// Restore each tab's reading position and derive the bottom pin from the
+// actual landing. Follow new rows, streaming text and changes in viewport
+// height only while pinned. Scrolling up releases the pin.
 
 import { useEffect, useRef } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
@@ -178,16 +163,10 @@ export function useChatScrollPin(
       const movedUp = top < prevTopRef.current - 1
       const movedDown = top > prevTopRef.current + 1
       const atBottom = distFromBottom(h) < AT_BOTTOM_PX
-      // A scroll-up without the reader's input releases stick ONLY once it
-      // leaves the bottom band. Async content growth (a widget's shadow-DOM
-      // render, an image load) makes the browser nudge scrollTop up by a few
-      // px, which read as "moved up" and dropped stick — so the Scroll-down pill
-      // appeared with the bar visually pinned to the bottom. Treating the whole
-      // AT_BOTTOM_PX band as "bottom" keeps stick armed through that jitter.
-      // The reader's own scroll-up releases it at once, even by 30px inside the
-      // band (BR-16: the next streamed word snapped them back down), and only
-      // their scroll back down into the band — or to the very end — re-arms it.
-      if (movedUp && (intendsUp() || !atBottom)) stickRef.current = false
+      // Chromium can shift the anchor by a whole row when a streaming turn
+      // replaces an offscreen row. Let the pending snap settle that layout.
+      // Reader input always wins, even inside the band or during a snap.
+      if (movedUp && (intendsUp() || (!atBottom && !pendingSnapRef.current))) stickRef.current = false
       else if (atBottom && (stickRef.current || movedDown || distFromBottom(h) <= 1)) stickRef.current = true
       chatAtBottom.value = stickRef.current
       prevTopRef.current = top
@@ -214,28 +193,19 @@ export function useChatScrollPin(
     doc?.addEventListener('pointerup', onPointerUp)
     doc?.addEventListener('pointercancel', onPointerUp)
 
-    // Growth detector (see file header on why RO can't be used here).
-    const target = containerRef.current
-    let mo: MutationObserver | null = null
-    if (target && typeof MutationObserver !== 'undefined') {
-      mo = new MutationObserver(() => {
-        // Chromium keeps the visible row anchored while older rows prepend.
-        // Manual scrollHeight deltas fight native anchoring and use estimated
-        // content-visibility heights, moving the reader after layout.
-        if (stickRef.current && !restoringRef.current) requestSnap()
-      })
-      mo.observe(target, { childList: true, subtree: true, characterData: true })
+    const follow = () => {
+      if (stickRef.current && !restoringRef.current) requestSnap()
     }
+    // Inner content can grow without resizing its flex box. The outer scroll
+    // host shrinks when the composer gains attachments without changing rows.
+    const target = containerRef.current
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(follow) : null
+    if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(follow) : null
+    resize?.observe(h)
 
-    /** Jump to the end.
-     *
-     *  `onlyIfPinned` is for callers that fire on their own schedule rather than
-     *  on a user's click — a finishing replay, above all. Without it, scrolling
-     *  up DURING the initial load ended with the reader thrown back to the
-     *  bottom the moment replay-complete arrived: the pin had been correctly
-     *  released by the scroll, and this re-armed it regardless. The pill stays
-     *  unconditional; a click is a deliberate request. */
-    ;(window as any).__scrollChatToBottom = (opts?: { onlyIfPinned?: boolean }) => {
+    // Replay completion respects a reader who scrolled up; a click always jumps.
+    const jumpToEnd = (opts?: { onlyIfPinned?: boolean }) => {
       const el = host()
       if (!el) return
       if (opts?.onlyIfPinned && !stickRef.current) return
@@ -246,7 +216,10 @@ export function useChatScrollPin(
       const id = tabRef.current
       if (id) rememberScroll(id, { scrollTop: el.scrollTop, atBottom: true })
     }
+    const page = window as Window & { __scrollChatToBottom?: typeof jumpToEnd }
+    page.__scrollChatToBottom = jumpToEnd
     return () => {
+      if (page.__scrollChatToBottom === jumpToEnd) delete page.__scrollChatToBottom
       h.removeEventListener('scroll', onScroll)
       h.removeEventListener('wheel', onWheel)
       h.removeEventListener('keydown', onKey)
@@ -255,6 +228,7 @@ export function useChatScrollPin(
       doc?.removeEventListener('pointerup', onPointerUp)
       doc?.removeEventListener('pointercancel', onPointerUp)
       mo?.disconnect()
+      resize?.disconnect()
     }
   }, [currentTabId, hasEntries])
 

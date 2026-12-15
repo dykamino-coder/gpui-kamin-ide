@@ -64,9 +64,16 @@ const hasRipgrep = async () => {
   return (await ripgrepPath()) !== null
 }
 
-// Real searches over a fixture tree (ripgrep is a process): their duration is the
-// machine's load, so no wall-clock limit; what they return is asserted.
-describe.each(['local', 'ripgrep', 'fallback'] as const)('Grep with a Read deny rule (%s engine)', { timeout: 0 }, (name) => {
+describe.each(['local', 'ripgrep', 'fallback'] as const)('Grep with a Read deny rule (%s engine)', { timeout: 30_000 }, (name) => {
+  it('counts allowed lines only for the page and its lookahead', async () => {
+    if (name === 'ripgrep' && !(await hasRipgrep())) return
+    engine.current = name
+    const page = await grep({ path: cwd, output_mode: 'content', head_limit: 2 })
+    expect(page.match(/SECRET=(public|prod|clean)/g)).toHaveLength(2)
+    expect(page).not.toMatch(/SECRET=(root|nested)/)
+    expect(page).toContain('pagination = limit: 2')
+  })
+
   it('never returns lines, names or counts of denied files when searching their directory', async () => {
     if (name === 'ripgrep' && !(await hasRipgrep())) return
     engine.current = name
@@ -80,6 +87,14 @@ describe.each(['local', 'ripgrep', 'fallback'] as const)('Grep with a Read deny 
     expect(files).toContain('a.txt')
     expect(files).toContain('.env-prod')
     expect(files).not.toContain('.env')
+
+    // Denied matches must not displace readable results or consume the lookahead.
+    const future = new Date(Date.now() + 60_000)
+    for (const dir of [cwd, path.join(cwd, 'sub')]) fs.utimesSync(path.join(dir, '.env'), future, future)
+    const page = await grep({ path: cwd, output_mode: 'files_with_matches', head_limit: 2 })
+    expect(page).toContain('Found 2 files')
+    expect(page).toContain('pagination = limit: 2')
+    expect(page).not.toMatch(/\.env(?:\r?\n|$)/)
 
     const counts = await grep({ path: cwd, output_mode: 'count' })
     expect(counts).toContain('a.txt:1')

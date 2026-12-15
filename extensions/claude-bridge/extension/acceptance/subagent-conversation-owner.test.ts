@@ -4,6 +4,7 @@ import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as settle } from 'node:timers/promises'
 import { ConnectionManager } from '../src/main/ws/connection-manager'
+import * as metadata from '../../server/src/core/project-sessions/agent-metadata'
 import { attachSessionJsonlWatcher } from '../../server/src/core/pty/session-jsonl-wiring'
 import type { JsonlWatcher } from '../../server/src/core/pty/jsonl-watcher'
 import type { PtySession, SessionConfig } from '../../server/src/core/types/pty'
@@ -90,10 +91,11 @@ it.each([
       }
       return fd
     })
-    const readFile = fsp.readFile.bind(fsp)
-    vi.spyOn(fsp, 'readFile').mockImplementation(async (...args: any[]) => {
-      const result = await (readFile as any)(...args)
-      if (String(args[0]) === metaA && phase === 'discovery') {
+    // Pause after the real metadata read, independently of the underlying file API.
+    const readMeta = metadata.readSubagentMeta
+    vi.spyOn(metadata, 'readSubagentMeta').mockImplementation(async file => {
+      const result = await readMeta(file)
+      if (file === metaA && phase === 'discovery') {
         entered.resolve()
         await release.promise
       }
@@ -130,6 +132,24 @@ it.each([
     expect([...client.cachedSubagentEntries].flatMap(([, slot]: [string, any]) => slot.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
     expect(frames.filter(f => f.type === 'jsonl:subagent-entries' && f.conversationId === B).flatMap(f => f.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
     expect(publish.mock.calls.slice(boundary).filter(([channel]) => channel === 'jsonl-subagent-entries')).toHaveLength(1)
+
+    // The same file name now identifies a new transcript, including offset zero.
+    const cached = () => [...client.cachedSubagentEntries][0][1].entries
+    const oldRevision = cached()[0]._agentRev
+    expect(oldRevision).toMatch(/^[0-9a-f]{16}$/)
+    const replacement = ['new-1', 'new-2'].map(uuid => JSON.stringify({ type: 'assistant', uuid }) + '\n').join('')
+    await fsp.rename(child(B), child(B) + '.previous')
+    await fsp.writeFile(child(B), replacement)
+    const reader = (watcher as any).subagentWatchers.get(child(B))
+    await vi.waitFor(async () => {
+      await reader.checkForNew()
+      expect(cached().map((row: any) => row.uuid)).toEqual(['new-1', 'new-2'])
+    })
+    client.batcher.flushSubagent()
+    expect(cached()[0]._agentRev).not.toBe(oldRevision)
+    expect(cached()[1]._agentRev).toBe(cached()[0]._agentRev)
+    const latest = publish.mock.calls.filter(([channel]) => channel === 'jsonl-subagent-entries').at(-1)
+    expect(latest?.[3]).toEqual(cached())
   } finally {
     release.resolve()
     session.jsonlWatcher?.stop()

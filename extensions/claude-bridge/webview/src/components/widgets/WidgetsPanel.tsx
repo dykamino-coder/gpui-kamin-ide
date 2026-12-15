@@ -1,5 +1,5 @@
 import { useSignalEffect } from '@preact/signals'
-import { activeWidgets } from '../../signals/widgets'
+import { activeWidgets, watchReceipts } from '../../signals/widgets'
 import { activeTabId } from '../../signals/tabs'
 import { activeLocalQueue } from '../../signals/queue'
 import { ElicitationWidget } from './ElicitationWidget'
@@ -9,8 +9,6 @@ import { AskUserWidget } from './AskUserWidget'
 import { QueueWidget } from './QueueWidget'
 import type { ElicitationRequest, PermissionRequest } from '../../../shared/types'
 import styles from './WidgetsPanel.module.css'
-
-const RECEIPT_WAIT_MS = 30_000
 
 export function WidgetsPanel() {
   const currentTabId = activeTabId.value
@@ -22,16 +20,7 @@ export function WidgetsPanel() {
     return !widgetTabId || widgetTabId === currentTabId
   })
 
-  // An answered card waits for its recipient's receipt. If none comes (the
-  // answer was lost on the way), the card becomes answerable again instead of
-  // disappearing: the question is still open as far as this view knows.
-  useSignalEffect(() => {
-    if (!activeWidgets.value.some(w => w.resolved)) return
-    const timer = setTimeout(() => {
-      activeWidgets.value = activeWidgets.value.map(w => w.resolved ? { ...w, resolved: false } : w)
-    }, RECEIPT_WAIT_MS)
-    return () => clearTimeout(timer)
-  })
+  useSignalEffect(watchReceipts)
 
   const hasQueue = activeLocalQueue.value.length > 0
   const hasWidgets = widgets.length > 0 || hasQueue
@@ -40,10 +29,12 @@ export function WidgetsPanel() {
   return (
     <div class={panelClass}>
       {widgets.map(w => {
+        const key = JSON.stringify([w.data?.tabId, w.type, w.requestId])
         if (w.type === 'elicitation') {
           return (
             <ElicitationWidget
-              key={`${w.type}:${w.requestId}`}
+              card={w.data}
+              key={key}
               tabId={w.data.tabId}
               request={w.data.request as ElicitationRequest}
               answered={w.resolved}
@@ -53,7 +44,7 @@ export function WidgetsPanel() {
         if (w.type === 'permission') {
           return (
             <PermissionWidget
-              key={`${w.type}:${w.requestId}`}
+              key={key}
               tabId={w.data.tabId}
               request={w.data.request as PermissionRequest}
               answered={w.resolved}
@@ -63,7 +54,8 @@ export function WidgetsPanel() {
         if (w.type === 'askUser') {
           return (
             <AskUserWidget
-              key={`${w.type}:${w.requestId}`}
+              card={w.data}
+              key={key}
               tabId={w.data.tabId}
               data={w.data.data}
               answered={w.resolved}
@@ -71,7 +63,7 @@ export function WidgetsPanel() {
           )
         }
         if (w.type === 'mcpElicitation') {
-          return <McpElicitationWidget key={`${w.type}:${w.requestId}`} data={w.data as McpElicitationData} />
+          return <McpElicitationWidget key={key} data={w.data as McpElicitationData} />
         }
         return null
       })}

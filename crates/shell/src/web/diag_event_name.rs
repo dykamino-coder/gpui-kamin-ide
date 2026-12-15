@@ -125,7 +125,7 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::ExtensionIcon(..) => "host/Cz/ExtensionIcon",
         CzEvent::ExtensionsLoaded(..) => "host/Cz/ExtensionsLoaded",
         CzEvent::ExtensionsStatus(..) => "host/Cz/ExtensionsStatus",
-        CzEvent::GracefulQuit => "host/Cz/GracefulQuit",
+        CzEvent::GracefulQuit { .. } => "host/Cz/GracefulQuit",
         CzEvent::IconThemeLoaded(..) => "host/Cz/IconThemeLoaded",
         CzEvent::IconThemesList(..) => "host/Cz/IconThemesList",
         CzEvent::IndexStatus(..) => "host/Cz/IndexStatus",

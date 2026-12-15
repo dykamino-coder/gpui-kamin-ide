@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { listMcpRegistry, toRegistryEntry } from './registry'
 
 const page = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -54,5 +54,25 @@ describe('MCP registry listing', () => {
     expect(calls).toBe(2)
     expect(await listMcpRegistry(async () => page({}, 503))).toEqual({ ok: false, error: 'HTTP 503', servers: [] })
     expect(await listMcpRegistry(async () => { throw new Error('offline') })).toEqual({ ok: false, error: 'offline', servers: [] })
+  })
+  it('bounds the whole listing and returns completed pages on timeout', async () => {
+    const controller = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
+    try {
+      const result = await listMcpRegistry(async (_, options) => {
+        expect(options?.signal).toBe(controller.signal)
+        controller.abort(new Error('Registry deadline'))
+        return page({ servers: [{ name: 'partial' }], metadata: { nextCursor: 'next' } })
+      })
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(12_000)
+      expect(result).toEqual({ ok: false, servers: [{ name: 'partial' }], error: 'Registry deadline' })
+    } finally { timeout.mockRestore() }
+  })
+
+  it('stops a multi-page cycle before requesting the same cursor twice', async () => {
+    let calls = 0
+    await listMcpRegistry(async () => page({ servers: [{ name: 'page' }],
+      metadata: { nextCursor: ++calls % 2 ? 'a' : 'b' } }))
+    expect(calls).toBe(3)
   })
 })

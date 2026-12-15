@@ -70,16 +70,19 @@ export function toggleTurnSteps(key: string): void {
   turnStepsOpen.value = next
 }
 
-/** Which shown fold holds a row (set by the viewer on each render). */
-let shownFolds: (uuid: string) => string | undefined = () => undefined
-export function setShownFolds(find: (uuid: string) => string | undefined): void {
+/** Keep the active viewer's fold lookup only while it is mounted. */
+let shownFolds: ((uuid: string) => string | undefined) | undefined
+export function setShownFolds(find: (uuid: string) => string | undefined): () => void {
   shownFolds = find
+  return () => {
+    if (shownFolds === find) shownFolds = undefined
+  }
 }
 
 /** Before any jump to a row: open the fold that holds it. True when one was
  *  opened (the row draws on the next render). */
 export function revealEntry(uuid: string): boolean {
-  const key = shownFolds(uuid)
+  const key = shownFolds?.(uuid)
   if (!key || isTurnStepsOpen(key)) return false
   const next = new Map(turnStepsOpen.value)
   next.set(key, true)
@@ -91,5 +94,5 @@ export function resetTurnStepsState(): void {
   userChose = false
   turnStepsMode.value = readStoredTurnSteps()
   turnStepsOpen.value = new Map()
-  shownFolds = () => undefined
+  shownFolds = undefined
 }

@@ -133,6 +133,21 @@ describe('isHideableSystemLine', () => {
     expect(JsonlEntry({ entry: row })).not.toBeNull()
   })
 
+  it.each(['codex', 'antigravity'])('keeps unsupported user events in system lines on %s', (engine) => {
+    const hooks = ['PermissionRequest', 'TaskCompleted', 'TeammateIdle'].map(event => ({
+      kind: 'hook', event, source: 'user', reason: 'this engine has no equivalent event',
+    }))
+    const summary = (items: unknown[]) => sys('compat', { subtype: 'hook_summary', engine, hookSummary: items })
+    expect(isHideableSystemLine(summary(hooks))).toBe(true)
+    expect(JsonlEntry({ entry: summary(hooks) })).not.toBeNull()
+    for (const extra of [
+      { ...hooks[0], reason: 'the hook command is empty or invalid' },
+      { ...hooks[1], source: 'project' },
+      { ...hooks[0], event: 'PreToolUse' },
+      { kind: 'component', source: 'broken.md', reason: 'unreadable' },
+    ]) expect(isHideableSystemLine(summary([...hooks, extra]))).toBe(false)
+  })
+
   it('never counts non-rendering bookkeeping rows as hidden system lines', () => {
     const nonRendering: JsonlEntryData[] = [
       e({ type: 'ai-title', uuid: 'b1' }),

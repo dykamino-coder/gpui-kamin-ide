@@ -1,12 +1,11 @@
 // A delivery belongs to the session instance, never to a socket or a grace timer.
 import type { PtySession } from '../types/pty'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
-import { listSession, removeSessionHooks } from './registry'
+import { listSession, registeredBy, removeSessionHooks } from './registry'
 import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
 import { flushHookNotices, queueSessionEndItem } from './hook-notices'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { matcherAccepts } from './tool-names'
-import { capabilitiesOf } from '../../shared/engine-capabilities'
 
 export type SessionEndOutcome = 'success' | 'error' | 'unacknowledged'
 interface Closing {
@@ -35,14 +34,6 @@ export const SESSION_END_TIMEOUT_MS = 60_000
  * their outcome goes to the server log, never into the chat. */
 function internal(hook: RegisteredHook): boolean {
   return hook.source.kind === 'bridge'
-}
-
-/** Which engine registered a declaration (codex-tool-hooks.ts,
- * antigravity-hooks.ts, proxy-rewriter.ts). One session ID hosts the
- * registrations of every engine the chat moved through. */
-function registeredBy(session: PtySession, hook: RegisteredHook): boolean {
-  const mark = hook.antigravityHook ? 'antigravityHook' : hook.codexToolHook ? 'codexToolHook' : null
-  return mark === (capabilitiesOf(session.engine)?.hookMark ?? null)
 }
 
 function ownHooks(session: PtySession): RegisteredHook[] {

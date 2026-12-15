@@ -181,9 +181,8 @@ impl RootView {
                 if self.cz.customize_contrib.as_deref() != Some(id.as_str()) {
                     self.cz.cz_nav_done = None;
                 }
-                if !crate::ui::chat_webview::has_html(&id) {
-                    host_link::resolve_webview(id.clone());
-                }
+                // Cached HTML can be visible before its live provider attaches.
+                host_link::resolve_webview(id.clone());
                 self.cz.customize_contrib = Some(id);
             }
             // Сюда диспетчер чужого не пришлёт

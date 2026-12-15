@@ -29,6 +29,14 @@ const bundled = {
 }
 
 describe('model catalog', () => {
+  it('keeps native turn efforts and excludes the separate persistent runtime', () => {
+    const levels = [{ effort: 'max' }, { effort: 'ultra' }, { effort: 'persistent' }]
+    const model = { slug: 'gpt-6.3-astra', supported_reasoning_levels: levels }
+    const patched = patchModelCatalog({ models: [model] })
+    expect(patched.models[0]?.supported_reasoning_levels).toEqual([{ effort: 'max' }, { effort: 'ultra' }])
+    expect(levels).toHaveLength(3)
+  })
+
   it('parses CLI output with a BOM and WARNING lines', () => {
     const text = '﻿WARNING: proceeding, even though we could not create PATH aliases\r\n' + JSON.stringify(bundled)
     expect(parseCatalogOutput(text).models.map((m) => m.slug)).toEqual(['gpt-6-sol', 'gpt-5.5'])

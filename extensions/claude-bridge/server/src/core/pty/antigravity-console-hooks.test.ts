@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
+import { HOOK_RELAY_TOKEN_ENV } from '../hooks/command-relay'
 import { terminalEnv } from '../server/terminal-env'
 import { AGY_HOOK_BASE_ENV, ANTIGRAVITY_HOME_ENV } from './antigravity-home'
 

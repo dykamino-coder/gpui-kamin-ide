@@ -5,41 +5,14 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import crypto from 'crypto'
+import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
-import { componentResources, skippedComponent } from './component-resources'
+import { orderedFiles, walkComponentTree } from './component-walk'
+import { attachSkillResources, componentText } from './component-resources'
 import { createResourceBudget, type ResourceBudget } from '../../../../server/src/shared/component-limits'
 
-// ---------------------------------------------------------------------------
-// Debounce state
-// ---------------------------------------------------------------------------
-
-const SYNC_DEBOUNCE_MS = 60_000 // Don't re-sync if synced < 60s ago
-const lastUserSync = new Map<string, number>()
-const lastProjectSync = new Map<string, number>()
-const userSyncInFlight = new Map<string, Promise<SyncResult>>()
-const projectSyncInFlight = new Map<string, Promise<SyncResult>>()
-
-export interface SyncResult {
-  ok: boolean
-  skipped?: boolean
-  error?: string
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** First 16 chars of sha256(token) — must match server's tokenHash() */
-function tokenHash(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex').slice(0, 16)
-}
-
-/** Ensure URL uses http(s) protocol (strip ws:// prefix if present) */
-function toHttpUrl(serverUrl: string): string {
-  return serverUrl.replace(/^ws(s?):\/\//, 'http$1://')
-}
+export { resetSyncTimers, type SyncResult } from './sync-publication'
 
 /**
  * Append a "lives on the client" note at the end of a synced entrypoint file.
@@ -77,77 +50,46 @@ export async function readEntrypointMd(
   budget: ResourceBudget = createResourceBudget(),
 ): Promise<Record<string, string>> {
   const result: Record<string, string> = {}
-  let entries: fs.Dirent[]
-  try {
-    entries = await fs.promises.readdir(baseDir, { withFileTypes: true })
-  } catch (error) {
-    // One unreadable folder never stops CLAUDE.md, settings or other components.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') skippedComponent(baseDir, error)
-    return result
-  }
-
-  await Promise.all(
-    entries.map(async (entry) => {
-      const full = path.join(baseDir, entry.name)
-      try {
-        await readEntry(entry, full)
-      } catch (error) {
-        skippedComponent(full, error)
-      }
-    }),
-  )
-  return result
-
-  async function readEntry(entry: fs.Dirent, full: string): Promise<void> {
-      if (entry.isDirectory()) {
-        if (kind === 'commands') {
-          const nested = await readEntrypointMd(full, kind, componentSources, `${prefix}${entry.name}/`, budget)
-          for (const [name, content] of Object.entries(nested)) result[`${entry.name}/${name}`] = content
-          return
-        }
-        // Per-skill dir: SKILL.md is canonical entrypoint. Also accept lower
-        // case skill.md / agent.md / command.md to be forgiving.
-        const candidates =
-          kind === 'skills'
-            ? ['SKILL.md', 'skill.md']
-            : kind === 'agents'
-              ? ['AGENT.md', 'agent.md', `${entry.name}.md`]
-              : ['COMMAND.md', 'command.md', `${entry.name}.md`]
-        for (const cand of candidates) {
-          const mdPath = path.join(full, cand)
-          try {
-            const stat = await fs.promises.stat(mdPath)
-            if (stat.size > 100_000) break
-            const raw = await fs.promises.readFile(mdPath, 'utf-8')
-            const resources = kind === 'skills' ? await componentResources(full, budget) : {}
-            result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath)
-            componentSources[`${prefix}${entry.name}/${cand}`] = mdPath
-            if (kind === 'skills') {
-              for (const [relative, resource] of Object.entries(resources)) {
-                if (relative === cand) continue
-                result[`${entry.name}/${relative}`] = resource.text
-                componentSources[`${prefix}${entry.name}/${relative}`] = resource.source
-              }
-            }
-            break
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-          }
-        }
-        return
-      }
-      if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+  await walkComponentTree(baseDir, kind === 'commands', async (entry, full) => {
+    if (entry.isDirectory()) {
+      // Prefer canonical names while accepting lowercase entrypoints.
+      const candidates =
+        kind === 'skills'
+          ? ['SKILL.md', 'skill.md']
+          : ['AGENT.md', 'agent.md', `${entry.name}.md`]
+      for (const cand of candidates) {
+        const mdPath = path.join(full, cand)
         try {
-          const stat = await fs.promises.stat(full)
-          if (stat.size > 100_000) return
-          const raw = await fs.promises.readFile(full, 'utf-8')
-          result[entry.name] = annotateWithClientPath(raw, full)
-          componentSources[`${prefix}${entry.name}`] = full
+          const stat = await fs.promises.stat(mdPath)
+          if (!stat.isFile() || stat.size > 100_000) break
+          const raw = await componentText(mdPath, stat)
+          if (raw === undefined) break
+          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath)
+          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath
+          break
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
         }
       }
-  }
+      return
+    }
+    if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+      try {
+        const stat = await fs.promises.stat(full)
+        if (stat.size > 100_000) return
+        const raw = await componentText(full, stat)
+        if (raw === undefined) return
+        const relative = path.relative(baseDir, full).split(path.sep).join('/')
+        result[relative] = annotateWithClientPath(raw, full)
+        componentSources[prefix + relative] = full
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+    }
+  })
+  const files = orderedFiles(result)
+  if (kind === 'skills') await attachSkillResources(files, componentSources, budget, prefix)
+  return files
 }
 
 /** Safely read a text file, return undefined if missing/error */
@@ -159,43 +101,24 @@ async function safeReadFile(filePath: string): Promise<string | undefined> {
   }
 }
 
-function log(msg: string, ...args: unknown[]) {
-  console.log(`[sync] ${msg}`, ...args)
-}
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-/**
- * Upload user-level files (~/.claude/skills, agents, settings.json, CLAUDE.md, AGENTS.md) to bridge.
- * Debounced: skips if synced less than 60s ago.
- */
-async function syncUserDataOnce(serverUrl: string, token: string, force = false): Promise<SyncResult> {
-  const now = Date.now()
-  const syncKey = `${toHttpUrl(serverUrl)}\0${tokenHash(token)}`
-  if (!force && now - (lastUserSync.get(syncKey) ?? 0) < SYNC_DEBOUNCE_MS) {
-    return { ok: true, skipped: true }
-  }
-
-  const hash = tokenHash(token)
+async function userData(budget: ResourceBudget): Promise<SyncUserData> {
   const claudeDir = path.join(os.homedir(), '.claude')
   const componentSources: Record<string, string> = {}
 
   // User skills and plugin skills share one body, hence one resource budget.
-  const budget = createResourceBudget()
+  const localSkills = readEntrypointMd(path.join(claudeDir, 'skills'), 'skills', componentSources, undefined, budget)
   const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
-    readEntrypointMd(path.join(claudeDir, 'skills'), 'skills', componentSources, undefined, budget),
+    localSkills,
     readEntrypointMd(path.join(claudeDir, 'agents'), 'agents'),
     readEntrypointMd(path.join(claudeDir, 'commands'), 'commands', componentSources),
-    buildPluginSnapshots(undefined, budget),
+    buildPluginSnapshots(undefined, budget, localSkills),
     safeReadFile(path.join(claudeDir, 'settings.json')),
     safeReadFile(path.join(claudeDir, 'CLAUDE.md')),
     safeReadFile(path.join(claudeDir, 'AGENTS.md')),
     scopedToolHookPlugins(),
     readEntrypointMd(path.join(claudeDir, 'rules'), 'commands'),
   ])
-  const data: SyncUserData = {
+  return {
     skills,
     rules,
     agents,
@@ -205,70 +128,14 @@ async function syncUserDataOnce(serverUrl: string, token: string, force = false)
     claudeMd,
     agentsMd,
     toolHookPlugins,
-    componentSources,
-  }
-
-  const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/user`
-
-  try {
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(data),
-      signal: AbortSignal.timeout(10_000),
-    })
-
-    if (!resp.ok) {
-      const body = await resp.text()
-      const error = `User sync failed: ${resp.status} ${body}`
-      log(error)
-      return { ok: false, error }
-    }
-
-    lastUserSync.set(syncKey, now)
-    log(
-      `User data synced (skills: ${Object.keys(data.skills).length}, agents: ${Object.keys(data.agents).length}, commands: ${Object.keys(data.commands).length}, plugins: ${Object.keys(data.plugins).length}, settings: ${!!data.settings}, claudeMd: ${!!data.claudeMd}, agentsMd: ${!!data.agentsMd})`,
-    )
-    return { ok: true }
-  } catch (err) {
-    const error = `User sync error: ${err instanceof Error ? err.message : String(err)}`
-    log(error)
-    return { ok: false, error }
+    componentSources: orderedFiles(componentSources),
   }
 }
 
-export function syncUserData(serverUrl: string, token: string): Promise<SyncResult> {
-  const key = `${toHttpUrl(serverUrl)}\0${tokenHash(token)}`
-  const existing = userSyncInFlight.get(key)
-  if (existing) return existing
-  const pending = syncUserDataOnce(serverUrl, token)
-  userSyncInFlight.set(key, pending)
-  return pending.finally(() => {
-    if (userSyncInFlight.get(key) === pending) userSyncInFlight.delete(key)
-  })
-}
-
-/**
- * Upload project-level files (.claude/ dir + CLAUDE.md/AGENTS.md + .claude.json) to bridge.
- * Debounced per project path: skips if synced less than 60s ago.
- */
-async function syncProjectDataOnce(
-  serverUrl: string,
-  token: string,
-  projectPath: string,
-  force = false,
-): Promise<SyncResult> {
-  const now = Date.now()
-  const syncKey = `${toHttpUrl(serverUrl)}\0${tokenHash(token)}\0${projectPath}`
-  const lastSync = lastProjectSync.get(syncKey) ?? 0
-  if (!force && now - lastSync < SYNC_DEBOUNCE_MS) {
-    return { ok: true, skipped: true }
-  }
-
-  const hash = tokenHash(token)
+async function projectData(projectPath: string, budget: ResourceBudget): Promise<SyncProjectData> {
   const dotClaudeDir = path.join(projectPath, '.claude')
   const componentSources: Record<string, string> = {}
-  const budget = createResourceBudget()
+  const localSkills = readEntrypointMd(path.join(dotClaudeDir, 'skills'), 'skills', componentSources, undefined, budget)
 
   const [
     skills,
@@ -284,7 +151,7 @@ async function syncProjectDataOnce(
     toolHookPlugins,
     plugins,
   ] = await Promise.all([
-    readEntrypointMd(path.join(dotClaudeDir, 'skills'), 'skills', componentSources, undefined, budget),
+    localSkills,
     readEntrypointMd(path.join(dotClaudeDir, 'rules'), 'commands'), // rules: flat .md, treat like commands
     readEntrypointMd(path.join(dotClaudeDir, 'agents'), 'agents'),
     readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands', componentSources),
@@ -295,10 +162,10 @@ async function syncProjectDataOnce(
     safeReadFile(path.join(projectPath, 'AGENTS.md')),
     safeReadFile(path.join(dotClaudeDir, 'AGENTS.md')),
     scopedToolHookPlugins(projectPath),
-    buildPluginSnapshots(projectPath, budget),
+    buildPluginSnapshots(projectPath, budget, localSkills),
   ])
-  const data: SyncProjectData = {
-    componentSources,
+  return {
+    componentSources: orderedFiles(componentSources),
     skills,
     rules,
     agents,
@@ -313,90 +180,24 @@ async function syncProjectDataOnce(
     toolHookPlugins,
     plugins,
   }
-
-  const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/project`
-
-  try {
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(data),
-      signal: AbortSignal.timeout(10_000),
-    })
-
-    if (!resp.ok) {
-      const body = await resp.text()
-      const error = `Project sync failed: ${resp.status} ${body}`
-      log(error)
-      return { ok: false, error }
-    }
-
-    lastProjectSync.set(syncKey, now)
-    log(
-      `Project data synced for ${path.basename(projectPath)} (skills: ${Object.keys(data.skills).length}, rules: ${Object.keys(data.rules).length}, agents: ${Object.keys(data.agents).length}, commands: ${Object.keys(data.commands).length})`,
-    )
-    return { ok: true }
-  } catch (err) {
-    const error = `Project sync error: ${err instanceof Error ? err.message : String(err)}`
-    log(error)
-    return { ok: false, error }
-  }
 }
 
-export function syncProjectData(serverUrl: string, token: string, projectPath: string): Promise<SyncResult> {
-  const key = `${toHttpUrl(serverUrl)}\0${tokenHash(token)}\0${projectPath}`
-  const existing = projectSyncInFlight.get(key)
-  if (existing) return existing
-  const pending = syncProjectDataOnce(serverUrl, token, projectPath)
-  projectSyncInFlight.set(key, pending)
-  return pending.finally(() => {
-    if (projectSyncInFlight.get(key) === pending) projectSyncInFlight.delete(key)
-  })
+export function syncUserData(serverUrl: string, token: string, options?: { force: boolean }): Promise<SyncResult> {
+  return publishSync(syncTarget(serverUrl, token), { collect: userData, force: options?.force })
 }
 
-/**
- * Force reset debounce timers (e.g., when user explicitly requests re-sync).
- */
-export function resetSyncTimers(): void {
-  lastUserSync.clear()
-  lastProjectSync.clear()
-}
-
-// Component use is a publication barrier, independent of startup's debounce.
-// Concurrent lookups share the barrier; a previous startup upload finishes first.
-const componentRefreshes = new Map<string, Promise<void>>()
-function publishAfterCurrent(
-  inFlight: Map<string, Promise<SyncResult>>,
-  key: string,
-  publish: () => Promise<SyncResult>,
+export function syncProjectData(
+  serverUrl: string, token: string, projectPath: string, options?: { force: boolean },
 ): Promise<SyncResult> {
-  const pending = Promise.resolve(inFlight.get(key)).then(publish)
-  inFlight.set(key, pending)
-  return pending.finally(() => {
-    if (inFlight.get(key) === pending) inFlight.delete(key)
-  })
+  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: budget => projectData(projectPath, budget), force: options?.force })
 }
 
-export function refreshComponents(serverUrl: string, token: string, cwd?: string): Promise<void> {
-  const userKey = `${toHttpUrl(serverUrl)}\0${tokenHash(token)}`
-  const key = `${userKey}\0${cwd ?? ''}`
-  const existing = componentRefreshes.get(key)
-  if (existing) return existing
-  const pending = (async () => {
-    const results = await Promise.all([
-      publishAfterCurrent(userSyncInFlight, userKey, () => syncUserDataOnce(serverUrl, token, true)),
-      ...(cwd
-        ? [
-            publishAfterCurrent(projectSyncInFlight, `${userKey}\0${cwd}`, () =>
-              syncProjectDataOnce(serverUrl, token, cwd, true),
-            ),
-          ]
-        : []),
-    ])
-    for (const result of results) if (!result.ok) throw new Error(result.error ?? 'Component publication failed')
-  })()
-  componentRefreshes.set(key, pending)
-  return pending.finally(() => {
-    if (componentRefreshes.get(key) === pending) componentRefreshes.delete(key)
-  })
+// A late refresh must see edits made during an earlier upload. Each scope
+// shares only work that has not started collecting files yet.
+export async function refreshComponents(serverUrl: string, token: string, cwd?: string): Promise<void> {
+  const uploads = [syncUserData(serverUrl, token, { force: true })]
+  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }))
+  for (const result of await Promise.all(uploads)) {
+    if (!result.ok) throw new Error(result.error ?? 'Component publication failed')
+  }
 }

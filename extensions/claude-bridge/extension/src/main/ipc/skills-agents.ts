@@ -1,5 +1,7 @@
+import type { SkillItem } from '../../../../webview/shared/skill-item'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
+import { readCatalogText } from './catalog-read'
 import fs from 'fs'
 import os from 'os'
 import {
@@ -22,18 +24,11 @@ export interface SkillsAgentsContext {
   getUserCwd: () => string | null
 }
 
-let skillsCache: { at: number; rows: unknown[] } | null = null
-let skillsInFlight: Promise<unknown[]> | null = null
-let skillsCacheGeneration = 0
-const SKILLS_TTL_MS = 30_000
+// A replaced or invalidated request cannot repopulate the cache.
+let skillsCache: { cwd: string | null; expires: number; request: Promise<SkillItem[]> } | undefined
 
-/** Drop discovery results after any plugin mutation. An in-flight scan may
- * still resolve for its original caller, but its generation can no longer
- * repopulate the shared cache with stale plugin state. */
 export function invalidateSkillsCache(): void {
-  skillsCache = null
-  skillsInFlight = null
-  skillsCacheGeneration += 1
+  skillsCache = undefined
 }
 
 function resolvePluginComponentPath(pluginRoot: string, ref: string): string | null {
@@ -61,45 +56,27 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       if (!tab) throw new Error('Conversation is no longer available.')
       return scanSkills(tab.config.cwd ?? null)
     }
-    const now = Date.now()
-    if (skillsCache && now - skillsCache.at < SKILLS_TTL_MS) return skillsCache.rows
-    if (skillsInFlight) return skillsInFlight
-    const generation = skillsCacheGeneration
-    const request = scanSkills()
-      .then((rows) => {
-        if (generation === skillsCacheGeneration) skillsCache = { at: Date.now(), rows }
-        return rows
-      })
-      .finally(() => {
-        if (skillsInFlight === request) skillsInFlight = null
-      })
-    skillsInFlight = request
+    const cwd = ctx.getUserCwd()
+    if (skillsCache && skillsCache.cwd === cwd && Date.now() < skillsCache.expires) return skillsCache.request
+    const request = scanSkills(cwd).then(rows => {
+      if (skillsCache?.request === request) skillsCache.expires = Date.now() + 30_000
+      return rows
+    }, error => {
+      if (skillsCache?.request === request) invalidateSkillsCache()
+      throw error
+    })
+    skillsCache = { cwd, request, expires: Infinity }
     return request
   })
 
-  async function scanSkills(cwd = ctx.getUserCwd()): Promise<unknown[]> {
-    type SkillRow = {
-      name: string
-      fileName: string
-      description: string
-      path: string
-      source: string
-      /** Optional label; invocation always uses the canonical catalog name. */
-      displayName?: string
-      argumentHint?: string
-      shell?: string
-      version?: string
-      whenToUse?: string
-      disableModelInvocation?: boolean
-    }
-
+  async function scanSkills(cwd = ctx.getUserCwd()): Promise<SkillItem[]> {
     function parseSkillContent(
       filePath: string,
       fileName: string,
       source: string,
       content: string,
       overrideName?: string,
-    ): SkillRow | null {
+    ): SkillItem | null {
       const fm = extractFrontmatter(content) ?? ''
       const match = (key: string): string | undefined => matchYamlField(fm, key)
       const userInvocable = match('user-invocable') ?? match('userInvocable')
@@ -112,12 +89,13 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       let description = match('description')
       description = description ? decodeYamlScalar(description) : firstBodyLine(content, fileName)
 
-      const row: SkillRow = {
+      const row: SkillItem = {
         name,
         fileName,
         description,
         path: filePath,
         source,
+        canDelete: source === 'project' || (source === 'user' && overrideName === undefined),
       }
       if (rawName) row.displayName = rawName
       const argumentHint = match('argument-hint') ?? match('argumentHint')
@@ -134,15 +112,6 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
         if (b !== null) row.disableModelInvocation = b
       }
       return row
-    }
-
-    async function safeReadFile(p: string): Promise<string | null> {
-      try {
-        return await fs.promises.readFile(p, 'utf-8')
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-        throw error
-      }
     }
 
     async function scanCommandsDir(dir: string, prefix = ''): Promise<{ relName: string; filePath: string }[]> {
@@ -168,7 +137,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       return nested.flat()
     }
 
-    async function scanSkillDirs(skillsDir: string, source: string): Promise<SkillRow[]> {
+    async function scanSkillDirs(skillsDir: string, source: string): Promise<SkillItem[]> {
       let dirs: import('fs').Dirent[]
       try {
         dirs = (await fs.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory())
@@ -177,32 +146,32 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
         throw error
       }
       const rows = await Promise.all(
-        dirs.map(async (d): Promise<SkillRow | null> => {
+        dirs.map(async (d): Promise<SkillItem | null> => {
           const entry = (await fs.promises.readdir(path.join(skillsDir, d.name), { withFileTypes: true })).find(
             (file) => file.isFile() && file.name.toLowerCase() === 'skill.md',
           )
           if (!entry) return null
           const skillMd = path.join(skillsDir, d.name, entry.name)
-          const content = await safeReadFile(skillMd)
+          const content = await readCatalogText(skillMd)
           if (content === null) return null
           return parseSkillContent(skillMd, d.name, source, content)
         }),
       )
-      return rows.filter((r): r is SkillRow => r !== null)
+      return rows.filter((r): r is SkillItem => r !== null)
     }
 
     const { projectClaudeDir, userClaudeDir } = skillRoots(cwd)
-    async function scanCommands(dir: string, source: string): Promise<SkillRow[]> {
+    async function scanCommands(dir: string, source: string): Promise<SkillItem[]> {
       const files = await scanCommandsDir(dir)
       const rows = await Promise.all(
         files.map(async (command) => {
-          const content = await safeReadFile(command.filePath)
+          const content = await readCatalogText(command.filePath)
           return content === null
             ? null
             : parseSkillContent(command.filePath, path.basename(command.filePath), source, content, command.relName)
         }),
       )
-      return rows.filter((row): row is SkillRow => row !== null)
+      return rows.filter((row): row is SkillItem => row !== null)
     }
     const projectPromise = projectClaudeDir
       ? Promise.all([
@@ -215,7 +184,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       scanCommands(path.join(userClaudeDir, 'commands'), 'user'),
     ]).then((rows) => rows.flat())
 
-    const pluginsPromise = (async (): Promise<SkillRow[]> => {
+    const pluginsPromise = (async (): Promise<SkillItem[]> => {
       const installed = await listEnabledInstalledPlugins({ cwd: cwd ?? undefined })
 
       async function scanSkillFiles(dir: string): Promise<string[]> {
@@ -238,15 +207,15 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
 
       const perPlugin = await Promise.all(
         installed.map(async ({ name: pluginName, marketplace, installPath: pluginRoot }) => {
-          const rows: SkillRow[] = []
+          const rows: SkillItem[] = []
 
           const manifest = await readEffectivePluginManifest(pluginRoot, pluginName, marketplace)
 
           const commandsDirLocal = path.join(pluginRoot, 'commands')
           const cmds = manifest.commands === undefined ? await scanCommandsDir(commandsDirLocal) : []
           const scanRows = await Promise.all(
-            cmds.map(async (cmd): Promise<SkillRow | null> => {
-              const content = await safeReadFile(cmd.filePath)
+            cmds.map(async (cmd): Promise<SkillItem | null> => {
+              const content = await readCatalogText(cmd.filePath)
               if (content === null) return null
               return parseSkillContent(
                 cmd.filePath,
@@ -285,7 +254,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
             }
           }
           for (const skillMd of skillPaths) {
-            const content = await safeReadFile(skillMd)
+            const content = await readCatalogText(skillMd)
             if (content === null) continue
             const skillName = path.basename(path.dirname(skillMd))
             const parsed = parseSkillContent(skillMd, skillName, `plugin:${pluginName}`, content)
@@ -298,7 +267,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
             : typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))
               ? [spec]
               : []
-          const seenPaths = new Set(scanRows.filter(Boolean).map((r) => (r as SkillRow).path))
+          const seenPaths = new Set(scanRows.filter(Boolean).map((r) => (r as SkillItem).path))
           for (const item of items) {
             if (typeof item === 'string') {
               const resolved = resolvePluginComponentPath(pluginRoot, item)
@@ -314,7 +283,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
                 ? await scanCommandsDir(resolved)
                 : [{ relName: path.basename(resolved, '.md'), filePath: resolved }]
               for (const command of declared) {
-                const content = await safeReadFile(command.filePath)
+                const content = await readCatalogText(command.filePath)
                 if (content === null || seenPaths.has(command.filePath)) continue
                 const parsed = parseSkillContent(
                   command.filePath,
@@ -335,7 +304,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
                   typeof meta.source === 'string' ? resolvePluginComponentPath(pluginRoot, meta.source) : null
                 if (typeof meta.source === 'string' && !srcPath) continue
                 let content: string | null = null
-                if (srcPath) content = await safeReadFile(srcPath)
+                if (srcPath) content = await readCatalogText(srcPath)
                 else if (typeof meta.content === 'string') content = meta.content
                 if (content === null) continue
                 const row = parseSkillContent(
@@ -390,17 +359,8 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       overrideName?: string,
       contentOverride?: string,
     ): Promise<AgentInfo | null> {
-      let content: string
-      if (typeof contentOverride === 'string') content = contentOverride
-      else {
-        try {
-          content = await fs.promises.readFile(filePath, 'utf-8')
-        } catch (error) {
-          // A file that vanished is not an agent; one that cannot be read is an error.
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-          throw error
-        }
-      }
+      const content = contentOverride ?? await readCatalogText(filePath)
+      if (content === null) return null
       const fm = extractFrontmatter(content) ?? ''
       const match = (key: string): string | undefined => matchYamlField(fm, key)
       const fileName = path.basename(filePath)
@@ -599,7 +559,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     async function readMdMeta(p: string): Promise<{ description: string } | null> {
       let content: string
       try {
-        content = await fs.promises.readFile(p, 'utf-8')
+        const text = await readCatalogText(p)
+        if (text === null) return null
+        content = text
       } catch {
         return null
       }
@@ -706,9 +668,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     shell.showItemInFolder(filePath)
   })
 
-  ipcMain.handle('skills:read', (_event: IpcMainInvokeEvent, filePath: string) => {
+  ipcMain.handle('skills:read', async (_event: IpcMainInvokeEvent, filePath: string) => {
     try {
-      return fs.readFileSync(filePath, 'utf-8')
+      return await readCatalogText(filePath)
     } catch {
       return null
     }

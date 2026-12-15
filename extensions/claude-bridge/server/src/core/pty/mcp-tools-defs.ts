@@ -1,16 +1,48 @@
-// MCP tool definitions — the canonical list shipped over `tools/list` to
-// the CLI. Extracted from `mcp-http-handler.ts` (Sprint 2 / Stage C, C5)
-// because the const itself was 407 LOC and dwarfed the actual handler logic
-// in the parent file. Definitions are pure data — no JS deps — so the file
-// is safe to import from anywhere without circular issues.
+// Canonical tools/list schemas. Keep these pure data for CLI and server consumers.
+import { COMMAND_LIMITS, SHELL_INPUT } from './shell-contract.js'
+import { TODO_STATUSES, toolsForRoute } from '../../shared/client-tools.js'
+import { TODO_ID } from '../../shared/todos.js'
+
+import {
+  GLOB_DISPLAY_LIMIT,
+  GLOB_LIST_LIMIT,
+  GREP_RANGES,
+  READ_LINES,
+  READ_MEDIA,
+  READ_LINE_LENGTH,
+  READ_LINE_LIMIT,
+  READ_TEXT_BYTES,
+} from '../../shared/file-tool-contract.js'
 
 /** MCP tool annotation (spec 2025-03-26): the tool does not modify its
  *  environment — no files, processes or repository state. An engine's plan
  *  mode lets only such tools run (antigravity-launch.ts PreToolUse). */
 export const READ_ONLY = { readOnlyHint: true } as const
 
-/** Default tool definitions — fallback when session.registeredTools is empty.
- * Expanded to 24+ tools matching the full client-host tool registry. */
+const FILE_PATH = {
+  type: 'string',
+  minLength: 1,
+  description: 'Absolute or relative to the session cwd.',
+} as const
+const RELATIVE_PATHS = {
+  type: 'boolean',
+  description: 'Show paths under the session cwd relative to it. Others stay absolute. Default false.',
+} as const
+const LSP_POSITION = {
+  type: 'object',
+  properties: {
+    file: { type: 'string', description: 'Absolute path on the client.' },
+    line: { type: 'integer', minimum: 0, description: 'Zero-based line.' },
+    character: { type: 'integer', minimum: 0, description: 'Zero-based UTF-16 column. Defaults to 0.' },
+  },
+  required: ['file', 'line'],
+}
+const SHELL_GUIDANCE = `${COMMAND_LIMITS}
+With MCP Tasks, foreground calls finish inline within two minutes or return a durable task. Background tasks notify on completion. Without Tasks, poll BashOutput for background results.`
+export const POWERSHELL_GUIDANCE = `Each call starts fresh in the session working directory with -NonInteractive. Avoid prompts and interactive editors. Use & "path with spaces" for executables. Pipe objects with Where-Object or Select-Object. Use Glob/Grep for searches and Read/Edit/Write for files.
+${SHELL_GUIDANCE}`
+const BACKGROUND_ID = { type: 'string', description: 'Legacy run_in_background bash_id or background MCP task id.' }
+
 export const MCP_TOOLS = [
   {
     name: 'preview_mount',
@@ -46,47 +78,26 @@ export const MCP_TOOLS = [
   {
     name: 'Read',
     annotations: READ_ONLY,
-    description: `Reads text files from the user's filesystem, or returns supported images (PNG, JPG, GIF, WebP) as image content. Read screenshots with this tool. PDF rendering is not implemented; extract PDF content with an appropriate host utility first.
-
-Pass an absolute file_path. Text defaults to the first 2000 lines; use offset (1-based) and limit for a smaller range. Lines longer than 2000 characters are truncated. Text is returned with line numbers. Jupyter notebooks are returned as cells with their source and outputs.
-Text results are capped at about 720,000 characters; a result containing "[Output truncated by bridge" is incomplete. Narrow the range and read again.`,
+    description: `Read from the user's filesystem by absolute path or relative to the session working directory. Supports numbered text, Jupyter cells and PNG/JPEG/GIF/WebP. PDF rendering is not implemented.
+Default ${READ_LINE_LIMIT} lines, truncated at ${READ_LINE_LENGTH} characters each. Page with offset and limit within ${READ_TEXT_BYTES / 1024} KiB formatted. Reserve byte_offset and byte_limit for bridge-media:// attachments.`,
     inputSchema: {
       type: 'object',
       properties: {
-        file_path: { type: 'string', description: 'The absolute path to the file to read' },
-        byte_offset: { type: 'integer', description: 'For bridge-media:// attachments: first byte, starting at 0.' },
-        byte_limit: {
-          type: 'integer',
-          description: 'For bridge-media:// attachments: bytes to read, from 1 to 262144.',
-        },
-        offset: {
-          type: 'number',
-          description: 'The line number to start reading from. Only provide if the file is too large to read at once',
-        },
-        limit: {
-          type: 'number',
-          description: 'The number of lines to read. Only provide if the file is too large to read at once.',
-        },
+        file_path: FILE_PATH,
+        ...READ_LINES,
+        ...READ_MEDIA,
       },
       required: ['file_path'],
     },
   },
   {
     name: 'Write',
-    description: `Writes a file to the local filesystem.
-
-Usage:
-- This tool will overwrite the existing file if there is one at the provided path.
-- Read an existing file before overwriting it so you can preserve the user's changes.
-- Prefer the Edit tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.
-- NEVER create documentation files (*.md) or README files unless explicitly requested by the User.`,
+    description:
+      'Create a file or replace its entire contents. Read existing files first to preserve user changes. Prefer Edit for partial changes.',
     inputSchema: {
       type: 'object',
       properties: {
-        file_path: {
-          type: 'string',
-          description: 'The absolute path to the file to write (must be absolute, not relative)',
-        },
+        file_path: FILE_PATH,
         content: { type: 'string', description: 'The content to write to the file' },
       },
       required: ['file_path', 'content'],
@@ -94,16 +105,12 @@ Usage:
   },
   {
     name: 'Edit',
-    description: `Performs exact string replacements in files.
-
-Usage:
-- You must use your Read tool at least once in the conversation before editing. This tool will error if you attempt an edit without reading the file.
-- The edit will FAIL if old_string is not unique in the file. Either provide a larger string with more surrounding context to make it unique or use replace_all to change every instance of old_string.
-- Use replace_all for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable for instance.`,
+    description:
+      'Read the current file before editing. Supply a unique old_string or set replace_all to change every match. An empty old_string can create a missing file.',
     inputSchema: {
       type: 'object',
       properties: {
-        file_path: { type: 'string', description: 'The absolute path to the file to modify' },
+        file_path: FILE_PATH,
         old_string: { type: 'string', description: 'The text to replace' },
         new_string: { type: 'string', description: 'The text to replace it with (must be different from old_string)' },
         replace_all: {
@@ -118,20 +125,13 @@ Usage:
   {
     name: 'Glob',
     annotations: READ_ONLY,
-    description: `Fast file pattern matching tool that works with any codebase size.
-- Supports glob patterns like "**/*.js" or "src/**/*.ts"
-- Returns matching file paths sorted by modification time
-- Use this tool when you need to find files by name patterns
-- When you are doing an open ended search that may require multiple rounds of globbing and grepping, use the Agent tool instead
-- Returns at most the 100 most recently modified matches and says how many matched in total — pass a tighter \`path\` or a more specific pattern for the rest.`,
+    description: `Find files by name, newest first. Use patterns such as **/*.js or src/**/*.ts. Name node_modules explicitly to search dependencies. Returns up to ${GLOB_DISPLAY_LIMIT} paths ranked among the first ${GLOB_LIST_LIMIT} listed. Narrow the pattern or path if capped.`,
     inputSchema: {
       type: 'object',
       properties: {
         pattern: { type: 'string', description: 'The glob pattern to match files against' },
-        path: {
-          type: 'string',
-          description: 'The directory to search in. Defaults to current working directory if not specified.',
-        },
+        path: { type: 'string', description: 'Directory to search. Defaults to the working directory.' },
+        relative_paths: RELATIVE_PATHS,
       },
       required: ['pattern'],
     },
@@ -139,30 +139,17 @@ Usage:
   {
     name: 'Grep',
     annotations: READ_ONLY,
-    description: `A powerful search tool built on ripgrep.
-
-Usage:
-- ALWAYS use Grep for search tasks. NEVER invoke grep or rg as a Bash command. The Grep tool has been optimized for correct permissions and access.
-- Supports full regex syntax (e.g., "log.*Error", "function\\\\s+\\\\w+")
-- Filter files with glob parameter (e.g., "*.js", "**/*.tsx") or type parameter (e.g., "js", "py", "rust")
-- Output modes: "content" shows matching lines, "files_with_matches" shows only file paths (default), "count" shows match counts
-- Use Agent tool for open-ended searches requiring multiple rounds
-- Pattern syntax: Uses ripgrep (not grep) - literal braces need escaping
-- Multiline matching: By default patterns match within single lines only. For cross-line patterns, use multiline: true
-
-OUTPUT SIZE LIMIT:
-- Responses are hard-capped at about 720,000 characters. If you hit the cap, the reply ends with a "[Output truncated by bridge" marker and later matches are missing.
-- To avoid truncation: narrow \`path\`, add \`glob\`/\`type\`, use \`head_limit\` + \`offset\` for pagination, or switch to \`output_mode: "files_with_matches"\` / \`"count"\` first and drill in afterwards.
-- Prefer small \`-C\`/\`-A\`/\`-B\` (<=5) on big repos — every context line multiplies the payload.`,
+    description: `Search file contents with ripgrep regex. Escape literal braces. For large trees set glob to !**/node_modules/** and narrow path, glob or type if truncated. Page with head_limit and offset. Newest-first file ranking still scans the matching tree. Without ripgrep, ignore files, type, multiline and context are unsupported.`,
     inputSchema: {
       type: 'object',
       properties: {
-        pattern: { type: 'string', description: 'The regular expression pattern to search for in file contents' },
+        pattern: { type: 'string', description: 'ripgrep regex' },
         path: { type: 'string', description: 'File or directory to search in. Defaults to current working directory.' },
+        relative_paths: RELATIVE_PATHS,
         output_mode: {
           type: 'string',
           enum: ['content', 'files_with_matches', 'count'],
-          description: 'Output mode. Defaults to files_with_matches.',
+          description: 'Default files_with_matches (newest first). Use content for lines or count for counts.',
         },
         glob: { type: 'string', description: 'Glob pattern to filter files (e.g. "*.js", "*.{ts,tsx}")' },
         type: {
@@ -174,32 +161,8 @@ OUTPUT SIZE LIMIT:
           description: 'Enable multiline mode where . matches newlines and patterns can span lines. Default: false.',
         },
         '-i': { type: 'boolean', description: 'Case insensitive search' },
-        '-A': {
-          type: 'number',
-          description: 'Number of lines to show after each match. Requires output_mode: content.',
-        },
-        '-B': {
-          type: 'number',
-          description: 'Number of lines to show before each match. Requires output_mode: content.',
-        },
-        '-C': { type: 'number', description: 'Alias for context.' },
-        context: {
-          type: 'number',
-          description:
-            'Number of lines to show before and after each match (rg -C). Requires output_mode: content, ignored otherwise.',
-        },
-        '-n': {
-          type: 'boolean',
-          description: 'Show line numbers in output. Requires output_mode: content. Defaults to true.',
-        },
-        head_limit: {
-          type: 'number',
-          description: 'Limit output to first N lines/entries. Defaults to 0 (unlimited).',
-        },
-        offset: {
-          type: 'number',
-          description: 'Skip first N lines/entries before applying head_limit. Defaults to 0.',
-        },
+        ...GREP_RANGES,
+        '-n': { type: 'boolean', description: 'Show line numbers in content mode. Defaults to true.' },
       },
       required: ['pattern'],
     },
@@ -207,85 +170,25 @@ OUTPUT SIZE LIMIT:
   // ── Shell ───────────────────────────────────────────
   {
     name: 'Bash',
-    description: `Executes a given bash command and returns its output.
-
-Each command starts in the session's working directory. Changes made with cd inside a command do not persist to the next call. Shell state does not persist.
-
-IMPORTANT: Avoid using this tool to run commands when a dedicated tool exists:
-- File search: Use Glob (NOT find or ls)
-- Content search: Use Grep (NOT grep or rg)
-- Read files: Use Read (NOT cat/head/tail)
-- Edit files: Use Edit (NOT sed/awk)
-- Write files: Use Write (NOT echo/cat)
-
-Instructions:
-- Always quote file paths that contain spaces with double quotes
-- You may specify an optional timeout in milliseconds (up to 1800000ms / 30 minutes). Default timeout: 1500000ms (25 minutes).
-- With MCP Tasks support, foreground commands finish inline within two minutes or return a durable MCP task. Use run_in_background for background commands. With MCP Tasks support, the task returns immediately and the CLI handles completion notifications and tasks/get results. Without Tasks support, poll BashOutput with bash_id; there is no automatic completion notification.
-- Write a clear, concise description of what your command does.
-
-OUTPUT SIZE LIMIT:
-- Output is bounded to 100 KB per stream, including MCP task results. Commands that dump whole logs/dumps will be truncated — filter the output, or redirect to a file and Read it in chunks.
-- If the reply contains an output truncation notice, re-run with a narrower filter.`,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        command: { type: 'string', description: 'The command to execute' },
-        timeout: { type: 'number', description: 'Optional timeout in milliseconds (max 1800000 / 30 min)' },
-        description: { type: 'string', description: 'Clear, concise description of what this command does' },
-        run_in_background: {
-          type: 'boolean',
-          description:
-            'Set to true to run in the background. With MCP Tasks support, returns a task immediately; completion notifies the agent, output is available through tasks/get, cancellation through tasks/cancel (up to 24 hours). Otherwise use BashOutput (bash_id) and KillShell.',
-        },
-      },
-      required: ['command'],
-    },
+    description: `Run Bash in a fresh shell at the session working directory. Double-quote paths containing spaces. Use Glob/Grep for searches and Read/Edit/Write for files.
+${SHELL_GUIDANCE}
+Output including task results is capped at 100 KB per stream. Filter more narrowly if truncated or redirect and Read in chunks.`,
+    inputSchema: SHELL_INPUT,
   },
   {
     name: 'PowerShell',
-    description: `Executes a PowerShell 7+ command on the user's Windows host and returns its output. Use this for Windows-specific operations the Bash tool can't handle: registry access (\`HKLM:\\\`/\`HKCU:\\\`), \`Get-Process\`/\`Stop-Process\`, IShellLink/COM via \`shell.writeShortcutLink\`, native Win32 APIs, scheduled tasks, services, etc.
-
-Notes:
-- pwsh 7+ syntax: \`&&\`/\`||\` chain operators ARE available, ternary (\`$cond ? $a : $b\`), null-coalescing (\`??\`).
-- Variables: \`$x = "value"\`. Escape char is backtick \`\`\`.
-- Pipe \`|\` passes objects, not text — use \`Select-Object\`/\`Where-Object\`/\`ForEach-Object\` for filtering.
-- Call native exe with spaces in path via \`& "C:\\Program Files\\App\\app.exe" arg1 arg2\`.
-- Multiline strings: single-quoted here-string \`@'…'@\` is literal (no expansion); the closing \`'@\` MUST be at column 0.
-- Stop-parsing token \`--%\` lets you pass args literally to native exes.
-
-Restrictions:
-- Runs with \`-NonInteractive\`. Never use \`Read-Host\`, \`Get-Credential\`, \`pause\`, or interactive editors.
-- Add \`-Confirm:$false\` for destructive cmdlets that prompt.
-- Each call starts a new process in the session working directory; cd and environment changes do not persist.
-- Foreground timeout: 1500000ms (25 min) by default, max 1800000ms (30 min). With MCP Tasks support, output returns inline within two minutes or as a durable task. Explicit background tasks return immediately and can run for almost 24 hours.
-- For file ops use Read/Write/Edit, for content search use Grep, for file search use Glob — not PowerShell equivalents.`,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        command: { type: 'string', description: 'The PowerShell command to execute' },
-        timeout: { type: 'number', description: 'Optional timeout in milliseconds (max 1800000 / 30 min)' },
-        description: { type: 'string', description: 'Clear, concise description of what this command does' },
-        run_in_background: {
-          type: 'boolean',
-          description:
-            'Set to true to run in the background. With MCP Tasks support, returns a task immediately; completion notifies the agent, output is available through tasks/get, cancellation through tasks/cancel (up to 24 hours). Otherwise use BashOutput (bash_id) and KillShell.',
-        },
-      },
-      required: ['command'],
-    },
+    description: `Run PowerShell on the user's Windows host (pwsh or Windows PowerShell 5.1). Check $PSVersionTable.PSVersion before using 7+ syntax such as && or ||.
+${POWERSHELL_GUIDANCE}`,
+    inputSchema: SHELL_INPUT,
   },
   {
     name: 'BashOutput',
     annotations: READ_ONLY,
-    description: `Read output from a legacy background shell started without MCP Tasks support by Bash/PowerShell run_in_background:true. Returns the stdout/stderr produced SINCE THE LAST BashOutput call (a per-shell cursor), plus the shell's status (running or exited with code). Call repeatedly to follow a long-running command (dev server, build, watcher). Use the bash_id from the run_in_background result — NOT TaskOutput, which cannot see these client-side background shells. Given the task id of a background MCP task instead, it reports the task's status and, once finished, its output.`,
+    description: `Poll a legacy Bash/PowerShell bash_id for new stdout/stderr since the previous poll and running status or exit code. Pass the MCP task ID as bash_id for status and final output when available.`,
     inputSchema: {
       type: 'object',
       properties: {
-        bash_id: {
-          type: 'string',
-          description: 'The background shell id returned by run_in_background, or a background MCP task id.',
-        },
+        bash_id: BACKGROUND_ID,
         filter: { type: 'string', description: 'Optional regex — only stdout lines matching it are returned.' },
       },
       required: ['bash_id'],
@@ -293,15 +196,11 @@ Restrictions:
   },
   {
     name: 'KillShell',
-    description: `Terminate a legacy background shell started without MCP Tasks support by Bash/PowerShell run_in_background:true, by its bash_id. On POSIX, sends SIGTERM to the process group; on Windows, terminates the shell process. Use this to stop a server/watcher you started earlier. Given the task id of a background MCP task instead, it stops that task.`,
+    description: `Stop a background MCP task or a legacy Bash/PowerShell shell by bash_id (SIGTERM to the POSIX process group, shell process termination on Windows).`,
     inputSchema: {
       type: 'object',
       properties: {
-        bash_id: {
-          type: 'string',
-          description:
-            'The bash_id returned by run_in_background, for Bash or PowerShell, or a background MCP task id.',
-        },
+        bash_id: BACKGROUND_ID,
       },
       required: ['bash_id'],
     },
@@ -315,40 +214,36 @@ Restrictions:
       type: 'object',
       properties: {
         notebook_path: { type: 'string', description: 'Absolute path to the notebook file' },
-        cell_id: {
-          type: 'string',
-          description: 'The ID of the cell to edit (optional — uses cell index if not provided)',
-        },
-        new_source: { type: 'string', description: 'New source content for the cell' },
+        cell_id: { type: 'string', description: 'Cell ID shown by Read. Use cell_number for cells without IDs.' },
+        cell_number: { type: 'integer', minimum: 0, description: 'Zero-based index. Must agree with cell_id.' },
+        new_source: { type: 'string', description: 'Required for replace and insert. Omit for delete.' },
         cell_type: { type: 'string', enum: ['code', 'markdown'], description: 'Type of cell' },
         edit_mode: {
           type: 'string',
           enum: ['replace', 'insert', 'delete'],
-          description: 'Edit mode: replace existing cell, insert new cell, or delete cell',
+          description:
+            'Replace (default) or delete the selected cell. Insert before it, or append without a selector. Insert requires cell_type.',
         },
       },
-      required: ['notebook_path', 'new_source'],
+      required: ['notebook_path'],
     },
   },
   // ── Web ─────────────────────────────────────────────
   {
     name: 'WebFetch',
     annotations: READ_ONLY,
-    description: `Fetches public URL content on the user's machine and returns it, converting HTML to markdown. No separate model processes the prompt: inspect the returned content yourself. Large content is truncated, not summarized.
-
-HTTP is upgraded to HTTPS unless allow_http is true. Localhost and private/internal addresses are blocked, including redirect targets; allow_http does not bypass this protection. This tool is read-only.`,
+    description: `Fetch public content on the user's machine. HTML becomes Markdown and large results are truncated. No separate model processes the prompt. HTTPS upgrade is default. Localhost and private/internal destinations including redirects stay blocked even with allow_http.`,
     inputSchema: {
       type: 'object',
       properties: {
         url: { type: 'string', description: 'The URL to fetch content from', format: 'uri' },
         prompt: {
           type: 'string',
-          description: 'Context for the fetch request; returned with the content, without model processing',
+          description: 'Context returned with the content.',
         },
         allow_http: {
           type: 'boolean',
-          description:
-            'Set true to fetch public http:// URLs without upgrading to HTTPS. Private/internal hosts remain blocked. Default false.',
+          description: 'Allow public HTTP without HTTPS upgrade. Default false.',
         },
       },
       required: ['url', 'prompt'],
@@ -357,28 +252,29 @@ HTTP is upgraded to HTTPS unless allow_http is true. Localhost and private/inter
   // ── Git ─────────────────────────────────────────────
   {
     name: 'EnterWorktree',
-    description: `Creates a git worktree under the host repository's .claude/worktrees directory, with a worktree/<name> branch based on HEAD. Returns the path and branch; does not switch the session working directory. Use the returned path explicitly in subsequent operations. Use ONLY when the user explicitly asks for a worktree. Requires the host process working directory to be inside a git repository.`,
+    description: `Only on explicit user request, create .claude/worktrees/<name> in the client Git repo on branch worktree/<name> from HEAD. Returns path and branch. Use the path explicitly because session cwd stays unchanged.`,
     inputSchema: {
       type: 'object',
       properties: {
         name: {
           type: 'string',
-          description: 'Optional name for the worktree. If not provided, a random name is generated.',
+          description:
+            'Optional worktree name using ASCII letters, digits, underscores and hyphens. Defaults to a random name.',
         },
       },
     },
   },
   {
     name: 'ExitWorktree',
-    description: `Removes a git worktree previously created with EnterWorktree. The worktree must exist on disk; the matching branch is left intact unless the caller deletes it separately.
-
-Use only after the user is finished with the worktree. Use \`git worktree remove --force\` semantics — uncommitted changes inside the worktree are discarded.`,
+    description: `Removes a worktree created by EnterWorktree under this project's .claude/worktrees after the user is finished with it. It must still be on its worktree/<name> branch. Keeps the branch and refuses local changes, untracked files and ignored files by default.`,
     inputSchema: {
       type: 'object',
       properties: {
-        path: {
-          type: 'string',
-          description: 'Absolute path of the worktree to remove. Same value EnterWorktree returned in its result.',
+        path: { type: 'string', description: 'Absolute worktree path returned by EnterWorktree.' },
+        force: {
+          type: 'boolean',
+          description:
+            'Discard local changes and files with git worktree remove --force. Only use with explicit user approval to discard them. Defaults to false.',
         },
       },
       required: ['path'],
@@ -388,17 +284,7 @@ Use only after the user is finished with the worktree. Use \`git worktree remove
   {
     name: 'AskUserQuestion',
     annotations: READ_ONLY,
-    description: `Use this tool when you need to ask the user questions during execution. This allows you to:
-1. Gather user preferences or requirements
-2. Clarify ambiguous instructions
-3. Get decisions on implementation choices as you work
-4. Offer choices to the user about what direction to take
-
-Usage notes:
-- Use this tool when an answer is needed; if unavailable or failing, ask briefly in text. Failure is not an answer or approval.
-- Users will always be able to type a custom answer
-- If you recommend a specific option, make that the first option in the list and add "(Recommended)" at the end
-- The user sees a styled widget with clickable buttons`,
+    description: `Ask for needed clarification, preferences or decisions. Users can click choices or type an answer. Put any recommended choice first with suffix "(Recommended)". If unavailable or failing, ask briefly in text. Failure is not an answer or approval.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -443,7 +329,7 @@ Usage notes:
   {
     name: 'PushNotification',
     annotations: READ_ONLY,
-    description: `Send a desktop notification to the user via the bridge's toast pipeline. When the main window is focused the toast appears in-app; when it isn't, an OS-level toast window pops in the bottom-right corner. Use sparingly — for finished work, important results, or time-sensitive prompts. Mobile push (Remote Control) is not wired in this client; this is desktop-only.`,
+    description: `Send a desktop toast (in-app when focused, OS otherwise). Use sparingly for completion, important results or urgent prompts. No mobile push.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -459,11 +345,8 @@ Usage notes:
   {
     name: 'ShowWidget',
     annotations: READ_ONLY,
-    description: `Render an HTML/CSS/SVG widget inline in the chat when a picture is clearly easier to understand than text: charts, diagrams or visual comparisons. Do not duplicate a table that Markdown can express clearly. Keep HTML/SVG concise: it consumes output tokens.
-
-Pass a self-contained HTML fragment with inline CSS. External resources are blocked; embed images as data: URIs or draw with SVG/CSS. Script elements do not execute in the style-isolated Shadow DOM; use declarative HTML/CSS/SVG. CSS animations and transitions work.
-Theme CSS variables inherit into the Shadow DOM: use var(--text-primary), var(--text-secondary), var(--bg-surface), var(--bg-overlay), var(--accent-primary) and var(--accent-action). Reserve literal colors for contrasting data marks. The host text and links follow the active theme.
-The height parameter caps the frame with scrolling; omit it for natural height.`,
+    description: `Render concise inline charts, diagrams or comparisons when clearer than Markdown. Avoid duplicating tables. Use self-contained HTML/CSS/SVG in Shadow DOM. Script elements do not execute. External resources are blocked. Data URI images and CSS animations work.
+Use theme variables --text-primary, --text-secondary, --bg-surface, --bg-overlay, --accent-primary and --accent-action with var(). Reserve literal colors for contrasting data marks.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -485,14 +368,13 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
   {
     name: 'TodoList',
     annotations: READ_ONLY,
-    description:
-      "Return the most recent todo list (as written by TodoWrite) for this session. Use sparingly — on each turn the prior TodoWrite's result is already visible in your context, so reading is rarely necessary.",
+    description: `Read this session's latest TodoWrite list only if missing from context.`,
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'TodoWrite',
     annotations: READ_ONLY,
-    description: `Track progress on a multi-step task by writing the full todo list. Replaces any prior list for this session. Each call should send the full updated set of todos — partial updates are not merged. Use whenever a task has 3+ steps to give the user visibility into progress.`,
+    description: `For tasks with 3+ steps, show progress by replacing this session's entire todo list. Always send the full updated list.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -502,8 +384,14 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
           items: {
             type: 'object',
             properties: {
+              taskId: {
+                type: 'string',
+                pattern: TODO_ID.source,
+                description:
+                  'Assign a unique ID to each step. Keep it across edits and reordering for TaskCompleted hooks.',
+              },
               content: { type: 'string', description: 'Imperative description of the step.' },
-              status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+              status: { type: 'string', enum: [...TODO_STATUSES] },
               activeForm: {
                 type: 'string',
                 description: 'Optional present-tense form shown while in_progress (e.g. "Reading files").',
@@ -527,7 +415,7 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
     name: 'LspDiagnostics',
     annotations: READ_ONLY,
     description:
-      'Current diagnostics (errors, warnings) for a file, via a plugin-provided LSP server. File extension determines which LSP is used (e.g. .go → gopls, .py → pyright). Returns a JSON array of LSP Diagnostic objects with range/severity/message.',
+      'Current diagnostics for a file. Each text row includes severity, file:line:column (one-based) and message. Source and code are included when available.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -540,46 +428,22 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
     name: 'LspHover',
     annotations: READ_ONLY,
     description:
-      'Type/documentation for the symbol at a position, via the LSP server registered for this file extension. Use after Grep to understand an unfamiliar symbol without having to read its entire definition.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        file: { type: 'string', description: 'Absolute path.' },
-        line: { type: 'number', description: 'Zero-based line number.' },
-        character: { type: 'number', description: 'Zero-based column. Defaults to 0.' },
-      },
-      required: ['file', 'line'],
-    },
+      'Type and documentation for a symbol. The result header uses one-based line and column. Subtract one from Grep line numbers for input.',
+    inputSchema: LSP_POSITION,
   },
   {
     name: 'LspDefinition',
     annotations: READ_ONLY,
     description:
-      'Location(s) where the symbol under cursor is defined, via LSP. Returns a JSON array of LSP Location objects {uri, range}. Jumps across files.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        file: { type: 'string', description: 'Absolute path.' },
-        line: { type: 'number', description: 'Zero-based line.' },
-        character: { type: 'number', description: 'Zero-based column. Defaults to 0.' },
-      },
-      required: ['file', 'line'],
-    },
+      'Find definitions of a symbol across files. Returns one URI:line:column per text row, with one-based line and column.',
+    inputSchema: LSP_POSITION,
   },
   {
     name: 'LspReferences',
     annotations: READ_ONLY,
     description:
-      'All call sites / references for the symbol under cursor, via LSP. Useful before refactoring — checks impact radius without a slow project-wide Grep.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        file: { type: 'string', description: 'Absolute path.' },
-        line: { type: 'number', description: 'Zero-based line.' },
-        character: { type: 'number', description: 'Zero-based column. Defaults to 0.' },
-      },
-      required: ['file', 'line'],
-    },
+      'Find references to a symbol, including its declaration. Returns one URI:line:column per text row, with one-based line and column.',
+    inputSchema: LSP_POSITION,
   },
 ]
 
@@ -594,14 +458,7 @@ export const MCP_TOOL_NAMES: readonly string[] = MCP_TOOLS.map((t) => t.name)
  *  nothing, and Claude Code (2.1.304+) prints "Deny rule X matches no tool ·
  *  check for typos" for each one at startup. Only names that shadow a native
  *  tool are denied. */
-export const BRIDGE_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
-  'ShowWidget',
-  'TodoList',
-  'LspDiagnostics',
-  'LspHover',
-  'LspDefinition',
-  'LspReferences',
-])
+export const BRIDGE_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set(toolsForRoute('bridge'))
 
 /** Bridge tools that replace the native tool of the same name. */
 export const NATIVE_REPLACED_TOOL_NAMES: readonly string[] = MCP_TOOL_NAMES.filter(

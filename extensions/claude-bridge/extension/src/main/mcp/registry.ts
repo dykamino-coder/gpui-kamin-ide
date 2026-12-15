@@ -61,6 +61,8 @@ export function toRegistryEntry(record: unknown): McpRegistryEntry | null {
 export async function listMcpRegistry(fetchPage: typeof fetch = fetch): Promise<McpRegistryList> {
   const servers: McpRegistryEntry[] = []
   try {
+    const seen = new Set<string>()
+    const signal = AbortSignal.timeout(12_000)
     let cursor: string | undefined
     for (let page = 0; page < MAX_PAGES; page++) {
       const url = new URL(REGISTRY_URL)
@@ -68,8 +70,12 @@ export async function listMcpRegistry(fetchPage: typeof fetch = fetch): Promise<
       url.searchParams.set('visibility', 'commercial')
       url.searchParams.set('limit', String(PAGE_SIZE))
       if (cursor) url.searchParams.set('cursor', cursor)
-      const res = await fetchPage(url, { headers: { 'User-Agent': 'open-claude-bridge' } })
-      if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, servers }
+      signal.throwIfAborted()
+      const res = await fetchPage(url, { signal, headers: { 'User-Agent': 'open-claude-bridge' } })
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {})
+        return { ok: false, error: 'HTTP ' + res.status, servers }
+      }
       const data = await res.json() as unknown
       const records = Array.isArray(data) ? data : isRegistryObject(data) && Array.isArray(data.servers) ? data.servers : []
       for (const record of records) {
@@ -77,7 +83,8 @@ export async function listMcpRegistry(fetchPage: typeof fetch = fetch): Promise<
         if (entry) servers.push(entry)
       }
       const next = isRegistryObject(data) && isRegistryObject(data.metadata) ? registryText(data.metadata.nextCursor) : undefined
-      if (!next || next === cursor || records.length === 0) break
+      if (!next || seen.has(next) || records.length === 0) break
+      seen.add(next)
       cursor = next
     }
     return { ok: true, servers }

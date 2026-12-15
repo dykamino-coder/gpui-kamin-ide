@@ -29,7 +29,12 @@ import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { claudeNetwork, codexNetwork, antigravityNetwork, type EngineNetworkDriver } from './network-endpoints'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { ENGINE_CAPABILITIES, type EngineCapabilities } from '../../shared/engine-capabilities'
-import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
+import {
+  CLAUDE_RUNTIME_TEXT,
+  CODEX_RUNTIME_TEXT,
+  ANTIGRAVITY_RUNTIME_TEXT,
+  type EngineRuntimeText,
+} from '../pty/runtime-settings-context'
 import type {
   DashboardEngine,
   DashboardEngineId,
@@ -264,7 +269,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     driver: codexCardDriver,
     network: codexNetwork,
     mcpToolPrefix: 'mcp__bridge__',
-    runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
+    runtimeText: CODEX_RUNTIME_TEXT,
     userComponents: 'bridge-text',
     chat: {
       supportsUserCommands: true,
@@ -301,34 +306,29 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     icon: { paths: ENGINE_ICONS.antigravity.paths },
     console: {
       title: 'Antigravity CLI',
-      // agy 1.5.20 has usage and logout only as slash commands of its TUI (a
-      // slash command given on the command line is sent to the model as a
-      // prompt), so those actions open the CLI and type the command at its prompt.
       commands: [
         { label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' },
         { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
         { label: 'Auth Status', icon: 'fa-solid fa-circle-check', launch: 'status' },
         { label: 'Usage', icon: 'fa-solid fa-chart-pie', launch: 'usage' },
         { label: 'Models', icon: 'fa-solid fa-list', launch: 'models' },
-        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'interactive' },
+        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'login' },
         { label: 'Logout', icon: 'fa-solid fa-right-from-bracket', launch: 'logout' },
       ],
     },
     // The administrator signs the server's shared Google account in from the
     // dashboard console (chats never do): the interactive CLI in the shared
-    // home (BRIDGE_ANTIGRAVITY_HOME, set by terminal-env.ts) with the same
-    // launch settings as sessions; agy has no separate login subcommand.
-    loginCommand: 'interactive',
+    // home (BRIDGE_ANTIGRAVITY_HOME, set by terminal-env.ts) with manual code entry
+    // so the server never tries to launch a browser.
+    loginCommand: 'login',
     terminal: {
       interactive: shellCommand(AGY_TERMINAL),
       resume: shellCommand(`${AGY_TERMINAL} --continue`),
       models: shellCommand(`${AGY_TERMINAL} models`),
       usage: shellCommand(AGY_TERMINAL, agyTypes('/usage')),
-      logout: shellCommand(AGY_TERMINAL, agyTypes('/logout')),
-      // Token file metadata only, like the card's probe; never its content.
-      status: shellCommand(
-        'f="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli/antigravity-oauth-token"; if [ -s "$f" ]; then echo "Antigravity: signed in (token written $(date -r "$f" "+%Y-%m-%d %H:%M"))"; else echo "Antigravity: not signed in"; fi',
-      ),
+      login: shellCommand(`${AGY_TERMINAL} login --no-browser`),
+      logout: shellCommand(`${AGY_TERMINAL} logout`),
+      status: shellCommand(`${AGY_TERMINAL} login --status`),
     },
     accountSource: null,
     // Gemini models at Gemini API list prices, Claude models at Anthropic's
@@ -350,7 +350,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts):
     // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
     mcpToolPrefix: 'mcp_bridge_',
-    runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
+    runtimeText: ANTIGRAVITY_RUNTIME_TEXT,
     userComponents: 'bridge-text',
     chat: {
       supportsUserCommands: true,

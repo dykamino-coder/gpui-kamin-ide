@@ -7,6 +7,10 @@
 // empty conversation.
 import { signal } from '@preact/signals'
 
+/** An empty background replay can finish before activation. The confirmation
+ * belongs to that transcript only, and ends on eviction or tab close. */
+export const completedReplays = new Set<string>()
+
 export const tabLoadFailures = signal<ReadonlyMap<string, string>>(new Map())
 
 export function failTabLoad(tabId: string, reason: string): void {

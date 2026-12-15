@@ -4,7 +4,8 @@ import { jsonlEntriesByTab } from './jsonl'
 import { activeTabId } from './tabs'
 import { activePlan } from './plan'
 import { activeTodos } from './todos'
-import { projectPlanTodoEntries } from './jsonl-project'
+import { clearJsonlEntries } from './jsonl'
+import { projectPlanTodoEntries, projectTabTasks } from './jsonl-project'
 import { recordToolUsage, toolUsageForTab } from './tool-usage'
 import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
 import type { JsonlEntryData } from '../types/jsonl'
@@ -32,7 +33,7 @@ const transcript: JsonlEntryData[] = [
   asst([use('Read', { file_path: '/big/file' }, 'rd1'), use('Write', { file_path: '/f', content: 'W'.repeat(80_000) }, 'wr1')]),
   user([result('rd1', 'R'.repeat(200_000)), result('wr1', 'denied', true)]),
   asst([use('TaskUpdate', { taskId: '17', status: 'in_progress' }, 'tu2'), use('mcp__x__TaskCreate', { subject: 'Second' }, 'tc2')]),
-  user([result('tc2', [{ type: 'text', text: 'Task #18 created successfully: Second' }])]),
+  user([result('tc2', [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'YQ==' } }, { type: 'text', text: 'Task #18 created successfully: Second' }])]),
   asst([use('TodoWrite', { todos: [{ content: 'do a', status: 'in_progress' }, { content: 'do b', status: 'pending' }] }, 'td1')]),
   asst([use('TeamCreate', { team_name: 'crew', description: 'helpers' }, 'tm1')]),
   asst([use('Agent', { name: 'be', description: 'backend', team_name: 'crew', subagent_type: 'general' }, 'ag1'),
@@ -65,6 +66,104 @@ const panels = (entries: JsonlEntryData[], tab: string) => {
     agentIds: [...tree.agentIdToAgent.keys()],
   }), (key, value) => (key === 'ts' ? undefined : value)) // the parse time, not a transcript fact
 }
+
+it('keeps task ids in later text blocks without retaining adjacent payloads', () => {
+  const bulk = 'x'.repeat(200_000)
+  const entries = [
+    asst([use('TaskCreate', { subject: 'probe' }, 'c'), use('Agent', { prompt: bulk }, 'a')]),
+    user([result('c', [
+      { type: 'text', text: 'notice' },
+      { type: 'text', text: 'Task #83 created successfully: probe' },
+      { type: 'image', source: { type: 'base64', data: bulk } },
+    ]), result('a', 'agent_id: a' + bulk)]),
+    asst([use('TaskUpdate', { taskId: '83', status: 'completed' }, 'u')]),
+  ]
+  for (const [i, batch] of [entries, projectForTools(entries)].entries()) {
+    const kept = projectPlanTodoEntries(batch)
+    expect(panels(batch, 'mixed-' + i).plan.tasks)
+      .toMatchObject([{ id: '83', status: 'completed' }])
+    expect(JSON.stringify(kept).length).toBeLessThan(1500)
+  }
+})
+
+it('drops agent prompts and media before fan-out while preserving task and agent results', () => {
+  const bulk = 'x'.repeat(200_000)
+  const entries = [
+    asst([use('TaskCreate', { subject: 'probe' }, 'c'), use('Agent', { name: 'worker', prompt: bulk }, 'a')]),
+    user([result('c', [
+      { type: 'image', source: { type: 'base64', data: bulk } },
+      { type: 'text', text: 'Task #83 created successfully: probe' },
+    ])]),
+    user([result('a', 'async agent launched')], { toolUseResult: { status: 'completed' } }),
+  ]
+  const projected = projectForTools(entries)
+  const full = panels(entries, 'media-full')
+  expect(full.standalone[0].status).toBe('running')
+  expect(full.plan.tasks[0].id).toBe('83')
+  expect(JSON.stringify(projected).length).toBeLessThan(1500)
+  expect(panels(projected, 'media-slim')).toEqual(full)
+  expect(JSON.stringify(entries).length).toBeGreaterThan(400_000)
+})
+
+it('rolls back rejected task creation, edits and deletion in both views', () => {
+  const entries = [
+    asst([use('TaskCreate', { subject: 'original' }, 'c')]),
+    user([result('c', 'Task #94 created successfully: original')]),
+    asst([use('TaskCreate', { subject: 'rejected' }, 'bad')]),
+    user([result('bad', 'denied', true)]),
+    asst([use('TaskUpdate', { taskId: '94', subject: 'changed', status: 'completed' }, 'edit')]),
+    user([result('edit', 'denied', true)]),
+    asst([use('TaskUpdate', { taskId: '94', status: 'deleted' }, 'delete')]),
+    user([result('delete', 'denied', true)]),
+  ]
+  for (const [i, batch] of [entries, projectForTools(entries)].entries()) {
+    activeTabId.value = 'plan-rollback-' + i
+    jsonlEntriesByTab.value = new Map([[activeTabId.value, i ? projectPlanTodoEntries(batch) : batch]])
+    expect(activePlan.value?.tasks).toMatchObject([{ id: '94', subject: 'original', status: 'pending' }])
+  }
+})
+
+it('keeps late corrections only for the owning tab until the transcript is cleared', () => {
+  const failed = user([result('retry', 'denied', true)])
+  const success = user([result('retry', 'ok')])
+  projectTabTasks('failed', [failed])
+  expect(projectTabTasks('other', [success])).toEqual([])
+  expect(projectTabTasks('failed', [success])).toHaveLength(1)
+  expect(projectTabTasks('failed', [success])).toEqual([])
+  projectTabTasks('failed', [failed])
+  clearJsonlEntries('failed')
+  expect(projectTabTasks('failed', [success])).toEqual([])
+})
+
+it('keeps a correction after a failed write without retaining result bodies', () => {
+  const valid = { content: 'confirmed', status: 'completed' }
+  const entries = [
+    asst([use('TodoWrite', { todos: [valid] }, 'fixed')]),
+    user([result('fixed', 'failure', true)]),
+    user([result('fixed', 'x'.repeat(200_000))]),
+  ]
+  for (const batch of [entries, projectForTools(entries)]) {
+    const projected = projectPlanTodoEntries(batch)
+    expect(JSON.stringify(projected).length).toBeLessThan(1200)
+    expect(panels(batch, 'corrected').todos?.items).toEqual([valid])
+  }
+})
+
+it('keeps the last valid replacement when later writes failed or contain an invalid item', () => {
+  const valid = { content: 'original', status: 'pending' }
+  const entries = [
+    asst([use('TodoWrite', { todos: [valid] }, 'first')]),
+    asst([use('mcp__user-tools__TodoWrite', { todos: [] }, 'denied')]),
+    user([result('denied', 'E'.repeat(200_000), true)]),
+    asst([use('TodoWrite', { todos: [{ ...valid, content: 'partial' }, { status: 'invalid' }] }, 'invalid')]),
+  ]
+  for (const batch of [entries, projectForTools(entries)]) {
+    const projected = projectPlanTodoEntries(batch)
+    expect(JSON.stringify(projected).length).toBeLessThan(2000)
+    expect(panels(batch, 'todo-rollback').todos?.items).toEqual([valid])
+  }
+  expect(panels([...entries, asst([use('TodoWrite', { todos: [] }, 'clear')])], 'todo-clear').todos).toBeNull()
+})
 
 it('the tools panels show the same from the projection as from the whole transcript', () => {
   const projected = projectForTools(transcript)

@@ -1,15 +1,14 @@
 // MCP Tool Executor — dispatches tool calls to appropriate handlers
 
+import { unavailableClientTool } from '../../../../server/src/shared/client-tools'
 import { toolRegistry, type McpResult } from './tool-registry'
+import type { ToolCallContext } from './tool-context'
+export type { ToolCallContext } from './tool-context'
+import type { McpServerManager } from './manager'
 import { errorResult } from './tool-result'
 
 // External MCP server manager (set by main process after creation)
-let externalManager: {
-  hasExternalTool(name: string): boolean
-  callTool(name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<McpResult>
-  readCatalogResource(uri: string, templateServerId?: string): Promise<unknown>
-  getCatalogPrompt(name: string, args?: Record<string, unknown>): Promise<unknown>
-} | null = null
+let externalManager: Pick<McpServerManager, 'hasExternalTool' | 'callTool' | 'readCatalogResource' | 'getCatalogPrompt'> | null = null
 
 export function setExternalMcpManager(manager: typeof externalManager): void {
   externalManager = manager
@@ -23,46 +22,38 @@ export function setExternalMcpManager(manager: typeof externalManager): void {
  *
  * Priority: built-in tools > external MCP servers
  */
-export interface ToolCallContext {
-  /** Source tab that issued this MCP call. Used to route UI widgets back to the right chat. */
-  tabId?: string | null
-  /** Cancellation requested by the owning MCP task or session. */
-  signal?: AbortSignal
-  /** Explicit server deadline for a background MCP task, outside model input. */
-  taskDeadlineMs?: number
-  /** Session working directory supplied by the connection, never model input. */
-  cwd?: string
-  shellOwner?: string
-  onOutput?: (chunk: string) => void
-}
-
 export async function executeTool(
   toolName: string,
   input: Record<string, unknown>,
   context?: ToolCallContext,
 ): Promise<McpResult> {
   try {
+    context?.signal?.throwIfAborted()
     if (toolName === '__bridge_mcp_resource_read') {
       if (!externalManager || typeof input.uri !== 'string')
         throw new Error('External MCP resource bridge is unavailable')
       const templateServerId = typeof input.serverId === 'string' ? input.serverId : undefined
-      return (await externalManager.readCatalogResource(input.uri, templateServerId)) as McpResult
+      return (await externalManager.readCatalogResource(input.uri, templateServerId, context?.signal)) as McpResult
     }
     if (toolName === '__bridge_mcp_prompt_get') {
       if (!externalManager || typeof input.name !== 'string') throw new Error('External MCP prompt bridge is unavailable')
       return (await externalManager.getCatalogPrompt(
         input.name,
-        input.arguments as Record<string, unknown> | undefined,
+        input.arguments as Record<string, unknown> | undefined, context?.signal,
       )) as McpResult
     }
     // 1. Check built-in tool registry
     const handler = toolRegistry.get(toolName)
 
-    if (handler) return await handler(input, context)
+    if (handler) {
+      const unavailable = unavailableClientTool(toolName, context?.availableTools)
+      if (unavailable) return errorResult(unavailable)
+      return await handler(input, context)
+    }
 
     // 2. Check external MCP servers
     if (externalManager?.hasExternalTool(toolName)) {
-      return await externalManager.callTool(toolName, input, context?.signal)
+      return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress)
     }
 
     // 3. Unknown tool

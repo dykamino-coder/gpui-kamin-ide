@@ -1,105 +1,111 @@
-import { spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import { execFile } from 'node:child_process'
 import path from 'node:path'
-import fs from 'node:fs'
+import fs from 'node:fs/promises'
 import crypto from 'node:crypto'
-import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
-import { errorResult } from '../tool-result'
+import { errorResult, textResult } from '../tool-result'
+export type McpResult = ReturnType<typeof textResult>
 
-export type McpResult = { content: Array<{ type: string; text: string }> }
+const git = promisify(execFile)
+const validName = /^[a-zA-Z0-9_-]+$/
 
-function textResult(text: string): McpResult {
-  return { content: [{ type: 'text', text }] }
-}
-
-/** Async git spawn — main-process event loop must stay responsive while
- *  worktree operations run (they can take seconds). */
-function runGitLocal(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn('git', args, { cwd: opts.cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    let stdout = '', stderr = ''
-    const timer = opts.timeoutMs ? setTimeout(() => { try { proc.kill('SIGKILL') } catch {} reject(new Error(`git timeout after ${opts.timeoutMs}ms`)) }, opts.timeoutMs) : null
-    proc.stdout?.on('data', d => { stdout += d.toString('utf-8') })
-    proc.stderr?.on('data', d => { stderr += d.toString('utf-8') })
-    proc.on('error', err => { if (timer) clearTimeout(timer); reject(err) })
-    proc.on('close', code => {
-      if (timer) clearTimeout(timer)
-      if (code === 0) resolve({ stdout, stderr })
-      else reject(new Error(`git exited with code ${code}: ${stderr.slice(0, 300)}`))
-    })
-  })
-}
-
-async function getGitRoot(cwd?: string): Promise<string | null> {
-  try {
-    const { stdout } = await runGitLocal(['rev-parse', '--show-toplevel'], { cwd: resolveWorkingDirectory(cwd), timeoutMs: 5000 })
-    return stdout.trim()
-  } catch {
-    return null
+async function runGitLocal(args: string[], cwd: string, timeout = 30_000) {
+  // Never let an inherited hook environment select a different repository.
+  const env = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (/^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/i.test(key)) delete env[key]
   }
+  const { stdout } = await git('git', args, { cwd, env, windowsHide: true, timeout, encoding: 'utf8' })
+  return stdout.replace(/\r?\n$/, '')
+}
+
+async function getGitRoot(cwd?: string): Promise<string> {
+  if (!cwd || !path.isAbsolute(cwd)) throw new Error('A project directory is required')
+  const root = await runGitLocal(['rev-parse', '--show-toplevel'], cwd, 5000)
+  if (!path.isAbsolute(root)) throw new Error('Not inside a git repository.')
+  return path.resolve(root)
+}
+
+async function checkDirectory(dir: string, create = false) {
+  if (create) {
+    try { await fs.mkdir(dir) } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+  }
+  const stat = await fs.lstat(dir)
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Expected an ordinary worktree directory')
+}
+
+// Check each parent before descending so mkdir never follows an existing junction.
+async function worktreesDirectory(root: string, create: boolean) {
+  const base = path.join(root, '.claude')
+  await checkDirectory(base, create)
+  const dir = path.join(base, 'worktrees')
+  await checkDirectory(dir, create)
+  return dir
 }
 
 export async function exitWorktree(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {
-  if (!input.path) return errorResult('path is required')
-  const worktreePath = resolveToolPath(input.path as string, context?.cwd)
-
-  // Validate worktree path: extract basename and check for injection
-  const worktreeName = path.basename(worktreePath)
-  if (!/^[a-zA-Z0-9_-]+$/.test(worktreeName)) {
-    return errorResult('Invalid worktree name — only alphanumeric characters, hyphens, and underscores are allowed')
+  if (typeof input.path !== 'string' || !path.isAbsolute(input.path) || input.path.split(/[\\/]/).includes('..')) {
+    return errorResult('An absolute worktree path is required')
   }
-
+  if (input.force !== undefined && typeof input.force !== 'boolean') return errorResult('force must be a boolean')
+  const target = path.resolve(input.path)
+  if (!validName.test(path.basename(target))) return errorResult('Invalid worktree name')
   try {
-    const gitRoot = await getGitRoot(context?.cwd)
-    if (!gitRoot) return errorResult('Not inside a git repository.')
-
-    if (!fs.existsSync(worktreePath)) {
-      return errorResult(`Worktree path does not exist: ${worktreePath}`)
+    const root = await getGitRoot(context?.cwd)
+    const dir = await worktreesDirectory(root, false)
+    if (path.relative(dir, path.dirname(target)) !== '') return errorResult('Expected a worktree under .claude/worktrees')
+    await checkDirectory(target)
+    // The directory can also contain a worktree created outside Bridge.
+    context?.signal?.throwIfAborted()
+    const expected = 'worktree/' + path.basename(target)
+    const wrongBranch = 'Worktree is not on the branch created by EnterWorktree'
+    if (input.force === true) {
+      const ref = await runGitLocal(['symbolic-ref', '--quiet', 'HEAD'], target, 5000)
+      if (ref !== 'refs/heads/' + expected) return errorResult(wrongBranch)
+    } else {
+      // Git's own clean check can overlook ignored files. Check those and
+      // branch identity in one process, then retain Git's check at removal.
+      const status = await runGitLocal(['status', '--porcelain=v2', '-z', '--branch', '--no-ahead-behind',
+        '--ignored=matching', '--untracked-files=normal', '--ignore-submodules=none'], target)
+      const records = status.split('\0')
+      if (!records.includes('# branch.head ' + expected)) return errorResult(wrongBranch)
+      if (records.some(row => row && !row.startsWith('# '))) {
+        return errorResult('Worktree contains local changes or untracked or ignored files. Save them before removal.')
+      }
     }
-
-    await runGitLocal(['worktree', 'remove', worktreePath, '--force'], { cwd: gitRoot, timeoutMs: 30000 })
-
-    return textResult(`Removed worktree: ${worktreePath}`)
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return errorResult(`Failed to remove worktree: ${msg}`)
+    context?.signal?.throwIfAborted()
+    await runGitLocal(['worktree', 'remove', ...(input.force ? ['--force'] : []), '--', target], root)
+    return textResult('Removed worktree: ' + target)
+  } catch (err) {
+    return errorResult('Failed to remove worktree: ' + (err instanceof Error ? err.message : String(err)))
   }
 }
 
 export async function enterWorktree(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {
-  const name = (input.name as string) || `worktree-${crypto.randomBytes(4).toString('hex')}`
+  const name = input.name === undefined ? `worktree-${crypto.randomBytes(4).toString('hex')}` : input.name
 
   // Validate worktree name to prevent command injection
-  if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
+  if (typeof name !== 'string' || !validName.test(name)) {
     return errorResult('Invalid worktree name — only alphanumeric characters, hyphens, and underscores are allowed')
   }
 
   try {
     const gitRoot = await getGitRoot(context?.cwd)
-    if (!gitRoot) {
-      return errorResult('Not inside a git repository. Cannot create worktree.')
-    }
-
-    // Create .claude/worktrees directory if it doesn't exist
-    const worktreesDir = path.join(gitRoot, '.claude', 'worktrees')
-    fs.mkdirSync(worktreesDir, { recursive: true })
-
+    const worktreesDir = await worktreesDirectory(gitRoot, true)
     const worktreePath = path.join(worktreesDir, name)
-
-    // Check if worktree already exists
-    if (fs.existsSync(worktreePath)) {
-      return errorResult(`Worktree already exists at ${worktreePath}`)
+    try {
+      await fs.lstat(worktreePath)
+      return errorResult('Worktree already exists at ' + worktreePath)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     }
-
-    // Create a new branch name based on the worktree name
-    const branchName = `worktree/${name}`
-
-    await runGitLocal(['worktree', 'add', '-b', branchName, worktreePath, 'HEAD'], { cwd: gitRoot, timeoutMs: 30000 })
-
-    // Verify the worktree was created
-    if (!fs.existsSync(worktreePath)) {
-      return errorResult('Worktree creation command succeeded but directory was not found')
-    }
+    const branchName = 'worktree/' + name
+    context?.signal?.throwIfAborted()
+    await runGitLocal(['worktree', 'add', '-b', branchName, '--', worktreePath, 'HEAD'], gitRoot)
+    await checkDirectory(worktreePath)
 
     return textResult(
       `Created worktree at: ${worktreePath}\n` +

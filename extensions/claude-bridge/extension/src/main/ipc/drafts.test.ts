@@ -29,6 +29,19 @@ function register(broadcast = vi.fn(), tabIds = ['tab-1']) {
   return { broadcast, drafts }
 }
 
+it.each([true, false])('late text-only save compares the real attachment list (sent: %s)', attached => {
+  const { drafts } = register()
+  const file = { path: '/workspace/file', name: 'file', ext: '' }
+  call('workspace:draft:update', 'tab-1', 0, { text: 'before', attachments: [file] })
+  drafts.expectSent('tab-1', { text: 'sent', attachments: attached ? [file] : [] })
+  expect(call('workspace:draft:update', 'tab-1', 0, { text: 'stale' })).toMatchObject({ accepted: false })
+  call('workspace:draft:update', 'tab-1', 1, { text: 'sent' })
+  register()
+  expect(call('workspace:draft:get', 'tab-1')).toMatchObject(attached
+    ? { revision: 3, value: { text: '', attachments: [] } }
+    : { revision: 2, value: { text: 'sent', attachments: [file] } })
+})
+
 it('a draft typed in a panel is there for the next panel, and after the host restarts', () => {
   const { broadcast } = register()
   const empty = call('workspace:draft:get', 'tab-1') as { revision: number }

@@ -3,7 +3,8 @@ import { useComputed } from '@preact/signals'
 import { activeTabId } from '../../signals/tabs'
 import { tabWorking } from '../../signals/ui'
 import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
-import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
+import { isRealPrompt } from '../../lib/prompt-entry'
+import type { JsonlEntryData } from '../../types/jsonl'
 
 function computeStats(entries: JsonlEntryData[]): { pending: number; done: number; total: number } {
   if (entries.length === 0) return { pending: 0, done: 0, total: 0 }
@@ -11,12 +12,7 @@ function computeStats(entries: JsonlEntryData[]): { pending: number; done: numbe
   let boundary = entries.length - 1
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i]
-    if (e.type !== 'user') continue
-    const c = e.message?.content
-    if (Array.isArray(c)) {
-      const onlyToolResult = (c as ContentBlock[]).every((b) => b.type === 'tool_result')
-      if (onlyToolResult) continue
-    }
+    if (!isRealPrompt(e)) continue
     boundary = i
     break
   }
@@ -25,14 +21,15 @@ function computeStats(entries: JsonlEntryData[]): { pending: number; done: numbe
   const completed = new Set<string>()
   for (let i = boundary; i < entries.length; i++) {
     const e = entries[i]
+    if (e.isSidechain) continue
     const c = e.message?.content
     if (!Array.isArray(c)) continue
-    for (const b of c as ContentBlock[]) {
+    for (const b of c) {
       if (e.type === 'assistant' && b.type === 'tool_use') {
-        const id = (b as any).id
+        const id = b.id
         if (typeof id === 'string') toolUses.add(id)
       } else if (e.type === 'user' && b.type === 'tool_result') {
-        const id = (b as any).tool_use_id
+        const id = b.tool_use_id
         if (typeof id === 'string') completed.add(id)
       }
     }
@@ -51,7 +48,7 @@ const toastCache = { key: '', value: { pending: 0, done: 0, total: 0 } }
 export function ToolCounterToast(): JSX.Element | null {
   const stats = useComputed(() => {
     const tabId = activeTabId.value
-    if (!tabId) return { pending: 0, done: 0, total: 0 }
+    if (!tabId || !tabWorking.value.get(tabId)) return { pending: 0, done: 0, total: 0 }
     const entries = jsonlEntriesByTab.value.get(tabId) ?? []
     const key = `${tabId}|${getJsonlStructureVersion(tabId)}`
     if (toastCache.key === key) return toastCache.value

@@ -10,6 +10,14 @@ import type { SessionConfig } from '../types/pty'
 const session = (model?: string): SessionConfig => ({ cwd: '/repo', model }) as SessionConfig
 vi.mock('../config/settings', () => ({ injectProxyEnv: vi.fn() }))
 
+it.each([undefined, 'previous'])('routes output requests even after resume (%s)', (resumeConversationId) => {
+  const args = buildClaudeArgs({ ...session(), resumeConversationId })
+  const prompt = args[args.indexOf('--append-system-prompt') + 1]!
+  expect(prompt).toContain('Do not call TaskOutput')
+  expect(prompt).toContain('BashOutput')
+  expect(prompt).toContain('agent_id')
+})
+
 it('trims nonessential traffic and keeps MCP Tasks in the background (CLI 2.1.319+)', () => {
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND', '1')
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASKS', '1')

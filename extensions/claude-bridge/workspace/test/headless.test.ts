@@ -1,3 +1,4 @@
+import { fixtureTemp } from './fixtures/temp-env.js'
 import { endProcessTreeSync } from '../../server/src/shared/process-tree.js'
 import assert from 'node:assert/strict'
 import { fork, spawn, spawnSync, type ChildProcess } from 'node:child_process'
@@ -47,7 +48,7 @@ async function sandbox(t: TestContext) {
     await new Promise<void>(resolve => http.close(() => resolve()))
   })
   const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec,
-    ProgramFiles: process.env.ProgramFiles, HOME: home, USERPROFILE: home, TEMP: tmp, TMP: tmp, TMPDIR: tmp,
+    ProgramFiles: process.env.ProgramFiles, HOME: home, USERPROFILE: home, ...fixtureTemp(tmp),
     KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' }
   const stop = (child: ChildProcess) => cleanup.push(async () => {
     if (child.exitCode === null && child.signalCode === null) {

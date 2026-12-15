@@ -9,6 +9,12 @@ import { isLongOpenAiRequest, openAiCost, openAiRateFor, openAiRequestCost } fro
 const tokens = (input: number, cacheRead = 0, cacheWrite = 0, output = 0) => ({ input, cacheRead, cacheWrite, output })
 
 describe('OpenAI API-equivalent prices', () => {
+  it('prices GPT-6.3 Astra on both sides of the long-context boundary', () => {
+    const model = 'gpt-6.3-astra'
+    expect(openAiRequestCost(model, tokens(270_000, 1_000, 1_000, 1_000))).toBeCloseTo(2.2104, 6)
+    expect(openAiRequestCost(model, tokens(270_001, 1_000, 1_000, 1_000))).toBeCloseTo(4.400816, 6)
+  })
+
   it('matches exact model ids only, ignoring case and the openai/ prefix', () => {
     expect(openAiRateFor('gpt-5.5')).not.toBeNull()
     expect(openAiRateFor('OpenAI/GPT-5.5')).toEqual(openAiRateFor('gpt-5.5'))

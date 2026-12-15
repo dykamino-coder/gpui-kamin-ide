@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
@@ -13,9 +14,20 @@ interface Props {
 export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element {
   const bridge = useBridge()
 
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
   async function handleDelete(): Promise<void> {
-    await bridge.deleteSkill(path)
-    onDeleted()
+    if (deleting) return
+    setDeleting(true)
+    setError('')
+    try {
+      await bridge.deleteSkill(path)
+      onDeleted()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not delete this skill.')
+    } finally {
+      setDeleting(false)
+    }
   }
 
   return (
@@ -29,8 +41,9 @@ export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element
         </button>
       </>}
       {canDelete && (
-        <button class={styles.danger} onClick={handleDelete}>Delete</button>
+        <button class={styles.danger} disabled={deleting} onClick={handleDelete}>Delete</button>
       )}
+      {error && <span class={styles.error} role="alert">{error}</span>}
     </div>
   )
 }

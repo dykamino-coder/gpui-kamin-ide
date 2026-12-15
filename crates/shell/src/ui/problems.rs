@@ -79,7 +79,6 @@ pub fn problems_panel(
         .flex_1()
         .min_h(px(0.))
         .overflow_y_scrollbar()
-        .pb(px(m::SPACE_2))
         .text_size(px(m::FS_SM));
 
     if total_files == 0 {

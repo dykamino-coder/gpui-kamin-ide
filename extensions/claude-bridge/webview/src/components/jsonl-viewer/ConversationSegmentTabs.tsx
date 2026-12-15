@@ -10,6 +10,8 @@ import { segmentNavByTab } from '../../signals/segment-nav'
 import { Button } from '../ui/Button'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
+const STRIP_GAP = 6
+
 /** Tab strip for compact-boundary-delimited conversation segments.
  *  Mounted between ChatHeader and the scrollable chat panel so it stays
  *  in view regardless of how far the user has scrolled inside JsonlViewer.
@@ -41,20 +43,25 @@ export function ConversationSegmentTabs(): JSX.Element | null {
     overflowRef.current?.querySelector('button')?.focus()
   }, () => overflowRef.current)
 
-  // Do the tabs still fit at full width? Measured after every render (the strip
-  // reflows as segments arrive) and on resize.
-  useLayoutEffect(() => {
+  const replaying = tabId ? replayProgressByTab.value.get(tabId) != null : false
+  const visible = !replaying && segs.length > 1
+  function measure(): void {
     const el = stripRef.current
-    const has = !!el && el.scrollWidth > el.clientWidth + 1
-    setOverflow((prev) => (prev !== has ? has : prev))
-  })
+    // Compare with the space available without the menu button and its flex gap.
+    const extra = overflowRef.current ? overflowRef.current.offsetWidth + STRIP_GAP : 0
+    const needed = !!el && el.scrollWidth > el.clientWidth + extra + 1
+    setOverflow(needed)
+    if (!needed) setMenuOpen(false)
+  }
+  useLayoutEffect(measure, [visible, segs])
   useEffect(() => {
+    // The first render normally has no strip. Replay also replaces its node.
     const el = stripRef.current
-    if (!el) return undefined
-    const ro = new ResizeObserver(() => { setOverflow(el.scrollWidth > el.clientWidth + 1) })
+    if (!el) return
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    return () => { ro.disconnect() }
-  }, [])
+    return () => ro.disconnect()
+  }, [visible])
   useEffect(() => {
     if (!menuOpen) return undefined
     const onDown = (e: MouseEvent): void => { if (!overflowRef.current?.contains(e.target as Node)) setMenuOpen(false) }
@@ -66,7 +73,6 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   // (the mirror-resident strip shows only the in-window compacts until the
   // server's full index lands at replay-complete). Show a loader in the strip's
   // place instead of a wrong/partial set — matches the chat's load-cover.
-  const replaying = tabId ? replayProgressByTab.value.get(tabId) != null : false
   if (replaying) {
     return (
       <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-disabled)">
@@ -98,7 +104,7 @@ export function ConversationSegmentTabs(): JSX.Element | null {
 
   return (
     <>
-    <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:6px;flex-shrink:0;background:var(--bg-base)">
+    <div style={`z-index:5;padding:6px 12px;display:flex;align-items:center;gap:${STRIP_GAP}px;flex-shrink:0;background:var(--bg-base)`}>
       <div
         ref={stripRef}
         style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none"

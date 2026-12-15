@@ -33,6 +33,7 @@ pub mod requests_tree;
 pub(crate) mod session_select;
 pub mod show_message;
 pub mod status;
+mod status_refresh;
 pub(crate) mod view_resolution;
 pub(crate) mod webview_acks;
 pub(crate) mod webview_delivery;

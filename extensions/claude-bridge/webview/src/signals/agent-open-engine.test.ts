@@ -3,7 +3,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { KNOWN_ENGINES, type AgentEngineInfo } from '../../shared/types'
 import {
-  defaultEngine, engineCatalogs, engineInfo, engines, receiveAgentPreferences, receiveEngineModels,
+  catalogRequest, serverListsEngines, defaultEngine, engineCatalogs, engineInfo, engines, receiveAgentPreferences, receiveEngineModels,
 } from './agent'
 
 const fourth: AgentEngineInfo = {
@@ -12,9 +12,20 @@ const fourth: AgentEngineInfo = {
   saysNoPlanLimits: false, pricing: 'unpriced',
 }
 afterEach(() => {
+  serverListsEngines.value = null
   engines.value = KNOWN_ENGINES
   engineCatalogs.value = {}
   defaultEngine.value = 'claude'
+})
+
+it('requests catalogs when the registry arrives without a readable main agent', () => {
+  defaultEngine.value = 'codex'
+  receiveAgentPreferences({ error: 'unavailable' })
+  expect(serverListsEngines.value).toBeNull()
+  receiveAgentPreferences({ engines: [fourth], error: 'unavailable' })
+  expect(serverListsEngines.value).toBe(true)
+  expect(defaultEngine.value).toBe('codex')
+  expect(catalogRequest(fourth.id)).toBe('engine:models')
 })
 
 it('takes a fourth engine from the server registry, as main agent and with its models', () => {

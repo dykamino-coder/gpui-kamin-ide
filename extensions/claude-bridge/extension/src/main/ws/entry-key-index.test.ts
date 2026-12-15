@@ -28,3 +28,13 @@ it('keeps its key set between batches and re-reads the cache only after an outsi
   expect(replaced.map(r => r._pos)).toEqual([3, 4])
   expect(index.rebuilds).toBe(3)
 })
+
+it('rotates a bounded cache without reindexing or remembering evicted keys', () => {
+  const index = new EntryKeyIndex()
+  const cache: ReturnType<typeof row>[] = []
+  for (let i = 0; i < 1000; i++) index.appendNew(cache, [row(i), row(i)], 100)
+  expect(index.rebuilds).toBe(1)
+  expect(cache).toEqual(Array.from({ length: 100 }, (_, i) => row(900 + i)))
+  index.appendNew(cache, [row(999), row(0)], 100)
+  expect(cache.slice(-2)).toEqual([row(999), row(0)])
+})

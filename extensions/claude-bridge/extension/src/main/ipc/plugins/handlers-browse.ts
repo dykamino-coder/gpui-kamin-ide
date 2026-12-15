@@ -5,8 +5,8 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { resolvePluginSource } from './shared'
-import { countPluginContents, countPluginLspServers } from './content-scan'
+import { resolvePluginSource } from '../../plugins/source'
+import { countPluginContents } from './content-scan'
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
@@ -95,7 +95,7 @@ export function registerBrowseHandlers(): void {
                   isInstalled: false,
                   isCached: false,
                   hasCommands: false,
-                  counts: { commands: 0, agents: 0, skills: 0, lspServers: 0 },
+                  counts: { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 },
                   isRemoteSource: isRemoteErr,
                   cloneFailed: true,
                   cloneError: resolved.error || 'unknown error',
@@ -127,8 +127,7 @@ export function registerBrowseHandlers(): void {
               if (keywords.length === 0 && Array.isArray(p.keywords)) keywords = p.keywords
               if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords]
 
-              const counts = countPluginContents(pluginDir, baseDir)
-              counts.lspServers = countPluginLspServers(pluginName, marketplaceName, pluginDir)
+              const counts = countPluginContents(pluginDir, { marketplaceRoot: baseDir, name: pluginName, marketplace: marketplaceName })
               // When a marketplace monorepo plugin declares its content via
               // explicit arrays (e.g. `skills: ["./skills/xlsx", ...]`),
               // prefer those counts over the directory scan — otherwise we
@@ -235,8 +234,7 @@ export function registerBrowseHandlers(): void {
         }
 
         const key = `${name}@${marketplaceName}`
-        const counts = countPluginContents(dir, baseDir)
-        counts.lspServers = countPluginLspServers(name, marketplaceName, dir)
+        const counts = countPluginContents(dir, { marketplaceRoot: baseDir, name, marketplace: marketplaceName })
         let isCached = false
         if (installedKeys.has(key)) {
           const ie = installedPluginsMap[key]?.[0]
@@ -319,8 +317,7 @@ export function registerBrowseHandlers(): void {
           if (fs.existsSync(guess)) childDir = guess
         }
         const key = `${name}@${nestedName}`
-        const counts = childDir ? countPluginContents(childDir, pluginPath) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
-        counts.lspServers = childDir ? countPluginLspServers(name, nestedName, childDir) : 0
+        const counts = childDir ? countPluginContents(childDir, { marketplaceRoot: pluginPath, name, marketplace: nestedName }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
         let isCached = false
         if (installedKeys.has(key)) {
           try {

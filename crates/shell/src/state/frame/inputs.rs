@@ -171,8 +171,8 @@ impl RootView {
                     cx.spawn(async move |this, cx| {
                         smol::Timer::after(std::time::Duration::from_millis(FIF_DEBOUNCE_MS)).await;
                         let _ = this.update(cx, |this, _| {
-                            if this.sov.fif_gen == g {
-                                host_link::request_find_in_files(this.tx.clone(), q);
+                            if this.sov.accepts_find(g) {
+                                host_link::request_find_in_files(this.tx.clone(), q, g);
                             }
                         });
                     })
@@ -231,9 +231,9 @@ impl RootView {
         }
         // Модалка: автофокус Confirm при открытии и возврат фокуса при
         // закрытии (`ConfirmModal.tsx:46-56`)
-        if self.modal.is_some() {
+        if let Some(modal) = &self.modal {
             if self.modal_autofocus_pending
-                && crate::ui::focus_ring::focus_id("modal-confirm", window, cx)
+                && crate::ui::focus_ring::focus_id(modal.default_button(), window, cx)
             {
                 self.modal_autofocus_pending = false;
             }

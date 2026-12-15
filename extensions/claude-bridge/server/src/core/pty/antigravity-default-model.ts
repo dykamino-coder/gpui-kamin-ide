@@ -48,9 +48,14 @@ export function antigravityDefaultModel(): typeof known {
   return known
 }
 
+export function cachedAntigravityDefaultModel(): string | undefined {
+  return known && Date.now() - known.at < TTL_MS ? known.id : undefined
+}
+
 /** agy's default model; one read at a time, kept 5 minutes (a failure 30 s). */
 export function loadAntigravityDefaultModel(fresh = false): Promise<string> {
-  if (!fresh && known && Date.now() - known.at < TTL_MS) return Promise.resolve(known.id)
+  const cached = fresh ? undefined : cachedAntigravityDefaultModel()
+  if (cached) return Promise.resolve(cached)
   if (!fresh && Date.now() - failedAt < FAILURE_TTL_MS)
     return Promise.reject(new Error('Antigravity default model is unavailable'))
   loading ??= runAntigravityCommand(['--output-format', 'json', '-p', '/model'])

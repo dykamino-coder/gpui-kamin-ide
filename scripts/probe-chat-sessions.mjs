@@ -13,7 +13,7 @@
 //   1  "chat sessions: TIMEOUT <last state> after <s> s" (still restoring / no view)
 // Port: KAMIN_PROBE_PORT (default 9333). Token: KAMIN_PROBE_TOKEN.
 
-import net from 'node:net';
+import { requestProbe } from './probe-client.mjs';
 import { pathToFileURL } from 'node:url';
 
 /** Evaluated in the chat page: what it shows, as one word and a detail. The
@@ -37,21 +37,7 @@ export function verdict(reply) {
 }
 
 function ask(port, token) {
-  return new Promise((resolve) => {
-    const req = { cmd: 'wveval', id: 'claudeBridgeChat', expr: PAGE_STATE };
-    if (token) req.token = token;
-    let buf = '';
-    const sock = net.connect({ host: '127.0.0.1', port }, () => sock.write(JSON.stringify(req) + '\n'));
-    const end = (reply) => { sock.destroy(); resolve(reply); };
-    sock.setTimeout(10_000, () => end({ ok: false, err: 'probe timeout' }));
-    sock.on('error', (e) => end({ ok: false, err: e.message }));
-    sock.on('data', (chunk) => {
-      buf += chunk;
-      const nl = buf.indexOf('\n');
-      if (nl === -1) return;
-      try { end(JSON.parse(buf.slice(0, nl))); } catch { end({ ok: false, err: 'bad response' }); }
-    });
-  });
+  return requestProbe({ cmd: 'wveval', id: 'claudeBridgeChat', expr: PAGE_STATE }, { port, token });
 }
 
 async function main() {

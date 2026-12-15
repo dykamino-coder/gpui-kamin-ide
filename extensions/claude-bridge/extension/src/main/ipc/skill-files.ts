@@ -78,13 +78,17 @@ export function deleteSkillFile(roots: SkillRoots, skillPath: string): void {
       fs.unlinkSync(parent)
       return
     }
+    if (!fs.lstatSync(target).isFile()) throw new Error('Expected a skill file')
     fs.rmSync(parent, { recursive: true, force: true })
     return
   }
-  if (roots.projectClaudeDir && target.endsWith('.md') && parent === path.resolve(roots.projectClaudeDir, 'commands')) {
-    refuseLinkedAncestors(parent)
-    fs.rmSync(target, { force: true })
-    return
+  if (roots.projectClaudeDir && target.toLowerCase().endsWith('.md')) {
+    const relative = path.relative(path.join(roots.projectClaudeDir, 'commands'), target)
+    if (relative && !path.isAbsolute(relative) && !relative.startsWith('..' + path.sep)) {
+      refuseLinkedAncestors(parent)
+      fs.unlinkSync(target)
+      return
+    }
   }
   throw new Error('Only project or user skills can be deleted')
 }

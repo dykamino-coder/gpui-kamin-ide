@@ -14,8 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
-import { engineDisplayName } from '../engine/engines'
-import { engineModelName } from '../engine/model-names'
+import { engineLabel } from './engine-label'
 import { nativePortionLimit, type NativeCapacity } from '../engine/native-capacity'
 import { buildHandoff, readHandoff, type HandoffSource } from '../engine/handoff'
 import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-digest'
@@ -37,10 +36,11 @@ import {
   syncedEnd,
   wholeTurns,
   type ContinuationFallback,
+  type NativeDeliveryTimings,
   type ConversationContinuation,
   type NativeSession,
 } from './continuation'
-import { nativeTranscriptPath, projectsDir, slugDirOf } from './native-paths'
+import { nativeTranscriptPath, projectsDir, slugDirOf, transcriptPathOf } from './native-paths'
 import { archiveTranscript, dropArchivedTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
 import { infoLog, warnLog } from '../logging'
 import {
@@ -85,11 +85,7 @@ function fileSize(file: string): number {
   }
 }
 
-/** How a switch divider names where the chat went: the engine's name of the
- *  model (its catalog, engine/model-names.ts), else the id, else the engine. */
-export function engineLabel(engine: AgentEngineId, model: string | null): string {
-  return engineModelName(engine, model) ?? model ?? engineDisplayName(engine)
-}
+export { engineLabel } from './engine-label'
 
 /** The chat the switch leaves: its engine and native session. */
 export interface SwitchFrom {
@@ -118,6 +114,7 @@ export interface SwitchContinuation {
 }
 
 export interface SwitchPlan {
+  deliveryTimings?: NativeDeliveryTimings
   ref: ConversationRef
   /** The conversation exists already (a later switch). */
   existing: boolean
@@ -789,14 +786,14 @@ export async function ensureSegmentTranscript(segment: ConversationSegment): Pro
   return (await restoreArchivedTranscript(projectsDir(), segment.nativeId!)) !== null
 }
 
-/** Durable copies of a conversation that ends: its unified log and every
- *  segment's native transcript (INC-2026-0054 for multi-engine chats). */
+/** Archive each resumed transcript once unless its source changes (INC-2026-0054). */
 export async function archiveConversation(ref: ConversationRef): Promise<void> {
   await archiveTranscript(unifiedLogPath(ref), ref.id)
-  const manifest = manifestLayout(ref.dir)
-  for (const segment of manifest?.segments ?? []) {
-    const file = nativeTranscriptPath(segment)
-    if (file) await archiveTranscript(file, segment.nativeId!)
+  const lastDir = new Map<string, string>()
+  for (const { nativeId, settingsDir } of manifestLayout(ref.dir)?.segments ?? []) {
+    if (!nativeId || lastDir.get(nativeId) === settingsDir) continue
+    lastDir.set(nativeId, settingsDir)
+    await archiveTranscript(transcriptPathOf(settingsDir, nativeId), nativeId)
   }
 }
 
@@ -920,6 +917,7 @@ export async function deliverOpened(
     )
     rememberBoundary(plan.segment, delivery, through)
     const context = {
+      timings: plan.deliveryTimings,
       conversationId: plan.ref.id,
       conversationDir: plan.ref.dir,
       log,

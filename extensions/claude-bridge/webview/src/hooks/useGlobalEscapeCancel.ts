@@ -35,6 +35,7 @@ import { turnBusy } from '../lib/turn-busy'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
+import { inputDraftPort } from '../lib/input-draft-port'
 import { wholeDraft } from '../lib/whole-draft'
 import { abortStreamingForTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
@@ -68,15 +69,17 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // back what the session still holds: it returns each such message as a
       // refusal, which its sending view puts back into the draft once.
       abortStreamingForTab(tabId)
-      // Host хранит сброс именно восстановленных строк для других страниц/reload.
-      bridge.escapeSession(tabId, queued.filter(item => item.hostOwned).map(item => item.id))
+      const ids = queued.filter(item => item.hostOwned).map(item => item.id)
+      const hostRestore = ids.length > 0 && ids.length === queued.length && !!inputDraftPort()
+      if (hostRestore) bridge.escapeSession(tabId, ids, 'restore')
+      else bridge.escapeSession(tabId, ids)
       // Scrub CLI input line a tick later — covers the popQueue rehydrate
       // path (handleCancel priority 2 / Esc-driven popAllCommandsFromQueue
       // when the runner already finalized). Ctrl+U is Ink TextInput's
       // standard "clear-line" binding and is a safe no-op on empty input.
       setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
 
-      if (queued.length === 0) return true
+      if (!queued.length || hostRestore) return true
 
       // Messages typed into the CLI's own queue (terminal fallback): the CLI
       // put them back into its input line, scrubbed above; they come back here

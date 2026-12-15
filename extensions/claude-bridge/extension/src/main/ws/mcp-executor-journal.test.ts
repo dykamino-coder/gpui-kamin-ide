@@ -218,6 +218,30 @@ it.each(['unreadable', 'corrupt'] as const)('keeps %s receipts unresolved while 
   expect(await journal.claim('owner', 'task')).toEqual({ state: 'indeterminate' })
 })
 
+it('loads independent receipts concurrently within a bounded read budget and preserves replay order', async () => {
+  for (let i = 0; i < 17; i++) {
+    const id = String(i)
+    await journal.claim('owner', id)
+    await journal.complete('owner', outcome(id))
+  }
+  const names = (await fs.readdir(directory)).filter(name => /^[a-f0-9]{64}\.json$/.test(name))
+  const expected = await Promise.all(names.map(async name => JSON.parse(await fs.readFile(path.join(directory, name), 'utf8')).requestId))
+  let active = 0, peak = 0
+  const read = fs.readFile.bind(fs)
+  vi.spyOn(fs, 'readFile').mockImplementation(async (...args: Parameters<typeof fs.readFile>) => {
+    peak = Math.max(peak, ++active)
+    try {
+      if (String(args[0]).endsWith(names[0]!)) await new Promise(resolve => setTimeout(resolve, 10))
+      return await read(...args)
+    } finally { active-- }
+  })
+  const recovered = await new McpExecutorJournal(directory).pending('owner')
+  expect(recovered.map(entry => entry.requestId)).toEqual(expected)
+  expect(peak).toBeGreaterThan(1)
+  expect(peak).toBeLessThanOrEqual(8)
+  expect(active).toBe(0)
+})
+
 it('releases result byte reservations on acknowledgement without forgetting stale offers', async () => {
   EXECUTOR_LIMITS.bytes = 2 * (EXECUTOR_LIMITS.resultBytes + 4096) + 1024
   await journal.claim('owner', 'a')

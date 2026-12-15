@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   networkErrorDetail,
   networkRowsByHost,
@@ -7,39 +7,12 @@ import {
   type NetworkRow,
   type NetworkSnapshot,
 } from '../../../../shared/network-check'
+import { rowStatus, severity, statusIcon, statusLabel } from './network-row-status'
 import { EngineIcon } from './EngineCards'
 import { api } from '../../services/api-client'
 import styles from './NetworkCheckModal.module.css'
 
 const proxyLabel = networkProxyLabel
-
-type RowStatus = 'reachable' | 'unconfirmed' | 'unavailable' | 'running' | 'queued' | 'idle'
-const rowStatus = (row: NetworkRow): RowStatus =>
-  row.state === 'done'
-    ? row.result?.reachable
-      ? row.result.serviceConfirmed === false
-        ? 'unconfirmed'
-        : 'reachable'
-      : 'unavailable'
-    : row.state
-// One line per host: the worst operation decides the mark.
-const severity: RowStatus[] = ['unavailable', 'running', 'queued', 'unconfirmed', 'idle', 'reachable']
-const statusLabel: Record<RowStatus, string> = {
-  reachable: 'Reachable',
-  unconfirmed: 'Generic response; service not confirmed',
-  unavailable: 'Unavailable',
-  idle: 'Not checked',
-  running: 'Checking',
-  queued: 'Checking',
-}
-const statusIcon: Record<RowStatus, string> = {
-  reachable: 'fa-check',
-  unconfirmed: 'fa-circle-question',
-  unavailable: 'fa-xmark',
-  running: 'fa-spinner fa-spin',
-  queued: 'fa-spinner fa-spin',
-  idle: 'fa-circle',
-}
 
 function OperationDetail({ row }: { row: NetworkRow }) {
   const result = row.result
@@ -178,15 +151,22 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
       if (alive.current) setRequesting(false)
     }
   }
+  const close = () => {
+    // Close while the dialog is still mounted so the browser can return
+    // focus to the opener before Preact removes the element.
+    dialog.current?.close()
+    onClose()
+  }
+  useLayoutEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
   useEffect(() => {
     alive.current = true
-    const previous = document.activeElement as HTMLElement | null
-    dialog.current?.showModal()
     void request()
     return () => {
       alive.current = false
-      dialog.current?.close()
-      previous?.focus()
     }
   }, [])
   useEffect(() => {
@@ -215,12 +195,12 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
       }}
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        close()
       }}
     >
       <div class={styles.heading}>
         <h2 id="network-check-title">Network check</h2>
-        <button class={styles.close} onClick={onClose} aria-label="Close network check">
+        <button class={styles.close} onClick={close} aria-label="Close network check">
           <i class="fa-solid fa-xmark" />
         </button>
       </div>
@@ -273,7 +253,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
             ? `${count.filter((row) => row.state === 'done').length} of ${count.length} checked`
             : snapshot?.finishedAt
               ? `Last run: ${new Date(snapshot.finishedAt).toLocaleString()}`
-              : 'Last run: Not checked'}
+              : snapshot && 'Last run: Not checked'}
         </span>
         <button
           class={styles.check}

@@ -100,6 +100,21 @@ describe('CODEX_HOME', () => {
     expect(fs.existsSync(path.join(legacy, 'auth.json'))).toBe(true)
   })
 
+  it('opts only the selected Bridge token into Astra agents and preserves the other tool restrictions', () => {
+    const home = path.join(tmp(), 'codex-home')
+    const catalog = patchModelCatalog({ models: [{ slug: 'gpt-6.3-astra' }, { slug: 'gpt-5.5' }] })
+    expect(prepareCodexHome(home, catalog).subagents).toBeUndefined()
+    const { subagents, catalogPath } = prepareCodexHome(home, catalog, 'pilot')
+    expect(subagents?.('other')).toEqual({})
+    expect(subagents?.('')).toEqual({})
+    const overrides = subagents!('pilot')
+    expect(overrides.agents).toEqual({ enabled: true, max_threads: 2, max_depth: 1 })
+    expect(JSON.parse(fs.readFileSync(catalogPath, 'utf8'))).toEqual(catalog)
+    const alternate = JSON.parse(fs.readFileSync(String(overrides.model_catalog_json), 'utf8'))
+    expect(alternate.models).toEqual([{ ...catalog.models[0], multi_agent_version: 'v2' }, catalog.models[1]])
+    expect(prepareCodexHome(home, catalog).subagents).toBeUndefined()
+  })
+
   it('writes config.toml and catalog.json, and leaves auth.json alone', () => {
     const home = path.join(tmp(), 'codex-home')
     fs.mkdirSync(home)

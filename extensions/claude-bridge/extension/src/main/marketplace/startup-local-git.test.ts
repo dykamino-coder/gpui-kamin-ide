@@ -26,10 +26,10 @@ it('real local Git: a failed cache copy converges on the next unchanged startup 
  const old=path.join(plugins,'cache','fixture','synthetic','1.0.0');fs.mkdirSync(old,{recursive:true});fs.writeFileSync(path.join(old,'payload.txt'),'old installed bytes')
  fs.writeFileSync(installed,JSON.stringify({version:2,plugins:{'synthetic@fixture':[{version:'1.0.0',installPath:old,scope:'user'}]}}))
  fs.writeFileSync(path.join(plugins,'known_marketplaces.json'),JSON.stringify({fixture:{source:{source:'git'},installLocation:market}}))
- const copy=vi.spyOn(fs,'copyFileSync').mockImplementationOnce(() => {throw new Error('Synthetic interrupted cache copy')})
+ const copy=vi.spyOn(fs.promises,'copyFile').mockImplementationOnce(() => {throw new Error('Synthetic interrupted cache copy')})
  expect((await refreshAllMarketplaces()).ok).toBe(false);copy.mockRestore()
  const repaired=await refreshAllMarketplaces();expect(repaired.ok).toBe(true);expect(repaired.results[0]?.changed).toBe(true)
  const entry=JSON.parse(fs.readFileSync(installed,'utf8')).plugins['synthetic@fixture'][0];expect(entry.version).toBe('2.0.0');expect(fs.readFileSync(path.join(entry.installPath,'payload.txt'),'utf8')).toBe('new committed bytes')
  expect(entry.sourceRevision).toBe((await git(['rev-parse','HEAD'],source)).stdout.trim())
- const repeatCopy=vi.spyOn(fs,'copyFileSync');const unchanged=await refreshAllMarketplaces();expect(unchanged.ok).toBe(true);expect(unchanged.results[0]?.changed).toBe(false);expect(repeatCopy).not.toHaveBeenCalled()
+ const repeatCopy=vi.spyOn(fs.promises,'copyFile');const unchanged=await refreshAllMarketplaces();expect(unchanged.ok).toBe(true);expect(unchanged.results[0]?.changed).toBe(false);expect(repeatCopy).not.toHaveBeenCalled()
 },0) // real Git processes: their duration is the machine's load; each call keeps its own bound

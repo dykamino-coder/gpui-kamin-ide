@@ -30,12 +30,15 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
     commands: SlashCommand[]
   } | null>(null)
   const request = useRef(0)
+  const pending = useRef(false)
   const refreshSkills = useCallback(() => {
+    if (pending.current) return
     const seq = ++request.current
     if (!tabId || !info.supportsUserCommands) {
       setSkills(null)
       return
     }
+    pending.current = true
     bridge
       .listSkills(tabId)
       .then((rows) => {
@@ -44,14 +47,26 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
       .catch(() => {
         if (seq === request.current) setSkills(null)
       })
+      .finally(() => {
+        if (seq === request.current) pending.current = false
+      })
   }, [bridge, tabId, info.supportsUserCommands])
   useEffect(() => {
-    setSkills(null)
-    refreshSkills()
-    return () => {
+    const reload = () => {
       request.current++
+      pending.current = false
+      setSkills(null)
+      setState({ visible: false, query: '', matches: [], selectedIndex: -1 })
+      refreshSkills()
     }
-  }, [tabId, engine])
+    reload()
+    const unsubscribe = bridge.onWorkspaceFolderChanged?.(reload)
+    return () => {
+      unsubscribe?.()
+      request.current++
+      pending.current = false
+    }
+  }, [tabId, engine, info.supportsUserCommands])
   const [state, setState] = useState<SlashAutocompleteState>({
     visible: false,
     query: '',
@@ -67,7 +82,7 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
       }
 
       const query = value.toLowerCase()
-      if (!state.visible) refreshSkills()
+      if (!state.query) refreshSkills()
       const all = chatCommands(info, skills?.tabId === tabId ? skills.commands : [])
 
       // Match against full name OR the short skill slug (trailing segment after
@@ -97,11 +112,11 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
 
       setState({ visible: true, query, matches, selectedIndex: 0 })
     },
-    [info, skills, tabId, state.visible, refreshSkills],
+    [info, skills, tabId, state.query, refreshSkills],
   )
 
   useEffect(() => {
-    if (state.visible) onInput(state.query)
+    if (state.query) onInput(state.query)
   }, [skills])
 
   const selectIndex = useCallback((index: number) => {

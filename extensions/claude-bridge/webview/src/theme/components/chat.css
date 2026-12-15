@@ -9,10 +9,15 @@
   font-weight: 400;
   padding: 4px 8px;
   border-radius: var(--radius-xs);
-  white-space: nowrap;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.15s;
+  left: 0;
+  top: 0;
   z-index: var(--z-toast);
   border: 1px solid var(--bg-overlay);
   box-shadow: var(--shadow-mini);
@@ -551,6 +556,49 @@ select.mcp-input { cursor: pointer; }
 .draft-operations button:hover { background: var(--bg-surface-hover); }
 .draft-operations button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
-/* Draft status: the browser shell shows it above the work area, the KaminIDE panel above the input. */
-.ws-draft-status { flex-shrink: 0; padding: 3px 10px; font-size: var(--fs-xs); color: var(--text-secondary); }
-.ws-draft-status button { margin-left: 8px; font: inherit; cursor: pointer; }
+/* The IDE uses the composer's width and gutters. The browser also shows
+   routine save progress in the workspace header. */
+.ws-draft-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
+  color: var(--text-secondary);
+}
+.ws-draft-status:has(button) {
+  color: var(--text-primary);
+  padding-block: 6px;
+}
+.input-bar > .ws-draft-status {
+  padding: var(--space-2) 0;
+}
+.ws-draft-status i { color: var(--accent-yellow); margin-top: 3px; }
+.ws-draft-status > span {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-draft-status button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-primary);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.ws-draft-status button:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.ws-draft-status button:active { background: color-mix(in srgb, currentColor 24%, transparent); }
+.ws-draft-status button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }

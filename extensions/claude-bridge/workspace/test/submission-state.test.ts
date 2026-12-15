@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { STORAGE_REFUSED_WARNING, WorkspacePresentation } from '../src/presentation.js'
+import { PERSIST_DELAY_MS, STORAGE_REFUSED_WARNING, WorkspacePresentation } from '../src/presentation.js'
 import { WorkspaceSubmissionState, type SubmissionStorage } from '../src/submission-state.js'
 
 function fixture(t: any) {
@@ -22,6 +23,31 @@ function fixture(t: any) {
   }
   return { root, storage, file, host }
 }
+test('reused receipts still validate changed content, byte counts and digests', t => {
+  const { storage, file } = fixture(t)
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+  const item = { tabId: 'tab', bytes: 4, digest: digest('ёж'), receipt: { id: 'id', text: 'ёж', committed: false } }
+  const save = () => storage.save({ submissions: [item], consumedRows: [] })
+  save()
+  item.receipt.committed = true
+  save()
+  assert.equal(storage.load().submissions[0].receipt.committed, true)
+  item.bytes = 2
+  assert.throws(save, /Invalid submission/)
+  item.bytes = 4
+  item.digest = digest('уж')
+  assert.throws(save, /Invalid submission/)
+  item.digest = digest('ёж')
+  item.receipt.text = 'уж'
+  assert.throws(save, /Invalid submission/)
+  assert.equal(storage.load().submissions[0].receipt.text, 'ёж')
+  item.digest = digest('уж')
+  save()
+  assert.equal(storage.load().submissions[0].receipt.text, 'уж')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('уж', 'ёж'))
+  assert.throws(() => storage.load(), /unreadable/)
+})
+
 const send = (state: WorkspacePresentation, id: string, text = 'same text', tab = 'tab') =>
   state.accept({ kind: 'send', channel: 'pty-submit-text', args: [tab, text, id] })
 const update = (state: WorkspacePresentation, receipt: any) => state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', receipt] })
@@ -30,6 +56,40 @@ const rows = (state: WorkspacePresentation, uuid: string) => state.observe({ kin
 ]] })
 const receipt = (state: WorkspacePresentation, id: string): any =>
   (state.snapshot().find(frame => frame.channel === 'session:submission' && (frame.args as any)[1].id === id)?.args as any)?.[1]
+
+test('a full transcript claim cache still accepts messages and protects recent matches after restart', t => {
+  const { host, storage } = fixture(t)
+  const history = Array.from({ length: 9999 }, (_, i) => 'uuid:' + i)
+  storage.save({ submissions: [], consumedRows: [['other', ['uuid:only']], ['tab', history]] })
+  const first = host(['tab', 'other'])
+  assert.ok(send(first, 'one'))
+  update(first, { id: 'one', state: 'fallback' })
+  rows(first, 'latest')
+  first.flush()
+  assert.ok(send(first, 'two'))
+  const saved = storage.load()
+  assert.deepEqual(new Map(saved.consumedRows).get('other'), ['uuid:only'])
+  assert.deepEqual(new Map(saved.consumedRows).get('tab'), [...history.slice(1), 'uuid:latest'])
+  const after = host(['tab', 'other'])
+  assert.equal(send(after, 'one'), false)
+  update(after, { id: 'two', state: 'fallback' })
+  rows(after, 'latest')
+  assert.ok(!receipt(after, 'two').fallbackQueue.consumed)
+  rows(after, 'fresh')
+  assert.ok(receipt(after, 'two').fallbackQueue.consumed)
+  after.flush()
+})
+
+test('tab and message identifiers with colons stay distinct after a restart', t => {
+  const { host, storage } = fixture(t)
+  const state = host()
+  assert.equal(send(state, 'b:c', 'one', 'a'), true)
+  assert.equal(send(state, 'c', 'two', 'a:b'), true)
+  assert.equal(storage.load().submissions.length, 2)
+  const restored = host(['a', 'a:b'])
+  assert.equal(send(restored, 'b:c', 'one', 'a'), false)
+  assert.equal(send(restored, 'c', 'two', 'a:b'), false)
+})
 
 test('durable identities recover uncertainty, retain exact metadata and never resend', t => {
   const { storage, file, host } = fixture(t)
@@ -127,6 +187,53 @@ test('preforward storage failure refuses that send visibly; the next send retrie
   assert.equal(send(recovered, 'accepted'), true, 'An observer save failure does not block later sends')
 })
 
+for (const recovery of ['idle', 'shutdown']) {
+  test('a failed receipt batch survives ' + recovery + ' without another send', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { storage, file, host } = fixture(t)
+    const state = host()
+    assert.ok(send(state, 'confirmed'))
+    const before = fs.readFileSync(file, 'utf8')
+    fs.mkdirSync(file + '.tmp')
+    update(state, { id: 'confirmed', state: 'read', committed: true, uuid: 'row' })
+    t.mock.timers.tick(PERSIST_DELAY_MS)
+    assert.equal(fs.readFileSync(file, 'utf8'), before)
+    if (recovery === 'shutdown') t.mock.timers.tick(60_000)
+    fs.rmdirSync(file + '.tmp')
+    if (recovery === 'shutdown') state.flush()
+    else t.mock.timers.tick(2_000)
+    assert.equal(storage.load().submissions[0].receipt.committed, true)
+    const restored = host(['tab'])
+    assert.equal(receipt(restored, 'confirmed').committed, true)
+    assert.equal(send(restored, 'confirmed'), false)
+  })
+}
+
+test('a permanent receipt write failure retries once and the next flush saves the latest state', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { storage } = fixture(t)
+  let writes = 0
+  let failing = false
+  const state = new WorkspacePresentation(() => {}, () => [], {
+    load: () => storage.load(),
+    save: value => {
+      writes++
+      if (failing) throw new Error('unavailable')
+      storage.save(value)
+    },
+  })
+  assert.ok(send(state, 'id'))
+  failing = true
+  update(state, { id: 'id', state: 'sending' })
+  for (let i = 0; i < 10; i++) t.mock.timers.tick(5_000)
+  assert.equal(writes, 3)
+  failing = false
+  state.flush()
+  state.flush()
+  assert.equal(writes, 4)
+  assert.equal(storage.load().submissions[0].receipt.state, 'sending')
+})
+
 test('an actual failed atomic write leaves the last durable duplicate barrier intact', t => {
   const { storage, file, host } = fixture(t)
   const state = host()
@@ -163,6 +270,18 @@ test('REAL119: a receipt with the engine input (text plus hidden history) keeps 
   assert.equal(receipt(restarted, 'to-codex').text, 'what did we decide?')
   assert.equal(send(restarted, 'next', 'next message'), false, 'A restarted host still refuses the duplicate')
   assert.equal(send(restarted, 'after-restart', 'after restart'), true)
+})
+
+test('a late row for a different short prompt cannot hide the real pending message', t => {
+  const { host } = fixture(t)
+  const state = host()
+  send(state, 'first', 'привет')
+  send(state, 'second', 'дальше')
+  for (const id of ['first', 'second']) update(state, { id, state: 'fallback' })
+  state.observe({ kind: 'event', channel: 'jsonl-entries', args: ['tab', [{ type: 'user', uuid: 'b', _ord: 1,
+    message: { role: 'user', content: 'дальше' } }]] })
+  assert.equal(receipt(state, 'first').fallbackQueue.consumed, undefined)
+  assert.equal(receipt(state, 'second').fallbackQueue.consumed, true)
 })
 
 test('a short queued message is confirmed by the row that stores it with the hidden history', t => {
@@ -234,4 +353,16 @@ test('the composer draft of a message is filed without previews, and a malformed
   saved.submissions[0].source = { text: 'look', attachments: [{ path: '' }] }
   fs.writeFileSync(file, JSON.stringify(saved))
   assert.throws(() => host(['tab']), /unreadable/)
+})
+
+test('kept drafts survive restart and ignore late delivery until explicitly resolved', t => {
+  const { host } = fixture(t)
+  const before = host()
+  send(before, 'held', 'hello')
+  update(before, { id: 'held', state: 'cancelled', rejected: true, kept: { bytes: 5 } })
+  const after = host(['tab'])
+  update(after, { id: 'held', state: 'queued' })
+  assert.deepEqual(after.keptDraft('tab', 'held'), { text: 'hello', attachments: [] })
+  update(after, { id: 'held', state: 'cancelled', rejected: true, kept: null })
+  assert.equal(host(['tab']).keptDraft('tab', 'held'), null)
 })

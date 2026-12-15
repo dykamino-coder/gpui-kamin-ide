@@ -1,0 +1,23 @@
+import fs from 'fs'
+import path from 'path'
+import os from 'os'
+
+export function cacheParent(name: string, marketplace: string): string {
+  for (const part of [name, marketplace]) {
+    if (!part || /[\\/:]/.test(part) || /^[. ]+$/.test(part)) throw new Error('Invalid plugin cache name')
+  }
+  const home = path.join(os.homedir(), '.claude')
+  const parent = path.join(home, 'plugins', 'cache', marketplace, name)
+  for (let p = parent; p !== home; p = path.dirname(p)) {
+    if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Linked plugin cache directory')
+  }
+  return parent
+}
+
+export function ownedCache(name: string, market: string, target: unknown): target is string {
+  if (typeof target !== 'string' || !path.isAbsolute(target)) return false
+  try {
+    return path.dirname(path.resolve(target)) === cacheParent(name, market) &&
+      !!fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory()
+  } catch { return false }
+}

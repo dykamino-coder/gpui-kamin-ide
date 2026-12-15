@@ -7,8 +7,11 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { assertProcessStopped, deadline, externalMcp } from './fixtures/external-mcp.js'
+import { assertTodoApproval } from './fixtures/runtime-todos.js'
+import { assertPermissionHook } from './fixtures/runtime-permission-hook.js'
+import { assertFileTools } from './fixtures/runtime-files.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
-import { assertTitleRegeneration, waitFrame as wait } from './fixtures/runtime-protocol.js'
+import { assertTitleRegeneration, assertToolDeclaration, waitFrame as wait } from './fixtures/runtime-protocol.js'
 
 // Protocol peer only: the CLIENT, handlers, filesystem and socket routing are
 // real. This is deliberately not live Claude/Podman/browser acceptance.
@@ -45,7 +48,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
       upstreamFrames.push(frame)
       upstreamEvents.emit('frame')
       if (['session:create', 'session:resume'].includes(frame.type)) socket.send(JSON.stringify({ type: 'session:created', sessionId: 'fixture-session' }))
-      if (frame.type === 'mcp:response') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId: 'fixture-session', requestId: frame.requestId, accepted: true }))
+      if (frame.type === 'mcp:response' || frame.type === 'mcp:denied') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId: 'fixture-session', requestId: frame.requestId, accepted: true }))
     })
   })
   cleanup.push(async () => {
@@ -104,9 +107,6 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   assert.ok(session.basePrompt.includes('tool host of this session is the Bridge workspace host'))
   // The host declares itself; its instructions name no platform or tool the server must not serve.
   assert.doesNotMatch(session.basePrompt, /PowerShell|Linux|user's machine/)
-  assert.equal(session.host.place, 'the workspace host')
-  assert.equal(session.host.platform, process.platform)
-  for (const tool of ['Read', 'Edit', 'LspHover', 'AskUserQuestion']) assert.ok(session.host.tools.includes(tool), tool)
   assert.ok(session.basePrompt.includes(JSON.stringify(root)))
   await wait(framesB, eventsB, frame => frame.channel === 'tab:created')
   assert.equal(framesB.some(frame => frame.kind === 'invoke-reply'), false)
@@ -132,14 +132,13 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   assert.equal((await invoke('tab:create', [{ cwd: path.join(root, 'missing-project') }])).ok, false)
   assert.equal((await invoke('tab:create', [{ cwd: 42 }])).ok, false)
   await assertTitleRegeneration(a, invoke, upstreamFrames, upstreamEvents)
-  // The page's one start reply comes from the shared host. The window of the
-  // chat it shows comes once, with the snapshot the page asks for as it mounts
-  // (the page asks no replay of its own for it); twice, the snapshot's copy
-  // cleared the first one and the rows vanished and came back.
+  // First paint gets layout and tabs together. Replaying the same history
+  // twice cleared the first copy and made the rows flicker.
   const start = await invoke('view:start')
   const shown = (await invoke('tab:get-active')).result
   assert.equal(start.ok, true)
   assert.equal(start.result.config.token, '[workspace credential]')
+  assert.equal(start.result.layout.sidebarWidth, 311)
   assert.equal(start.result.activeTabId, shown)
   assert.equal(start.result.replayingTabId, shown)
   assert.ok(start.result.tabs.some((tab: any) => tab.id === shown))
@@ -148,18 +147,13 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   const windows = after.filter(frame => frame.channel === 'jsonl-status' && frame.args[0] === shown)
   assert.equal(windows.length, 2, 'one window: opened and closed by a status')
   assert.ok(after.findIndex(frame => frame.channel === 'workspace:snapshot-start') < after.indexOf(windows[0]))
-  const file =path.join(root, 'proof.txt')
   async function tool(toolName: string, input: Record<string, unknown>) {
     const requestId = `tool-${++id}`
     peer!.send(JSON.stringify({ type: 'mcp:call', requestId, toolName, input }))
     return wait(upstreamFrames, upstreamEvents, frame => frame.type === 'mcp:response' && frame.requestId === requestId)
   }
-  await tool('Write', { file_path: file, content: 'before\n' })
-  assert.equal(fs.readFileSync(file, 'utf8'), 'before\n')
-  await tool('Edit', { file_path: file, old_string: 'before', new_string: 'after' })
-  assert.equal(fs.readFileSync(file, 'utf8'), 'after\n')
-  assert.match(JSON.stringify((await tool('Read', { file_path: file })).result), /after/)
-  assert.match(JSON.stringify((await tool('Glob', { pattern: '*.txt', path: root })).result), /proof\.txt/)
+  await assertToolDeclaration(session.host, peer!, upstreamFrames, upstreamEvents)
+  const file = await assertFileTools(root, tool)
   assert.equal(JSON.stringify(framesA).includes('synthetic-workspace-token'), false)
   assert.equal(JSON.stringify(framesB).includes('synthetic-workspace-token'), false)
   const persisted = JSON.parse(fs.readFileSync(path.join(root, 'storage', 'open-claude-bridge-config.json'), 'utf8'))
@@ -191,7 +185,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     const activeTab = (await invoke('tab:get-active')).result
     const send = (channel: string, args: unknown[]) => a.send(JSON.stringify({ kind: 'send', channel, args }))
     // Exercise the upstream callback while every browser is disconnected.
-    // The host must retain the receipt without deciding to restore a draft.
+    // The host must retain receipts and restore rejected drafts without an open page.
     const rejectedText = 'one\ntwo\nthree\nfour'
     send('pty-submit-text', [activeTab, rejectedText, 'offline-refusal'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'offline-refusal')
@@ -219,9 +213,26 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     }
     send('change-permission-mode', [activeTab, 'acceptEdits'])
     await invoke('tab:list') // ingress barrier before the tool asks for permission
-    peer!.send(JSON.stringify({ type: 'mcp:call', requestId: 'reopen-permission', toolName: 'Bash', input: { command: 'echo permission-after-reopen' } }))
+    await assertTodoApproval(peer!, upstreamFrames, upstreamEvents, framesA, eventsA,
+      requestId => send('permission-response', [requestId, 'allow_once', activeTab]))
+    for (const requestId of ['hook-veto', 'reopen-permission']) {
+      peer!.send(JSON.stringify({
+        type: 'mcp:call', requestId, toolName: 'Bash', permissionHook: true,
+        input: { command: 'echo permission-after-reopen' },
+      }))
+      const check = await wait(upstreamFrames, upstreamEvents, f => f.type === 'mcp:permission-check' && f.requestId === requestId)
+      assert.deepEqual(check, { type: 'mcp:permission-check', requestId })
+      assert.equal(framesA.some(f => f.channel === 'permission-request' && f.args[1].requestId === requestId), false)
+      const ask = requestId === 'reopen-permission'
+      if (ask) await assertPermissionHook(peer!, upstreamFrames, upstreamEvents, home, root)
+      peer!.send(JSON.stringify({ type: 'mcp:permission-result', requestId, ask, reason: ask ? undefined : 'veto' }))
+      if (!ask) {
+        const denial = await wait(upstreamFrames, upstreamEvents, f => f.type === 'mcp:denied' && f.requestId === requestId)
+        assert.equal(denial.reason, 'veto')
+      }
+    }
     await wait(framesA, eventsA, frame => frame.channel === 'permission-request' && frame.args[1].requestId === 'reopen-permission')
-    peer!.send(JSON.stringify({ type: 'streaming:entry', entry: { type: 'assistant', uuid: 'stream-turn', __streaming: true,
+    peer!.send(JSON.stringify({ type: 'streaming:entry', sessionId: 'fixture-session', entry: { type: 'assistant', uuid: 'stream-turn', __streaming: true,
       message: { id: 'stream-turn', role: 'assistant', content: [{ type: 'text', text: 'before' }] } } }))
     await wait(framesA, eventsA, frame => frame.channel === 'streaming-entry')
     let cancelled = false
@@ -238,7 +249,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.match(JSON.stringify((await tool('Read', { file_path: file })).result), /after/)
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'offline-refusal', text: rejectedText,
       state: 'cancelled', rejected: true }))
-    peer!.send(JSON.stringify({ type: 'streaming:delta', msgId: 'stream-turn', blockIdx: 0, appendText: ' during absence', kind: 'text' }))
+    peer!.send(JSON.stringify({ type: 'streaming:delta', sessionId: 'fixture-session', msgId: 'stream-turn', blockIdx: 0, appendText: ' during absence', kind: 'text' }))
     peer!.send(JSON.stringify({ type: 'jsonl:entries', entries: [
       { type: 'user', uuid: 'native-history', _ord: 0, message: { role: 'user', content: 'message once' } },
       { type: 'user', uuid: 'fallback-history', _ord: 1, message: { role: 'user', content: 'fallback accepted with zero views' } },
@@ -253,10 +264,10 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.equal((await invoke('tab:list')).result.length, 3)
     assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, rejectedText, 'The host returns a refused message to its stored draft while no browser exists')
     const start = framesA.length
-    send('workspace:sync', [])
+    send('workspace:sync', [{ syncId: 42 }])
     await wait(framesA, eventsA, frame => framesA.indexOf(frame) >= start && frame.channel === 'workspace:snapshot-end')
     const snapshot = framesA.slice(start)
-    assert.ok(snapshot.some(frame => frame.channel === 'workspace:snapshot-end'))
+    for (const channel of ['workspace:snapshot-start', 'workspace:snapshot-end', 'tab:list-changed', 'jsonl-entries']) assert.equal(snapshot.find(frame => frame.channel === channel)?.syncId, 42, channel)
     assert.equal(snapshot.filter(frame => frame.channel === 'jsonl-entries').flatMap(frame => frame.args[1]).filter(row => row.uuid === 'closed-history').length, 1)
     assert.equal(snapshot.find(frame => frame.channel === 'streaming-entry').args[1].message.content[0].text, 'before during absence')
     assert.ok(snapshot.some(frame => frame.channel === 'permission-request' && frame.args[1].requestId === 'reopen-permission'))
@@ -275,17 +286,19 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     send('pty-submit-text', [activeTab, rejectedText, 'live-refusal'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'live-refusal')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
-    await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === 'live-refusal' && !frame.args[1].snapshot)
+    await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === 'live-refusal' &&
+      frame.args[1].state === 'cancelled' && frame.args[1].rejected === true && !frame.args[1].snapshot, 'live refusal')
     const restored = (await invoke('workspace:draft:get', [activeTab])).result
-    // The send came from the stored draft, so accepting it cleared that draft;
-    // the refusal then returns the text once (not on top of its own copy).
+    // A refusal restores the submitted draft once.
     assert.equal(restored.value.text, rejectedText, 'The host returns each refused message once, whichever page sent it')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
     await tool('Read', { file_path: file })
     assert.deepEqual((await invoke('workspace:draft:get', [activeTab])).result, restored, 'Repeated refusals cannot mutate the host draft')
     send('pty-submit-text', [activeTab, 'message once', 'stable-submission'])
-    send('permission-response', ['reopen-permission', 'allow'])
-    const permitted = await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'mcp:response' && frame.requestId === 'reopen-permission')
+    send('permission-response', ['reopen-permission', 'allow_once' satisfies import('../../server/src/shared/permission-policy.js').PermissionDecision, activeTab])
+    const permitted = await wait(upstreamFrames, upstreamEvents, frame => frame.requestId === 'reopen-permission' &&
+      (frame.type === 'mcp:response' || frame.type === 'mcp:denied'), 'permission after reconnect')
+    assert.equal(permitted.type, 'mcp:response')
     assert.match(JSON.stringify(permitted.result), /permission-after-reopen/)
     assert.equal(upstreamFrames.filter(frame => frame.type === 'session:submitText' && frame.submissionId === 'stable-submission').length, 1)
     const c = connect()

@@ -109,9 +109,16 @@ export function assistantText(entry: Entry): string {
     : ''
 }
 
-function oneLine(s: string, max: number): string {
-  const flat = s.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? flat.slice(0, max) + '…' : flat
+/** Only normalize enough of a potentially multi-megabyte row to fill the preview. */
+export function oneLine(s: string, max: number): string {
+  let end = max + 2
+  for (;;) {
+    const prefix = s.slice(0, end)
+    const flat = /^ | {2}|[^\S ]/.test(prefix) ? prefix.replace(/\s+/g, ' ').trim() : prefix.trimEnd()
+    if (flat.length > max) return flat.slice(0, max) + '…'
+    if (end >= s.length) return flat
+    end *= 2
+  }
 }
 
 function toolResultText(content: unknown): string {
@@ -159,11 +166,10 @@ export function renderBody(entry: Entry, kind: Kind, opts: RenderOptions): strin
         else if (b.type === 'thinking' && (opts.includeThinking || full)) out.push(`[thinking]\n${str(b.thinking)}`)
         else if (b.type === 'redacted_thinking' && full) out.push('[redacted thinking]')
         else if (b.type === 'tool_use') {
-          const input = JSON.stringify(b.input ?? {})
           out.push(
             opts.includeTools || full
               ? `→ ${str(b.name)} [${str(b.id)}]\n${JSON.stringify(b.input ?? {}, null, 2)}`
-              : `→ ${str(b.name)} ${oneLine(input, 200)}`,
+              : `→ ${str(b.name)} ${oneLine(JSON.stringify(b.input ?? {}), 200)}`,
           )
         }
       }

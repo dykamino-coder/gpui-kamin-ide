@@ -22,19 +22,53 @@ afterEach(() => {
 
 function host() {
   let listener: Listener = () => {}
+  let disconnect = () => {}
   const posted: unknown[] = []
   installBrowserEffects({
     onHostMessage: (fn: Listener) => { listener = fn },
-    onDisconnect: () => {},
+    onDisconnect: (fn: () => void) => { disconnect = fn },
     postMessage: (message: unknown) => posted.push(message),
   } as never)
   const effect = (operation: string, payload: Record<string, unknown>, id = operation) =>
     listener({ kind: 'event', channel: 'workspace:effect', args: [{ id, operation, payload }] })
   const cancel = (id: string) => listener({ kind: 'event', channel: 'workspace:effect-cancel', args: [id] })
-  return { effect, posted, cancel }
+  return { effect, posted, cancel, disconnect }
 }
 
 describe('browser host effects', () => {
+  it('keeps question shortcuts visible until cancellation without blocking other actions', async () => {
+    const { effect, cancel } = host()
+    effect('message', { text: 'Answer', actions: ['Open'], shortcut: true }, 'question')
+    effect('message', { text: 'Choose', actions: ['Yes', 'No'] }, 'choice')
+    expect(plain).toHaveLength(1)
+    expect(modal).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(plain[0].isConnected).toBe(true)
+    cancel('question')
+    expect(plain[0].isConnected).toBe(false)
+    expect(modal[0].isConnected).toBe(true)
+    cancel('choice')
+  })
+
+  it('keeps timed Open shortcuts nonmodal and independent even with identical labels', async () => {
+    const { effect, posted, cancel } = host()
+    const payload = { level: 'info', text: 'Finished', actions: ['Open'], durationMs: 8000 }
+    for (const id of ['first', 'second', 'third']) effect('message', payload, id)
+    expect(plain).toHaveLength(3)
+    expect(modal).toHaveLength(0)
+    expect(posted).toEqual([])
+    plain[1].querySelector('button')!.click()
+    cancel('third')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(posted).toContainEqual({ kind: 'send', channel: 'workspace:effect-result', args: ['second', 'Open'] })
+    expect(plain[2].isConnected).toBe(false)
+    expect(plain[0].isConnected).toBe(true)
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(plain[0].isConnected).toBe(false)
+    expect(posted).toContainEqual({ kind: 'send', channel: 'workspace:effect-result', args: ['first', null] })
+    expect(posted).toHaveLength(3)
+  })
+
   it('acknowledges notices immediately and keeps dialog admission independent, with explicit overflow and cancellation', async () => {
     const { effect, posted, cancel } = host()
     for (let i = 0; i < 40; i++) effect('message', { level: 'error', text: `Failure ${i}`, actions: [] }, `notice-${i}`)
@@ -127,6 +161,42 @@ describe('browser host effects', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(posted.at(-1)).toEqual({ kind: 'send', channel: 'workspace:effect-result', args: ['clipboard', 'pasted'] })
   })
+  it('counts alternating failures, acknowledges every event and resets after dismissal or disconnect', async () => {
+    const { effect, posted, disconnect } = host()
+    const notify = (n: number) => effect('message', { level: 'error', text: 'Failure ' + n % 3 }, String(n))
+    for (let i = 0; i < 600; i++) notify(i)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(plain).toHaveLength(3)
+    expect(posted).toHaveLength(600)
+    for (const d of plain) expect(d.querySelector('.notice-count')?.textContent).toBe('×200')
+    notify(600)
+    expect(plain[0].parentElement!.lastElementChild).toBe(plain[0])
+    plain[0].querySelector('button')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+    notify(603)
+    expect(plain[3].querySelector('.notice-count')?.textContent).toBe('')
+    disconnect()
+    expect(document.querySelectorAll('.browser-notice')).toHaveLength(0)
+    notify(606)
+    expect(plain[4].isConnected).toBe(true)
+    disconnect()
+  })
+
+  it('separates severity and expiry and renews only the matching timer', async () => {
+    const { effect } = host()
+    const send = (level: string, durationMs?: number) =>
+      effect('message', { text: 'Slow', level, durationMs }, String(plain.length))
+    send('warning', 100)
+    send('warning', 150)
+    send('error')
+    await vi.advanceTimersByTimeAsync(80)
+    send('warning', 100)
+    await vi.advanceTimersByTimeAsync(75)
+    expect(plain.map(d => d.isConnected)).toEqual([true, false, true])
+    await vi.advanceTimersByTimeAsync(25)
+    expect(plain.map(d => d.isConnected)).toEqual([false, false, true])
+  })
+
   it('scrolls to newest bounded notices and counts consecutive duplicates', () => {
     const { effect } = host()
     effect('message', { level: 'error', text: 'First' }, 'first')

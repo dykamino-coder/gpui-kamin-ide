@@ -4,11 +4,13 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { expect, it } from 'vitest'
 import {
-  antigravityPlannerPreview,
+  PlannerReader,
   antigravityThinking,
   antigravityThinkingExpanded,
   nativeThinkingDuration,
 } from './antigravity-thinking'
+
+const antigravityPlannerPreview = (root: string, id: string) => new PlannerReader(root).read(id, false)
 
 const varint = (n: number): Buffer => {
   const bytes: number[] = []
@@ -71,9 +73,76 @@ it.each([
   ['no duration', message(20, Buffer.alloc(0)), undefined],
   ['truncated', Buffer.from([162, 1, 100]), undefined],
   ['invalid nanos', payload(1, 1000000000), undefined],
+  ['unrelated fields', Buffer.concat([message(70, Buffer.alloc(16384)), payload(1, 500000000)]), 1500],
+  ['trailing incomplete field', Buffer.concat([payload(1, 0), Buffer.from([0x80])]), undefined],
+  ['overflowing field number', message(2 ** 29 + 20, message(11, Buffer.alloc(0))), undefined],
+  ['oversized integer', payload(2 ** 54, 0), undefined],
+  ['maximum supported seconds', payload(86400, 0), 86400000],
   ['oversized', Buffer.alloc(4 * 1024 * 1024 + 1), undefined],
 ] as const)('%s never estimates an absent native duration', (_name, bytes, expected) => {
   expect(nativeThinkingDuration(bytes)).toBe(expected)
+})
+
+it('follows edits, locks, conversation switches and replaced databases during live polling', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-live-'))
+  const id = '30af9b66-c0a6-40a8-95d3-85658961ef92'
+  const other = '44f4c72d-53ff-4af7-8e70-edb4970f205e'
+  const reader = new PlannerReader(root)
+  const file = path.join(root, 'conversations', id + '.db')
+  fs.mkdirSync(path.dirname(file))
+  const create = (name: string, idx: number) => {
+    const db = new Database(name)
+    db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)')
+    db.prepare('INSERT INTO steps VALUES (?, 15, 8, ?)').run(idx, payload(1, 0))
+    return db
+  }
+  const writer = create(file, 1)
+  try {
+    expect(reader.read(id, true)?.step_index).toBe(1)
+    writer.prepare('UPDATE steps SET step_payload=?').run(message(20, message(1, Buffer.from('more'))))
+    expect(reader.read(id, true)?.content).toBe('more')
+    writer.exec('BEGIN EXCLUSIVE')
+    expect(reader.read(id, true)).toBeUndefined()
+    writer.exec('ROLLBACK')
+    writer.close()
+    expect(reader.read(id, true)?.content).toBe('more')
+    // Windows cannot rename an open SQLite file. Idle must release it first.
+    if (process.platform === 'win32') reader.read(id, false)
+    fs.renameSync(file, path.join(root, 'conversations', other + '.db'))
+    create(file, 3).close()
+    expect(reader.read(id, true)?.step_index).toBe(3)
+    expect(reader.read(other, true)?.step_index).toBe(1)
+    expect(reader.read(id, false)?.step_index).toBe(3)
+  } finally {
+    reader.close()
+    writer.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('skips locked metadata promptly and reads again once the native writer releases it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-lock-'))
+  const id = '30af9b66-c0a6-40a8-95d3-85658961ef92'
+  fs.mkdirSync(path.join(root, 'conversations'))
+  const db = new Database(path.join(root, 'conversations', id + '.db'))
+  try {
+    db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)')
+    db.prepare('INSERT INTO steps VALUES (1, 15, 8, ?)').run(payload(1, 0))
+    db.exec('BEGIN EXCLUSIVE')
+    const start = performance.now()
+    expect(antigravityThinking(root, id, 1).thinkingDurationMs).toBeUndefined()
+    expect(antigravityPlannerPreview(root, id)).toBeUndefined()
+    expect(performance.now() - start).toBeLessThan(1000)
+    db.exec('ROLLBACK')
+    expect(antigravityThinking(root, id, 1).thinkingDurationMs).toBe(1000)
+    expect(antigravityPlannerPreview(root, id)?.step_index).toBe(1)
+    db.exec('INSERT INTO steps VALUES (2, 15, 8, zeroblob(4194305))')
+    expect(antigravityPlannerPreview(root, id)).toBeUndefined()
+    expect(antigravityThinking(root, id, 2).thinkingDurationMs).toBeUndefined()
+  } finally {
+    db.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 it('reads only the requested native planner step and the CLI display setting', () => {

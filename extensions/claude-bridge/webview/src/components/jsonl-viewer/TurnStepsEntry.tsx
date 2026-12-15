@@ -1,3 +1,4 @@
+import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
@@ -24,7 +25,7 @@ export function TurnStepsEntry({
   toolResults,
 }: {
   entry: Fold
-  toolResults?: Map<string, { content: string; isError: boolean }>
+  toolResults?: ToolResultMap
 }): JSX.Element {
   const info = entry._turnSteps
   const key = String(entry.uuid)

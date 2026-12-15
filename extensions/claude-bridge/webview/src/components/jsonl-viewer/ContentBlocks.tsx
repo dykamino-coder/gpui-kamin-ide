@@ -1,3 +1,4 @@
+import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
 import type { ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
@@ -17,7 +18,7 @@ function isWidgetBlock(block: ContentBlock | undefined): boolean {
 
 function renderToolUse(
   block: ContentBlock, key: string | number,
-  toolResults?: Map<string, { content: string; isError: boolean }>,
+  toolResults?: ToolResultMap,
 ): JSX.Element {
   return (
     <JsonlToolUse
@@ -32,7 +33,7 @@ function renderToolUse(
 
 export function renderContentBlocks(
   content: ContentBlock[],
-  toolResults?: Map<string, { content: string; isError: boolean }>,
+  toolResults?: ToolResultMap,
   streamingActiveBlock?: number,
 ): JSX.Element[] {
   // Streaming turns render blocks live/standalone (cursor + partial); only a

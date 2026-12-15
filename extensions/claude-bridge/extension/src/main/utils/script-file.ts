@@ -10,7 +10,7 @@
 // command's own stream, so commands that read stdin do not consume the script.
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
+import { ensurePrivateDirectory, shellStorage } from './shell-storage'
 import path from 'node:path'
 import { powerShellSingleQuote, shellSingleQuote, toPosixShellPath } from './command-runtime'
 
@@ -30,7 +30,6 @@ export interface ScriptInvocation {
   file: ScriptFile
 }
 
-const PREFIX = 'cmd-'
 const STALE_MS = 24 * 3600_000
 const REMOVE_FIRST_PAUSE_MS = 100
 const REMOVE_MAX_PAUSE_MS = 5_000
@@ -39,20 +38,37 @@ let swept = false
 
 /** The Bridge's own directory for command scripts, readable only by the user. */
 export function scriptDirectory(): string {
-  return path.join(os.tmpdir(), 'kamin-bridge-scripts')
+  return shellStorage('scripts')
 }
 
-// A host that was killed cannot delete its scripts; remove day-old leftovers.
+function ownerGone(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
+
+// Snapshots contain shell settings and can outlive a crash. Never infer that
+// a host is gone from age alone: an active session can run for days.
 function sweepStale(directory: string): void {
   if (swept) return
   swept = true
   try {
     const now = Date.now()
-    for (const name of fs.readdirSync(directory)) {
-      if (!name.startsWith(PREFIX)) continue
-      const file = path.join(directory, name)
+    const dead = new Map<number, boolean>()
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isFile()) continue
+      const match = /^(cmd|snapshot)-([1-9]\d{0,9})-[a-f0-9]{16}\.(sh|ps1)$/.exec(entry.name)
+      if (!match || (match[1] === 'snapshot' && match[3] !== 'sh')) continue
+      const pid = Number(match[2])
+      if (pid === process.pid || pid > 0x7fffffff) continue
+      const file = path.join(directory, entry.name)
       try {
-        if (now - fs.statSync(file).mtimeMs > STALE_MS) fs.unlinkSync(file)
+        if (match[1] === 'cmd' && now - fs.statSync(file).mtimeMs <= STALE_MS) continue
+        if (!dead.has(pid)) dead.set(pid, ownerGone(pid))
+        if (dead.get(pid)) fs.unlinkSync(file)
       } catch {
         /* in use or already gone */
       }
@@ -104,11 +120,25 @@ export function removeScriptFile(file: string, deps: RemovalDeps = realRemoval):
 
 /** Writes `content` exactly (UTF-8 without BOM, line endings untouched). */
 export function writeScriptFile(content: string, extension: '.sh' | '.ps1'): ScriptFile {
+  return createFile(content, 'cmd', extension)
+}
+
+export function writeShellSnapshot(content: string): ScriptFile {
+  return createFile(content, 'snapshot', '.sh')
+}
+
+function createFile(content: string, prefix: 'cmd' | 'snapshot', extension: '.sh' | '.ps1'): ScriptFile {
   const directory = scriptDirectory()
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  ensurePrivateDirectory(directory)
   sweepStale(directory)
-  const file = path.join(directory, `${PREFIX}${process.pid}-${randomBytes(8).toString('hex')}${extension}`)
-  fs.writeFileSync(file, content, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+  const file = path.join(directory, `${prefix}-${process.pid}-${randomBytes(8).toString('hex')}${extension}`)
+  const fd = fs.openSync(file, 'wx', 0o600)
+  try {
+    try { fs.writeFileSync(fd, content, 'utf8') } finally { fs.closeSync(fd) }
+  } catch (error) {
+    removeScriptFile(file)
+    throw error
+  }
   let disposed = false
   return {
     path: file,
@@ -142,7 +172,12 @@ export function scriptInvocation(
 ): ScriptInvocation {
   if (kind === 'powershell') {
     const file = writeScriptFile(script + POWERSHELL_STATUS_TRAILER, '.ps1')
-    const loader = `Invoke-Expression ([System.IO.File]::ReadAllText(${powerShellSingleQuote(file.path)}))`
+    // Windows PowerShell 5.1 can treat brackets in the startup directory as
+    // wildcards and silently start native commands in $PSHOME.
+    const location = platform === 'win32'
+      ? 'Set-Location -LiteralPath ([IO.Directory]::GetCurrentDirectory()) -ErrorAction Stop; '
+      : ''
+    const loader = location + `Invoke-Expression ([System.IO.File]::ReadAllText(${powerShellSingleQuote(file.path)}))`
     return { args: [...flags, loader], loader, file }
   }
   const file = writeScriptFile(script, '.sh')

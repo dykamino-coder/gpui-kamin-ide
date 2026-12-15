@@ -12,6 +12,11 @@ const retiredAuthorities = new Map<string, Set<string>>()
 export const CLOSED_TABS_REMEMBERED = 256
 const closed = new Set<string>()
 
+/** Events may precede tab:created on startup. Only reject known closed IDs. */
+export function isClosedTab(id: string): boolean {
+  return closed.has(id)
+}
+
 /** Orders asynchronous host snapshots within one mounted renderer. A response
  * from an older reconnect must not apply after a later reconnect already began. */
 export class ConnectionSnapshotRequestGate {
@@ -48,6 +53,7 @@ function fromTab(tab: TabInfo): ConnectionState {
     nextRetryAt: tab.nextRetryAt,
     retryAttempt: tab.retryAttempt,
     refusal: tab.refusal,
+    transportFailure: tab.transportFailure,
     inputBytes: tab.inputBytes,
   }
 }
@@ -66,6 +72,7 @@ function withState(tab: TabInfo, state: ConnectionState): TabInfo {
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    transportFailure: state.transportFailure,
     inputBytes: state.inputBytes,
   }
 }
@@ -82,6 +89,7 @@ function sameState(tab: TabInfo, state: ConnectionState): boolean {
     && tab.nextRetryAt === state.nextRetryAt
     && tab.retryAttempt === state.retryAttempt
     && tab.refusal === state.refusal
+    && tab.transportFailure === state.transportFailure
     && tab.inputBytes === state.inputBytes
 }
 

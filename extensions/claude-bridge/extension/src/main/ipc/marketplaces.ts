@@ -1,4 +1,5 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from '@kaminide/host-compat'
+import { reviewPublication } from './plugins/handlers-install'
 import { listMarketplaces } from '../marketplace/list'
 import { cloneMarketplace } from '../marketplace/clone'
 import { refreshMarketplaceOnce, refreshAllMarketplaces } from '../marketplace/refresh'
@@ -8,7 +9,7 @@ import { setMarketplaceAutoUpdate } from '../marketplace/autoupdate'
 
 /** Get main window reference lazily — caller passes a getter because
  *  mainWindow may be recreated (e.g. after macOS dock re-open). */
-export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null): () => void {
+export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null, reloadPlugins: () => Promise<void>): () => void {
   ipcMain.handle('plugins:list-marketplaces', () => {
     try { return listMarketplaces() } catch { return [] }
   })
@@ -30,18 +31,24 @@ export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null
     return setMarketplaceAuth(name, auth)
   })
 
-  ipcMain.handle('plugins:remove-marketplace', (_event: IpcMainInvokeEvent, name: string) => {
-    removeMarketplace(name)
+  ipcMain.handle('plugins:remove-marketplace', async (_event: IpcMainInvokeEvent, name: string) => {
+    if (removeMarketplace(name)) await reloadPlugins()
   })
 
   ipcMain.handle('plugins:update-marketplace', async (_event: IpcMainInvokeEvent, name: string) => {
-    return await refreshMarketplaceOnce(name)
+    let published = false
+    const result = await refreshMarketplaceOnce(name, async publication => {
+      published = true
+      await reviewPublication(publication)
+    })
+    if (published) await reloadPlugins()
+    return result
   })
 
   ipcMain.handle('plugins:refresh-all-marketplaces', async () => {
     // Безусловное `{ok:true}` скрывало отказ отдельного маркетплейса за сводом
     // (INC-2026-0041): `ok` теперь ложно, если отказал хоть один.
-    return await refreshAllMarketplaces(getMainWindow() ?? undefined)
+    return await refreshAllMarketplaces(getMainWindow() ?? undefined, reloadPlugins, reviewPublication)
   })
 
   ipcMain.handle('plugins:set-marketplace-autoupdate', (
@@ -56,7 +63,7 @@ export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null
   // bit so the window is up and the user isn't competing with a burst of
   // git requests at cold start. Matches CLI's at-session-start behaviour.
   const startupTimer = setTimeout(() => {
-    refreshAllMarketplaces(getMainWindow() ?? undefined).then(sweep => {
+    refreshAllMarketplaces(getMainWindow() ?? undefined, reloadPlugins, reviewPublication).then(sweep => {
       // Обычный отказ `git pull` — разрешённое обещание, до внешнего `catch`
       // он не доходил. Стойкий след теперь остаётся и для фонового прогона.
       for (const result of sweep.results) {

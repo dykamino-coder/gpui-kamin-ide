@@ -26,8 +26,7 @@ export interface SessionUsage {
   model: string | null
   effort: string | null
   observedAt: string
-  /** When the shown 5h/7d windows were reported by a CLI: this snapshot, or
-   *  the account's last report while this CLI has none (account-limits.ts). */
+  /** Time of the latest 5h/7d report from this CLI or another session on the account. */
   limitsObservedAt?: string | null
   /** The account plan the windows belong to, as the engine reports it (the
    *  dashboard card shows the same value); absent when unknown. */

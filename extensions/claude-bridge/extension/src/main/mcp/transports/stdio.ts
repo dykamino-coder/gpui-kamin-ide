@@ -6,21 +6,13 @@
 // per-line into the UI log pane so non-devs can diagnose boot failures.
 
 import { spawn } from 'child_process'
-import type { McpResult } from '../tool-registry'
+import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { collectMcpList } from '../pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
 import { stdioLaunch } from './stdio-launch'
-import { resolveWorkingDirectory } from '../../utils/working-directory'
-import type { ExternalMcpServerConfig } from '../../../shared/types'
-
-/** Directory a stdio server starts in: its configured directory, otherwise the
- *  root of the project that declares it, otherwise the user's home. Without an
- *  explicit `cwd` the child inherits the extension host's directory, which for
- *  the installed app is the application directory (INC-2026-0108). */
-export function stdioWorkingDirectory(config: Pick<ExternalMcpServerConfig, 'workingDirectory' | 'projectRoot'>): string {
-  return resolveWorkingDirectory(config.workingDirectory, config.projectRoot)
-}
+import { stdioWorkingDirectory } from './stdio-cwd'
+export { stdioWorkingDirectory } from './stdio-cwd'
 
 /** MCP peers use stderr for ordinary logging as well as transport failures. */
 function stderrFailure(line: string): boolean {
@@ -51,22 +43,6 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
   const CONNECT_TIMEOUT_MS = 90_000
 
   return new Promise<void>((resolve, reject) => {
-    let settled = false
-    const timeout = setTimeout(() => {
-      if (settled) return
-      settled = true
-      ctx.appendLog(id, 'error', `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1000}s — no initialize response; killing child`)
-      try { state.process?.kill() } catch { /* already dead */ }
-      reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1000}s)`))
-    }, CONNECT_TIMEOUT_MS)
-    const finish = (ok: boolean, err?: Error) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timeout)
-      if (ok) resolve()
-      else reject(err ?? new Error('Unknown error'))
-    }
-
     ctx.appendLog(id, 'info', `[stdio] spawning: ${command} ${args.join(' ')}`)
     const proc = spawn(launch.command, launch.args, {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -77,6 +53,23 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       windowsHide: true,
       cwd,
     })
+
+
+    let settled = false
+    const timeout = setTimeout(() => {
+      if (settled) return
+      settled = true
+      ctx.appendLog(id, 'error', `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1000}s — no initialize response; killing child`)
+      try { proc.kill() } catch { /* already dead */ }
+      reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1000}s)`))
+    }, CONNECT_TIMEOUT_MS)
+    const finish = (ok: boolean, err?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      if (ok) resolve()
+      else reject(err ?? new Error('Unknown error'))
+    }
 
     state.process = proc
     state.inputBuffer = ''
@@ -125,11 +118,11 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       try { proc.kill() } catch { /* already dead */ }
       ctx.notifyChanged()
       // Settle a pending connect Promise so the manager doesn't sit on the
-      // 30s timeout — reject immediately as a connect failure.
+      // connection timeout — reject immediately as a connect failure.
       finish(false, new Error('Circuit breaker: too many stderr errors'))
     }
     proc.stderr?.on('data', (data: string) => {
-      if (circuitTripped) return
+      if (circuitTripped || state.process !== proc) return
       const text = data
       stderrBuf += text
       let idx: number
@@ -176,6 +169,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     })
 
     proc.stdout?.on('data', (data: string) => {
+      if (circuitTripped || state.process !== proc) return
       state.inputBuffer += data
 
       // Try to parse complete JSON-RPC messages (newline-delimited)
@@ -197,9 +191,12 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     })
 
     proc.on('error', (err) => {
+      if (state.process !== proc) return finish(false, err)
       ctx.appendLog(id, 'error', `[stdio] spawn error: ${err.message}`)
       state.status = 'error'
       state.error = err.message
+      // A failed spawn emits error without exit, so no exit handler will settle initialize.
+      if (proc.pid === undefined) rejectPendingMcpRequests(state, err)
       finish(false, err)
     })
 
@@ -209,7 +206,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       if (state.process !== proc) return
       rejectPendingMcpRequests(state, failure)
       ctx.appendLog(id, code === 0 ? 'info' : 'warn', `[stdio] process exited code=${code} signal=${signal ?? 'none'}`)
-      state.status = 'disconnected'
+      state.status = circuitTripped ? 'error' : 'disconnected'
       state.tools = []
       ctx.notifyChanged()
       ctx.onToolsChanged?.()
@@ -225,7 +222,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       // Trigger manager-side auto-reconnect with backoff. Skipped when the
       // manager raised `expectedDisconnect` first (user disabled the
       // server, app shutting down) — see TransportContext docs.
-      ctx.onUnexpectedDisconnect?.(id, `process exited code=${code ?? 'null'} signal=${signal ?? 'none'}`)
+      ctx.onUnexpectedDisconnect?.(id, `process exited code=${code ?? 'null'} signal=${signal ?? 'none'}`,
+        circuitTripped ? 'stderr-flood' : undefined)
     })
 
     // Send initialize
@@ -296,20 +294,12 @@ export async function callStdioTool(
 ): Promise<McpResult> {
   const state = ctx.servers.get(id)!
   if (!state.process) {
-    return { content: [{ type: 'text', text: `Error: Server "${state.config.name}" process not running` }] }
+    return errorResult('Server "' + state.config.name + '" process not running')
   }
 
   const result = await stdioRequest(ctx, state, 'tools/call', { name: toolName, arguments: input })
 
-  if (result.error) {
-    return { content: [{ type: 'text', text: `MCP Error: ${result.error.message}` }] }
-  }
-
-  if (result.result?.content && Array.isArray(result.result.content)) {
-    return result.result
-  }
-
-  return { content: [{ type: 'text', text: typeof result.result === 'string' ? result.result : JSON.stringify(result.result) }] }
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result)
 }
 
 export function stdioSend(state: McpServerState, msg: Record<string, unknown>): void {
@@ -340,17 +330,23 @@ function stdioRequest(
   method: string,
   params: Record<string, unknown>,
 ): Promise<any> {
+  if (ctx.shutdownSignal?.aborted) return Promise.reject(new Error('MCP request cancelled'))
   if (!state.process?.stdin?.writable) return Promise.reject(new Error('MCP server stdin is closed'))
   const reqId = state.nextRequestId++
   const reply = awaitMcpReply<any>(state, reqId, {
     method,
     signal: ctx.shutdownSignal,
+    onProgress: ctx.onProgress,
     cancel: (requestId, reason) => stdioSend(state, {
       jsonrpc: '2.0',
       method: 'notifications/cancelled',
       params: { requestId, reason },
     }),
   })
-  stdioSend(state, { jsonrpc: '2.0', id: reqId, method, params: withProgressToken(method, reqId, params) })
+  try {
+    stdioSend(state, { jsonrpc: '2.0', id: reqId, method, params: withProgressToken(method, reqId, params) })
+  } catch (error) {
+    state.pendingRequests.get(reqId)?.reject(error instanceof Error ? error : new Error(String(error)))
+  }
   return reply
 }

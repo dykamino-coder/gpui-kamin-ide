@@ -10,6 +10,10 @@ afterEach(() => {
   for (const c of closers.splice(0)) c()
 })
 
+it('treats a detached session as closed when a startup hook finishes', () => {
+  expect(trySendToClient(null, { type: 'session:activity' })).toBe('closed')
+})
+
 it('reads the compression cut-off from the environment', () => {
   expect(wsCompressMinBytes({})).toBe(DEFAULT_WS_COMPRESS_MIN_BYTES)
   expect(wsCompressMinBytes({ BRIDGE_WS_COMPRESS_MIN_BYTES: '0' })).toBe(0)

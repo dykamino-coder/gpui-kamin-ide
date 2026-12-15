@@ -25,13 +25,13 @@
 //! обработчик правит `RootView` → следующий кадр собирается заново.
 //!
 //! Глобальный mimalloc настраивает `kamin-alloc`.
-
 mod actions;
 mod activity;
 mod assets;
 mod colors;
 #[cfg(windows)]
 mod contrib_keys;
+mod editor_file;
 mod editor_lsp;
 mod file_names;
 mod fs_watch;
@@ -190,6 +190,7 @@ fn main() {
                 #[cfg(feature = "probe")]
                 probe::file_drop::start(window.window_handle(), cx);
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
+                RootView::guard_window_close(&view, window, cx);
                 let fh = view.read(cx).focus_handle.clone();
                 window.focus(&fh, cx);
                 view_slot = Some(view.clone());

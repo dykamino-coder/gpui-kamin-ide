@@ -25,7 +25,7 @@ export function PanelTabs<T extends string>({ tabs, active, onChange }: {
             role="tab"
             aria-selected={on}
             onClick={() => { onChange(t.key) }}
-            style={`display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:none;border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:600;letter-spacing:0.02em;`
+            style={`display:inline-flex;align-items:center;gap:6px;padding:4px var(--panel-tab-padding, 10px);border:none;border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:600;letter-spacing:0.02em;`
               + `background:${on ? 'color-mix(in srgb, var(--accent-primary) 14%, transparent)' : 'transparent'};`
               + `color:${on ? 'var(--accent-primary)' : 'var(--text-secondary)'}`}
           >

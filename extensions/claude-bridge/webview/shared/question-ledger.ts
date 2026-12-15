@@ -81,14 +81,15 @@ export class QuestionLedger {
     for (const [key, question] of this.questions) if (question.tabId === tabId) this.resolve(key)
   }
 
-  forgetAll(): void {
-    for (const key of [...this.questions.keys()]) this.resolve(key)
+  // Disconnecting chats leaves global prompts owned by live MCP servers.
+  forgetSessions(): void {
+    for (const [key, question] of this.questions) if (question.tabId !== null) this.resolve(key)
   }
 
   private mark(kind: string, tabId: string | null | undefined, requestId: unknown): boolean {
     if (typeof requestId !== 'string') return false
     const question = tabId !== undefined ? this.questions.get(questionKey(kind, tabId, requestId))
-      : [...this.questions.values()].find(q => q.kind === kind && q.requestId === requestId)
+      : uniqueQuestionOwner(this.questions.values(), q => q.kind === kind && q.requestId === requestId)
     if (!question || question.answered) return false
     question.answered = true
     return true
@@ -100,6 +101,18 @@ export class QuestionLedger {
     this.questions.delete(key)
     this.resolved(question.requestId, question.tabId, question.kind)
   }
+}
+
+// Older clients omit the tab. Refuse an ambiguous answer before changing
+// any card or connection, even if one recipient is still awaiting a receipt.
+export function uniqueQuestionOwner<T>(candidates: Iterable<T>, owns: (candidate: T) => boolean): T | undefined {
+  let owner: T | undefined
+  for (const candidate of candidates) {
+    if (!owns(candidate)) continue
+    if (owner !== undefined) return undefined
+    owner = candidate
+  }
+  return owner
 }
 
 function questionKey(channel: string, tabId: unknown, requestId: string): string {

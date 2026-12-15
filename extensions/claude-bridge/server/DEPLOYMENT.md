@@ -401,6 +401,7 @@ credential-подобные строки заменяются на `[REDACTED:<k
 Отключить инструменты для всего сервера: `KAMIN_PROJECT_SESSION_TOOLS=off`
 (в env-file, затем пересоздать контейнер).
 
-### Default reasoning effort for new ChatGPT sessions
+### New ChatGPT sessions
 
+Astra subagents are off by default. To pilot on one Bridge identity, set `BRIDGE_CODEX_SUBAGENTS_TOKEN_ID` to its token **ID** (never the bearer value), restart Bridge and create a new Astra chat. All clients using that ID share this setting. Remove it and restart to disable. Existing threads created without collaboration can retain that restriction on resume.
 Set `BRIDGE_CODEX_DEFAULT_EFFORT=xhigh` in the Bridge service environment to use Extra high across new Codex chats on that deployment. Bridge checks the selected model's advertised reasoning levels. A model that omits the configured level uses its native default. An existing chat keeps its selected level when resumed. An explicit choice for a chat takes precedence.

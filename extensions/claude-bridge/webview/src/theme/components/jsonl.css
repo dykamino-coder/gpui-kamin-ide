@@ -4,7 +4,7 @@
   /* Level-1 card inside the chat panel — outer panel is 16px, with
      gap, so inner ≈ 12px keeps corners concentric. */
   border-radius: var(--radius-md);
-  overflow: hidden;
+  overflow: clip;
   content-visibility: auto;
   contain-intrinsic-size: auto 80px;
 }
@@ -52,28 +52,11 @@
   background: transparent;
   padding: 0 var(--chat-pad-x) var(--chat-pad-y);
 }
-/* Hooks and components an engine start cannot honour: one quiet line in the
-   divider style of an engine switch, the list on demand. No accent stripe. */
-.hook-summary {
-  margin: var(--space-2) 40px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-}
 .hook-summary-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
   cursor: pointer;
   list-style: none;
   border-radius: var(--radius-sm);
 }
-/* Same side rules as the engine-switch divider (SystemEntry EngineSwitch). */
 .hook-summary-rule {
   flex: 1;
   height: 1px;
@@ -110,7 +93,7 @@
 .asst-merge-container {
   margin: var(--chat-msg-gap) 0;
   border-radius: var(--radius-md);
-  overflow: hidden;
+  overflow: clip;
   background: transparent;
   padding: 0 var(--chat-pad-x) var(--chat-pad-y);
 }
@@ -122,14 +105,8 @@
   padding: 0;
 }
 .jsonl-entry-assistant > .tool-group-header {
-  padding-left: 0;
-  padding-right: 0;
-}
-/* Inside the merge container only the first row shows the "ASSISTANT"
-   label — JsonlViewer tags subsequent rows with `asst-merge-top`. Time-
-   stamp + tokens stay on every row. */
-.asst-merge-top .entry-role-label {
-  display: none;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
 }
 /* Inside an expanded Tool burst the nested .jsonl-entry cards should
    read as continuous content, not nested bubbles. Strip all border,
@@ -160,6 +137,9 @@
   gap: var(--space-2);
 }
 .jsonl-entry-assistant .entry-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--accent-green);
@@ -167,20 +147,10 @@
   letter-spacing: 0.08em;
   font-feature-settings: 'ss01';
 }
-/* Identity chip in every entry header: agent-color dot + name. The dot's
-   colour is set inline from the session's computed agentColor so each
-   agent reads as its own hue. */
 .entry-role-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-}
-.entry-role-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
 }
 .jsonl-entry-teammate {
   background: var(--bg-tint-primary);
@@ -396,6 +366,8 @@
    wears the assistant-bubble shell instead of that card, and both must render
    the SAME header. */
 .tool-group-header {
+  container: tool-summary / inline-size;
+  flex-wrap: wrap;
   padding: 7px 12px; display: flex; align-items: center; gap: 8px;
   cursor: pointer; font-size: var(--fs-base); transition: background 0.15s;
 }
@@ -406,8 +378,10 @@
    actually spans several assistant messages (see ToolGroupSummary). */
 .tool-group-turns { color: var(--text-muted); font-weight: 400; }
 .tool-group-failed { color: var(--accent-red); font-weight: 500; }
-.tool-group-chips { display: flex; gap: 6px; flex-wrap: nowrap; overflow: hidden; flex: 1; }
+.tool-group-chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1; }
 .tool-group-chip {
+  min-width: 0; max-width: 100%; box-sizing: border-box;
+  overflow: hidden; text-overflow: ellipsis;
   background: var(--bg-surface); color: var(--text-secondary); white-space: nowrap;
   padding: 1px 8px; border-radius: var(--radius-xs);
   font-family: var(--font-mono); font-size: var(--fs-sm);
@@ -415,6 +389,11 @@
 .tool-group-x { color: var(--text-primary); font-weight: 600; }
 .tool-group-more { color: var(--text-muted); font-size: var(--fs-sm); align-self: center; flex-shrink: 0; }
 .tool-group-header .tool-arrow { flex-shrink: 0; margin-left: auto; }
+@container tool-summary (max-width: 590px) {
+  .tool-group-title { min-width: 0; flex: 1; }
+  .tool-group-chips { order: 1; flex: 0 0 100%; }
+  .tool-group-chip { font-size: var(--fs-xs); padding: 2px 6px; }
+}
 .tool-group-header[aria-expanded="true"] .tool-arrow { transform: rotate(90deg); }
 .tool-group-body { border-top: 1px solid var(--bg-surface); }
 

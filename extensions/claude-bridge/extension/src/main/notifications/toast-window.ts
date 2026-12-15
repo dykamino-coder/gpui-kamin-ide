@@ -32,9 +32,11 @@ export function setToastRouteHandler(handler: RouteHandler): void {
 
 let notificationsEnabled: () => boolean = () => true
 
-/** @lintignore Used only through a dynamic import, which knip does not follow. */
-export function configureToastGate(opts: { notificationsEnabled: () => boolean }): void {
-  notificationsEnabled = opts.notificationsEnabled
+/** Browser preference. Native KaminIDE applies its own focus-aware policy.
+ * @lintignore Configured by workspace/src/runtime.ts outside this package.
+ */
+export function configureToastGate(opts: { notificationsEnabled: () => boolean } | null): void {
+  notificationsEnabled = opts?.notificationsEnabled ?? (() => true)
 }
 
 export type NoticeSeverity = "info" | "warning" | "error"
@@ -112,8 +114,8 @@ function toastOwner(opts: ToastOpts): string {
 export function spawnToast(
   opts: ToastOpts,
   forceOpts?: { bypassFocusGate?: boolean; bypassEnabledGate?: boolean },
-): void {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return
+): boolean {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false
   const text = opts.title ? `${opts.title} — ${opts.message}` : opts.message
   const owner = toastOwner(opts)
   let shown: Thenable<string | undefined>
@@ -141,6 +143,7 @@ export function spawnToast(
     if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId })
     else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId })
   }, settled)
+  return true
 }
 
 /** Close the shown `spawnToast` notices that match — the question that was

@@ -6,7 +6,7 @@
 // discoverable from outside the machine.
 import { randomBytes } from "node:crypto"
 import { createServer, type Server } from "node:http"
-import { WebSocketServer, type WebSocket } from "ws"
+import type { WebSocket } from "ws"
 import type { MessagePortLike } from "./port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "./protocol.js"
 import { RpcEndpoint } from "./rpc.js"
@@ -82,7 +82,8 @@ function portFromSocket(ws: WebSocket, maxBufferedBytes: number, drop: Drop): Me
   }
 }
 
-export function startWsRpcServer(methods: MethodTable, options: WsRpcServerOptions = {}): Promise<WsRpcServer> {
+export async function startWsRpcServer(methods: MethodTable, options: WsRpcServerOptions = {}): Promise<WsRpcServer> {
+  const { WebSocketServer } = await import("ws")
   const maxBufferedBytes = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES
   const token = randomBytes(TOKEN_BYTES).toString("base64url")
   const httpServer: Server = createServer()
@@ -138,7 +139,7 @@ export function startWsRpcServer(methods: MethodTable, options: WsRpcServerOptio
     })
   })
 
-  return new Promise<WsRpcServer>((resolve, reject) => {
+  return await new Promise<WsRpcServer>((resolve, reject) => {
     httpServer.once("error", reject)
     httpServer.listen(0, "127.0.0.1", () => {
       const addr = httpServer.address()

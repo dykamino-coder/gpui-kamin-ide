@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { transcribeAudio } from './transcription'
 
 const close: Array<() => Promise<void>> = []
@@ -30,7 +30,24 @@ it('rejects unconfigured, invalid and oversized recordings without a network req
   expect(await transcribeAudio({}, '', 'audio/wav')).toHaveProperty('error')
   const config = { whisperUrl: 'file:///private' }
   expect(await transcribeAudio(config, 'YQ==', 'audio/wav')).toHaveProperty('error')
-  for (const [base64, mime] of [['!!!!', 'audio/wav'], ['YQ==', 'text/plain'], ['', 'audio/wav'], ['A'.repeat(11_184_816), 'audio/wav']]) {
-    expect(await transcribeAudio({ whisperUrl: 'http://127.0.0.1:1' }, base64, mime)).toHaveProperty('error')
-  }
+  const network = vi.spyOn(globalThis, 'fetch')
+  try {
+    for (const [base64, mime] of [['!!!!', 'audio/wav'], ['YQ==', 'text/plain'], ['', 'audio/wav'], ['YQ==', 'constructor'],
+      ['A'.repeat(11_184_816), 'audio/webm'], ['A'.repeat(13_981_020), 'audio/wav']]) {
+      expect(await transcribeAudio({ whisperUrl: 'http://127.0.0.1:1' }, base64, mime)).toHaveProperty('error')
+    }
+    expect(network).not.toHaveBeenCalled()
+  } finally { network.mockRestore() }
+})
+
+it('cancels oversized chunked recognition replies without forwarding their contents', async () => {
+  const cancel = vi.fn()
+  const response = new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(1024 * 1024 + 1)) }, cancel,
+  }))
+  const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
+  try {
+    expect(await transcribeAudio({ whisperUrl: 'https://fixture.invalid' }, 'YQ==', 'audio/wav')).toHaveProperty('error')
+    expect(cancel).toHaveBeenCalledOnce()
+  } finally { network.mockRestore() }
 })

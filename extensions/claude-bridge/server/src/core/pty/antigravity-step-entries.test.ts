@@ -29,6 +29,27 @@ function runStep(row: Record<string, unknown> & { type: string; status: string }
 }
 
 describe('projectStep chat parity', () => {
+  it('shows native generated images once, after the tool receipt and only on success', () => {
+    const row = {
+      type: 'GENERATE_IMAGE',
+      status: 'DONE',
+      model: 'fixture',
+      media: [{ uri: 'data:image/png;base64,aW1hZ2U=' }],
+    }
+    const { written } = runStep(row)
+    const [call, receipt, answer] = written
+    expect(written).toHaveLength(3)
+    expect(receipt).toMatchObject({ parentUuid: call!.uuid, message: { content: [{ type: 'tool_result' }] } })
+    expect(answer).toMatchObject({
+      parentUuid: receipt!.uuid,
+      message: { role: 'assistant', model: 'fixture', content: [{ type: 'image' }] },
+    })
+    expect(JSON.stringify(written).split('aW1hZ2U=')).toHaveLength(2)
+    expect(runStep(row).written).toEqual(written)
+    expect(runStep({ ...row, status: 'ERROR' }).written).toHaveLength(2)
+    expect(runStep({ ...row, type: 'MCP_TOOL' }).written).toHaveLength(2)
+  })
+
   it('surfaces row.error_code on ERROR_MESSAGE and failed tool steps', () => {
     const errStep = runStep({
       type: 'ERROR_MESSAGE',

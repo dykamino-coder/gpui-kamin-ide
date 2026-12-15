@@ -1,4 +1,7 @@
 // The browser carries existing BridgeHost frames; no alternate tool protocol.
+/** Internal catch-up projection. Omit it to restore every tab after reconnect. */
+export type DeliveryScope = { shown: string } | { receipts: string }
+
 export interface InvokeFrame {
   kind: 'invoke'
   id: number
@@ -40,6 +43,7 @@ export type ClientFrame = InvokeFrame | SendFrame | DiagnosticFrame | ReleaseFra
 export type HostFrame = Record<string, unknown>
 
 export interface ClientView {
+  offerExport?: import('./export-stream.js').OfferExport
   /** Returns false after close or when the transport's bounded buffer is full. */
   postMessage(frame: HostFrame): Promise<boolean>
 }

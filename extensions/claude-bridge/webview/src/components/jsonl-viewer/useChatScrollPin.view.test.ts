@@ -60,3 +60,20 @@ it('follows the end again when another segment of the same tab is opened (INC-20
   render([3, 4], '|')
   expect(host.scrollTop).toBe(2500)
 })
+
+it.each([false, true])('releases the scroll callback on unmount (replaced: %s)', (replaced) => {
+  const page: { __scrollChatToBottom?: () => void } = {}
+  vi.stubGlobal('window', page)
+  vi.stubGlobal('requestAnimationFrame', () => 1)
+  harness.slot = 0
+  harness.fx = 0
+  const hook = useChatScrollPin('tab', [1])
+  const host = { closest: () => host, addEventListener() {}, removeEventListener() {} }
+  hook.containerRef.current = host as unknown as HTMLDivElement
+  const cleanups = harness.effects.map(effect => effect())
+  expect(page.__scrollChatToBottom).toBeTypeOf('function')
+  const next = vi.fn()
+  if (replaced) page.__scrollChatToBottom = next
+  for (const cleanup of cleanups) if (typeof cleanup === 'function') cleanup()
+  expect(page.__scrollChatToBottom).toBe(replaced ? next : undefined)
+})

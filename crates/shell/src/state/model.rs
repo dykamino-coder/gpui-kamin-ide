@@ -147,7 +147,9 @@ pub struct RootView {
     pub pending_focus_step: Option<bool>,
     /// Explicit keyboard handoff from a contributed view's focus command.
     pub pending_keyboard_view: Option<String>,
-    /// Апдейт скачан и инсталлер ждёт: закрыть окно штатно на ближайшем кадре
+    /// Some(true) — во время сохранения уже запущен преемник или инсталлер.
+    pub saving_for_quit: Option<bool>,
+    /// Закрыть окно штатно на ближайшем кадре
     /// (см. CzEvent::QuitForUpdate — exit(0) ронял CEF-кэш).
     pub pending_quit: bool,
     /// Лейаут активной сессии уже применён на буте (один раз за запуск).

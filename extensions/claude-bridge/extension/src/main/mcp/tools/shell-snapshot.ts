@@ -15,18 +15,15 @@
 // every later call — dropping plugin `bin/` directories and any variable the
 // host set after capture — and tried to overwrite bash's read-only variables.
 //
-// The snapshot file lives under `%TEMP%/ocb-shell-snapshot-<pid>.sh`. We fall
-// back to a login shell (`bash -lc`) if snapshot creation fails.
+// If the private snapshot cannot be created, fall back to a login shell.
 
-import fs from 'fs'
-import os from 'os'
-import path from 'path'
+import { writeShellSnapshot } from '../../utils/script-file'
 import { spawn } from 'child_process'
+import { windowsJobRunner } from './windows-job-runner'
+import { endProcessTree } from '../../../../../server/src/shared/process-tree'
 
-let snapshotPath: string | null = null
-let snapshotAttempted = false
-let snapshotAvailable = false
-let snapshotPromise: Promise<string | null> | null = null
+type Snapshot = { file: string; remove: () => void }
+let capture: { owner: AbortController; result: Promise<Snapshot | null> } | undefined
 
 const SEPARATOR = '\u0001OCB-SNAPSHOT\u0001'
 
@@ -102,77 +99,95 @@ export function renderSnapshot(
   return lines.filter(Boolean).join('\n') + '\n'
 }
 
-/** Capture a snapshot by running an interactive login bash. Returns the
- *  path to the snapshot file, or null on failure. Async — `spawnSync`
- *  previously blocked the main process event loop for up to 10s. */
-/** PATH as a plain non-login `bash -c` sees it (MSYS converts it to POSIX). */
-function plainShellPath(bashPath: string): Promise<string> {
+// Both probes belong to the same host. A stuck startup script, including
+// BASH_ENV on a non-login shell, must not strand the other probe or its output.
+function probe(bashPath: string, args: string[], limit: number, owner: AbortController): Promise<string | null> {
   return new Promise((resolve) => {
-    const proc = spawn(bashPath, ['-c', 'printf "%s" "$PATH"'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const { signal } = owner
+    if (signal.aborted) return resolve(null)
+    const runner = windowsJobRunner()
+    const proc = spawn(runner ?? bashPath, runner ? [bashPath, ...args] : args, {
+      windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'ignore'],
+    })
     const chunks: Buffer[] = []
-    proc.stdout?.on('data', (d: Buffer) => chunks.push(d))
-    proc.on('error', () => resolve(''))
-    proc.on('close', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    let bytes = 0
+    let done = false
+    const timer = setTimeout(() => owner.abort(), 10_000)
+    function finish(value: string | null) {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
+      chunks.length = 0
+      resolve(value)
+      if (value === null) owner.abort()
+    }
+    function cancel() {
+      finish(null)
+      proc.stdout?.destroy()
+      // Closing the job also ends MSYS children no longer reachable through the launcher.
+      if (runner) {
+        try { if (proc.kill('SIGKILL')) return } catch { /* race with launcher exit */ }
+      }
+      void endProcessTree(proc)
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    proc.stdout?.on('data', (data: Buffer) => {
+      if (done) return
+      bytes += data.length
+      if (bytes > limit) return owner.abort()
+      chunks.push(data)
+    })
+    proc.stdout?.on('error', () => { if (!done) owner.abort() })
+    proc.on('error', () => finish(null))
+    proc.on('close', code => {
+      if (!done) finish(code === 0 ? Buffer.concat(chunks, bytes).toString('utf8') : null)
+    })
   })
 }
 
-async function captureSnapshot(bashPath: string): Promise<string | null> {
-  const plain = plainShellPath(bashPath)
-  const captured = await captureLoginShell(bashPath)
-  if (!captured) return null
-  const tmpFile = path.join(os.tmpdir(), `ocb-shell-snapshot-${process.pid}.sh`)
+async function captureSnapshot(bashPath: string, owner: AbortController): Promise<Snapshot | null> {
   try {
-    fs.writeFileSync(tmpFile, renderSnapshot(captured, process.env, process.platform, await plain), 'utf-8')
+    const [plain, captured] = await Promise.all([
+      probe(bashPath, ['-c', 'printf "%s" "$PATH"'], 256 * 1024, owner),
+      probe(bashPath, ['-ilc', buildSnapshotScript()], 4 * 1024 * 1024, owner),
+    ])
+    if (plain === null || !captured?.includes(SEPARATOR)) return null
+    return saveSnapshot(renderSnapshot(captured, process.env, process.platform, plain))
   } catch {
+    owner.abort()
     return null
   }
-  return tmpFile
 }
 
-function captureLoginShell(bashPath: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    // `-i -l -c` = interactive login shell — runs `.profile` / `.bashrc` so
-    // user customisations populate the environment. Then dump them.
-    const proc = spawn(bashPath, ['-ilc', buildSnapshotScript()], {
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    const chunks: Buffer[] = []
-    const timer = setTimeout(() => {
-      try {
-        proc.kill('SIGKILL')
-      } catch {}
-      resolve(null)
-    }, 10_000)
-    proc.stdout?.on('data', (d: Buffer) => chunks.push(d))
-    proc.stderr?.on('data', () => {
-      /* profile noise */
-    })
-    proc.on('error', () => {
-      clearTimeout(timer)
-      resolve(null)
-    })
-    proc.on('close', (code) => {
-      clearTimeout(timer)
-      const stdout = Buffer.concat(chunks).toString('utf8')
-      resolve(code === 0 && stdout.includes(SEPARATOR) ? stdout : null)
-    })
-  })
+/** The profile may export private values. Never reuse a prior session's file. */
+function saveSnapshot(contents: string): Snapshot | null {
+  const { path: file, dispose: remove } = writeShellSnapshot(contents)
+  process.once('exit', remove)
+  return { file, remove }
 }
 
 /** Returns the path to the snapshot file, creating it on first call. Null
  *  if snapshot creation failed — callers should fall back to login shell.
  *  In-flight promise deduped so parallel bashExecute calls share one capture. */
 export async function getOrCreateSnapshot(bashPath: string): Promise<string | null> {
-  if (snapshotAttempted) return snapshotAvailable ? snapshotPath : null
-  if (snapshotPromise) return snapshotPromise
-  snapshotPromise = (async () => {
-    snapshotPath = await captureSnapshot(bashPath)
-    snapshotAvailable = Boolean(snapshotPath)
-    snapshotAttempted = true
-    return snapshotPath
-  })()
-  return snapshotPromise
+  if (!capture) {
+    const owner = new AbortController()
+    capture = { owner, result: captureSnapshot(bashPath, owner) }
+  }
+  return (await capture.result)?.file ?? null
+}
+
+/** A host may unload the extension without exiting the process. */
+export async function disposeShellSnapshot(): Promise<void> {
+  const pending = capture
+  capture = undefined
+  if (!pending) return
+  pending.owner.abort()
+  const snapshot = await pending.result
+  if (!snapshot) return
+  process.removeListener('exit', snapshot.remove)
+  snapshot.remove()
 }
 
 /** Prepend either `source <snapshotFile>` (preferred) or nothing (login

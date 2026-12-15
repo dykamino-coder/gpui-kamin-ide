@@ -7,7 +7,7 @@
 import type { KaminBridgeApi } from '../../shared/types'
 import type { DisplaySegment } from '../signals/compact-segments'
 import { setActiveSegment } from '../signals/compact-segments'
-import { setArchivedView, archivedViewTs } from '../signals/jsonl'
+import { setArchivedView, archivedViewTs, archivedRange } from '../signals/jsonl'
 import { activeTabId } from '../signals/tabs'
 import { beginSegmentNav, failSegmentNav, segmentNavByTab, settleSegmentNav } from '../signals/segment-nav'
 
@@ -18,8 +18,8 @@ const reasonOf = (error: unknown): string => (error instanceof Error ? error.mes
 
 /** Back to the view that was shown before a failed load: the live window, or the
  *  archived segment still held on screen (its page was never replaced). */
-function restoreView(tabId: string, previous: string | undefined): void {
-  setArchivedView(tabId, previous ?? null)
+function restoreView(tabId: string, previous: ReturnType<typeof archivedRange>): void {
+  setArchivedView(tabId, previous?.fromTs ?? null, previous?.toTs)
 }
 
 function askCurrent(bridge: KaminBridgeApi, tabId: string): void {
@@ -32,13 +32,13 @@ function askCurrent(bridge: KaminBridgeApi, tabId: string): void {
   }
 }
 
-function loadArchived(bridge: KaminBridgeApi, tabId: string, seg: DisplaySegment, total: number, previous: string | undefined): void {
+function loadArchived(bridge: KaminBridgeApi, tabId: string, seg: DisplaySegment, total: number, previous: ReturnType<typeof archivedRange>): void {
   const target = { kind: 'segment' as const, seg, total }
-  setArchivedView(tabId, seg.fromTs)
+  setArchivedView(tabId, seg.fromTs, seg.toTs)
   beginSegmentNav(tabId, target, SEGMENT_LOAD_TIMEOUT_MS, () => {
     if (archivedViewTs(tabId) === seg.fromTs) restoreView(tabId, previous)
     failSegmentNav(tabId, target, 'This conversation did not load in time.')
-  })
+  }, previous)
   try {
     bridge.loadSegment(tabId, seg.fromTs, seg.toTs)
   } catch (error) {
@@ -55,8 +55,9 @@ export function openDisplaySegment(
 ): void {
   const id = activeTabId.value
   if (!id) return
-  const previous = archivedViewTs(id)
-  const wasArchived = previous !== undefined
+  const pending = segmentNavByTab.peek().get(id)
+  const wasArchived = archivedRange(id) !== undefined
+  const previous = pending?.status === 'loading' ? pending.previous : archivedRange(id)
   if (seg.isLatest) {
     settleSegmentNav(id)
     if (wasArchived) {
@@ -81,5 +82,5 @@ export function retrySegmentNav(bridge: KaminBridgeApi, tabId: string): void {
   const nav = segmentNavByTab.peek().get(tabId)
   if (!nav || nav.status !== 'failed') return
   if (nav.target.kind === 'current') askCurrent(bridge, tabId)
-  else loadArchived(bridge, tabId, nav.target.seg, nav.target.total, archivedViewTs(tabId))
+  else loadArchived(bridge, tabId, nav.target.seg, nav.target.total, archivedRange(tabId))
 }

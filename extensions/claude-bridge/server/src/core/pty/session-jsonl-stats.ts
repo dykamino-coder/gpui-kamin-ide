@@ -42,13 +42,15 @@ export function resetJsonlStats(session: PtySession): void {
 export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): void {
   let projection = costProjections.get(session)
   if (!projection) costProjections.set(session, (projection = new EngineCostProjection()))
+  const observation = projection.accept(entry as CostLine)
+  // Reuse the projection's UUID set before updating any live counter.
+  if (isEngineUsageLine(entry) && entry.uuid && !projection.usage) return
   const legacy = (projection.state.legacyUsage ??= {})
   if (legacyServiceUsage(legacy, entry)) {
     session.assistantMessages = Math.max(0, session.assistantMessages - 1)
     session.contextTokens = legacy.contextBefore ?? 0
   }
   if (isEngineUsageLine(entry)) legacy.contextBefore = session.contextTokens
-  const observation = projection.accept(entry as CostLine)
   const context = engineContextOf(entry)
   if (context !== null) {
     session.contextTokens = context

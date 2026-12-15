@@ -11,7 +11,7 @@ import {
   stopBackgroundShellForOwner,
 } from './shell'
 
-const mock = vi.hoisted(() => ({ foreground: vi.fn(), spawn: vi.fn() }))
+const mock = vi.hoisted(() => ({ foreground: vi.fn(), spawn: vi.fn(), bins: vi.fn(async () => [] as string[]) }))
 vi.mock('./shell-foreground', () => ({
   runForegroundCommand: mock.foreground,
 }))
@@ -22,7 +22,7 @@ vi.mock('./shell-snapshot', () => ({
   shouldUseLoginShell: () => false,
 }))
 vi.mock('../../plugin-helpers', () => ({
-  listEnabledPluginBinDirs: async () => [],
+  listEnabledPluginBinDirs: mock.bins,
 }))
 vi.mock('../../utils/command-runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/command-runtime')>()),
@@ -31,6 +31,7 @@ vi.mock('../../utils/command-runtime', async (importOriginal) => ({
 }))
 
 describe('background task execution policy', () => {
+  const shells = [['Bash', bashExecute], ['PowerShell', powerShellExecute]] as const
   it('keeps Windows legacy PowerShell attached so it executes its command', async () => {
     const proc = Object.assign(new EventEmitter(), {
       stdout: new PassThrough(),
@@ -49,7 +50,7 @@ describe('background task execution policy', () => {
         '-ExecutionPolicy',
         'Bypass',
         '-Command',
-        expect.stringMatching(/^Invoke-Expression \(\[System\.IO\.File\]::ReadAllText\('.+\.ps1'\)\)$/),
+        expect.stringMatching(/^Set-Location -LiteralPath \(\[IO\.Directory\]::GetCurrentDirectory\(\)\) -ErrorAction Stop; Invoke-Expression \(\[System\.IO\.File\]::ReadAllText\('.+\.ps1'\)\)$/),
       ])
       expect(mock.spawn.mock.lastCall?.[1].join(' ')).not.toContain('Start-Sleep')
       expect(mock.spawn.mock.lastCall?.[2]).toMatchObject({ detached: false, windowsHide: true })
@@ -57,9 +58,9 @@ describe('background task execution policy', () => {
       vi.unstubAllGlobals()
     }
   })
-  it.each([bashExecute, powerShellExecute])(
-    'preserves the caller timeout for durable background commands',
-    async (execute) => {
+  it.each(shells)(
+    '%s preserves the caller timeout for durable background commands',
+    async (_name, execute) => {
       const signal = new AbortController().signal
       const onOutput = vi.fn()
       mock.foreground.mockResolvedValue({
@@ -80,14 +81,13 @@ describe('background task execution policy', () => {
       expect(mock.foreground.mock.lastCall?.[2]).toBe(1_800_000)
     },
   )
-  for (const [name, execute] of [['Bash', bashExecute], ['PowerShell', powerShellExecute]] as const)
+  for (const [name, execute] of shells)
     for (const background of [false, true])
       it.each([
         { timeout: 500, deadline: 86_400_000, expected: 500 },
         { timeout: undefined, deadline: 86_400_000, expected: 1_500_000 },
         { timeout: 99_000_000, deadline: 86_400_000, expected: 1_800_000 },
         { timeout: 500, deadline: 200, expected: 200 },
-        { timeout: 500, deadline: -1, expected: 1 },
         { timeout: 0, deadline: 86_400_000, expected: 1 },
         { timeout: NaN, deadline: 86_400_000, expected: 1_500_000 },
       ])(`${name} background=${background} applies caller limit and independent deadline: %j`, async ({ timeout, deadline, expected }) => {
@@ -99,6 +99,22 @@ describe('background task execution policy', () => {
           expect(mock.foreground.mock.lastCall?.[2]).toBe(expected)
         } finally { clock.mockRestore() }
       })
+  for (const [name, execute] of shells) {
+    it.each([0, -1, NaN, 50])(`${name} rejects tasks expired before or during preparation (%i ms)`, async remaining => {
+      mock.foreground.mockClear()
+      mock.spawn.mockClear()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(100)
+      if (remaining > 0) mock.bins.mockImplementationOnce(async () => { clock.mockReturnValue(200); return [] })
+      try {
+        const result = await execute({ command: 'expired', run_in_background: true }, { taskDeadlineMs: 100 + remaining })
+        expect(mock.foreground).not.toHaveBeenCalled()
+        expect(mock.spawn).not.toHaveBeenCalled()
+        expect(result.isError).toBe(true)
+        expect(result.content[0]?.text).toMatch(/deadline/i)
+      } finally { clock.mockRestore() }
+    })
+  }
+
   it('keeps reading new output after the window passes its cap and reports dropped output', async () => {
     const proc = Object.assign(new EventEmitter(), {
       stdout: new PassThrough(),
@@ -110,7 +126,7 @@ describe('background task execution policy', () => {
     mock.spawn.mockReturnValue(proc)
     await bashExecute({ command: 'noisy', run_in_background: true }, { tabId: 'cap-tab' })
     const id = localBackgroundShellSnapshot('cap-tab').at(-1)!.id.slice(6)
-    const read = async () => (await readBackgroundOutput({ bash_id: id })).content[0]!.text
+    const read = async () => (await readBackgroundOutput({ bash_id: id }, { tabId: 'cap-tab' })).content[0]!.text
     const flush = () => new Promise((resolve) => setImmediate(resolve))
 
     // A two-byte character split between writes stays one character.
@@ -138,9 +154,9 @@ describe('background task execution policy', () => {
     proc.emit('exit', 0)
   })
 
-  it.each([bashExecute, powerShellExecute])(
-    'keeps legacy background execution, cursors and owner-scoped stop',
-    async (execute) => {
+  it.each(shells)(
+    '%s keeps legacy background execution, cursors and owner-scoped stop',
+    async (_name, execute) => {
       const proc = Object.assign(new EventEmitter(), {
         stdout: new PassThrough(),
         stderr: new PassThrough(),
@@ -151,7 +167,10 @@ describe('background task execution policy', () => {
       // No real OS process: the synthetic PID only activates the legacy registry.
       Object.assign(proc, { pid: 7654321 })
       mock.spawn.mockReturnValue(proc)
-      vi.spyOn(process, 'kill').mockReturnValue(true)
+      vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+        if (signal === 0) throw Object.assign(new Error('group exited'), { code: 'ESRCH' })
+        return true
+      })
       const result = await execute(
         { command: 'legacy', run_in_background: true },
         { tabId: 'tab', shellOwner: 'owner', cwd: '/session project' },
@@ -161,20 +180,41 @@ describe('background task execution policy', () => {
       proc.stdout.write('still unread')
       const entry = backgroundShellSnapshot('tab', 'owner').at(-1)!
       expect(entry.output).toBe('still unread')
+      const owner = { tabId: 'tab', shellOwner: 'owner' }
+      const args = { bash_id: entry.id.slice(6), ...owner }
+      for (const other of [undefined, {}, { ...owner, tabId: 'different' }, { ...owner, shellOwner: 'previous' }]) {
+        expect((await readBackgroundOutput(args, other)).isError).toBe(true)
+        expect((await killBackgroundShell(args, other)).isError).toBe(true)
+      }
       expect(backgroundShellSnapshot('other-tab', 'owner')).toEqual([])
       expect(backgroundShellSnapshot('tab', 'replacement-owner')).toEqual([])
       expect(localBackgroundShellSnapshot('tab').some((s) => s.id === entry.id)).toBe(true)
       expect(localBackgroundShellSnapshot('other-tab')).toEqual([])
       await stopBackgroundShellForOwner('tab', 'other-owner', entry.id)
       expect(process.kill).not.toHaveBeenCalled()
-      expect((await readBackgroundOutput({ bash_id: entry.id.slice(6) })).content[0]?.text).toContain('still unread')
-      expect((await readBackgroundOutput({ bash_id: entry.id.slice(6) })).content[0]?.text).toContain('no new output')
-      await stopBackgroundShellForOwner('tab', 'owner', entry.id)
-      // Windows: the shell and what it started end through the shared tree end.
-      if (process.platform === 'win32')
+      expect((await readBackgroundOutput(args, owner)).content[0]?.text).toContain('still unread')
+      expect((await readBackgroundOutput(args, owner)).content[0]?.text).toContain('no new output')
+      const killer = new EventEmitter()
+      if (process.platform === 'win32') mock.spawn.mockReturnValueOnce(killer)
+      let completed = false
+      const stop = stopBackgroundShellForOwner('tab', 'owner', entry.id).then(() => { completed = true })
+      if (process.platform === 'win32') {
         expect(mock.spawn).toHaveBeenCalledWith('taskkill', ['/pid', '7654321', '/T', '/F'], expect.anything())
-      else expect(process.kill).toHaveBeenCalledWith(-7654321, 'SIGTERM')
+        killer.emit('exit', 0)
+      } else expect(process.kill).toHaveBeenCalledWith(-7654321, 'SIGTERM')
+      await new Promise(resolve => setImmediate(resolve))
+      expect(completed).toBe(false)
       proc.emit('exit', 0)
+      proc.stdout.end('tail')
+      proc.stderr.end()
+      await new Promise(resolve => setImmediate(resolve))
+      expect(completed).toBe(false)
+      proc.emit('close', 0)
+      await stop
+      const output = await readBackgroundOutput(args, owner)
+      expect(output.content[0]?.text).toContain('Status: exited (stopped by request, code 0)')
+      expect(output.content[0]?.text).toContain('tail')
+      expect(output.content[0]?.text).not.toContain('descendant')
       vi.restoreAllMocks()
     },
   )
@@ -209,7 +249,7 @@ describe('background shell ids', () => {
       }
       expect(proc.kill).not.toHaveBeenCalled()
       expect(processKill).not.toHaveBeenCalled()
-      expect((await readBackgroundOutput({ bash_id: id })).content[0]!.text).toContain('Status: running')
+      expect((await readBackgroundOutput({ bash_id: id }, { tabId: 'id-tab' })).content[0]!.text).toContain('Status: running')
     } finally {
       processKill.mockRestore()
     }

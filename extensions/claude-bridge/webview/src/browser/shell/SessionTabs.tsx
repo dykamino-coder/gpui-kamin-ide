@@ -5,7 +5,7 @@ import { EngineIcon } from '../../components/common/EngineIcon'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 
-export function SessionTabs() {
+export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const opener = useRef<HTMLElement | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -26,9 +26,9 @@ export function SessionTabs() {
       draggable onDragStart={e => { e.dataTransfer?.setData('application/x-workspace-session', tab.id) }}
       onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
       onDrop={e => { e.preventDefault(); const id = e.dataTransfer?.getData('application/x-workspace-session'); if (id) moveTopTab(id, tab.id) }}
-      onClick={() => activateSession(tab.id)} onDblClick={() => renameSession(tab.id)}
+      onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)}
       onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
-      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id) } }}>
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id); onOpen?.() } }}>
       <button class="ws-pin" aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
         onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}><i class={'fas ' + (pinnedTabs.value.has(tab.id) ? 'fa-thumbtack' : 'fa-circle')} /></button>
       <EngineIcon engine={tab.engine} /><span>{tab.sessionTitle || tab.label || tab.folderName || 'Session'}</span>

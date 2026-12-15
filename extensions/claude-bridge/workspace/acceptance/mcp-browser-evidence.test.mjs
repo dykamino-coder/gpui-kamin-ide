@@ -9,7 +9,7 @@ test('MCP partial case mapping retains unique supported API IDs and their exact 
   const byId = new Map(rows.map(row => [row.id, row]))
   const ids = Object.values(mcpBrowserCases).flat()
   assert.equal(new Set(ids).size, ids.length)
-  assert.equal(ids.length, 34)
+  assert.equal(ids.length, 44)
   for (const group of Object.values(mcpBrowserCases)) for (const id of group) {
     assert.equal(byId.get(id)?.status, 'supported-in-browser-host', `Unmapped supported capability: ${id}`)
     if (id.startsWith('api:')) assert.deepEqual(byId.get(id).routes, group.filter(route => !route.startsWith('api:')).filter(route =>
@@ -37,8 +37,8 @@ test('MCP evidence records each case only after its assertions settle', async ()
   assert.throws(() => evidence.finish(), /Missing/)
   release(); await pending
   const report = evidence.finish()
-  assert.equal(report.cases.length, 14)
-  assert.equal(report.checks.length, 34)
+  assert.equal(report.cases.length, 17)
+  assert.equal(report.checks.length, 44)
   assert.ok(report.checks.every(check => check.status === 'PASS' && check.assertion && check.test))
   assert.equal(report.schemaVersion, undefined, 'Partial checks are not a completion receipt')
 })

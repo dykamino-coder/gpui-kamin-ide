@@ -11,7 +11,8 @@
 // `notifications/progress` for it restarts the idle clock; the total cap still
 // bounds a server that reports progress forever.
 
-import type { McpPendingRequest, McpServerState } from './context'
+import { EXTERNAL_CALL_MAX_MS } from '../../../../../server/src/shared/client-tools'
+import type { McpPendingRequest, McpServerState, TransportContext } from './context'
 
 /** How long an `elicitation/create` dialog waits for the person. */
 export const MCP_ELICITATION_TIMEOUT_MS = 10 * 60_000
@@ -22,7 +23,7 @@ export const MCP_REQUEST_TIMEOUT_MS = 120_000
 export const MCP_TOOL_CALL_IDLE_TIMEOUT_MS = 15 * 60_000
 /** Absolute cap of one tool call, regardless of progress notifications. The
  *  Bridge server waits slightly longer so this host's specific error wins. */
-export const MCP_TOOL_CALL_MAX_TIMEOUT_MS = 30 * 60_000
+export const MCP_TOOL_CALL_MAX_TIMEOUT_MS = EXTERNAL_CALL_MAX_MS
 
 export interface McpRequestDeadline {
   idleMs: number
@@ -52,6 +53,7 @@ export interface AwaitMcpReplyOptions {
   method: string
   /** Owning call's cancellation (user interrupt or manager shutdown). */
   signal?: AbortSignal
+  onProgress?: () => void
   /** Tells the server the request is abandoned (`notifications/cancelled`). */
   cancel?: (requestId: number, reason: string) => void
 }
@@ -63,6 +65,7 @@ export function rejectPendingMcpRequests(state: McpServerState, error: Error): v
     pending.reject(error)
   }
   state.pendingRequests.clear()
+  state.elicitations?.forEach(cancel => cancel())
 }
 
 function duration(ms: number): string {
@@ -118,6 +121,7 @@ export function awaitMcpReply<T>(
       reject: (error) => { if (settle()) reject(error) },
       progressToken: idleMs < maxMs ? requestId : undefined,
       onProgress: idleMs < maxMs ? arm : undefined,
+      reportProgress: options.onProgress,
     }
     state.pendingRequests.set(requestId, entry)
     arm()
@@ -135,5 +139,24 @@ export function noteMcpActivity(state: McpServerState): void {
 export function noteMcpProgress(state: McpServerState, progressToken: unknown): void {
   if (typeof progressToken !== 'number') return
   const pending = state.pendingRequests.get(progressToken)
-  if (pending?.progressToken === progressToken) pending.onProgress?.()
+  if (pending?.progressToken !== progressToken) return
+  pending.onProgress?.()
+  pending.reportProgress?.()
+}
+
+/** Call after checking that the dropped stream still owns the connection. */
+export function endMcpStream(ctx: TransportContext, id: string, state: McpServerState, error: Error): void {
+  rejectPendingMcpRequests(state, error)
+  if (state.status !== 'connected') return
+  state.status = 'disconnected'
+  state.error = error.message
+  state.tools = []
+  state.toolSchemas.clear()
+  state.resources = []
+  state.resourceTemplates = []
+  state.prompts = []
+  state.capabilities = {}
+  ctx.notifyChanged()
+  ctx.onToolsChanged?.()
+  ctx.onUnexpectedDisconnect?.(id, error.message)
 }

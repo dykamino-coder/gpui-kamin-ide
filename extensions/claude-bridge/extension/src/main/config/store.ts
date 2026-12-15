@@ -7,23 +7,12 @@
 // and session callbacks work unchanged.
 import fs from "fs"
 import path from "path"
-import crypto from "crypto"
+import { tokenHash } from "../../../../server/src/shared/sync-namespace"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
 
-export interface LayoutState {
-  sidebarWidth?: number
-  sidebarWidthRatio?: number
-  filePanelVisible?: boolean
-  filePanelWidth?: number
-  filePanelWidthRatio?: number
-  filePanelBottomVisible?: boolean
-  filePanelSplit?: number
-  hideSystemLines?: boolean
-  /** How a chat turn's intermediate steps show (webview signals/turn-steps.ts). */
-  turnSteps?: 'folded' | 'expanded'
-}
+export type LayoutState = import("../../../../webview/shared/types").LayoutState
 
 export interface NotificationsConfig {
   backgroundToasts: boolean
@@ -58,7 +47,7 @@ const terminalPrefsDefaults: TerminalPrefs = { useConptyDll: false }
 
 function tokenKey(token: string | undefined): string {
   if (!token) return "no-token"
-  return crypto.createHash("sha256").update(token).digest("hex").slice(0, 16)
+  return tokenHash(token)
 }
 
 export class ConfigStore {
@@ -113,11 +102,12 @@ export class ConfigStore {
   }
 
   getNotifications(): NotificationsConfig {
-    return { ...notificationsDefaults, ...this.data.notifications }
+    return { backgroundToasts: this.data.notifications?.backgroundToasts !== false }
   }
 
   setNotifications(patch: Partial<NotificationsConfig>): void {
-    this.data.notifications = { ...this.getNotifications(), ...patch }
+    if (typeof patch?.backgroundToasts !== 'boolean') return
+    this.data.notifications = { backgroundToasts: patch.backgroundToasts }
     this.persist()
   }
 

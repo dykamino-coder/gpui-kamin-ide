@@ -3,16 +3,10 @@
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
+import { readJsonObject, writeJsonAtomic } from '../../json-settings'
 import fs from 'fs'
 import os from 'os'
 import { readEffectivePluginManifest } from '../../plugin-helpers'
-
-function writeJsonAtomic(filePath: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  const tmp = `${filePath}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf-8')
-  fs.renameSync(tmp, filePath)
-}
 
 function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
   if (value === undefined || value === null || value === '') return
@@ -98,16 +92,17 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
       validateOption(key, values[key], schema[key] ?? {})
     }
 
-    let existingOptions: Record<string, unknown> = {}
-    let existingSecrets: Record<string, unknown> = {}
-    try {
-      existingOptions = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf-8'))
-        ?.pluginConfigs?.[pluginId]?.options ?? {}
-    } catch {}
-    try {
-      existingSecrets = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', '.credentials.json'), 'utf-8'))
-        ?.pluginSecrets?.[pluginId] ?? {}
-    } catch {}
+    const settingsPath = path.join(os.homedir(), '.claude', 'settings.json')
+    const credsPath = path.join(os.homedir(), '.claude', '.credentials.json')
+    const settings = readJsonObject(settingsPath)
+    const creds = readJsonObject(credsPath)
+    const existingOptions = settings.pluginConfigs?.[pluginId]?.options ?? {}
+    const existingSecrets = creds.pluginSecrets?.[pluginId] ?? {}
+    for (const record of [settings.pluginConfigs, settings.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
+      if (record !== undefined && (!record || typeof record !== 'object' || Array.isArray(record))) {
+        throw new Error('Invalid plugin configuration')
+      }
+    }
     for (const [key, spec] of Object.entries(schema)) {
       if (!spec || typeof spec !== 'object' || spec.required !== true) continue
       const candidate = Object.prototype.hasOwnProperty.call(values, key)
@@ -119,11 +114,6 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
       validateOption(key, candidate, spec)
     }
 
-    const settingsPath = path.join(os.homedir(), '.claude', 'settings.json')
-    let settings: any = {}
-    if (fs.existsSync(settingsPath)) {
-      try { settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8')) } catch {}
-    }
     if (!settings.pluginConfigs) settings.pluginConfigs = {}
     if (!settings.pluginConfigs[pluginId]) settings.pluginConfigs[pluginId] = {}
     const nextOptions: Record<string, unknown> = { ...(settings.pluginConfigs[pluginId].options || {}) }
@@ -139,13 +129,6 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
       else nextOptions[key] = value
     }
     settings.pluginConfigs[pluginId].options = nextOptions
-    writeJsonAtomic(settingsPath, settings)
-
-    const credsPath = path.join(os.homedir(), '.claude', '.credentials.json')
-    let creds: any = {}
-    if (fs.existsSync(credsPath)) {
-      try { creds = JSON.parse(fs.readFileSync(credsPath, 'utf-8')) } catch {}
-    }
     if (!creds.pluginSecrets) creds.pluginSecrets = {}
     const nextSecrets: Record<string, unknown> = { ...(creds.pluginSecrets[pluginId] || {}) }
     // Migrate a legacy plaintext shadow before purging it from settings. A
@@ -173,7 +156,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     if (Object.keys(nextSecrets).length > 0) creds.pluginSecrets[pluginId] = nextSecrets
     else delete creds.pluginSecrets[pluginId]
     writeJsonAtomic(credsPath, creds)
-    try { fs.chmodSync(credsPath, 0o600) } catch {}
+    writeJsonAtomic(settingsPath, settings)
 
     await reloadRuntime()
     return { ok: true, restartRequired: true }

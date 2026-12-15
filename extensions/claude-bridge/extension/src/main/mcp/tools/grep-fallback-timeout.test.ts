@@ -1,8 +1,10 @@
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fallbackResult, walkFallback } from './grep-tool'
+import { fallbackResult } from './grep-tool'
+import { walkFallback } from './grep-fallback-walk'
 
 // The no-ripgrep fallback must tell the model when its deadline cut the walk
 // short, instead of returning a partial list or "No matches found." as if the
@@ -38,17 +40,39 @@ describe('grep fallback deadline', () => {
     expect(text(r)).not.toContain('No matches found.')
   })
 
-  it('marks results as partial when the deadline passes mid-walk', async () => {
-    const start = Date.now()
-    let calls = 0
-    // The deadline and the first entry check are inside the budget, later checks are past it.
-    vi.spyOn(Date, 'now').mockImplementation(() => (calls++ < 2 ? start : start + 10_000))
-    const walk = await walkFallback(/needle/g, dir, 'files_with_matches', 0, 1_000)
+  it.each([false, true])('marks results as partial when the deadline passes mid-walk (stream: %s)', async (stream) => {
+    const deadline = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+    const regex = /needle/g
+    const test = regex.test.bind(regex)
+    vi.spyOn(regex, 'test').mockImplementationOnce(test).mockImplementation((line) => {
+      deadline.abort()
+      return test(line)
+    })
+    const walk = await walkFallback(regex, dir, 'files_with_matches', 0, 1_000, stream ? ['*.txt'] : [])
     expect(walk.timedOut).toBe(true)
     expect(walk.results).toHaveLength(1)
     const r = fallbackResult(walk.results, 0, 0, walk.timedOut, 1_000)
     expect(text(r)).not.toMatch(/^Error:/)
     expect(text(r)).toContain('partial results above')
+  })
+
+  it.each([false, true])('reports expiry during the last file read (single file %s)', async (singleFile) => {
+    const only = fs.mkdtempSync(path.join(dir, 'only-'))
+    const file = path.join(only, 'last.txt')
+    fs.writeFileSync(file, 'needle')
+    const handle = await fsp.open(file)
+    const close = vi.spyOn(handle, 'close')
+    const deadline = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+    vi.spyOn(handle, 'read').mockImplementationOnce(async () => {
+      deadline.abort()
+      return { bytesRead: 0, buffer: Buffer.alloc(0) }
+    })
+    vi.spyOn(fsp, 'open').mockResolvedValueOnce(handle)
+    const walk = await walkFallback(/needle/g, singleFile ? file : only, 'count', 0, 100, [], true, undefined, null, singleFile)
+    expect(walk).toEqual({ results: [], timedOut: true })
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it('keeps a complete empty search as "No matches found."', () => {

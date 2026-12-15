@@ -20,7 +20,7 @@ export function PlanList(): JSX.Element {
       <EmptyState
         icon="fa-list-check"
         title="No active plan."
-        hint={<>Claude will populate this panel when it calls <code>TaskCreate</code>.</>}
+        hint={<>Tasks appear when the agent calls <code>TaskCreate</code>.</>}
       />
     )
   }

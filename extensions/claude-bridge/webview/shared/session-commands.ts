@@ -1,4 +1,5 @@
 import { chatMenu } from '../../server/src/shared/chat-menu'
+import type { SkillItem } from './skill-item'
 import type { AgentEngineInfo } from './types'
 
 export interface SlashCommand {
@@ -8,37 +9,17 @@ export interface SlashCommand {
   shadowed?: string
 }
 
-interface SkillRow {
-  name: string
-  source?: string
-  description?: string
-  displayName?: string
-  argumentHint?: string
-}
+type SkillRow = Pick<SkillItem, 'name'> & Partial<SkillItem>
 
 export function skillCommands(list: SkillRow[]): SlashCommand[] {
-  interface Raw {
-    name: string
-    source: string
-    description: string
-    displayName?: string
-    argumentHint?: string
-  }
-  const raws: Raw[] = list.map((s: SkillRow) => ({
-    name: String(s.name),
-    source: typeof s.source === 'string' ? s.source : 'user',
-    description: s.description || '',
-    displayName: typeof s.displayName === 'string' ? s.displayName : undefined,
-    argumentHint: typeof s.argumentHint === 'string' ? s.argumentHint : undefined,
-  }))
-
-  return raws.map((r) => {
-    const isPlugin = r.source.startsWith('plugin:')
-    const pluginName = isPlugin ? r.source.slice('plugin:'.length) : ''
+  return list.map(r => {
+    const source = typeof r.source === 'string' ? r.source : 'user'
+    const isPlugin = source.startsWith('plugin:')
+    const pluginName = isPlugin ? source.slice('plugin:'.length) : ''
     // Use the same stable identity as the published catalog and executor.
     const slashName = `/${isPlugin ? `${pluginName}:` : ''}${r.name}`
     let description = isPlugin ? `(${pluginName}) ${r.description || 'Plugin skill'}` : r.description || 'User skill'
-    if (r.argumentHint) description += ` (${r.argumentHint})`
+    if (typeof r.argumentHint === 'string' && r.argumentHint) description += ` (${r.argumentHint})`
     return { name: slashName, description }
   })
 }

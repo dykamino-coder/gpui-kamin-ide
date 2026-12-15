@@ -2,7 +2,7 @@
 // Codex app-server protocol — the subset Bridge speaks.
 //
 // Hand-copied from `codex app-server generate-ts --experimental` of
-// codex-cli 0.174.0 (the version the Bridge image pins). Only the shapes Bridge
+// codex-cli 0.174.0, checked against 0.177.3. Only the shapes Bridge
 // reads or sends are mirrored; unknown fields are tolerated everywhere because
 // the API is experimental and grows between releases. When the pinned version
 // changes, regenerate the types and re-check these definitions and the
@@ -40,10 +40,23 @@ export interface InitializeResponse {
 }
 
 export type TextElement = Record<string, unknown>
-export type UserInput = { type: 'text'; text: string; text_elements: TextElement[] }
+export type UserInput = { type: 'text'; text: string; text_elements: TextElement[] } | { type: 'image'; url: string }
+
+export const textInput = (text: string): UserInput[] => [{ type: 'text', text, text_elements: [] }]
 
 export type AskForApproval = 'untrusted' | 'on-request' | 'never'
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type SandboxPolicy =
+  | { type: 'readOnly'; networkAccess: boolean }
+  | { type: 'dangerFullAccess' }
+  | { type: 'externalSandbox'; networkAccess: 'enabled' | 'restricted' }
+  | {
+      type: 'workspaceWrite'
+      writableRoots: string[]
+      networkAccess: boolean
+      excludeTmpdirEnvVar: boolean
+      excludeSlashTmp: boolean
+    }
 /** Open string: the catalog decides which efforts a model accepts. */
 export type ReasoningEffort = string
 

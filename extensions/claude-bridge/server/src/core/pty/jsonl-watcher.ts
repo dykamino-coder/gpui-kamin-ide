@@ -18,7 +18,11 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
+import type { HistoryRequest } from '../types/history'
 import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import { SubagentFiles } from './subagent-files'
+import { readSubagentMeta } from '../project-sessions/agent-metadata'
+import { replacedTranscript, transcriptStat, type TranscriptStat } from './subagent-revision'
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
 import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
@@ -93,26 +97,12 @@ const RETIRED_SUBAGENT_CHECK_MS = 60_000
 
 interface RetiredSubagent {
   offset: number
-  size: number
-  dev: number
-  ino: number
-  mtimeMs: number
-  birthtimeMs: number
+  stat: TranscriptStat
+  revision?: string
   nextCheckAt: number
 }
 
 type SubagentSender = (agentName: string, entries: JsonlEntry[], agentId?: string) => boolean | void | SendOutcome
-
-/** A subagent's .meta.json: its type and the Agent call that spawned it. */
-async function readSubagentMeta(metaPath: string): Promise<{ agentType?: string; toolUseId?: string } | null> {
-  if ((await fsp.stat(metaPath)).size > 64 * 1024) throw new Error('Oversized agent metadata')
-  const meta = JSON.parse(await fsp.readFile(metaPath, 'utf-8')) as Record<string, unknown> | null
-  if (!meta || typeof meta !== 'object') return null
-  return {
-    agentType: typeof meta.agentType === 'string' ? meta.agentType : undefined,
-    toolUseId: typeof meta.toolUseId === 'string' ? meta.toolUseId : undefined,
-  }
-}
 
 // ---------------------------------------------------------------------------
 // JsonlWatcher
@@ -254,11 +244,7 @@ export class JsonlWatcher {
     onReplayReset?: () => void,
     onStatsEntry?: (entry: JsonlEntry) => void,
     writable?: () => boolean,
-    private history?: {
-      mode?: 'paged'
-      cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string }
-      continued?: true
-    },
+    private history?: HistoryRequest & { continued?: true },
     private captureSubagentSender?: () => SubagentSender,
   ) {
     this.writable = writable
@@ -312,11 +298,7 @@ export class JsonlWatcher {
     debugLog(`[jsonl-timing] +${String(ms)}ms ${step}${extra ? ' ' + extra : ''}`)
   }
 
-  /**
-   * Scan subagents/ directory for JSONL files and start watchers.
-   * Uses .meta.json to map agent file → agent name for WS messages.
-   * Key = agent name from meta.json (e.g. "alice", "bob")
-   */
+  /** Watch by transcript path. Parallel agents can share the same display name. */
   async scanSubagents(): Promise<void> {
     if (this.stopped || !this.sendSubagentEntries || this.scanningSubagents) return
     const generation = this.subagentGeneration
@@ -364,11 +346,8 @@ export class JsonlWatcher {
         w.stop()
         this.retiredSubagents.set(p, {
           offset: w.getLastOffset(),
-          size: stat.size,
-          dev: stat.dev,
-          ino: stat.ino,
-          mtimeMs: stat.mtimeMs,
-          birthtimeMs: stat.birthtimeMs,
+          stat: w.lastStat ?? transcriptStat(stat),
+          revision: w.revision,
           nextCheckAt: now + RETIRED_SUBAGENT_CHECK_MS,
         })
         this.subagentWatchers.delete(p)
@@ -387,16 +366,26 @@ export class JsonlWatcher {
     const conversationId = path.basename(this.filePath, '.jsonl')
     const subagentsDir = this.subagentsDirOf?.() ?? path.join(this.slugDir, conversationId, 'subagents')
 
-    // A running agent is named by its Agent call until its result gives the
-    // file id; the call is in the file's .meta.json (toolUseId).
-    const target = this.history?.mode === 'paged' ? await this.subagentFileOf(subagentsDir, live) : null
+    const target =
+      this.history?.mode === 'paged' && this.activeSubagentId
+        ? await this.subagentFiles.resolve(subagentsDir, this.activeSubagentId, live)
+        : null
     if (!live()) return
-    if (this.history?.mode === 'paged' && !target) return
+    if (this.history?.mode === 'paged') {
+      // A call can move or lose its binding while its panel stays open.
+      // Invalidate outstanding deliveries before tailing the replacement.
+      if (
+        this.subagentWatchers.size &&
+        (!target || !this.subagentWatchers.has(path.join(subagentsDir, target + '.jsonl')))
+      ) {
+        this.stopSubagentWatchers()
+        return
+      }
+      if (!target) return
+    }
 
     let files: string[]
     try {
-      // A paged client names the one file it opened. No O(agents) directory
-      // walk every four seconds, including when that file has not appeared yet.
       files = this.history?.mode === 'paged' ? [`${target}.jsonl`] : await fsp.readdir(subagentsDir)
     } catch {
       if (!this.loggedScanSkip) {
@@ -432,37 +421,26 @@ export class JsonlWatcher {
         let startOffset: number | undefined
         if (retired) {
           retired.nextCheckAt = now + RETIRED_SUBAGENT_CHECK_MS
-          // dev/ino survive appends; birthtime/mtime are fallbacks for file
-          // systems without inode IDs. A changed identity or shrink is new data.
-          const sameFile =
-            stat.ino && retired.ino
-              ? stat.dev === retired.dev && stat.ino === retired.ino
-              : stat.birthtimeMs && retired.birthtimeMs
-                ? stat.birthtimeMs === retired.birthtimeMs
-                : stat.mtimeMs === retired.mtimeMs
-          const rewritten = stat.size === retired.size && stat.mtimeMs !== retired.mtimeMs
-          if (sameFile && !rewritten && stat.size >= retired.size) {
+          if (!replacedTranscript(retired.stat, stat)) {
             if (stat.size <= retired.offset) continue
             startOffset = retired.offset
           }
         }
 
-        // Read .meta.json to get agent name
-        const metaPath = jsonlPath.replace('.jsonl', '.meta.json')
+        const metaPath = jsonlPath.slice(0, -'.jsonl'.length) + '.meta.json'
         // agentId = unique file hash (e.g. "agent-abb9aa0ce2ca83d38"), agentName = display name from meta
         const agentId = file.replace('.jsonl', '')
-        let agentName = agentId // fallback: file hash
-        let toolUseId: string | undefined
-        try {
-          const meta = await readSubagentMeta(metaPath)
-          if (!live()) return
-          if (meta?.agentType) agentName = meta.agentType
-          toolUseId = meta?.toolUseId
-        } catch {
-          /* use fallback name */
-        }
+        const meta = await readSubagentMeta(metaPath)
+        const agentName = meta?.agentType || agentId
+        const toolUseId = meta?.toolUseId
         if (!live()) return
         if (this.history?.mode === 'paged' && agentId !== target) continue
+        if (
+          this.activeSubagentId?.startsWith('toolu_') &&
+          this.history?.mode === 'paged' &&
+          toolUseId !== this.activeSubagentId
+        )
+          continue
         // The Agents panel links the file to the Agent call that spawned it.
         const stamp = (entries: JsonlEntry[]): JsonlEntry[] =>
           toolUseId ? entries.map((entry) => ({ ...entry, _toolUseId: toolUseId })) : entries
@@ -476,7 +454,7 @@ export class JsonlWatcher {
             console.log(`[subagent] send ${agentName}: ${entries.length} entries`)
             return send(agentName, stamp(entries), agentId)
           },
-          { startOffset, tailOnly: this.history?.mode === 'paged' },
+          { startOffset, tailOnly: this.history?.mode === 'paged', prior: retired ?? { stat: transcriptStat(stat) } },
         )
         this.retiredSubagents.delete(jsonlPath)
         this.subagentWatchers.set(jsonlPath, watcher)
@@ -499,40 +477,11 @@ export class JsonlWatcher {
   }
 
   private activeSubagentId: string | null = null
-  /** Agent call id → subagent file base, as read from the .meta.json files. */
-  private subagentFileByCall = new Map<string, string>()
-  private subagentFilesLinked = new Set<string>()
-
-  /** The file base the paged reader selected. A file id is used as is; an Agent
-   *  call id is looked up in the agents' .meta.json files (null until the
-   *  CLI has written it — the next scan looks again). */
-  private async subagentFileOf(subagentsDir: string, live: () => boolean): Promise<string | null> {
-    const selected = this.activeSubagentId
-    if (!selected || !selected.startsWith('toolu_')) return selected
-    const known = this.subagentFileByCall.get(selected)
-    if (known) return known
-    let names: string[]
-    try {
-      names = await fsp.readdir(subagentsDir)
-    } catch {
-      return null
-    }
-    for (const name of names) {
-      if (!live()) return null
-      if (!name.endsWith('.meta.json')) continue
-      const base = name.slice(0, -'.meta.json'.length)
-      if (this.subagentFilesLinked.has(base)) continue
-      const call = (await readSubagentMeta(path.join(subagentsDir, name)).catch(() => null))?.toolUseId
-      if (!call) continue
-      this.subagentFileByCall.set(call, base)
-      this.subagentFilesLinked.add(base)
-      if (call === selected) return base
-    }
-    return null
-  }
+  private readonly subagentFiles = new SubagentFiles()
 
   private stopSubagentWatchers(): void {
     this.subagentGeneration++
+    this.subagentFiles.clear()
     for (const watcher of this.subagentWatchers.values()) watcher.stop()
     this.subagentWatchers.clear()
     this.retiredSubagents.clear()
@@ -549,7 +498,8 @@ export class JsonlWatcher {
     const sameFile =
       agentId !== null &&
       this.activeSubagentId !== null &&
-      this.subagentFileByCall.get(this.activeSubagentId) === agentId
+      this.subagentWatchers.size > 0 &&
+      this.subagentFiles.known(this.activeSubagentId) === agentId
     this.activeSubagentId = agentId
     if (sameFile) return
     this.stopSubagentWatchers()
@@ -923,9 +873,7 @@ export class JsonlWatcher {
     this.tail?.close()
     this.tail = null
     this.filePath = newPath
-    this.historyIndex = undefined
-    this.indexBuilder = undefined
-    this.indexOffset = 0
+    this.resetIndex()
     this.lastOffset = 0
     this.reading = false
     // Keep the shared compaction scanner pointed at the file we now tail, so it
@@ -962,15 +910,8 @@ export class JsonlWatcher {
     this.onReplayReset?.()
   }
 
-  /** Rebuild the compact-segment index from the CURRENT file and push it to the
-   *  client, so a live /compact updates the segment strip without a reload.
-   *
-   *  A streaming pass that keeps only the running counts (SegmentIndexBuilder),
-   *  never the parsed records. It does NOT resend entries or touch
-   *  globalOrdCounter — only boundaries + counts are needed.
-   *
-   *  Coalesced: a boundary arriving mid-rebuild sets a re-run flag rather than
-   *  overlapping two parses (which could deliver stale-then-fresh out of order). */
+  /** One coalesced pass for segment counts and child metadata. A concurrent
+   *  boundary schedules another pass instead of publishing out of order. */
   private async rebuildSegmentIndex(): Promise<void> {
     if (!this.filePath || this.stopped) return
     if (this.rebuildingIndex) {
@@ -1171,6 +1112,16 @@ export class JsonlWatcher {
       this.fileIdentity = `${stat.dev}:${stat.ino}`
       this.fileStamp = { size: stat.size, mtime: stat.mtimeMs }
       if (stat.size === 0) {
+        if (
+          this.history?.mode === 'paged' &&
+          (this.replaceOnPage || this.indexOffset || this.history.cursor?.pos || this.history.pageProof?.pos)
+        ) {
+          this.resetIndex()
+          this.resetStats()
+          this.replaceOnPage = false
+          this.history = { mode: 'paged' }
+          this.sendStatus({ status: 'watching', filePath, compacted: true })
+        }
         this.lastOffset = 0
         this.startPolling()
         // An empty transcript still has to SAY it finished: `replayComplete` is
@@ -1180,19 +1131,24 @@ export class JsonlWatcher {
       }
 
       if (this.history?.mode === 'paged') {
-        // No client to take the page (detached after a restart, for hours):
-        // fill the counters now instead of after the first delivery.
-        if (this.writable && !this.writable()) void this.rebuildSegmentIndex()
+        const cursor = this.history.cursor ?? this.history.pageProof
+        const incremental = !!this.history.cursor
+        this.history = { mode: 'paged' }
         const fp = await fingerprintTranscript(filePath)
-        const cursor = this.history.cursor
-        this.history.cursor = undefined
+        if (!live()) return
         const resume =
           cursor &&
           canResume(fp, cursor.head, cursor.pos) &&
           (await isRecordBoundary(filePath, cursor.pos)) &&
           (await recordUuidMatches(filePath, cursor.lastPos, cursor.lastUuid))
         if (!live()) return
-        if (resume && stat.size - cursor.pos <= 512 * 1024) {
+        if (cursor && !resume && this.indexBuilder) {
+          this.resetIndex()
+          this.resetStats()
+        }
+        // A detached session needs counters even if delivery stays blocked.
+        if (this.writable && !this.writable()) void this.rebuildSegmentIndex()
+        if (incremental && resume && stat.size - cursor.pos <= 512 * 1024) {
           const end = await this.streamFrom(cursor.pos, live)
           if (!live()) return
           this.lastOffset = end
@@ -1383,19 +1339,12 @@ export class JsonlWatcher {
    * needs the same replay a fresh resume would get. Tailing continues; the
    * generation bump cancels any still-running previous replay.
    */
-  replayAll(history?: {
-    mode?: 'paged'
-    cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string }
-  }): void {
+  replayAll(history?: HistoryRequest): void {
     if (history) this.history = history
     if (this.stopped) return
     if (!this.filePath) {
-      // A reattached client starts with an empty chat and waits for this replay
-      // to finish. A chat that never had a message has no transcript yet, so
-      // there is nothing to re-emit — but silence is not "nothing": the client
-      // reads it as a history that never arrived (its give-up watchdog shows
-      // "History not loaded" over an empty chat). Give it the same "nothing to
-      // replay" answer discovery gave the first client; discovery keeps polling.
+      // An empty chat still owes a completion signal to the client watchdog.
+      // Discovery keeps polling for the first message.
       if (this.started) this.sendStatus({ status: 'searching', replayComplete: true })
       return
     }
@@ -1460,10 +1409,14 @@ export class JsonlWatcher {
     this.tail?.close()
     this.tail = null
     this.lastOffset = 0
+    this.resetIndex()
+    this.replayAll()
+  }
+
+  private resetIndex(): void {
     this.historyIndex = undefined
     this.indexBuilder = undefined
     this.indexOffset = 0
-    this.replayAll()
   }
 
   private cancelDebounce(): void {
@@ -1487,66 +1440,46 @@ export class JsonlWatcher {
     }
     if (!this.filePath) return
 
-    // Primary: fs.watch (native FS events) — 0 CPU when idle, reacts within ms
-    // of a write. Slight debounce because editors can emit several events per
-    // save; also guards against re-entrant reads.
-    try {
-      const schedule = () => {
-        this.cancelDebounce()
-        this.debounceTimer = setTimeout(() => {
-          this.debounceTimer = null
-          if (this.stopped) return
-          void this.checkForNewContent()
-        }, 20)
-      }
-      this.tailWatcher = fs.watch(this.filePath, { persistent: false }, (eventType) => {
-        if (this.stopped) return
-        if (eventType === 'rename') {
-          // The path may now name another file: reopen on the next pass.
-          this.tail?.close()
-          // The underlying file was renamed/replaced — fall back to a fresh
-          // poll so we pick up compactions / atomic writes without crashing
-          // the watcher.
-          if (this.tailWatcher) {
-            try {
-              this.tailWatcher.close()
-            } catch {}
-            this.tailWatcher = null
-          }
-          schedule()
-          return
-        }
-        schedule()
-      })
-      // The FSWatcher can emit an async 'error' (inotify limits, file removed on
-      // some FSes) AFTER creation; without this listener that throws → server
-      // crash. Close it and lean on the polling fallback instead.
-      this.tailWatcher.on('error', () => {
-        if (this.tailWatcher) {
-          try {
-            this.tailWatcher.close()
-          } catch {}
-          this.tailWatcher = null
-        }
-        if (!this.stopped) schedule()
-      })
-    } catch {
-      // fs.watch may fail on network drives / certain FSes — keep going with the
-      // polling fallback below.
-      this.tailWatcher = null
+    const poll = (interval: number) => {
+      if (this.tailTimer) clearInterval(this.tailTimer)
+      this.tailTimer = setInterval(() => {
+        if (!this.stopped && !this.reading) void this.checkForNewContent()
+      }, interval)
     }
-
-    // Safety-net poll at a much lower rate than the old 200ms — fs.watch
-    // misses events only on rare filesystems (network, sshfs). When fs.watch is
-    // live this is pure backup so it runs slowly (10s); without it we fall to
-    // the aggressive TAIL_POLL_MS for streaming responsiveness.
-    this.tailTimer = setInterval(
-      () => {
-        if (this.stopped || this.reading) return
-        this.checkForNewContent()
-      },
-      this.tailWatcher ? WATCH_SAFETY_POLL_MS : TAIL_POLL_MS,
-    )
+    // The first event sets the deadline. Restarting the timer on every write
+    // can starve a continuously growing transcript until the safety poll.
+    const schedule = () => {
+      if (this.debounceTimer) return
+      this.debounceTimer = setTimeout(() => {
+        this.debounceTimer = null
+        if (!this.stopped) void this.checkForNewContent()
+      }, 20)
+    }
+    try {
+      const source = fs.watch(this.filePath, { persistent: false }, (eventType) => {
+        if (this.stopped || this.tailWatcher !== source) return
+        if (eventType === 'rename') {
+          this.tail?.close()
+          fallback()
+        } else schedule()
+      })
+      this.tailWatcher = source
+      // A retired watcher can still report an error after a file switch.
+      const fallback = () => {
+        if (this.stopped || this.tailWatcher !== source) return
+        this.tailWatcher = null
+        try {
+          source.close()
+        } catch {}
+        poll(TAIL_POLL_MS)
+        schedule()
+      }
+      source.on('error', fallback)
+      poll(WATCH_SAFETY_POLL_MS)
+    } catch {
+      this.tailWatcher = null
+      poll(TAIL_POLL_MS)
+    }
   }
 
   private async checkForNewContent(): Promise<void> {
@@ -1675,7 +1608,7 @@ export class JsonlWatcher {
     }
     this.indexOffset = Math.max(this.indexOffset, to)
     if (this.indexOffset === before || !this.filePath) return
-    this.historyIndex = this.indexBuilder.build()
+    this.historyIndex = this.indexBuilder.build(false)
     this.announceIndexSoon()
   }
 
@@ -1689,8 +1622,8 @@ export class JsonlWatcher {
     if (this.stopped || this.indexAnnounce) return
     this.indexAnnounce = setTimeout(() => {
       this.indexAnnounce = null
-      if (this.stopped || !this.filePath || !this.historyIndex) return
-      this.sendStatus({ status: 'watching', filePath: this.filePath, segmentIndex: this.historyIndex })
+      if (this.stopped || !this.filePath || !this.indexBuilder) return
+      this.sendStatus({ status: 'watching', filePath: this.filePath, segmentIndex: this.indexBuilder.build() })
     }, INDEX_ANNOUNCE_MS)
   }
 

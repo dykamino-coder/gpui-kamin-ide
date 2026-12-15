@@ -1,4 +1,5 @@
-import { tabAgentTrees, type AgentTreeState } from './agents'
+import { cancelAgentTimers, tabAgentTrees, type AgentTreeState } from './agents'
+import { projectAgentReplayRow } from '../../shared/tools-projection'
 import { orderEntries } from './order-entries'
 import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
 
@@ -7,7 +8,8 @@ import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
  *  until `publishAgentReplay()` swaps it atomically. */
 interface Staging {
   generation: number
-  entries: unknown[]
+  entries: ReturnType<typeof projectAgentReplayRow>[]
+  eventsOnly?: boolean
 }
 
 const staging = new Map<string, Staging>()
@@ -37,9 +39,18 @@ export function isAgentReplayStaging(tabId: string): boolean {
 export function stageAgentEntries(tabId: string, entries: unknown[]): boolean {
   const st = staging.get(tabId)
   if (!st) return false
-  const room = AGENT_REPLAY_STAGE_MAX - st.entries.length
-  // Not push(...entries): a large batch would exceed V8's argument limit.
-  for (let i = 0; i < entries.length && i < room; i++) st.entries.push(entries[i])
+  for (const entry of entries) {
+    if (st.eventsOnly && st.entries.length === AGENT_REPLAY_STAGE_MAX) break
+    const row = projectAgentReplayRow(entry)
+    if (!row.type && (st.eventsOnly || st.entries.length === AGENT_REPLAY_STAGE_MAX)) continue
+    // Under pressure prefer lifecycle events over ordering-only links. Compact once.
+    if (st.entries.length === AGENT_REPLAY_STAGE_MAX) {
+      st.entries = st.entries.filter(e => e.type)
+      st.eventsOnly = true
+      if (st.entries.length === AGENT_REPLAY_STAGE_MAX) break
+    }
+    st.entries.push(row)
+  }
   return true
 }
 
@@ -57,6 +68,7 @@ export function publishAgentReplay(tabId: string, generation: number): boolean {
   const tree: AgentTreeState = createAgentTree()
   parseAgentEntriesInto(tree, ordered)
   const next = new Map(tabAgentTrees.value)
+  cancelAgentTimers(next.get(tabId))
   next.set(tabId, tree)
   tabAgentTrees.value = next
   return true

@@ -1,9 +1,12 @@
 // Хост владеет черновиками: CAS и атомарная запись предшествуют подтверждению.
 // Each chat has its own file: an edit writes only that chat, never the others.
+import { ReturnMarker, type DraftReturn } from './draft-recovery.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
+import { replaceState, syncDirectory } from './atomic-state.js'
 import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
+import { workspaceScope } from './workspace-credentials.js'
 
 const MAX_DRAFT = MAX_DRAFT_BYTES
 const MAX_STORE = 32 * 1024 * 1024
@@ -25,6 +28,8 @@ function value(input: unknown): WorkspaceDraft {
   return draft
 }
 
+type StoredDraft = WorkspaceDraftState & { returned?: ReturnMarker }
+
 export class WorkspaceDrafts {
   /** The single-file store of earlier versions; read once, removed by the first write. */
   private readonly legacy: string
@@ -34,13 +39,13 @@ export class WorkspaceDrafts {
   /** One `<sha256(id)>.json` per chat. */
   readonly directory: string
   private readonly encoded = new WeakMap<WorkspaceDraft['attachments'], { hash: string; json?: string; bytes: number }>()
-  private states: Record<string, WorkspaceDraftState> = Object.create(null)
+  private states: Record<string, StoredDraft> = Object.create(null)
   /** Logical size (text and manifest) and file size of each chat's draft. */
   private sizes = new Map<string, { bytes: number; physical: number }>()
   private readonly persisted = new Set<string>()
   constructor(storage: string, root: string, server: string, token: string) {
     this.legacy = path.join(storage, 'workspace-drafts.json')
-    this.scope = createHash('sha256').update(JSON.stringify([root, server, token])).digest('hex')
+    this.scope = workspaceScope(root, server, token)
     this.manifests = path.join(storage, 'workspace-draft-manifests', this.scope)
     this.directory = path.join(storage, 'workspace-drafts', this.scope)
     this.legacyPresent = fs.existsSync(this.legacy)
@@ -70,14 +75,15 @@ export class WorkspaceDrafts {
       }
       const size = this.bytes(draft)
       if (size > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
-      this.states[id] = { revision: state.revision as number, value: draft }
+      this.states[id] = { revision: state.revision as number, value: draft, returned: ReturnMarker.read(state.returned) }
       this.sizes.set(id, { bytes: size + 128, physical })
     }
     if (this.legacyPresent) {
       if (fs.statSync(this.legacy).size > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
       const saved: unknown = JSON.parse(fs.readFileSync(this.legacy, 'utf8'))
       if (!object(saved) || ![1, 2].includes(saved.version as number) || typeof saved.scope !== 'string') throw new Error('Invalid workspace draft store')
-      if (saved.scope === this.scope) {
+      this.legacyPresent = saved.scope === this.scope
+      if (this.legacyPresent) {
         if (!object(saved.states) || Object.keys(saved.states).length > 128) throw new Error('Invalid workspace draft sessions')
         for (const [id, state] of Object.entries(saved.states)) {
           if (!object(state)) throw new Error('Invalid draft revision')
@@ -107,10 +113,14 @@ export class WorkspaceDrafts {
   get(id: string): WorkspaceDraftState {
     if (!idValid(id)) throw new Error('Invalid draft session')
     const state = this.states[id]
-    return state ? { ...structuredClone(state), manifest: this.manifest(state.value.attachments).hash }
+    // Attachment fields are validated primitives. Copy the mutable containers
+    // without duplicating every image string on each IPC read.
+    return state ? { revision: state.revision, manifest: this.manifest(state.value.attachments).hash,
+      value: { text: state.value.text, attachments: state.value.attachments.map(item => ({ ...item })) } }
       : { revision: 0, value: emptyDraft(), manifest: this.manifest([]).hash }
   }
-  update(id: string, revision: unknown, input: unknown) {
+  returned(id: string) { return this.states[id]?.returned }
+  update(id: string, revision: unknown, input: unknown, batch?: DraftReturn) {
     if (!idValid(id)) throw new Error('Invalid draft session')
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() }
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
@@ -121,7 +131,7 @@ export class WorkspaceDrafts {
     if (this.bytes(next) > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
     if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
     if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
-    const state = { revision: before.revision + 1, value: next }
+    const state = { revision: before.revision + 1, value: next, returned: batch ? ReturnMarker.from(batch, before.returned) : before.returned }
     this.save(id, state)
     return { accepted: true, state: this.wire(state, next.attachments !== before.value.attachments) }
   }
@@ -132,7 +142,8 @@ export class WorkspaceDrafts {
     let encoded = this.encoded.get(attachments)
     if (!encoded) {
       const json = JSON.stringify(attachments)
-      encoded = { hash: createHash('sha256').update(json).digest('hex'), json, bytes: Buffer.byteLength(json) }
+      const hash = createHash('sha256').update(json).digest('hex')
+      encoded = { hash, json: this.persisted.has(hash) ? undefined : json, bytes: Buffer.byteLength(json) }
       for (const item of attachments) Object.freeze(item)
       Object.freeze(attachments)
       this.encoded.set(attachments, encoded)
@@ -149,7 +160,7 @@ export class WorkspaceDrafts {
     if (!gone.length) return
     this.migrate()
     for (const id of gone) this.drop(id)
-    this.syncDirectory(this.directory)
+    syncDirectory(this.directory)
   }
   /** Files `from`'s draft under `to`, a lasting name of the same chat, and
    *  forgets `from`. With nothing under `to` the revision is kept, so a client
@@ -162,11 +173,13 @@ export class WorkspaceDrafts {
     const target = this.states[to]
     const typed = source.value.text !== '' || source.value.attachments.length > 0
     const state = target
-      ? { revision: Math.max(source.revision, target.revision) + 1, value: typed ? source.value : target.value }
+      ? { revision: Math.max(source.revision, target.revision) + 1, value: typed ? source.value : target.value,
+        returned: source.returned ?? target.returned }
       : source
+    if (!Number.isSafeInteger(state.revision)) throw new Error('Draft revision exhausted')
     this.save(to, state)
     this.drop(from)
-    this.syncDirectory(this.directory)
+    syncDirectory(this.directory)
     return target ? this.wire(state, true) : undefined
   }
   private drop(id: string): void {
@@ -175,7 +188,7 @@ export class WorkspaceDrafts {
     this.sizes.delete(id)
   }
   /** Writes one chat's draft; nothing else is rewritten. */
-  private save(id: string, state: WorkspaceDraftState): void {
+  private save(id: string, state: StoredDraft): void {
     if (!(id in this.states) && Object.keys(this.states).length >= 128) throw new Error('Too many workspace drafts')
     const manifest = this.manifest(state.value.attachments)
     const data = this.record(id, state)
@@ -186,12 +199,12 @@ export class WorkspaceDrafts {
     this.writeManifest(state.value, manifest)
     this.migrate()
     fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 })
-    this.replace(path.join(this.directory, this.fileName(id)), data)
+    replaceState(path.join(this.directory, this.fileName(id)), data)
     this.states[id] = state
     this.sizes.set(id, size)
   }
-  private record(id: string, state: WorkspaceDraftState): string {
-    return JSON.stringify({ version: 3, id, revision: state.revision, text: state.value.text, manifest: this.manifest(state.value.attachments).hash })
+  private record(id: string, state: StoredDraft): string {
+    return JSON.stringify({ version: 3, id, returned: state.returned, revision: state.revision, text: state.value.text, manifest: this.manifest(state.value.attachments).hash })
   }
   private writeManifest(draft: WorkspaceDraft, manifest: { hash: string; json?: string }): void {
     if (this.persisted.has(manifest.hash)) { manifest.json = undefined; return }
@@ -199,7 +212,7 @@ export class WorkspaceDrafts {
     const file = path.join(this.manifests, manifest.hash + '.json')
     if (fs.existsSync(file)) {
       if (createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== manifest.hash) throw new Error('Invalid draft manifest digest')
-    } else this.replace(file, manifest.json ?? JSON.stringify(draft.attachments))
+    } else replaceState(file, manifest.json ?? JSON.stringify(draft.attachments))
     this.persisted.add(manifest.hash)
     // Keep identity/digest metadata, not a second retained copy of every preview.
     manifest.json = undefined
@@ -211,25 +224,11 @@ export class WorkspaceDrafts {
     for (const [id, state] of Object.entries(this.states)) {
       this.writeManifest(state.value, this.manifest(state.value.attachments))
       const data = this.record(id, state)
-      this.replace(path.join(this.directory, this.fileName(id)), data)
+      replaceState(path.join(this.directory, this.fileName(id)), data)
       this.sizes.set(id, { bytes: this.sizes.get(id)!.bytes, physical: Buffer.byteLength(data) })
     }
     fs.rmSync(this.legacy, { force: true })
-    this.syncDirectory(path.dirname(this.legacy))
+    syncDirectory(path.dirname(this.legacy))
     this.legacyPresent = false
-  }
-  private syncDirectory(directory: string): void {
-    if (process.platform === 'win32' || !fs.existsSync(directory)) return
-    const fd = fs.openSync(directory, 'r')
-    try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
-  }
-  private replace(file: string, data: string): void {
-    const temp = file + '.' + randomUUID() + '.tmp'
-    try {
-      const fd = fs.openSync(temp, 'wx', 0o600)
-      try { fs.writeFileSync(fd, data); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
-      fs.renameSync(temp, file)
-      this.syncDirectory(path.dirname(file))
-    } finally { if (fs.existsSync(temp)) fs.unlinkSync(temp) }
   }
 }

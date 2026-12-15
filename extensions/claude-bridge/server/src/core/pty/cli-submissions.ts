@@ -459,14 +459,14 @@ export class CliSubmissions {
    *  comes back once, as a refusal whose sending view returns its own draft;
    *  none of them is sent when the turn ends. A message already handed to the
    *  CLI (sending, native, fallback) is the CLI's and keeps its own receipt. */
-  returnQueued(): string[] {
+  returnQueued(warning = RETURNED_BY_ESCAPE): string[] {
     const returned: string[] = []
     for (const item of this.items.values()) {
       if (item.state !== 'queued' || final(item)) continue
       this.releasePrepared(item)
       item.state = 'cancelled'
       item.rejected = true
-      item.warning = RETURNED_BY_ESCAPE
+      item.warning = warning
       this.emit(item)
       returned.push(item.id)
     }

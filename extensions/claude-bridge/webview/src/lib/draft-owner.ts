@@ -4,8 +4,8 @@ import { activeTabId } from '../signals/tabs'
 import type { FileAttachment } from '../signals/ui'
 import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
-import { draftOf, unrestoredNotice, type WorkspaceDraft } from '../../shared/workspace-draft'
-import { withStoredPreview } from './legacy-drafts'
+import { emptyDraft, type WorkspaceDraft } from '../../shared/workspace-draft'
+import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
 import { withReturned, type ReturnedBlock } from '../../shared/draft-return'
 
 export interface DraftOwner { readonly tabId: string; readonly generation: number }
@@ -14,9 +14,9 @@ interface OwnedValue {
   nextOrder: number; order: Map<string, number>; attachmentOrder: Map<string, number>
 }
 interface Entry {
-  current: OwnedValue; generation: number
+  current: OwnedValue; generation: number; snapshot?: ReturnType<typeof attachmentSnapshot>
   listeners: Set<(value: WorkspaceDraft) => void>; loading?: Promise<void>
-  loaded: boolean; unwatch?: () => void; timer?: ReturnType<typeof setTimeout>; persisted?: WorkspaceDraft
+  loaded: boolean; unwatch?: () => void; timer?: ReturnType<typeof setTimeout>; persisted: WorkspaceDraft
 }
 export type DraftOperationType = 'file' | 'file-picker' | 'microphone' | 'recording' | 'transcribing'
 export interface DraftOperation {
@@ -41,11 +41,6 @@ function noteFailure(tabId: string, failure: DraftSaveFailure | null): void {
   draftSaveFailures.value = next
 }
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-// Attachments are stored as compact references (path, name, ext); an image's
-// preview lives under its own key, so a large preview can neither crowd out nor
-// take down the references the draft needs.
-const ATTACHMENTS = 'input-attachments:'
-const PREVIEWS = 'input-attachment-previews:'
 function publish(): void {
   draftOperations.value = [...draftOperations.peek()]
 }
@@ -68,10 +63,18 @@ function release(tabId: string): void {
   for (const op of draftOperations.peek().filter(op => op.owner.tabId === tabId)) op.discard()
   for (const state of [...states.values()]) if (state.owner.tabId === tabId) forget(state)
   e.unwatch?.()
-  publish()
 }
 export function retainOwnedDrafts(ids: string[]): void {
+  const previous = retained
   retained = new Set(ids)
+  if (previous?.size) {
+    for (const id of retained) previous.delete(id)
+    // Only closed tabs remain. A later chat may reuse both tab and operation IDs.
+    if (previous.size) {
+      for (const id of previous) blocks.delete(id)
+      for (const [key, tab] of returned) if (previous.has(tab)) returned.delete(key)
+    }
+  }
   for (const id of entries.keys()) release(id)
 }
 function save(e: Entry): void {
@@ -85,37 +88,31 @@ function save(e: Entry): void {
 function project(e: Entry): void {
   for (const listener of e.listeners) listener(e.current.value)
 }
-function storedPreviews(tabId: string): Record<string, string> {
-  try {
-    const saved: unknown = JSON.parse(storage.getItem(PREVIEWS + tabId) ?? '{}')
-    return saved && typeof saved === 'object' ? saved as Record<string, string> : {}
-  } catch { return {} } // previews only: the attachments themselves are intact
-}
-function storedAttachments(tabId: string): FileAttachment[] {
-  try {
-    const saved: unknown = JSON.parse(storage.getItem(ATTACHMENTS + tabId) ?? '[]')
-    if (!Array.isArray(saved)) throw new Error('Invalid saved attachments')
-    const previews = storedPreviews(tabId)
-    // The library's one draft check; what fails it is named, the rest kept.
-    const checked = draftOf({ text: '', attachments: saved.map(item => withStoredPreview(item, previews)) })!
-    if (checked.unrestored.length) noteFailure(tabId, { kind: 'read', reason: unrestoredNotice(checked.unrestored) })
-    return checked.draft.attachments as FileAttachment[]
-  } catch (error) {
-    console.warn('Could not restore draft attachments', error)
-    noteFailure(tabId, { kind: 'read', reason: `Saved attachments could not be read: ${reasonOf(error)}` })
-    return []
+function storedDraft(tabId: string): WorkspaceDraft {
+  const saved = readLegacyDraft(tabId)
+  if (saved?.notice) {
+    console.warn('Could not restore draft attachments', saved.notice)
+    noteFailure(tabId, { kind: 'read', reason: saved.notice })
   }
+  return saved?.draft ?? emptyDraft()
 }
-/** A native draft no composer shows and no pending save holds IS its storage. */
-function unbound(e: Entry): boolean { return !inputDraftPort() && !e.listeners.size && !e.timer }
+function refreshDetached(e: Entry): void {
+  const id = e.current.owner.tabId
+  if (inputDraftPort() || e.listeners.size || e.timer || draftSaveFailures.peek().get(id)?.kind === 'save') return
+  const snapshot = attachmentSnapshot(id)
+  e.current.value = snapshot.refs === e.snapshot?.refs && snapshot.previews === e.snapshot?.previews
+    ? { ...e.current.value, text: storage.getItem('input-draft:' + id) ?? '' }
+    : storedDraft(id)
+  e.persisted = e.current.value
+  e.snapshot = snapshot
+}
 function entry(tabId: string): Entry {
   const existing = entries.get(tabId)
   if (existing) return existing
   const port = inputDraftPort()
-  const attachments = port ? [] : storedAttachments(tabId)
-  const e: Entry = { current: owned(tabId, 0, { text: port ? '' : storage.getItem('input-draft:' + tabId) ?? '', attachments }),
-    generation: 0, loaded: !port, listeners: new Set() }
-  e.persisted = e.current.value
+  const persisted = port ? emptyDraft() : storedDraft(tabId)
+  const e: Entry = { current: owned(tabId, 0, persisted), persisted,
+    generation: 0, loaded: !port, listeners: new Set(), snapshot: port ? undefined : attachmentSnapshot(tabId) }
   entries.set(tabId, e)
   if (port) {
     e.loading = new Promise(resolve => {
@@ -148,6 +145,7 @@ export async function restoreOwnedDraft(tabId: string, value: WorkspaceDraft, op
     if (JSON.stringify(e.current.value) !== JSON.stringify(value) && (e.current.value.text || e.current.value.attachments.length)) return false
     writeDraft(owner, structuredClone(value))
     flushOwnedDraft(owner)
+    if (draftSaveFailures.peek().get(tabId)?.kind === 'save') throw new Error('Could not save the restored draft')
   }
   e.current.applied.add(operationId)
   return true
@@ -159,24 +157,22 @@ function returnInto(tabId: string, draft: WorkspaceDraft, value: WorkspaceDraft)
   blocks.set(tabId, next.block)
   return next.draft
 }
-const returned = new Set<string>()
+const returned = new Map<string, string>()
 /** The one way a refused submission comes back: its text AND attachments join
  * the tab's current draft (any generation, newer typing kept) exactly once per
  * operation. The browser host applies it atomically to its stored draft. */
 export function returnToDraft(tabId: string, operationId: string, value: WorkspaceDraft): boolean {
-  if ((!value.text && !value.attachments.length) || returned.has(operationId)) return false
-  returned.add(operationId)
-  if (returned.size > 1024) returned.delete(returned.values().next().value!)
+  const key = JSON.stringify([tabId, operationId])
+  if ((!value.text && !value.attachments.length) || returned.has(key)) return false
+  returned.set(key, tabId)
+  if (returned.size > 1024) returned.delete(returned.keys().next().value!)
   const port = inputDraftPort()
   if (port) {
     port.edit(tabId, draft => returnInto(tabId, draft, value))
     return true
   }
   const e = entry(tabId)
-  if (unbound(e)) {
-    e.current.value = { text: storage.getItem('input-draft:' + tabId) ?? '', attachments: storedAttachments(tabId) }
-    e.persisted = e.current.value
-  }
+  refreshDetached(e)
   writeDraft(e.current.owner, returnInto(tabId, e.current.value, value))
   flushOwnedDraft(e.current.owner)
   return true
@@ -198,27 +194,15 @@ export function flushOwnedDraft(owner: DraftOwner): void {
   clearTimeout(e.timer); e.timer = undefined
   const value = e.current.value
   const tabId = owner.tabId
+  const preserveNotice = e.persisted.attachments === value.attachments && draftSaveFailures.peek().get(tabId)?.kind === 'read'
   try {
-    if (!value.text) storage.removeItem('input-draft:' + tabId)
-    else if (e.persisted?.text !== value.text) storage.setItem('input-draft:' + tabId, value.text)
-    if (!value.attachments.length) {
-      storage.removeItem(ATTACHMENTS + tabId)
-      storage.removeItem(PREVIEWS + tabId)
-    } else if (e.persisted?.attachments !== value.attachments) {
-      storage.setItem(ATTACHMENTS + tabId, JSON.stringify(value.attachments.map(({ path, name, ext }) => ({ path, name, ext }))))
-      const previews = Object.fromEntries(value.attachments.filter(a => a.dataUri).map(a => [a.path, a.dataUri!]))
-      try {
-        if (Object.keys(previews).length) storage.setItem(PREVIEWS + tabId, JSON.stringify(previews))
-        else storage.removeItem(PREVIEWS + tabId)
-      } catch (error) { console.warn('Draft previews not saved', error) } // the references are
-    }
+    writeDocumentDraft(tabId, value, e.persisted)
   } catch (error) {
-    // Not saved: `persisted` stays behind, so Retry (or the next change) writes it again.
     noteFailure(tabId, { kind: 'save', reason: `Draft not saved: ${reasonOf(error)}` })
     return
   }
-  e.persisted = value
-  noteFailure(tabId, null)
+  e.persisted = value; e.snapshot = attachmentSnapshot(tabId)
+  if (!preserveNotice) noteFailure(tabId, null)
 }
 /** Write the tab's draft again after a failed save; dismiss a read failure. */
 export function retryDraftSave(tabId: string): void {
@@ -228,26 +212,25 @@ export function retryDraftSave(tabId: string): void {
 }
 export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => void): () => void {
   const e = entry(tabId)
-  if (!inputDraftPort() && !e.timer) {
-    e.current.value = { ...e.current.value, text: storage.getItem('input-draft:' + tabId) ?? '' }
-    // An unbound native draft is its storage (another document may have saved it).
-    e.persisted = e.current.value
-  }
+  refreshDetached(e)
   e.listeners.add(apply)
   if (e.loaded) apply(e.current.value)
   return () => { e.listeners.delete(apply); release(tabId) }
 }
 export function resetOwnedDraft(tabId: string): void {
+  blocks.delete(tabId)
   const e = entry(tabId)
   for (const op of draftOperations.peek().filter(op => op.owner === e.current.owner)) op.discard()
   forget(e.current)
   e.current = owned(tabId, ++e.generation, { text: '', attachments: [] })
-  save(e); project(e); publish()
+  save(e); project(e)
 }
 export function applyDraftResult(owner: DraftOwner, id: string, result: { text?: string; attachments?: FileAttachment[] }): void {
   const state = states.get(owner)
   const e = entries.get(owner.tabId)
   if (!state || !e || state.applied.has(id)) return
+  if (!result.text && !result.attachments?.length) return
+  refreshDetached(e)
   let attachments = state.value.attachments
   if (result.attachments?.length) {
     const order = state.order.get(id) ?? state.nextOrder++
@@ -256,10 +239,6 @@ export function applyDraftResult(owner: DraftOwner, id: string, result: { text?:
     const later = attachments.findIndex(item => (state.attachmentOrder.get(item.path) ?? -1) > order)
     const index = later < 0 ? attachments.length : later
     attachments = [...attachments.slice(0, index), ...result.attachments, ...attachments.slice(index)]
-  }
-  // An unbound native draft is its storage.
-  if (result.text && unbound(e)) {
-    state.value = { ...state.value, text: storage.getItem('input-draft:' + owner.tabId) ?? '' }
   }
   const text = state.value.text
   const next = { text: text + (result.text && text && !/\s$/.test(text) ? ' ' : '') + (result.text ?? ''), attachments }
@@ -280,11 +259,12 @@ export function startDraftOperation(owner: DraftOwner, label: string,
     retry: run, discard: () => {
       op.status = 'cancelled'; task = undefined; controller.abort(); cancel()
       draftOperations.value = draftOperations.peek().filter(item => item !== op)
-      publish(); release(owner.tabId)
+      release(owner.tabId)
     } }
   function run(): void {
     if (running || op.status === 'cancelled' || !task) return
-    running = true; op.status = 'pending'; op.error = undefined
+    running = true
+    if (op.status === 'failed') { op.status = 'pending'; op.error = undefined; publish() }
     const work = (async () => {
       try {
         const e = entries.get(owner.tabId)
@@ -300,10 +280,10 @@ export function startDraftOperation(owner: DraftOwner, label: string,
         if (op.status === 'cancelled' || !ownsDraft(owner)) return
         op.status = 'failed'
         op.error = error instanceof Error ? error.message : String(error)
-      } finally { running = false; publish(); release(owner.tabId) }
+        publish()
+      } finally { running = false; release(owner.tabId) }
     })()
     op.done = Promise.race([work, cancelled])
-    publish()
   }
   draftOperations.value = [...draftOperations.peek(), op]
   run()

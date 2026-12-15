@@ -154,12 +154,7 @@ export type ServerMessage =
       type: 'session:submission'
       sessionId: string
     } & import('./types').SubmissionUpdate)
-  | {
-      type: 'session:activity'
-      sessionId: string
-      rawTitle: string
-      isWorking: boolean
-    }
+  | import('./session-activity').SessionActivityFrame
   | {
       type: 'jsonl:download-response'
       content: string | null

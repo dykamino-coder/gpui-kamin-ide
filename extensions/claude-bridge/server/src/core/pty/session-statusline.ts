@@ -117,14 +117,16 @@ export function sessionUsageMessage(session: PtySession, usage: SessionUsage): R
 /** Re-send the latest snapshot to a client that (re)attached. */
 export function resendSessionUsage(session: PtySession): void {
   const usage = lastUsage.get(session)
-  if (usage) sendToClient(session.ws, sessionUsageMessage(session, usage))
+  if (usage) sendToClient(session.ws, sessionUsageMessage(session, withAccountLimits(usage)))
 }
 
-/** The session's snapshot with the account's last reported 5h/7d windows
- *  filled in while its own CLI has none yet (see account-limits.ts). */
+/** Keep session context local, but use the freshest unexpired account limits. */
 export function withAccountLimits(own: SessionUsage, now: number = Date.now()): SessionUsage {
-  if (own.windows.length > 0) return { ...own, limitsObservedAt: own.observedAt }
   const account = currentAccountLimits(now)
+  if (!account || Date.parse(own.observedAt) >= Date.parse(account.observedAt)) {
+    const windows = own.windows.filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > now)
+    if (windows.length) return { ...own, windows, limitsObservedAt: own.observedAt }
+  }
   return { ...own, windows: account?.windows ?? [], limitsObservedAt: account?.observedAt ?? null }
 }
 
@@ -134,9 +136,9 @@ function emit(session: PtySession, state: { own: SessionUsage | null; key: strin
   // Timestamps alone never re-send: the row would only flicker.
   const { observedAt: _observedAt, limitsObservedAt: _limitsObservedAt, ...comparable } = usage
   const key = JSON.stringify(comparable)
+  lastUsage.set(session, state.own)
   if (key === state.key) return
   state.key = key
-  lastUsage.set(session, usage)
   sendToClient(session.ws, sessionUsageMessage(session, usage))
 }
 

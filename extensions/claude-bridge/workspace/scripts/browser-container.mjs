@@ -26,12 +26,23 @@ mkdir -p /tmp/task/src/kamin-host/services
 cp /source/src/kamin-host/services/pty-sessions.ts /source/src/kamin-host/services/shells.ts /tmp/task/src/kamin-host/services/
 cd /source/extensions/claude-bridge
 tar --exclude=node_modules --exclude=dist -cf - extension webview browser-client workspace server/src/shared server/src/ui/src/lib | tar -xf - -C /tmp/task/extensions/claude-bridge
+# The plain Playwright image lacks both shell and search tools used by the workspace.
+curl --fail --silent --show-error --location --retry 3 \
+  https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb -o /tmp/microsoft.deb
+dpkg -i /tmp/microsoft.deb
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends powershell
+pwsh -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+sh workspace/install-ripgrep.sh
 cp -a /ms-playwright /tmp/bridgeweb-playwright
 cd /tmp/task/extensions/claude-bridge/extension
 npm ci --no-audit --no-fund
 cd ../webview
 npm ci --no-audit --no-fund
 npm run build:browser
+node_modules/.bin/vite build --mode engine-icons-fixture --outDir dist/engine-icons-fixture
+export BRIDGE_ENGINE_ICONS_FIXTURE="$PWD/dist/engine-icons-fixture/test/engine-icons.html"
+export BRIDGE_ENGINE_ICONS_SHOTS=/tmp/browser-output/engine-icons
 cd ../workspace
 npm ci --no-audit --no-fund
 # Runtime bundles only: declarations need the root dependencies, absent here.

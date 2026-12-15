@@ -32,6 +32,14 @@ describe('isVisibleEntry', () => {
       'file-history-snapshot',
       'ai-title',
       'summary',
+      'api-request',
+      'api-request-shape',
+      'api-request-blob',
+      'api-request-resumed',
+      'api-request-route',
+      'cost-state',
+      'atis-latch',
+      'tools-used',
     ])
       expect(isVisibleEntry(noise(t, 0))).toBe(false)
   })

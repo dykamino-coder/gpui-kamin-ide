@@ -16,9 +16,6 @@ impl RootView {
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.
         if self.pending_quit {
             self.pending_quit = false;
-            // Последний лейаут активной сессии — синхронно, до убийства хоста
-            // Job'ом (иначе «лейаут не тот, каким оставил» после перезагрузки).
-            self.persist_active_session_layout_sync();
             window.remove_window();
             return;
         }

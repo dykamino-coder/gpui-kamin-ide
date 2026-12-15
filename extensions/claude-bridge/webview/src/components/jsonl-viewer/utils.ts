@@ -1,7 +1,7 @@
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
 import { taskNotificationText } from './task-notification'
-import { systemEntryDraws } from './entry-draws'
+import { assistantBlockDraws, systemEntryDraws } from './entry-draws'
 import { contentWithThinkingDuration } from './thinking-duration'
 
 /** JsonlEntry's rendering branches; unknown CLI telemetry draws no row. */
@@ -147,12 +147,7 @@ export function isToolOnlyAssistantEntry(entry: JsonlEntryData): boolean {
   let hasTool = false
   for (const b of content as ContentBlock[]) {
     if (b.type === 'tool_use') { hasTool = true; continue }
-    if (b.type === 'text' && b.text && b.text.trim()) return false
-    // Thinking WITH text renders (ThinkingBlock, or prose for narration — see
-    // surfaceNarrationThinking), so it is not tool-only: folding it into a
-    // group hid the only copy of that text (INC-2026-0063). Empty thinking
-    // (signature only) adds no visual line and still joins the group.
-    if (b.type === 'thinking' && b.thinking && b.thinking.trim()) return false
+    if (assistantBlockDraws(b)) return false
   }
   return hasTool
 }
@@ -217,10 +212,9 @@ export const SYNTHETIC_USER_TEXTS: Set<string> = new Set([
   '(no content)',
   '[Tool result missing due to internal error]',
 ])
-/** Prefixes that mark CLI-synthesised content (not a real user turn).
- *  The full strings live in utils/messages.ts:210-221 — each one is model-
- *  facing guidance text that gets bundled into a user message after a
- *  rejection/plan-reject, so it must not show up as a user bubble. */
+// Avoid hashing entire long answers for a handful of short placeholders.
+const maxSyntheticLength = Math.max(...Array.from(SYNTHETIC_USER_TEXTS, s => s.length))
+/** CLI-synthesised prefixes after a rejection or plan change. */
 export const SYNTHETIC_USER_PREFIXES: readonly string[] = [
   "The user doesn't want to take this action right now.",
   "The user doesn't want to proceed with this tool use.",
@@ -243,23 +237,11 @@ export function isInvisibleAssistantEntry(entry: JsonlEntryData): boolean {
   if (entry.__streaming === true) return false
   const content = entry.message?.content
   if (!Array.isArray(content)) return false
-  for (const b of content as ContentBlock[]) {
-    if (b.type === 'tool_use') return false
-    if (b.type === 'tool_result') return false
-    if (b.type === 'text' && b.text) {
-      const trimmed = b.text.trim()
-      if (!trimmed) continue
-      // CLI hides these synthetic assistant texts in AssistantTextMessage
-      // .tsx:75 (NO_RESPONSE_REQUESTED) and via isEmptyMessageText for
-      // NO_CONTENT_MESSAGE (utils/messages.ts:2753). Mirror the full set
-      // so the ghost bubbles don't leak into our viewer.
-      if (SYNTHETIC_USER_TEXTS.has(trimmed)) continue
-      return false
-    }
-    // Thinking blocks with actual content — no longer hidden: ThinkingBlock
-    // draws them as readable text. Without surfacing these, pure-thinking turns (extended
-    // thinking mode with no text/tool follow-up yet) were invisible.
-    if (b.type === 'thinking' && b.thinking && b.thinking.trim()) return false
+  for (const block of content) {
+    if (block.type === 'text' && block.text) {
+      const text = block.text.trim()
+      if (text && (text.length > maxSyntheticLength || !SYNTHETIC_USER_TEXTS.has(text))) return false
+    } else if (assistantBlockDraws(block)) return false
   }
   return true
 }
@@ -297,10 +279,7 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
  * Bash. Whether a call joined the group came down to whether the model happened
  * to type a sentence first, which is exactly the inconsistency users see.
  *
- * Both halves KEEP the original uuid: segment membership (buildUuidsInRange)
- * and chain membership are resolved by uuid against the ungrouped entries, so a
- * synthesised uuid here would drop the group out of its segment entirely. They
- * don't collide as render keys — the group's own key is `tool-group-<uuid>`.
+ * Keep the original uuid for chain membership. The group has its own render key.
  * Safe to share `message.id` too: this runs on the render copy, never the store.
  */
 function splitProseFromTools(
@@ -311,12 +290,7 @@ function splitProseFromTools(
   if (!Array.isArray(content)) return null
   const blocks = content as ContentBlock[]
   const hasTool = blocks.some((b) => b.type === 'tool_use')
-  // Non-empty thinking is visible too (ThinkingBlock); without it in
-  // the prose half, a "thinking + tool_use" message was swallowed by the group.
-  const hasText = blocks.some((b) =>
-    (b.type === 'text' && b.text && b.text.trim()) ||
-    (b.type === 'thinking' && b.thinking && b.thinking.trim()))
-  if (!hasTool || !hasText) return null
+  if (!hasTool || !blocks.some(b => b.type !== 'tool_use' && assistantBlockDraws(b))) return null
   const clone = (keep: (b: ContentBlock) => boolean): JsonlEntryData =>
     ({ ...e, message: { ...e.message, content: blocks.filter(keep) } }) as JsonlEntryData
   return {

@@ -1,26 +1,17 @@
 // Execution support, not just names supported by a CLI. See HOOK-CAPABILITIES.md
 // for the installed-client evidence and deliberately unconnected transports.
 import type { AgentEngineId } from '../../shared/agent-events'
-import { BRIDGE_HOOK_EVENTS, CLI_HOOK_EVENTS } from './types'
+import { hookExecutionMode, isHookEvent, TOOL_HOOK_EVENTS, type HookMode } from '../../shared/hook-events'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource } from './types'
-import { parseRule } from './hook-condition'
+import { parseRule, supportsArguments } from './hook-condition'
 
-export const TOOL_HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'] as const
-// Only events with an actual producer, not every name exposed by the UI.
-const observedBridgeEvents: readonly string[] = [
-  'BridgeReconnect',
-  'ConnectorStatusChanged',
-  'PluginInstalled',
-  'PluginUninstalled',
-  'MarketplaceUpdated',
-]
+export { TOOL_HOOK_EVENTS }
 const blockedHandlers = new WeakMap<HookHandler, string>()
 export function hookBlockedReason(handler: HookHandler): string | undefined {
   return blockedHandlers.get(handler)
 }
-type Mode = 'native' | 'bridge' | 'unavailable'
 export interface HookCapability {
-  mode: Mode
+  mode: HookMode
   nativeEvent?: string
   source: string
   input: string
@@ -29,36 +20,13 @@ export interface HookCapability {
 const profiles = {
   claude: {
     source: 'Claude Code 2.1.336 hook schema / hooks reference',
-    native: CLI_HOOK_EVENTS as readonly string[],
-    bridge: [] as readonly string[],
     relay: false,
     nativeAsync: true,
     input: 'native JSON stdin/HTTP body (unchanged)',
     output: 'native stdout/stderr/exit code or HTTP body',
   },
   codex: {
-    source: 'Codex 0.174.0 HookEventName; Bridge MCP tool boundary',
-    native: [] as readonly string[],
-    // Bridge starts the thread (SessionStart), hands it the prompt
-    // (UserPromptSubmit), sees turn/completed (Stop, or StopFailure for a failed
-    // turn: turn-end.ts), runs /compact and sees codex's own compaction start
-    // and end (PreCompact/PostCompact), hears its subagents' turns
-    // (SubagentStart/SubagentStop: codex-subagent-hooks.ts), asks the user
-    // (Notification) and ends the instance (SessionEnd): bridge-lifecycle.ts
-    // runs these.
-    bridge: [
-      ...TOOL_HOOK_EVENTS,
-      'SessionStart',
-      'SubagentStart',
-      'SubagentStop',
-      'UserPromptSubmit',
-      'Stop',
-      'StopFailure',
-      'PreCompact',
-      'PostCompact',
-      'Notification',
-      'SessionEnd',
-    ] as readonly string[],
+    source: 'Codex 0.177.3 HookEventName; Bridge MCP tool boundary',
     relay: true,
     nativeAsync: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
@@ -66,19 +34,6 @@ const profiles = {
   },
   antigravity: {
     source: 'agy 1.5.24 embedded hooks schema; antigravity-user-config relay',
-    native: ['SessionStart', 'UserPromptSubmit', ...TOOL_HOOK_EVENTS, 'Stop', 'StopFailure'] as readonly string[],
-    // Bridge delivers the chat's /compact and projects agy's compaction step
-    // (PreCompact/PostCompact), sees invoke_subagent in agy's own tool hooks
-    // (SubagentStart/SubagentStop), asks the user (Notification) and ends the
-    // instance (SessionEnd).
-    bridge: [
-      'PreCompact',
-      'PostCompact',
-      'SubagentStart',
-      'SubagentStop',
-      'Notification',
-      'SessionEnd',
-    ] as readonly string[],
     relay: true,
     nativeAsync: false,
     input: 'conversationId→session_id; toolCall.{id,name,args}→tool_use_id,tool_name,tool_input; lastUserInput→prompt',
@@ -110,11 +65,7 @@ const nativeNames: Partial<Record<AgentEngineId, Partial<Record<HookEvent, strin
 
 export function hookCapability(engine: AgentEngineId, event: HookEvent): HookCapability {
   const profile = profiles[engine]
-  const mode: Mode = profile.native.includes(event)
-    ? 'native'
-    : observedBridgeEvents.includes(event) || profile.bridge.includes(event)
-      ? 'bridge'
-      : 'unavailable'
+  const mode = hookExecutionMode(engine, event)
   return {
     mode,
     nativeEvent: nativeNames[engine]?.[event] ?? (mode === 'native' ? event : undefined),
@@ -132,23 +83,29 @@ export interface HookNotice {
   reason: string
 }
 
+const conditionPrefix: Record<AgentEngineId, RegExp> = {
+  claude: /^mcp__user-tools__/,
+  codex: /^(?:mcp__user-tools__|mcp__bridge(?:_interactive)?__)/,
+  antigravity: /^(?:mcp_bridge_|mcp__user-tools__)/,
+}
+
 function incompatibility(
   engine: AgentEngineId,
   event: HookEvent,
   handler: HookHandler,
   source: HookSource,
 ): string | undefined {
-  const capability = hookCapability(engine, event)
-  if (capability.mode === 'unavailable') return 'this engine has no equivalent event'
+  const mode = hookExecutionMode(engine, event)
+  if (mode === 'unavailable') return 'this engine has no equivalent event'
   const clientSource =
     source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
   const clientRelay = clientSource || profiles[engine].relay
-  if (capability.mode === 'bridge' && !clientRelay && !['command', 'http'].includes(handler.type))
+  if (mode === 'bridge' && !clientRelay && !['command', 'http'].includes(handler.type))
     return `${handler.type} handlers have no Bridge executor`
   if (clientRelay) {
     if (handler.type !== 'command')
       return `${handler.type} handlers require an unavailable native executor; use a synchronous client command`
-    if ((handler.async || handler.asyncRewake) && !(capability.mode === 'native' && profiles[engine].nativeAsync))
+    if ((handler.async || handler.asyncRewake) && !(mode === 'native' && profiles[engine].nativeAsync))
       return 'this relay supports synchronous commands only'
     if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
       return 'synced commands must execute on the authenticated client'
@@ -156,13 +113,10 @@ function incompatibility(
   }
   if (clientRelay && handler.if !== undefined) {
     const rule = parseRule(handler.if)
-    if (!rule) return 'the condition cannot be evaluated safely'
-    const tool = rule.tool.replace(/^(?:mcp_bridge_|mcp__user-tools__)/, '')
-    if (
-      !(TOOL_HOOK_EVENTS as readonly string[]).includes(event) ||
-      (rule.content !== undefined &&
-        !['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep'].includes(tool))
-    )
+    if (!rule?.tool.trim()) return 'the condition cannot be evaluated safely'
+    const tool = rule.tool.replace(conditionPrefix[engine], '')
+    const toolEvent = (TOOL_HOOK_EVENTS as readonly string[]).includes(event) || event === 'PermissionRequest'
+    if (!toolEvent || (rule.content !== undefined && !supportsArguments(tool)))
       return 'the condition requires unavailable event fields or tool semantics'
   }
 }
@@ -181,7 +135,7 @@ export function selectEngineHooks(
     settings && typeof settings === 'object' ? settings : { PreToolUse: [{ hooks: [null] }] },
   )) {
     const event = name as HookEvent
-    const known = ([...CLI_HOOK_EVENTS, ...BRIDGE_HOOK_EVENTS] as readonly string[]).includes(name)
+    const known = isHookEvent(name)
     for (const value of Array.isArray(groups) ? groups : [{ hooks: [groups] }]) {
       const group = value && typeof value === 'object' ? value : { hooks: [value] }
       const source = (typeof sourceFn === 'function' ? sourceFn(value) : sourceFn) ?? { kind: 'user' }

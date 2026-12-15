@@ -23,6 +23,24 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 describe('durable bounded task lifecycle', () => {
+  it('checks reported task ids by owner without cloning inputs, including after recovery', async () => {
+    const own = await store.create('owner', 'Bash', { command: 'a' })
+    const other = await store.create('other', 'Bash', {})
+    const done = await store.create('third', 'Bash', {})
+    await store.update('third', done.taskId, (task) => {
+      task.status = 'completed'
+    })
+    const ids = [own.taskId, other.taskId, done.taskId, 'missing', own.taskId]
+    for (const current of [store, new McpTaskStore(directory, () => clock)]) {
+      await current.working()
+      const clone = vi.spyOn(globalThis, 'structuredClone')
+      expect(await current.workingIds('owner', ids)).toEqual(new Set([own.taskId]))
+      expect(await current.workingIds('third', ids)).toEqual(new Set())
+      expect(await current.workingIds('other', [])).toEqual(new Set())
+      expect(clone).not.toHaveBeenCalled()
+      clone.mockRestore()
+    }
+  })
   it.each(['create', 'inline'] as const)(
     'rechecks legacy owner recovery against %s admission without an owner reservation',
     async (admission) => {
@@ -396,7 +414,10 @@ it('preserves descriptions and full commands, and persists clearing without dest
     description: 'Long build',
     run_in_background: true,
   })
-  const active = await store.create('owner', 'Bash', { command: 'sleep 90' })
+  const active = await store.create('owner', 'Bash', { command, privateData: 'not for the task list' })
+  const row = (await store.commands('owner')).find((t) => t.taskId === active.taskId)!
+  expect(row).not.toHaveProperty('input')
+  expect(row.command).toBe(command)
   await store.settle('owner', done.taskId, {
     exitCode: 0,
     content: [{ type: 'text', text: 'output' }],
@@ -408,6 +429,8 @@ it('preserves descriptions and full commands, and persists clearing without dest
     result: { exitCode: 0 },
   })
   expect(projection.result).not.toHaveProperty('content')
+  projection.result!.exitCode = 9
+  expect((await store.commands('owner')).find((t) => t.taskId === done.taskId)?.result?.exitCode).toBe(0)
   expect(await store.commands('other')).toEqual([])
   await store.clearCommands('other')
   expect(await store.commands('owner')).toHaveLength(2)

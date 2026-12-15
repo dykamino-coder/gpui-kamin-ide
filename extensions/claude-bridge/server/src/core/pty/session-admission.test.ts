@@ -45,7 +45,7 @@ vi.mock('./session-resume-helpers', () => ({
   findOrRecreateSettingsDir: () => h.root,
   xbasename: (s: string) => path.basename(s),
   repairTranscriptForResume: vi.fn(),
-  resolveNewestInChain: () => null,
+  resolveNewestInChain: async () => null,
   lastModelEntryForResume: () => null,
   lastEffortEntryForResume: () => null,
 }))
@@ -366,7 +366,7 @@ describe('INC-2026-0012 actual core admission', () => {
     async () => {
       const native = await vi.importActual<typeof import('node-pty')>('node-pty')
       const executable = path.join(h.root, 'claude')
-      fs.writeFileSync(executable, '#!/bin/sh\nexec /bin/sleep 60\n', { mode: 0o700 })
+      fs.writeFileSync(executable, '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec /bin/sleep 60\n', { mode: 0o700 })
       h.env.mockReturnValue({ PATH: h.root, HOME: h.root } as any)
       const pties: ReturnType<typeof native.spawn>[] = []
       h.spawn.mockImplementation((...args: Parameters<typeof native.spawn>) => {

@@ -21,6 +21,13 @@ pub(crate) fn gap_wrap(el: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
+const TOP_GAP: f32 = 8.0;
+
+/// Match the loaded panel while it is loading, switching chats or showing an error.
+pub(crate) fn panel_overlay() -> gpui::Div {
+    div().absolute().inset_0().top(px(TOP_GAP))
+}
+
 pub fn webview_body_dyn(
     id: String,
     alive: bool,
@@ -40,7 +47,7 @@ pub fn webview_body_dyn(
         crate::web::ensure_html_view(&id);
         return gpui::div()
             .size_full()
-            .p(gpui::px(8.0))
+            .pt(px(TOP_GAP))
             .child(crate::web::web_view(sid, kamin_metrics::RADIUS_MD))
             // Область под именем вью: по ней стенд находит панель, не гадая по
             // раскладке (`scripts/check_chat_ipc.py`).

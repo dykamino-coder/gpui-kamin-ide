@@ -1,3 +1,4 @@
+import { StringDecoder } from 'node:string_decoder'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import net from 'node:net'
@@ -13,20 +14,21 @@ export async function poll(test, { timeout = 30_000, code = 'TIMEOUT' } = {}) {
 export function command(file, args, { input, timeout = 60_000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-    let output = '', oversized = false
+    const decoder = new StringDecoder('utf8')
+    let output = '', bytes = 0
     const timer = setTimeout(() => { child.kill(); reject(new CheckFailure('COMMAND_TIMEOUT')) }, timeout)
     child.on('error', () => { clearTimeout(timer); reject(new CheckFailure('COMMAND_START')) })
     child.stdout.on('data', b => {
-      if (output.length + b.length <= 4 * 1024 * 1024) output += b
-      else oversized = true
+      bytes += b.length
+      if (bytes <= 4 * 1024 * 1024) output += decoder.write(b)
     })
     child.stderr.resume()
     child.stdin.on('error', () => {})
     child.stdin.end(input)
     child.on('close', code => {
       clearTimeout(timer)
-      if (code !== 0 || oversized) reject(new CheckFailure('COMMAND_EXIT'))
-      else resolve(output)
+      if (code !== 0 || bytes > 4 * 1024 * 1024) reject(new CheckFailure('COMMAND_EXIT'))
+      else resolve(output + decoder.end())
     })
   })
 }
@@ -52,6 +54,41 @@ export async function issueToken(origin, name) {
   check(typeof result.token === 'string' && result.token && typeof result.id === 'string', 'TOKEN_SHAPE')
   return result
 }
+// Dropping a client normally leaves its PTYs alive for reattachment. Once
+// our disposable client has stopped, only its own detached sessions may go.
+export async function endRunSessions(origin, name, tokenId, request = fetch) {
+  check(/^bridgeweb-acc-[0-9a-f-]{36}$/.test(name) && typeof tokenId === 'string' && tokenId.length > 0,
+    'SESSION_CLEANUP_OWNER')
+  const endpoint = new URL('/api/dashboard/sessions', origin)
+  const options = { redirect: 'error', signal: AbortSignal.timeout(10000) }
+  const list = async () => {
+    const response = await request(endpoint, options)
+    check(response.ok, 'SESSION_CLEANUP_LIST')
+    const { sessions } = await response.json()
+    check(Array.isArray(sessions), 'SESSION_CLEANUP_LIST')
+    return sessions.filter(s => s.tokenId === tokenId)
+  }
+  const sessions = await list()
+  if (!sessions.length) return
+  check(sessions.every(s => s.userName === name && (s.state === 'exiting' || s.attached === false) &&
+    typeof s.id === 'string' && /^[a-zA-Z0-9_-]+$/.test(s.id)), 'SESSION_CLEANUP_OWNER')
+  for (const { id, state } of sessions) {
+    // A closed tab can still be listed as attached while SessionEnd runs.
+    // Only observe that PTY until it disappears. Never send a second kill.
+    if (state === 'exiting') continue
+    const result = await request(new URL(endpoint.pathname + '/' + id + '/kill', endpoint), { ...options, method: 'POST' })
+    check(result.ok || result.status === 404, 'SESSION_CLEANUP_END')
+  }
+  // SessionEnd hooks can keep a terminated PTY listed as exiting. Never
+  // repeat the POST or act on a new session discovered during teardown.
+  const ids = new Set(sessions.map(s => s.id))
+  await poll(async () => {
+    const remaining = await list()
+    check(remaining.every(s => ids.has(s.id) && s.state === 'exiting'), 'SESSION_CLEANUP_REMAINING')
+    return !remaining.length
+  }, { timeout: 10000, code: 'SESSION_CLEANUP_EXIT' })
+}
+
 export class OwnedResources {
   constructor(image) {
     this.name = `bridgeweb-acc-${randomUUID()}`
@@ -102,9 +139,22 @@ export class OwnedResources {
     await command('podman', ['restart', '--time', '10', this.name])
     await poll(() => upstreamHealth(this.origin, '/health'), { timeout: 45_000, code: 'WORKSPACE_HEALTH' })
   }
-  async recreate() {
+  async waitForClient(timeout = 10000) {
+    let timer
+    try {
+      await Promise.race([this.closed, new Promise(resolve => { timer = setTimeout(resolve, timeout) })])
+    } finally { clearTimeout(timer) }
+    return this.exitCode !== undefined
+  }
+  async stop() {
     await command('podman', ['stop', '--time', '10', this.name])
-    await this.closed
+    check(await this.waitForClient(), 'SHUTDOWN_CLIENT_TIMEOUT')
+    // restart() may have detached the original client. Check the actual container.
+    const state = await command('podman', ['container', 'inspect', '--format', '{{.State.Running}} {{.State.ExitCode}}', this.name])
+    check(state.trim() === 'false 0', 'SHUTDOWN_CONTAINER_EXIT')
+  }
+  async recreate() {
+    await this.stop()
     await command('podman', ['rm', this.name])
     await this.launch() // Same volumes, port and identity; no bootstrap secret.
   }
@@ -129,8 +179,7 @@ export class OwnedResources {
         catch { failures.push('CONTAINER_REMOVE') }
       }
       if (this.child && this.exitCode === undefined) {
-        await Promise.race([this.closed, delay(10_000)])
-        if (this.exitCode === undefined) { this.child.kill(); failures.push('OWN_CLIENT_EXIT') }
+        if (!await this.waitForClient()) { this.child.kill(); failures.push('OWN_CLIENT_EXIT') }
       }
     }
     for (const volume of this.volumes) {

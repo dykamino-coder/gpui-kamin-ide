@@ -37,6 +37,7 @@ pub struct Query {
     pub before_context: usize,
     pub after_context: usize,
     pub max_columns: Option<u64>,
+    pub newest: Option<usize>,
     pub threads: Option<usize>,
     /// `--no-config`: ripgrep would not read `RIPGREP_CONFIG_PATH`.
     pub no_config: bool,
@@ -67,6 +68,7 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
         before_context: 0,
         after_context: 0,
         max_columns: None,
+        newest: None,
         threads: None,
         no_config: false,
     };

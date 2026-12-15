@@ -36,6 +36,18 @@ const row = (i: number, extra: Record<string, unknown> = {}): Record<string, unk
 })
 
 describe('a stream frame', () => {
+  it('ignores a late delta after a final frame while waiting for the canonical row', () => {
+    const msgId = TAB + '-final'
+    applyStreamingEntry(TAB, stub(msgId))
+    applyStreamingEntry(TAB, { ...stub(msgId), __streaming: false })
+    const before = getJsonlEntries(TAB)
+    expect(before[0]?.__streaming).toBe(false)
+    applyStreamingDelta(TAB, { msgId, blockIdx: 0, appendText: 'late', kind: 'text' })
+    vi.advanceTimersByTime(100)
+    expect(getJsonlEntries(TAB)).toBe(before)
+    expect(before[0]?.message?.content).toEqual([{ type: 'text', text: '' }])
+  })
+
   it('re-points only the stub whose text grew', () => {
     applyStreamingEntry(TAB, stub(`${TAB}-a`))
     applyStreamingEntry(TAB, stub(`${TAB}-b`))

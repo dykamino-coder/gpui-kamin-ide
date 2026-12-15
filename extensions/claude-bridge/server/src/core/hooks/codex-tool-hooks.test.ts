@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dispatchHook } from './dispatcher'
-import { clearSession } from './registry'
+import { clearSession, registerSessionHooks } from './registry'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
 import type { PtySession } from '../types/pty'
@@ -50,6 +50,29 @@ afterEach(() => {
 })
 
 describe('workspace tool hook policy', () => {
+  it.each(['claude', 'antigravity'])('isolates %s declarations while its SessionEnd drains', async (previous) => {
+    const [a] = sessions
+    write(['owner'], guard('PreToolUse', 'PowerShell'))
+    registerCodexToolHooks(a)
+    const old = registerSessionHooks(
+      a.id,
+      { PostToolUse: [{ matcher: 'PowerShell', hooks: [{ type: 'command', command: 'old' }] }] },
+      { kind: 'user', client: true },
+    )
+    if (previous === 'antigravity') {
+      for (const hook of old.values()) {
+        hook.antigravityHook = true
+        hook.codexToolHook = true
+      }
+    }
+    const call = codexToolCall(a, 'PowerShell', { command: 'echo test', run_in_background: true })!
+    expect(call.mustFinishInline).toBe(false)
+    expect(await call.before()).toBeUndefined()
+    expect(await call.after(success)).toBe(success)
+    expect(dispatchHook).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(dispatchHook).mock.calls[0]![2].hook_event_name).toBe('PreToolUse')
+  })
+
   it('isolates projects and owners, preserves neutral legacy sessions, and blocks a matching legacy command', async () => {
     write(['owner', 'a'], guard('PreToolUse', 'Grep'))
     write(['owner'], guard('PreToolUse', 'Read'))

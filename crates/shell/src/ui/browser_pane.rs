@@ -126,13 +126,10 @@ pub fn visual_frame(
                         .child(Input::new(address).appearance(false)),
                 ),
         )
-        // .viewport: инсет 6px по бокам/снизу (кадр редактора)
         .child(
             div()
                 .flex_1()
                 .min_h(px(0.))
-                .px(px(6.0))
-                .pb(px(6.0))
                 .flex()
                 // Подложку под догоняющий relayout даёт backdrop-визуал
                 // (dcomp, ниже вебвью) — фон тут НЕЛЬЗЯ: зона должна быть

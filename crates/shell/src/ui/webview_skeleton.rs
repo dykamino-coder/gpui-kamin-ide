@@ -20,12 +20,8 @@ use crate::host_link::ShellEvent;
 /// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
 const EXPLAIN_AFTER_S: u64 = 3;
 
-/// Отступы и радиус как у ГОТОВОГО вью (webview_body: p(8) + RADIUS_MD) —
-/// лоадер выглядит той же карточкой, что и загруженная панель.
 fn card(p: &Palette) -> gpui::Div {
-    div()
-        .absolute()
-        .inset(px(8.0))
+    super::webview_body::panel_overlay()
         .rounded(px(m::RADIUS_MD))
         .overflow_hidden()
         .bg(rgba(p.editor_bg))

@@ -55,6 +55,47 @@ it('a message is accepted once: the same one again is not delivered a second tim
   expect(() => ledger.accept(send('tab-1', 'something else', 'm1'))).toThrow(/already used/)
 })
 
+it('resolves the session key once per tab per write and follows a new binding on the next save', () => {
+  let session = 'first'
+  const calls: string[] = []
+  const { ledger } = host(tab => {
+    calls.push(tab)
+    return tab === 'a' ? session : 'other'
+  })
+  expect(ledger.accept(send('a', 'one', 'a1'))).toBe(true)
+  expect(ledger.accept(send('a', 'two', 'a2'))).toBe(true)
+  session = 'bound'
+  calls.length = 0
+  expect(ledger.accept(send('b', 'three', 'b1'))).toBe(true)
+  expect(calls).toEqual(['a', 'b'])
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions.json'), 'utf8'))
+  expect(saved.submissions.map((row: { tabId: string }) => row.tabId)).toEqual(['bound', 'bound', 'other'])
+})
+
+it('a full set of dormant chats cannot block the active chat or discard their submission identities', () => {
+  const before = host()
+  expect(before.ledger.accept(send('old', 'keep me', 'one'))).toBe(true)
+  const file = path.join(dir, 'workspace-submissions.json')
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  saved.consumedRows = Array.from({ length: 500 }, (_, i) => ['chat-' + i, ['uuid:seen']])
+  fs.writeFileSync(file, JSON.stringify(saved))
+  const { ledger } = host()
+  expect(ledger.accept(send('new', 'hello', 'two'))).toBe(true)
+  ledger.observe({ kind: 'event', channel: 'session:submission', args: ['new', { id: 'two', state: 'fallback' }] })
+  ledger.observe({ kind: 'event', channel: 'jsonl-entries', args: ['new', [
+    { type: 'user', uuid: 'latest', _ord: 1, message: { content: 'hello' } },
+  ]] })
+  ledger.flush()
+  const rows = JSON.parse(fs.readFileSync(file, 'utf8')).consumedRows
+  expect(rows).toHaveLength(500)
+  expect(rows.at(-1)).toEqual(['new', ['uuid:latest']])
+  const after = host()
+  after.ledger.bound('old')
+  after.ledger.bound('new')
+  expect(after.ledger.accept(send('old', 'keep me', 'one'))).toBe(false)
+  expect(after.ledger.accept(send('new', 'hello', 'two'))).toBe(false)
+})
+
 it('a panel opened again gets every receipt still on its way', () => {
   const { ledger } = host()
   ledger.accept(send('tab-1', 'first', 'm1'))

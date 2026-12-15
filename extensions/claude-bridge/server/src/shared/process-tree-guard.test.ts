@@ -58,11 +58,34 @@ describe('stopping a process tree', () => {
     expect(runsTaskkillDirectly).toEqual([])
   })
 
+  it('routes background cancellation and disposal through the shell tree helper', () => {
+    const shell = fs.readFileSync(
+      path.join(repo, 'extensions/claude-bridge/extension/src/main/mcp/tools/shell.ts'),
+      'utf8',
+    )
+    expect(shell).toMatch(
+      /import \{[^}]*\bdisposeBackgroundProcess\b[^}]*\bstopBackgroundProcess\b[^}]*\} from '\.\/shell-stop'/,
+    )
+    expect(shell).toMatch(/\bawait stopBackgroundProcess\(child\)/)
+    expect(shell).toMatch(/\bdisposeBackgroundProcess\(child\)/)
+  })
+
+  it.each(['extension/src/main/hooks/executor.ts', 'server/src/core/hooks/dispatcher.ts'])(
+    '%s delegates timeouts to the shared hook process group',
+    (file) => {
+      const caller = fs.readFileSync(path.join(repo, 'extensions/claude-bridge', file), 'utf8')
+      expect(caller).toContain("detached: process.platform !== 'win32'")
+      expect(caller).toContain('return collectHookResult(proc, payload, start, timeoutMs)')
+      const helper = fs.readFileSync(path.join(repo, path.dirname(MECHANISM), 'hook-process.ts'), 'utf8')
+      expect(helper).toContain("import { endProcessTree } from './process-tree'")
+      expect(helper).toContain('endProcessTree(proc)')
+    },
+  )
+
   it.each([
     'extensions/claude-bridge/server/src/core/codex/app-server.ts',
-    'extensions/claude-bridge/extension/src/main/hooks/executor.ts',
     'extensions/claude-bridge/extension/src/main/plugin-monitors.ts',
-    'extensions/claude-bridge/extension/src/main/mcp/tools/shell.ts',
+    'extensions/claude-bridge/extension/src/main/mcp/tools/shell-stop.ts',
     'extensions/claude-bridge/extension/src/main/mcp/tools/shell-foreground.ts',
     'src/kamin-host/exthost-bridge/parent.ts',
     'src/kamin-host/services/pty-sessions.ts',

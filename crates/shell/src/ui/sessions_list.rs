@@ -123,7 +123,6 @@ pub fn sessions_sidebar(
     let active = snap.active_session_id.clone().unwrap_or_default();
     crate::ui::sessions::status_dot::retain_known(snap.sessions.iter().map(|s| s.id.as_str()));
 
-    // list: `padding: 0 var(--space-1) var(--space-2)` (оригинал)
     let mut list = div()
         .flex_1()
         .min_h(px(0.))
@@ -135,11 +134,6 @@ pub fn sessions_sidebar(
         .min_w(px(0.))
         .flex()
         .flex_col()
-        .pl(px(m::SPACE_1))
-        // Шире справа: скроллбар лежит поверх контента и прилипал к
-        // бейджам-кружочкам счётчиков — отделяем зазором (юзер).
-        .pr(px(m::SPACE_3))
-        .pb(px(m::SPACE_2))
         // Внешний хэндл: Tab-фокус прокручивает список к строке
         .overflow_y_scrollbar_with(scroll);
     crate::ui::focus_ring::reveal_in(scroll, "srow:");

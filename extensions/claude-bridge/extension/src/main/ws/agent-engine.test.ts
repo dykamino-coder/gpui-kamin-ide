@@ -102,6 +102,26 @@ describe('agent engine on the client connection', () => {
     },
   )
 
+  it.each([
+    ['antigravity', 'gemini-4-neon-high'],
+    ['codex', 'gpt-6-luna'],
+    ['claude', 'claude-sonnet-5-5'],
+  ] as const)('retains the initial %s pick until there is a conversation to resume', async (engine, model) => {
+    const { internal, frames, socket } = manager({ engine, model })
+    await internal.startSession(socket)
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine, model })
+    await internal.startSession(socket)
+    expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine, model })
+  })
+
+  it('does not carry an initial pick into a fallback engine on reconnect', async () => {
+    const { internal, frames, socket } = manager({ engine: 'antigravity', model: 'gemini-4-neon-high' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude', model: 'claude-sonnet-5-5' })
+    await internal.startSession(socket)
+    expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine: 'claude' })
+    expect(frames.at(-1)).not.toHaveProperty('model')
+  })
+
   it('drops the picked model when the server opened the chat on the other engine', () => {
     // A GPT chat whose ChatGPT side is signed out runs Claude (engine fallback):
     // the GPT model id must not be sent to the Claude session, nor the reverse.
@@ -151,17 +171,19 @@ describe('agent engine on the client connection', () => {
     m.changeModel('gpt-6.1-sol', 'codex')
     m.changeModel('claude-sonnet-5-5') // still Claude until the server says otherwise
     expect(frames.filter((f) => f.type !== 'session:resume')).toEqual([
+      { type: 'session:workspace-permission', sessionId: 's1', mode: 'bypassPermissions' },
       { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.1-sol' },
       { type: 'session:change-model', model: 'claude-sonnet-5-5' },
     ])
 
     internal.dispatchMessage({
       type: 'session:restarted', sessionId: 's2', model: 'gpt-6.1-sol', engine: 'codex',
-      engineSwitch: { prepareMs: 2, startMs: 90, contextBytes: 1200 },
+      engineSwitch: { prepareMs: 2, startMs: 90, deliveryMs: 71, nativePrepareMs: 1, nativeIndexMs: -1, nativeReadMs: 2, nativeWriteMs: 65, nativeDispatchMs: 1, nativeAckMs: 64, nativeRecoveryMs: 0, settleMs: 0, finishMs: 5, contextBytes: 1200 },
     })
     expect(m.getEngine()).toBe('codex')
     expect(sent.filter((e) => e.channel === 'session-restarted').at(-1)?.args[1]).toEqual({
       sessionId: 's2', model: 'gpt-6.1-sol', effort: undefined, engine: 'codex',
+      engineSwitch: { prepareMs: 2, startMs: 90, deliveryMs: 71, nativePrepareMs: 1, nativeReadMs: 2, nativeWriteMs: 65, nativeDispatchMs: 1, nativeAckMs: 64, nativeRecoveryMs: 0, settleMs: 0, finishMs: 5, contextBytes: 1200 },
     })
     // Back to Claude is the same route; a reconnect keeps the conversation.
     m.changeModel('claude-opus-5-5', 'claude')

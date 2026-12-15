@@ -27,8 +27,12 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 import { JsonlViewer } from './JsonlViewer'
 import buttonStyles from '../ui/Button.module.css'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { jsonlEntriesByTab } from '../../signals/jsonl'
+import { appendJsonlEntries, clearJsonlEntries, forgetJsonlTab, jsonlEntriesByTab } from '../../signals/jsonl'
+import { markOpen, resetOpenTimeline } from '../../signals/open-timeline'
+import { boundTabId } from '../../signals/session-binding'
 import { clearTabLoad } from '../../signals/tab-load'
+
+import { forgetSubmissions, noteSubmissionRows, optimisticSubmission, receiveSubmission } from '../../signals/submissions'
 
 const root = document.createElement('div')
 const TAB = 'tab-failed-load'
@@ -38,6 +42,7 @@ function hostSays(status: unknown): void {
 }
 
 beforeEach(() => {
+  boundTabId.value = null
   activeTabId.value = null
   tabs.value = []
   jsonlEntriesByTab.value = new Map()
@@ -49,10 +54,137 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root))
   clearTabLoad(TAB)
+  forgetJsonlTab(TAB)
+  forgetSubmissions(TAB)
   vi.useRealTimers()
 })
 
+it('leaves recovery to the composer when the server cannot resume the chat', () => {
+  vi.useFakeTimers()
+  activeTabId.value = TAB
+  tabs.value = [{ id: TAB, status: 'connecting' } as never]
+  act(() => render(<JsonlViewer />, root))
+  act(() => { tabs.value = [{ id: TAB, status: 'error', resumeNotFound: true } as never] })
+  expect(root.textContent).not.toContain('Loading conversation')
+  act(() => { vi.advanceTimersByTime(45_000) })
+  expect(root.querySelector('[role="alert"]')).toBeNull()
+  expect(root.textContent).not.toContain('No messages yet.')
+  expect(boundTabId.value).toBeNull()
+  act(() => { tabs.value = [{ id: TAB, status: 'connected' } as never] })
+  hostSays({ replayComplete: true })
+  expect(boundTabId.value).toBe(TAB)
+  expect(root.textContent).toContain('No messages yet.')
+})
+
+it('keeps the sender visible through Codex acceptance, reply and delayed transcript delivery', () => {
+  tabs.value = [{ id: TAB, engine: 'codex', status: 'connected' } as never]
+  activeTabId.value = TAB
+  act(() => render(<JsonlViewer />, root))
+  hostSays({ replayComplete: true })
+  let id = ''
+  act(() => { id = optimisticSubmission(TAB, 'привет') })
+  const once = () => expect(root.textContent?.match(/привет/g)).toHaveLength(1)
+  once()
+  act(() => receiveSubmission(TAB, { id, state: 'read' }))
+  once()
+  act(() => { appendJsonlEntries(TAB, [{
+    uuid: 'answer', type: 'assistant', timestamp: new Date(Date.now() + 1000).toISOString(),
+    message: { role: 'assistant', content: [{ type: 'text', text: 'ответ' }] }, _ord: 41,
+  }]) })
+  expect(root.textContent).toMatch(/привет.*ответ/s)
+  act(() => receiveSubmission(TAB, { id, state: 'read', committed: true, uuid: 'stored' }))
+  once()
+  const row = { uuid: 'stored', type: 'user', timestamp: new Date().toISOString(),
+    message: { role: 'user', content: 'привет' }, _ord: 40 } as const
+  act(() => {
+    appendJsonlEntries(TAB, [row])
+    noteSubmissionRows(TAB, [row])
+  })
+  once()
+  expect(root.textContent).toMatch(/привет.*ответ/s)
+})
+
 describe('JsonlViewer history-load failure', () => {
+  it('shows an existing reconnect immediately but lets real replay progress take precedence', () => {
+    vi.useFakeTimers()
+    tabs.value = [{ id: TAB, label: 'Session', status: 'connecting', retryAttempt: 3 } as never]
+    activeTabId.value = TAB
+    act(() => render(<JsonlViewer />, root))
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Reconnect now')
+    hostSays({ replayProgress: { sent: 1, total: 4 } })
+    expect(root.textContent).toContain('25%')
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    hostSays({ replayComplete: true })
+    expect(boundTabId.value).toBe(TAB)
+  })
+
+  it('keeps the load clock and background tab marks out of the transcript render', () => {
+    vi.useFakeTimers()
+    tabs.value = [{ id: TAB, label: 'Session', status: 'connected' } as never]
+    activeTabId.value = TAB
+    act(() => render(<JsonlViewer />, root))
+    const rendered = (window as any).__coverDiag
+    act(() => { vi.advanceTimersByTime(3_000) })
+    expect(root.textContent).toContain('waiting on')
+    expect((window as any).__coverDiag).toBe(rendered)
+    hostSays({ replayComplete: true })
+    const completed = (window as any).__coverDiag
+    act(() => markOpen('other-tab', 'activate'))
+    expect((window as any).__coverDiag).toBe(completed)
+    resetOpenTimeline('other-tab')
+  })
+
+  it('offers an immediate reconnect while the host is backing off, then accepts the real replay', () => {
+    vi.useFakeTimers()
+    tabs.value = [{ id: TAB, label: 'Session', status: 'connecting', retryAttempt: 430, nextRetryAt: Date.now() + 30_000 } as never]
+    activeTabId.value = TAB
+    act(() => render(<JsonlViewer />, root))
+    act(() => { vi.advanceTimersByTime(21_000) })
+    const notice = root.querySelector('[role="alert"]')
+    expect(notice?.textContent).toContain('Reconnecting to Bridge')
+    expect(notice?.textContent).toContain('Check the server address')
+    act(() => { tabs.value = [{ ...tabs.value[0]!, transportFailure: 'refused' }] })
+    expect(notice?.textContent).toContain('Connection refused.')
+    expect(notice?.textContent).toContain('Retrying automatically.')
+    expect(notice?.querySelector('button')?.textContent).toContain('Reconnect now')
+    act(() => notice?.querySelector('button')?.click())
+    expect(bridgeMock.reconnectTab).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledTimes(1)
+    expect(boundTabId.value).toBeNull()
+    hostSays({ replayComplete: true })
+    expect(boundTabId.value).toBe(TAB)
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('updates the failed replay action when the connection changes without remounting', () => {
+    vi.useFakeTimers()
+    const setStatus = (status: string) => {
+      act(() => { tabs.value = [{ id: TAB, label: 'Session', status, retryAttempt: 4, refusal: 'session-limit' } as never] })
+    }
+    setStatus('connected')
+    activeTabId.value = TAB
+    act(() => render(<JsonlViewer />, root))
+    act(() => { vi.advanceTimersByTime(21_000) })
+    setStatus('connecting')
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Close another chat')
+    setStatus('connected')
+    act(() => root.querySelector<HTMLButtonElement>('[role="alert"] button')?.click())
+    expect(bridgeMock.reconnectTab).not.toHaveBeenCalled()
+    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not bind an evicted conversation from an earlier background completion', () => {
+    tabs.value = [TAB, 'other'].map(id => ({ id, label: id, status: 'connected' } as never))
+    activeTabId.value = 'other'
+    act(() => render(<JsonlViewer />, root))
+    hostSays({ replayComplete: true })
+    act(() => clearJsonlEntries(TAB))
+    act(() => { activeTabId.value = TAB })
+    expect(boundTabId.value).not.toBe(TAB)
+    hostSays({ replayComplete: true })
+    expect(boundTabId.value).toBe(TAB)
+  })
+
   it('offers Retry as the product secondary button, not a bare browser button', () => {
     vi.useFakeTimers()
     tabs.value = [{ id: TAB, label: 'Session', status: 'connected' } as never]

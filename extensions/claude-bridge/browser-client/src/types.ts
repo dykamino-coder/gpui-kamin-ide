@@ -3,7 +3,7 @@
 export type {
   TabInfo as Tab, AgentEngine, ConnectionConfig, ConnectionState as SessionConnectionState, SessionUsage, SessionUsageWindow,
   PermissionDecision, PermissionRequest, ElicitationRequest, SavedSession,
-  ExternalMcpServerConfig as McpServerConfig, ExternalMcpServerInfo as McpServer, McpToolInfo, McpResourceInfo,
+  ExternalMcpServerConfig as McpServerConfig, ExternalMcpServerInfo as McpServer, McpActivity, McpToolInfo, McpResourceInfo,
   McpResourceTemplateInfo, McpPromptInfo, McpRegistryEntry, MarketplaceInfo as Marketplace,
 } from '../../webview/shared/types'
 export type { JsonlEntry, JsonlStatus } from '../../webview/shared/jsonl-types'
@@ -102,17 +102,6 @@ export interface McpTestResult { ok: boolean; tools: string[]; error?: string }
 export type McpCallResult = { ok: true; result: unknown } | { ok: false; error: string }
 /** `mcp:registry-list`: the public connector registry fetched by the host. */
 export interface McpRegistryResult { ok: boolean; servers: McpRegistryEntry[]; error?: string }
-/** One tool call the host executes for a session (`mcp-activity`): `pending`, then `completed` or `denied`. */
-export interface McpActivity {
-  requestId: string
-  toolName: string
-  input: Record<string, unknown>
-  timestamp: number
-  status: 'pending' | 'completed' | 'denied'
-  result?: unknown
-  durationMs?: number
-}
-
 /** A skill visible to sessions (`skills:list`): project, user or `plugin:<name>`. */
 export interface Skill {
   name: string
@@ -150,18 +139,8 @@ export interface Agent {
   skills?: string[]
 }
 
-export interface PluginContentCounts {
-  commands: number
-  agents: number
-  skills: number
-  lspServers: number
-  mcpServers: number
-  hooks: number
-  isBrokenMarketplace?: boolean
-  subPluginTotal?: number
-  subPluginInstalled?: number
-  nestedMarketplaceName?: string
-}
+import type { PluginContentCounts } from '../../extension/src/shared/plugin-contents'
+export type { PluginContentCounts, PluginContentItem, PluginContents } from '../../extension/src/shared/plugin-contents'
 export interface PluginDependency { name: string; requested: string | null; installed: boolean; enabled: boolean }
 /** An installed plugin (`plugins:list-installed`). Its id is `<name>@<marketplace>`. */
 export interface InstalledPlugin {
@@ -177,15 +156,6 @@ export interface InstalledPlugin {
   isCached: boolean
   counts: PluginContentCounts
   dependencies: PluginDependency[]
-}
-export interface PluginContentItem { name: string; description?: string }
-/** What a plugin directory provides (`plugins:get-contents`). */
-export interface PluginContents {
-  skills: PluginContentItem[]
-  agents: PluginContentItem[]
-  commands: PluginContentItem[]
-  mcpServers: string[]
-  hooks: { event: string; matcher?: string; type: string; summary: string }[]
 }
 /** A plugin offered by a marketplace (`plugins:browse-marketplace`). */
 export interface MarketplacePlugin {

@@ -35,13 +35,13 @@ let prevDataDir: string | undefined
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'context-parity-'))
-  prevDataDir = process.env.CLAUDE_BRIDGE_DATA_DIR
-  process.env.CLAUDE_BRIDGE_DATA_DIR = path.join(tmp, 'data')
+  prevDataDir = process.env.BRIDGE_SYNC_BASE
+  process.env.BRIDGE_SYNC_BASE = path.join(tmp, 'sync')
 })
 
 afterEach(() => {
-  if (prevDataDir === undefined) delete process.env.CLAUDE_BRIDGE_DATA_DIR
-  else process.env.CLAUDE_BRIDGE_DATA_DIR = prevDataDir
+  if (prevDataDir === undefined) delete process.env.BRIDGE_SYNC_BASE
+  else process.env.BRIDGE_SYNC_BASE = prevDataDir
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 

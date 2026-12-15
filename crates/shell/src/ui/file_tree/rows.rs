@@ -13,6 +13,7 @@ use kamin_theme::Palette;
 pub(crate) fn rows(
     out: &mut Vec<AnyElement>,
     tree: &TreeState,
+    selected_paths: &std::sync::Arc<[String]>,
     dir: &str,
     depth: f32,
     p: &Palette,
@@ -80,6 +81,7 @@ pub(crate) fn rows(
             e,
             &path,
             tree,
+            selected_paths,
             depth,
             panel_w,
             dir_marked,
@@ -95,6 +97,7 @@ pub(crate) fn rows(
             rows(
                 out,
                 tree,
+                selected_paths,
                 &path,
                 depth + 1.0,
                 p,

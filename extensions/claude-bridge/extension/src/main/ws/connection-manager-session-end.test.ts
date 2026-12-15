@@ -26,7 +26,7 @@ class FakeSocket extends EventEmitter {
 function fixture(protocol: 1 | null = 1) {
   vi.useFakeTimers()
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic', cwd: '' } as any,
-    { webContents: { send: vi.fn() } } as any, 'tab')
+    { isDestroyed: () => false, webContents: { send: vi.fn() } } as any, 'tab')
   managers.push(manager)
   const socket = new FakeSocket()
   const internal = manager as any
@@ -36,6 +36,43 @@ function fixture(protocol: 1 | null = 1) {
 }
 
 const relayed = { type: 'hook:execute', requestId: 'r1', sessionId: 'pty-1', event: 'SessionEnd', command: 'marker', payload: {}, timeoutMs: 1000 }
+
+it.each([false, true])('releases a closed tab before the final hook, pending handoff %s', async handoff => {
+  const { manager, socket } = fixture()
+  const internal = manager as any
+  const unsubscribe = vi.spyOn(internal.commands, 'offShells')
+  const rows = [{ type: 'assistant', uuid: 'answer', message: { content: 'x'.repeat(400_000) } }]
+  internal.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true })
+  internal.cachedSubagentEntries.push('a', 'worker', 'a', rows)
+  internal.streams.set({ __streaming: true, message: { id: 'writing' } }, true)
+  internal.outbox.hold({ id: 'held', text: 'draft', conversationId: 'old' })
+  expect(manager.getChatEntries()).toEqual(rows)
+  if (handoff) manager.reconnect()
+  const mirror = { append: vi.fn(), close: vi.fn() }
+  internal.mirror = mirror
+  internal.mirrorHead = 'file'
+  manager.dispose({ endSession: true })
+  manager.dispose()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(manager.getChatEntries()).toEqual([])
+  expect(internal.cachedJsonlEntries).toHaveLength(0)
+  expect(internal.cachedSubagentEntries.size).toBe(0)
+  expect(internal.streams.snapshot()).toEqual([])
+  expect(internal.outbox.has('held')).toBe(false)
+  expect(socket.sent.filter(m => m.type === 'session:end')).toEqual([handoff
+    ? { type: 'session:end', handoff: true } : { type: 'session:end' }])
+  expect(socket.close).not.toHaveBeenCalled()
+  socket.emit('message', Buffer.from(JSON.stringify(relayed)))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(socket.sent.at(-1)).toMatchObject({ type: 'hook:response', requestId: 'r1' })
+  socket.emit('message', Buffer.from(JSON.stringify({ type: 'jsonl:entries', entries: [{ uuid: 'late' }] })))
+  expect(mirror.append).toHaveBeenCalledWith([{ uuid: 'late' }], 'file')
+  expect(mirror.close).not.toHaveBeenCalled()
+  socket.emit('message', Buffer.from(JSON.stringify({ type: handoff ? 'session:handoff' : 'session:closed', sessionId: 'pty-1' })))
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect(mirror.close).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
 
 it('does not wait for an acknowledgement unsupported by an older server', () => {
   const { manager, socket } = fixture()

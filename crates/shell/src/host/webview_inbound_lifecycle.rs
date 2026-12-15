@@ -1,0 +1,62 @@
+//! Ordered document lifecycle controls, separate from journaled business frames.
+use super::{Job, QUEUE, admission, wake};
+use serde_json::{Value, json};
+use std::time::Instant;
+
+/// Announce a native load before its first accepted business frame.
+pub(super) fn loaded(id: &str, owner: &str, epoch: u64) -> Option<Job> {
+    let document = super::super::webview_page::document_of(owner)?;
+    Some(Job {
+        sequence: 0,
+        id: id.into(),
+        value: json!({"msg":{"__kaminLoaded":true,"document":document,"epoch":epoch}}),
+        bytes: 0,
+        notice: true,
+        queued: Instant::now(),
+    })
+}
+
+/// The page's transport failed: the host hears it out of band, once.
+pub(super) fn notice(value: &Value) -> &'static str {
+    let (Some(id), Some(document), Some(sequence)) = (
+        value["__view"].as_str(),
+        value["document"].as_u64(),
+        value["transportSequence"].as_u64(),
+    ) else {
+        return "rejected";
+    };
+    let owner = super::super::webview_owner::key(id);
+    if !super::super::webview_owner::active(&owner)
+        || !super::super::webview_state::accepts_document(&owner, document)
+    {
+        return "cancelled";
+    }
+    let address = (owner, document);
+    let mut queue = QUEUE.lock().unwrap();
+    if queue
+        .entries
+        .get(&address)
+        .is_some_and(|entry| entry.notice)
+    {
+        return "ok";
+    }
+    if !admission::accept(&mut queue, &address, 0, true) {
+        return "busy";
+    }
+    let msg = json!({"msg":{"__kaminTransportFailed":true,
+        "document":value["targetDocument"].as_str(),
+        "epoch":document, "sequence":sequence, "reason":value["reason"].as_str().unwrap_or("delivery failed").chars().take(128).collect::<String>()}});
+    let entry = queue.entries.entry(address).or_default();
+    entry.notice = true;
+    entry.jobs.push_back(Job {
+        sequence,
+        id: id.into(),
+        value: msg,
+        bytes: 0,
+        notice: true,
+        queued: Instant::now(),
+    });
+    drop(queue);
+    wake();
+    "ok"
+}

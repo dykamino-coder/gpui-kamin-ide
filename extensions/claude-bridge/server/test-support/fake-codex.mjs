@@ -382,7 +382,6 @@ function userMessage(t, turnId, text, context = []) {
 function agentMessage(t, turnId, text) {
   const id = randomUUID()
   notify('item/started', { threadId: t.id, turnId, item: { type: 'agentMessage', id, text: '' } })
-  // Small deltas like the real stream; a bulk text in a few big ones.
   for (const chunk of text.match(text.length > 2_000 ? /.{1,4096}/gs : /.{1,6}/gs) ?? []) {
     notify('item/agentMessage/delta', { threadId: t.id, turnId, itemId: id, delta: chunk })
   }
@@ -461,6 +460,16 @@ async function runTurn(t, turnId, text, context = []) {
   const started = Date.now()
   notify('turn/started', { threadId: t.id, turn: { id: turnId, status: 'inProgress', error: null, items: [] } })
   userMessage(t, turnId, text, context)
+  if (text === 'fixture child idle') {
+    const threadId = t.id + '-child'
+    notify('thread/started', {
+      thread: { id: threadId, parentThreadId: t.id, agentRole: 'reader', agentNickname: 'Ada' },
+    })
+    for (const type of ['idle', 'active', 'idle', 'idle']) {
+      notify('thread/status/changed', { threadId, status: { type, ...(type === 'active' ? { activeFlags: [] } : {}) } })
+    }
+    notify('thread/closed', { threadId })
+  }
   let status = 'completed'
   let error = null
   try {
@@ -516,16 +525,13 @@ async function runTurn(t, turnId, text, context = []) {
         .split('\n')
         .filter((l) => word && l.includes(word))
       agentMessage(t, turnId, lines.length ? `recall: ${lines.join(' | ')}` : `recall: nothing about ${word}`)
+    } else if (text === '/fake-image') {
+      ;(await import('./fake-image.mjs')).codexImage(notify, t.id, turnId)
     } else {
       if (text.startsWith('/fake-reroute ')) {
         const to = text.split(' ')[1]
-        notify('model/rerouted', {
-          threadId: t.id,
-          turnId,
-          fromModel: t.model,
-          toModel: to,
-          reason: 'highRiskCyberActivity',
-        })
+        const change = { fromModel: t.model, toModel: to, reason: 'highRiskCyberActivity' }
+        notify('model/rerouted', { threadId: t.id, turnId, ...change })
         t.model = to
       }
       agentMessage(
@@ -571,6 +577,9 @@ rl.on('line', (line) => {
   if (msg.method.startsWith('thread/') || msg.method.startsWith('turn/')) {
     const { model = null, effort = null, developerInstructions = null } = msg.params ?? {}
     const record = { method: msg.method, model, effort, instructions: developerInstructions }
+    for (const key of ['sandbox', 'sandboxPolicy', 'approvalPolicy']) {
+      if (msg.params?.[key] !== undefined) record[key] = msg.params[key]
+    }
     if (msg.params?.collaborationMode) record.collaborationMode = msg.params.collaborationMode
     fs.appendFileSync(path.join(stateDir, 'rpc.jsonl'), JSON.stringify(record) + '\n')
   }

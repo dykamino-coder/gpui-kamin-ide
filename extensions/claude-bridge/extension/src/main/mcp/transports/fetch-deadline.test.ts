@@ -84,6 +84,56 @@ describe('Streamable HTTP request deadlines', () => {
     await expect(callHttpTool(ctx, 'remote', 'choose_icon', {})).resolves.toEqual({ content: [] })
   })
 
+
+  it('delivers progress before EOF and returns the matching reply without waiting for close', async () => {
+    const ctx = await mcpServer((body, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data:{"method":"notifications/progress","params":{"progress":1,"progressToken":1}}\r\n\r\n')
+      res.write('data: {"id":9,"result":"other"}\n\ndata: {"method":"ping","id":' + body.id + '}\n\n')
+      res.write('data: {"id":' + body.id + ',\r\ndata: "result":{"content":[{"type":"text","text":"✓"}]}}\r\n\r\n')
+    })
+    const progress = vi.fn()
+    ctx.onProgress = progress
+    const seen: string[] = []
+    ctx.handleServerMessage = (_id, msg) => { if (msg.method) seen.push(msg.method) }
+    const result = await callHttpTool(ctx, 'remote', 'fixture', {})
+    expect(result.content[0]?.text).toBe('✓')
+    expect(progress.mock.calls).toEqual([[]])
+    expect(seen).toEqual(['notifications/progress', 'ping'])
+  })
+
+  it('answers a server request over POST before the tool can return', async () => {
+    let stream!: import('node:http').ServerResponse
+    let response
+    const ctx = await mcpServer((body, res) => {
+      if (body.method) {
+        stream = res
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write('data: {"jsonrpc":"2.0","method":"ping","id":"server"}\n\n')
+      } else {
+        response = body
+        res.writeHead(202).end()
+        stream.end('data: {"id":1,"result":{"content":[]}}\n\n')
+      }
+    })
+    ctx.handleServerMessage = (_, msg, reply) => reply({ jsonrpc: '2.0', id: msg.id, result: {} })
+    await expect(callHttpTool(ctx, 'remote', 'fixture', {})).resolves.toEqual({ content: [] })
+    expect(response).toEqual({ jsonrpc: '2.0', id: 'server', result: {} })
+  })
+
+  it('refuses a closed event stream with no matching reply', async () => {
+    const ctx = await mcpServer((_body, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end('data: {"id":42,"result":{}}\n\n')
+    })
+    await expect(callHttpTool(ctx, 'remote', 'fixture', {})).rejects.toThrow(/reply/i)
+  })
+
+  it('marks a JSON-RPC error as a failed tool result', async () => {
+    const ctx = await mcpServer((body, res) => json(res, { id: body.id, error: { code: -1, message: 'failed' } }))
+    expect(await callHttpTool(ctx, 'remote', 'fixture', {})).toMatchObject({ isError: true })
+  })
+
   it('stops an SSE tool reply that falls silent past the idle deadline', async () => {
     const ctx = await mcpServer((_body, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })

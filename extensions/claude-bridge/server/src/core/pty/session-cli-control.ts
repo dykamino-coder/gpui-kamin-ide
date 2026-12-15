@@ -2,6 +2,7 @@ import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
 import type { PtySession } from '../types/pty'
 import { sendToClient, writeInputToSession } from './session-io'
+import { needsTerminalDelivery } from './terminal-delivery-policy'
 import { terminalDelivery } from './terminal-delivery'
 import {
   getSessionInputSnapshot,
@@ -24,17 +25,8 @@ import { replayLocalCommands } from './local-command-responses'
 
 const controls = new WeakMap<PtySession, SessionCliControl>()
 
-/** Text only the CLI's own input line understands: a slash command, an
- *  @-mention, a pasted image or an attachment path line, which the CLI expands.
- *  Such a message goes through the terminal on purpose, not as a fallback. */
-export function needsTerminalDelivery(text: string): boolean {
-  return (
-    /^\s*\//.test(text) ||
-    /(^|\s)@\S/.test(text) ||
-    /\[Image(?:\s|#|\])/.test(text) ||
-    /(?:^|\n)(?:\/|[A-Za-z]:[\\/])\S/.test(text)
-  )
-}
+export { needsTerminalDelivery } from './terminal-delivery-policy'
+
 export class SessionCliControl {
   readonly parser: ProgramStatusParser
   private osc: ProgramStatus | undefined
@@ -334,6 +326,12 @@ export class SessionCliControl {
     return this.lastPromptSubmission > 0 && this.turnSubmission === this.lastPromptSubmission
   }
 
+  /** A driver-owned startup panel can cover the prompt while the CLI is
+   * explicitly idle. Never infer this from a missing status or an empty queue. */
+  idleBeforeInput(): boolean {
+    return this.osc === 'idle' && !this.receivedUserInput && !this.modTurnWorking()
+  }
+
   pristinePrompt(): boolean {
     return !this.receivedUserInput && !this.busy() && this.osc !== 'error'
   }
@@ -358,7 +356,6 @@ export class SessionCliControl {
 
   snapshot(): void {
     const hasMod = !!this.mod?.healthy() && this.modReady
-    // Receipts by id: the mod's, or Bridge's own queue for a CLI without one.
     const receipts = this.mod ? hasMod : !!this.submissions
     sendToClient(this.session.ws, {
       type: 'session:submission',
@@ -378,7 +375,8 @@ export class SessionCliControl {
       hookDriven: true,
       isWorking,
       waiting,
-      promptReady,
+      // The chat queue accepts the first message while the terminal guard still waits for a composer.
+      promptReady: promptReady || (this.holdQueue && surface === 'busy' && this.pristinePrompt()),
       rawTitle: '',
       cliMod: hasMod,
     })
@@ -412,9 +410,9 @@ export class SessionCliControl {
 
   /** Escape addressed to this session, from the chat or from its console. A
    *  dialog or picker open in the console owns a console Escape. */
-  returnQueue(fromConsole: boolean): string[] {
+  returnQueue(fromConsole: boolean, warning?: string): string[] {
     if (fromConsole && (this.osc === 'blocked' || sessionInputPanelOpen(this.session))) return []
-    return this.submissions?.returnQueued() ?? []
+    return this.submissions?.returnQueued(warning) ?? []
   }
 
   /** A redraw is not a new dialog. State transitions and user input above

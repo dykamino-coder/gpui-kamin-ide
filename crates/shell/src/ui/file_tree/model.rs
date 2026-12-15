@@ -3,6 +3,7 @@
 use kamin_theme::Palette;
 use std::collections::{BTreeSet, HashMap};
 
+#[derive(Clone)]
 pub struct DirEntry {
     pub name: String,
     pub is_dir: bool,
@@ -71,6 +72,16 @@ pub fn cap_for(tree: &TreeState, dir: &str) -> usize {
 /// регистр диска у них может отличаться — сравнение «как есть» рвало
 /// выделение.
 pub fn same_path(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.is_ascii() && b.is_ascii() {
+        return a.len() == b.len()
+            && a.bytes().zip(b.bytes()).all(|(left, right)| {
+                left.eq_ignore_ascii_case(&right)
+                    || matches!((left, right), (b'/', b'\\') | (b'\\', b'/'))
+            });
+    }
     let norm = |s: &str| s.replace('/', "\\").to_lowercase();
     norm(a) == norm(b)
 }
@@ -144,4 +155,19 @@ pub fn flat_row_index(tree: &TreeState, root: &str, target: &str) -> Option<usiz
     }
     let mut idx = 0usize;
     walk(tree, root, target, &mut idx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_path;
+
+    #[test]
+    fn path_comparison_preserves_separators_and_unicode_lowercasing() {
+        assert!(same_path(r"C:\Project\README", "c:/project/readme"));
+        assert!(!same_path("a//b", "a/b"));
+        assert!(!same_path("a/b", "a/bc"));
+        assert!(same_path("K", "k"));
+        assert!(same_path(r"İ\ΟΣ", "i\u{307}/ος"));
+        assert!(!same_path("Straße", "STRASSE"));
+    }
 }

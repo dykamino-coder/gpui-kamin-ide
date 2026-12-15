@@ -4,7 +4,7 @@ import path from 'node:path'
 import v8 from 'node:v8'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { lastUuidIn, readLogEntries, seedUnifiedLog, UnifiedLog, wholeLinesEnd } from './unified-log'
+import { cutTornTail, lastUuidIn, readLogEntries, seedUnifiedLog, UnifiedLog, wholeLinesEnd } from './unified-log'
 
 let dir = ''
 beforeEach(() => {
@@ -84,10 +84,22 @@ describe('unified log scans read in chunks', () => {
       spy.mockRestore()
     }
   })
+  it('reads only the trailing byte to locate the end of a complete journal', () => {
+    const file = path.join(dir, 'complete.jsonl')
+    fs.writeFileSync(file, row('complete', {}, 120_000) + '\n')
+    const size = fs.statSync(file).size
+    const read = vi.spyOn(fs, 'readSync')
+    try {
+      expect(wholeLinesEnd(file)).toBe(size)
+      expect(read).toHaveBeenCalledExactlyOnceWith(expect.any(Number), expect.any(Buffer), 0, 1, size - 1)
+    } finally {
+      read.mockRestore()
+    }
+  })
   it('completes short reads before finding the final newline', () => {
     const file = path.join(dir, 'short.jsonl')
     const text = row('tail') + '\n'
-    fs.writeFileSync(file, text)
+    fs.writeFileSync(file, text + 'partial tail')
     const read = fs.readSync.bind(fs)
     const spy = vi
       .spyOn(fs, 'readSync')
@@ -95,9 +107,24 @@ describe('unified log scans read in chunks', () => {
         read(fd, buffer, offset, Math.min(length, 3), position)) as typeof fs.readSync)
     try {
       expect(wholeLinesEnd(file)).toBe(Buffer.byteLength(text))
+      cutTornTail(file)
+      expect(fs.statSync(file).size).toBe(Buffer.byteLength(text))
     } finally {
       spy.mockRestore()
     }
+  })
+  it('repairs a multi-window torn record without loading the complete journal', () => {
+    const file = path.join(dir, 'torn.jsonl')
+    const prefix = row('complete', {}, 120_000) + '\n'
+    fs.writeFileSync(file, prefix + 'x'.repeat(150_000))
+    const reads = vi.spyOn(fs, 'readFileSync')
+    try {
+      cutTornTail(file)
+      expect(reads).not.toHaveBeenCalled()
+    } finally {
+      reads.mockRestore()
+    }
+    expect(fs.readFileSync(file, 'utf8')).toBe(prefix)
   })
   it('finds the last main-chain uuid behind side chains, usage rows and lines over a chunk', () => {
     const file = path.join(dir, 'a.jsonl')

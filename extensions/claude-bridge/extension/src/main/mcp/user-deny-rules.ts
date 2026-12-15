@@ -10,7 +10,8 @@
 // NotebookEdit and files named by shell commands) and `Edit(path)` every
 // change. Bash/PowerShell rules see every part of a compound command.
 
-import fs from 'node:fs'
+import { readDenyRulesFromFile } from './user-deny-settings'
+export { clearUserDenyRuleCache } from './user-deny-settings'
 import os from 'node:os'
 import path from 'node:path'
 import {
@@ -30,12 +31,6 @@ export interface UserDenyOptions {
   settingsFiles?: readonly string[]
 }
 
-interface CacheEntry {
-  mtimeMs: number
-  size: number
-  rules: readonly string[]
-}
-
 interface DenyRule {
   raw: string
   tool: string
@@ -51,7 +46,6 @@ interface FileAccess {
   kind: FileAccessKind
 }
 
-const fileCache = new Map<string, CacheEntry>()
 const BRIDGE_PREFIX = 'mcp__bridge__'
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LspDiagnostics', 'LspHover', 'LspDefinition', 'LspReferences'])
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
@@ -65,29 +59,6 @@ const PARAMETER_RULE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([\s\S]*)$/
 /** Strip the Bridge MCP namespace so `Read` and `mcp__bridge__Read` match identically. */
 function normalizeToolName(name: string): string {
   return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name
-}
-
-function readDenyRulesFromFile(filePath: string): readonly string[] {
-  let stat: fs.Stats
-  try {
-    stat = fs.statSync(filePath)
-  } catch {
-    fileCache.delete(filePath)
-    return []
-  }
-  const cached = fileCache.get(filePath)
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.rules
-  let rules: string[] = []
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as { permissions?: { deny?: unknown } }
-    if (Array.isArray(parsed?.permissions?.deny)) {
-      rules = parsed.permissions.deny.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
-    }
-  } catch {
-    rules = []
-  }
-  fileCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, rules })
-  return rules
 }
 
 /** `/path` anchor per Claude Code: user settings -> `~/.claude`, project settings -> cwd, other files -> their folder. */
@@ -111,9 +82,11 @@ function collectDenyRules(cwd: string | undefined, homeDir: string, options?: Us
   ]
   const rules: DenyRule[] = []
   for (const file of files) {
+    const entries = readDenyRulesFromFile(file)
+    if (!entries.length) continue
     const anchorDir = anchorFor(file, cwd, homeDir)
     const fromFile: DenyRule[] = []
-    for (const raw of readDenyRulesFromFile(file)) {
+    for (const raw of entries) {
       const rule = parseRule(raw.trim(), anchorDir)
       if (!rule) continue
       const negated = rule.specifier?.trim().startsWith('!') ? negationPattern(rule.specifier) : null
@@ -326,9 +299,4 @@ export function userReadDenyFilter(cwd?: string, options?: UserDenyOptions): ((f
     cache.set(file, denied)
     return denied
   }
-}
-
-/** Clear the settings file stat cache (intended for tests). */
-export function clearUserDenyRuleCache(): void {
-  fileCache.clear()
 }

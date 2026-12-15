@@ -40,7 +40,7 @@ vi.mock('kaminide', () => ({
     onDidChangeSessions: () => ({ dispose() {} }),
   },
 }))
-vi.mock('@kaminide/host-compat', () => ({ ipcMain: { on: vi.fn() } }))
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: { removeListener: vi.fn(), on: vi.fn() } }))
 vi.mock('./main/ws/connection-manager', () => ({
   ConnectionManager: class {
     status = 'disconnected'
@@ -217,6 +217,23 @@ describe('BR-04 native child respawn', () => {
     const second = child(2)
     expect(second.tm.getActiveTabId()).toBe(selected)
     expect(second.tm.size).toBe(2)
+    expect(second.tm.isDormant(selected)).toBe(false)
+    expect(second.tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('connects a dormant chat selected through a second native row during restart', () => {
+    const b = { ...fixture.active, id: 'native-b', metadata: { bridge: { conversationId: 'conversation-b' } } }
+    const alias = { ...b, id: 'native-alias' }
+    fixture.sessions.push(b, alias)
+    const first = child(1)
+    vi.advanceTimersByTime(4000)
+    const tab = first.tm.listTabs().find(t => t.conversationId === 'conversation-b')!
+    first.bridge.dispose()
+    fixture.active = alias
+    const second = child(2)
+    expect(second.tm.size).toBe(2)
+    expect(second.tm.getActiveTabId()).toBe(tab.id)
+    expect(second.tm.getConnection(tab.id)!.connect).toHaveBeenCalledTimes(1)
   })
 
   it('does not revive a disconnected native session', () => {
@@ -244,6 +261,22 @@ describe('BR-04 native child respawn', () => {
 })
 
 describe('BR-05A warm pool after a respawn', () => {
+  it('reserves the four background slots for distinct chats even with legacy aliases', () => {
+    for (const [i, id] of ['a', 'b', 'b', 'b', 'c', 'd', 'e', 'f'].entries()) {
+      fixture.sessions.push({
+        ...fixture.active, id: `row-${i}`, lastOpened: 100 - i,
+        metadata: { bridge: { conversationId: `conversation-${id}` } },
+      })
+    }
+    const { tm } = child(1)
+    vi.advanceTimersByTime(4000)
+    expect(tm.listTabs().map(t => t.conversationId)).toEqual(['a', 'b', 'c', 'd', 'e'].map(id => `conversation-${id}`))
+    for (const tab of tm.listTabs().slice(1)) {
+      expect(tm.isDormant(tab.id)).toBe(true)
+      expect(tm.getConnection(tab.id)!.connect).not.toHaveBeenCalled()
+    }
+  })
+
   it('restores the tab set without growing it or reviving a closed session', () => {
     for (const n of ['b', 'c', 'd', 'e', 'f', 'g']) {
       fixture.sessions.push({

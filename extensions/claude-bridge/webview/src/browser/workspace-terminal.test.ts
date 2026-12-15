@@ -53,6 +53,37 @@ describe('browser projection of host-owned file-panel terminal', () => {
     expect(f.postMessage.mock.calls).toEqual([[{ kind: 'send', channel: 'workspace:terminal-sync', args: ['chat'] }]])
   })
 
+  it('keeps new output behind a replacing snapshot while the old parser is busy', async () => {
+    const f = fixture()
+    const write = vi.spyOn(f.terminal, 'write')
+    f.snapshot()
+    f.event('pty:data', { ptyId: 'existing', sequence: 11, data: 'old' })
+    f.snapshot({ sequence: 12, screen: 'current' })
+    f.event('pty:data', { ptyId: 'existing', sequence: 13, data: '-after' })
+    await vi.waitFor(() => expect(f.onIdentity.mock.lastCall).toEqual(['existing']))
+    await flush(f.terminal)
+    expect(f.terminal.buffer.active.getLine(0)?.translateToString(true)).toBe('current-after')
+    expect(write.mock.calls.filter(([s]) => s === '-after')).toHaveLength(1)
+  })
+
+  it('drops an old shell exit waiting behind a newer screen', async () => {
+    const f = fixture()
+    f.snapshot()
+    f.event('pty:exit', { ptyId: 'existing', sequence: 11, exitCode: 7 })
+    f.snapshot({ ptyId: 'other', sequence: 1, screen: 'new' })
+    await vi.waitFor(() => expect(f.onIdentity.mock.lastCall).toEqual(['other']))
+    await flush(f.terminal)
+    expect(f.terminal.buffer.active.getLine(1)?.translateToString(true)).toBe('')
+  })
+
+  it('coalesces a burst of superseded snapshots instead of parsing every screen', async () => {
+    const f = fixture()
+    const reset = vi.spyOn(f.terminal, 'reset')
+    for (let i = 1; i <= 80; i++) f.snapshot({ sequence: i, screen: 'state-' + i })
+    await vi.waitFor(() => expect(f.terminal.buffer.active.getLine(0)?.translateToString(true)).toBe('state-80'))
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
   it('reconnect requests only a private snapshot and unmount never kills a shell', async () => {
     const f = fixture()
     f.snapshot(); f.disconnect()
@@ -67,6 +98,22 @@ describe('browser projection of host-owned file-panel terminal', () => {
     expect(f.postMessage.mock.calls.every(([frame]) => frame.channel === 'workspace:terminal-sync')).toBe(true)
     expect(f.ptySpawn).not.toHaveBeenCalled()
     expect(f.ptyKill).not.toHaveBeenCalled()
+  })
+
+  it('reports a missing shell after reconnect without recreating it', async () => {
+    const f = fixture()
+    f.snapshot()
+    await vi.waitFor(() => expect(f.onIdentity.mock.lastCall).toEqual(['existing']))
+    f.disconnect()
+    f.event('bridge:reconnected')
+    f.event('workspace:terminal-state', null, 'chat')
+    await flush(f.terminal)
+    await flush(f.terminal)
+    const lines = Array.from({ length: 5 }, (_, i) => f.terminal.buffer.active.getLine(i)?.translateToString(true))
+    expect(lines).toContain('[Terminal no longer available. Select a shell to start again.]')
+    expect(lines).toContain('host-history')
+    expect(f.ptySpawn).not.toHaveBeenCalled()
+    expect(f.onIdentity.mock.lastCall).toEqual([null])
   })
 
   it('creates once on first empty mount, recovers a lost reply and never retries on reconnect', async () => {

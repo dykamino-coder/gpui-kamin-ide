@@ -44,6 +44,33 @@ describe('skills:list cache invalidation', () => {
     return await handler({ sender: { send: () => {} } }, ...args) as T
   }
 
+  it.each([true, false])('isolates project changes with an unfinished scan: %s', async pending => {
+    await invoke('skills:create', 'first', 'First')
+    const first = invoke<{ name: string }[]>('skills:list')
+    if (!pending) await first
+    project = path.join(root, 'another')
+    const [a, b] = await Promise.all([first, invoke('skills:list')])
+    expect(a.map(row => row.name)).toEqual(['first'])
+    expect(b).toEqual([])
+    expect(await invoke('skills:list')).toEqual([])
+  })
+
+  it('keeps simultaneous command reads bounded while preserving every entry', async () => {
+    const dir = path.join(project, '.claude', 'commands')
+    fs.mkdirSync(dir, { recursive: true })
+    for (let i = 0; i < 128; ++i) fs.writeFileSync(path.join(dir, i + '.md'), 'Command ' + i)
+    const read = fs.promises.readFile.bind(fs.promises)
+    let active = 0, peak = 0
+    vi.spyOn(fs.promises, 'readFile').mockImplementation((async (p: string, encoding: 'utf8') => {
+      if (path.dirname(p) !== dir) return read(p, encoding)
+      peak = Math.max(peak, ++active)
+      try { return await read(p, encoding) } finally { active-- }
+    }) as typeof read)
+    expect(await invoke('skills:list')).toHaveLength(128)
+    expect(peak).toBeGreaterThan(1)
+    expect(peak).toBeLessThanOrEqual(16)
+  })
+
   it('refreshes immediately after create and delete instead of serving the 30s cache', async () => {
     expect(await invoke<any[]>('skills:list')).toEqual([])
 

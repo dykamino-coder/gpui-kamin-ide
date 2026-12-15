@@ -12,8 +12,9 @@ export function enrichTreeWithTabs(tree: any[], tabManager: TabManager): any[] {
 
   function enrich(nodes: any[]): any[] {
     const result: any[] = []
-    for (const node of nodes) {
-      const tab = sessionMap.get(node.id)
+    for (const source of nodes) {
+      const tab = sessionMap.get(source.id)
+      const node = { ...source }
       if (tab && node.type === 'session') {
         node.id = tab.id
         node.label = tab.label

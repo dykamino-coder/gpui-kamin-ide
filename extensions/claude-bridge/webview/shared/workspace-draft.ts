@@ -13,6 +13,7 @@ export const emptyDraft = (): WorkspaceDraft => ({ text: '', attachments: [] })
 /** A draft that crossed a boundary (a page, a server receipt, a store), checked
  *  against the contract, and what of it could not be kept. */
 export interface CheckedDraft { draft: WorkspaceDraft; unrestored: string[] }
+export interface RefusalRestore extends CheckedDraft { id: string }
 
 /** The one check of a composer draft for every host and page. The contract is
  *  strict: an attachment needs its path, name and ext, and a preview only of an
@@ -24,6 +25,7 @@ export function draftOf(value: unknown): CheckedDraft | undefined {
   const { text, attachments } = value as { text?: unknown; attachments?: unknown }
   if (typeof text !== 'string') return undefined
   const kept: WorkspaceDraft['attachments'] = []
+  const paths = new Set<string>()
   const unrestored: string[] = []
   for (const item of Array.isArray(attachments) ? attachments : []) {
     if (!validAttachment(item)) {
@@ -31,7 +33,8 @@ export function draftOf(value: unknown): CheckedDraft | undefined {
       continue
     }
     const { path, name, ext, dataUri } = item
-    if (kept.some(a => a.path === path)) continue
+    if (paths.has(path)) continue
+    paths.add(path)
     kept.push({ path, name, ext, ...(dataUri === undefined ? {} : { dataUri }) })
   }
   return { draft: { text, attachments: kept }, unrestored }
@@ -41,7 +44,7 @@ export function draftOf(value: unknown): CheckedDraft | undefined {
 export function validAttachment(item: unknown): item is WorkspaceDraft['attachments'][number] {
   const { path, name, ext, dataUri } = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
   return typeof path === 'string' && !!path && typeof name === 'string' && typeof ext === 'string' &&
-    (dataUri === undefined || (typeof dataUri === 'string' && dataUri.startsWith('data:image/')))
+    (dataUri === undefined || hasImageDataPrefix(dataUri))
 }
 
 /** How a draft notice names an attachment it could not keep. */
@@ -86,4 +89,9 @@ export function messageTooLarge(text: string, limit: number | undefined): string
   if (bytes <= limit) return undefined
   return `Not sent: ${formatBytes(bytes)}, the limit is ${formatBytes(limit)}. ` +
     'Your text is still in the input: shorten it, or save it to a file and give the agent its path.'
+}
+
+/** Cheap classification for both clients. Renderers still validate the payload. */
+export function hasImageDataPrefix(value: unknown): boolean {
+  return typeof value === 'string' && value.startsWith('data:image/')
 }

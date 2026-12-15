@@ -173,5 +173,8 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
   })
 
   // ─── MCP official registry ───
-  ipcMain.handle('mcp:registry-list', () => listMcpRegistry())
+  // Share only in-flight reads. A subsequent refresh always starts a new listing.
+  let listing: ReturnType<typeof listMcpRegistry> | undefined
+  ipcMain.handle('mcp:registry-list', () =>
+    listing ??= listMcpRegistry().finally(() => { listing = undefined }))
 }

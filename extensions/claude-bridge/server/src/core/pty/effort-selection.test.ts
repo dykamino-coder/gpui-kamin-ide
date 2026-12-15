@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computeProjectSlug } from '../conversation/native-paths'
 
 // Isolated data/transcript directories; never reads the owner profile.
 const holder = vi.hoisted(() => ({ dataDir: '' }))
@@ -45,7 +46,7 @@ describe('INC-2026-0099: выбранный эффорт переживает р
   function transcript(rows: object[]): string {
     const settingsDir = path.join(home, '.claude', 'bridge-sessions', 'token_x', 'sess-1')
     fs.mkdirSync(settingsDir, { recursive: true })
-    const slugDir = path.join(home, '.claude', 'projects', path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const slugDir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(slugDir, { recursive: true })
     fs.writeFileSync(path.join(slugDir, `${CONV}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
     return settingsDir
@@ -115,7 +116,7 @@ it('retains a valid choice when a newer transcript names an unsupported effort',
 it('reads a truncated JSONL tail past invalid/non-assistant rows without changing model recovery', async () => {
   const mod = await fresh()
   const settingsDir = path.join(home, 'transcript')
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
+  const slug = computeProjectSlug(settingsDir)
   const jsonl = path.join(home, '.claude', 'projects', slug, `${CONV}.jsonl`)
   fs.mkdirSync(path.dirname(jsonl), { recursive: true })
   fs.writeFileSync(

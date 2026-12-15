@@ -69,6 +69,32 @@ beforeEach(() => {
 })
 
 describe('teammate lifecycle from wire entries', () => {
+  it('keeps both launches when receipts rename them to the same label', () => {
+    const rows = [agentCall('one'), agentCall('two'),
+      asyncLaunch('worker', 'toolu_one', 'first'), asyncLaunch('worker', 'toolu_two', 'second')]
+    parseAgentEntries(TAB, rows)
+    parseAgentEntries(TAB, rows)
+    expect(panel().active.solo.map(a => a.name)).toEqual(['worker', 'worker (2)'])
+    parseAgentEntries(TAB, [taskNotification('second', 'completed')])
+    expect(panel().active.solo.map(a => a.agentId)).toEqual(['first'])
+    expect(panel().completed.solo.map(a => a.agentId)).toEqual(['second'])
+  })
+
+  it('does not replace a standalone worker when a team launches a namesake', () => {
+    parseAgentEntries(TAB, [agentCall('worker'), agentCall('worker', 'review', 'toolu_peer')])
+    expect(panel().active.count).toBe(2)
+    parseAgentEntries(TAB, [idle('worker')])
+    expect(panel().active.count).toBe(2)
+    expect(panel().completed.count).toBe(0)
+  })
+
+  it('does not use quoted launch metadata in the answer to rename or redirect a child', () => {
+    const reply = asyncLaunch('reader', 'toolu_reader', 'unused')
+    reply.message.content[0].content = 'Report with name: wrong\nagent_id: wrong\nExample Async agent launched\nagentId: example\nagentId: real-file'
+    parseAgentEntries(TAB, [agentCall('reader'), reply])
+    expect(panel().completed.solo.map(a => [a.name, a.agentId])).toEqual([['reader', 'real-file']])
+  })
+
   it('a spawned teammate is running, not done, until its idle notification', () => {
     parseAgentEntries(TAB, [agentCall('alpha', 'br25'), spawnEcho('alpha')])
     expect(statusOf('alpha')).toBe('running')
@@ -138,6 +164,21 @@ describe('teammate lifecycle from wire entries', () => {
     expect(statusOf('worker')).toBe('running')
     parseAgentEntries(TAB, [taskNotification('agent-42', 'completed')])
     expect(statusOf('worker')).toBe('done')
+  })
+
+  it('matches late results across replay completion and archives each spawn once, newest first', () => {
+    const finish = (name: string) => ({
+      type: 'user', uuid: 'r-' + name, timestamp: ts(),
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_' + name, content: 'ok' }] },
+    })
+    parseAgentEntries(TAB, [agentCall('one'), finish('one'), agentCall('two'), finish('two'), agentCall('late')])
+    markAllAgentsExited(TAB)
+    expect(tabAgentHistory.value.get(TAB)?.map(a => a.name)).toEqual(['two', 'one'])
+    parseAgentEntries(TAB, [finish('late')])
+    expect(statusOf('late')).toBe('done')
+    markAllAgentsExited(TAB)
+    expect(tabAgentHistory.value.get(TAB)?.map(a => a.name)).toEqual(['late', 'two', 'one'])
+    expect(tabAgentTrees.value.get(TAB)?.pendingAgentCalls.size).toBe(0)
   })
 
   it('a blocking subagent completes on its tool_result', () => {

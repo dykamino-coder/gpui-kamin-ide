@@ -40,6 +40,7 @@ pub struct Endpoint {
     shared: Mutex<Shared>,
     /// Serialized frames for the IO thread, in send order.
     outbox: Sender<String>,
+    wake: Option<smol::channel::Sender<()>>,
     /// Bytes in `outbox` not yet written; the IO thread subtracts what it sends.
     queued: Arc<AtomicUsize>,
     limit: usize,
@@ -65,10 +66,23 @@ impl Endpoint {
         Self {
             shared: Mutex::new(Shared::default()),
             outbox,
+            wake: None,
             queued: Arc::default(),
             limit,
             on_event,
             on_host_request,
+        }
+    }
+
+    pub(crate) fn with_wake(mut self, wake: smol::channel::Sender<()>) -> Self {
+        self.wake = Some(wake);
+        self
+    }
+
+    pub(crate) fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            // A full channel already has a wake pending for this batch.
+            let _ = wake.try_send(());
         }
     }
 
@@ -145,7 +159,9 @@ impl Endpoint {
         self.outbox.send(text).map_err(|_| {
             self.queued.fetch_sub(size, Ordering::AcqRel);
             "kamin-host connection lost".to_string()
-        })
+        })?;
+        self.wake();
+        Ok(())
     }
     pub(crate) fn cancel(&self, id: u64) {
         self.shared.lock().unwrap().pending.remove(&id);

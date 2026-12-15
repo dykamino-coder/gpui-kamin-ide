@@ -11,9 +11,10 @@ export const SEND_WINDOW = 8
 /** Live frames waiting behind a stalled view. Past this the view is not
  * keeping up: the rest goes to the transport, whose bounded buffer ends it. */
 export const MAX_WAITING = 4096
-/** Snapshot frames stay well under the transport's 16 MiB frame limit. */
+/** Budget for the UTF-8 entries array. A single oversized record travels alone. */
 export const FRAME_BUDGET = 4 * 1024 * 1024
-export const FRAME_ENTRIES = 100
+// Fit the default getViewSnapshot window in one render when its bytes allow.
+export const FRAME_ENTRIES = 200
 
 type Waiting = { frame: HostFrame; done: (ok: boolean) => void } | { frames: Iterator<HostFrame>; each?: (ok: boolean) => void }
 type Item = { frame: HostFrame; done?: (ok: boolean) => void; each?: (ok: boolean) => void }
@@ -89,16 +90,16 @@ export class ViewOutbox {
 /** Splits entries into frames by count and by serialized size. */
 export function* entryFrames(entries: readonly unknown[], frame: (slice: unknown[]) => HostFrame): Generator<HostFrame> {
   let slice: unknown[] = []
-  let bytes = 0
+  let bytes = 2 // array brackets
   for (const entry of entries) {
-    const size = JSON.stringify(entry)?.length ?? 4
-    if (slice.length && (slice.length >= FRAME_ENTRIES || bytes + size > FRAME_BUDGET)) {
+    const size = Buffer.byteLength(JSON.stringify(entry) ?? 'null')
+    if (slice.length && (slice.length >= FRAME_ENTRIES || bytes + 1 + size > FRAME_BUDGET)) {
       yield frame(slice)
       slice = []
-      bytes = 0
+      bytes = 2
     }
+    bytes += size + (slice.length ? 1 : 0)
     slice.push(entry)
-    bytes += size
   }
   if (slice.length) yield frame(slice)
 }

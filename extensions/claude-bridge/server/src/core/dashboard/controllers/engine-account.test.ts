@@ -77,7 +77,7 @@ describe('registered engine administration drivers', () => {
       ['fixture-device', 'toString'],
       ['fixture-device', ''],
       ['', 'start'],
-      ['antigravity', 'login'],
+      ['antigravity', 'start'],
     ]) {
       await expect(launchEngineCommand(id!, command!, f.registry)).rejects.toThrow(/Unknown/)
     }

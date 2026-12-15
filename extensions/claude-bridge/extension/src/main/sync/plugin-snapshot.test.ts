@@ -13,6 +13,7 @@ vi.mock('../plugin-helpers', () => ({
 vi.mock('../plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
 vi.mock('./plugin-modules', () => ({ collectPluginModuleTree: async () => undefined }))
 
+import { createResourceBudget } from '../../../../server/src/shared/component-limits'
 import { buildPluginSnapshots } from './plugin-snapshot'
 import { readEntrypointMd } from './sync-client'
 
@@ -162,4 +163,48 @@ it('publishes the other plugins when one plugin fails', async () => {
   const snapshots = await buildPluginSnapshots(base)
   expect(Object.keys(snapshots)).toEqual(['good@local'])
   expect(snapshots['good@local']!.commands?.['inline.md']).toContain('GOOD')
+})
+
+it('does not discover or publish dependency skills and reads each owned entrypoint once', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-plugin-deps-'))
+  roots.push(base)
+  mocks.enabled.mockResolvedValue([{ key: 'p@local', name: 'p', marketplace: 'local', installPath: base }])
+  mocks.manifest.mockResolvedValue({ name: 'p' })
+  for (const name of ['mine', 'node_modules/other', 'mine/node_modules/another']) {
+    fs.mkdirSync(path.join(base, 'skills', name), { recursive: true })
+    fs.writeFileSync(path.join(base, 'skills', name, 'SKILL.md'), name)
+  }
+  const read = vi.spyOn(fs.promises, 'open')
+  const list = vi.spyOn(fs.promises, 'readdir')
+  const snapshot = (await buildPluginSnapshots(base))['p@local']!
+  expect(Object.keys(snapshot.skills!)).toEqual(['mine/SKILL.md'])
+  expect(list.mock.calls.filter(([dir]) => String(dir).includes('node_modules'))).toHaveLength(0)
+  expect(read.mock.calls.filter(([file]) => String(file).endsWith('SKILL.md'))).toHaveLength(1)
+})
+
+it('keeps enabled plugin order when a later plugin finishes first', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-plugin-order-'))
+  roots.push(base)
+  const keys = ['z', 'a']
+  for (const name of keys) {
+    const folder = path.join(base, name, 'skills', name)
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'SKILL.md'), name)
+    fs.writeFileSync(path.join(folder, 'ref.txt'), 'ref')
+  }
+  mocks.enabled.mockResolvedValue(keys.map(name => ({
+    key: name + '@local', name, marketplace: 'local', installPath: path.join(base, name),
+  })))
+  let release!: () => void
+  const second = new Promise<void>(resolve => { release = resolve })
+  mocks.manifest.mockImplementation(async (_root: string, name: string) => {
+    if (name === 'z') await second
+    // Inline commands are materialized after this plugin's files have been collected.
+    return { name, commands: { done: { get content() { release(); return 'READY' } } } }
+  })
+  const plugins = await buildPluginSnapshots(base, createResourceBudget(3, 1))
+  expect(Object.keys(plugins)).toEqual(['z@local', 'a@local'])
+  expect(plugins['z@local']!.skills['z/ref.txt']).toBe('ref')
+  expect(plugins['a@local']!.skills['a/ref.txt']).toBeUndefined()
+  expect(plugins['a@local']!.skills['a/SKILL.md']).toContain('a')
 })

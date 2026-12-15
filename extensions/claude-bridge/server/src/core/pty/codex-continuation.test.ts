@@ -122,7 +122,20 @@ describe('codex thread history of the other engines turns', () => {
   it('writes into the thread the joining session has open, before its first turn, without running one', async () => {
     const { proc, host } = setup()
     host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
-    expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+    const timings = { nativePrepareMs: 12 }
+    expect(await codexContinuation.syncOpen!(target, conversation(), { ...context, timings })).toEqual({
+      kind: 'delivered',
+    })
+    expect(Object.keys(timings).sort()).toEqual([
+      'nativeAckMs',
+      'nativeDispatchMs',
+      'nativeIndexMs',
+      'nativePrepareMs',
+      'nativeReadMs',
+      'nativeWriteMs',
+    ])
+    expect(timings.nativePrepareMs).toBeGreaterThanOrEqual(12)
+    expect(Object.values(timings).every((ms) => Number.isInteger(ms) && ms >= 0)).toBe(true)
     expect(proc.requests('thread/inject_items')).toEqual([
       { threadId: 'thread-1', items: codexItems(conversation(), undefined, true) },
     ])
@@ -131,6 +144,33 @@ describe('codex thread history of the other engines turns', () => {
     expect(proc.requests('thread/unsubscribe')).toEqual([])
     expect(proc.requests('turn/start')).toEqual([])
     expect(codexContinuation.sync).toBeTypeOf('function')
+    expect(codexContinuation.batchUntilReply).toBe(true)
+  })
+
+  it('splits encoding from acknowledgement and accumulates each batch once', async () => {
+    const { host } = setup()
+    const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
+    let now = 100
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const request = host.rpc.request.bind(host.rpc)
+    const rpc = vi.spyOn(host.rpc, 'request').mockImplementation(((method: string, params: unknown) => {
+      if (method !== 'thread/inject_items') return request(method, params)
+      now += 3
+      return Promise.resolve().then(() => {
+        now += 120
+        return {}
+      })
+    }) as typeof host.rpc.request)
+    try {
+      const timings = {}
+      for (let i = 0; i < 2; i++) await codexContinuation.syncOpen!(target, conversation(), { ...context, timings })
+      expect(timings).toMatchObject({ nativeDispatchMs: 6, nativeAckMs: 240, nativeWriteMs: 246 })
+      expect(timings).not.toHaveProperty('nativeRecoveryMs')
+    } finally {
+      rpc.mockRestore()
+      clock.mockRestore()
+      detach()
+    }
   })
 
   it('writes into the app-server that holds the thread after the terminal replaced the current one', async () => {
@@ -392,7 +432,11 @@ it('confirms delivery without duplicating when thread/inject_items times out aft
   }) as typeof host.rpc.request)
   const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
   try {
-    expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+    const timings = {}
+    expect(await codexContinuation.syncOpen!(target, conversation(), { ...context, timings })).toEqual({
+      kind: 'delivered',
+    })
+    expect(timings).toHaveProperty('nativeRecoveryMs')
     expect(injectCalls).toBe(1)
     // A subsequent retry also sees every durable receipt and injects nothing.
     expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })

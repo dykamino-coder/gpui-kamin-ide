@@ -20,6 +20,12 @@ describe('stored prompts', () => {
     expect(storesPrompt(stored!, normalizePrompt('LIVE-164 item1c: reply with one word: beta'))).toBe(true)
   })
 
+  it('does not settle a different message with the same long beginning or a quotation', () => {
+    const text = 'repeat '.repeat(45) + 'first'
+    expect(storesPrompt(promptRow(row(text + ' change'))!, normalizePrompt(text))).toBe(false)
+    expect(storesPrompt(promptRow(row('quoted: ' + text))!, normalizePrompt(text))).toBe(false)
+  })
+
   it('leaves text without the wrapper as typed', () => {
     expect(promptRow(row('a  <pasted_content> b'))?.text).toBe('a <pasted_content> b')
   })

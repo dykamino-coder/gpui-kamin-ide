@@ -51,7 +51,7 @@ vi.mock('kaminide', () => {
   return { sessions }
 })
 vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
+  ipcMain: { removeListener: vi.fn(), on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
 }))
 vi.mock('./main/ws/connection-manager', () => ({
   ConnectionManager: class {
@@ -219,4 +219,26 @@ it('a message that is not the draft (typed elsewhere, a different text) leaves t
   expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, '/rename', 'sub-5'])).toBe(true)
   expect(draft(first.tab)).toBe('unrelated draft')
   expect(draft(start().tab)).toBe('unrelated draft')
+})
+it('Escape saves original drafts before dismissal, once even with two views and a failed first save', () => {
+  const { tab, drafts, submissions } = start()
+  const attachment = { path: 'C:/shots/one.png', name: 'one.png', ext: 'png' }
+  for (const id of ['one', 'two']) {
+    const source = { text: id, attachments: [attachment] }
+    acceptSent(submissions, drafts, 'pty-submit-text', [tab, id + '\n' + attachment.path, id, source])
+    submissions.observe({ kind: 'event', channel: 'session:submission', args: [tab, { id, state: 'fallback' }] })
+    expect(submissions.submissionDraft(tab, id)).toEqual(source)
+  }
+  type(tab, 'next')
+  const escape = (store: NativeDrafts) => acceptSent(submissions, store, 'session:escape', [tab, ['one', 'two', 'one'], 'restore'])
+  expect(escape({ ...drafts, returnQueue: () => false })).toBe(true)
+  expect(draft(tab)).toBe('next')
+  expect(submissions.submissionDraft(tab, 'one', true)).toBeDefined()
+  expect(escape(drafts)).toBe(true)
+  expect(escape(drafts)).toBe(true)
+  expect(submissions.submissionDraft(tab, 'one', true)).toBeUndefined()
+  expect(k.handlers.get('workspace:draft:get')!({}, tab)).toMatchObject({
+    value: { text: 'one\ntwo\nnext', attachments: [attachment] },
+  })
+  submissions.flush()
 })

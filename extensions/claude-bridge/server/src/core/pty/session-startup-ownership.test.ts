@@ -70,8 +70,6 @@ vi.mock('./session-manager', () => ({
   countUserSessions: () => 0,
   restartWithEffort: h.restartEffort,
   restartWithModel: h.restartModel,
-  // One restart for every engine (engine-driver.ts changeSettings); the
-  // assertions below name the change it carries.
   restartWithSettings: (id: string, s: { model: string | null; effort: string | null }, ...rest: unknown[]) =>
     s.model !== h.sessions.get(id)?.model
       ? h.restartModel(id, s.model, ...rest)
@@ -80,7 +78,7 @@ vi.mock('./session-manager', () => ({
   getSessionTree: () => [],
   deleteSessionByConversationId: h.deleteData,
 }))
-// Inert boundaries for the opt-in real PTY test. No user settings/provider.
+vi.mock('./session-ws-agent', { spy: true })
 vi.mock('./mcp-tasks', () => ({
   mcpIdentity: async () => ({ id: 'synthetic-endpoint', token: 'synthetic-endpoint-token' }),
   startMcpTaskDelivery: vi.fn(),
@@ -106,7 +104,7 @@ vi.mock('./session-resume-helpers', () => ({
   findOrRecreateSettingsDir: () => h.root,
   xbasename: (value: string) => path.basename(value),
   repairTranscriptForResume: vi.fn(),
-  resolveNewestInChain: () => null,
+  resolveNewestInChain: async () => null,
   lastModelEntryForResume: () => null,
   lastEffortEntryForResume: () => null,
 }))
@@ -126,6 +124,7 @@ vi.mock('./session-io', () => ({
   attachStartupAutoResponder: vi.fn(),
   attachOutputDebounce: vi.fn(),
   clearInputThrottle: vi.fn(),
+  closeTerminalQueue: vi.fn(),
 }))
 vi.mock('../proxy/native-mitm', () => ({ startNativeMitm: vi.fn() }))
 vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () => ({ enabled: false }) }))
@@ -136,6 +135,7 @@ import { RestartFailedError } from './session-restart-error'
 import { attachSessionWebSocket, getSessionWs } from './session-ws'
 import { SessionCliControl } from './session-cli-control'
 import { sendToClient } from './session-io'
+import { sendAgentPreferences } from './session-ws-agent'
 import { cancelEndedSessionTasks } from './mcp-tasks'
 import { completeSessionEnd } from '../hooks/session-end'
 class Socket extends EventEmitter {
@@ -224,6 +224,19 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     expect(h.restartModel).toHaveBeenCalledExactlyOnceWith(initial.id, 'last-pick', socket, 'tester', 'token')
     expect(h.destroy).not.toHaveBeenCalled()
   })
+  it('restates a prompt observed before the client learns its session id', async () => {
+    const session = makeSession('early', socket)
+    h.sessions.set(session.id, session)
+    h.create.mockResolvedValueOnce(session)
+    const control = new SessionCliControl(session as any)
+    control.nativeStatus('working')
+    const snapshot = vi.spyOn(control, 'snapshot')
+    await socket.message({ type: 'session:create', token: 'synthetic' })
+    const created = socket.send.mock.calls.findIndex(([frame]) => JSON.parse(frame).type === 'session:created')
+    expect(created).toBeGreaterThanOrEqual(0)
+    expect(snapshot).toHaveBeenCalledOnce()
+    expect(snapshot.mock.invocationCallOrder[0]).toBeGreaterThan(socket.send.mock.invocationCallOrder[created]!)
+  })
   it('freezes submissions before stopping CLI and acknowledges handoff after SessionEnd completes', async () => {
     const session = makeSession('handoff', socket)
     h.sessions.set(session.id, session)
@@ -302,11 +315,12 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
       ])
     })
   })
-  it.each(['session:create', 'session:resume'])('tells the client its input budget on %s', async (type) => {
+  it.each(['session:create', 'session:resume'])('sends the input budget and engine registry on %s', async (type) => {
     h.create.mockResolvedValueOnce(makeSession('budget', socket))
     await socket.message({ type, token: 'synthetic', conversationId: 'budget-conversation' })
     const created = socket.send.mock.calls.map(([raw]) => JSON.parse(raw)).find((m) => m.type === 'session:created')
     expect(created?.inputBytes).toBe(INPUT_BUDGET.bytes)
+    expect(sendAgentPreferences).toHaveBeenCalledWith(socket, 'token')
   })
   it.each(['session:create', 'session:resume'])('preserves admission error handling for %s', async (type) => {
     h.create.mockRejectedValue(new SessionAdmissionError('token', 10))
@@ -431,6 +445,34 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     expect(h.create).toHaveBeenCalledTimes(1)
     expect(getSessionWs(session.id)).toBe(socket)
   })
+  it('checks the reconnecting client upload before transferring a live session', async () => {
+    const session = { ...makeSession('config-attach', socket), launchConfig: {} }
+    h.sessions.set(session.id, session)
+    h.find.mockReturnValue(session)
+    const resume = socket.message({
+      type: 'session:resume',
+      token: 'synthetic',
+      conversationId: 'policy',
+      configPending: true,
+      configOnAttach: true,
+    })
+    await vi.advanceTimersByTimeAsync(1)
+    const request = socket.send.mock.calls
+      .map(([frame]) => JSON.parse(frame))
+      .find((f) => f.type === 'session:config-request')
+    expect(request?.attachId).toBeTruthy()
+    await socket.message({ type: 'session:config-ready', attachId: 'stale', codexHookProtocol: 1 })
+    expect(getSessionWs(session.id)).toBeUndefined()
+    await socket.message({
+      type: 'session:config-ready',
+      attachId: request.attachId,
+      codexHookProtocol: 1,
+      hookSyncFailed: false,
+    })
+    await resume
+    expect(session.launchConfig).toMatchObject({ codexHookProtocol: 1, hookSyncFailed: false })
+    expect(getSessionWs(session.id)).toBe(socket)
+  })
   it('does not detach a live session stolen by the replacement socket', async () => {
     const session = makeSession('stolen', socket)
     h.sessions.set(session.id, session)
@@ -442,6 +484,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     h.wss.emit('connection', newer)
     await newer.message({ type: 'session:resume', token: 'synthetic', conversationId: 'same' })
     expect(getSessionWs(session.id)).toBe(newer)
+    expect(sendAgentPreferences).toHaveBeenCalledWith(newer, 'token')
     expect(h.detach).not.toHaveBeenCalled()
   })
   it('drops indexes after teardown and does not report a late startup failure to a closed socket', async () => {
@@ -490,12 +533,11 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
           release = resolve
         }),
     )
-    const request = socket.message({ type, effort: 'high', model: 'next-model' })
+    const request = socket.message({ type, effort: 'low', model: 'next-model' })
     // The engine's driver decides first; the restart it asks for is in flight.
     await vi.waitFor(() => expect(restart).toHaveBeenCalled())
     socket.close()
-    // A restart resumes the chat's conversation; its new process starts at
-    // zero input, and a blip still keeps it for the grace window.
+    // The resumed process has no input yet but still gets the reconnect grace window.
     const late = {
       ...makeSession(`restart-${type}`, socket),
       inputCount: 0,
@@ -651,29 +693,23 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
       vi.useRealTimers()
       vi.stubEnv('OCB_DETACH_GRACE_MS', '200')
       h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'startup-owner-test-'))
-      fs.writeFileSync(path.join(h.root, 'claude'), '#!/bin/sh\nexec /bin/sleep 60\n', { mode: 0o700 })
+      fs.writeFileSync(path.join(h.root, 'claude'), '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec /bin/sleep 60\n', {
+        mode: 0o700,
+      })
       const core = await import('./session-core')
       const nativeWs = await vi.importActual<typeof import('ws')>('ws')
       const server = new nativeWs.WebSocketServer({ host: '127.0.0.1', port: 0 })
       server.on('connection', (ws) => h.wss.listeners('connection')[0](ws))
       await new Promise<void>((resolve) => server.once('listening', resolve))
       const address = server.address() as { port: number }
-      let release!: () => void
-      let ready!: () => void
-      let detached!: () => void
-      const started = new Promise<void>((resolve) => {
-        ready = resolve
-      })
-      const gate = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      const lost = new Promise<void>((resolve) => {
-        detached = resolve
-      })
+      const { promise: started, resolve: ready } = Promise.withResolvers<void>()
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+      const { promise: lost, resolve: detached } = Promise.withResolvers<void>()
       let session!: Awaited<ReturnType<typeof core.createSession>>
       h.create.mockImplementation(async (...args: Parameters<typeof core.createSession>) => {
         session = await core.createSession(...args)
         session.cliConversationId = 'conversation'
+        session.inputCount = 1 // An untouched new chat is discarded when its socket leaves.
         h.sessions.set(session.id, session)
         ready()
         await gate
@@ -720,7 +756,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         expect(core.sessions.size).toBe(0)
         expect(getSessionWs(session.id)).toBeUndefined()
       } finally {
-        release?.()
+        release()
         for (const client of server.clients) client.terminate()
         await new Promise<void>((resolve) => server.close(() => resolve()))
         await Promise.all(

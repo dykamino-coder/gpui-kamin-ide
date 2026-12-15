@@ -33,6 +33,7 @@ import { confirmSignOut, useDeviceAccount } from './CodexAccountCard'
 import { api } from '../../services/api-client'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
+import { serverStatus } from '../../signals/server'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
 import type { UserSummary } from '../../services/api-client'
 import { cases, snapshot, expectSnapshot, newer, older } from '../../../test-fixtures/engine-snapshots'
@@ -60,6 +61,29 @@ it.each(ADMIN_ENGINES.map(({ id }) => id))('%s displays an inert account launche
   engine.account.loggedIn = true
   expect(text(EngineCard({ engine, refresh }))).toContain('Legacy CLI excluded from PATH')
   expect(engineCardState(engine)).toBe('warning')
+})
+
+it('shows each engine its own disk usage from the last server sample', () => {
+  const previous = serverStatus.value
+  try {
+    const byEngine = Object.fromEntries(engines.map((e, i) => [e.id, (i + 1) * 1024]))
+    serverStatus.value = {
+      chatDisk: {
+        byEngine,
+        sharedBytes: 2048,
+        totalBytes: 8192,
+        estimated: false,
+        partial: false,
+        volume: null,
+        measuredAt: '2026-12-15T07:00:00Z',
+      },
+    }
+    engines.forEach((engine, i) => {
+      expect(text(EngineCard({ engine, refresh }))).toContain('Chats' + (i + 1) + ' KiB')
+    })
+  } finally {
+    serverStatus.value = previous
+  }
 })
 
 function deferred<T>() {

@@ -8,8 +8,17 @@ const h = vi.hoisted(() => ({
   wss: null as any,
   create: vi.fn(),
   submit: vi.fn(),
+  switchEngine: vi.fn(),
   preview: vi.fn(),
+  select: vi.fn(),
   sessions: new Map<string, any>(),
+}))
+vi.mock('./opening-agent-preview', () => ({
+  OpeningAgentPreview: class {
+    begin() {}
+    stop() {}
+    select = h.select
+  },
 }))
 vi.mock('ws', async (importOriginal) => {
   const actual = await importOriginal<typeof import('ws')>()
@@ -35,13 +44,16 @@ vi.mock('../auth/tokens', () => ({ resolveToken: async () => ({ userName: 'teste
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
 vi.mock('../hooks/bridge-emitter', () => ({ emitBridgeEvent: vi.fn() }))
 vi.mock('./session-history-preview', () => ({ previewHistory: h.preview }))
+vi.mock('./session-ws-agent', () => ({ sendAgentPreferences: vi.fn(), handleAgentWsMessage: () => false }))
+vi.mock('../engine/engine-auth', () => ({ mainAgentRefusal: async () => null }))
 vi.mock('./session-manager', () => ({
+  switchSessionEngine: h.switchEngine,
   createSession: h.create,
   destroySession: vi.fn(),
   detachSession: vi.fn(),
   reattachSession: vi.fn(),
   findSessionByConversation: () => undefined,
-  followCompactLinks: (id: string) => id,
+  followCompactLinks: (id: string) => (id === 'alias' ? 'tip' : id),
   submitText: h.submit,
   writeInput: vi.fn(),
   getSession: (id: string) => h.sessions.get(id),
@@ -93,6 +105,7 @@ let started: { launched: boolean; config?: any; finish: (ok: boolean) => void }
 beforeEach(() => {
   h.create.mockReset()
   h.submit.mockReset()
+  h.switchEngine.mockReset()
   h.preview.mockReset().mockReturnValue({ done: Promise.resolve(), continuation: () => undefined, stop: vi.fn() })
   h.sessions.clear()
   vi.mocked(sendToClient).mockClear()
@@ -105,6 +118,7 @@ beforeEach(() => {
     opening?.placed({
       sessionId: 's-new',
       engine: 'antigravity',
+      conversationId: config.resumeConversationId,
       transcript: '/transcripts/conv-1.jsonl',
       conversation: false,
       resumeNotFound: false,
@@ -122,6 +136,35 @@ beforeEach(() => {
 })
 afterEach(() => socket.close())
 
+it('releases the conversation when the preview socket closes before config-ready', async () => {
+  const request = resume({ configPending: true })
+  const finished = vi.fn()
+  void socket.message(request).then(finished)
+  await flush()
+  expect(h.preview).toHaveBeenCalledOnce()
+  socket.close()
+  await flush()
+  expect(finished).toHaveBeenCalledOnce()
+  expect(started.launched).toBe(false)
+  expect(h.preview.mock.results[0]!.value.stop).toHaveBeenCalledOnce()
+  socket = new Socket()
+  h.wss.emit('connection', socket)
+  void socket.message(request)
+  await flush()
+  expect(h.create).toHaveBeenCalledTimes(2)
+})
+
+it('adopts the compact-chain tip before preview so the final identity cannot clear the only page', async () => {
+  void socket.message(resume({ configPending: true, conversationId: 'alias' }))
+  await flush()
+  expect(toClient()[1]).toEqual({ type: 'session:conversation-id', sessionId: 's-new', conversationId: 'tip' })
+  expect(vi.mocked(sendToClient).mock.invocationCallOrder[1]).toBeLessThan(h.preview.mock.invocationCallOrder[0]!)
+  void socket.message({ type: 'session:config-ready' })
+  await flush()
+  started.finish(true)
+  await flush()
+})
+
 it('sends history before the CLI starts, starts it after config-ready, delivers a held message after', async () => {
   void socket.message(resume({ configPending: true }))
   await flush()
@@ -134,10 +177,14 @@ it('sends history before the CLI starts, starts it after config-ready, delivers 
     cliPending: true,
     inputBytes: INPUT_BUDGET.bytes,
   })
+  expect(toClient().some((m) => m.type === 'session:conversation-id')).toBe(false)
   expect(h.preview).toHaveBeenCalledWith(
     expect.objectContaining({ sessionId: 's-new', transcript: '/transcripts/conv-1.jsonl' }),
   )
   expect(started.launched).toBe(false)
+  void socket.message({ type: 'jsonl:subagent-select', agentId: 'child' })
+  await flush()
+  expect(h.select).toHaveBeenCalledWith('child')
 
   void socket.message({ type: 'session:submitText', data: 'hello', submissionId: 'm1' })
   await flush()
@@ -157,6 +204,29 @@ it('sends history before the CLI starts, starts it after config-ready, delivers 
   expect(frames(socket).map((f) => f.type)).toContain('session:started')
   expect(frames(socket).map((f) => f.type)).not.toContain('session:created')
   expect(h.submit).toHaveBeenCalledWith('s-new', 'hello', 'm1', undefined)
+})
+
+it.each([true, false])('waits for a switch queued during startup (success=%s)', async (success) => {
+  void socket.message(resume({ configPending: true }))
+  await flush()
+  const next = { id: 's-next', engine: 'codex', ws: socket }
+  h.sessions.set(next.id, next)
+  const switching = Promise.withResolvers<unknown>()
+  h.switchEngine.mockReturnValueOnce(switching.promise)
+  const change = socket.message({ type: 'session:switch-engine', engine: 'codex' })
+  const prompt = socket.message({ type: 'session:submitText', data: 'follow', submissionId: 'm3' })
+  await socket.message({ type: 'session:config-ready' })
+  await flush()
+  started.finish(true)
+  await flush()
+  expect(h.switchEngine).toHaveBeenCalledOnce()
+  const early = h.submit.mock.calls.length
+  if (success) switching.resolve({ session: next, carried: { returned: [], moved: [] } })
+  else switching.reject(new Error('unavailable'))
+  await Promise.all([change, prompt])
+  expect(early).toBe(0)
+  if (!success) expect(toClient()).toContainEqual(expect.objectContaining({ type: 'session:engine-switch-failed' }))
+  expect(h.submit).toHaveBeenCalledExactlyOnceWith(success ? 's-next' : 's-new', 'follow', 'm3', undefined)
 })
 
 it('a config-ready that comes before the resume is handled is kept for it', async () => {

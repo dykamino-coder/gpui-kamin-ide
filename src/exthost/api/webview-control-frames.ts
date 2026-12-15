@@ -1,5 +1,5 @@
 // Shell control frames a page's transport sends besides the page's own
-// messages: a replay from before a restart, a closing page, a delivery
+// messages: a replay from before a restart, a new or closing page, a delivery
 // acknowledgement and a transport failure. Each is answered here; anything
 // else is the page's own message for its extension.
 import { ViewOwnerKey } from "./webview-key.js"
@@ -46,6 +46,14 @@ function currentPage(ctx: ControlFrameContext, id: string, owner: string): Panel
 export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: unknown, owner?: string): boolean | undefined {
   // Answered either way: the shell replays a frame once and forgets it.
   if (flag(msg, "__kaminReplayed") && !ctx.replayExtensions.has(ownerExtension(owner))) return true
+  if (flag(msg, "__kaminLoaded")) {
+    const loaded = msg as { document?: unknown; epoch?: unknown }
+    if (!owner || typeof loaded.document !== "string" || typeof loaded.epoch !== "number" ||
+        !Number.isSafeInteger(loaded.epoch) || loaded.epoch <= 0 ||
+        currentPage(ctx, id, owner)?.document?.() !== loaded.document) return false
+    if (ctx.posts.loadDocument(owner, loaded.document, loaded.epoch)) reviveSpeakingPage(ctx, id, owner)
+    return true
+  }
   if (flag(msg, "__kaminClosing")) {
     const closing = msg as { document?: unknown }
     if (!owner || typeof closing.document !== "string") return false
@@ -76,13 +84,15 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
     return true
   }
   if (flag(msg, "__kaminTransportFailed")) {
-    const failure = msg as { document?: unknown }
+    const failure = msg as { document?: unknown; epoch?: number }
     if (!owner || typeof failure.document !== "string") return false
     // Failure is a document-scoped control, never an early user message.
     // Validate before mutating the queue: a late old notice must neither
     // fail the replacement nor clear its already terminal failure marker.
     if (currentPage(ctx, id, owner)?.document?.() !== failure.document) return false
-    if (!ctx.posts.failDocument(owner, failure.document, "transport failed")) return true
+    if (failure.epoch !== undefined && (!Number.isSafeInteger(failure.epoch) || failure.epoch <= 0)) return false
+    if (!ctx.posts.acceptsFailure(owner, failure.document, failure.epoch)) return false
+    if (!ctx.posts.failDocument(owner, failure.document, "transport failed", failure.epoch)) return true
   }
   return undefined
 }

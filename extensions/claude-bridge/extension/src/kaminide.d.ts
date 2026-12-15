@@ -40,7 +40,7 @@ declare module "kaminide" {
     readonly onDidChangeProjects: Event<readonly KaminProject[]>
     createSession(opts?: { projectId?: string; name?: string }): Promise<KaminSession>
     setActiveSession(id: string): void
-    updateSession(id: string, patch: { name?: string; metadata?: Record<string, unknown> }): Promise<KaminSession | undefined>
+    updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): Promise<KaminSession | undefined>
     deleteSession(id: string): void
   }
 

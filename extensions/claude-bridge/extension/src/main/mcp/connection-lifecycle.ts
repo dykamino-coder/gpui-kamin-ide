@@ -18,8 +18,18 @@ export function teardownServer(state: McpServerState | undefined): void {
   if (!state) return
 
   if (state.process) {
-    state.process.kill()
+    const peer = state.process
     state.process = undefined
+    // Release stdin even for peers with a custom SIGTERM handler. Keep the
+    // deadline tied to this child only, never a replacement connection.
+    peer.stdin?.end()
+    if (peer.kill() && peer.exitCode === null && peer.signalCode === null) {
+      const deadline = setTimeout(() => {
+        if (peer.exitCode === null && peer.signalCode === null) peer.kill('SIGKILL')
+      }, 1000)
+      deadline.unref()
+      peer.once('exit', () => clearTimeout(deadline))
+    }
   }
   if (state.ws) {
     try { state.ws.close() } catch { /* already closed */ }
@@ -51,7 +61,9 @@ export async function dispatchRpcRequest(
   method: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
+  ctx.shutdownSignal?.throwIfAborted()
   const state = ctx.servers.get(id)!
+  if (!state.config.type || state.config.type === 'stdio') return stdioJsonRpc(ctx, id, method, params)
   const body = { jsonrpc: '2.0', id: state.nextRequestId++, method, params }
   if (state.config.type === 'ws') return wsJsonRpc(ctx, id, body)
   if (state.config.type === 'sse') return sseJsonRpcRequest(ctx, id, body)
@@ -60,5 +72,5 @@ export async function dispatchRpcRequest(
     if (res.error) throw new Error(res.error.message)
     return res.result
   }
-  return stdioJsonRpc(ctx, id, method, params)
+  throw new Error('Unsupported MCP transport')
 }

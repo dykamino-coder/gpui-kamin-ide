@@ -1,5 +1,6 @@
+import { descriptor } from '../../../test-support/agy-descriptor.js'
 import { describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { analyzeClaude } from './claude.js'
@@ -68,57 +69,6 @@ function reviewed(snapshot: Snapshot): Mapping {
   }
   return mapping
 }
-const vint = (value: number): Buffer => {
-  const bytes: number[] = []
-  do {
-    const byte = value % 128
-    value = Math.floor(value / 128)
-    bytes.push(byte | (value ? 128 : 0))
-  } while (value)
-  return Buffer.from(bytes)
-}
-const scalar = (n: number, value: number) => Buffer.concat([vint(n * 8), vint(value)])
-const block = (n: number, value: string | Buffer) => {
-  const bytes = Buffer.from(value)
-  return Buffer.concat([vint(n * 8 + 2), vint(bytes.length), bytes])
-}
-function descriptor(fieldName = 'step', number = 1, type = 11, cardinality = 3): Buffer {
-  const field = Buffer.concat([
-    block(1, fieldName),
-    scalar(3, number),
-    scalar(4, cardinality),
-    scalar(5, 11),
-    block(6, '.fixture.Step'),
-    block(10, fieldName),
-    scalar(17, 1),
-  ])
-  const trajectory = Buffer.concat([
-    block(1, 'Trajectory'),
-    block(2, field),
-    block(9, Buffer.concat([scalar(1, 20), scalar(2, 30)])),
-  ])
-  const step = Buffer.concat([
-    block(1, 'Step'),
-    block(
-      2,
-      Buffer.concat([block(1, 'type'), scalar(3, 1), scalar(4, 1), scalar(5, 14), block(6, '.fixture.CortexStepType')]),
-    ),
-    block(2, Buffer.concat([block(1, 'payload'), scalar(3, 2), scalar(4, 1), scalar(5, type === 11 ? 9 : type)])),
-  ])
-  const enumeration = Buffer.concat([
-    block(1, 'CortexStepType'),
-    block(2, Buffer.concat([block(1, 'CORTEX_STEP_TYPE_UNSPECIFIED'), scalar(2, 0)])),
-  ])
-  return Buffer.concat([
-    block(1, 'fixture.proto'),
-    block(2, 'fixture'),
-    block(4, trajectory),
-    block(4, step),
-    block(5, enumeration),
-    block(12, 'proto3'),
-  ])
-}
-
 describe('native format extraction and acceptance boundaries', () => {
   it('keeps diagnostic data and checks out of the production image build', async () => {
     const dockerfile = await readFile(new URL('../../../Dockerfile', import.meta.url), 'utf8')
@@ -330,6 +280,30 @@ describe('native format extraction and acceptance boundaries', () => {
     expect(event.fields['qualified']?.refs).toEqual(['serde_json::Value'])
     const alias = rustDefinitions('use serde_json::Value as JsonValue; pub type Payload = Vec<JsonValue>;', 'alias.rs')
     expect(alias[0]?.fields['alias']?.refs).toContain('serde_json::Value')
+  })
+
+  it('inspects one binary without requiring the other clients and preserves duplicate descriptor copies', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'agy-inspect-'))
+    try {
+      const [binary, config, out] = [join(dir, 'agy'), join(dir, 'client.json'), join(dir, 'result.json')] as const
+      const data = Buffer.concat([descriptor(), Buffer.alloc(8), descriptor('second')])
+      await writeFile(binary, data)
+      const client = { binary, command: process.execPath }
+      await writeFile(config, JSON.stringify({ clients: { antigravity: client } }))
+      const inspect = (id: string) => main(['inspect', '--config', config, '--out', out, '--engine', id])
+      await expect(inspect('unknown')).rejects.toThrow('Unknown engine')
+      await expect(inspect('claude')).rejects.toThrow('Missing binary')
+      expect(await inspect('antigravity')).toBe(0)
+      const result = JSON.parse(await readFile(out, 'utf8')) as Capture
+      expect(result.version).toBe(process.versions.node)
+      expect(result.fingerprint).toBe(hash(data))
+      expect(result.boundaries).toContain(
+        'different embedded descriptor copies: fixture.Trajectory; first copy selected; all copies retained',
+      )
+      expect(JSON.stringify(result.metadata)).toContain(descriptor('second').toString('base64'))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('keeps complete descriptor bytes, optional/reserved metadata and matches wire fields by number', () => {

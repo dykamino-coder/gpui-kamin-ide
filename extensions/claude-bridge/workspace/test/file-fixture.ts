@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test'
 import { WorkspaceFiles } from '../src/files.js'
 import type { ClientFrame, HostFrame } from '../src/protocol.js'
 
-export async function fileFixture(t: TestContext) {
+export async function fileFixture(t: TestContext, onMutation?: (path: string) => void) {
   const root = await mkdtemp(join(tmpdir(), 'bridgeweb-files-'))
   const lifecycle = new EventEmitter()
   const forwarded: ClientFrame[] = []
@@ -22,7 +22,7 @@ export async function fileFixture(t: TestContext) {
       },
       dispose() { disposed++; lifecycle.emit('dispose') },
     }
-  } }, { root, onWatchError(error) { errors.push(error); lifecycle.emit('watch-error', error) } })
+  } }, { root, onMutation, onWatchError(error) { errors.push(error); lifecycle.emit('watch-error', error) } })
   t.after(async () => {
     files.dispose()
     const target = resolve(root)

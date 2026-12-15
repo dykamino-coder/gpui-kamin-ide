@@ -203,7 +203,7 @@ describe('CodexAgentSession', () => {
   })
 
   it('compacts with thread/compact/start, after a running turn ends, never as a text turn', async () => {
-    const { proc, session } = await started({ 'thread/compact/start': () => ({}) })
+    const { proc, session, events } = await started({ 'thread/compact/start': () => ({}) })
     await session.send('work')
     expect(proc.requests('turn/start')).toHaveLength(1)
     proc.notify('turn/started', { threadId: 't1', turn: { id: 'u1' } })
@@ -213,21 +213,20 @@ describe('CodexAgentSession', () => {
       finished = true
     })
     await flush()
-    // The turn is still running: nothing is sent yet.
+    const receipt = (turnId: string) => ({ threadId: 't1', turnId, item: { type: 'contextCompaction', id: turnId } })
+    proc.notify('item/completed', receipt('u1'))
     expect(proc.requests('thread/compact/start')).toEqual([])
     proc.notify('turn/completed', { threadId: 't1', turn: { id: 'u1', status: 'completed', error: null, items: [] } })
     await flush()
     expect(finished).toBe(false)
     proc.notify('turn/started', { threadId: 't1', turn: { id: 'compact-1' } })
-    proc.notify('item/completed', {
-      threadId: 't1',
-      turnId: 'compact-1',
-      item: { type: 'contextCompaction', id: 'c1' },
-    })
+    proc.notify('item/completed', receipt('compact-1'))
     await flush()
     expect(finished).toBe(false)
     proc.notify('turn/completed', { threadId: 't1', turn: { id: 'compact-1', status: 'completed', error: null } })
     await compacting
+    const receipts = events.filter((e) => e.kind === 'context.compaction')
+    expect(receipts.map((e) => e.trigger ?? 'auto')).toEqual(['auto', 'manual'])
     expect(proc.requests('thread/compact/start')).toEqual([{ threadId: 't1' }])
     expect(proc.requests('turn/start')).toHaveLength(1)
     expect(proc.requests('turn/steer')).toEqual([])

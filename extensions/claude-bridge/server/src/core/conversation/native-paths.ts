@@ -11,6 +11,12 @@ import type { ConversationSegment } from './manifest'
 /** Longest project folder name the CLI keeps uncut. */
 const PROJECT_FOLDER_LIMIT = 200
 
+/** null when the folder name no longer contains this full directory prefix. */
+export function projectSlugPrefix(dir: string): string | null {
+  if (path.resolve(dir).length >= PROJECT_FOLDER_LIMIT) return null
+  return computeProjectSlug(dir) + '-'
+}
+
 export function projectsDir(): string {
   return path.join(os.homedir(), '.claude', 'projects')
 }

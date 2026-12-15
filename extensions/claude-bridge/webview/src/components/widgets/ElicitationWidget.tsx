@@ -1,10 +1,12 @@
+import { questionTitle } from './question-title'
 import { useRef, useEffect } from 'preact/hooks'
-import { useSignal } from '@preact/signals'
+import { formDraft } from './question-draft'
 import type { ElicitationRequest } from '../../../shared/types'
-import { markAnswered } from '../../signals/widgets'
+import { submitQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
+import { schemaAnswer } from './schema-answer'
 import { WidgetSchemaField } from './WidgetSchemaField'
 import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
@@ -12,6 +14,7 @@ import { ElicitationPermission } from './ElicitationPermission'
 import styles from './ElicitationWidget.module.css'
 
 interface ElicitationWidgetProps {
+  card?: object
   tabId: string
   request: ElicitationRequest
   answered?: boolean
@@ -19,14 +22,14 @@ interface ElicitationWidgetProps {
 
 /** A card the server asks the chat to answer: an engine's permission request,
  *  or a question (AskUserQuestion, a plan review, an MCP elicitation). */
-export function ElicitationWidget({ tabId, request, answered }: ElicitationWidgetProps) {
+export function ElicitationWidget({ tabId, request, answered, card }: ElicitationWidgetProps) {
   const permission = request.permission
   return permission
     ? <ElicitationPermission tabId={tabId} request={{ ...request, permission }} answered={answered} />
-    : <ElicitationQuestion tabId={tabId} request={request} answered={answered} />
+    : <ElicitationQuestion card={card} tabId={tabId} request={request} answered={answered} />
 }
 
-function ElicitationQuestion({ tabId, request, answered }: ElicitationWidgetProps) {
+function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidgetProps) {
   const bridge = useBridge()
   const firstInputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
 
@@ -34,7 +37,7 @@ function ElicitationQuestion({ tabId, request, answered }: ElicitationWidgetProp
   const isPlan = request.toolName === 'ExitPlanMode'
 
   const icon = isPlan ? 'fas fa-clipboard-list' : 'fas fa-circle-question'
-  const title = isPlan ? 'Plan Review' : 'Claude is asking'
+  const title = questionTitle(tabId, isPlan)
   const typeBadge = isPlan ? 'Plan' : 'Question'
 
   // Build field state from schema
@@ -44,11 +47,7 @@ function ElicitationQuestion({ tabId, request, answered }: ElicitationWidgetProp
     : undefined
 
   const fieldKeys = properties ? Object.keys(properties) : []
-  const fieldValues = useSignal<Record<string, string>>(
-    Object.fromEntries(fieldKeys.map(k => [k, '']))
-  )
-  // Simple text response when no schema
-  const simpleResponse = useSignal('')
+  const { fieldValues, simpleResponse } = formDraft(card ?? request)
 
   useEffect(() => {
     if (firstInputRef.current) {
@@ -60,18 +59,13 @@ function ElicitationQuestion({ tabId, request, answered }: ElicitationWidgetProp
   // (elicitation-resolved).
   function answer(action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>) {
     if (answered) return
-    bridge.respondElicitation(request.requestId, action, content, tabId)
-    markAnswered(tabId, 'elicitation', request.requestId)
+    submitQuestion(tabId, 'elicitation', request.requestId, () =>
+      bridge.respondElicitation(request.requestId, action, content, tabId))
   }
 
   function handleAccept() {
-    const content: Record<string, unknown> = {}
-    if (fieldKeys.length > 0) {
-      for (const key of fieldKeys) {
-        const val = fieldValues.value[key] ?? ''
-        content[key] = val === 'true' ? true : val === 'false' ? false : val
-      }
-    } else if (isAskUser) {
+    const content = schemaAnswer(properties, fieldValues.value)
+    if (!fieldKeys.length && isAskUser) {
       content['response'] = simpleResponse.value
     }
     answer('accept', content)

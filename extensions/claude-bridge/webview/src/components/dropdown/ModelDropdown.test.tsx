@@ -215,7 +215,7 @@ describe('two-level model selector built from the engine registry', () => {
     render()
     expect(f.bridge.requestCodexModels.mock.calls).toEqual([['t1']])
     render().props.onToggle()
-    expect(f.bridge.requestCodexModels.mock.calls).toEqual([['t1'], ['t1']])
+    expect(f.bridge.requestCodexModels.mock.calls).toEqual([['t1']])
     expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
     // Its reply fills the ChatGPT group; Claude keeps the built-in list.
     receiveLegacyModels({ models: [gpt], account: { loggedIn: true } })

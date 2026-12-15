@@ -17,7 +17,6 @@ use crate::root::RootView;
 impl RootView {
     /// Редактор: вкладки, сохранение, диагностика, quick-open.
     pub(crate) fn apply_editor(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::OpenDevtools(view_id) => {
                 crate::web::open_devtools(&view_id);
@@ -64,7 +63,7 @@ impl RootView {
                         ModalAction::DeleteSession(_) | ModalAction::DeleteProject(_)
                     )
                 {
-                    self.run_modal_action(modal, None);
+                    self.run_modal_action(modal, None, cx);
                     return;
                 }
                 // Запоминаем, кто был в фокусе, и просим автофокус Confirm
@@ -91,7 +90,9 @@ impl RootView {
                     .tx
                     .try_send(ShellEvent::Cz(CzEvent::SetCustomizePanel(id)));
             }
-            ShellEvent::Ed(EdEvent::CloseEditorTab(i)) => self.close_editor_tab(i),
+            ShellEvent::Ed(EdEvent::CloseEditorTab(i)) => {
+                self.request_editor_close(|index| index == i)
+            }
             ShellEvent::Ed(EdEvent::SelectEditorTab(i)) => {
                 if i < self.ed.editor_tabs.len() {
                     self.ed.editor_active = i;
@@ -100,25 +101,13 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::CloseOtherEditorTabs(i)) => {
                 if i < self.ed.editor_tabs.len() {
-                    let keep = self.ed.editor_tabs.swap_remove(i);
-                    self.ed.editor_tabs.clear();
-                    self.ed.editor_tabs.push(keep);
-                    self.ed.editor_active = 0;
-                    self.ed.tabs_reveal_active = true;
+                    self.request_editor_close(|index| index != i);
                 }
             }
             ShellEvent::Ed(EdEvent::CloseEditorTabsRight(i)) => {
-                if i < self.ed.editor_tabs.len() {
-                    self.ed.editor_tabs.truncate(i + 1);
-                    self.ed.editor_active = self.ed.editor_active.min(i);
-                    self.ed.tabs_reveal_active = true;
-                }
+                self.request_editor_close(|index| index > i);
             }
-            ShellEvent::Ed(EdEvent::CloseAllEditorTabs) => {
-                self.ed.editor_tabs.clear();
-                self.ed.editor_active = 0;
-                self.ed.tabs_reveal_active = true;
-            }
+            ShellEvent::Ed(EdEvent::CloseAllEditorTabs) => self.request_editor_close(|_| true),
             ShellEvent::Ed(EdEvent::OpenEditorTabMenu(index, path, x, y)) => {
                 self.close_popovers_except("etab");
                 let pinned = self.ed.editor_tabs.get(index).is_some_and(|t| t.pinned);
@@ -184,22 +173,64 @@ impl RootView {
                 });
             }
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
-                // Reload ЧИСТЫХ открытых табов при внешнем изменении файла
-                for p in paths {
-                    let np = norm_path(&p);
-                    if self
-                        .ed
-                        .editor_tabs
-                        .iter()
-                        .any(|t| !t.dirty && norm_path(&t.path) == np)
-                        && !self.ed.pending_reload.iter().any(|x| norm_path(x) == np)
-                    {
-                        self.ed.pending_reload.push(p);
-                    }
-                }
+                let clean = self.ed.editor_tabs.iter().filter(|tab| !tab.dirty);
+                queue_file_reloads(
+                    paths,
+                    clean.map(|tab| tab.path.as_str()),
+                    &mut self.ed.pending_reload,
+                );
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }
+    }
+}
+
+fn queue_file_reloads<'a>(
+    changes: Vec<String>,
+    mut clean_tabs: impl Iterator<Item = &'a str>,
+    pending: &mut Vec<String>,
+) {
+    if let [path] = changes.as_slice() {
+        let key = norm_path(path);
+        if clean_tabs.any(|tab| norm_path(tab) == key)
+            && !pending.iter().any(|p| norm_path(p) == key)
+        {
+            pending.extend(changes);
+        }
+        return;
+    }
+
+    let mut needed: std::collections::HashSet<_> = clean_tabs.map(norm_path).collect();
+    for path in pending.iter() {
+        needed.remove(&norm_path(path));
+    }
+    for path in changes {
+        if needed.is_empty() {
+            break;
+        }
+        if needed.remove(&norm_path(&path)) {
+            pending.push(path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn file_changes_keep_the_first_matching_path_and_skip_pending_reloads() {
+        let mut pending = vec!["D:/src/already.rs".to_owned()];
+        let changes = [
+            r"d:\src\ALREADY.rs",
+            "d:/other.rs",
+            r"d:\src\.\ФАЙЛ.rs",
+            "D:/SRC/файл.rs",
+        ];
+        super::queue_file_reloads(
+            changes.map(str::to_owned).into(),
+            ["D:/src/already.rs", "D:/src/файл.rs", "D:/unrelated.rs"].into_iter(),
+            &mut pending,
+        );
+        assert_eq!(pending, ["D:/src/already.rs", r"d:\src\.\ФАЙЛ.rs"]);
     }
 }

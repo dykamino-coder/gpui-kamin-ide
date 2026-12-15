@@ -11,6 +11,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import { parseRgGlobLine, rgGlobMatch, type RgGlob } from './rg-glob'
+import { SearchFifo } from './search-fifo'
+import { readWithinBudget } from './bounded-read'
 import { WalkAbort } from './walk'
 
 export type Verdict = 'ignore' | 'whitelist' | null
@@ -20,15 +22,12 @@ interface Rule {
   negate: boolean
 }
 
-/** Last matching rule of one list; `negate` rules re-include. Throws
- *  WalkAbort when a rule's match on this path is ripgrep's to decide. */
+/** Last matching rule of one list; `negate` rules re-include. */
 function matchRules(rules: Rule[], rel: string, isDir: boolean): Verdict {
   for (let i = rules.length - 1; i >= 0; i--) {
     const r = rules[i]!
     if (r.glob.dirOnly && !isDir) continue
-    const m = rgGlobMatch(r.glob, rel)
-    if (m === undefined) throw new WalkAbort()
-    if (m) return r.negate ? 'whitelist' : 'ignore'
+    if (rgGlobMatch(r.glob, rel)) return r.negate ? 'whitelist' : 'ignore'
   }
   return null
 }
@@ -71,9 +70,13 @@ export function parseIgnoreFile(text: string): Rule[] | null {
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i]!
     if (i < lines.length - 1 && line.endsWith('\r')) line = line.slice(0, -1)
+    // Bound synchronous tokenization and the number of compiled matchers.
+    if (line.length > 4096 && !line.startsWith('#')) return null
     const r = parseRgGlobLine(line)
     if (r === null) return null
-    if (r !== 'skip') rules.push({ glob: r.glob, negate: r.bang })
+    if (r === 'skip') continue
+    if (rules.length >= 1024) return null
+    rules.push({ glob: r.glob, negate: r.bang })
   }
   return rules
 }
@@ -86,15 +89,25 @@ export interface DirRules {
   kinds: (Rule[] | null)[]
 }
 
-function readRules(file: string): Rule[] | null | undefined {
-  let buf: Buffer
+// Ignore rules are parsed synchronously on the shared host. Defer large
+// or unreadable configurations to ripgrep; never apply a partial rule set.
+function configText(file: string): string | null | undefined {
   try {
-    buf = fs.readFileSync(file)
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined
+    const stat = fs.statSync(file, { throwIfNoEntry: false })
+    if (!stat) return null
+    if (stat.isFIFO()) throw new SearchFifo(file)
+    if (!stat.isFile()) return undefined
+    const { bytes } = readWithinBudget(file, 64 * 1024)
+    return isUtf8(bytes) ? bytes.toString('utf8') : undefined
+  } catch (error) {
+    if (error instanceof SearchFifo) throw error
+    return undefined
   }
-  if (!isUtf8(buf)) return undefined
-  return parseIgnoreFile(buf.toString('utf8')) ?? undefined
+}
+
+function readRules(file: string): Rule[] | null | undefined {
+  const text = configText(file)
+  return text == null ? text : parseIgnoreFile(text) ?? undefined
 }
 
 /** The rules of `dir`; undefined when one of its files cannot be used.
@@ -125,11 +138,8 @@ function globalExcludes(): Rule[] | undefined {
   const home = os.homedir()
   const xdg = process.env.XDG_CONFIG_HOME || path.join(home, '.config')
   for (const cfg of [path.join(home, '.gitconfig'), path.join(xdg, 'git', 'config')]) {
-    try {
-      if (/excludesfile/i.test(fs.readFileSync(cfg, 'utf8'))) return undefined
-    } catch {
-      // absent
-    }
+    const text = configText(cfg)
+    if (text === undefined || (text && /excludesfile/i.test(text))) return undefined
   }
   const rules = readRules(path.join(xdg, 'git', 'ignore'))
   if (rules === undefined) return undefined

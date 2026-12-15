@@ -32,6 +32,38 @@ function harness(hot = false) {
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
+test('a burst during initial rendering keeps one mount and applies only the latest props', async () => {
+  const h = harness()
+  try {
+    for (let i = 0; i < 50; i++) h.push({ descriptor: descriptor(1, { i }), build: 'b1', available: true })
+    await settle()
+    assert.equal(h.mounts.length, 1)
+    assert.deepEqual(h.updates, [{ i: 49 }])
+    assert.equal(h.view.status, 'ready')
+  } finally { h.view.dispose() }
+})
+
+test('a remote without update remounts once for pending props and ignores stale errors', async () => {
+  let push!: (state: PreviewState) => void
+  const failures: Array<(error: Error) => void> = []
+  const seen: unknown[] = []
+  const view = createPreviewView({
+    states: listener => { push = listener; return () => {} },
+    render: async (_element, value, _build, failed) => {
+      seen.push(value.props.i)
+      failures.push(failed)
+      return { unmount() {} }
+    },
+  })
+  try {
+    for (let i = 0; i < 5; i++) push({ descriptor: descriptor(1, { i }), build: 'b1', available: true })
+    await settle()
+    failures[0]!(new Error('late'))
+    assert.equal(view.status, 'ready')
+    assert.deepEqual(seen, [0, 4])
+  } finally { view.dispose() }
+})
+
 test('mounts a revision, applies props in place, remounts on a new revision and clears on unmount', async () => {
   const h = harness()
   h.push({ descriptor: descriptor(1), build: 'b1', available: true })

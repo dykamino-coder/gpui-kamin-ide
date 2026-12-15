@@ -1,3 +1,4 @@
+import { resultChars, type ToolResult } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { JsonlToolIcon } from './JsonlToolIcon'
@@ -55,7 +56,7 @@ interface JsonlToolUseProps {
   toolName: string
   toolUseId: string
   input: any
-  result?: { content: string; isError: boolean }
+  result?: ToolResult
 }
 
 /** Pick a tool-specific input renderer. Fallback = pretty JSON. Tools
@@ -101,13 +102,13 @@ function renderToolBody(toolName: string, input: any): JSX.Element {
   }
 }
 
-function renderResultBody(toolName: string, result: { content: string; isError: boolean }): JSX.Element {
-  if (toolName === 'Bash' || toolName === 'PowerShell') {
+function renderResultBody(toolName: string, result: ToolResult): JSX.Element {
+  if (typeof result.content === 'string' && (toolName === 'Bash' || toolName === 'PowerShell')) {
     return <BashResultRender text={result.content} isError={result.isError} />
   }
   return (
     <div class="result-body" style={result.isError ? 'color:var(--accent-red)' : undefined}>
-      <ToolResultBlock block={{ type: 'tool_result', content: result.content, is_error: result.isError }} />
+      <ToolResultBlock block={{ type: 'tool_result', content: result.content, is_error: result.isError, _fullLen: result.fullLen }} />
     </div>
   )
 }
@@ -201,7 +202,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
             </span>
             {' '}Result{' '}
             <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
-              {formatTokens(result.content.length)} chars
+              {formatTokens(result.fullLen ?? resultChars(result.content))} chars
             </span>
           </div>
           {resultExpanded && renderResultBody(shortName, result)}

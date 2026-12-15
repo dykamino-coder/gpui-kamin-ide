@@ -211,7 +211,8 @@ pub fn install(url: String, tx: Sender<ShellEvent>) {
                             // main() до web::shutdown(); инсталлер ждёт
                             // разблокировки файлов до 20с — успеваем.
                             ulog("installer alive/ok — graceful app quit");
-                            let _ = tx.try_send(ShellEvent::Cz(CzEvent::GracefulQuit));
+                            let _ = tx
+                                .try_send(ShellEvent::Cz(CzEvent::GracefulQuit { handoff: true }));
                         }
                     }
                 }

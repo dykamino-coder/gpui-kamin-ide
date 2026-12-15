@@ -218,8 +218,20 @@ The shared runtime cancels owned foreground/background shell work and external
 MCP requests before dropping tracking; transient upstream reconnect retains work
 for acknowledged result delivery. Client shutdown detaches server CLI sessions.
 
-Shared ConnectionManager caches transcripts/streaming state. Presentation state
-indexes current tab/global status, prompts and submission receipts. Re-attach
+The shared ConnectionManager retains a contiguous raw history window for
+the disk mirror and a separate index of the newest 4,500 chat rows. Both
+reference the original records. The chat index orders historical pages by
+file position and appends unpositioned live messages in arrival order.
+A replayed UUID replaces its unpositioned copy before the host selects a
+snapshot. Telemetry cannot displace the chat tail. For each outgoing batch,
+BridgeHost shares one projection per panel role. Chat views receive a
+16,384-character preview per oversized text result or text part, with the
+original length. Images stay intact. Task and agent panels read the original
+records through their own projection. Tool history queries still return full
+results from the raw window.
+
+The host also tracks live streams,
+tab and global status, prompts and submission receipts. Re-attach
 performs read synchronization followed by live events. Request IDs are retained
 and duplicate permission responses cannot settle the same retained prompt twice.
 Stable submission IDs are deduplicated; the 10,000-receipt/32 MiB limit rejects
@@ -230,11 +242,13 @@ accepted row leaves the bounded replay tail; equal prose never commits another
 identity. This extends receipt recovery without completing transcript reduction.
 Proof includes both receipt/row arrival orders, an actual shared-host transport
 test and Linux production-browser acceptance with zero pages, 4600 subsequent
-records and two fresh pages. Host restart persistence of in-flight receipts is
-outside this bounded change.
+records and two fresh pages. The host journals accepted submissions before
+dispatch and restores unresolved receipts as unconfirmed after restart.
 Lost invoke results are unknown outcomes, never automatically retried mutations.
-These mechanisms do not complete the host-authoritative transcript reducer and
-queued-message migration; the browser still processes substantial page state.
+Queue settlement runs on the host. Live acceptance checks its journal while
+all pages are closed, then checks stable history across five reopens and a
+single reply to simultaneous retries from two pages. The host-authoritative
+transcript reducer remains open. Browsers still reduce transcript events.
 
 Logical FileViews keep file/tree subscriptions alive with zero sockets, associate
 an opaque view identity with the page and refresh snapshots on attach. The host
@@ -368,8 +382,9 @@ Implementation and exact-candidate validation:
 
 Exercise the production browser bundle and real shared BridgeHost with a
 deterministic synthetic upstream: 8,000 distinct transcript records while attached,
-another 2,000 with no attached page, then five fresh-page reattachments. Each row
-contains roughly 1 KiB of prose. Record every production JS chunk's summed raw,
+another 2,000 with no attached page, then 21,000 bookkeeping rows to
+evict the raw history before five fresh-page reattachments. Each assistant
+message contains roughly 1 KiB of prose. Record every production JS chunk's summed raw,
 gzip and Brotli bytes, Chromium version, exact runner source/dirty state, and
 post-GC page heap at startup, during the long turn and after every reattachment.
 

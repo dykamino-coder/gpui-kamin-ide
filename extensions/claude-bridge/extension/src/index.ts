@@ -7,6 +7,7 @@
 // files/editor/terminal/themes are all KaminIDE-native.
 // See docs/BRIDGE_VSIX_INTEGRATION.md.
 import * as vscode from "vscode"
+import { disposeShellTools } from "./main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
 import { loadWebviewHtml, PAGES_DIR } from "./webview-html"
@@ -14,11 +15,10 @@ import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
 import { SessionsBridge } from "./sessions-bridge"
+import type { SESSION_MENU } from '../../webview/shared/session-menu'
 import { ipcMain } from "@kaminide/host-compat"
-import { relayToolUsage } from './tool-usage-relay'
 import { configureOwnedNotices, configureTransientNotice } from "./main/notifications/toast-window"
 import { sweepOutputDirectory } from "./main/mcp/tools/shell-output"
-import { isAgentEngine } from "./shared/types"
 import { ViewLifetimes } from "./view-lifetime"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
@@ -85,6 +85,8 @@ export function activate(context: vscode.ExtensionContext): void {
   )
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath)
   sessionsBridge.install()
+  const menuChannel: typeof SESSION_MENU = 'session:menu'
+  ipcMain.handle(menuChannel, (_event, tabId: unknown, action: unknown) => sessionsBridge.runSessionMenu(tabId, action))
   context.subscriptions.push({ dispose: () => { sessionsBridge.dispose(); host.dispose() } })
   // Push the host Monaco editor's active file + selection to the composer's
   // "attach file" toggle (editor-context on send).
@@ -178,18 +180,17 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
-    vscode.commands.registerCommand("claude-bridge.sendMessage", (text: unknown) =>
-      typeof text === "string" && host.cmdSendMessage(text)),
-    vscode.commands.registerCommand("claude-bridge.changeModel", (model: unknown, engine?: unknown) =>
-      typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : undefined)),
-    vscode.commands.registerCommand("claude-bridge.changeEffort", (effort: unknown) =>
-      typeof effort === "string" && host.cmdChangeEffort(effort)),
-    vscode.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),
+    // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
+    vscode.commands.registerCommand("claude-bridge.sendMessage", (text: unknown, expectedTabId?: unknown) =>
+      typeof text === "string" && host.cmdSendMessage(text, expectedTabId)),
+    vscode.commands.registerCommand("claude-bridge.changeModel", (model: unknown, engine?: unknown, expectedTabId?: unknown) =>
+      typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
+    vscode.commands.registerCommand("claude-bridge.changeEffort", (effort: unknown, expectedTabId?: unknown) =>
+      typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
+    vscode.commands.registerCommand("claude-bridge.interrupt", (expectedTabId?: unknown) => host.cmdInterrupt(expectedTabId)),
     vscode.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
     // Панель Tools/e2e: раскрыть применения тула фуллскрином в чате.
-    vscode.commands.registerCommand("claude-bridge.openToolUsage", (name: unknown) => {
-      relayToolUsage(name, (channel, tool) => host.broadcast(channel, tool))
-    }),
+    vscode.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // Жизненный цикл сессий (правило тестируемости): создание/активация идут
     // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
     vscode.commands.registerCommand("claude-bridge.newSession", async (projectId: unknown, name: unknown) =>
@@ -199,23 +200,17 @@ export function activate(context: vscode.ExtensionContext): void {
       })),
     vscode.commands.registerCommand("claude-bridge.activateSession", async (kaminId: unknown) =>
       typeof kaminId === "string" ? await kaminide.sessions.setActiveSession(kaminId) : false),
-    vscode.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
+    vscode.commands.registerCommand("claude-bridge.closeSession", (expectedTabId?: unknown) => host.cmdCloseSession(expectedTabId)),
     vscode.commands.registerCommand("claude-bridge.deleteSession", (kaminId: unknown) =>
       typeof kaminId === "string" && kaminId
         ? sessionsBridge.deleteSession(kaminId)
         : Promise.resolve({ ok: false, error: "Invalid session id." }),
     ),
-    vscode.commands.registerCommand("claude-bridge.setPermissionMode", (mode: unknown) =>
-      typeof mode === "string" && host.cmdSetPermissionMode(mode)),
+    vscode.commands.registerCommand("claude-bridge.setPermissionMode", (mode: unknown, expectedTabId?: unknown) =>
+      typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId)),
   )
-  // Кросс-вебвью relay: клик в панели Tools (свой iframe) → событие всем вью;
-  // чат откроет fullscreen применений.
-  ipcMain.on("toolusage:open", (_e: unknown, name: unknown) => {
-    relayToolUsage(name, (channel, tool) => host.broadcast(channel, tool))
-  })
 }
 
-export function deactivate(): void {}
-
-/** Load a built single-file webview bundle produced by
- *  extensions/claude-bridge/webview. */
+export function deactivate(): void {
+  disposeShellTools()
+}

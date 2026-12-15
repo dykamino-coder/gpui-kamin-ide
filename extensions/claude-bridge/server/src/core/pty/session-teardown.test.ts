@@ -73,6 +73,50 @@ describe('session teardown window', () => {
     }
   })
 
+  function restarting() {
+    const session = fakeSession('restart')
+    session.isRestarting = true
+    let fire!: (event: { exitCode: number }) => void
+    Object.assign(session.pty, {
+      onExit(handler: typeof fire) {
+        fire = handler
+        return { dispose: vi.fn() }
+      },
+    })
+    return { session, exit: () => fire({ exitCode: 0 }) }
+  }
+
+  it.each(['model_restart', 'effort_restart'] as const)(
+    'finishes %s on actual exit without closing the chat',
+    (reason) => {
+      const { session, exit } = restarting()
+      destroySession(session.id, reason)
+      vi.advanceTimersByTime(445)
+      expect(destroyed).toEqual([])
+      exit()
+      expect(session.state).toBe('exited')
+      expect(destroyed).toEqual([session.id])
+      expect(session.ws?.send).not.toHaveBeenCalled()
+      const replacement = fakeSession(session.id)
+      exit()
+      vi.advanceTimersByTime(5001)
+      expect(sessions.get(session.id)).toBe(replacement)
+      expect(destroyed).toEqual([session.id])
+    },
+  )
+
+  it('does not mistake a stop deadline for a real restart exit', () => {
+    const { session, exit } = restarting()
+    destroySession(session.id, 'effort_restart')
+    vi.advanceTimersByTime(4999)
+    expect(destroyed).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(destroyed).toEqual([session.id])
+    const replacement = fakeSession(session.id)
+    exit()
+    expect(sessions.get(session.id)).toBe(replacement)
+  })
+
   it('keeps the exiting session resolvable for its own SessionEnd relay', () => {
     fakeSession('teardown-open')
     destroySession('teardown-open')

@@ -25,6 +25,10 @@ it('remembers a bounded window of ids and still dedupes a repeat of the recent t
   expect(toolUsageSeenCount('t')).toBeLessThanOrEqual(TOOL_USAGE_SEEN_MAX)
   recordToolUsage('t', all.slice(-100))
   expect(count('t')).toBe(TOOL_USAGE_SEEN_MAX + 50)
+  // The first 50 IDs have left the window. Reintroducing id-0 evicts id-50.
+  recordToolUsage('t', [use('id-0'), use('id-0'), use('id-51'), use('id-50')])
+  expect(count('t')).toBe(TOOL_USAGE_SEEN_MAX + 52)
+  expect(toolUsageSeenCount('t')).toBe(TOOL_USAGE_SEEN_MAX)
 })
 
 // Live 1.0.167 (F27): a failed Read showed in the expanded card, but the Tools

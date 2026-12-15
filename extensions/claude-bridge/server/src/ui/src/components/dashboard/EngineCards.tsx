@@ -8,7 +8,8 @@ import {
   saveEngineEnabled,
   requestedTerminalCommand,
 } from '../../signals/engines'
-import { ptySessions } from '../../signals/server'
+import { ptySessions, serverStatus } from '../../signals/server'
+import { chatDiskItem } from './chat-disk'
 import { StatusCard } from './StatusCard'
 import { confirmSignOut, DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
 import styles from './EngineCards.module.css'
@@ -78,8 +79,6 @@ export function engineDetailItems(engine: DashboardEngine) {
         : undefined,
     },
   ]
-  // Every engine shows the same rows, so the cards line up; a value the engine
-  // does not report (yet) says so, never a guess.
   return rows.map((row) => ({ label: row.label, value: row.value || NOT_KNOWN }))
 }
 
@@ -322,6 +321,7 @@ export function EngineCard({
         status={engineCardState(engine)}
         items={[
           ...engineInventoryItems(engine, ptySessions.value.filter((s) => s.engine === engine.id).length),
+          chatDiskItem(serverStatus.value?.chatDisk, engine.id),
           { label: 'Observed', value: observedAt ? timestamp(observedAt) : '—' },
         ]}
         titleExtra={

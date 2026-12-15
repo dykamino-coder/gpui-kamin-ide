@@ -281,8 +281,8 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
       await vi.waitFor(() => expect(host.acks).toEqual([true]))
       if (mode === 'task') {
         const task = await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId)
-        expect(task).toMatchObject({ status: 'completed', cancelRequested: true })
-        expect(task!.result).toMatchObject({ isError: true })
+        expect(task).toMatchObject({ status: 'cancelled', cancelRequested: true })
+        expect(task!.result).toMatchObject({ isError: true, cancelled: true })
       } else expect(calls.pendingMcpCalls.has(run.requestId)).toBe(false)
 
       const next = rpcResult(await (await bash(mode, QUICK, 12)).text())
@@ -352,6 +352,24 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
     expect(await deadWithin(pids, 3000)).toBeLessThan(3000)
   }, 30_000)
 })
+
+it('returns the confirmed cancellation if the executor settles before the final read', async () => {
+  const run = await startLong('task', 43)
+  const read = tasks.mcpTasks.get.bind(tasks.mcpTasks)
+  const get = vi.spyOn(tasks.mcpTasks, 'get').mockImplementation(async (owner, id) => {
+    if (id === run.requestId) await vi.waitFor(() => expect(host.acks).toEqual([true]), { timeout: KILL_LIMIT_MS })
+    return read(owner, id)
+  })
+  try {
+    expect(foreground.interruptSessionToolCalls(session)).toBe(1)
+    const result = rpcResult(await run.pending)
+    expect(result).toMatchObject({ resultType: 'complete', cancelled: true, isError: true })
+    expect(result.content[0].text).toContain('[Command cancelled; termination requested]')
+    expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
+  } finally {
+    get.mockRestore()
+  }
+}, 30_000)
 
 it('answers a Stop with the cancellation outcome when the task store refuses every read', async () => {
   const run = await startLong('task', 42)

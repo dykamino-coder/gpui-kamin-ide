@@ -33,19 +33,45 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
       ready = false; options.onIdentity(null)
     })
   }
-  const report = (message: string) => render(() => write(`\r\n[${message}]\r\n`))
+  let revision = 0
+  function report(message: string): void {
+    const current = revision
+    render(async () => { if (current === revision) await write(`\r\n[${message}]\r\n`) })
+  }
   // Deltas wait here, not as one promise closure per frame: a single drain in
   // the render chain writes them coalesced, each after xterm parsed the last.
   let pending: string[] = []
   let pendingChars = 0
+  let replacement: Screen | undefined
   let draining = false
   let resyncing = false
+  async function restore(snapshot: Screen): Promise<void> {
+    options.onIdentity(null)
+    terminal.reset()
+    terminal.resize(snapshot.cols, snapshot.rows)
+    await write(snapshot.screen)
+    if (snapshot.truncated) await write('\r\n[Older host scrollback omitted by snapshot size limit]\r\n')
+    if (snapshot.outputError) await write(`\r\n[${snapshot.outputError}]\r\n`)
+    if (snapshot.exitCode !== undefined) await write(`\r\n[shell exited: ${snapshot.exitCode}]\r\n`)
+    if (!disposed && !replacement && descriptor === snapshot.ptyId) {
+      options.onProfile(snapshot.profile.id)
+      options.onIdentity(ready && !offline ? descriptor : null)
+    }
+  }
   function drain(): void {
     if (draining) return
     draining = true
     render(async () => {
       try {
-        while (pending.length && !disposed) {
+        // A reset cannot interrupt xterm's current parse. Always apply the latest
+        // replacement before touching any deltas received after that snapshot.
+        while ((replacement || pending.length) && !disposed) {
+          if (replacement) {
+            const snapshot = replacement
+            replacement = undefined
+            await restore(snapshot)
+            continue
+          }
           const batch = pending.join('')
           pending = []
           pendingChars = 0
@@ -90,6 +116,10 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
       if (!snapshot) {
         descriptor = undefined; ready = false; options.onIdentity(null)
         if (canCreate) { canCreate = false; spawn() }
+        else {
+          revision++
+          report('Terminal no longer available. Select a shell to start again.')
+        }
         return
       }
       canCreate = false
@@ -103,21 +133,9 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
       pending = []
       pendingChars = 0
       resyncing = false
-      render(async () => {
-        // xterm.reset does not flush pending writes. Apply the snapshot only
-        // after prior parser callbacks, then queue later deltas behind it.
-        options.onIdentity(null)
-        terminal.reset()
-        terminal.resize(snapshot.cols, snapshot.rows)
-        await write(snapshot.screen)
-        if (snapshot.truncated) await write('\r\n[Older host scrollback omitted by snapshot size limit]\r\n')
-        if (snapshot.outputError) await write(`\r\n[${snapshot.outputError}]\r\n`)
-        if (snapshot.exitCode !== undefined) await write(`\r\n[shell exited: ${snapshot.exitCode}]\r\n`)
-        if (!disposed) {
-          options.onProfile(snapshot.profile.id)
-          options.onIdentity(ready && !offline && descriptor === snapshot.ptyId ? descriptor : null)
-        }
-      })
+      revision++
+      replacement = snapshot
+      drain()
     } else if (f.channel === 'pty:data' || f.channel === 'pty:exit') {
       const event = f.args?.[0] as { ptyId: string; data?: string; sequence: number; exitCode?: number; outputError?: string } | undefined
       if (!ready || offline || !event || event.ptyId !== descriptor || event.sequence <= sequence) return
@@ -136,7 +154,7 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
   })
   const offDisconnect = api.onDisconnect!(() => {
     offline = true; canCreate = false; ready = false; options.onIdentity(null)
-    report('Connection lost; terminal continues on workspace host')
+    report('Connection lost. Waiting for terminal state.')
   })
   sync()
   return {
@@ -151,6 +169,8 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
     },
     dispose() {
       disposed = true
+      pending = []
+      replacement = undefined
       offMessage(); offDisconnect()
       options.onIdentity(null)
     },

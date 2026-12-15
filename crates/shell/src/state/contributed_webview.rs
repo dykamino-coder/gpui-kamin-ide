@@ -137,22 +137,11 @@ impl RootView {
                     // `.loader`: крышка поверх вебвью, пока он не
                     // отрисовался (спиннер 22 на bg-surface)
                     .when(stalled, |c| {
-                        c.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .bg(rgba(p.bg_surface))
-                                .child(crate::ui::webview_skeleton::load_error(&d.id, &self.tx, p)),
-                        )
+                        c.child(crate::ui::webview_skeleton::load_error(&d.id, &self.tx, p))
                     })
                     .when_some(cover.filter(|_| !stalled), |c, opacity| {
                         c.child(
-                            div()
-                                .absolute()
-                                // Те же отступы и радиус, что у готового вью
-                                // (webview_body: p(8) + RADIUS_MD) — крышка
-                                // выглядит как карточка, а не заливка в края.
-                                .inset(px(8.0))
+                            crate::ui::webview_body::panel_overlay()
                                 .rounded(px(kamin_metrics::RADIUS_MD))
                                 .flex()
                                 .items_center()
@@ -175,15 +164,11 @@ impl RootView {
                     // по сроку без подтверждения — ошибка с повтором (H06).
                     .when(covers_chat, |c| match chat_cover {
                         CoverFrame::Hidden => c,
-                        CoverFrame::Shown(opacity) => {
-                            c.child(
-                                // Отступы как у готового вью (webview_body p(8)):
-                                // шторка — карточка, а не заливка до краёв панели.
-                                div().absolute().inset(px(8.0)).opacity(opacity).child(
-                                    crate::ui::chat_switch_skeleton::chat_switch_skeleton(p),
-                                ),
-                            )
-                        }
+                        CoverFrame::Shown(opacity) => c.child(
+                            crate::ui::webview_body::panel_overlay()
+                                .opacity(opacity)
+                                .child(crate::ui::chat_switch_skeleton::chat_switch_skeleton(p)),
+                        ),
                         CoverFrame::Failed => c.child(crate::ui::webview_skeleton::error_card(
                             "This chat didn't open",
                             "The session did not answer in time.",

@@ -1,3 +1,5 @@
+import { PendingHistory } from './pending-history'
+import { effect } from '@preact/signals'
 // Loading an archived (out-of-window) compact segment: the window is REPLACED
 // with the segment's records, and while that snapshot is on screen live entries
 // for the tab are dropped (they belong to the current segment, not this view).
@@ -88,4 +90,35 @@ describe('archived segment: older pages (INC-2026-0104)', () => {
     setArchivedView(TAB, null)
     expect(store().map((e) => e.uuid)).toEqual(['live1', 'live2'])
   })
+})
+
+it('updates live indicators immediately when entering and leaving the first archive', () => {
+  const seen: (string | undefined)[] = []
+  const stop = effect(() => { seen.push(archivedViewTs(TAB)) })
+  try {
+    setArchivedView(TAB, '', '2026-12-03')
+    setArchivedView(TAB, null)
+    expect(seen).toEqual([undefined, '', undefined])
+  } finally { stop() }
+})
+
+it('keeps a bounded suffix in arrival order across wraps and oversized batches', () => {
+  const pending = new PendingHistory(3)
+  const rows = Array.from({ length: 10 }, (_, i) => rec(String(i), i))
+  expect(pending.append(rows.slice(0, 3))).toBe(false)
+  expect(pending.append(rows.slice(3, 5))).toBe(true)
+  expect(pending.ordered()).toEqual(rows.slice(2, 5))
+  expect(pending.append(rows.slice(5))).toBe(true)
+  expect(pending.ordered()).toEqual(rows.slice(-3))
+})
+
+it('releases large tool output while still reading the archive', () => {
+  setArchivedView(TAB, '', 'end')
+  const block = { type: 'tool_result', content: 'x'.repeat(400000) }
+  const row = rec('tool', 1)
+  row.message!.content = [block] as never
+  appendJsonlEntries(TAB, [row])
+  expect(block.content).toHaveLength(16384)
+  setArchivedView(TAB, null)
+  expect(store().at(-1)?.message?.content).toMatchObject([{ _fullLen: 400000 }])
 })

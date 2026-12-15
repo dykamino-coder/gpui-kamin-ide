@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -43,6 +44,7 @@ afterEach(async () => {
     await mirror?.queue
     await mirror?.close()
   }
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   await rm(cache, { recursive: true, force: true })
 })
@@ -57,6 +59,84 @@ function reattached() {
   internal.dispatchMessage({ type: 'session:conversation-id', ...stamp })
   return { m, internal }
 }
+
+it('five simultaneous views read and parse one tail, then release it', async () => {
+  const { m } = reattached()
+  const opens = vi.spyOn(fsp, 'open')
+  const views = Array.from({ length: 5 }, () => vi.fn())
+  expect(await Promise.all(views.map(to => m.replayFromMirror(200, to)))).toEqual([4, 4, 4, 4, 4])
+  for (const view of views) expect(view).toHaveBeenCalledTimes(1)
+  expect(opens.mock.calls.filter(([name]) => String(name).endsWith(A + '.jsonl'))).toHaveLength(1)
+  await m.replayFromMirror(200, vi.fn())
+  expect(opens.mock.calls.filter(([name]) => String(name).endsWith(A + '.jsonl'))).toHaveLength(2)
+})
+
+it('never consults a replacement mirror after reading the old cursor', async () => {
+  const { m, internal } = reattached()
+  await m.getMirrorCursor()
+  const first = internal.mirror
+  const to = vi.fn()
+  const replay = m.replayFromMirror(200, to)
+  const replacement = { readTail: vi.fn(async () => [chat('other', 0)]) }
+  internal.mirror = replacement
+  try {
+    expect(await replay).toBe(0)
+    expect(replacement.readTail).not.toHaveBeenCalled()
+    expect(to).not.toHaveBeenCalled()
+  } finally { internal.mirror = first }
+})
+
+it('drops both paint and delivery history if the mirror changes during a read', async () => {
+  const { m, internal } = reattached()
+  await m.getMirrorCursor()
+  const first = internal.mirror
+  const to = vi.fn()
+  let finish!: (rows: unknown[]) => void
+  const pending = new Promise<unknown[]>(resolve => { finish = resolve })
+  vi.spyOn(first, 'readTail').mockReturnValue(pending)
+  const paint = m.replayFromMirror(200, to)
+  const delivery = m.readMirrorTail(200)
+  await Promise.resolve()
+  expect(first.readTail).toHaveBeenCalledTimes(2)
+  internal.mirror = null
+  try {
+    finish([chat('stale', 0)])
+    expect(await paint).toBe(0)
+    expect(await delivery).toEqual([])
+    expect(to).not.toHaveBeenCalled()
+  } finally { internal.mirror = first }
+})
+
+it('separates filters, limits and writes and retries a rejected scan', async () => {
+  const { m, internal } = reattached()
+  await m.getMirrorCursor()
+  const mirror = internal.mirror
+  const keep = vi.fn(() => true)
+  const read = (n = 4) => mirror.readTail(n, keep)
+  const [all, last, none] = await Promise.all([read(), read(1), mirror.readTail(4, () => false)])
+  expect([all.length, last.length, none.length]).toEqual([4, 1, 0])
+  keep.mockImplementationOnce(() => { throw new Error('filter failed') })
+  const failed = await Promise.allSettled([read(), read()])
+  expect(failed.map(result => result.status)).toEqual(['rejected', 'rejected'])
+  expect(await read()).toHaveLength(4)
+  const opens = vi.spyOn(fsp, 'open')
+  const before = read()
+  const writing = mirror.append([chat('u3', 400)], 'head')
+  const during = read()
+  await Promise.all([before, writing, during])
+  expect(opens.mock.calls.filter(([name]) => String(name).endsWith(A + '.jsonl'))).toHaveLength(2)
+  expect((await read()).at(-1)?.uuid).toBe('u3')
+})
+
+it('discards an old tail if compaction resets the file during the scan', async () => {
+  const { m, internal } = reattached()
+  await m.getMirrorCursor()
+  const mirror = internal.mirror
+  const pending = mirror.readTail(4, () => true)
+  await mirror.reset()
+  expect(await pending).toEqual([])
+  expect(await mirror.readCursor()).toBeNull()
+})
 
 async function reload(m: ConnectionManager): Promise<string[]> {
   const sent: string[] = []
@@ -74,6 +154,24 @@ it('a reload after a delta of bookkeeping rows paints the chat from its local co
   internal.dispatchMessage({ type: 'jsonl:entries', entries: [{ type: 'cost-state', uuid: 'c1', _pos: 400, _posEnd: 480 }], ...stamp })
   internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 480, ...stamp })
   expect(await reload(m)).toEqual(['u1', 'a1', 'u2', 'a2'])
+})
+
+it('counts chat rows before trimming a persisted bookkeeping tail and restores its confirmed list', async () => {
+  const { m, internal } = reattached()
+  const rows = [
+    { ...chat('a3', 400), message: { content: [{ type: 'tool_use', name: 'TodoWrite', id: 't',
+      input: { todos: [{ content: 'from disk', status: 'pending' }] } }] } },
+    { ...chat('u4', 500), message: { content: [{ type: 'tool_result', tool_use_id: 't' }] } },
+    { type: 'cost-state', uuid: 'cost', _pos: 600, _posEnd: 700 },
+  ]
+  await m.getMirrorCursor()
+  await internal.mirror.append(rows, 'head')
+  const sent: string[] = []
+  await m.replayFromMirror(2, (_, _tab, entries) => {
+    for (const row of entries as { uuid: string }[]) sent.push(row.uuid)
+  })
+  expect(sent).toEqual(['a3', 'u4'])
+  expect(internal.mcpCallCtx().todos.json).toContain('from disk')
 })
 
 it('new chat rows after the local copy come on top of it, not instead of it', async () => {

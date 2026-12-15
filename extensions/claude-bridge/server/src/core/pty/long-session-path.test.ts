@@ -32,12 +32,14 @@ function cliProjectFolder(dir: string): string {
   return `${name.slice(0, 200)}-${Math.abs(hash).toString(36)}`
 }
 
+let root = ''
 let home = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
   // Deep enough that the folder name passes 200 characters on every OS.
-  home = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'long-session-path-')), 'h'.repeat(40))
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'long-session-path-'))
+  home = path.join(root, 'h'.repeat(40))
   fs.mkdirSync(home, { recursive: true })
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
@@ -51,8 +53,14 @@ afterEach(() => {
   else process.env.HOME = envBefore.HOME
   if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
   else process.env.USERPROFILE = envBefore.USERPROFILE
-  fs.rmSync(path.dirname(home), { recursive: true, force: true })
+  fs.rmSync(root, { recursive: true, force: true })
 })
+
+function hideTokenInSlug(): void {
+  home = path.join(root, 'h'.repeat(Math.max(1, 201 - root.length)))
+  process.env.HOME = home
+  process.env.USERPROFILE = home
+}
 
 /** A settings directory exactly as the server lays it out, with the CLI's transcript. */
 async function seed(): Promise<{ settingsDir: string; folder: string; jsonl: string }> {
@@ -77,6 +85,38 @@ describe('a session path whose project folder name the CLI hashes', () => {
     // No settings directory was invented next to the real one.
     expect(fs.readdirSync(SESSIONS_BASE)).toEqual([`${TOKEN}-${'w'.repeat(80)}`])
     expect(helpers.lastModelForResume(settingsDir, CONV)).toBe('claude-long-path')
+  })
+
+  it('uses surviving settings when even the owner id was cut off, including archive recovery', async () => {
+    hideTokenInSlug()
+    const { settingsDir, folder, jsonl } = await seed()
+    expect(folder).not.toContain(TOKEN)
+    const { findOrRecreateSettingsDir } = await import('./session-resume-helpers')
+    const other = '8a07ae2d-9d0f-4c1e-9a55-000000000002'
+    fs.mkdirSync(settingsDir.replace(TOKEN, other), { recursive: true })
+    expect(await findOrRecreateSettingsDir(CONV, other)).toBeNull()
+    expect(await findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
+    fs.unlinkSync(jsonl)
+    expect(await findOrRecreateSettingsDir(CONV, other)).toBeNull()
+    expect(fs.existsSync(jsonl)).toBe(false)
+    expect(await findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
+    expect(fs.readFileSync(jsonl, 'utf8')).toContain(ASSISTANT)
+  })
+
+  it('refuses a hashed folder shared by two settings directories', async () => {
+    hideTokenInSlug()
+    const { SESSIONS_BASE } = await import('./session-settings')
+    const { projectOwner } = await import('../conversation/project-owner')
+    // These pairs have identical character sums under the CLI's base-31 hash.
+    const first = path.join(SESSIONS_BASE, TOKEN, 'Aa')
+    const second = path.join(SESSIONS_BASE, TOKEN, 'BB')
+    fs.mkdirSync(first, { recursive: true })
+    fs.mkdirSync(second, { recursive: true })
+    const folder = cliProjectFolder(first)
+    expect(cliProjectFolder(second)).toBe(folder)
+    const owner = await projectOwner(SESSIONS_BASE, TOKEN)
+    expect(owner.owns(folder)).toBe(false)
+    expect(await owner.settingsDir(folder)).toBeNull()
   })
 
   it('a settings directory that is gone is not rebuilt under a name the CLI would not use', async () => {

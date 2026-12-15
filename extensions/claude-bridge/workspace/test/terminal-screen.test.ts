@@ -1,7 +1,63 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import serialization from '@xterm/addon-serialize'
 import headless from '@xterm/headless'
-import { TerminalScreen } from '../src/terminal-screen.js'
+import { TerminalScreen, TerminalSnapshotCache, exceedsSnapshotBudget } from '../src/terminal-screen.js'
+
+test('JSON budget counts escaped text, isolated surrogates and split emoji exactly', () => {
+  const prefix = 'a'.repeat(65535) + '🌲\x1b\n"\\\ud800-\udfff界'
+  const room = 8 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(prefix))
+  const full = prefix + 'b'.repeat(room)
+  assert.equal(exceedsSnapshotBudget(full), false)
+  assert.equal(exceedsSnapshotBudget(full + 'x'), true)
+  assert.equal(exceedsSnapshotBudget('\x1b'.repeat(1400000)), true)
+})
+
+test('only the latest unchanged terminal snapshot is reused during a reconnect burst', async t => {
+  const cache = new TerminalSnapshotCache()
+  const make = () => new TerminalScreen(80, 24, () => assert.fail('Unexpected overflow'), undefined, cache)
+  const a = make(), b = make()
+  t.after(() => { a.dispose(); b.dispose() })
+  const empty = a.snapshot()
+  assert.equal(a.snapshot(), empty)
+  assert.ok(Object.isFrozen(empty))
+  a.write('after-reconnect', () => {})
+  await a.order(() => {})
+  const updated = a.snapshot()
+  assert.match(updated.screen, /after-reconnect/)
+  assert.equal(a.snapshot(), updated)
+  a.resize(111, 37)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const resized = a.snapshot()
+  assert.notEqual(resized, updated)
+  assert.doesNotMatch(b.snapshot().screen, /after-reconnect/)
+  assert.notEqual(a.snapshot(), resized, 'another terminal evicts the previous snapshot')
+  const recent = a.snapshot()
+  b.dispose()
+  assert.equal(a.snapshot(), recent, 'closing an unrelated terminal cannot evict this snapshot')
+  t.mock.timers.tick(2100)
+  assert.notEqual(a.snapshot(), recent)
+  a.dispose()
+  assert.equal(cache.get(a), undefined)
+})
+
+test('small fragments share parser work but never cross a snapshot or resize', async t => {
+  const screen = new TerminalScreen(80, 24, () => assert.fail('Unexpected parser overflow'))
+  t.after(() => screen.dispose())
+  const commits: string[] = []
+  const publish = (data: string) => { commits.push(data) }
+  for (const ch of 'first') screen.write(ch, publish)
+  const before = screen.order(() => {
+    assert.match(screen.snapshot().screen, /first/)
+    assert.doesNotMatch(screen.snapshot().screen, /second/)
+    screen.resize(120, 40)
+  })
+  for (const ch of 'second') screen.write(ch, publish)
+  await before
+  await screen.order(() => {})
+  assert.deepEqual(commits, ['first', 'second'])
+  assert.match(screen.snapshot().screen, /firstsecond/)
+})
 
 test('host reports current text-area dimensions and keeps unrelated window operations disabled', async t => {
   const replies: string[] = []
@@ -105,6 +161,17 @@ test('host parser bounds pending input and preserves its last committed screen',
   assert.doesNotMatch(screen.snapshot().screen, /discarded/)
 })
 
+test('sparse changes in a large terminal preserve the full scrollback', async t => {
+  const screen = new TerminalScreen(200, 24, () => assert.fail('Unexpected parser overflow'))
+  t.after(() => screen.dispose())
+  const row = '\x1b[31m' + 'a'.repeat(90) + '\x1b[32m' + 'b'.repeat(90) + '\r\n'
+  screen.write('earliest-row\r\n' + row.repeat(5000) + 'latest-row', () => {})
+  await screen.order(() => {})
+  const snapshot = screen.snapshot()
+  assert.equal(snapshot.truncated, false)
+  assert.ok(snapshot.screen.includes('earliest-row') && snapshot.screen.includes('latest-row'))
+})
+
 test('large styled history fits the websocket JSON budget and reports omitted older history', async t => {
   const screen = new TerminalScreen(200, 24, () => assert.fail('Unexpected parser overflow'))
   t.after(() => screen.dispose())
@@ -115,7 +182,9 @@ test('large styled history fits the websocket JSON budget and reports omitted ol
   }
   screen.write('\x1b[0mnewest-marker', () => {})
   await screen.order(() => {})
+  const serialize = t.mock.method(serialization.SerializeAddon.prototype, 'serialize')
   const snapshot = screen.snapshot()
+  assert.deepEqual(serialize.mock.calls.map(call => call.arguments[0]?.scrollback), [2500])
   assert.equal(snapshot.truncated, true)
   assert.ok(Buffer.byteLength(JSON.stringify(snapshot.screen)) <= 8 * 1024 * 1024)
   assert.match(snapshot.screen, /newest-marker/)

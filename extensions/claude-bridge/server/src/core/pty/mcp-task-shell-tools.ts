@@ -66,7 +66,7 @@ function describe(task: TaskRecord): ShellToolResult {
       )
     }
     case 'cancelled':
-      return text(`${label} was stopped.`)
+      return text((`${label} was stopped.\n\n` + resultText(task)).trimEnd())
     default:
       return text(`${label} failed: ${task.error?.message ?? 'unknown error'}`, true)
   }

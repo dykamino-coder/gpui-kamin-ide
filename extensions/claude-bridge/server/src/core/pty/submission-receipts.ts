@@ -12,6 +12,7 @@ interface Entry {
   original?: NavigationDraft
   receipt?: Record<string, unknown>
   delivering?: boolean
+  recordedUuid?: string
   /** A line for the sender about how the message was handled (never part of its text). */
   notice?: string
 }
@@ -64,17 +65,19 @@ export function registerSubmission(session: PtySession, id: string, text: string
   rememberSubmissionAttachments(session, items.get(id)!)
 }
 
+export function submissionNativeId(session: PtySession): string | undefined {
+  return nativeSubmissionIds.get(session) ?? session.launchConfig?.resumeConversationId ?? undefined
+}
+
 function rememberSubmissionAttachments(session: PtySession, entry: Entry): void {
-  const nativeId =
-    nativeSubmissionIds.get(session) ??
-    session.launchConfig?.resumeConversationId ??
-    (!session.conversation ? session.cliConversationId : undefined)
+  const nativeId = submissionNativeId(session) ?? (!session.conversation ? session.cliConversationId : undefined)
   const paths = entry.original?.attachments.map((a) => a.path) ?? []
   if (paths.length && nativeId) rememberAttachments(session.engine ?? 'claude', nativeId, entry.text, paths)
 }
 
 /** Flush submissions accepted before the CLI declared its native identity. */
 export function rememberSubmissionIdentity(session: PtySession, nativeId: string): void {
+  if (nativeSubmissionIds.get(session) === nativeId) return
   nativeSubmissionIds.set(session, nativeId)
   for (const entry of receipts.get(session)?.values() ?? []) rememberSubmissionAttachments(session, entry)
 }
@@ -94,6 +97,14 @@ export function beginSubmissionDelivery(session: PtySession, id: string): void {
   if (entry) entry.delivering = true
 }
 
+/** Either the read receipt or the transcript write can arrive first. */
+export function recordSubmissionRow(session: PtySession, id: string, uuid: string): void {
+  const entry = receipts.get(session)?.get(id)
+  if (!entry || entry.recordedUuid || entry.receipt?.rejected || entry.receipt?.committed) return
+  entry.recordedUuid = uuid
+  if (entry.receipt?.state === 'read') publishSubmission(session, entry.receipt)
+}
+
 export function publishSubmission(session: PtySession, receipt: Record<string, unknown>): void {
   const id = receipt.id
   if (typeof id !== 'string' || !id) return
@@ -109,6 +120,8 @@ export function publishSubmission(session: PtySession, receipt: Record<string, u
   // A receipt past `sending` means the message has left Bridge's hands.
   if (releasesInput(receipt)) inputBudget(session).settle(id)
   const entry = entries(session).get(id)!
+  if (entry.recordedUuid && receipt.state === 'read' && !receipt.rejected)
+    receipt = { ...receipt, uuid: entry.recordedUuid, committed: true }
   if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
   // A refused message goes back to a composer. The view that sent it may be
   // gone (reloaded, another window), so the refusal itself carries the draft.

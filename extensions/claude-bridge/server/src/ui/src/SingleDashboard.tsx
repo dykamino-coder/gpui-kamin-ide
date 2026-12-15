@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/compat'
 import { signal } from '@preact/signals'
 import { StatusCard } from './components/dashboard/StatusCard'
+import { formatDiskSize, storageItems } from './components/dashboard/chat-disk'
 import { ErrorLog } from './components/errors/ErrorLog'
 import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
 import { selectedTokenId, selectTokenId } from './signals/ui'
@@ -216,14 +217,8 @@ export function SingleDashboard() {
           items={(() => {
             const status = serverStatus.value as any
             const dbInfo = status?.db as { type?: string; version?: string | null; sizeBytes?: number } | undefined
-            const fmtSize = (n: number): string => {
-              if (n >= 1024 * 1024 * 1024) return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
-              if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-              if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`
-              return `${n} B`
-            }
             const dbValue = dbInfo
-              ? `${dbInfo.type || 'duckdb'}${dbInfo.version ? ` ${dbInfo.version}` : ''}${dbInfo.sizeBytes ? ` · ${fmtSize(dbInfo.sizeBytes)}` : ''}`
+              ? `${dbInfo.type || 'duckdb'}${dbInfo.version ? ` ${dbInfo.version}` : ''}${dbInfo.sizeBytes ? ` · ${formatDiskSize(dbInfo.sizeBytes)}` : ''}`
               : '—'
             const startedStr = stats?.startedAt ? new Date(stats.startedAt).toLocaleString() : '—'
             return [
@@ -235,6 +230,7 @@ export function SingleDashboard() {
               },
               { label: 'Started / Uptime', value: `${startedStr} / ${liveUptime}` },
               { label: 'DB', value: dbValue, color: 'var(--accent-blue)' },
+              ...storageItems(serverStatus.value?.chatDisk),
               {
                 label: 'OS',
                 value: (() => {

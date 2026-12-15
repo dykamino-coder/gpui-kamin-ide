@@ -52,6 +52,13 @@ it('shows tools in flight while the turn runs', () => {
   expect(text(ToolCounterToast())).toBe('2 pending · 1 done')
 })
 
+it('keeps the active count across metadata and ignores subagent tools', () => {
+  fixture.working = new Map([['tab', true]])
+  fixture.entries.get('tab')!.push({ ...user('system'), isMeta: true },
+    { ...user('other'), isSidechain: true }, { ...assistant(['child']), isSidechain: true })
+  expect(text(ToolCounterToast())).toBe('2 pending · 1 done')
+})
+
 it('shows nothing once the turn ended, whatever calls stayed without a paired result', () => {
   // Live (Antigravity 1.0.153): "24 pending · 52 done" stayed after the turn;
   // an interrupted Claude or ChatGPT turn leaves calls without results too.

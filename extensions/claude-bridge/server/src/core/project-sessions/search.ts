@@ -6,6 +6,7 @@
 // transcript never changes, so a cursor keyed by transcript stays valid while
 // files grow; conversations started after the first page are not revisited.
 
+import type { Stats } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import {
@@ -20,25 +21,21 @@ import {
   timeArg,
   type Cursor,
 } from './args'
-import { isLineStart, openTranscript, readLines } from './line-reader'
+import { isLineStart, openTranscript, readLines, readWindow } from './line-reader'
+import { isPlainFile } from './plain-files'
 import { redact } from './redact'
+import { compileSearch, findSnippets, literalBytes, literalPrefilter } from './search-pattern'
+export { compileSearch } from './search-pattern'
 import { KINDS, classify, inTimeRange, parseEntry, searchableText, timestampOf, type Kind } from './render'
-import {
-  isPlainFile,
-  listTranscripts,
-  resolveScope,
-  subagentDirs,
-  validConversationId,
-  type CallerContext,
-} from './scope'
+import { listTranscripts, resolveScope, subagentDirs, validConversationId, type CallerContext } from './scope'
 import type { ToolOutput } from './types'
 
-/** Bytes of transcript scanned per call before returning a cursor. */
+/** Broad searches and regex use one slice. A named transcript can consume
+ * more slices while the reader stays responsive, without another model turn. */
 export const SCAN_BUDGET_BYTES = 8 * 1024 * 1024
-const MAX_PATTERN = 256
-const MAX_TEXT_PER_ENTRY = 2 * 1024 * 1024
-const SNIPPETS_PER_ENTRY = 3
-const MAX_COUNTED = 1000
+const TARGET_BYTES = 320 * 1024 * 1024
+const TARGET_MS = 1500
+const MAX_REGEX_CHARS = 2 * 1024 * 1024
 
 interface SearchTarget {
   key: string
@@ -48,77 +45,28 @@ interface SearchTarget {
   started: string
 }
 
-/**
- * Patterns run on the shared server's event loop, so constructs with
- * catastrophic backtracking are refused instead of timed out: backreferences
- * and any quantified group that itself contains a quantifier or alternation.
- */
-export function compileSearch(query: string, isRegex: boolean, caseSensitive: boolean): RegExp {
-  const flags = caseSensitive ? 'g' : 'gi'
-  if (!isRegex) return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
-  if (query.length > MAX_PATTERN) throw new ArgError(`regex longer than ${MAX_PATTERN} chars`)
-  if (/\\[1-9]|\\k</.test(query)) throw new ArgError('regex backreferences are not supported')
-  const stack: Array<{ risky: boolean }> = []
-  let lastClosedRisky = false
-  for (let i = 0; i < query.length; i++) {
-    const ch = query[i]!
-    if (ch === '\\') {
-      i++
-      lastClosedRisky = false
-      continue
-    }
-    if (ch === '[') {
-      const close = query.indexOf(']', i + 1)
-      i = close === -1 ? query.length : close
-      lastClosedRisky = false
-      continue
-    }
-    const quant = ch === '*' || ch === '+' || ch === '{' || ch === '?'
-    if (quant && lastClosedRisky && ch !== '?') {
-      throw new ArgError(
-        'regex with a repeated group that itself repeats or alternates is not supported (backtracking risk)',
-      )
-    }
-    if (ch === '(') stack.push({ risky: false })
-    else if (ch === ')') {
-      const g = stack.pop()
-      lastClosedRisky = !!g?.risky
-      if (g?.risky && stack.length > 0) stack[stack.length - 1]!.risky = true
-      continue
-    } else if ((ch === '*' || ch === '+' || ch === '{' || ch === '|') && stack.length > 0) {
-      stack[stack.length - 1]!.risky = true
-    }
-    lastClosedRisky = false
-  }
+const starts = new Map<string, { identity: string; size: number; mtime: number; ctime: number; value: string }>()
+async function startedAt(file: string, st: Stats): Promise<string> {
   try {
-    return new RegExp(query, flags)
-  } catch (e) {
-    throw new ArgError(`invalid regex: ${e instanceof Error ? e.message : String(e)}`)
-  }
-}
-
-const starts = new Map<string, { identity: string; size: number; mtime: number; value: string }>()
-async function startedAt(file: string): Promise<string> {
-  try {
-    const st = await fsp.stat(file)
     const identity = `${st.dev}:${st.ino}:${st.birthtimeMs}`
     const cached = starts.get(file)
-    // Appending does not change a conversation's first timestamp.
+    // An undated header may gain its first timestamp on the next append.
     if (
       cached?.identity === identity &&
-      st.size >= cached.size &&
-      (st.size > cached.size || st.mtimeMs === cached.mtime)
+      (st.size > cached.size
+        ? cached.value !== ''
+        : st.size === cached.size && st.mtimeMs === cached.mtime && st.ctimeMs === cached.ctime)
     ) {
       cached.size = st.size
       cached.mtime = st.mtimeMs
+      cached.ctime = st.ctimeMs
       return cached.value
     }
     const fh = await openTranscript(file)
     try {
-      const b = Buffer.alloc(Math.min(st.size, 16 * 1024))
-      const { bytesRead } = await fh.read(b, 0, b.length, 0)
+      const b = await readWindow(fh, Buffer.allocUnsafe(Math.min(st.size, 16 * 1024)), 0)
       let value = ''
-      for (const line of b.toString('utf8', 0, bytesRead).split('\n')) {
+      for (const line of b.toString('utf8').split('\n')) {
         const t = timestampOf(parseEntry(line) ?? {})
         if (t) {
           value = t
@@ -126,7 +74,7 @@ async function startedAt(file: string): Promise<string> {
         }
       }
       starts.delete(file)
-      starts.set(file, { identity, size: st.size, mtime: st.mtimeMs, value })
+      starts.set(file, { identity, size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs, value })
       if (starts.size > 512) starts.delete(starts.keys().next().value!)
       return value
     } finally {
@@ -144,11 +92,19 @@ async function targets(ctx: CallerContext, ids: Set<string> | null, withSubagent
   const refs = listTranscripts(ctx, scope, true).filter((r) => !want || want.has(r.conversationId))
   const out: SearchTarget[] = []
   const withStart = []
-  for (const ref of refs) withStart.push({ ref, started: await startedAt(ref.file) })
+  for (let i = 0; i < refs.length; i += 8) {
+    ctx.signal?.throwIfAborted()
+    withStart.push(
+      ...(await Promise.all(
+        refs.slice(i, i + 8).map(async (ref) => ({ ref, started: await startedAt(ref.file, ref.stat) })),
+      )),
+    )
+  }
   withStart.sort((a, b) =>
     a.started === b.started ? a.ref.conversationId.localeCompare(b.ref.conversationId) : a.started < b.started ? 1 : -1,
   )
   for (const { ref, started } of withStart) {
+    ctx.signal?.throwIfAborted()
     out.push({ key: ref.conversationId, conversationId: ref.conversationId, agentId: null, file: ref.file, started })
     for (const dir of withSubagents ? subagentDirs(ref) : [])
       for (const name of (await fsp.readdir(dir)).sort()) {
@@ -166,12 +122,6 @@ async function targets(ctx: CallerContext, ids: Set<string> | null, withSubagent
       }
   }
   return out
-}
-
-function snippet(text: string, at: number, len: number, context: number): string {
-  const from = Math.max(0, at - context)
-  const to = Math.min(text.length, at + len + context)
-  return (from > 0 ? '…' : '') + text.slice(from, to).replace(/\s+/g, ' ') + (to < text.length ? '…' : '')
 }
 
 export async function searchSessions(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
@@ -196,11 +146,8 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
   }
   const cursor: Cursor | null = decodeCursor(args.cursor)
 
-  // Literal queries skip JSON.parse for lines that cannot contain the needle.
-  // The needle is compared in its JSON-escaped form, as it appears on disk.
-  const escaped = isRegex ? null : JSON.stringify(query).slice(1, -1)
-  const prefilter = escaped === null ? null : caseSensitive ? escaped : escaped.toLowerCase()
-
+  const prefilter = isRegex ? null : literalPrefilter(query, caseSensitive)
+  const possible = isRegex ? undefined : literalBytes(query, caseSensitive)
   const list = await targets(ctx, ids, withSubagents)
   let ti = 0
   if (cursor) {
@@ -209,11 +156,17 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
   }
   let out = ''
   let results = 0
+  const targeted = !isRegex && ids?.size === 1 && list.length === 1
+  const untilMs = performance.now() + TARGET_MS
+  let checkpoint = SCAN_BUDGET_BYTES
   let scanned = 0
   let redactions = 0
+  let oversized = 0
+  let truncated = 0
   let next: Cursor | null = null
   const budget = maxChars - 800
   scan: for (; ti < list.length; ti++) {
+    ctx.signal?.throwIfAborted()
     const t = list[ti]!
     const fh = await openTranscript(t.file)
     try {
@@ -228,25 +181,20 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
         startByte = Math.min(cursor.b, size)
         startIndex = cursor.i
       }
-      for await (const line of readLines(fh, startByte, startIndex)) {
+      for await (const line of readLines(fh, startByte, startIndex, undefined, ctx.signal, possible)) {
         scanned += line.end - line.start + 1
         const after: Cursor = { k: t.key, i: line.index + 1, b: line.end + 1, c: 0 }
-        if (
-          line.text !== null &&
-          (prefilter === null || (caseSensitive ? line.text : line.text.toLowerCase()).includes(prefilter))
-        ) {
+        if (line.text === null) oversized++
+        else if (!prefilter || prefilter.test(line.text)) {
           const entry = parseEntry(line.text)
           const kind = entry ? classify(entry) : null
           if (entry && kind && kinds.has(kind) && inTimeRange(entry, since, until)) {
-            const text = searchableText(entry, kind).slice(0, MAX_TEXT_PER_ENTRY)
-            re.lastIndex = 0
-            const snippets: string[] = []
-            let count = 0
-            for (let m = re.exec(text); m && count < MAX_COUNTED; m = re.exec(text)) {
-              count++
-              if (snippets.length < SNIPPETS_PER_ENTRY) snippets.push(snippet(text, m.index, m[0].length, context))
-              if (m[0].length === 0) re.lastIndex++
+            let text = searchableText(entry, kind)
+            if (isRegex && text.length > MAX_REGEX_CHARS) {
+              text = text.slice(0, MAX_REGEX_CHARS)
+              truncated++
             }
+            const { count, snippets } = findSnippets(re, text, context)
             if (count > 0) {
               const r = redact(
                 `${t.conversationId}${t.agentId ? ` agent=${t.agentId}` : ''} #${line.index} ${timestampOf(entry) || '-'} ${kind} (${count} match${count === 1 ? '' : 'es'})\n` +
@@ -267,9 +215,12 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
             }
           }
         }
-        if (scanned >= SCAN_BUDGET_BYTES) {
-          next = after
-          break scan
+        if (scanned >= checkpoint) {
+          if (!targeted || scanned >= TARGET_BYTES || performance.now() >= untilMs) {
+            next = after
+            break scan
+          }
+          checkpoint = Math.min(TARGET_BYTES, scanned + SCAN_BUDGET_BYTES)
         }
       }
     } finally {
@@ -281,9 +232,12 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
     transcripts: list.length,
     results,
     scanned_bytes: scanned,
+    oversized_rows: oversized,
+    truncated_entries: truncated,
     next_cursor: next ? encodeCursor(next) : null,
     done: next === null,
     redactions,
   })
-  return { blocks: [out || '(no matches)', footer], entries: results }
+  const note = oversized || truncated ? '(partial search: see oversized_rows and truncated_entries)\n' : ''
+  return { blocks: [note + (out || '(no matches)'), footer], entries: results }
 }

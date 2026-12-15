@@ -2,13 +2,30 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { CodexReceipts } from './codex-receipts'
+import { BRIDGE_RECEIPT_PREFIX, CodexReceipts } from './codex-receipts'
 
 const dirs: string[] = []
 afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 const row = (id: string) => JSON.stringify({ type: 'response_item', payload: { id } }) + '\n'
+
+it('indexes only Bridge ids including escaped and split prefixes without accepting text matches', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-filtered-'))
+  dirs.push(dir)
+  const file = path.join(dir, 'rollout.jsonl')
+  const index = new CodexReceipts(BRIDGE_RECEIPT_PREFIX)
+  const header = '{"type":"response_item","payload":{"padding":"'
+  const tail = '","id":"'
+  const padding = 'x'.repeat(256 * 1024 - 3 - header.length - tail.length)
+  const split = header + padding + tail + 'bridge-one"}}\n'
+  const falseMatch = JSON.stringify({ type: 'response_item', payload: { id: 'native', text: 'bridge-one' } })
+  const escaped = row('bridge-two').replace('bridge-', '\\u0062ridge-')
+  fs.writeFileSync(file, split + row('native-only') + falseMatch + '\n' + escaped + row('bridge-three').trimEnd())
+  expect([...(await index.read(file))]).toEqual(['bridge-one', 'bridge-two'])
+  fs.appendFileSync(file, '\n')
+  expect([...(await index.read(file))]).toEqual(['bridge-one', 'bridge-two', 'bridge-three'])
+})
 
 it('indexes asynchronously once and reads only appended bytes for every new receipt', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
@@ -33,6 +50,24 @@ it('indexes asynchronously once and reads only appended bytes for every new rece
     expect((await receipts.read(file)).has('missing')).toBe(false)
     expect(receipts.bytesRead - before).toBe(Buffer.byteLength(delta))
   }
+})
+
+it('keeps split UTF-8 and exact offsets across a large receipt and an unfinished tail', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+  dirs.push(dir)
+  const file = path.join(dir, 'rollout.jsonl')
+  const receipts = new CodexReceipts()
+  const prefix = row('before') + '{"type":"response_item","payload":{"padding":"'
+  const middle = '","id":"'
+  const padding = 'x'.repeat(32 * 65536 - 1 - Buffer.byteLength(prefix + middle))
+  const first = prefix + padding + middle + 'ёж🟢"}}\r\n' + row('after')
+  const tail = row('last').trimEnd()
+  fs.writeFileSync(file, first + tail)
+  expect([...(await receipts.read(file))]).toEqual(['before', 'ёж🟢', 'after'])
+  const before = receipts.bytesRead
+  fs.appendFileSync(file, '\n')
+  expect([...(await receipts.read(file))]).toEqual(['before', 'ёж🟢', 'after', 'last'])
+  expect(receipts.bytesRead - before).toBe(Buffer.byteLength(tail) + 1)
 })
 
 it('retries incomplete rows and resets on truncation, replacement, deletion and restart', async () => {

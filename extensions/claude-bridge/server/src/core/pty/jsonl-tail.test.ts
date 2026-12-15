@@ -23,6 +23,15 @@ async function tailOf(content: string, batch = 4 * 1024 * 1024) {
   return { file, tail }
 }
 
+it('releases a handle when closed during open and can read again', async () => {
+  const { tail } = await tailOf(rec('a'))
+  const pending = tail.read(0)
+  tail.close()
+  await pending
+  expect(tail.identity).toBeNull()
+  expect((await tail.read(0)).entries[0]?.uuid).toBe('a')
+})
+
 it('reads complete records with exact byte spans and leaves a torn line for the next pass', async () => {
   const a = rec('a', { text: 'ünïcødé' })
   const { file, tail } = await tailOf(a + '{"type":"user","uuid":"b"')

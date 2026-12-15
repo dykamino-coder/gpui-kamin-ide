@@ -1,37 +1,43 @@
-// MCP-call + hook-execute + permission-check helpers extracted from
-// connection-manager.ts (Sprint 5 / Stage E1). Pure handlers — caller is
-// responsible for owning the pendingMcpCalls map, the WS send channel,
-// and the renderer IPC channel.
-
+// MCP execution with caller-owned requests, session state and delivery channels.
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { PermissionDecision } from '../../shared/types'
-import { mcpDiagnostic } from './mcp-diagnostics'
+import type { McpActivity, PermissionDecision } from '../../shared/types'
+import { OutputTail, PREVIEW_LIMIT } from '../mcp/tools/shell-output-tail'
+import { callTiming, mcpDiagnostic } from './mcp-diagnostics'
+export { callTiming } from './mcp-diagnostics'
+import { DURABLE_RESULT_BYTES, MCP_RESULT_LIMITS } from './mcp-result-limits'
 import type { McpOutcome } from './mcp-result-outbox'
-import type { ClientMessage } from '../../shared/mcp-protocol'
+import { checkTaskChanges } from './mcp-task-completion'
+import { progressReporter } from './mcp-progress'
+import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
+import type { ToolCallContext } from '../mcp/tool-context'
 import type { PermissionManager } from '../mcp/permission-manager'
-import { findMatchingUserDenyRule } from '../mcp/user-deny-rules'
 import type { PermissionMode } from './connection-manager'
-import { resolveWorkingDirectory } from '../utils/working-directory'
+import { checkToolPermission, withUserWait, type PermissionOutcome } from './mcp-call-permission'
+export { checkToolPermission, withUserWait } from './mcp-call-permission'
+export { resolveWorkingDirectory as tabWorkingDirectory } from '../utils/working-directory'
 
-/** Working directory of the tab for client-side work: its folder when that
- *  exists on this host, otherwise the home directory. */
-export function tabWorkingDirectory(configured: string | undefined): string {
-  return resolveWorkingDirectory(configured)
+export function outcomeActivity(outcome: McpOutcome): Pick<McpActivity, 'status' | 'result'> {
+  if (outcome.type === 'mcp:denied') return { status: 'denied', result: outcome.reason }
+  const result = outcome.result
+  return { status: (result as { isError?: boolean } | null)?.isError === true ? 'failed' : 'completed', result }
 }
 
 export interface PendingMcpExecution {
+  finishPermissionHook?: (ask: boolean, reason?: string) => void
+  finishTaskHook?: (allowed: boolean, reason?: string) => void
+  askedAt?: number
+  taskHookMs?: number
+  rendererSettled?: boolean
   preparation?: boolean
   toolName: string
   input: Record<string, unknown>
   taskOwner?: string
   executorId?: string
   controller?: AbortController
-  output?: string
+  output?: OutputTail
 }
 
 export type PendingPermissionDecision = PermissionDecision | 'cancelled' | 'disconnected'
-type PermissionOutcome = { allowed: true } | { allowed: false; reason: string }
-
 export function cancelMcpCall(ctx: McpCallCtx, requestId: string, taskOwner?: string): void {
   const call = ctx.pendingMcpCalls.get(requestId)
   if (!call || call.taskOwner !== taskOwner) return
@@ -39,7 +45,7 @@ export function cancelMcpCall(ctx: McpCallCtx, requestId: string, taskOwner?: st
   ctx.pendingPermissions.get(requestId)?.('cancelled')
 }
 
-export interface McpCallCtx {
+export interface McpCallCtx extends Pick<ToolCallContext, 'todos' | 'availableTools'> {
   window: BrowserWindow
   tabId: string
   send: (msg: ClientMessage) => void
@@ -53,70 +59,6 @@ export interface McpCallCtx {
   permissionManager: PermissionManager
   denyMcp: (requestId: string, reason: string) => void
   registerCancellation?: (owner: string, id: string, cancel: () => void) => void
-}
-
-/** Preserve who denied a call; lifecycle cancellation is not a user response. */
-export function checkToolPermission(
-  ctx: McpCallCtx,
-  requestId: string,
-  toolName: string,
-  input: Record<string, unknown>,
-): PermissionOutcome | Promise<PermissionOutcome> {
-  // Internal resource/prompt relays are continuations of an MCP protocol
-  // request, not model-invokable shell tools. They are never advertised in
-  // tools/list and must not surface a misleading permission dialog.
-  if (toolName === '__bridge_mcp_resource_read' || toolName === '__bridge_mcp_prompt_get') return { allowed: true }
-  // User permissions.deny rules always win, even in bypassPermissions mode,
-  // matching Claude CLI's deny precedence across all engines.
-  const matchedDeny = findMatchingUserDenyRule(toolName, input, ctx.workingDirectory?.())
-  if (matchedDeny) {
-    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` }
-  }
-  const mode = ctx.permissionMode()
-  if (mode === 'bypassPermissions') return { allowed: true }
-
-  const category = ctx.permissionManager.getToolCategory(toolName)
-
-  // Asking for a decision must remain possible while planning. UI tools do
-  // not grant workspace access; subsequent writes still pass this gate.
-  if (mode === 'readOnly' && category !== 'read-only' && category !== 'ui') {
-    return { allowed: false, reason: 'Workspace tool blocked by read-only policy' }
-  }
-  const decision = ctx.permissionManager.checkPermission(toolName, input, mode === 'acceptEdits')
-  if (decision === 'allow') return { allowed: true }
-  if (decision === 'deny' || mode === 'dontAsk') return { allowed: false, reason: 'Permission denied by policy' }
-
-  return new Promise<PermissionOutcome>((resolve) => {
-    const settle = (outcome: PermissionOutcome): boolean => {
-      // Replies saved by an old renderer or teardown cannot grant a session rule.
-      if (ctx.pendingPermissions.get(requestId) !== respond) return false
-      ctx.pendingPermissions.delete(requestId)
-      resolve(outcome)
-      try {
-        ctx.window.webContents.send('permission-resolved', ctx.tabId, { requestId })
-      } catch {
-        // A detached view receives the reconciled workspace snapshot on attach.
-      }
-      return true
-    }
-    const respond = (decision: PendingPermissionDecision): void => {
-      const reason = decision === 'deny' ? 'User denied permission'
-        : decision === 'cancelled' ? 'Permission request cancelled'
-        : decision === 'disconnected' ? 'Permission request cancelled: connection disconnected'
-        : undefined
-      if (!settle(reason ? { allowed: false, reason } : { allowed: true })) return
-      if (decision === 'allow_session' || decision === 'always') {
-        ctx.permissionManager.setSessionPermission(toolName, 'allow')
-      }
-    }
-    // Register first: publication can synchronously answer or fail.
-    ctx.pendingPermissions.set(requestId, respond)
-    try {
-      ctx.window.webContents.send('permission-request', ctx.tabId, { requestId, toolName, input, category })
-    } catch (error) {
-      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` })
-    }
-  })
 }
 
 /** Run the user's hook command on the host with full PATH/env, send result
@@ -164,45 +106,13 @@ export async function handleHookExecute(ctx: McpCallCtx, msg: any): Promise<void
   }
 }
 
-/** The result with the time its call waited for the person's permission, in
- *  its MCP `_meta` ("bridge/userWaitMs"): the CLI keeps `_meta` on the result
- *  row of its transcript, so the chat leaves that wait out of the turn's
- *  worked time. A duration only: the two clocks never need to agree. */
-export function withUserWait(result: unknown, waitedMs: number): unknown {
-  const ms = Math.round(waitedMs)
-  if (ms < 1 || !result || typeof result !== 'object' || Array.isArray(result)) return result
-  const meta = (result as { _meta?: unknown })._meta
-  const own = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}
-  return { ...result, _meta: { ...own, 'bridge/userWaitMs': ms } }
-}
-
-/** This host's share of one call, in milliseconds (0.1 ms), for the server's
- *  per-call trace. Durations only: the two clocks never need to agree. */
-export function callTiming(
-  receivedAt: number,
-  toolStartedAt: number,
-  toolEndedAt: number,
-  sentAt: number,
-): { queuedMs: number; toolMs: number; totalMs: number } {
-  const ms = (n: number): number => Math.max(0, Math.round(n * 10) / 10)
-  return { queuedMs: ms(toolStartedAt - receivedAt), toolMs: ms(toolEndedAt - toolStartedAt), totalMs: ms(sentAt - receivedAt) }
-}
-
 /** Handle incoming MCP tool call from server. Stores as pending, checks
  *  permissions, then executes via MCP executor. mcp-activity IPC fires for
  *  pending → completed/failed/denied so the renderer can paint the call row. */
 export async function handleMcpCall(
   ctx: McpCallCtx,
-  msg: {
-    requestId: string
-    toolName: string
-    input: Record<string, unknown>
-    taskOwner?: string
-    taskDeadlineMs?: number
-    executorId?: string
-    cancelRequested?: boolean
-    preparation?: boolean
-  },
+  msg: Omit<Extract<ServerMessage, { type: 'mcp:call' }>, 'type'>,
+  publishSkills?: () => Promise<void>,
 ): Promise<void> {
   if (ctx.pendingMcpCalls.has(msg.requestId)) return
   const receivedAt = performance.now()
@@ -223,13 +133,12 @@ export async function handleMcpCall(
 
   // A detached renderer must not prevent a durably admitted execution from
   // reaching its outcome. Its snapshot is reconciled when the view reattaches.
-  const activity = (value: unknown): void => {
+  const activity = (value: McpActivity): void => {
     try { ctx.window.webContents.send('mcp-activity', ctx.tabId, value) }
     catch (error) { console.warn('[Bridge] MCP activity view unavailable', error) }
   }
   activity({
-    requestId: msg.requestId,
-    toolName: msg.toolName,
+    ...correlation,
     input: msg.input,
     timestamp: Date.now(),
     status: 'pending',
@@ -237,28 +146,27 @@ export async function handleMcpCall(
 
   let checkedMode: ReturnType<McpCallCtx['permissionMode']> | undefined
   let permission: PermissionOutcome
-  // A pending check means the person was asked: that wait is not the tool's work.
+  // Only time spent waiting on the card counts as user wait. Hook time is work.
   let waitedMs = 0
   try {
     checkedMode = ctx.permissionMode()
-    const check = controller.signal.aborted ? { allowed: false as const, reason: 'Execution cancelled before start' } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input)
-    const askedAt = check instanceof Promise ? performance.now() : undefined
+    const check = controller.signal.aborted ? { allowed: false as const, reason: 'Execution cancelled before start' } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook)
     permission = await check
-    if (askedAt !== undefined) waitedMs = performance.now() - askedAt
+    if (call.askedAt !== undefined) waitedMs = performance.now() - call.askedAt
   }
   catch (error) { permission = { allowed: false, reason: `Permission check failed: ${String(error)}` } }
-  if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+  if (call.rendererSettled || ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   mcpDiagnostic(permission.allowed ? 'permission-allowed' : 'permission-denied', correlation)
   if (!permission.allowed || controller.signal.aborted) {
     ctx.denyMcp(msg.requestId, permission.allowed ? 'Permission request cancelled' : permission.reason)
     return
   }
-
   const start = Date.now()
   const toolStartedAt = performance.now()
   mcpDiagnostic('execution-started', correlation)
   let result: unknown
   try {
+    if (publishSkills && msg.toolName === 'ListWorkspaceSkills' && !Object.keys(msg.input).length) await publishSkills()
     const { executeTool } = await import('../mcp/executor')
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
     if (controller.signal.aborted) {
@@ -271,12 +179,26 @@ export async function handleMcpCall(
     }
     result = await executeTool(msg.toolName, msg.input, {
       tabId: ctx.tabId,
+      todos: ctx.todos,
+      checkTaskChanges: (msg.taskCompletionHook || msg.taskCreationHook) && msg.toolName === 'TodoWrite'
+        ? (ids, createdIds) => {
+            const done = msg.taskCompletionHook ? ids : []
+            const created = msg.taskCreationHook ? createdIds : []
+            return done.length || created.length
+              ? checkTaskChanges(ctx, call, msg.requestId, done, created)
+              : Promise.resolve(undefined)
+          }
+        : undefined,
+      availableTools: ctx.availableTools,
       cwd: ctx.workingDirectory?.(),
       signal: controller.signal,
+      resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
       taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : undefined,
       shellOwner: ctx.commandOwner?.(),
+      serverSkillCatalog: msg.serverSkillCatalog === true,
+      onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,
       onOutput: (chunk) => {
-        if (ctx.pendingMcpCalls.get(msg.requestId) === call) call.output = ((call.output ?? '') + chunk).slice(-16384)
+        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= new OutputTail(PREVIEW_LIMIT)).push(chunk)
       },
     })
   } catch (err) {
@@ -294,28 +216,24 @@ export async function handleMcpCall(
       requestId: msg.requestId,
       result: withUserWait(result, waitedMs),
       taskOwner: msg.taskOwner,
-      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now()),
+      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs),
     })
     // The outbox owns its bounded serialized frame while awaiting an ack.
     result = undefined
     const delivered = await delivery
-    result = delivered.type === 'mcp:response' ? delivered.result : delivered.reason
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
     activity({
-      requestId: msg.requestId,
-      toolName: msg.toolName,
+      ...correlation,
       input: msg.input,
       timestamp: Date.now(),
-      status: delivered.type !== 'mcp:response' || (result as { isError?: boolean } | null)?.isError === true ? 'failed' : 'completed',
-      result,
+      ...outcomeActivity(delivered),
       durationMs: Date.now() - start,
     })
   } catch (error) {
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
     ctx.reportDeliveryFailure()
     activity({
-      requestId: msg.requestId,
-      toolName: msg.toolName,
+      ...correlation,
       input: msg.input,
       timestamp: Date.now(),
       status: 'failed',

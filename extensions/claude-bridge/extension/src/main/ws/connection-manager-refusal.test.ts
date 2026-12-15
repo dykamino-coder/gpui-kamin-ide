@@ -52,6 +52,23 @@ it('clears the refusal once the tab connects', () => {
   expect(manager.getState().refusal).toBeUndefined()
 })
 
+it('carries a failed handshake through abnormal close and drops it on the next connection', () => {
+  const { manager, internal } = fixture()
+  internal.setState({ status: 'error', transportFailure: 'refused' })
+  internal.closedByPeer(1006, '')
+  expect(manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1, transportFailure: 'refused' })
+  internal.setState({ status: 'connected' })
+  expect(manager.getState().transportFailure).toBeUndefined()
+})
+
+it('keeps the WebSocket close code without publishing the peer message to the UI', () => {
+  const { internal } = fixture()
+  const publish = internal.window.webContents.send
+  internal.closedByPeer(1011, 'private upstream diagnostic')
+  expect(publish).toHaveBeenCalledWith('connection-state-changed', 'tab', expect.objectContaining({ closeCode: 1011 }))
+  expect(JSON.stringify(publish.mock.calls)).not.toContain('private upstream diagnostic')
+})
+
 it('names no refusal for other closes', () => {
   const { manager, internal } = fixture()
   internal.setState({ status: 'disconnected', closeCode: 1006 })

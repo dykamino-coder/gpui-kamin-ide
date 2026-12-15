@@ -29,7 +29,7 @@ for (const [name, executable] of engines) {
     async () => {
       fixture.executable = executable
       const { powerShellExecute, localBackgroundShellSnapshot, readBackgroundOutput } = await import('./shell')
-      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-powershell-utf8-'))
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-powershell-путь [Бридж] 🏠-'))
       directories.push(directory)
       const git = (args: string[]) => execFileSync('git', args, { cwd: directory, windowsHide: true })
       git(['init', '--quiet'])
@@ -46,7 +46,9 @@ for (const [name, executable] of engines) {
       const command =
         "Write-Output 'Привет'; cmd /d /c echo привет; git --no-pager log -1 --format=%s; [Console]::Error.WriteLine('Ошибка'); Write-Error 'Сбой' -ErrorAction Continue"
       const check = (text: string) => {
-        for (const expected of ['Привет', 'привет', 'Русский коммит', 'Ошибка', 'Сбой'])
+        // Windows PowerShell wraps Write-Error at the console width, including the script path.
+        expect(text).toMatch(/С(?:\r?\n)?б(?:\r?\n)?о(?:\r?\n)?й/)
+        for (const expected of ['Привет', 'привет', 'Русский коммит', 'Ошибка'])
           expect(text).toContain(expected)
         expect(text).not.toContain('\ufffd')
       }
@@ -59,13 +61,13 @@ for (const [name, executable] of engines) {
       const shell = localBackgroundShellSnapshot(name)[0]
       expect(shell.command).toBe(command)
       check(shell.output)
-      check((await readBackgroundOutput({ bash_id: shell.id.slice(6) })).content[0].text)
+      check((await readBackgroundOutput({ bash_id: shell.id.slice(6) }, { tabId: name })).content[0].text)
 
       // Prefixing must preserve explicit exit, native LASTEXITCODE and terminating errors.
       const exit = await powerShellExecute({
-        command: 'cmd /d /c exit 7; Write-Output $LASTEXITCODE; exit $LASTEXITCODE',
-      })
-      expect(exit.content[0].text).toBe('Exit code 7\n7')
+        command: '(Get-Location).Path; cmd /d /c exit 7; Write-Output $LASTEXITCODE; exit $LASTEXITCODE',
+      }, { cwd: directory })
+      expect(exit.content[0].text.replaceAll('\r\n', '\n')).toBe(`Exit code 7\n${directory}\n7`)
       await powerShellExecute(
         { command: 'cmd /d /c exit 7; Write-Output $LASTEXITCODE; exit $LASTEXITCODE', run_in_background: true },
         { tabId: name },
@@ -74,7 +76,7 @@ for (const [name, executable] of engines) {
         timeout: START_MS,
       })
       const exited = localBackgroundShellSnapshot(name).at(-1)!
-      const status = (await readBackgroundOutput({ bash_id: exited.id.slice(6) })).content[0].text
+      const status = (await readBackgroundOutput({ bash_id: exited.id.slice(6) }, { tabId: name })).content[0].text
       expect(status).toMatch(/exited \(code 7\)[\s\S]*7/)
       const failure = await powerShellExecute({ command: "throw 'Ошибка'; Write-Output 'unreachable'" })
       expect(failure.content[0].text).toContain('Ошибка')
@@ -83,6 +85,29 @@ for (const [name, executable] of engines) {
     },
     // Five PowerShell starts (three foreground, two background) and two git runs.
     6 * START_MS,
+  )
+
+  it.skipIf(process.platform !== 'win32' || !fs.existsSync(executable))(
+    `${name}: exit and final-command errors flush pending table rows to both outputs`,
+    async () => {
+      fixture.executable = executable
+      const { powerShellExecute } = await import('./shell')
+      const objects = "1..2 | ForEach-Object { [pscustomobject]@{ Index = $_; Name = 'row' + $_ } }"
+      for (const [end, code] of [['exit 0', 0], ['exit 7', 7], ['Write-Error test -ErrorAction SilentlyContinue', 1], ["throw 'test'", 1]] as const) {
+        const output: string[] = []
+        const result = await powerShellExecute({ command: `${objects}; 'tail'; ${end}` }, {
+          onOutput: (chunk) => output.push(chunk),
+        })
+        expect(result.exitCode).toBe(code)
+        expect(Boolean(result.isError)).toBe(code !== 0)
+        if (code) expect(result.content[0].text).toContain(`Exit code ${code}`)
+        for (const text of [result.content[0].text, output.join('')]) {
+          expect(text.match(/Index Name/g)).toHaveLength(1)
+          expect(text).toMatch(/row1[\s\S]*row2[\s\S]*tail/)
+        }
+      }
+    },
+    4 * START_MS,
   )
 
   it.skipIf(process.platform !== 'win32' || !fs.existsSync(executable))(

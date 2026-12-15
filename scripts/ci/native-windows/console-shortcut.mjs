@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import { byText, clickElement, menuOption } from "./cef-input.mjs";
+import { openConsoleGroup, clickElement, menuOption } from "./cef-input.mjs";
 import { geometry, readLayout, view } from "./console-layout.mjs";
 
 const invoke = promisify(execFile);
@@ -22,7 +22,7 @@ const terminalState = `const terminal=Array.from(document.querySelectorAll('.bri
   return { mounted:!!input, focused:!!input && input===document.activeElement,
     documentFocused:document.hasFocus(), received:window.smokeConsoleKey===true };`;
 
-export async function checkPermissionConsoleShortcut(driver, label, name) {
+export async function checkPermissionConsoleShortcut(driver, name) {
   const { step, probe, report, web } = driver;
   const terminal = body => probe({ cmd: "wveval", id: view, body, timeoutMs: 1500 });
   const started = Date.now();
@@ -67,7 +67,7 @@ export async function checkPermissionConsoleShortcut(driver, label, name) {
     result.afterClientActivation = await windowState("Observe");
     assert.ok(result.afterClientActivation.after);
   }, true);
-  await clickElement(driver, name + "-trigger", byText("button.perm-trigger", label), { native: true });
+  await openConsoleGroup(driver, name, true);
   actionStarted = Date.now();
   await clickElement(driver, name + "-action", menuOption("Change mode in Console"), { native: true });
   let first = true;

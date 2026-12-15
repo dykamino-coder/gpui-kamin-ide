@@ -3,7 +3,7 @@ import { compileRgGlob, parseRgGlobLine, rgGlobMatch } from './rg-glob'
 import { lineMatcher, translateRustRegex } from './rg-regex'
 import { Overrides, parseIgnoreFile } from './rg-ignore'
 
-const globMatches = (glob: string, path: string): boolean => compileRgGlob(glob)!.regex.test(path)
+const globMatches = (glob: string, path: string): boolean => rgGlobMatch(compileRgGlob(glob)!, path)
 
 describe('gitignore-style globs', () => {
   it('matches a slashless glob at any depth and anchors one with a slash', () => {
@@ -42,6 +42,19 @@ describe('gitignore-style globs', () => {
     expect(globMatches('x,y', 'x,y')).toBe(true)
   })
 
+  it('trims Unicode whitespace only at the end and preserves escaped spaces', () => {
+    expect(globMatches(' a b\u0085\u2003\t', ' a b')).toBe(true)
+    expect(globMatches('name\uFEFF', 'name')).toBe(false)
+    expect(globMatches('name\\ ', 'name ')).toBe(true)
+    expect(parseRgGlobLine('\u2002'.repeat(8192))).toBe('skip')
+  })
+
+  it('defers excessive ignore rules as a whole, including earlier valid lines', () => {
+    expect(parseIgnoreFile('*.js\n' + ' '.repeat(16384) + 'x')).toBeNull()
+    expect(parseIgnoreFile('*.js\n'.repeat(1025))).toBeNull()
+    expect(parseIgnoreFile('# note\n'.repeat(1025) + '*.js')).toHaveLength(1)
+  })
+
   it('reads ignore lines as the ignore crate does', () => {
     const line = (l: string) => parseRgGlobLine(l)
     expect(line('# c')).toBe('skip')
@@ -59,9 +72,12 @@ describe('gitignore-style globs', () => {
     for (const g of ['{a,{b,c}}', '{a,}', '{}', 'a{**,b}', '[abc', 'a\\', '[b-a]', 'x}', '{a', 'a\\/', '[é]', '']) expect(compileRgGlob(g)).toBeNull()
   })
 
-  it('leaves a byte-wise match on a non-ASCII path to ripgrep', () => {
-    expect(rgGlobMatch(compileRgGlob('?.txt')!, 'é.txt')).toBeUndefined()
-    expect(rgGlobMatch(compileRgGlob('*.txt')!, 'é.txt')).toBe(true)
+  it('matches one UTF-8 byte per question mark or character class', () => {
+    expect(globMatches('?.txt', 'é.txt')).toBe(false)
+    expect(globMatches('??.txt', 'é.txt')).toBe(true)
+    expect(globMatches('ж[!a-z]?.txt', 'жё.txt')).toBe(true)
+    expect(globMatches('????.txt', 'путь/🍂.txt')).toBe(true)
+    expect(globMatches('*.txt', 'é.txt')).toBe(true)
   })
 
   it('applies overrides last-match-first and excludes unmatched files under a whitelist', () => {

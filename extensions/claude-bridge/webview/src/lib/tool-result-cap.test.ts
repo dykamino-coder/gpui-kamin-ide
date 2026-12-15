@@ -18,9 +18,9 @@ describe('tool-result map cap', () => {
   it('keeps everything while under the cap', () => {
     dropToolResults('t')
     const entries = [result('a', 1000), result('b', 2000)]
-    const { map, sig } = getToolResults('t', entries, 1)
+    const { map, totalChars } = getToolResults('t', entries, 1)
     expect(map?.size).toBe(2)
-    expect(sig).toBe(3000)
+    expect(totalChars).toBe(3000)
   })
 
   it('evicts the OLDEST results once the total text exceeds the cap', () => {
@@ -28,8 +28,8 @@ describe('tool-result map cap', () => {
     // Five 6M-char results = 30M > 24M cap. Oldest evicted until under.
     const big = 6_000_000
     const entries = [result('r0', big), result('r1', big), result('r2', big), result('r3', big), result('r4', big)]
-    const { map, sig } = getToolResults('t2', entries, 1)
-    expect(sig).toBeLessThanOrEqual(CAP)
+    const { map, totalChars } = getToolResults('t2', entries, 1)
+    expect(totalChars).toBeLessThanOrEqual(CAP)
     // The newest results survive; the oldest are gone.
     expect(map?.has('r4')).toBe(true)
     expect(map?.has('r3')).toBe(true)
@@ -43,10 +43,33 @@ describe('tool-result map cap', () => {
     getToolResults('t3', entries, 1) // 12M — under cap, cached
     // Append more via the fast path (same prefix objects), pushing over the cap.
     entries = [...entries, result('r2', big), result('r3', big), result('r4', big)]
-    const { map, sig } = getToolResults('t3', entries, 2)
-    expect(sig).toBeLessThanOrEqual(CAP)
+    const { map, totalChars } = getToolResults('t3', entries, 2)
+    expect(totalChars).toBeLessThanOrEqual(CAP)
     expect(map?.has('r4')).toBe(true)
     expect(map?.has('r0')).toBe(false) // oldest dropped on the append path
+  })
+
+  it('accounts for shared media on append, replacement and eviction without counting the array length', () => {
+    const picture = (data: string): JsonlEntryData => ({
+      type: 'user', uuid: 'media', message: { role: 'user', content: [
+        { type: 'tool_result', tool_use_id: 'pic', content: [
+          { type: 'text', text: 'caption' },
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+        ] },
+      ] },
+    })
+    const entries = [result('first', CAP - 10)]
+    getToolResults('media', entries, 1)
+    entries.push(picture('abcd'))
+    const { map, totalChars } = getToolResults('media', entries, 2)
+    expect(map?.has('first')).toBe(false)
+    expect(totalChars).toBe(11)
+    entries.push(picture('abcdefgh'))
+    expect(getToolResults('media', entries, 3).totalChars).toBe(15)
+    entries.push(result('last', CAP))
+    expect(getToolResults('media', entries, 4).totalChars).toBe(CAP)
+    expect(map?.has('pic')).toBe(false)
+    dropToolResults('media')
   })
 
   it('a single result under the cap is always kept in full', () => {

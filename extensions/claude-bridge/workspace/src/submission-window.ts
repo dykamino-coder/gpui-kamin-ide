@@ -1,4 +1,4 @@
-import type { SubmissionUpdate } from '../../webview/shared/submission-queue.js'
+import { unresolvedReceipt, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
 
 /** How much the host holds. Unfinished messages are what it must deliver;
  * finished ones only feed views and the duplicate barrier. Together they stay
@@ -31,6 +31,7 @@ export interface Held {
    *  receipt it only observed. */
   readonly digest?: string
   readonly bytes: number
+  readonly storedBytes: number
   /** The draft this accepted message was sent from (cleared with it). */
   readonly draft?: DraftRef
   /** What goes back into the input if it turns out never to have been sent:
@@ -53,6 +54,10 @@ export function finished(receipt: Receipt): boolean {
  *  unfinished messages. */
 export class SubmissionWindow {
   private tabs = new Map<string, Map<string, Held>>()
+  // Most transcript batches arrive after every receipt has settled. Keep this
+  // separate from the delivery budget: even a 'read' or uncertain receipt
+  // can still be waiting for a row. A dismissed fallback can claim one too.
+  private matching = new Map<string, Set<Held>>()
   private dropped = new Map<string, Map<string, string>>()
   /** Every dropped identity, oldest first, for the overall bound and saving. */
   private droppedOrder = new Map<string, [tabId: string, id: string]>()
@@ -61,7 +66,8 @@ export class SubmissionWindow {
   private openBytes = 0
   private retainedBytes = 0
 
-  constructor(private limits: WindowLimits = DEFAULT_WINDOW_LIMITS) {}
+  constructor(private limits: WindowLimits = DEFAULT_WINDOW_LIMITS,
+    private onEvictedUuid?: (tabId: string, uuid: string) => void) {}
 
   get(tabId: string, id: string): Held | undefined {
     return this.tabs.get(tabId)?.get(id)
@@ -86,25 +92,47 @@ export class SubmissionWindow {
   }
 
   add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0, draft?: DraftRef, source?: SentDraft): Held {
-    const held: Held = { tabId, id, receipt, digest, bytes, ...(draft ? { draft } : {}), ...(source ? { source } : {}), open: false }
+    const storedBytes = bytes + (source ? Buffer.byteLength(source.text) : 0)
+    const held: Held = { tabId, id, receipt, digest, bytes, storedBytes, ...(draft ? { draft } : {}), ...(source ? { source } : {}), open: false }
     let tab = this.tabs.get(tabId)
     if (!tab) this.tabs.set(tabId, tab = new Map())
     tab.set(id, held)
-    this.retainedBytes += bytes
+    this.retainedBytes += storedBytes
     this.finishedOrder.add(held)
     this.update(held, receipt)
     return held
   }
 
+  needsTranscript(tabId: string): boolean {
+    return this.matching.has(tabId)
+  }
+
+  /** Only rows still waiting for evidence. Settlement can evict a different
+   * receipt, so callers must finish scanning before publishing changes. */
+  waitingForRows(tabId: string): ReadonlySet<Held> | undefined {
+    return this.matching.get(tabId)
+  }
+
+  private stopMatching(held: Held): void {
+    const pending = this.matching.get(held.tabId)
+    if (pending?.delete(held) && !pending.size) this.matching.delete(held.tabId)
+  }
+
   update(held: Held, receipt: Receipt): void {
     held.receipt = receipt
-    const open = !finished(receipt)
+    if ((!receipt.committed && receipt.uuid) || unresolvedReceipt(receipt) ||
+        (receipt.state === 'fallback' && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)) {
+      let pending = this.matching.get(held.tabId)
+      if (!pending) this.matching.set(held.tabId, pending = new Set())
+      pending.add(held)
+    } else this.stopMatching(held)
+    const open = !finished(receipt) || !!(held.digest && receipt.kept)
     if (open !== held.open) {
       held.open = open
       const sign = open ? 1 : -1
       this.openCount += sign
-      this.openBytes += sign * held.bytes
-      this.retainedBytes -= sign * held.bytes
+      this.openBytes += sign * held.storedBytes
+      this.retainedBytes -= sign * held.storedBytes
       if (open) this.finishedOrder.delete(held)
       else this.finishedOrder.add(held)
     }
@@ -144,6 +172,7 @@ export class SubmissionWindow {
 
   clear(): void {
     this.tabs.clear()
+    this.matching.clear()
     this.dropped.clear()
     this.droppedOrder.clear()
     this.finishedOrder.clear()
@@ -151,11 +180,12 @@ export class SubmissionWindow {
   }
 
   private detach(held: Held): void {
+    this.stopMatching(held)
     const tab = this.tabs.get(held.tabId)!
     tab.delete(held.id)
     if (!tab.size) this.tabs.delete(held.tabId)
-    if (held.open) { this.openCount--; this.openBytes -= held.bytes }
-    else { this.retainedBytes -= held.bytes; this.finishedOrder.delete(held) }
+    if (held.open) { this.openCount--; this.openBytes -= held.storedBytes }
+    else { this.retainedBytes -= held.storedBytes; this.finishedOrder.delete(held) }
   }
 
   /** Oldest finished receipts leave memory first; their identity stays a
@@ -164,6 +194,7 @@ export class SubmissionWindow {
     while (this.finishedOrder.size > this.limits.retained || this.retainedBytes > this.limits.retainedBytes) {
       const oldest = this.finishedOrder.values().next().value as Held
       this.detach(oldest)
+      if (oldest.receipt.uuid) this.onEvictedUuid?.(oldest.tabId, oldest.receipt.uuid)
       if (oldest.digest) this.drop(oldest.tabId, oldest.id, oldest.digest)
     }
   }

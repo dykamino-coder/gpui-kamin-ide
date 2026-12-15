@@ -6,6 +6,24 @@ import { ConnectionManager } from './connection-manager'
 import { ipcMain } from '@kaminide/host-compat'
 
 const managers: ConnectionManager[] = []
+
+it('a manual retry replaces the pending timer even when no socket was created', () => {
+  vi.useFakeTimers()
+  const manager = new ConnectionManager({ serverUrl: 'invalid:', token: 'synthetic' } as any,
+    { webContents: { send: vi.fn() } } as any, 'tab')
+  managers.push(manager)
+  manager.connect()
+  expect(manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1 })
+  const firstRetry = manager.getState().nextRetryAt!
+  const states = vi.spyOn(manager as any, 'setState')
+  vi.advanceTimersByTime(100)
+  manager.reconnect()
+  expect(states.mock.calls[0]?.[0]).toMatchObject({ status: 'connecting', transportFailure: 'address' })
+  expect(manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 2 })
+  vi.advanceTimersByTime(firstRetry - Date.now())
+  expect(manager.getState().retryAttempt).toBe(2)
+})
+
 it('forwards Dismiss to the server receipt owner', () => {
   const f = fixture()
   f.manager.submitText('old message', 'old')
@@ -82,8 +100,10 @@ it('moves Sending/Queued to the replacement session once with their original IDs
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   expect(f.frames).toEqual([
+    { type: 'session:workspace-permission', sessionId: 'new', mode: 'bypassPermissions' },
     { type: 'session:submitText', data: 'first', submissionId: 'one' },
     { type: 'session:submitText', data: 'second', submissionId: 'two' },
+    { type: 'session:workspace-permission', sessionId: 'new', mode: 'bypassPermissions' },
   ])
   f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'new', id: '', known: [] })
   expect(f.rows().at(-1).known).toEqual(['one', 'two'])
@@ -144,6 +164,7 @@ it('reconnect() hands off queued submissions on an open socket and re-delivers t
   f.frames.length = 0
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   expect(f.frames).toEqual([
+    { type: 'session:workspace-permission', sessionId: 'new', mode: 'bypassPermissions' },
     { type: 'session:submitText', data: 'first queued', submissionId: 'q1' },
     { type: 'session:submitText', data: 'second queued', submissionId: 'q2' },
   ])
@@ -179,4 +200,15 @@ it('retries by itself when the refusal is its own failed snapshot upload, and ke
   expect(connect).toHaveBeenCalledOnce()
   f.internal.dispatchMessage({ type: 'session:error', fatal: false, configurationRejected: true, error: 'Configuration snapshot synchronization failed; retry synchronization' })
   expect(f.manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 2 })
+})
+
+it.each(['session:closed', 'session:handoff'])('ends once after %s, even with a reconnect requested while waiting', type => {
+  const f = fixture()
+  const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
+  f.manager.disconnectForRebind()
+  f.manager.reconnect()
+  f.internal.dispatchMessage({ type, sessionId: 'old', transferable: [] })
+  expect(f.frames.filter(frame => frame.type === 'session:end')).toEqual([{ type: 'session:end', handoff: true }])
+  expect(f.socket.close).toHaveBeenCalledOnce()
+  expect(connect).toHaveBeenCalledOnce()
 })

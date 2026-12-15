@@ -36,6 +36,15 @@ const turn = (working: boolean): TurnStepsEntry => {
 }
 
 describe('TurnStepsEntry', () => {
+  it('releases the unmounted viewer without removing its replacement', () => {
+    const first = setShownFolds(uuid => 'old-' + uuid)
+    const second = setShownFolds(uuid => 'new-' + uuid)
+    first()
+    expect(revealEntry('a')).toBe(true)
+    second()
+    expect(revealEntry('b')).toBe(false)
+  })
+
   it('shows a finished turn folded as one row and unfolds the same rows on click', () => {
     act(() => render(<JsonlEntry entry={turn(false)} />, root))
     const button = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!

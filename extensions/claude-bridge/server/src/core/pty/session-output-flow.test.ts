@@ -2,6 +2,7 @@
 // the same flow as the admin console, for every engine's session PTY.
 import 'reflect-metadata'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ImageProgress } from './image-progress'
 import { attachOutputDebounce } from './session-io'
 import { detachSession, reattachSession, sessions } from './session-core'
 import { sleepAction } from './session-ws'
@@ -89,6 +90,18 @@ it('pauses the CLI while the client has not drawn what was sent and lets it run 
 it('never pauses on sent output alone for a client that reports nothing', () => {
   produce(4 * OUTPUT_FLOW_HIGH)
   expect(pty.pause).not.toHaveBeenCalled()
+})
+
+it('replays the current image state when generation starts or ends while detached', () => {
+  const progress = new ImageProgress()
+  for (const active of [true, false]) {
+    detachSession(session.id)
+    progress.update(session, active)
+    const fresh = { readyState: 1, bufferedAmount: 0, send: vi.fn() }
+    reattachSession(session, fresh as never)
+    const events = fresh.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === 'streaming:entry')
+    expect(events).toMatchObject([{ sessionId: 'flow', entry: { __imageGeneration: true, __streaming: active } }])
+  }
 })
 
 it('starts a new count on a new connection and lets a paused CLI run', () => {

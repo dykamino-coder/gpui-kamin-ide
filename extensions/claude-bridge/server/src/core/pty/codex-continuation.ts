@@ -24,7 +24,7 @@ import { nativeMedia } from '../conversation/media'
 import { createHash } from 'node:crypto'
 import type { ContentBlock } from '../../shared/jsonl-types'
 import type { CodexHost } from '../codex/codex-host'
-import { JsonRpcError, JsonRpcTimeoutError, METHOD_NOT_FOUND } from '../codex/jsonrpc'
+import { injectMissing } from './codex-injection'
 import { codexRuntime } from '../codex/codex-runtime'
 import type {
   ContinuationContext,
@@ -34,7 +34,7 @@ import type {
 } from '../conversation/continuation'
 import { contentText, portableTurns } from '../conversation/portable-turns'
 import type { LogItem } from '../conversation/unified-log'
-import { codexReceipts } from './codex-receipts'
+import { BRIDGE_RECEIPT_PREFIX } from './codex-receipts'
 import { engineDescriptor } from '../engine/engines'
 
 type Text = { type: 'input_text' | 'output_text'; text: string }
@@ -90,7 +90,7 @@ export function codexItems(items: readonly LogItem[], earlier?: string, identifi
         identified
           ? {
               ...item,
-              id: `bridge-${createHash('sha256').update(`${key}:${index++}`).digest('hex')}`,
+              id: `${BRIDGE_RECEIPT_PREFIX}${createHash('sha256').update(`${key}:${index++}`).digest('hex')}`,
             }
           : item,
       )
@@ -185,44 +185,15 @@ async function inject(
   items: readonly LogItem[],
   context: ContinuationContext,
 ): Promise<ContinuationOutcome> {
-  const injected = codexItems(
-    await nativeMedia(items, context.log, context.conversationDir, context.readAttachment),
-    context.earlier,
-    true,
-  )
-  if (!injected.length) return { kind: 'delivered' }
-  const read = await host.rpc.request<{ thread: { path: string | null } }>('thread/read', {
-    threadId: nativeId,
-    includeTurns: false,
-  })
-  const receipts = read.thread.path ? await codexReceipts.read(read.thread.path) : new Set<string>()
-  const missing = injected.filter((item) => !receipts.has(item.id!))
-  try {
-    if (missing.length) await host.rpc.request('thread/inject_items', { threadId: nativeId, items: missing })
-  } catch (err) {
-    // Older app-servers lack this capability. A refused or failed write on a
-    // capable server is different: it must keep the current engine running.
-    if (err instanceof JsonRpcError && err.code === METHOD_NOT_FOUND)
-      return { kind: 'fallback', reason: 'no_native_sync' }
-    if (err instanceof JsonRpcTimeoutError) {
-      // The rollout may have flushed before the 30s RPC response timed out.
-      // Re-check durable receipts so we never fail or duplicate an accepted write.
-      const after = await host.rpc
-        .request<{ thread: { path: string | null } }>('thread/read', { threadId: nativeId, includeTurns: false })
-        .catch(() => null)
-      const rolloutPath = after?.thread.path ?? read.thread.path
-      if (rolloutPath) {
-        const confirmed = await codexReceipts.read(rolloutPath).catch(() => null)
-        if (confirmed && injected.every((item) => confirmed.has(item.id!))) return { kind: 'delivered' }
-      }
-    }
-    throw err
-  }
-  return { kind: 'delivered' }
+  const started = Math.round(performance.now())
+  const injected = codexItems(await nativeMedia(items, context), context.earlier, true)
+  return injectMissing(host, nativeId, injected, started, context.timings)
 }
 
 export const codexContinuation: ConversationContinuation = {
   budget: CODEX_DELIVERY_BUDGET,
+  // Even a background thread/resume with MCP disabled prewarms a WebSocket.
+  batchUntilReply: true,
   async sync(target, items, context) {
     const host = await codexRuntime().host()
     if (host.owner(target.nativeId))

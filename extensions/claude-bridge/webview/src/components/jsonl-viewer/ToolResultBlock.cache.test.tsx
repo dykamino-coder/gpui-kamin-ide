@@ -18,6 +18,7 @@ describe('tool results through the shared history cache', () => {
   ])('renders $name without exposing structured JSON', ({ content, image, ref }) => {
     const entry = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'read', content }] } } as unknown as JsonlEntryData
     const result = buildToolResultMap([entry]).get('read')!
+    if (image || ref) expect(result.content).toBe(content)
     act(() => render(<ToolResultBlock block={{ type: 'tool_result', content: result.content }} />, root))
     expect(root.querySelectorAll('img')).toHaveLength(image ? 1 : 0)
     if (image) expect(root.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aGVsbG8=')

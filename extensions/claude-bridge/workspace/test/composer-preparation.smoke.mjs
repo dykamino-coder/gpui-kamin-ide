@@ -67,7 +67,8 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     const send = page.locator('.send-btn')
     await field.waitFor()
     await field.fill('Review this file')
-    await page.locator('.attach-btn[data-tooltip="Attach file"]').click()
+    await page.getByRole('button', { name: 'Attach files or folder' }).click()
+    await page.getByRole('menuitem', { name: 'Files', exact: true }).click()
     await page.waitForFunction(() => document.querySelector('.draft-operations')?.textContent.includes('Choosing file…'))
     assert.ok(picker)
     assert.equal(await send.isDisabled(), true)
@@ -122,7 +123,8 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     // away from an ongoing response when the composer text is empty.
     picker = undefined
     await ready()
-    await page.locator('.attach-btn[data-tooltip="Attach file"]').click()
+    await page.getByRole('button', { name: 'Attach files or folder' }).click()
+    await page.getByRole('menuitem', { name: 'Files', exact: true }).click()
     await page.waitForFunction(() => document.querySelector('.draft-operations')?.textContent.includes('Choosing file…'))
     assert.ok(picker)
     await reply(picker, [{ path: '/workspace/ready.txt', name: 'ready.txt', ext: 'txt' }])

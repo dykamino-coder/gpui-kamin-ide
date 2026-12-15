@@ -1,21 +1,15 @@
 import path from 'path'
-import fs from 'fs'
-import os from 'os'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/connection-manager'
 import { closeSessionEndTransports } from './ws/session-close'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
-import { syncUserData, syncProjectData, resetSyncTimers } from './sync/sync-client'
+import { syncUserData, syncProjectData } from './sync/sync-client'
+import { uniqueQuestionOwner } from '../../../webview/shared/question-ledger'
+import { rememberResume, matchesResume } from './resume-identity'
 import { hostGeneration } from './host-generation'
+import { sessionSettings } from '../../../webview/shared/session-settings'
 import type { AgentEngine, ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
-
-const _tabLogPath = path.join(os.tmpdir(), 'ocb-tab-debug.log')
-function tabLog(msg: string) {
-  try {
-    fs.appendFileSync(_tabLogPath, `[${new Date().toISOString()}] ${msg}\n`)
-  } catch {}
-}
 
 export interface Tab {
   id: string
@@ -24,6 +18,7 @@ export interface Tab {
   label: string // "#1", "#2", etc.
   folderName: string // basename(cwd) for sidebar grouping
   createdAt: string // ISO timestamp
+  engine?: AgentEngine
   effort?: string // current effort level
   model?: string // current model
   sessionTitle?: string // auto-generated topic from CLI ("Fix auth bug")
@@ -72,8 +67,6 @@ export class TabManager {
   private publishState(): void {
     for (const listener of this.stateListeners) listener()
   }
-  /** Emit `tab:switched` with the next sequence number. The single choke point
-   *  for every switch so none can slip out unsequenced. */
   /** The last switch every view has been told, to repeat it to a view that
    *  missed it (same sequence number: nothing switches again). */
   activeSwitch(): { tabId: string | null; seq: number; generation: number } {
@@ -120,6 +113,67 @@ export class TabManager {
     this.window = window
   }
 
+  private openTab(config: ConnectionConfig, opts: TabCreationOptions, tabId: string,
+    resume?: { conversationId: string; sessionLabel?: string }): Tab {
+    const folderName = config.cwd ? path.basename(config.cwd) : 'default'
+
+    const label = this.labelFor(opts.restored?.label)
+
+    const connection = new ConnectionManager(
+      config,
+      this.window,
+      tabId,
+      resume?.conversationId,
+      opts.workspacePermission,
+      opts.permissionSelection,
+    )
+
+    connection.prepareHookSnapshot = () => this.triggerSync(config, false)
+    const tab: Tab = {
+      id: tabId,
+      config,
+      connection,
+      label,
+      folderName,
+      createdAt: opts.restored?.createdAt ?? new Date().toISOString(),
+      ...(resume && { conversationId: resume.conversationId, sessionTitle: resume.sessionLabel }),
+      engine: config.engine,
+      model: config.model,
+      effort: opts.restored?.effort ?? config.effort,
+    }
+
+    if (resume) rememberResume(tab, resume.conversationId)
+    this.registerTab(tab, opts)
+    this.window.webContents.send('tab:created', this.getTabInfo(tab))
+    if (!opts.background) this.emitSwitched(tabId)
+    this.notifyTabListChanged()
+
+    // Fire after renderer is notified so the listener can already query
+    // anything that depends on the tab being registered.
+    try {
+      this.onTabCreated?.(tab)
+    } catch {
+      console.warn('[Bridge] Tab creation listener failed')
+    }
+
+    return tab
+  }
+
+  private registerTab(tab: Tab, opts: TabCreationOptions): void {
+    this.tabs.set(tab.id, tab)
+    if (opts.dormant) this.dormant.add(tab.id)
+    if (!opts.background && !opts.dormant) this.pendingConnect.add(tab.id)
+    if (opts.background) tab.connection.setRendererMuted(true)
+    else this.showTranscript(tab)
+  }
+
+  private showTranscript(tab: Tab): void {
+    const previous = this.activeTabId
+    if (previous && previous !== tab.id) this.tabs.get(previous)?.connection.setRendererMuted(true)
+    this.activeTabId = tab.id
+    tab.connection.setRendererMuted(false)
+  }
+
   /** Snapshot of every distinct cwd currently referenced by an open tab. */
   getDistinctCwds(): string[] {
     const set = new Set<string>()
@@ -143,55 +197,7 @@ export class TabManager {
         throw new Error(`tab ${tabId} already belongs to another chat`)
       return tabId
     }
-    const folderName = config.cwd ? path.basename(config.cwd) : 'default'
-    tabLog(
-      `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || 'none'} total=${this.tabs.size + 1} stack=${new Error().stack
-        ?.split('\n')
-        .slice(1, 4)
-        .map((l) => l.trim())
-        .join(' | ')}`,
-    )
-
-    const label = this.labelFor(opts.restored?.label)
-
-    const connection = new ConnectionManager(
-      config,
-      this.window,
-      tabId,
-      undefined,
-      opts.workspacePermission,
-      opts.permissionSelection,
-    )
-
-    connection.prepareHookSnapshot = () => this.triggerSync(config, false)
-    const tab: Tab = {
-      id: tabId,
-      config,
-      connection,
-      label,
-      folderName,
-      createdAt: opts.restored?.createdAt ?? new Date().toISOString(),
-      model: config.model,
-      effort: opts.restored?.effort ?? config.effort,
-    }
-
-    this.tabs.set(tabId, tab)
-    if (opts.dormant) this.dormant.add(tabId)
-    if (!opts.background && !opts.dormant) this.pendingConnect.add(tabId)
-    if (!opts.background) this.activeTabId = tabId
-
-    // Notify renderer
-    this.window.webContents.send('tab:created', this.getTabInfo(tab))
-    if (!opts.background) this.emitSwitched(tabId)
-    this.notifyTabListChanged()
-
-    // Fire after renderer is notified so the listener can already query
-    // anything that depends on the tab being registered.
-    try {
-      this.onTabCreated?.(tab)
-    } catch (err) {
-      tabLog(`onTabCreated threw: ${err}`)
-    }
+    const tab = this.openTab(config, opts, tabId)
 
     // Emit project-opened only when this cwd becomes newly referenced.
     if (config.cwd) {
@@ -204,7 +210,6 @@ export class TabManager {
     // closed it, or a token swap ran closeAllTabs), connect() would spawn an
     // orphan CLI session for a ghost tab that nothing ever closes until the
     // server's 30-min idle reaper.
-    if (opts.background) connection.setRendererMuted(true)
     if (opts.background || opts.dormant) return tabId
     this.connectAfterSync(tab)
 
@@ -215,13 +220,13 @@ export class TabManager {
    * Disconnect a tab's WebSocket session without removing the tab.
    * Keeps chat history visible; user can reconnect or close separately.
    */
-  disconnectTab(tabId: string): void {
+  disconnectTab(tabId: string, reason: 'rebind' | 'delete' = 'rebind'): void {
     const tab = this.tabs.get(tabId)
     if (!tab) return
     this.pendingConnect.delete(tabId)
-    // Explicit user action — end the server session now (a bare socket close
-    // would only detach it for the reattach grace window).
-    tab.connection.disconnectForRebind()
+    // Deletion ends the CLI without negotiating a transfer to another session.
+    if (reason === 'delete') tab.connection.disconnect({ endSession: true })
+    else tab.connection.disconnectForRebind()
   }
 
   /**
@@ -275,14 +280,14 @@ export class TabManager {
     // announces a conversation ID. Their cleanup must not depend on identity.
     this.onTabClosing?.(tab)
 
-    // Explicit close — end the server session (see disconnectTab).
-    tab.connection.disconnect({ endSession: true })
+    // Only a permanent close releases the tab’s local subscriptions and history.
+    tab.connection.dispose({ endSession: true })
     // Every notice this tab owns ends with it (a pending choice settles
     // `undefined`, so nothing acts on the closed tab afterwards).
     closeOwnedNotices(tabNoticeOwner(tabId))
     const closedCwd = tab.config.cwd
     this.tabs.delete(tabId)
-
+    if (!this.tabs.size) ConnectionManager.lastTree = null
     // If we closed the active tab, switch to another or null
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys())
@@ -312,14 +317,7 @@ export class TabManager {
   switchTab(tabId: string): void {
     const tab = this.tabs.get(tabId)
     if (!tab) return
-    tabLog(`switchTab: tabId=${tabId.slice(0, 8)} seq=${this.switchSeq + 1}`)
-    // Only the shown tab forwards its live transcript; the one left behind is
-    // muted again (its activity and questions still arrive on their own
-    // channels). First reveal of a warm-pool tab: the webview finds its store
-    // empty and pulls the cached transcript itself; a return catches up.
-    const previous = this.activeTabId
-    if (previous && previous !== tabId) this.tabs.get(previous)?.connection.setRendererMuted(true)
-    tab.connection.setRendererMuted(false)
+    this.showTranscript(tab)
     // Lazy attach: warm-pool tabs are created WITHOUT a server connection (see
     // resumeSession background) — the first switch binds to the live CLI.
     if (
@@ -329,7 +327,6 @@ export class TabManager {
     ) {
       tab.connection.connect()
     }
-    this.activeTabId = tabId
     this.emitSwitched(tabId)
   }
 
@@ -433,9 +430,9 @@ export class TabManager {
   }
 
   /** Submit a user message via the server-side quiet-window Enter gate. */
-  submitText(tabId: string, text: string, submissionId?: string, original?: unknown): void {
+  submitText(tabId: string, text: string, submissionId?: string, original?: unknown): boolean {
     this.wake(tabId)
-    this.tabs.get(tabId)?.connection.submitText(text, submissionId, original)
+    return this.tabs.get(tabId)?.connection.submitText(text, submissionId, original) ?? false
   }
 
   isDormant(tabId: string): boolean {
@@ -455,13 +452,14 @@ export class TabManager {
     this.wake(tabId)
   }
 
-  /** A model or engine pick is a user act too: a dormant tab attaches, and its
-   *  connection sends the pick once the session is back. */
-  changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void {
-    const connection = this.tabs.get(tabId)?.connection
-    if (!connection) return
+  changeEffort(tabId: string, effort: string): boolean {
     this.wake(tabId)
-    connection.changeModel(model, engine, shownTurn)
+    return this.getConnection(tabId)?.changeEffort(effort) ?? false
+  }
+
+  changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void {
+    this.wake(tabId)
+    this.getConnection(tabId)?.changeModel(model, engine, shownTurn)
   }
 
   /** A dormant tab attaches to its conversation without a user act (restored
@@ -474,7 +472,7 @@ export class TabManager {
   private wake(tabId: string): boolean {
     const tab = this.tabs.get(tabId)
     if (!tab || !this.dormant.delete(tabId)) return false
-    tab.connection.setRendererMuted(false)
+    tab.connection.setRendererMuted(tabId !== this.activeTabId)
     this.pendingConnect.add(tabId)
     this.connectAfterSync(tab)
     this.notifyTabListChanged()
@@ -519,10 +517,8 @@ export class TabManager {
       else this.settleQuestion('permission', tabId, requestId)
       return
     }
-    // An older client names no tab: the owner is whichever tab holds it.
-    for (const tab of this.tabs.values()) {
-      tab.connection.respondPermission(requestId, decision)
-    }
+    const owner = uniqueQuestionOwner(this.tabs.values(), tab => tab.connection.hasPendingPermission(requestId))
+    owner?.connection.respondPermission(requestId, decision)
   }
 
   private settleQuestion(kind: 'permission' | 'elicitation', tabId: string, requestId: string): void {
@@ -540,26 +536,18 @@ export class TabManager {
    * неизвестные requestId) и плодил ложные mcp-activity (аудит #70 C15).
    */
   respondMcp(requestId: string, result: unknown): void {
-    for (const tab of this.tabs.values()) {
-      if (tab.connection.hasPendingMcp(requestId)) {
-        tab.connection.respondMcp(requestId, result)
-        return
-      }
-    }
-    console.warn(`[mcp] respondMcp: no tab owns request ${requestId}`)
+    const owner = uniqueQuestionOwner(this.tabs.values(), tab => tab.connection.hasPendingMcp(requestId))
+    if (owner) owner.connection.respondMcp(requestId, result)
+    else console.warn('[mcp] respondMcp: no unique owner', requestId)
   }
 
   /**
    * Deny MCP tool call — ТОЛЬКО владельцу requestId (см. respondMcp).
    */
   denyMcp(requestId: string, reason: string): void {
-    for (const tab of this.tabs.values()) {
-      if (tab.connection.hasPendingMcp(requestId)) {
-        tab.connection.denyMcp(requestId, reason)
-        return
-      }
-    }
-    console.warn(`[mcp] denyMcp: no tab owns request ${requestId}`)
+    const owner = uniqueQuestionOwner(this.tabs.values(), tab => tab.connection.hasPendingMcp(requestId))
+    if (owner) owner.connection.denyMcp(requestId, reason)
+    else console.warn('[mcp] denyMcp: no unique owner', requestId)
   }
 
   /**
@@ -578,22 +566,11 @@ export class TabManager {
         this.settleQuestion('elicitation', tabId, requestId)
       return
     }
-    // An older client names no tab: only the tab that holds the request answers.
-    for (const tab of this.tabs.values()) {
-      if (tab.connection.respondElicitation(requestId, action, content) !== 'unknown') return
-    }
+    const owner = uniqueQuestionOwner(this.tabs.values(), tab => tab.connection.hasPendingElicitation(requestId))
+    owner?.connection.respondElicitation(requestId, action, content)
   }
 
-  /**
-   * Resume a previous session by creating a new tab with resume flag.
-   *
-   * `background: true` = the warm pool: the tab is created, connected and its
-   * transcript cached WITHOUT becoming the active tab (no `tab:switched`, no
-   * focus steal) — so a later switch to this session renders instantly instead
-   * of paying the cold connect+replay in front of the user. Background resumes
-   * also skip the per-tab sync: the foreground session's sync already pushed
-   * the user data, and a burst of warm-pool resumes must not become a sync storm.
-   */
+  /** Background restores warm the local transcript and defer connection until activation. */
   resumeSession(
     config: ConnectionConfig & {
       conversationId: string
@@ -602,53 +579,15 @@ export class TabManager {
     opts: TabCreationOptions = {},
   ): string {
     const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
-    if (this.tabs.has(tabId)) return tabId
+    const existing = this.tabs.get(tabId)
+    if (existing) {
+      if (!matchesResume(existing, config)) throw new Error(`tab ${tabId} already belongs to another chat`)
+      return tabId
+    }
     // One tab per conversation: a retried or late resume returns the tab that
     // already holds it instead of attaching a second client to the same chat.
-    for (const open of this.tabs.values()) if (open.conversationId === config.conversationId) return open.id
-    const folderName = config.cwd ? path.basename(config.cwd) : 'default'
-    tabLog(
-      `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || 'none'} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`,
-    )
-
-    const label = this.labelFor(opts.restored?.label)
-
-    const connection = new ConnectionManager(
-      config,
-      this.window,
-      tabId,
-      config.conversationId,
-      opts.workspacePermission,
-      opts.permissionSelection,
-    )
-
-    connection.prepareHookSnapshot = () => this.triggerSync(config, false)
-    const tab: Tab = {
-      id: tabId,
-      config,
-      connection,
-      label,
-      folderName,
-      createdAt: opts.restored?.createdAt ?? new Date().toISOString(),
-      conversationId: config.conversationId,
-      sessionTitle: config.sessionLabel,
-      model: config.model,
-      effort: opts.restored?.effort ?? config.effort,
-    }
-
-    this.tabs.set(tabId, tab)
-    if (opts.dormant) this.dormant.add(tabId)
-    if (!opts.background && !opts.dormant) this.pendingConnect.add(tabId)
-    if (!opts.background) this.activeTabId = tabId
-
-    this.window.webContents.send('tab:created', this.getTabInfo(tab))
-    if (!opts.background) this.emitSwitched(tabId)
-    this.notifyTabListChanged()
-    try {
-      this.onTabCreated?.(tab)
-    } catch (err) {
-      tabLog(`onTabCreated threw: ${err}`)
-    }
+    for (const open of this.tabs.values()) if (matchesResume(open, config)) return open.id
+    const tab = this.openTab(config, opts, tabId, config)
 
     if (opts.dormant && !opts.background) return tabId
     if (opts.background) {
@@ -658,7 +597,6 @@ export class TabManager {
       // transcript paints from the local mirror (prefill / activation-time
       // replay); the WS+CLI attach lazily on first switch — the server keeps
       // the CLI alive anyway, so that attach is a fast rebind, not a respawn.
-      connection.setRendererMuted(true)
       return tabId
     }
 
@@ -671,28 +609,27 @@ export class TabManager {
     return tabId
   }
 
-  /**
-   * Explicit Disconnect / app quit: cancel owned work before forgetting tabs.
-   * A browser view detaching must never call this terminal path.
-   */
+  /** Explicit Disconnect publishes an empty list to all attached views. */
   disconnectAll(): void {
     this.dispose()
+    this.notifyTabListChanged()
   }
 
   /** Terminal client disposal, without ending the server's CLI sessions. */
   dispose(): void {
     this.pendingConnect.clear()
     this.dormant.clear()
-    for (const tab of this.tabs.values()) tab.connection.dispose()
+    for (const [id, tab] of this.tabs) {
+      closeOwnedNotices(tabNoticeOwner(id))
+      tab.connection.dispose()
+    }
     this.tabs.clear()
     this.activeTabId = null
-    // A closed tab may still hold its socket for its SessionEnd hooks.
+    ConnectionManager.lastTree = null
     closeSessionEndTransports()
   }
 
-  /**
-   * Number of open tabs.
-   */
+  /** Number of open tabs. */
   get size(): number {
     return this.tabs.size
   }
@@ -726,7 +663,7 @@ export class TabManager {
 
   private connectAfterSync(tab: Tab): void {
     const connectIfAlive = () => {
-      if (this.pendingConnect.delete(tab.id) && this.tabs.get(tab.id) === tab) tab.connection.connect()
+      if (this.tabs.get(tab.id) === tab && this.pendingConnect.delete(tab.id)) tab.connection.connect()
     }
     const sync = this.triggerSync(tab.config)
     // A reopened chat shows its history at once: its resume says the upload is
@@ -743,32 +680,23 @@ export class TabManager {
   private async triggerSync(config: ConnectionConfig, fresh = true): Promise<boolean> {
     if (!config.serverUrl || !config.token) return false
     try {
-      // Every new chat resets the debounce so skills/agents/commands the user
-      // just added in the UI hit the server before the session actually starts.
-      if (fresh) resetSyncTimers()
-      // Sync user data (skills, agents, CLAUDE.md, settings.json)
-      const user = await syncUserData(config.serverUrl, config.token)
-      // Sync project data if CWD is set
-      if (config.cwd) {
-        const project = await syncProjectData(config.serverUrl, config.token, config.cwd)
-        return user.ok && project.ok
-      }
-      return user.ok
-    } catch (err) {
-      tabLog(`triggerSync error: ${err instanceof Error ? err.message : String(err)}`)
+      // Refresh only this account and project. A forced publication queues
+      // behind an older snapshot, and the socket handshake joins that refresh.
+      const options = { force: fresh }
+      const uploads = [syncUserData(config.serverUrl, config.token, options)]
+      if (config.cwd) uploads.push(syncProjectData(config.serverUrl, config.token, config.cwd, options))
+      const results = await Promise.allSettled(uploads)
+      return results.every(result => result.status === 'fulfilled' && result.value.ok)
+    } catch {
+      console.warn('[Bridge] Tab configuration sync failed')
       return false
     }
   }
 
-  /**
-   * Update effort/model for a tab (called from session-restarted IPC).
-   */
   updateTabSessionInfo(tabId: string, effort?: string, model?: string): void {
     const tab = this.tabs.get(tabId)
     if (!tab) return
-    if (effort) tab.effort = effort
-    if (model) tab.model = model
-    // Pick up settingsDir from connection (set during session:created)
+    Object.assign(tab, sessionSettings(tab, { engine: tab.connection.getEngine(), effort, model }))
     const sd = tab.connection.getSettingsDir()
     if (sd) tab.settingsDir = sd
     this.notifyTabListChanged()
@@ -812,7 +740,7 @@ export class TabManager {
       resumeNotFound: connection.resumeNotFound,
       nextRetryAt: connection.nextRetryAt,
       retryAttempt: connection.retryAttempt,
-      refusal: connection.refusal,
+      refusal: connection.refusal, transportFailure: connection.transportFailure,
       effort: tab.effort,
       model: tab.model,
       dormant: this.dormant.has(tab.id) || undefined,

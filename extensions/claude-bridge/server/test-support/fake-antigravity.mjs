@@ -3,9 +3,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { exec, spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { parse } from 'yaml'
 import Database from 'better-sqlite3'
+import { composerInput } from './composer-input.mjs'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
@@ -306,21 +308,17 @@ const common = () => ({
   transcript_path: reported,
   modelName: model,
 })
-const command = (cmd, data) =>
-  new Promise((resolve, reject) => {
-    const child = exec(cmd, { windowsHide: true, timeout: 7000 }, (error, stdout) => {
-      if (error) {
-        reject(error)
-        return
-      }
-      try {
-        resolve(stdout.trim() ? JSON.parse(stdout) : {})
-      } catch (e) {
-        reject(e)
-      }
-    })
-    child.stdin.end(JSON.stringify(data))
-  })
+const runRelay = promisify(execFile)
+async function command(cmd, data) {
+  // Only the two quoted paths emitted by relayCommand. A shell killed at
+  // teardown can strand its suspended child before Node even starts.
+  const match = /^"([^"]+)" "([^"]+)"$/.exec(cmd)
+  if (!match || match[1] !== process.execPath) throw new Error('Unexpected hook command')
+  const task = runRelay(match[1], [match[2]], { windowsHide: true, timeout: 7000 })
+  task.child.stdin.end(JSON.stringify(data))
+  const { stdout } = await task
+  return stdout.trim() ? JSON.parse(stdout) : {}
+}
 async function hook(event, extra = {}) {
   if (!hooks[event]?.length) return {}
   const item = hooks[event][0]
@@ -335,11 +333,8 @@ const cost = () =>
   process.env.FAKE_AGY_COST === '1' && turns > 0
     ? { cost: { total_usd: 0.0125 * turns, subagent_usd: 0, estimated: true } }
     : {}
-// FAKE_AGY_CONTEXT=1: agy 1.5.20's StatusLineData.context_window. Its own
-// count (used_percentage of the window: invented 30000 + 100 per turn) is
-// larger than the model usage of the turn (current_usage, 22000 per turn),
-// as live; current_usage is null before the first turn.
-// FAKE_AGY_CONTEXT_SIZE: a model with a smaller window (test option).
+// The simulated compaction ceiling can be lower than the model context size.
+// current_usage is null before the first turn and counts only the latest turn.
 const SIZE = Number(process.env.FAKE_AGY_CONTEXT_SIZE) || 1048576
 const contextWindow = () =>
   process.env.FAKE_AGY_CONTEXT === '1'
@@ -348,7 +343,9 @@ const contextWindow = () =>
           total_input_tokens: turns ? 30000 + 100 * turns : 0,
           total_output_tokens: turns ? 23 : 0,
           context_window_size: SIZE,
-          used_percentage: turns ? ((30000 + 100 * turns) / SIZE) * 100 : 0,
+          used_percentage: turns
+            ? ((30000 + 100 * turns) / Math.min(SIZE, Number(process.env.AGY_CLI_AUTO_COMPACT_OVERRIDE) || SIZE)) * 100
+            : 0,
           remaining_percentage: turns ? 100 - ((30000 + 100 * turns) / SIZE) * 100 : 100,
           current_usage: turns
             ? { input_tokens: 22000, output_tokens: 23, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -494,13 +491,12 @@ let panelsOpened = 0
 const openPanelMode = () =>
   process.env.FAKE_AGY_MCP_PANEL === 'silent-once' ? (panelsOpened++ ? '' : 'silent') : panelMode
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
-// A full-screen input frame, including the editing cursor. A bare `agy>` is
-// not the native CLI's completion of a redraw.
+// Keep the input row empty. A readiness marker after `>` becomes part of the draft.
 const promptFrame = () => {
   const name = CATALOG.find(([id]) => id === model)?.[1] ?? model
   const variant = /^(.*)\s+\(([^()]*)\)$/.exec(name)
   const footer = variant ? `${variant[1]} · ${model.slice(model.lastIndexOf('-') + 1)}` : name
-  return `\r\n\x1b[J─────────────────────────\r\n> agy> \r\n─────────────────────────\r\n? for shortcuts ${args.includes('--mode') ? `${value('--mode')} · ` : ''}${footer}\x1b[2A\r\x1b[7C`
+  return `\r\n\x1b[J─────────────────────────\r\n> \r\n─────────────────────────\r\n? for shortcuts ${args.includes('--mode') ? `${value('--mode')} · ` : ''}${footer}\x1b[2A\r\x1b[2C`
 }
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
@@ -729,8 +725,7 @@ async function turn(text) {
       tool === 'Write'
         ? { file_path: 'written.txt', content: 'fake write' }
         : { file_path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
-    // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
-    // format string mcp_%s_%s); run_command is a native tool.
+    // run_command is native, mcp_<server>_<tool> is a declared MCP tool.
     const lazy = text !== 'native' && !tools.has(tool)
     const [name, args] =
       text === 'native'
@@ -763,6 +758,8 @@ async function turn(text) {
       step('RUN_COMMAND', 'MODEL', { status: 'CANCELED', error: 'Native tool denied by Bridge hook' })
     }
   }
+  if (text === 'fake picture')
+    await (await import('./fake-image.mjs')).antigravityImage(hook, respond, step, state, stepIndex)
   const skill = text.startsWith('/') ? configuration.skills[text.slice(1).split(' ')[0]] : undefined
   const agent = text.startsWith('agent ') ? configuration.agents[text.slice(6)] : undefined
   // agy's invoke_subagent declares {Subagents: [{TypeName, Role, Prompt}]}.
@@ -775,6 +772,22 @@ async function turn(text) {
   if (delegation?.decision === 'auto_approve') {
     respond({ tool_calls: [{ name: 'invoke_subagent', args: { Subagents: JSON.stringify(subagents) } }] })
     step('INVOKE_SUBAGENT', 'MODEL', { content: `Subagent report: ${agent.body}` })
+  }
+  if (text === 'fixture child idle') {
+    const conversationId = randomUUID()
+    const toolCall = {
+      id: 'idle-call',
+      name: 'invoke_subagent',
+      args: { TypeName: 'reader', Role: 'Reader', Prompt: 'Check' },
+    }
+    const response = await hook('PreToolUse', { toolCall })
+    if (response.decision !== 'deny') {
+      const result = 'Created the following subagent:\n' + JSON.stringify({ conversationId })
+      await hook('PostToolUse', { toolCall, result })
+      for (const fullyIdle of [false, true, true]) {
+        await hook('Stop', { conversationId, fullyIdle, terminationReason: 'completed' })
+      }
+    }
   }
   if (text === 'child turn') {
     const childId = randomUUID()
@@ -825,7 +838,8 @@ async function turn(text) {
 }
 let line = ''
 let cursor = 0
-let inputEscape = ''
+const input = composerInput()
+process.stdin.setEncoding('utf8')
 let queue = Promise.resolve()
 /** Lines entered and not yet run, oldest first. */
 const pendingLines = []
@@ -838,10 +852,7 @@ let exitArmedAt = 0
 process.stdin.on('data', (chunk) => {
   // Протокол терминала содержит ESC/BEL: это не пользовательский текст.
   /* eslint-disable no-control-regex */
-  const data = chunk
-    .toString()
-    .replace(/\x1b\[(?:200|201)~/g, '')
-    .replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
+  const data = chunk.replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
   /* eslint-enable no-control-regex */
   if (picker) {
     picker.choice = Math.max(0, picker.choice - data.split('\x1b[A').length + 1)
@@ -887,25 +898,12 @@ process.stdin.on('data', (chunk) => {
       process.stdout.write(`\r\n${promptFrame()}`)
       continue
     }
-    if (inputEscape === '\x1b' && char !== '[' && char !== 'O') inputEscape = ''
-    if (inputEscape) {
-      inputEscape += char
-      if (inputEscape === '\x1b[' || inputEscape === '\x1bO') continue
-      if (/[A-Za-z~]/.test(char)) {
-        const movement = /^(?:\[(\d*)|O)([CD])$/.exec(inputEscape.slice(1))
-        if (movement)
-          cursor = Math.max(
-            0,
-            Math.min(line.length, cursor + Number(movement[1] || 1) * (movement[2] === 'C' ? 1 : -1)),
-          )
-        else if (['\x1b[H', '\x1bOH'].includes(inputEscape)) cursor = 0
-        else if (['\x1b[F', '\x1bOF'].includes(inputEscape)) cursor = line.length
-        inputEscape = ''
-      }
-      continue
-    }
-    if (char === '\x1b') {
-      inputEscape = char
+    const edit = input(char, line, cursor)
+    if (!edit) continue
+    if (typeof edit !== 'string') {
+      line = edit.line
+      cursor = edit.cursor
+      if (edit.echo) process.stdout.write(edit.echo)
       continue
     }
     if ((char === '\r' || char === '\n') && line === '/mcp') {
@@ -982,7 +980,7 @@ process.stdin.on('data', (chunk) => {
       }
     } else {
       line = line.slice(0, cursor) + char + line.slice(cursor)
-      cursor++
+      cursor += char.length
     }
   }
 })

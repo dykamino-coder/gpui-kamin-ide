@@ -15,7 +15,8 @@ import type { PtySession, SessionConfig } from '../types/pty'
 import { eventBus } from '../events/bus'
 import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
-import { VirtualPty } from '../codex/virtual-pty'
+import { KILL_ESCALATE_MS, killPtyAndWait } from './session-stop'
+export { hardKillSignal } from './session-stop'
 import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf, transcriptPathOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
@@ -33,7 +34,7 @@ import {
   saveManifest,
   type ConversationManifest,
 } from '../conversation/manifest'
-import { nativeSerialized } from '../conversation/continuation'
+import { nativeSerialized, type NativeDeliveryTimings } from '../conversation/continuation'
 import {
   archiveConversation,
   commitSwitch,
@@ -73,6 +74,7 @@ import { carrySessionTitle, recallConversationTitle } from './session-title'
 import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession } from '../hooks/registry'
 import { cancelSessionLocalExecs } from '../hooks/dispatcher'
+import { resendImageProgress } from './image-progress'
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
 import { forgetInstructionsUpdate } from './instruction-note'
@@ -162,17 +164,15 @@ function reclaimUnattachedSessions(tokenId: string): number {
 // Public API
 // ---------------------------------------------------------------------------
 
-/**
- * Create a new session bound to a WebSocket client: the core places it, the
- * engine's driver starts it.
- */
 /** Where an opening session will be, before its engine starts. */
 export interface SessionPlacement {
   sessionId: string
+  /** Logical owner of the preview, before the driver adopts its native segment. */
+  conversationId?: string
   engine: AgentEngineId
   /** The file the session's watcher tails; null for a chat without history. */
   transcript: string | null
-  /** A multi-engine conversation shows its unified log. */
+  nativeTranscript?: string | null
   conversation: boolean
   resumeNotFound: boolean
 }
@@ -347,16 +347,33 @@ async function createAdmittedSession(
       : config.resumeConversationId
         ? loadManifest(settingsDir)
         : null
+  if (config.segmentStart) {
+    settingsDir = config.segmentStart.settingsDir
+    fs.mkdirSync(settingsDir, { recursive: true })
+    config.resumeConversationId = config.segmentStart.resume
+    resumeNotFound = false
+    settingsDirSource = config.segmentStart.resume ? 'reuse' : 'fresh'
+  }
+  // An internal switch already selected a native segment. A legacy row in
+  // its transcript can look like Claude even when the target is Codex or
+  // Antigravity. Only infer the engine for an ordinary standalone resume.
+  const current = manifest && activeSegment(manifest)
+  const resumeId = config.resumeConversationId
+  const selected = config.segmentStart ? config.engine : current?.engine
+  const engine = selected ?? (resumeId ? resumedEngine(settingsDir, resumeId) : null) ?? engineOrLegacy(config.engine)
+  if (config.engine && config.engine !== engine) {
+    config.model = undefined
+    config.effort = undefined
+  }
+  config.engine = engine
   // The opening shows the chat now: its history comes from the file the
   // session's watcher will tail, while preparation and the engine start go on.
   if (opening && !config.segmentStart) {
-    const resumeId = config.resumeConversationId
     opening.placed({
       sessionId,
-      engine:
-        (manifest ? activeSegment(manifest).engine : null) ??
-        (resumeId ? resumedEngine(settingsDir, resumeId) : null) ??
-        engineOrLegacy(config.engine),
+      conversationId: manifest?.id ?? resumeId,
+      engine,
+      nativeTranscript: current ? nativeTranscriptPath(current) : null,
       transcript: manifest
         ? unifiedLogPath({ id: manifest.id, dir: manifest.dir })
         : resumeId
@@ -366,15 +383,8 @@ async function createAdmittedSession(
       resumeNotFound,
     })
   }
-  if (config.segmentStart) {
-    settingsDir = config.segmentStart.settingsDir
-    fs.mkdirSync(settingsDir, { recursive: true })
-    config.resumeConversationId = config.segmentStart.resume
-    resumeNotFound = false
-    settingsDirSource = config.segmentStart.resume ? 'reuse' : 'fresh'
-  }
-  if (manifest) {
-    let segment = activeSegment(manifest)
+  if (manifest && current) {
+    let segment = current
     if (!engineEnabled(segment.engine)) throw new EngineDisabledError(segment.engine)
     config.conversation = { id: manifest.id, dir: manifest.dir }
     // The segment's engine readies its native transcript; one that is gone
@@ -392,20 +402,11 @@ async function createAdmittedSession(
     settingsDir = segment.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
     config.resumeConversationId = segment.nativeId ?? undefined
-    config.engine = segment.engine
     if (!segment.nativeId && !config.model && segment.model) config.model = segment.model
     resumeNotFound = false
     settingsDirSource = 'reuse'
   }
 
-  // A chat keeps its engine for life: an existing transcript decides, the
-  // client's hint only applies to a conversation this server does not have.
-  // A multi-engine conversation runs the engine of its active segment (the
-  // manifest refused an engine this server does not run when it was read).
-  const engine: AgentEngineId =
-    (manifest ? activeSegment(manifest).engine : null) ??
-    (config.resumeConversationId ? resumedEngine(settingsDir, config.resumeConversationId) : null) ??
-    engineOrLegacy(config.engine)
   if (!engineEnabled(engine)) throw new EngineDisabledError(engine)
   const driver = engineDriver(engine)
   // An engine without native resume is never handed a native id to continue:
@@ -479,71 +480,10 @@ function resumedEngine(settingsDir: string, conversationId: string): AgentEngine
 export function detachGraceMs(): number {
   return Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
 }
-const DETACH_GRACE_MS = detachGraceMs()
-// After a polite kill signal, how long we give the CLI to flush + exit
-// before escalating to SIGKILL.
-const KILL_ESCALATE_MS = 3000
 /** How long an exiting session stays resolvable for its own SessionEnd relay.
  *  Deliberately short: it only has to outlive the CLI's own exit dispatch, and
  *  SIGKILL escalation plus the PTY exit event normally close it sooner. */
 const TEARDOWN_GRACE_MS = 5000
-
-/**
- * Wait for the session's PTY to exit, escalating to SIGKILL after
- * KILL_ESCALATE_MS (or sending SIGKILL immediately when `immediate: true`,
- * used for an already-idle switched-away engine whose transcript has already
- * been flushed). Resolves once the process is gone (or after the post-SIGKILL
- * grace) — callers use this to guarantee the old CLI stopped writing before
- * the new engine takes over.
- */
-/** The signal that ends a session's process for certain, or none: node-pty on
- * Windows has no signals — kill() always terminates, and a named signal throws
- * later, outside any try, as an uncaught exception. A virtual PTY (an engine
- * without a CLI process) takes the signal itself. */
-export function hardKillSignal(session: PtySession): 'SIGKILL' | undefined {
-  return process.platform === 'win32' && !(session.pty instanceof VirtualPty) ? undefined : 'SIGKILL'
-}
-
-function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }): Promise<void> {
-  const immediate = Boolean(options?.immediate)
-  const hard = hardKillSignal(session)
-  const hardStopMs = immediate ? 1000 : KILL_ESCALATE_MS + 1000
-  return new Promise<void>((resolve) => {
-    let settled = false
-    const finish = () => {
-      if (!settled) {
-        settled = true
-        if (escalate) clearTimeout(escalate)
-        clearTimeout(hardStop)
-        resolve()
-      }
-    }
-    const sub = session.pty.onExit(() => {
-      sub.dispose()
-      finish()
-    })
-    // On a Windows PTY the first kill() already terminates; a second one while
-    // node-pty's console-list helper still runs crashes the process.
-    const escalate =
-      immediate || !hard
-        ? null
-        : setTimeout(() => {
-            try {
-              session.pty.kill(hard)
-            } catch {
-              /* already gone */
-            }
-          }, KILL_ESCALATE_MS)
-    // SIGKILL cannot be ignored — if onExit still hasn't fired shortly after,
-    // the process is gone and node-pty just lost the event; don't hang forever.
-    const hardStop = setTimeout(finish, hardStopMs)
-    try {
-      session.pty.kill(immediate ? hard : undefined)
-    } catch {
-      finish()
-    }
-  })
-}
 
 /**
  * Client WS dropped without an explicit session:end — keep the CLI alive for
@@ -559,25 +499,24 @@ export function detachSession(sessionId: string): void {
   }
   if (session.detachGraceTimer) return // already detached
 
-  lifecycleLog('session_detach', { sessionId, graceMs: DETACH_GRACE_MS })
+  const graceMs = detachGraceMs()
+  lifecycleLog('session_detach', { sessionId, graceMs })
   session.outputDebounce?.reset()
   session.detachedAt = new Date()
   notifySessionAttachmentChanged(session)
   session.detachGraceTimer = setTimeout(() => {
     debugLog('Detach grace expired — destroying session', { sessionId })
     destroySession(sessionId, 'detach_grace')
-  }, DETACH_GRACE_MS)
+  }, graceMs)
   debugLog('Session detached (client WS closed), awaiting reattach', {
     sessionId,
-    graceMs: DETACH_GRACE_MS,
+    graceMs,
   })
 }
 
-/**
- * Bind a fresh client WS to a live session (reattach after a network blip).
- * All send paths read session.ws dynamically, so swapping it is enough for
- * output/jsonl/streaming to follow. Pending elicitation widgets are re-sent,
- * and the CLI gets a resize nudge so its TUI repaints for the new client.
+/** Bind a fresh client WS to a live session after a network blip.
+ * Send paths read session.ws dynamically. Replay outstanding state and
+ * nudge the CLI to repaint the terminal for the new client.
  */
 export function reattachSession(session: PtySession, ws: WS): void {
   lifecycleLog('session_reattach', { sessionId: session.id })
@@ -595,6 +534,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   notifySessionAttachmentChanged(session)
   resendSessionUsage(session)
   resendSessionTitle(session)
+  resendImageProgress(session)
 
   for (const [requestId, pe] of session.pendingElicitations) {
     sendToClient(ws, {
@@ -739,26 +679,11 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   closeToolNotificationStream(sessionId)
   session.statusLineWatcher?.stop()
 
-  // Polite kill first; escalate to SIGKILL if the CLI hasn't exited in time
-  // (it flushes its JSONL on the way out — a hard kill here is what used to
-  // tear transcripts).
-  try {
-    session.pty.kill()
-  } catch {}
-  // Where the first kill() already terminates (a Windows PTY) there is no
-  // escalation: a second kill there crashes the process.
-  const hard = hardKillSignal(session)
-  if (hard) {
-    setTimeout(() => {
-      if (session.state !== 'exited') {
-        try {
-          session.pty.kill(hard)
-        } catch {
-          /* already gone */
-        }
-      }
-    }, KILL_ESCALATE_MS)
-  }
+  // Restart suppresses the driver's normal exit. Finish only this instance, keeping the hook deadline.
+  session.teardown.timer = setTimeout(() => finalizeTeardownFor(session, 'timeout', -1), TEARDOWN_GRACE_MS)
+  void killPtyAndWait(session, {
+    onExit: session.isRestarting ? (code) => finalizeTeardownFor(session, 'pty-exit', code) : undefined,
+  })
   // Watcher уже остановлен, а CLI на выходе мог финализировать НОВЫЙ файл
   // цепочки — без этого скана ребро терялось навсегда и следующий резюм шёл
   // по устаревшему id (дыра в чате). Отложенный скан ловит файл после смерти.
@@ -778,9 +703,6 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
         })
     }, KILL_ESCALATE_MS + 2000)
   }
-  // Bound stopping the CLI, not delivery of SessionEnd. Once stopped, the
-  // finalizer waits for the executor's actual receipt/deadline.
-  session.teardown.timer = setTimeout(() => finalizeTeardownFor(session, 'timeout', -1), TEARDOWN_GRACE_MS)
 }
 
 /**
@@ -1151,10 +1073,17 @@ async function restartResumed(
 
 export interface EngineSwitchResult {
   session: PtySession
-  /** Milliseconds: preparing the conversation (files only, no model call),
-   *  starting the joining engine, and stopping the leaving one (in parallel
-   *  with the next turn, after the switch is reported). */
-  timings: { prepareMs: number; startMs: number; retireMs: number; tailMs: number; totalMs: number }
+  /** Non-overlapping wall times up to publication of the replacement session. */
+  timings: NativeDeliveryTimings & {
+    prepareMs: number
+    startMs: number
+    deliveryMs: number
+    settleMs: number
+    retireMs: number
+    tailMs: number
+    finishMs: number
+    totalMs: number
+  }
   /** History the joining engine gets with its first turn (UTF-8 bytes). */
   contextBytes: number
   engineNotice?: string
@@ -1362,7 +1291,14 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     // quick switch back): one writer at a time.
     storeFree: nativeStoreFree,
   })
-  const t1 = performance.now()
+  // Round boundaries relative to a single origin so short phases still sum to totalMs.
+  let elapsed = 0
+  const lap = () => {
+    const previous = elapsed
+    elapsed = Math.round(performance.now() - t0)
+    return elapsed - previous
+  }
+  const prepareMs = lap()
 
   // An engine that ran in this chat before starts on its own last level (an
   // Antigravity model id names a level, which must not become Claude's); an
@@ -1417,20 +1353,21 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       host: old.host,
     }).catch(unused)
   let session = await openTarget()
-  const t2 = performance.now()
+  const startMs = lap()
   let publication: ReturnType<typeof holdSessionPublication> | undefined
   let committed: ReturnType<typeof commitSwitch> | null = null
   let engineNotice: string | undefined
   let sourceStopped = false
   let targetClosed = false
   const closeTarget = async () => {
+    const immediate = driver.switchTurn?.working(session) === false
     session.isRestarting = true
     sessionClosing(session, 'restart')
     session.outputDebounce?.dispose()
     session.jsonlWatcher?.stop()
     session.statusLineWatcher?.stop()
     if (session.streamingProxy) await session.streamingProxy.stop()
-    await killPtyAndWait(session)
+    await killPtyAndWait(session, { immediate })
     session.segmentPump?.stop()
     rejectPendingForSession(session.id, 'Preparing native continuation')
     closeToolNotificationStream(session.id)
@@ -1472,6 +1409,10 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     }
     return true
   }
+  const deliveryTimings: NativeDeliveryTimings = {}
+  if (plan) plan.deliveryTimings = deliveryTimings
+  let deliveryMs = 0
+  let settleMs = 0
   let retireMs = 0
   let tailMs = 0
   try {
@@ -1489,9 +1430,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     const transcript = await step.settle(false)
     if (plan && transcript) plan.from.transcript = transcript
     const restartTarget = !!plan && continuation?.openWrite === 'restart' && switchTailHasTurns(plan)
-    if (restartTarget) {
-      await closeTarget()
-    }
+    if (restartTarget) await closeTarget()
     if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
     requireDelivery()
     if (!restartTarget && (sessions.get(session.id) !== session || session.state !== 'running'))
@@ -1513,6 +1452,8 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       throw new Error(
         'The target engine exited before accepting the conversation. The current engine is still running.',
       )
+    deliveryMs = lap()
+    if (plan) delete plan.deliveryTimings
     publication.seal()
     // Persist the accepted target before interrupting a working source. A
     // failed manifest replace still rolls back with its answer running.
@@ -1533,12 +1474,11 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     // writes can never land in the new engine's segment. When no turn is in
     // flight (`!wasWorking`), terminate immediately with SIGKILL after flush
     // instead of waiting KILL_ESCALATE_MS (3 s) for a polite exit.
-    const retireStart = performance.now()
+    settleMs = lap()
     await retireSwitchedSession(old, { immediate: !wasWorking })
-    retireMs = Math.round(performance.now() - retireStart)
+    retireMs = lap()
     sourceStopped = true
     if (plan) {
-      const tailStart = performance.now()
       await refreshTarget()
       const reopen = continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true)
       if (reopen && !targetClosed) await closeTarget()
@@ -1550,7 +1490,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
         true,
       )
       if (targetClosed) await reopenTarget()
-      tailMs = Math.round(performance.now() - tailStart)
+      tailMs = lap()
     }
     if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
     publication.finish(true)
@@ -1632,11 +1572,15 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   void stopped.catch((err) => warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }))
 
   const timings = {
-    prepareMs: Math.round(t1 - t0),
-    startMs: Math.round(t2 - t1),
+    ...deliveryTimings,
+    prepareMs,
+    startMs,
+    deliveryMs,
+    settleMs,
     retireMs,
     tailMs,
-    totalMs: Math.round(performance.now() - t0),
+    finishMs: lap(),
+    totalMs: elapsed,
   }
   const contextBytes = plan?.segment.contextBytes ?? 0
   infoLog('Engine switched', {
@@ -1772,8 +1716,7 @@ export function resizeTerminal(sessionId: string, cols: number, rows: number): v
 // ---------------------------------------------------------------------------
 
 /**
- * Send an MCP tool call to the client host via WebSocket. Resolves when it
- * responds (or rejects on timeout/denial).
+ * Route a tool call and its optional progress channel to the owning session.
  */
 export function sendMcpCall(
   sessionId: string,
@@ -1781,10 +1724,11 @@ export function sendMcpCall(
   input: Record<string, unknown>,
   signal?: AbortSignal,
   requestId?: string,
+  onProgress?: (step: number) => void,
 ): Promise<unknown> {
   const session = sessions.get(sessionId)
   if (!session) return Promise.reject(new Error(`Session ${sessionId} not found`))
-  return sendMcpCallToSession(session, toolName, input, signal, requestId)
+  return sendMcpCallToSession(session, toolName, input, signal, requestId, onProgress)
 }
 
 // ---------------------------------------------------------------------------

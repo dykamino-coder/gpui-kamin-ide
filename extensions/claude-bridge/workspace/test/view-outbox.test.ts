@@ -55,11 +55,25 @@ test('a closed view answers false and drops what waits', async () => {
   await release()
 })
 
+test('one typical chat snapshot reaches the renderer without an intermediate partial history', () => {
+  const entries = Array.from({ length: 200 }, (_, i) => ({ uuid: String(i), text: 'История '.repeat(80) }))
+  const frames = [...entryFrames(entries, slice => event('jsonl-entries', 'tab', slice))]
+  assert.deepEqual(frames, [event('jsonl-entries', 'tab', entries)])
+})
+
+test('snapshot payload budget counts wire bytes for multilingual chat history', () => {
+  const entries = Array.from({ length: 4 }, (_, i) => ({ i, text: '界'.repeat(400_000) }))
+  const frames = [...entryFrames(entries, slice => event('jsonl-entries', 'tab', slice))]
+  assert.equal(frames.length, 2)
+  assert.deepEqual(frames.flatMap(frame => (frame.args as any)[1]), entries)
+  for (const frame of frames) assert.ok(Buffer.byteLength(JSON.stringify(frame)) <= FRAME_BUDGET)
+})
+
 test('snapshot frames are split by size, not only by count', () => {
   const big = 'x'.repeat(FRAME_BUDGET / 3)
   const frames = [...entryFrames(Array.from({ length: 10 }, () => ({ big })), slice => event('jsonl-entries', 'tab', slice))]
   for (const frame of frames) assert.ok(JSON.stringify(frame).length < FRAME_BUDGET + 1024)
   assert.equal(frames.flatMap(frame => (frame.args as any)[1]).length, 10)
   const small = [...entryFrames(Array.from({ length: 250 }, (_, i) => i), slice => event('jsonl-entries', 'tab', slice))]
-  assert.deepEqual(small.map(frame => (frame.args as any)[1].length), [100, 100, 50])
+  assert.deepEqual(small.map(frame => (frame.args as any)[1].length), [200, 50])
 })

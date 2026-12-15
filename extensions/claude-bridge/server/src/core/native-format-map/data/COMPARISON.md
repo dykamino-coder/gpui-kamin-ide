@@ -1,5 +1,27 @@
 # Managed CLI format review
 
+## 2026-12-13
+
+The new inputs are the 0.177.3 Codex Rust release archive, the matching
+app-server schema, and the Linux x64 Antigravity 1.5.30 binary from Google's
+installer manifest. Both clients were inspected offline. The earlier Claude
+2.1.336 evidence and sample provenance are unchanged. The combined inventory
+covers 116 Claude definitions, 1,171 Codex definitions and 1,171 Antigravity
+definitions. All transfer decisions remain open.
+
+- Codex changed image generation input paths and added audio transcript and
+  compaction metadata. Preserve absent image paths. No automatic replay of
+  execution grants or credentials across engines.
+- Antigravity kept all 119 step discriminators and the same transcript summary
+  fields. The protobuf declarations gained elicitation call IDs and resolution
+  outcomes. Their presence in a declaration alone cannot establish that a
+  journal contains the original question or that it can be answered again.
+- Claude 2.1.346 produced an additional api-request-route record in a local
+  ToolSearch session. The prior embedded JS registry was unavailable. Keep
+  the 2.1.336 static evidence until the new reader and writer can be verified.
+
+## Previous comparison
+
 Clients: Codex **0.173.0 → 0.174.0**, Antigravity **1.5.23 → 1.5.24**;
 Claude **2.1.336**, unchanged (npm latest checked 2026-12-04).
 The candidate snapshot is not a published server image tag.
