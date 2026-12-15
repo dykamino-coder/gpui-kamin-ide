@@ -2,7 +2,8 @@ import type { ToolResultMap } from '../../lib/tool-result-cache'
 import { PureComponent } from 'preact/compat'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { isToolResultEntry, isCaveatOnlyEntry, isTeammateMessageEntry, NON_RENDERING_ENTRY_TYPES } from './utils'
+import { isToolResultEntry, isCaveatOnlyEntry, NON_RENDERING_ENTRY_TYPES } from './utils'
+import { isPeerMessage } from '../../lib/transcript-roles'
 import { UserEntry } from './UserEntry'
 import { SystemEntry } from './SystemEntry'
 import { AssistantEntry, ToolResultUserEntry } from './AssistantEntry'
@@ -109,7 +110,7 @@ export function prepareJsonlRow({ entry, toolResults }: JsonlEntryProps): (() =>
       return () => <ToolResultUserEntry entry={entry} />
     }
     if (isCaveatOnlyEntry(entry)) return null
-    if (isTeammateMessageEntry(entry)) return () => <TeammateEntry entry={entry} />
+    if (isPeerMessage(entry)) return () => <TeammateEntry entry={entry} />
     // CLI rejects an unrecognised slash command by injecting a user-typed
     // `Unknown command: /foo` into the transcript (we saw this e.g. when a
     // plugin command was renamed). It's not something the human said, and

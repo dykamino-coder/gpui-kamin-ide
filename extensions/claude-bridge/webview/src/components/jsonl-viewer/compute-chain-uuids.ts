@@ -21,7 +21,7 @@
 // excluded from the walk so their `parentUuid: null` doesn't make them
 // the newest leaf and break everything else.
 
-import { isRealPrompt } from '../../lib/prompt-entry'
+import { isMainChatUserEntry } from '../../lib/transcript-roles'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 export function computeChainUuids(entries: JsonlEntryData[]): Set<string> | null {
@@ -115,7 +115,7 @@ function abandonedBranches(
   entries.forEach((e) => {
     if (e.__streaming !== undefined || typeof e.uuid !== 'string' || !byUuid.has(e.uuid)) return
     const p = e.parentUuid ?? ''
-    if (isRealPrompt(e)) add(promptsByParent, p, e.uuid)
+    if (isMainChatUserEntry(e)) add(promptsByParent, p, e.uuid)
     if (!e.isSidechain && (e.type === 'user' || e.type === 'assistant')) leaf = e
   })
   if (!leaf) return out
@@ -130,7 +130,7 @@ function abandonedBranches(
     if (e.__streaming === undefined && typeof e.uuid === 'string' && e.parentUuid) add(children, e.parentUuid, e.uuid)
   }
   for (let cur: JsonlEntryData | undefined = leaf, n = 0; cur && n <= entries.length; n++) {
-    if (isRealPrompt(cur)) {
+    if (isMainChatUserEntry(cur)) {
       for (const sib of promptsByParent.get(cur.parentUuid ?? '') ?? []) {
         if (sib === cur.uuid) continue
         const stack = [sib]

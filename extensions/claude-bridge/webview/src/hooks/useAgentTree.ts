@@ -1,7 +1,8 @@
-import { agentReceipt, agentNotices, isAgentTerminal } from '../../../server/src/shared/agent-receipt'
+import { agentReceipt, agentNotices, isAgentTerminal } from '../lib/transcript-roles'
 import type { JsonlEntryData } from '../types/jsonl'
 import { tabAgentTrees, recordAgentHistory, type AgentInfo, type AgentTreeState } from '../signals/agents'
-import { findTeammate, inheritTeammateCycle, recordTeammateIdle, rememberFollowUp, acknowledgeFollowUp, applyFollowUps } from './teammate-follow-up'
+import { findTeammate, inheritTeammateCycle, rememberFollowUp, acknowledgeFollowUp, applyFollowUps } from './teammate-follow-up'
+import { applyTeammateNotices } from './teammate-notices'
 
 /** A fresh, unpublished agent tree (replay staging builds into one of these
  *  and publishes it whole — see signals/agent-replay.ts). */
@@ -198,6 +199,7 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
               if (typeof tur.totalTokens === 'number') pending.totalTokens = tur.totalTokens
               if (typeof tur.totalToolUseCount === 'number') pending.totalToolUseCount = tur.totalToolUseCount
               if (typeof tur.totalDurationMs === 'number') pending.durationMs = tur.totalDurationMs
+              if (typeof tur.resolvedModel === 'string' && tur.resolvedModel) pending.model = tur.resolvedModel
               if (!asyncLaunch) {
                 if (tur.status === 'completed' && pending.status === 'running') { pending.status = 'done'; changed = true }
                 else if ((tur.status === 'error' || tur.status === 'failed') && pending.status === 'running') { pending.status = 'error'; changed = true }
@@ -262,56 +264,7 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
           }
         }
       }
-      const tmRegex = /<teammate-message\s+teammate_id="([^"]+)"[^>]*>([\s\S]*?)<\/teammate-message>/g
-      let tmMatch: RegExpExecArray | null
-      while ((tmMatch = tmRegex.exec(text)) !== null) {
-        const senderId = tmMatch[1]
-        const msgBody = tmMatch[2].trim()
-        let msgText = msgBody
-        let msgType = ''
-        let emittedAt: string | undefined
-        try {
-          const parsed = JSON.parse(msgBody)
-          if (parsed && typeof parsed === 'object') {
-            if (typeof parsed.type === 'string') msgType = parsed.type
-            if (typeof parsed.timestamp === 'string') emittedAt = parsed.timestamp
-            msgText = [parsed.summary, parsed.message, msgType].find(v => typeof v === 'string' && v) ?? msgBody
-          }
-        } catch { /* not json */ }
-
-        let foundAgent = findTeammate(tree, senderId)
-        if (foundAgent === null) continue
-        // Proof-of-life for an agent whose TeamCreate/Agent tool_use got
-        // wiped on replay→live — materialize a standalone entry so the
-        // sidebar reflects the agent that CLI is actively talking with.
-        if (!foundAgent) {
-          foundAgent = {
-            id: `synthetic-${senderId}-${Date.now()}`,
-            name: senderId,
-            inputName: senderId,
-            description: '',
-            status: 'running',
-            messages: [],
-            lastSeenAt: entry.timestamp,
-          }
-          tree.standaloneAgents.set(senderId, foundAgent)
-          changed = true
-        }
-        if (foundAgent) {
-          foundAgent.messages.push({ from: senderId, text: msgText.substring(0, 500), ts: Date.now() })
-          foundAgent.lastSeenAt = entry.timestamp || foundAgent.lastSeenAt
-          changed = true
-          // Two distinct ends: a teammate FINISHED its task (idle_notification,
-          // idleReason "available") → done; the lead KICKED it (shutdown/terminated)
-          // → terminated. Splitting them is what the "was it disbanded / kicked?"
-          // status needs. Without idle_notification a teammate never left "running"
-          // once the premature spawn-time done was removed above.
-          const isKicked = msgType === 'shutdown_approved' || msgType === 'shutdown_response'
-            || msgType === 'teammate_terminated' || msgBody.includes('shutdown_approved')
-          if (isKicked) foundAgent.status = 'terminated'
-          else if (msgType === 'idle_notification') recordTeammateIdle(foundAgent, emittedAt, entry.timestamp)
-        }
-      }
+      changed = applyTeammateNotices(tree, text, entry.timestamp) || changed
     }
 
     if (entry.type === 'system') {
@@ -399,13 +352,19 @@ export function markAllAgentsExited(tabId: string): boolean {
 /** Prefer the transcript and call IDs. Only unbound children and mailboxes need name fallback. */
 export function touchAgentAlive(tabId: string, agentName: string, agentId?: string, callId?: string): void {
   const tree = tabAgentTrees.value.get(tabId)
-  if (!tree) return
+  const agent = tree && agentOfTranscript(tree, agentName, agentId, callId)
+  if (agent) agent.lastSeenAt = new Date().toISOString()
+}
+
+/** The agent a child transcript belongs to: by its file, by the call that
+ *  spawned it, then by name for a teammate whose id is its mailbox address. */
+export function agentOfTranscript(tree: AgentTreeState, agentName: string, agentId?: string, callId?: string): AgentInfo | undefined {
   const base = agentName.split('@')[0].replace(/-\d+$/, '')
   const exact = agentId && (tree.agentIdToAgent.get(agentId) ?? tree.agentIdToAgent.get(agentId.replace(/^agent-/, '')))
   const bound = exact || (callId && tree.pendingAgentCalls.get(callId))
   const agent = bound || findTeammate(tree, agentName) || (base !== agentName && findTeammate(tree, base))
-  if (!agent || (!bound && agentId && agent.agentId && !agent.agentId.includes('@'))) return
-  agent.lastSeenAt = new Date().toISOString()
+  if (!agent || (!bound && agentId && agent.agentId && !agent.agentId.includes('@'))) return undefined
+  return agent
 }
 
 /** Running-агент без единой новой записи столько времени считается умершим

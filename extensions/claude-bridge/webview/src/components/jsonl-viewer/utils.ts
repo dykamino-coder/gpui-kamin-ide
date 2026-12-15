@@ -445,23 +445,6 @@ export { mergeConsecutiveCliEntries } from './cli-command-merge'
 export type { ToolResultMap } from '../../lib/tool-result-cache'
 export { buildToolResultMap, foldToolResultsInto } from '../../lib/tool-result-cache'
 
-/** Check if a user entry is actually a teammate message (not real user input) */
-export function isTeammateMessageEntry(entry: JsonlEntryData): boolean {
-  if (entry.type !== 'user') return false
-  const content = entry.message?.content
-  if (typeof content === 'string') {
-    const stripped = content.replace(/<teammate-message[\s\S]*?<\/teammate-message>/gi, '').trim()
-    return stripped === '' && content.includes('<teammate-message')
-  }
-  if (Array.isArray(content)) {
-    const texts = (content as ContentBlock[]).filter(b => b.type === 'text').map(b => b.text || '')
-    const joined = texts.join('')
-    const stripped = joined.replace(/<teammate-message[\s\S]*?<\/teammate-message>/gi, '').trim()
-    return stripped === '' && joined.includes('<teammate-message')
-  }
-  return false
-}
-
 // Модульный уровень: литерал в теле функции пересоздавал гигантский RegExp
 // на КАЖДЫЙ вызов, а isCaveatOnlyEntry зовётся O(сегмента) раз на каждый
 // пересчёт модели (аудит #70 B6). Глобальный флаг безопасен: используется
