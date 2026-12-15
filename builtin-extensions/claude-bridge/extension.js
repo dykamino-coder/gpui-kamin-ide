@@ -58044,7 +58044,7 @@ function withReturned(draft, returned, block) {
   };
 }
 
-// ../server/packages/submission-contract/bridge-context.ts
+// ../workspace/node_modules/@kamin/bridge-submissions/bridge-context.ts
 var OPEN = "<bridge-context>";
 var CLOSE = "</bridge-context>";
 function withoutBridgeContext(text2) {
@@ -58057,7 +58057,7 @@ ${text2.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
 }
 var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
 
-// ../server/packages/submission-contract/prompt-text.ts
+// ../workspace/node_modules/@kamin/bridge-submissions/prompt-text.ts
 var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
 function withoutPasteWrapper(text2) {
   if (!text2.includes("<pasted_content")) return text2;
@@ -58090,7 +58090,7 @@ function mainPromptText(row) {
   if (texts.length) return texts.join("\n");
 }
 
-// ../server/packages/submission-contract/submission-match.ts
+// ../workspace/node_modules/@kamin/bridge-submissions/submission-match.ts
 function queueWatermark(entries2) {
   return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
 }
@@ -58229,7 +58229,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
   return matches;
 }
 
-// ../server/packages/submission-contract/submission-queue.ts
+// ../workspace/node_modules/@kamin/bridge-submissions/submission-queue.ts
 function retainDeliveryProgress(previous, receipt) {
   if (previous?.committed) receipt.committed = true;
   receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
@@ -58244,18 +58244,6 @@ function mergeFallbackQueue(previous, update) {
   };
 }
 var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
-var RECEIPT_PREVIEW_CHARS = 4096;
-function receiptForView(update) {
-  if (typeof update.text !== "string" && update.restore === void 0) return update;
-  const { text: text2, restore: _restore, ...rest } = update;
-  if (typeof text2 !== "string") return rest;
-  const shown = withoutBridgeContext(text2);
-  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
-}
-function eventForView(channel, args) {
-  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
-  return [args[0], receiptForView(args[1]), ...args.slice(2)];
-}
 var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
 function unresolvedReceipt(receipt) {
   return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
@@ -58295,7 +58283,7 @@ function matchReceiptsToTranscript(receipts, entries2, consumed, owner) {
   return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
 }
 
-// ../server/packages/submission-contract/receipt-identities.ts
+// ../workspace/node_modules/@kamin/bridge-submissions/receipt-identities.ts
 function confirmedReceiptIds(entries2, receipts, consumed) {
   const blocked = new Set(
     receipts.filter((item) => item.committed).flatMap(
@@ -67254,6 +67242,33 @@ var InvokeDiagnostics = class {
 // src/bridge-host.ts
 init_bridge_state();
 
+// node_modules/@kamin/bridge-submissions/bridge-context.ts
+var OPEN2 = "<bridge-context>";
+var CLOSE2 = "</bridge-context>";
+function withoutBridgeContext2(text2) {
+  const start = text2.indexOf(OPEN2);
+  if (start < 0) return text2;
+  const end = text2.lastIndexOf(CLOSE2);
+  if (end < start) return text2;
+  return `${text2.slice(0, start)}
+${text2.slice(end + CLOSE2.length)}`.replace(SIGNATURE2, "").trim();
+}
+var SIGNATURE2 = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+
+// node_modules/@kamin/bridge-submissions/submission-queue.ts
+var RECEIPT_PREVIEW_CHARS2 = 4096;
+function receiptForView2(update) {
+  if (typeof update.text !== "string" && update.restore === void 0) return update;
+  const { text: text2, restore: _restore, ...rest } = update;
+  if (typeof text2 !== "string") return rest;
+  const shown = withoutBridgeContext2(text2);
+  return shown.length > RECEIPT_PREVIEW_CHARS2 ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS2), truncated: true } : { ...rest, preview: shown };
+}
+function eventForView2(channel, args) {
+  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
+  return [args[0], receiptForView2(args[1]), ...args.slice(2)];
+}
+
 // ../browser-client/src/message-parts.ts
 var PART_CHARS = 256 * 1024;
 var MAX_PARTS = 512;
@@ -67952,7 +67967,7 @@ var BridgeHost = class {
    *  refuses is refused again on every catch-up (one turn of 11 parallel 92 KB
    *  reads made 1.05-1.45 MB transcript frames, live 10.12). */
   async deliver(view, frame) {
-    const shown = frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args) ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame;
+    const shown = frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args) ? { ...frame, args: eventForView2(frame.channel, frame.args) } : frame;
     const posts = this.partedPosts ? postsFor(shown) : [shown];
     if (!posts.length) return false;
     const tails = this.partedTails ??= /* @__PURE__ */ new WeakMap();
