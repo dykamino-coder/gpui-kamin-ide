@@ -1,5 +1,4 @@
-// Changing the home-folder upload (Customize → Synced data, or the notice's
-// "Turn off"). Turning it off stops every upload path at once and asks the
+// Changing the home-folder upload (Customize → Synced data). Turning it off stops every upload path at once and asks the
 // server to remove everything it keeps of this token's uploads
 // (`DELETE /api/sync/<token hash>`), so new chats start without the earlier
 // copy. Turning it on, or changing the categories, uploads at once with the
@@ -10,7 +9,7 @@ import {
   bindHomeSyncStore, HOME_SYNC_CATEGORIES, homeSyncSettings, saveHomeSyncSettings,
   type HomeSyncCategory, type HomeSyncStore,
 } from './home-sync'
-import { reportSyncFailure, serverHost, setHomeSyncTurnOff } from './home-sync-notices'
+import { reportSyncFailure, serverHost, setHomeSyncBound } from './home-sync-notices'
 import { resetSyncTimers, syncTarget, uploadsSettled } from './sync-publication'
 
 export interface HomeSyncContext extends ForceSyncContext {
@@ -32,7 +31,7 @@ let context: HomeSyncContext | null = null
 export function bindHomeSync(ctx: HomeSyncContext | null): void {
   context = ctx
   bindHomeSyncStore(ctx?.configStore ?? null)
-  setHomeSyncTurnOff(ctx ? () => setHomeSync({ enabled: false }) : null)
+  setHomeSyncBound(ctx !== null)
 }
 
 export function homeSyncView(error?: string): HomeSyncView {

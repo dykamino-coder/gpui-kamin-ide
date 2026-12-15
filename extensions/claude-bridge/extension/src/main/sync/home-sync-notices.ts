@@ -1,16 +1,17 @@
 // What the user is told about the upload of `~/.claude`: once, before the
-// first upload goes out, what is sent and where, with a way to turn it off;
-// and every failure, in the IDE's notices (at most once per message every few
+// first upload goes out, what is sent, where, and where to turn it off (a plain
+// notice: in the browser host a notice with buttons is a modal dialog); and
+// every failure, in the IDE's notices (at most once per message every few
 // minutes, as every tab connect retries the upload).
 import { HOME_SYNC_CATEGORIES, homeSyncSettings, saveHomeSyncSettings } from './home-sync'
 
 const REPEAT_MS = 10 * 60_000
 const reported = new Map<string, number>()
-let turnOff: (() => Promise<unknown>) | null = null
+let bound = false
 
-/** The action behind the explanation's "Turn off" (home-sync-control.ts). */
-export function setHomeSyncTurnOff(action: (() => Promise<unknown>) | null): void {
-  turnOff = action
+/** The choice is kept and can be changed (home-sync-control.ts). */
+export function setHomeSyncBound(value: boolean): void {
+  bound = value
 }
 
 export function serverHost(base: string): string {
@@ -29,14 +30,13 @@ async function notices() {
 /** Shown once per client, before the first upload; never blocks the upload. */
 export function explainHomeSyncOnce(base: string): void {
   const settings = homeSyncSettings()
-  if (settings.noticeShown || !turnOff) return
+  if (settings.noticeShown || !bound) return
   saveHomeSyncSettings({ ...settings, noticeShown: true })
   const categories = HOME_SYNC_CATEGORIES.map(category => category.label).join(', ')
   const text = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)}`
-    + ` when a chat connects: ${categories}. Choose what is sent in Customize → Synced data.`
+    + ` when a chat connects: ${categories}. Turn it off or choose what is sent in Customize → Synced data.`
   void notices()
-    .then(window => window.showInformationMessage(text, 'Turn off'))
-    .then(choice => (choice === 'Turn off' ? turnOff?.() : undefined))
+    .then(window => window.showInformationMessage(text))
     .catch(error => console.warn('[sync] The upload notice could not be shown', String(error)))
 }
 

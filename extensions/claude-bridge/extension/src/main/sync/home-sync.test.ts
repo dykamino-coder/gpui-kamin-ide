@@ -75,7 +75,9 @@ it('explains once, before the first upload, what is sent and to which server', a
   expect(text).toContain('bridge.example:8443')
   for (const category of ['Agents', 'Skills', 'Commands', 'Rules', 'CLAUDE.md', 'settings.json', 'Plugins'])
     expect(text).toContain(category)
-  expect(action).toBe('Turn off')
+  expect(text).toContain('Customize → Synced data')
+  // No buttons: in the browser host a notice with buttons is a modal dialog.
+  expect(action).toBeUndefined()
   expect(homeSyncSettings().noticeShown).toBe(true)
 })
 
@@ -113,11 +115,13 @@ it('turned off: removes the server copy once and no upload path sends anything',
   expect(requests.slice(1).map(request => request.method)).toEqual(['POST', 'POST'])
 })
 
-it('the notice\'s "Turn off" turns the upload off', async () => {
-  notices.showInformationMessage.mockResolvedValueOnce('Turn off')
-  await syncUserData('wss://bridge.example:8443', 'secret')
-  await vi.waitFor(() => expect(homeSyncView().enabled).toBe(false))
-  await vi.waitFor(() => expect(requests.at(-1)?.method).toBe('DELETE'))
+it('no upload under way when sync is turned off lands after the removal', async () => {
+  const uploading = syncUserData('wss://bridge.example:8443', 'secret', { force: true })
+  await setHomeSync({ enabled: false })
+  await uploading
+  expect(homeSyncView().enabled).toBe(false)
+  expect(requests.at(-1)?.method).toBe('DELETE')
+  expect(requests.filter(request => request.method === 'DELETE')).toHaveLength(1)
 })
 
 it('a failed upload or removal is shown as a warning, once per message', async () => {
