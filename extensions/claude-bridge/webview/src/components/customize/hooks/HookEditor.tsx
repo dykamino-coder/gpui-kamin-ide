@@ -7,24 +7,17 @@ import { Button } from '../../ui/Button'
 import { showToast } from '../../../signals/toasts'
 import { HookTestRunner } from './HookTestRunner'
 
-import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookExecutionMode, isHookEvent } from '../../../../../server/src/shared/hook-events'
+import { HookEventSupport } from './HookEventSupport'
+import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '../../../../../server/src/shared/hook-events'
 
 const eventOptions = [
   ...CLI_HOOK_EVENTS.map(value => ({ value, label: value, icon: 'fa-bolt' })),
   ...BRIDGE_HOOK_EVENTS.map(value => ({ value, label: value, icon: 'fa-bridge' })),
 ]
 
-function eventSupport(event: string) {
-  if (!isHookEvent(event)) return 'Unknown event'
-  const labels = { native: 'Native', bridge: 'Bridge', unavailable: 'Unavailable' }
-  return (
-    <span aria-live="polite" style="display:flex;flex-wrap:wrap;gap:4px 12px">
-      <span>Claude · {labels[hookExecutionMode('claude', event)]}</span>
-      <span>ChatGPT · {labels[hookExecutionMode('codex', event)]}</span>
-      <span>Antigravity · {labels[hookExecutionMode('antigravity', event)]}</span>
-    </span>
-  )
-}
+// The capability table's cells for the event: the editor shows what the table says.
+const eventSupport = (event: string) => <HookEventSupport cells={isHookEvent(event) ? hookSupportRow(event) : null} />
+
 
 interface Props {
   initial?: { event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } }

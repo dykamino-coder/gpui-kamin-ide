@@ -22,6 +22,7 @@ import type { PtySession, SessionConfig } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { hookNoticeEntries, flushHookNotices } from '../hooks/hook-notices'
+import { noteDisplayedMessages } from '../hooks/message-display'
 
 export interface JsonlWiringHooks {
   /** Persist old→new id when the conversation file changes (auto-compact). */
@@ -113,10 +114,12 @@ function startJsonlWatcher(
       if (!replay) noteScheduledWakeups(session, entries)
       if (!replay && capabilitiesOf(hooks.engine)?.planDecisionsInTranscript === true)
         notePlanTranscript(session, entries)
-      return trySendToClient(session.ws, {
+      const outcome = trySendToClient(session.ws, {
         ...frames.entries(entries, replay, jsonlWatcher.getFilePath()),
         ...identityStamp,
       })
+      if (!replay && outcome === 'sent') noteDisplayedMessages(session, entries)
+      return outcome
     },
     (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status, ...identityStamp }),
     (entry) => handleJsonlUserEntry(session, entry),
