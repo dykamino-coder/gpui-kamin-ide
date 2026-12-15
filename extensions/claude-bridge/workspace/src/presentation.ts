@@ -1,6 +1,6 @@
-import { obsoleteSubmission } from '../../webview/shared/submission-order.js'
+import { endSubmission, obsoleteSubmission, reconcileReturn } from '../../webview/shared/submission-lifecycle.js'
 import { TranscriptClaims } from './transcript-claims.js'
-import { PendingReturns, reconcileReturn, type Returned } from './draft-recovery.js'
+import { PendingReturns, type Returned } from './draft-recovery.js'
 import type { ClientFrame, DeliveryScope, HostFrame } from './protocol.js'
 import { createHash } from 'node:crypto'
 import type { SubmissionStorage } from './submission-state.js'
@@ -89,10 +89,8 @@ export class WorkspacePresentation {
       reconcileReturn(receipt, this.returns.get(item.tabId)?.lookup(receipt.id))
       receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt
       const uncertain = !receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed
-      if (uncertain) {
-        receipt.state = 'uncertain'
-        receipt.warning = 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.'
-      }
+      if (uncertain) Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed',
+        warning: 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.' }))
       this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source)
       if (uncertain && !receipt.fallbackQueue?.dismissed) trackPending(this.unsettled, item.tabId, receipt.id)
       if (uncertain && options?.awaitDisk) trackPending(this.awaitingDisk, item.tabId, receipt.id)
@@ -123,8 +121,8 @@ export class WorkspacePresentation {
       if (!held || held.receipt.committed || held.receipt.state !== 'uncertain' || known.has(held.id)) continue
       // Sent before the part of the transcript that was read: it stays unconfirmed.
       if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue
-      this.publish('session:submission', tabId, { id: held.id, text: held.receipt.text, state: 'cancelled', rejected: true,
-        cancelable: false, warning: NEVER_SENT_WARNING, ...(held.source ? { restore: held.source } : {}) })
+      this.publish('session:submission', tabId, endSubmission({ id: held.id, text: held.receipt.text },
+        { end: 'returned', warning: NEVER_SENT_WARNING, restore: held.source }))
       if (!held.receipt.kept) this.submissions.retire(held)
       refused = true
     }
@@ -331,7 +329,7 @@ export class WorkspacePresentation {
   private applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
     const lost = this.pendingFor(tabId).filter(receipt => lostAfterSnapshot(receipt, known))
     for (const receipt of lost) {
-      Object.assign(receipt, { state: 'uncertain', cancelable: false, warning: LOST_RECEIPT_WARNING })
+      Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed', warning: LOST_RECEIPT_WARNING }))
       this.changed(this.submissions.get(tabId, receipt.id)!)
     }
     if (this.awaitingText(tabId)) this.reconcileTranscript(tabId, this.entries(tabId))
@@ -340,9 +338,8 @@ export class WorkspacePresentation {
   }
   /** Return the unsent draft without retaining a receipt. */
   private refuse(args: unknown[], warning: string): void {
-    this.publish('session:submission', args[0], { id: args[2], text: args[1],
-      state: 'cancelled', rejected: true, cancelable: false, warning,
-      ...(args[3] && typeof args[3] === 'object' ? { restore: args[3] } : {}) })
+    this.publish('session:submission', args[0], endSubmission({ id: args[2] as string, text: args[1] as string },
+      { end: 'returned', warning, restore: args[3] && typeof args[3] === 'object' ? args[3] as WorkspaceDraft : undefined }))
     const echoed = this.submissions.get(args[0] as string, args[2] as string)
     if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
   }
