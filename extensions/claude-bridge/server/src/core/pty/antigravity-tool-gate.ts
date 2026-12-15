@@ -5,6 +5,7 @@ import { isNativeMediaRead } from './native-media-read'
 import { bridgeToolName, toolArgs } from './antigravity-steps'
 import { sessionToolAccess } from './mcp-session-catalog'
 import { ownGatewaySchemaRead } from './antigravity-schema-files'
+import { ownsToolOverflow } from './antigravity-overflow'
 import type { PtySession } from '../types/pty'
 
 export type GateDecision = { decision: 'auto_approve' | 'deny'; reason: string; planRefused?: true }
@@ -64,7 +65,7 @@ export function imageHook(
   appDir: string,
   conversation: {
     nativeId: string
-    transcript: { ownsGenerator(id: unknown): boolean; ownsGeneratedImage(file: unknown): boolean }
+    transcript: { ownsGenerator(id: unknown): boolean; ownsGeneratedImage(file: unknown): boolean; drain?(): void }
   },
   id: unknown,
   accepted: boolean,
@@ -73,6 +74,10 @@ export function imageHook(
   const parent = conversation.nativeId
   const owner = accepted && id === parent
   if (!owner && (accepted || !conversation.transcript.ownsGenerator(id))) return
+  if (owner && call.name === 'read_file') {
+    const read = overflowRead(toolArgs(call.args).Path, appDir, parent, conversation.transcript)
+    if (read) return read
+  }
   const mode = session.launchConfig?.permissionMode
   if (owner && mode !== 'plan' && call.name === 'read_file') {
     const args = toolArgs(call.args)
@@ -81,6 +86,18 @@ export function imageHook(
   }
   const root = path.join(appDir, 'brain', parent, '.system_generated', 'steps')
   return owner ? nativeImageTool(call, root, mode === 'plan') : generatorTool(call, root, parent, mode === 'plan')
+}
+
+/** Reading the file agy saved this chat's large tool result to (antigravity-overflow.ts):
+ *  a read in any mode, as the result itself was. The step that named it may
+ *  still be unprojected, so the journal is read up to now before refusing. */
+function overflowRead(file: unknown, appDir: string, id: string, transcript: { drain?(): void }) {
+  const root = path.join(appDir, 'brain', id)
+  if (!ownsToolOverflow(id, root, file)) {
+    transcript.drain?.()
+    if (!ownsToolOverflow(id, root, file)) return undefined
+  }
+  return { decision: 'auto_approve' as const, reason: 'Read the saved output of a tool result in this chat' }
 }
 
 const ONLY_GATEWAY = 'Only Bridge MCP gateway tools are permitted'

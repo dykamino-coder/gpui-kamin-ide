@@ -50,6 +50,13 @@ describe('Bridge tools approval', () => {
     expect(relaunch.enabledMcpjsonServers).toEqual(projectServers())
   })
 
+  it("keeps the account's claude.ai connectors out of the chat, as flag settings no profile can override", () => {
+    // Live on the stand: the first ToolSearch of a chat loaded the account's
+    // claude.ai connector tools and rewrote 12-19k tokens of prompt cache.
+    const flags = JSON.parse(writeSessionSettings('connectors', settingsDir, 'synthetic-mcp-token'))
+    expect(flags.disableClaudeAiConnectors).toBe(true)
+  })
+
   it('a question waiting for the person is not cut off by the CLI idle limit for silent calls', () => {
     // Claude CLI 2.1.336 aborted AskUserQuestion after "no response or progress
     // for 300s" (live, on the stand); its idle limit is the larger of 300 s and
