@@ -1,7 +1,7 @@
 // Inputs are dispatched by the CEF host at coordinates hit-tested in the application webview.
 import assert from "node:assert/strict";
 
-export async function clickElement({ step, web, probe }, name, expression, { native = false } = {}) {
+export async function clickElement({ step, web, probe }, name, expression, { native = false, hover = false } = {}) {
   let point;
   await step(name + "-hit-test", async () => {
     const { value } = await web(`const el = (${expression});
@@ -16,12 +16,12 @@ export async function clickElement({ step, web, probe }, name, expression, { nat
     point = value;
   }, true);
   await step(name + "-click", async () => {
-    if (native) {
+    if (native && !hover) {
       const { bounds } = await probe({ cmd: "metric", id: "claudeBridgeChat" });
       await probe({ cmd: "click", x: bounds.x + point.x, y: bounds.y + point.y });
       return;
     }
-    for (const action of ["move", "down", "up"]) {
+    for (const action of hover ? ["move"] : ["move", "down", "up"]) {
       const reply = await probe({ cmd: "webmouse", id: "claudeBridgeChat", action, ...point });
       assert.equal(reply.delivery, "cef-host");
     }
@@ -52,4 +52,23 @@ export async function registerClient(driver, origin) {
         && !!cfg.token && cfg.serverUrl === ${JSON.stringify(origin.replace(/^http/, "ws"))}`);
     assert.equal(value, true);
   }, true);
+}
+
+export const permissionTrigger = "Array.from(document.querySelectorAll('button.perm-trigger')).find(el=>el.getClientRects().length)";
+
+export async function expandGroup(driver, name, id, native = false) {
+  const selector = '.perm-menu.visible [data-menu-row="' + id + '"]';
+  const row = 'document.querySelector(' + JSON.stringify(selector) + ')';
+  // Nested menus open on hover on wide panels. Clicking then would close them.
+  const { value: hover } = await driver.web("return window.innerWidth >= 600");
+  await clickElement(driver, name, row, { hover, native });
+  await driver.step(name + "-expanded", async () => {
+    const { value } = await driver.web("return " + row + "?.getAttribute('aria-expanded')");
+    assert.equal(value, "true");
+  }, true);
+}
+
+export async function openConsoleGroup(driver, name, native = false) {
+  await clickElement(driver, name + "-trigger", permissionTrigger, { native });
+  await expandGroup(driver, name + "-console", "console", native);
 }
