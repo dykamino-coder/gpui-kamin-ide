@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto'
-import type { SubmissionUpdate } from '../../webview/shared/submission-queue.js'
+import type { ReturnKind } from '../../webview/shared/submission-lifecycle.js'
 
 /** The draft commit precedes the ledger commit. Keep unacknowledged returns in
  * the same atomic record as its text, never in a renderer-supplied field. */
-export type ReturnKind = 'refusal' | 'queue'
 export interface DraftReturn { kind: ReturnKind; ids: readonly string[] }
 export type Returned = (tabId: string) => ReturnMarker | undefined
 const digest = (id: string) => createHash('sha256').update(id).digest('base64url')
@@ -64,18 +63,5 @@ export class PendingReturns extends Map<string, ReturnMarker> {
   saved(): void {
     for (const marker of this.values()) marker.acknowledge()
     this.clear()
-  }
-}
-
-/** A terminal fallback may still reach the CLI. Dismiss its queue row
- * without ever claiming that the engine cancelled it. */
-export function reconcileReturn(receipt: SubmissionUpdate, kind: ReturnKind | undefined): void {
-  if (!kind || receipt.committed) return
-  if (kind === 'queue') {
-    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true }
-  } else {
-    receipt.state = 'cancelled'
-    receipt.rejected = true
-    receipt.kept = null
   }
 }

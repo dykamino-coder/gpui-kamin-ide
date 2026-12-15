@@ -134,17 +134,17 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   const byTab = {
     get: (tabId: string) => drafts().get(chats.key(tabId)),
     update: (tabId: string, revision: unknown, value: unknown, batch?: DraftReturn) => drafts().update(chats.key(tabId), revision, value, batch),
+    // Tabs of one chat share its draft: a refusal comes back into it once.
+    owner: (tabId: string) => chats.key(tabId),
   }
   const refusals = new WorkspaceRefusalRestores(
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
     (tabId, text) => ctx.notice?.(tabId, text),
-    {
-      saved: ctx.savedRestore,
-      keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
-      notice: (tabId, update) => ctx.keptNotice?.(tabId, update),
-    },
+    // Only a host that can keep a refusal and tell its views may hold one back
+    // from the draft; without both it joins the draft instead of being lost.
+    ctx.keepRestore && ctx.keptNotice && { saved: ctx.savedRestore, keep: ctx.keepRestore, notice: ctx.keptNotice },
     // A refused message comes back to the input: its save is the user's text.
     (tabId) => inFlight.delete(tabId),
   )

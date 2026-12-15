@@ -5,6 +5,7 @@
 // any other command is reported so the user checks the state before repeating.
 import { receiveSubmission, submissions, type Submission } from '../signals/submissions'
 import { showToast } from '../signals/toasts'
+import { endSubmission } from '../../shared/submission-lifecycle'
 
 // Only the exact live receipt owns the wire text, including hidden context.
 // Replacing the receipt or closing the tab releases it without a second queue.
@@ -18,7 +19,7 @@ export function onUndelivered(channel: string, args: unknown[]): void {
     if (typeof tabId !== 'string' || typeof text !== 'string' || typeof id !== 'string') return
     const before = current(tabId, id)
     if (before?.committed || before?.state === 'read' || before?.uuid || before?.fallbackQueue?.consumed) return
-    receiveSubmission(tabId, { id, text, state: 'uncertain', retryable: true, cancelable: false, warning: WARNING })
+    receiveSubmission(tabId, endSubmission({ id, text }, { end: 'unconfirmed', warning: WARNING, retry: true }))
     const row = current(tabId, id)
     if (row?.state === 'uncertain' && row.retryable && !row.committed) resend.set(row, { text, original })
     return

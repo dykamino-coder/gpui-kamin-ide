@@ -6,7 +6,7 @@ import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
 import { emptyDraft, type WorkspaceDraft } from '../../shared/workspace-draft'
 import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
-import { withReturned, type ReturnedBlock } from '../../shared/draft-return'
+import { ReturnOnce, withReturned, type ReturnedBlock } from '../../shared/submission-lifecycle'
 
 export interface DraftOwner { readonly tabId: string; readonly generation: number }
 interface OwnedValue {
@@ -70,10 +70,7 @@ export function retainOwnedDrafts(ids: string[]): void {
   if (previous?.size) {
     for (const id of retained) previous.delete(id)
     // Only closed tabs remain. A later chat may reuse both tab and operation IDs.
-    if (previous.size) {
-      for (const id of previous) blocks.delete(id)
-      for (const [key, tab] of returned) if (previous.has(tab)) returned.delete(key)
-    }
+    for (const id of previous) { blocks.delete(id); returned.forget(id) }
   }
   for (const id of entries.keys()) release(id)
 }
@@ -150,30 +147,27 @@ export async function restoreOwnedDraft(tabId: string, value: WorkspaceDraft, op
   e.current.applied.add(operationId)
   return true
 }
-export { withReturned, type ReturnedBlock } from '../../shared/draft-return'
 const blocks = new Map<string, ReturnedBlock>()
-function returnInto(tabId: string, draft: WorkspaceDraft, value: WorkspaceDraft): WorkspaceDraft {
+function joined(tabId: string, draft: WorkspaceDraft, value: WorkspaceDraft): WorkspaceDraft {
   const next = withReturned(draft, value, blocks.get(tabId))
   blocks.set(tabId, next.block)
   return next.draft
 }
-const returned = new Map<string, string>()
-/** The one way a refused submission comes back: its text AND attachments join
- * the tab's current draft (any generation, newer typing kept) exactly once per
- * operation. The browser host applies it atomically to its stored draft. */
+const returned = new ReturnOnce(1024)
+/** A message this view gives back itself (Escape on the queue, or a host with
+ * no draft store, which has nowhere else to keep it): its text AND attachments
+ * join the tab's current draft, newer typing kept, exactly once per operation.
+ * A host with a store returns refusals itself (WorkspaceRefusalRestores). */
 export function returnToDraft(tabId: string, operationId: string, value: WorkspaceDraft): boolean {
-  const key = JSON.stringify([tabId, operationId])
-  if ((!value.text && !value.attachments.length) || returned.has(key)) return false
-  returned.set(key, tabId)
-  if (returned.size > 1024) returned.delete(returned.keys().next().value!)
+  if ((!value.text && !value.attachments.length) || !returned.take(tabId, operationId)) return false
   const port = inputDraftPort()
   if (port) {
-    port.edit(tabId, draft => returnInto(tabId, draft, value))
+    port.edit(tabId, draft => joined(tabId, draft, value))
     return true
   }
   const e = entry(tabId)
   refreshDetached(e)
-  writeDraft(e.current.owner, returnInto(tabId, e.current.value, value))
+  writeDraft(e.current.owner, joined(tabId, e.current.value, value))
   flushOwnedDraft(e.current.owner)
   return true
 }

@@ -87,6 +87,8 @@ import {
   writeAntigravitySessionSettings,
 } from './antigravity-home'
 import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { ANTIGRAVITY_START_UNFINISHED, antigravityFirstPrompt } from './antigravity-start'
+import { firstPromptShown } from './launch-phase'
 import { getSessionInputSnapshot, prepareAtFirstPrompt } from './session-input-coordinator'
 import { declareConversationIdentity, nativeConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
@@ -190,10 +192,6 @@ function savedTranscript(appDir: string, dir: string, id: string): string | unde
 // lasting past the CLI's start limit refuses the chat, as an unfinished start.
 let signInGraceMs: number | undefined
 
-/** What a chat is told when agy, with a token, never got past authenticating. */
-export const ANTIGRAVITY_START_UNFINISHED =
-  'Antigravity did not finish starting (it stayed authenticating). Try again in a moment; ' +
-  'if it repeats, ask an administrator to check the Antigravity sign-in on this Bridge server.'
 export function setAntigravitySignInGraceForTests(ms: number | undefined): void {
   signInGraceMs = ms
 }
@@ -220,6 +218,7 @@ export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
 const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  firstPrompt: antigravityFirstPrompt,
   modelSwitch: antigravityModelSwitch,
   permissionModeChange: 'launch',
   inputGrammar: antigravityInputGrammar,
@@ -1493,6 +1492,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         resume.refresh()
       })
       try {
+        if (session && promptFooter.ready(0)) firstPromptShown(session) // the gate the queue waits on
         drain(true)
         // Bootstrap once when the CLI reaches its first editable prompt
         // without publishing an idle Status hook.

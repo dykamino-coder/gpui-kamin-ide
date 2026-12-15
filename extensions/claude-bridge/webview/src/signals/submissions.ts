@@ -2,7 +2,7 @@ import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time.
-import { obsoleteSubmission } from '../../shared/submission-order'
+import { endSubmission, isFinal, obsoleteSubmission } from '../../shared/submission-lifecycle'
 import { signal } from '@preact/signals'
 import { missingSubmissionUuids } from './submission-rows'
 import { tabPromptReady } from './connection'
@@ -61,8 +61,6 @@ export const submissions = signal(new Map<string, Submission[]>())
 const DISPLAY = 256
 const SETTLED = 4096
 const settledIds = new Map<string, Set<string>>()
-const isFinal = (item: Submission): boolean =>
-  !!item.committed || !!item.rejected || item.state === 'read' || item.state === 'cancelled'
 function settle(tabId: string, evicted: Submission[]): void {
   let ids = settledIds.get(tabId)
   for (const item of evicted) {
@@ -338,14 +336,7 @@ function applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
   const current = submissions.peek().get(tabId)
   if (!current?.some((item) => lostAfterSnapshot(item, known))) return
   const next = current.map((item) =>
-    lostAfterSnapshot(item, known)
-      ? {
-          ...item,
-          state: 'uncertain' as const,
-          cancelable: false,
-          warning: LOST_RECEIPT_WARNING,
-        }
-      : item,
+    lostAfterSnapshot(item, known) ? endSubmission(item, { end: 'unconfirmed', warning: LOST_RECEIPT_WARNING }) : item,
   )
   submissions.value = new Map(submissions.peek()).set(tabId, settleFromTranscript(tabId, next))
 }

@@ -136,6 +136,10 @@ export interface EngineDriver {
    *  it, after `userConfiguration.verifyAttach`. A rejection refuses the
    *  attach with the error's message. */
   reattach?(session: PtySession, config: SessionConfig): Promise<void>
+  /** Launch-phase contract (launch-phase.ts): how long a held message waits
+   *  for the CLI's first prompt and what its sender is told then. null: no
+   *  message is held for a prompt of this engine (it has its own bounded hand-off). */
+  readonly firstPrompt: import('./launch-phase').FirstPromptContract | null
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
   /** Источник живого потока выбирает драйвер; журнал остаётся историей. */

@@ -51,6 +51,7 @@ vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.
 vi.mock('./engine-drivers', () => {
   const make = (id: AgentEngineId): EngineDriver => ({
     id,
+    firstPrompt: null,
     resume: 'native',
     nativeCapacity: async () => ({
       windowTokens: null,
