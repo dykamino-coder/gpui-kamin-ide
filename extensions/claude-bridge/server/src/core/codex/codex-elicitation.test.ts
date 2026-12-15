@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
 import { CodexHost, type ThreadSink } from './codex-host'
-import { CodexElicitations, elicitationQuestion, type AskChat } from './codex-elicitation'
-import type { ElicitationResult } from '../types/elicitation'
+import { CodexElicitations, elicitationRequest, type AskChat } from './codex-elicitation'
+import type { McpElicitationAnswer } from '../types/elicitation'
 
 // An MCP server ChatGPT runs asked the person a question; Bridge declined it
-// at once instead of showing it (found 10.12). It goes on the chat's card.
+// at once instead of showing it (found 10.12). It goes to the chat, and the
+// chat's answer (a hook's or the card's, pty/mcp-elicitation.ts) is codex's.
 
 const form = {
   threadId: 't',
@@ -18,10 +19,10 @@ const form = {
 }
 
 function chat() {
-  const asked: Array<{ question: unknown; signal: AbortSignal; answer: (r: ElicitationResult) => void }> = []
-  const ask: AskChat = (question, signal) =>
+  const asked: Array<{ request: unknown; signal: AbortSignal; answer: (r: McpElicitationAnswer) => void }> = []
+  const ask: AskChat = (request, signal) =>
     new Promise((resolve, reject) => {
-      asked.push({ question, signal, answer: resolve })
+      asked.push({ request, signal, answer: resolve })
       signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     })
   return { ask, asked }
@@ -42,14 +43,21 @@ function hostWith(elicitations: CodexElicitations) {
   return proc
 }
 
-describe("ChatGPT's MCP question goes on the chat's card", () => {
-  it("the card's answer is codex's answer", async () => {
+describe("ChatGPT's MCP question goes to the chat", () => {
+  it("the chat's answer is codex's answer, asked with the server's name for the hooks and the card", async () => {
     const { ask, asked } = chat()
     const proc = hostWith(new CodexElicitations(ask))
-    proc.send({ id: 7, method: 'mcpServer/elicitation/request', params: form })
+    proc.send({ id: 7, method: 'mcpServer/elicitation/request', params: { ...form, elicitationId: 'e-1' } })
     await flush()
-    expect(asked.map((a) => a.question)).toEqual([
-      { message: 'deploy: Which environment?', requestedSchema: form.requestedSchema },
+    expect(asked.map((a) => a.request)).toEqual([
+      {
+        serverName: 'deploy',
+        from: 'deploy',
+        mode: 'form',
+        message: 'Which environment?',
+        elicitationId: 'e-1',
+        requestedSchema: form.requestedSchema,
+      },
     ])
     asked[0]!.answer({ action: 'accept', content: { env: 'staging' } })
     await vi.waitFor(() =>
@@ -60,7 +68,7 @@ describe("ChatGPT's MCP question goes on the chat's card", () => {
     )
   })
 
-  it('Deny declines and Dismiss cancels', async () => {
+  it('a decline and a cancel reach codex as they are, without content', async () => {
     const { ask, asked } = chat()
     const proc = hostWith(new CodexElicitations(ask))
     proc.send(
@@ -68,15 +76,30 @@ describe("ChatGPT's MCP question goes on the chat's card", () => {
       { id: 2, method: 'mcpServer/elicitation/request', params: form },
     )
     await flush()
-    asked[0]!.answer({ action: 'deny' })
-    asked[1]!.answer({ action: 'dismiss' })
+    asked[0]!.answer({ action: 'decline' })
+    asked[1]!.answer({ action: 'cancel' })
     await vi.waitFor(() => expect(proc.replies()).toHaveLength(2))
     const byId = Object.fromEntries(proc.replies().map((r) => [r.id, (r as { result: unknown }).result]))
     expect(byId[1]).toEqual({ action: 'decline', content: null, _meta: null })
     expect(byId[2]).toEqual({ action: 'cancel', content: null, _meta: null })
   })
 
-  it('codex resolving the request withdraws the card', async () => {
+  it('a request id that is still open is asked once and gets the one answer', async () => {
+    const { ask, asked } = chat()
+    const open = new CodexElicitations(ask)
+    const first = open.answer(form, 4)!
+    const again = open.answer(form, 4)!
+    expect(asked).toHaveLength(1)
+    asked[0]!.answer({ action: 'accept', content: { env: 'prod' } })
+    const reply = { action: 'accept', content: { env: 'prod' }, _meta: null }
+    expect(await first).toEqual(reply)
+    expect(await again).toEqual(reply)
+    // Answered: the id is free, and a later request with it is a new question.
+    void open.answer(form, 4)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('codex resolving the request withdraws the question', async () => {
     const { ask, asked } = chat()
     const proc = hostWith(new CodexElicitations(ask))
     proc.send({ id: 9, method: 'mcpServer/elicitation/request', params: form })
@@ -86,7 +109,7 @@ describe("ChatGPT's MCP question goes on the chat's card", () => {
     expect(asked[0]!.signal.aborted).toBe(true)
   })
 
-  it('a thread without a card, and a device verification, are still declined', async () => {
+  it('a thread without a chat, and a device verification, are still declined', async () => {
     const { ask, asked } = chat()
     const proc = hostWith(new CodexElicitations(ask))
     proc.send(
@@ -105,11 +128,13 @@ describe("ChatGPT's MCP question goes on the chat's card", () => {
   })
 })
 
-describe('elicitationQuestion', () => {
-  it('shows the link of a URL request; accepting sends no content', async () => {
-    expect(elicitationQuestion({ mode: 'url', message: 'Sign in', url: 'https://example.test/a' })).toEqual({
-      message: 'Sign in\nhttps://example.test/a',
-      url: true,
+describe('elicitationRequest', () => {
+  it('a URL request keeps its link; accepting sends no content', async () => {
+    expect(elicitationRequest({ mode: 'url', message: 'Sign in', url: 'https://example.test/a' })).toEqual({
+      serverName: '',
+      mode: 'url',
+      message: 'Sign in',
+      url: 'https://example.test/a',
     })
     const { ask, asked } = chat()
     const pending = new CodexElicitations(ask).answer({ mode: 'url', message: 'Sign in', url: 'https://x.test' }, 1)!
@@ -117,7 +142,7 @@ describe('elicitationQuestion', () => {
     expect(await pending).toEqual({ action: 'accept', content: null, _meta: null })
   })
 
-  it('a closed thread withdraws its open cards', async () => {
+  it('a closed thread withdraws its open questions', async () => {
     const { ask, asked } = chat()
     const open = new CodexElicitations(ask)
     const pending = open.answer(form, 3)!

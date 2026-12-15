@@ -1,6 +1,14 @@
 # Hook capability map
 
-`hook-capabilities.ts` is the execution authority for all three registration paths.
+The capability table in `../../shared/hook-events.ts` (`HOOK_TABLE`, one column
+file per engine: `hook-cells-*.ts`) is the single source: for every event and
+engine it records the mode, the event's source, the fields a hook receives,
+whether its output changes the outcome, how the cell was checked and what
+differs from Claude Code. `hook-capabilities.ts` reads it and is the execution
+authority for all three registration paths; the hook editor shows the same
+cells; the summary table and the details below are checked against it
+(`../../shared/hook-table.test.ts`). "Pending live" means the pass on the
+acceptance stand has not been recorded yet.
 Native means a connected native callback; Bridge means an observed boundary and
 an authenticated client command relay; unavailable declarations of one session
 start are listed in ONE collapsed conversation entry (`hook_summary`: event,
@@ -94,6 +102,33 @@ Evidence, checked against installed clients on 2026-12-05:
   batch completions do not produce that Antigravity event. team_name is the
   parent conversation ID and teammate_name is the child nickname or child ID.
   A command cannot resume the child or veto its idle state.
+  Elicitation and ElicitationResult (matcher = MCP server name) run in
+  `elicitation-hooks.ts` on the one path every such engine's MCP question takes
+  (`../pty/mcp-elicitation.ts`): the Elicitation hooks, then the chat's card,
+  then the ElicitationResult hooks on the person's answer. As in Claude Code, an
+  Elicitation hook that exits 0 with `hookSpecificOutput.action` (accept with
+  `content`, decline or cancel) answers the request: no card opens and no
+  ElicitationResult hook runs for that answer; exit 2 or a top-level
+  `decision: "block"` declines it. An ElicitationResult hook also runs when the
+  person declines or cancels; its `action` replaces theirs and its `content`
+  replaces the whole submitted object; exit 2 or a block declines without the
+  values. Any other exit leaves the request as it is. Hooks run in declaration
+  order and the first decision stands. A request the engine withdrew (codex
+  `serverRequest/resolved`, a closed thread, a closed gateway connection) is
+  cancelled: the card is withdrawn, the hook in flight is not started again and
+  no ElicitationResult hook runs for it. ChatGPT's source is the app-server's
+  `mcpServer/elicitation/request` (an MCP server or app codex runs; a repeated
+  request id still open is the same question). Antigravity's source is an
+  `elicitation/create` request received by the Bridge MCP gateway, matched by
+  the gateway's own name (`bridge`); a server agy runs itself asks in agy's
+  terminal, and a server the Bridge client runs (the `user-tools` servers of
+  every engine, Claude included) asks in the client's own dialog without the
+  server — neither reaches these hooks.
+  UserPromptExpansion (matcher = command name) runs when Bridge itself expands a
+  typed user command for an engine without native user commands
+  (`../pty/user-components.ts`), once per delivered message. It is not awaited:
+  block and additionalContext are not applied, and Bridge's own prompt commands,
+  MCP prompts and the engine's own commands are not reported.
   Decisions of the other observed events are not applied. Bridge does not infer
   idle_prompt or model lifecycle from terminal text.
 
@@ -105,7 +140,7 @@ Evidence, checked against installed clients on 2026-12-05:
 | PostToolBatch          | Native `PostToolBatch` [C]       | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
 | Notification           | Native `Notification` [C]        | Bridge (question card, plan approval) [B]                               | Bridge (question card, plan approval) [B]                                        |
 | UserPromptSubmit       | Native `UserPromptSubmit` [C]    | Bridge (before the prompt goes to codex; block and context applied) [B] | Native `PreInvocation` [A,B]                                                     |
-| UserPromptExpansion    | Native `UserPromptExpansion` [C] | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| UserPromptExpansion    | Native `UserPromptExpansion` [C] | Bridge (its own expansion of a user command; decision not applied) [B]  | Bridge (its own expansion of a user command; decision not applied) [B]           |
 | SessionStart           | Native `SessionStart` [C]        | Bridge (thread started/resumed) [B]                                     | Native `SessionStart` [A,B]                                                      |
 | SessionEnd             | Native `SessionEnd` [C]          | Bridge [B]                                                              | Bridge [B]                                                                       |
 | Stop                   | Native `Stop` [C]                | Bridge (`turn/completed`; decision not applied) [B]                     | Native `Stop` [A,B]                                                              |
@@ -117,11 +152,11 @@ Evidence, checked against installed clients on 2026-12-05:
 | PermissionRequest      | Native `PermissionRequest` [C]   | Bridge workspace prompt and plan approval [X,B]                         | Bridge workspace prompt and plan approval [A,B]                                  |
 | PermissionDenied       | Native `PermissionDenied` [C]    | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
 | MessageDisplay         | Native `MessageDisplay` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
-| Elicitation            | Native `Elicitation` [C]         | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
-| ElicitationResult      | Native `ElicitationResult` [C]   | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
+| Elicitation            | Native `Elicitation` [C]         | Bridge (`mcpServer/elicitation/request`; answers before the card) [X,B] | Bridge (`elicitation/create` at the Bridge gateway only) [B]                     |
+| ElicitationResult      | Native `ElicitationResult` [C]   | Bridge (the card's answer; may replace or decline it) [B]               | Bridge (the card's answer; gateway requests only) [B]                            |
 | TaskCreated            | Native `TaskCreated` [C]         | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                                        |
 | TaskCompleted          | Native `TaskCompleted` [C]       | Bridge TodoWrite with stable taskId [X,B]                               | Bridge TodoWrite with stable taskId [A,B]                                        |
-| TeammateIdle           | Native `TeammateIdle` [C]        | Owned child thread active to idle [X,B]                                 | Owned child Stop with fullyIdle [A,B]                                            |
+| TeammateIdle           | Native `TeammateIdle` [C]        | Bridge (owned child thread active to idle) [X,B]                        | Bridge (owned child Stop with fullyIdle) [A,B]                                   |
 | Setup                  | Native `Setup` [C]               | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
 | DirectoryAdded         | Native `DirectoryAdded` [C]      | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
 | InstructionsLoaded     | Native `InstructionsLoaded` [C]  | Unavailable [X,B]                                                       | Unavailable [A,B]                                                                |
@@ -168,3 +203,239 @@ integration, and cross-engine transformation of native handler outputs beyond th
 existing tool decision adapters. No unsupported callback or output is fabricated
 in this first part. See the input/output descriptors in the executable map for
 what is connected today.
+
+## Every event and engine
+
+Generated from the capability table; `hook-table.test.ts` fails when it differs.
+
+<!-- hook-table:start -->
+
+### PreToolUse
+
+- **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id. Decides: blocks the tool call; permission decision. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: allow, block or error; an unsupported transformation is reported as a tool error. Checked: unit; live not recorded in this table.
+- **Antigravity** — native. Source: agy PreToolUse. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+
+### PostToolUse
+
+- **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id, tool_response. Decides: cannot block (the tool ran); block is feedback to the model. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway returned. Fields: tool_name, tool_input, tool_use_id (from the MCP call), tool_response. Decides: allow, block or error; an unsupported transformation is reported as a tool error. Checked: unit; live not recorded in this table.
+- **Antigravity** — native. Source: agy PostToolUse. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input, tool_response. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+
+### PostToolUseFailure
+
+- **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id. Decides: cannot block (the tool failed); feedback to the model. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway failed. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: allow, block or error; an unsupported transformation is reported as a tool error. Checked: unit; live not recorded in this table.
+- **Antigravity** — native. Source: agy PostToolUse with an error result. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+
+### PostToolBatch
+
+- **Claude** — native. Source: Claude Code CLI. Fields: tool_calls[]. Decides: additionalContext; block stops the loop before the next model call. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: the app-server reports each tool item, not where the model's batch ends or when the next model request starts; a pause between items is not a boundary.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: agy's hook schema has PreToolUse, PostToolUse, PreInvocation, PostInvocation, Stop and SessionStart: none marks the end of a batch of tool calls, and a pause between calls is not a boundary.
+
+### Notification
+
+- **Claude** — native. Source: Claude Code CLI. Fields: message, title, notification_type. Decides: no. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: Bridge opens a question card or a plan approval. Fields: message, notification_type (elicitation_dialog or permission_prompt). Decides: no. Checked: unit; live not recorded in this table. Limit: only the two waits Bridge shows itself; other notification types are not inferred.
+- **Antigravity** — bridge. Source: Bridge opens a question card or a plan approval. Fields: message, notification_type (elicitation_dialog or permission_prompt). Decides: no. Checked: unit; live not recorded in this table. Limit: only the two waits Bridge shows itself; other notification types are not inferred.
+
+### UserPromptSubmit
+
+- **Claude** — native. Source: Claude Code CLI. Fields: prompt. Decides: blocks the prompt; additionalContext. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: Bridge, before it hands the prompt to codex. Fields: prompt. Decides: blocks the prompt; additionalContext. Checked: unit; live not recorded in this table.
+- **Antigravity** — native. Source: agy PreInvocation. Fields: lastUserInput as prompt. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+
+### UserPromptExpansion
+
+- **Claude** — native. Source: Claude Code CLI. Fields: expansion_type, command_name, command_args, command_source, prompt. Decides: blocks the expansion; additionalContext. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: Bridge's own expansion of a typed user command. Fields: expansion_type (slash_command), command_name, command_args, command_source, prompt. Decides: no. Checked: unit; pending live. Limit: run when Bridge expands the command, without waiting: block and additionalContext are not applied; Bridge's own prompt commands, MCP prompts and the engine's own commands are not reported.
+- **Antigravity** — bridge. Source: Bridge's own expansion of a typed user command. Fields: expansion_type (slash_command), command_name, command_args, command_source, prompt. Decides: no. Checked: unit; pending live. Limit: run when Bridge expands the command, without waiting: block and additionalContext are not applied; Bridge's own prompt commands, MCP prompts and the engine's own commands are not reported.
+
+### SessionStart
+
+- **Claude** — native. Source: Claude Code CLI. Fields: source. Decides: cannot block; adds context. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: codex thread started or resumed. Fields: source (startup, resume or clear). Decides: no. Checked: unit; live not recorded in this table. Limit: Bridge observes it after codex: the output is not applied.
+- **Antigravity** — native. Source: agy SessionStart. Fields: conversationId as session_id, cwd. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+
+### SessionEnd
+
+- **Claude** — native. Source: Claude Code CLI. Fields: reason. Decides: no. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: Bridge's session teardown. Fields: reason. Decides: no. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: Bridge's session teardown. Fields: reason. Decides: no. Checked: unit; live not recorded in this table.
+
+### Stop
+
+- **Claude** — native. Source: Claude Code CLI. Fields: stop_hook_active, last_assistant_message. Decides: block keeps the model from stopping. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: codex turn/completed. Fields: stop_hook_active (false). Decides: no. Checked: unit; live not recorded in this table. Limit: a block cannot continue the turn.
+- **Antigravity** — native. Source: agy Stop. Fields: terminationReason. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+
+### StopFailure
+
+- **Claude** — native. Source: Claude Code CLI. Fields: error, error_details, last_assistant_message. Decides: no (output and exit code are ignored). Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: codex turn/completed, failed. Fields: error, error_details, last_assistant_message. Decides: no. Checked: unit; live not recorded in this table.
+- **Antigravity** — native. Source: agy Stop with terminationReason ERROR. Fields: error, error_details, last_assistant_message. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+
+### SubagentStart
+
+- **Claude** — native. Source: Claude Code CLI. Fields: agent_id, agent_type. Decides: cannot block. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: a turn of a subagent thread the session owns started. Fields: agent_id, agent_type. Decides: no. Checked: unit; live not recorded in this table. Limit: Bridge observes it after codex: the output is not applied.
+- **Antigravity** — bridge. Source: invoke_subagent allowed in agy's PreToolUse. Fields: agent_id, agent_type. Decides: no. Checked: unit; live not recorded in this table. Limit: Bridge observes it after agy: the output is not applied.
+
+### SubagentStop
+
+- **Claude** — native. Source: Claude Code CLI. Fields: agent_id, agent_type, agent_transcript_path, stop_hook_active, last_assistant_message. Decides: block keeps the subagent from stopping. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: that turn ended, or the subagent's thread ended mid-turn. Fields: agent_id, agent_type, stop_hook_active (false), last_assistant_message. Decides: no. Checked: unit; live not recorded in this table. Limit: a block cannot keep the subagent working.
+- **Antigravity** — bridge. Source: the child's Stop for an asynchronous call, PostToolUse for a blocking one. Fields: agent_id, agent_type, stop_hook_active (false), last_assistant_message. Decides: no. Checked: unit; live not recorded in this table. Limit: a block cannot keep the subagent working.
+
+### PreCompact
+
+- **Claude** — native. Source: Claude Code CLI. Fields: trigger, custom_instructions. Decides: blocks the compaction. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: the chat's /compact, or codex's compaction item started. Fields: trigger, custom_instructions (empty). Decides: no. Checked: unit; live not recorded in this table. Limit: a block does not stop the compaction.
+- **Antigravity** — bridge. Source: the chat's /compact delivered to agy's terminal. Fields: trigger (manual), custom_instructions (empty). Decides: no. Checked: unit; live not recorded in this table. Limit: manual only: agy compacting on its own gives no fact before it; a block does not stop the compaction.
+
+### PostCompact
+
+- **Claude** — native. Source: Claude Code CLI. Fields: trigger, compact_summary. Decides: no. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: codex's compaction item completed. Fields: trigger. Decides: no. Checked: unit; live not recorded in this table. Limit: compact_summary is not supplied.
+- **Antigravity** — bridge. Source: agy's compaction step. Fields: trigger. Decides: no. Checked: unit; live not recorded in this table. Limit: compact_summary is not supplied.
+
+### PermissionRequest
+
+- **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id, permission_suggestions. Decides: allow or deny through its decision object. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: Bridge's workspace permission card or plan approval. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: a deny, failure or timeout blocks the call; an allow still needs the person. Checked: unit; live not recorded in this table. Limit: updatedInput and updatedPermissions are refused; calls allowed or denied by a rule skip the event.
+- **Antigravity** — bridge. Source: Bridge's workspace permission card or plan approval. Fields: tool_name, tool_input, tool_use_id. Decides: a deny, failure or timeout blocks the call; an allow still needs the person. Checked: unit; live not recorded in this table. Limit: updatedInput and updatedPermissions are refused; calls allowed or denied by a rule skip the event.
+
+### PermissionDenied
+
+- **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id, reason. Decides: retry tells the model it may try again. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no auto-mode classifier for this engine: its permission modes are rules and the person's answer, and the client reports a refusal as one reason string that does not tell a person's rejection from a rule or a transport error.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no auto-mode classifier for this engine: its permission modes are rules and the person's answer, and the client reports a refusal as one reason string that does not tell a person's rejection from a rule or a transport error.
+
+### MessageDisplay
+
+- **Claude** — native. Source: Claude Code CLI. Fields: turn_id, message_id, index, final, delta. Decides: displayContent replaces the text on screen. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: not implemented: Bridge forwards codex's message stream to the client page, which renders it. The server has no receipt of what was shown, the same record is projected again on reconnect, and displayContent could not change the stored projection.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: not implemented: Bridge projects agy's transcript steps to the client page, which renders them. The server has no receipt of what was shown, the same record is projected again on reconnect, and displayContent could not change the stored projection.
+
+### Elicitation
+
+- **Claude** — native. Source: Claude Code CLI. Fields: mcp_server_name, message, mode, url, elicitation_id, requested_schema. Decides: accept, decline or cancel before the dialog; exit 2 declines. Checked: run by the CLI; Bridge only relays the declaration. Limit: runs for MCP servers the CLI connects to; a server the Bridge client runs asks in the client's own dialog and does not reach the CLI.
+- **ChatGPT** — bridge. Source: codex's mcpServer/elicitation/request: an MCP server or app that codex runs asks the person. Fields: mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema. Decides: accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines. Checked: unit and a real MCP server process; pending live. Limit: codex's device verification requests are declined without a hook.
+- **Antigravity** — bridge. Source: an elicitation/create request received by the Bridge MCP gateway. Fields: mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema; mcp_server_name is the gateway's own name (bridge). Decides: accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines. Checked: unit and a real MCP server process; pending live. Limit: only a request that reaches the Bridge MCP gateway: a server agy runs itself asks in agy's terminal, and a server the Bridge client runs asks in the client's own dialog without the server.
+
+### ElicitationResult
+
+- **Claude** — native. Source: Claude Code CLI. Fields: mcp_server_name, action, content, mode, elicitation_id. Decides: replaces the person's action and content; exit 2 declines. Checked: run by the CLI; Bridge only relays the declaration. Limit: runs for MCP servers the CLI connects to; a server the Bridge client runs asks in the client's own dialog and does not reach the CLI.
+- **ChatGPT** — bridge. Source: the person's answer on the chat card of that request. Fields: mcp_server_name, action, content, mode, elicitation_id. Decides: replaces the person's action and content, or declines (exit 2, decision:block); not run for a request withdrawn before an answer. Checked: unit and a real MCP server process; pending live.
+- **Antigravity** — bridge. Source: the person's answer on the chat card of that request. Fields: mcp_server_name, action, content, mode, elicitation_id. Decides: replaces the person's action and content, or declines (exit 2, decision:block); not run for a request withdrawn before an answer. Checked: unit and a real MCP server process; pending live. Limit: only a request that reaches the Bridge MCP gateway: a server agy runs itself asks in agy's terminal, and a server the Bridge client runs asks in the client's own dialog without the server.
+
+### TaskCreated
+
+- **Claude** — native. Source: Claude Code CLI. Fields: task_id, task_subject. Decides: exit 2 rolls the creation back. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: TodoWrite approved through the Bridge gateway, with a stable taskId. Fields: task_id, task_subject. Decides: a block stops the whole replacement. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: TodoWrite approved through the Bridge gateway, with a stable taskId. Fields: task_id, task_subject. Decides: a block stops the whole replacement. Checked: unit; live not recorded in this table.
+
+### TaskCompleted
+
+- **Claude** — native. Source: Claude Code CLI. Fields: task_id, task_subject. Decides: exit 2 keeps the task from completing. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: TodoWrite approved through the Bridge gateway, with a stable taskId. Fields: task_id, task_subject. Decides: exit 2, a block, a failure or a timeout stops the whole replacement. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: TodoWrite approved through the Bridge gateway, with a stable taskId. Fields: task_id, task_subject. Decides: exit 2, a block, a failure or a timeout stops the whole replacement. Checked: unit; live not recorded in this table.
+
+### TeammateIdle
+
+- **Claude** — native. Source: Claude Code CLI. Fields: teammate_name, team_name. Decides: exit 2 keeps the teammate working. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — bridge. Source: an owned child thread went from active to idle. Fields: agent_id, agent_type, teammate_name, team_name. Decides: no. Checked: unit; live not recorded in this table. Limit: a command cannot resume the child or veto its idle state.
+- **Antigravity** — bridge. Source: a child's Stop with fullyIdle, after its creation receipt. Fields: agent_id, agent_type, teammate_name, team_name. Decides: no. Checked: unit; live not recorded in this table. Limit: a command cannot resume the child or veto its idle state; errors and cancelled jobs give no event.
+
+### Setup
+
+- **Claude** — native. Source: Claude Code CLI. Fields: trigger. Decides: no. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge starts this engine without an init or maintenance launch, so there is nothing to report.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge starts this engine without an init or maintenance launch, so there is nothing to report.
+
+### DirectoryAdded
+
+- **Claude** — native. Source: Claude Code CLI. Fields: directory, source. Decides: no (the directory is already added). Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: a Bridge chat has one workspace folder: this engine has no /add-dir and no register_repo_root request.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: a Bridge chat has one workspace folder: this engine has no /add-dir and no register_repo_root request.
+
+### InstructionsLoaded
+
+- **Claude** — native. Source: Claude Code CLI. Fields: file_path, memory_type, load_reason, globs, trigger_file_path, parent_file_path. Decides: no. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge merges the synced CLAUDE.md and AGENTS.md into one developer-instructions text, and codex reports no load of a file (path, scope, reason) for it or for the files it reads itself.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge writes one GEMINI.md that agy reads itself; agy reports no load of a file, and a written file is not a loaded one.
+
+### ConfigChange
+
+- **Claude** — native. Source: Claude Code CLI. Fields: source, file_path. Decides: block skips the reload (not for policy settings). Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: the settings files are on the client; Bridge receives an account-level sync upload, not a change of this session's file, and has no per-session reload to report or block.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: the settings files are on the client; Bridge receives an account-level sync upload, not a change of this session's file, and has no per-session reload to report or block.
+
+### CwdChanged
+
+- **Claude** — native. Source: Claude Code CLI. Fields: old_cwd, new_cwd. Decides: watchPaths; cannot block. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge keeps the session folder fixed after launch, and the client-side shell tool reports no change of its working directory to the server.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge keeps the session folder fixed after launch, and the client-side shell tool reports no change of its working directory to the server.
+
+### FileChanged
+
+- **Claude** — native. Source: Claude Code CLI. Fields: file_path, event. Decides: watchPaths; cannot block. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: the watched files are on the client host: the server cannot watch them and the client sends no file-change message.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: the watched files are on the client host: the server cannot watch them and the client sends no file-change message.
+
+### WorktreeCreate
+
+- **Claude** — native. Source: Claude Code CLI. Fields: name. Decides: the hook creates the worktree and returns its path; a failure fails the creation. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: not implemented: Bridge's EnterWorktree tool creates the worktree on the client (hooks see it as PreToolUse and PostToolUse). Claude Code lets this hook create the worktree and return its path; running it after Bridge's own creation would create a second one.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: not implemented: Bridge's EnterWorktree tool creates the worktree on the client (hooks see it as PreToolUse and PostToolUse). Claude Code lets this hook create the worktree and return its path; running it after Bridge's own creation would create a second one.
+
+### WorktreeRemove
+
+- **Claude** — native. Source: Claude Code CLI. Fields: worktree_path. Decides: a failing hook keeps the worktree while its directory exists. Checked: run by the CLI; Bridge only relays the declaration.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: follows WorktreeCreate: only a worktree made by a WorktreeCreate hook is removed through this event.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: follows WorktreeCreate: only a worktree made by a WorktreeCreate hook is removed through this event.
+
+### BridgeReconnect
+
+- **Claude** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+
+### MicAudioDetected
+
+- **Claude** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no producer for this event.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no producer for this event.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no producer for this event.
+
+### ConnectorStatusChanged
+
+- **Claude** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+
+### AutoUpdateAvailable
+
+- **Claude** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no producer for this event.
+- **ChatGPT** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no producer for this event.
+- **Antigravity** — unavailable. Source: none. Fields: none. Decides: no. Checked: not applicable. Limit: Bridge has no producer for this event.
+
+### PluginInstalled
+
+- **Claude** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+
+### PluginUninstalled
+
+- **Claude** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+
+### MarketplaceUpdated
+
+- **Claude** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+- **Antigravity** — bridge. Source: Bridge's own event producer. Fields: the event payload. Decides: no. Checked: unit; live not recorded in this table.
+
+<!-- hook-table:end -->

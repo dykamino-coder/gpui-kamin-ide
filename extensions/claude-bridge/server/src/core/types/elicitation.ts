@@ -30,3 +30,22 @@ export interface ElicitationResult {
   action: 'accept' | 'deny' | 'dismiss'
   content?: Record<string, unknown>
 }
+
+/** An MCP server's `elicitation/create`, as the engine's adapter received it. */
+export interface McpElicitation {
+  /** The MCP server's name: what the hooks' matcher is compared with. */
+  serverName: string
+  mode: 'form' | 'url'
+  message: string
+  url?: string
+  requestedSchema?: Record<string, unknown>
+  elicitationId?: string
+  /** Who asks, named on the chat's card when the adapter knows it. */
+  from?: string
+}
+
+/** The MCP answer to it: the person's, or a hook's. */
+export interface McpElicitationAnswer {
+  action: 'accept' | 'decline' | 'cancel'
+  content?: Record<string, unknown>
+}

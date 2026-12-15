@@ -4,14 +4,18 @@
 // declaration never has `bridgeHook`, so reporting an event is always safe:
 // on an engine with the callback the report runs nothing.
 import type { PtySession } from '../types/pty'
-import { nativeConversationIdentity } from '../pty/session-conversation-identity'
-import { listSession, registeredBy } from './registry'
-import { dispatchHook } from './dispatcher'
-import { flushHookNotices, queueHookExecutionNotice } from './hook-notices'
-import { matcherAccepts } from './tool-names'
-import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
+import {
+  basePayload,
+  bridgeHooks,
+  hookJsonOutput as jsonOutput,
+  isRecord as record,
+  noticeHookFailure as noticeFailure,
+  runBridgeHook as run,
+} from './bridge-hook-run'
+import type { HookInputPayload, RegisteredHook } from './types'
 import { stopFailureInput, type TurnEndHook } from './turn-end'
 
+export { reportMissingStartupFile } from './bridge-hook-run'
 export { turnEndHook } from './turn-end'
 
 /** Claude Code's Notification types Bridge has a fact for. */
@@ -28,6 +32,8 @@ export type ObservedLifecycle =
   | { event: 'TeammateIdle'; agentId: string; agentType: string; teammateName: string; teamName: string }
   // Bridge waits for the user. The matcher is the notification type.
   | { event: 'Notification'; notificationType: NotificationType; message: string }
+  // Bridge expanded a typed user command itself. The matcher is the command name.
+  | { event: 'UserPromptExpansion'; commandName: string; commandArgs: string; commandSource: string; prompt: string }
 
 /** The value a declaration's matcher is compared with (Claude Code's per-event matcher field). */
 function matchValue(observed: ObservedLifecycle): string {
@@ -44,6 +50,8 @@ function matchValue(observed: ObservedLifecycle): string {
       return observed.agentType
     case 'Notification':
       return observed.notificationType
+    case 'UserPromptExpansion':
+      return observed.commandName
     default:
       return ''
   }
@@ -80,63 +88,15 @@ function eventInput(observed: ObservedLifecycle): Record<string, unknown> {
       }
     case 'Notification':
       return { message: observed.message, notification_type: observed.notificationType }
+    case 'UserPromptExpansion':
+      return {
+        expansion_type: 'slash_command',
+        command_name: observed.commandName,
+        command_args: observed.commandArgs,
+        command_source: observed.commandSource,
+        prompt: observed.prompt,
+      }
   }
-}
-
-function bridgeHooks(session: PtySession, event: string, value: string): RegisteredHook[] {
-  return listSession(session.id).filter(
-    (hook) =>
-      hook.bridgeHook && hook.event === event && registeredBy(session, hook) && matcherAccepts(hook.matcher, value),
-  )
-}
-
-function basePayload(session: PtySession, event: string): HookInputPayload {
-  return { hook_event_name: event, session_id: nativeConversationIdentity(session) ?? session.id, cwd: session.cwd }
-}
-
-async function run(session: PtySession, hook: RegisteredHook, payload: HookInputPayload): Promise<HookExecutionResult> {
-  try {
-    return await dispatchHook(session.id, hook.id, payload, () => session.ws, session.tokenId, { cwd: session.cwd })
-  } catch (error) {
-    return { stdout: '', stderr: String(error), exitCode: -1, outcome: 'error', durationMs: 0 }
-  }
-}
-
-/** Report missing startup files consistently without copying a process dump into chat. */
-export function reportMissingStartupFile(
-  session: PtySession,
-  hook: RegisteredHook | undefined,
-  result: HookExecutionResult,
-): boolean {
-  if (hook?.event !== 'SessionStart' || result.outcome !== 'error' || result.exitCode === 2) return false
-  if (
-    !/\b(?:MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|ENOENT)\b|no such file or directory|cannot find module/i.test(
-      result.stderr,
-    )
-  )
-    return false
-  queueHookExecutionNotice(
-    session.id,
-    hook,
-    'failed (error)',
-    'A startup file or dependency was not found. Check the hook log for details',
-  )
-  flushHookNotices(session)
-  return true
-}
-
-/** One notice per hook and kind of failure, flushed to the chat. */
-function noticeFailure(session: PtySession, hook: RegisteredHook, result: HookExecutionResult): void {
-  if (result.outcome === 'success' && result.exitCode === 0) return
-  if (reportMissingStartupFile(session, hook, result)) return
-  const unknown = result.receipt === 'unacknowledged'
-  queueHookExecutionNotice(
-    session.id,
-    hook,
-    unknown ? 'gave no execution receipt' : `failed (${result.outcome})`,
-    unknown ? '' : `exit ${result.exitCode} ${result.stderr || result.stdout}`,
-  )
-  flushHookNotices(session)
 }
 
 // Reserve once handlers before the first await, including simultaneous child notifications.
@@ -169,19 +129,6 @@ export interface PromptSubmitOutcome {
   blocked?: string
   /** What the hooks add to the model's context with this prompt. */
   context: string[]
-}
-
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
-
-function jsonOutput(result: HookExecutionResult): Record<string, unknown> | null {
-  if (result.jsonOutput) return result.jsonOutput
-  try {
-    const parsed: unknown = JSON.parse(result.stdout)
-    return record(parsed) ? parsed : null
-  } catch {
-    return null
-  }
 }
 
 /** UserPromptSubmit run by Bridge before it hands the prompt to the engine,
