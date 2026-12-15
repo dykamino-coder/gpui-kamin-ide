@@ -58462,6 +58462,10 @@ function matchSubmissionQueue(items, entries2, consumed) {
 }
 
 // ../webview/shared/submission-queue.ts
+function retainDeliveryProgress(previous, receipt) {
+  if (previous?.committed) receipt.committed = true;
+  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
+}
 function mergeFallbackQueue(previous, update) {
   if (!previous) return update;
   return {
@@ -58951,8 +58955,7 @@ var WorkspacePresentation = class {
       if (previous?.kept !== void 0 && args[1].kept === void 0) return false;
       const identity = previous?.text;
       if (typeof identity === "string") receipt.text = identity;
-      if (previous?.committed) receipt.committed = true;
-      receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, args[1].fallbackQueue);
+      retainDeliveryProgress(previous, receipt);
       consumeCommitted(receipt);
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.returns.track(args[0])?.lookup(receipt.id));
       if (held) this.submissions.update(held, receipt);

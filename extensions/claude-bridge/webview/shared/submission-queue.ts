@@ -63,7 +63,12 @@ export interface SubmissionUpdate {
 }
 
 // Поздний receipt не должен возвращать очередь после Escape или принятого JSONL.
-export function mergeFallbackQueue(
+export function retainDeliveryProgress(previous: SubmissionUpdate | undefined, receipt: SubmissionUpdate): void {
+  if (previous?.committed) receipt.committed = true
+  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue)
+}
+
+function mergeFallbackQueue(
   previous: SubmissionUpdate['fallbackQueue'],
   update: SubmissionUpdate['fallbackQueue'],
 ): SubmissionUpdate['fallbackQueue'] {

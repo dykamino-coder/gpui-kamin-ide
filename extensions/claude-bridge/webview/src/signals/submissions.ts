@@ -13,7 +13,7 @@ import {
   LOST_RECEIPT_WARNING,
   lostAfterSnapshot,
   matchReceiptsToTranscript,
-  mergeFallbackQueue,
+  retainDeliveryProgress,
   queueRowIdentity,
   queueWatermark,
   needsTextMatch,
@@ -172,7 +172,7 @@ function updateSubmission(
   if (originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho && tabPromptReady.value.get(tabId) &&
       !tabActivity.value.get(tabId)?.isWorking && !item.text.trimStart().startsWith('/')) item.sentWhileReady = true
   if (draft) item.draft = { text: draft.text, attachments: draft.attachments.map((a) => ({ ...a })) }
-  if (existing?.committed) item.committed = true
+  retainDeliveryProgress(existing, item)
   // Codex acknowledges delivery before the transcript reaches this view.
   // Even the server's stored UUID can precede the corresponding JSONL batch.
   if (item.state === 'read' && item.originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
@@ -189,7 +189,6 @@ function updateSubmission(
       break
     }
   }
-  item.fallbackQueue = mergeFallbackQueue(existing?.fallbackQueue, data.fallbackQueue)
   if (
     item.committed ||
     item.rejected ||

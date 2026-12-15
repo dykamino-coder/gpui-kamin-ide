@@ -9,7 +9,7 @@ import { registrySupport } from '../../webview/shared/agent-preferences.js'
 import { QuestionLedger } from '../../webview/shared/question-ledger.js'
 import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
 import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
-import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, mergeFallbackQueue, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
+import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, retainDeliveryProgress, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
 
 function consumeCommitted(receipt: Receipt): void {
   if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
@@ -221,8 +221,7 @@ export class WorkspacePresentation {
       if (previous?.kept !== undefined && args[1].kept === undefined) return false
       const identity = previous?.text
       if (typeof identity === 'string') receipt.text = identity
-      if (previous?.committed) receipt.committed = true
-      receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, args[1].fallbackQueue)
+      retainDeliveryProgress(previous, receipt)
       consumeCommitted(receipt)
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
