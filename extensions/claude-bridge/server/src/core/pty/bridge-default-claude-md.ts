@@ -10,7 +10,7 @@ export const AGENT_TEAMS_REPORTING_CONTRACT = agentReporting(CLAUDE_RUNTIME_TEXT
 export const SUBAGENT_PROGRESS_GUIDANCE = `If a subagent or teammate seems stalled, check native progress first. If the project session tools are available, find this conversation in \`mcp__user-tools__project_sessions_list\` by its \`self: true\` result, list its subagents with \`mcp__user-tools__project_session_subagents(session_id)\`, and read a short tail with \`mcp__user-tools__project_session_read(session_id, agent_id, tail)\`. Timestamps show recorded activity, not execution status. Decide from evidence, not elapsed time; do not start a duplicate.`
 
 function toolGuidance(runtime: EngineRuntimeText) {
-  return `If you do not know a tool's exact parameters, load its full definition before the first call instead of guessing argument names. ${runtime.discovery} On a validation error use the names the error lists; before retrying a mutating call whose outcome is unclear, check what happened. Ask the user through AskUserQuestion; if it is unavailable or fails, ask briefly in text. A failed question is not an answer or approval.`
+  return `If you do not know a tool's exact parameters, load its full definition before the first call instead of guessing argument names. ${runtime.discovery} On a validation error use the names the error lists; before retrying a mutating call whose outcome is unclear, check what happened. Ask the user through ${runtime.ask}; if it is unavailable or fails, ask briefly in text. A failed question is not an answer or approval.`
 }
 export const TOOL_PARAMETERS_GUIDANCE = toolGuidance(CLAUDE_RUNTIME_TEXT)
 
@@ -68,7 +68,7 @@ ${intro}
 ${container}
 ${shellRule}
 - Pass absolute paths to file tools; resolve paths the user writes against the working directory. Paths outside it are fine when the task names them.
-- Tool approvals depend on the session policy. Before destructive or irreversible actions (deleting files, \`git reset --hard\`, force-push, killing processes, mass rewrites) confirm with AskUserQuestion unless the user has already authorized that action.
+- Tool approvals depend on the session policy. Before destructive or irreversible actions (deleting files, \`git reset --hard\`, force-push, killing processes, mass rewrites) confirm with ${runtime.ask} unless the user has already authorized that action.
 ${network}
 - Text tool results are capped at about 720,000 characters; some tools have lower limits. A result containing \`[Output truncated by bridge\` is incomplete — narrow it and repeat.
 - A timeout, disconnect or cancellation does not prove a command had no effect; check the resulting state before repeating a command with side effects.

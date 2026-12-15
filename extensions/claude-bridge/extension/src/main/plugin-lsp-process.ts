@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { LspDocuments } from './plugin-lsp-documents'
+import { lspCommandExists } from './plugin-lsp-command'
 import { isInside, type PluginLspConfig } from './plugin-lsp-config'
 
 export function fileUri(filePath: string): string {
@@ -92,7 +93,10 @@ export class LspProcess {
       PATH: [fs.existsSync(pluginBin) ? pluginBin : '', process.env.PATH ?? ''].filter(Boolean).join(path.delimiter),
     }
     this.error = undefined
-    this.child = spawn(this.substitute(this.config.command), this.config.args.map(arg => this.substitute(arg)), {
+    const command = this.substitute(this.config.command)
+    if (!lspCommandExists(command, env, cwd))
+      throw new Error(`LSP ${this.config.id}: language server command "${command}" is not installed on this machine (not found on PATH)`)
+    this.child = spawn(command, this.config.args.map(arg => this.substitute(arg)), {
       cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],

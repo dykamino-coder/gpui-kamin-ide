@@ -62,6 +62,27 @@ describe('result size of forwarded tools', () => {
     expect(tools.map((tool) => tool.name)).toContain('external_dump')
   })
 
+  it('loads only the tools that wait for the person up front', async () => {
+    // Claude's first turn offered no question tool; the model tried the disabled
+    // native AskUserQuestion and found the Bridge one by ToolSearch 4 s later.
+    const tools = (await rpc('tools/list')).result.tools as Array<{ name: string; _meta?: Record<string, unknown> }>
+    const upfront = tools.filter((tool) => tool._meta?.['anthropic/alwaysLoad'] === true).map((tool) => tool.name)
+    expect(upfront).toContain('AskUserQuestion')
+    expect(upfront).not.toContain('Read')
+    expect(upfront).not.toContain('external_dump')
+  })
+
+  it('drops a disabled tool from tools/list and refuses a call from an earlier schema', async () => {
+    // Codex kept a disabled tool in ALL_TOOLS; its call reached the gateway.
+    session.registeredTools = []
+    const tools = (await rpc('tools/list')).result.tools as Array<{ name: string }>
+    expect(tools.map((tool) => tool.name)).not.toContain('external_dump')
+    const answer = await rpc('tools/call', { name: 'external_dump', arguments: {} })
+    expect(answer.error.code).toBe(-32602)
+    expect(answer.error.message).toContain('it was disabled, removed or never declared')
+    expect(mocks.call).not.toHaveBeenCalled()
+  })
+
   it('keeps metadata a tool already declares', () => {
     expect(withResultSize({ name: 'a', _meta: { other: 1 } })._meta).toEqual({
       other: 1,

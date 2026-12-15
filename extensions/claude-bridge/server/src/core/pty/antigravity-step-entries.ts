@@ -3,6 +3,7 @@ import { generatorText, pendingImage, registerGenerator, generatorReply, type Im
 import { hash } from 'node:crypto'
 import { resultOwner, toolResults, type PendingCall } from './antigravity-results'
 import { antigravityMedia } from './antigravity-media'
+import { noteToolOverflow } from './antigravity-overflow'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
 import {
@@ -226,6 +227,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       let callId = owner?.id
       if (ctx.jobs && owner?.image === 'generator' && row.type === 'GENERIC' && !failed && !failure)
         registerGenerator(ctx.jobs, result)
+      if (owner && !failed) noteToolOverflow(ctx.nativeId, result)
       if (!callId) {
         callId = `${ctx.nativeId}:${key}`
         const name = kind ? row.type.toLowerCase() : `unsupported step ${row.type}`

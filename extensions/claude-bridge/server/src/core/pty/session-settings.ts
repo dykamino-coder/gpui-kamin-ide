@@ -272,12 +272,12 @@ export function writeSessionSettings(
   // outranks the process env, so a stale value in a profile cannot win.
   return JSON.stringify({
     hooks: cliHooks,
-    // The CLI asks before it connects a project .mcp.json server and keeps the
-    // answer in .claude/settings.local.json, which every launch above rewrites.
-    // Only the bypass launch had the startup responder confirm that dialog, so
-    // a chat relaunched in another permission mode lost every Bridge tool.
-    // Flag settings are honored in any folder and in every mode.
+    // The CLI asks before connecting a project .mcp.json server and keeps the answer
+    // in settings.local.json, rewritten above: a chat relaunched outside bypass lost
+    // every Bridge tool. Flag settings hold in any folder and every mode.
     enabledMcpjsonServers: [USER_TOOLS_SERVER],
+    // The account's claude.ai connectors are not Bridge tools (Codex keeps `apps` off).
+    disableClaudeAiConnectors: true,
     env: {
       ...autoCompactEnv(),
       ...(hasCliHandlerConditions(sessionId) ? { [HOOK_CONDITION_SESSION]: sessionId } : {}),
