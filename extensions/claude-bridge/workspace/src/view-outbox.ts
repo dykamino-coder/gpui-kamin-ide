@@ -4,7 +4,7 @@
 // events queue behind it in order.
 // Only snapshot frames are paced: a live frame's delivery may legitimately wait
 // on the page (an invoke reply held for a human), so it never holds the window.
-import type { HostFrame } from './protocol.js'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 /** Snapshot frames handed to the transport and not yet written out. */
 export const SEND_WINDOW = 8

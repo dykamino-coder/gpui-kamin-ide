@@ -4,7 +4,7 @@
 
 import type { ToolDefinition } from './pty'
 import type { HistoryRequest } from './history'
-import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import type { WsMsgSessionCreate } from './session-create-message'
 export type { WsMsgSessionCreate } from './session-create-message'
 // -- Client host → Server --
@@ -26,12 +26,7 @@ export interface WsMsgSessionInterrupt {
  * to echo it back in its input buffer, then sends exactly one CR. Replaces
  * the fragile "paste + timed retries of \r" dance on the renderer side.
  */
-export interface WsMsgSessionSubmitText {
-  type: 'session:submitText'
-  data: string
-  submissionId?: string
-  submissionContext?: import('./submission').SubmissionContext
-}
+export type WsMsgSessionSubmitText = import('@kamin/bridge-submissions').SubmissionRequest
 
 export interface WsMsgSessionResize {
   type: 'session:resize'
@@ -237,7 +232,7 @@ export type CommandClientMessage =
   | { type: 'commands:clear' }
   | { type: 'commands:stop'; id: string }
   | { type: 'commands:output'; id: string }
-  | { type: 'commands:report'; report: import('../../shared/commands').CommandReport }
+  | { type: 'commands:report'; report: import('@kamin/bridge-contracts/commands').CommandReport }
 
 export type ClientToServerMsg =
   | CommandClientMessage
@@ -245,15 +240,7 @@ export type ClientToServerMsg =
   | WsMsgSessionEnd
   | WsMsgSessionInput
   | WsMsgSessionInterrupt
-  | {
-      type: 'session:submission-action'
-      id: string
-      action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
-      dialogEpoch?: string
-    }
-
-  /** The user started typing in a chat reported `hibernation: 'asleep'`:
-   *  start its CLI now (behind wakes that already carry a message). */
+  | import('@kamin/bridge-submissions').SubmissionActionRequest
   | { type: 'session:warm' }
   | { type: 'session:conversation-id-ack'; sessionId: string; conversationId: string; revision: number }
   | WsMsgSessionSubmitText

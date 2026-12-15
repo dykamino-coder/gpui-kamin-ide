@@ -1,4 +1,4 @@
-import type { EngineAccountSnapshot } from './engine-account-snapshot'
+import type { EngineAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
 
 /** Administrative inventory includes engines whose execution driver is still pending. */
 export type DashboardEngineId = 'claude' | 'codex' | 'antigravity'

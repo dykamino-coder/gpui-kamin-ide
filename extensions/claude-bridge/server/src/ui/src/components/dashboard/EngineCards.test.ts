@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { DashboardEngine } from '../../../../shared/dashboard-engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 
 vi.mock('preact/jsx-runtime', () => ({

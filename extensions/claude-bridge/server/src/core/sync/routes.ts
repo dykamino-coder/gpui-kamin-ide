@@ -24,7 +24,7 @@ import { readSkillsReloadTelemetry, recordSkillsSnapshot } from './skills-reload
 import { fileMapEqual, readFileMap } from './read-file-map'
 import { writeFileMap } from './write-file-map'
 import { configurationTransaction } from './configuration-transaction'
-import { SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '../../shared/component-limits'
+import { SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '@kamin/bridge-contracts/component-limits'
 import { sendToClient } from '../pty/session-io'
 import type { SkillsReloadContext } from './skills-reload-telemetry'
 

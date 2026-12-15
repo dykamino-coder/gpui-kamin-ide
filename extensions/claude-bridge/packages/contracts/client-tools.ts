@@ -1,4 +1,4 @@
-import { SHELL_MAX_MS } from './shell-limits.js'
+import { SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
 
 /** Wire contract shared by the IDE, workspace client and session gateway.
  * Permission categories describe local approval, independent of MCP readOnlyHint. */

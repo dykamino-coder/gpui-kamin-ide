@@ -9,7 +9,7 @@ vi.mock('../lib/storage', () => ({ storage: { batch: (apply: () => void) => appl
 import { useVoiceInput, type VoiceInputHandlers, type VoiceInputState } from './useVoiceInput'
 import { draftOperations, draftOwner, draftValue, startDraftOperation } from '../lib/draft-owner'
 import { activeTabId, tabs } from '../signals/tabs'
-import type { TabInfo } from '../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 
 it.each(['claude', 'codex', 'antigravity'] as const)('%s: dictation operation reports permission, recording, then transcription', async engine => {
   let state!: VoiceInputState, controls!: VoiceInputHandlers

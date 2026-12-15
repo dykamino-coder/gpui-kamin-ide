@@ -1,3 +1,4 @@
+import { normalizeSubmissionFrame } from '@kamin/bridge-submissions'
 import { sleepAction, URGENT_WAKE } from './session-ws-policy'
 export { sleepAction } from './session-ws-policy'
 import {
@@ -11,9 +12,7 @@ import {
   conversationIdentityStamp,
   declareConversationIdentity,
 } from './session-conversation-identity'
-// ============================================================================
-// Session WebSocket — multiplexed PTY stream + MCP on /ws/session
-// ============================================================================
+// Session WebSocket: multiplexed PTY stream + MCP on /ws/session.
 
 import {
   bypassBeforePlan,
@@ -52,7 +51,7 @@ import { rememberModelSelection } from './model-selection'
 import { engineDriver } from './engine-drivers'
 import { settlePreparationAttachment } from './conversation-media'
 import type { SessionConfig } from '../types/pty'
-import { workspacePermission } from '../../shared/permission-policy'
+import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
@@ -618,9 +617,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       if (socketGone || ws.readyState !== WS.OPEN) return
       let msg: ClientToServerMsg
       try {
-        msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
+        msg = normalizeSubmissionFrame(JSON.parse(typeof raw === 'string' ? raw : raw.toString())) as ClientToServerMsg
       } catch {
-        sendError(ws, 'Invalid JSON')
+        sendError(ws, 'Invalid JSON or submission contract')
         return
       }
       // Never waits behind the start: the start waits for it.

@@ -14,7 +14,7 @@ import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { setTabUsage, usageByTab } from '../../signals/session-usage'
 import { engineContextUsage } from '../../../../server/src/core/pty/session-statusline-snapshot'
 import type { EngineContextFact } from '../../../../server/src/shared/engine-accounting'
-import type { SessionUsage, TabInfo } from '../../../shared/types'
+import type { SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
 type Engine = 'claude' | 'codex' | 'antigravity'
 const MODEL: Record<Engine, string> = {

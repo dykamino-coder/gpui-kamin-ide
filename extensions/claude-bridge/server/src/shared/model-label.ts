@@ -1,4 +1,4 @@
-import type { DashboardEngineId } from './dashboard-engines'
+import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 
 interface ModelIdentity {
   model: string

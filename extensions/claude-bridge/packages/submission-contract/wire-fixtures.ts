@@ -1,0 +1,68 @@
+import type { SubmissionRequest, SubmissionActionRequest, SubmissionReceipt } from './submission-wire.js'
+import type { LegacyRequest, LegacyAction, LegacyReceipt } from './legacy-1.0.179.js'
+
+type Frame = SubmissionRequest | SubmissionActionRequest | SubmissionReceipt
+type LegacyFrame = LegacyRequest | LegacyAction | LegacyReceipt
+
+/** Literal JSON is frozen alongside the 1.0.179 declarations, independently
+ * of the current serializer. Each example must compile for both peers.
+ * Changing a required field therefore breaks fixtures in every application.
+ */
+export const wireCases = [
+  {
+    name: 'legacy anonymous send',
+    frame: { type: 'session:submitText', data: 'hello' },
+    json: '{"type":"session:submitText","data":"hello"}',
+  },
+  {
+    name: 'addressed send with original draft',
+    frame: { type: 'session:submitText', data: 'hello', submissionId: 'q1', submissionContext: {
+      original: { text: 'hello', attachments: [{ path: '/upload/a.txt', name: 'a.txt', ext: '.txt' }] },
+    } },
+    json: '{"type":"session:submitText","data":"hello","submissionId":"q1","submissionContext":{"original":{"text":"hello","attachments":[{"path":"/upload/a.txt","name":"a.txt","ext":".txt"}]}}}',
+  },
+  {
+    name: 'acknowledgement',
+    frame: { type: 'session:submission', sessionId: 's1', id: 'q1', text: 'hello', state: 'queued', cancelable: true, createdAt: 179 },
+    json: '{"type":"session:submission","sessionId":"s1","id":"q1","text":"hello","state":"queued","cancelable":true,"createdAt":179}',
+  },
+  {
+    name: 'refusal returns original',
+    frame: { type: 'session:submission', sessionId: 's1', id: 'q1', state: 'cancelled', warning: 'busy', rejected: true,
+      restore: { text: 'hello', attachments: [] } },
+    json: '{"type":"session:submission","sessionId":"s1","id":"q1","state":"cancelled","warning":"busy","rejected":true,"restore":{"text":"hello","attachments":[]}}',
+  },
+  {
+    name: 'reconnect inventory',
+    frame: { type: 'session:submission', sessionId: 's1', id: '', known: ['q1'] },
+    json: '{"type":"session:submission","sessionId":"s1","id":"","known":["q1"]}',
+  },
+  {
+    name: 'reconnect receipt cannot return a draft again',
+    frame: { type: 'session:submission', sessionId: 's1', id: 'q1', state: 'read', uuid: 'u1', snapshot: true, committed: true },
+    json: '{"type":"session:submission","sessionId":"s1","id":"q1","state":"read","uuid":"u1","snapshot":true,"committed":true}',
+  },
+  {
+    name: 'dialog action',
+    frame: { type: 'session:submission-action', id: 'q1', action: 'close-dialog', dialogEpoch: 'e1' },
+    json: '{"type":"session:submission-action","id":"q1","action":"close-dialog","dialogEpoch":"e1"}',
+  },
+] satisfies { name: string; frame: Frame & LegacyFrame; json: string }[]
+
+export const invalidWireCases: unknown[] = [
+  { type: 'session:submitText' },
+  { type: 'session:submitText', data: 3 },
+  { type: 'session:submitText', data: 'secret', wireVersion: 2 },
+  { type: 'session:submitText', data: 'hello', submissionId: null },
+  { type: 'session:submitText', data: 'hello', submissionContext: { original: { text: 'hello', attachments: [null] } } },
+  { type: 'session:submission-action', id: 'q1', action: 'unknown' },
+  { type: 'session:submission-action', id: 'q1', action: 'cancel', wireVersion: 0 },
+  { type: 'session:submission', id: 'q1' },
+  { type: 'session:submission', sessionId: 's1', id: 'q1', state: 'unknown' },
+  { type: 'session:submission', sessionId: 's1', id: 'q1', known: [1] },
+  { type: 'session:submission', sessionId: 's1', id: 'q1', committed: null },
+  { type: 'session:submission', sessionId: 's1', id: 'q1', createdAt: -1 },
+  { type: 'session:submission', sessionId: 's1', id: 'q1', createdAt: Infinity },
+  { type: 'session:submission', sessionId: 's1', id: 'q1', wireVersion: '1' },
+  { type: 'session:submission', sessionId: 's1', id: 'q1', navigation: { title: 'missing detail' } },
+]

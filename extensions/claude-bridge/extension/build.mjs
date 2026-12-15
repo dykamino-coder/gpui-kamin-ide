@@ -16,6 +16,12 @@ const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/ext
 const bridgePackages = {
   name: "bridge-packages",
   setup(builder) {
+    builder.onResolve({ filter: /^@kamin\/bridge-contracts\/([a-z0-9-]+)$/ }, (args) => ({
+      path: path.resolve(dir, "../packages/contracts", args.path.split("/").pop() + ".ts"),
+    }))
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
+      path: path.resolve(dir, "../packages/submission-contract/navigation.ts"),
+    }))
     builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/fixtures)?$/ }, (args) => ({
       path: path.resolve(dir, "../packages/submission-contract", args.path.endsWith("/fixtures") ? "fixtures.ts" : "index.ts"),
     }))

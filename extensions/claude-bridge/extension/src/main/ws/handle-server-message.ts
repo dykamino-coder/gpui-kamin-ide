@@ -1,6 +1,6 @@
-import { isCollaborationState } from '../../../../server/src/shared/collaboration'
+import { isCollaborationState } from '@kamin/bridge-contracts/collaboration'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { switchTimingFields } from '../../shared/engine-switch-timing'
+import { switchTimingFields } from '@kamin/bridge-contracts/engine-switch-timing'
 import type { ServerMessage } from '../../shared/mcp-protocol'
 import { SessionActivity } from './session-activity'
 import type { JsonlBatcher } from './jsonl-batcher'

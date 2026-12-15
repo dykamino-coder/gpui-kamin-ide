@@ -75,7 +75,7 @@ export interface EngineDriver {
     session: PtySession,
     arguments_: string,
     requestId: string,
-  ): Promise<import('../../shared/navigation').NavigationPanel>
+  ): Promise<import('@kamin/bridge-submissions/navigation').NavigationPanel>
   navigationBusy?(session: PtySession): boolean
   /** Normal turn interruption and authoritative native completion, before an
    * engine switch retires the process. The core bounds the wait. */

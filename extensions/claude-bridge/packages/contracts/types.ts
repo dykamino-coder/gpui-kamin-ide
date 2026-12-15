@@ -1,0 +1,13 @@
+import type { BridgeApi1 } from './api-1.js'
+import type { BridgeApi2 } from './api-2.js'
+import type { BridgeApi3 } from './api-3.js'
+import type { BridgeApi4 } from './api-4.js'
+export * from './engine-types.js'
+export * from './connection-types.js'
+export * from './tab-types.js'
+export * from './mcp-types.js'
+export type { PluginContentCounts, PluginContents } from '@kamin/bridge-contracts/plugin-contents'
+export type { SubmissionUpdate } from '@kamin/bridge-submissions'
+export { isAgentEngine } from '@kamin/bridge-contracts/agent-preferences'
+export type { PermissionDecision } from './permission-policy.js'
+export interface KaminBridgeApi extends BridgeApi1, BridgeApi2, BridgeApi3, BridgeApi4 {}

@@ -8,18 +8,8 @@ export type ClientMessage =
       rows?: number
     }
   | { type: 'session:input'; data: string }
-  | {
-      type: 'session:submitText'
-      data: string
-      submissionId?: string
-      submissionContext?: import('@kamin/bridge-submissions').SubmissionContext
-    }
-  | {
-      type: 'session:submission-action'
-      id: string
-      action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
-      dialogEpoch?: string
-    }
+  | import('@kamin/bridge-submissions').SubmissionRequest
+  | import('@kamin/bridge-submissions').SubmissionActionRequest
   | { type: 'session:resize'; cols: number; rows: number }
   | {
       type: 'mcp:response'
@@ -150,10 +140,7 @@ export type ServerMessage =
       sessionId: string
       conversationId: string
     }
-  | ({
-      type: 'session:submission'
-      sessionId: string
-    } & import('./types').SubmissionUpdate)
+  | import('@kamin/bridge-submissions').SubmissionReceipt
   | import('./session-activity').SessionActivityFrame
   | {
       type: 'jsonl:download-response'

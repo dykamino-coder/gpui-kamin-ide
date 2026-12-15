@@ -5,7 +5,7 @@ vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.
 import { useBridgeListeners } from './useBridgeListeners'
 import { tabs } from '../signals/tabs'
 import { usageByTab, usageForEngine } from '../signals/session-usage'
-import type { KaminBridgeApi, SessionUsage, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
 afterEach(() => { for (const cleanup of effects.splice(0)) cleanup() })
 

@@ -1,4 +1,4 @@
-import type { ElicitationRequest } from '../../../shared/types'
+import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 import { submitQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'

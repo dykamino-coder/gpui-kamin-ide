@@ -1,5 +1,5 @@
 import type { PtySession } from '../types/pty'
-import { clientTool, DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS } from '../../shared/client-tools'
+import { clientTool, DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS } from '@kamin/bridge-contracts/client-tools'
 
 // How long a model's call of a Bridge gateway tool may run, the same for every
 // engine: Claude Code's default MCP_TOOL_TIMEOUT (~27.8 h), pinned so a CLI

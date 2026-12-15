@@ -1,6 +1,6 @@
 import { chatMenu } from '../../server/src/shared/chat-menu'
-import type { SkillItem } from './skill-item'
-import type { AgentEngineInfo } from './types'
+import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
+import type { AgentEngineInfo } from '@kamin/bridge-contracts/types'
 
 export interface SlashCommand {
   name: string

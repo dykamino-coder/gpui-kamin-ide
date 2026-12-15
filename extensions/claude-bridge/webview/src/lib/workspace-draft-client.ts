@@ -1,6 +1,6 @@
 // CAS-клиент черновиков: неподтверждённые записи не воспроизводятся после reconnect.
 import { canRestorePreview } from './upload-reference'
-import { sentAttachment, emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../shared/workspace-draft'
+import { sentAttachment, emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 export type DraftStatus = 'loading' | 'saved' | 'saving' | 'conflict' | 'unsaved'
 interface Entry {
   state: WorkspaceDraftState; loaded: boolean; desired?: WorkspaceDraft; serial: number

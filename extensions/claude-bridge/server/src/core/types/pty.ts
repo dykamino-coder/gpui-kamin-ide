@@ -5,7 +5,7 @@
 import type { WebSocket as WS } from 'ws'
 import type { PendingElicitation } from './elicitation'
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
 import type { SessionAgentInput } from './session-agent-input'
 export type { SessionAgentInput } from './session-agent-input'
@@ -14,8 +14,8 @@ export type { SessionAgentInput } from './session-agent-input'
 // Session
 // ---------------------------------------------------------------------------
 
-import type { HostDeclaration } from '../../shared/client-tools'
-export type { HostDeclaration } from '../../shared/client-tools'
+import type { HostDeclaration } from '@kamin/bridge-contracts/client-tools'
+export type { HostDeclaration } from '@kamin/bridge-contracts/client-tools'
 
 export type SessionState = 'starting' | 'running' | 'exiting' | 'exited'
 

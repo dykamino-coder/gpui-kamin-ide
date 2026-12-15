@@ -8,66 +8,8 @@ export {
   type QueueEntry,
 } from './submission-match.js'
 
-/** Sent with a submission: the composer draft that produced it. */
-export interface SubmissionContext {
-  original?: import('./wire-types.js').WorkspaceDraft
-}
-export interface SubmissionUpdate {
-  engine?: string
-  /** A refusal its chat's input could not take back: the host keeps it whole
-   *  (claimed through claimRefusalRestores) and views offer it back. */
-  kept?: { bytes: number } | null
-  /** Receipts to views carry no text (the sender has it): at most a preview. */
-  preview?: string
-  /** The preview is the start of a longer text: the host gives the whole by id (submission:draft). */
-  truncated?: boolean
-  navigation?: import('./wire-types.js').NavigationPanel
-  /** Local CLI output, without a model turn or terminal panel. */
-  actionRejected?: boolean
-  localResponse?: string
-  localResponseKind?: 'session-help'
-  localResponseEngine?: string
-  /** Dismiss acknowledged that a replacement CLI has no such receipt. */
-  receiptMissing?: boolean
-  localResponseTitle?: string
-  /** Explicit close is valid only for this observed dialog epoch. */
-  dialogEpoch?: string
-  /** Refused before reaching the engine; its draft goes back to a composer
-   *  once, whichever view receives the refusal (see refusal restores). */
-  rejected?: boolean
-  /** The refused draft (text and attachments) when the server knew it. */
-  restore?: import('./wire-types.js').WorkspaceDraft
-  /** Historical state on reconnect/repeated submit; never restores a draft. */
-  snapshot?: boolean
-  /** Delivery confirmed: the host observed the stored UUID, or the server saw
-   *  the CLI complete a terminal command. Survives eviction from replay windows. */
-  committed?: boolean
-  /** Browser host СЃРѕС…СЂР°РЅСЏРµС‚ РєСѓСЂСЃРѕСЂ legacy queue РЅРµР·Р°РІРёСЃРёРјРѕ РѕС‚ СЃС‚СЂР°РЅРёС†. */
-  fallbackQueue?: {
-    afterOrd: number
-    enqueuedAt: number
-    consumed?: boolean
-    dismissed?: boolean
-  }
-  id: string
-  text?: string
-  state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
-  uuid?: string
-  cancelable?: boolean
-  /** The old CLI was ended; an explicit retry may now submit to its replacement. */
-  retryable?: boolean
-  warning?: string
-  /** How the message was handled, for the view that sent it (a user command
-   *  ran without settings this engine does not enforce). Never message text. */
-  notice?: string
-  capable?: boolean
-  /** Server time (ms) the server first accepted this id; same clock as the CLI
-   *  transcript timestamps, so a transcript row can be checked against it. */
-  createdAt?: number
-  /** Reattach snapshot (with `id: ''`): every id the server still tracks. A
-   *  pending receipt missing from it was lost by a server or CLI restart. */
-  known?: string[]
-}
+import type { SubmissionUpdate } from './submission-wire.js'
+export type { SubmissionContext, SubmissionUpdate } from './submission-wire.js'
 
 // РџРѕР·РґРЅРёР№ receipt РЅРµ РґРѕР»Р¶РµРЅ РІРѕР·РІСЂР°С‰Р°С‚СЊ РѕС‡РµСЂРµРґСЊ РїРѕСЃР»Рµ Escape РёР»Рё РїСЂРёРЅСЏС‚РѕРіРѕ JSONL.
 export function retainDeliveryProgress(previous: SubmissionUpdate | undefined, receipt: SubmissionUpdate): void {

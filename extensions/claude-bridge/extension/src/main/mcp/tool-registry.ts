@@ -1,4 +1,4 @@
-import type { ClientToolName } from '../../../../server/src/shared/client-tools'
+import type { ClientToolName } from '@kamin/bridge-contracts/client-tools'
 import { readFile, writeFile, editFile, globSearch, grepSearch } from './tools/file-system'
 import { bashExecute, powerShellExecute, readBackgroundOutput, killBackgroundShell } from './tools/shell'
 import { notebookEdit } from './tools/notebook'

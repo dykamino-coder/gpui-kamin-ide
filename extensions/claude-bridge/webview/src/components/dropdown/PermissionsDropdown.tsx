@@ -10,8 +10,8 @@ import { PermissionGroupRow } from "./PermissionGroupRow";
 import { useBridge } from "../../hooks/useBridge";
 import { activeTabId, tabs } from "../../signals/tabs";
 import { engineInfo } from "../../signals/agent";
-import { canChooseCollaboration } from "../../../../server/src/shared/collaboration";
-import { PERMISSION_OPTIONS } from "../../../../server/src/shared/permission-policy";
+import { canChooseCollaboration } from "@kamin/bridge-contracts/collaboration";
+import { PERMISSION_OPTIONS } from "@kamin/bridge-contracts/permission-policy";
 import {
   BRIDGE_TOOLS_DESCRIPTIONS,
   bridgeToolsHint,

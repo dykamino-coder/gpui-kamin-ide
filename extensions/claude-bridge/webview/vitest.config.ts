@@ -7,6 +7,8 @@ export default {
     alias: {
       '@bridge/storage': fileURLToPath(new URL('./src/lib/storage.ts', import.meta.url)),
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+      '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
+      '@kamin/bridge-submissions/navigation': fileURLToPath(new URL('../packages/submission-contract/navigation.ts', import.meta.url)),
       '@kamin/bridge-submissions/fixtures': fileURLToPath(new URL('../packages/submission-contract/fixtures.ts', import.meta.url)),
       '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
     },

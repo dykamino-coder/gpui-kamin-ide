@@ -1,13 +1,14 @@
+import { serializeSubmissionFrame } from '@kamin/bridge-submissions'
 import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
-import type { HistoryRange } from '../../../../webview/shared/history-range'
+import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { refreshComponents } from '../sync/sync-client'
 import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import { socketError } from './transport-error'
 import { sessionSocket } from './session-socket'
 import { FrameIdentity } from './frame-identity'
-import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
-import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
+import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '@kamin/bridge-contracts/permission-policy'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { randomUUID } from 'node:crypto'
 import { LiveStreamCache } from './live-stream-cache'
@@ -35,7 +36,7 @@ import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
-import { draftOf } from '../../../../webview/shared/workspace-draft'
+import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { CHANGED_WARNING, CLOSED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
@@ -1531,14 +1532,12 @@ export class ConnectionManager {
       return false
     }
     try {
-      this.ws.send(
-        JSON.stringify({
-          type: 'session:submitText',
-          data: text,
-          submissionId,
-          ...(original === undefined ? {} : { submissionContext: { original } }),
-        }),
-      )
+      this.ws.send(serializeSubmissionFrame({
+        type: 'session:submitText',
+        data: text,
+        submissionId,
+        ...(original === undefined ? {} : { submissionContext: { original } }),
+      }))
     } catch {
       reject()
       return false
@@ -2780,7 +2779,7 @@ export class ConnectionManager {
     if (this.identityHold && msg.type !== 'session:resume') return false
     if (this.ws?.readyState !== WebSocket.OPEN) return false
     try {
-      this.ws.send(JSON.stringify(msg))
+      this.ws.send(serializeSubmissionFrame(msg))
       return true
     } catch {
       return false
@@ -2821,10 +2820,10 @@ export class ConnectionManager {
   }
 
   /** Send a raw JSON message (for server commands like session:delete-data) */
-  sendRaw(msg: Record<string, unknown>): void {
+  sendRaw(msg: ClientMessage | Record<string, unknown>): void {
     if (this.identityHold && !['session:create', 'session:resume', 'session:end'].includes(String(msg.type))) return
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg))
+      this.ws.send(serializeSubmissionFrame(msg))
     }
   }
 

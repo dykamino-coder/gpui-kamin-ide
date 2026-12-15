@@ -10,7 +10,7 @@ import { mcpLoading, tabPromptReady } from '../signals/connection'
 import { snapshot } from '../lib/command-state'
 import { tabJsonlLive, tabAgentTrees, tabAgentHistory, findAgentByName } from '../signals/agents'
 import { stagedAgentEntryCount, isAgentReplayStaging } from '../signals/agent-replay'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 const boundaries = vi.fn()
 let listeners: Map<string, (...args: any[]) => void>

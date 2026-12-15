@@ -1,4 +1,4 @@
-import { hasImageDataPrefix } from '../../../shared/workspace-draft'
+import { hasImageDataPrefix } from '@kamin/bridge-contracts/workspace-draft'
 import { HistoryImage } from './HistoryImage'
 import type { JSX } from 'preact'
 import { useMemo } from 'preact/hooks'

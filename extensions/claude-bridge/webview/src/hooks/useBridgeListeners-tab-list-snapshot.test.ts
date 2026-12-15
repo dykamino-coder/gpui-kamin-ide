@@ -7,7 +7,7 @@ import { tabs } from '../signals/tabs'
 import { isClosedTab, resetConnectionReconciliation } from '../signals/tab-connection-reconcile'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { submissions } from '../signals/submissions'
-import type { KaminBridgeApi, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
 // The page holds the host's whole tab list from its start (a reload, a
 // reconnect) on, not only what change events it happened to hear: KaminIDE

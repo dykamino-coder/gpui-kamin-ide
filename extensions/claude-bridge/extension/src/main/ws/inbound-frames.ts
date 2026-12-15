@@ -1,3 +1,4 @@
+import { normalizeSubmissionFrame } from '@kamin/bridge-submissions'
 // Reading one frame of the session socket. A frame that cannot be read and a
 // frame whose handling throws are different faults, and neither may vanish:
 // the chat would stay on a state the server has already left. Both are
@@ -21,6 +22,11 @@ export function readFrame(raw: { toString(): string }, dispatch: (msg: ServerMes
   }
   if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof (msg as { type?: unknown }).type !== 'string') {
     return { kind: 'malformed', bytes: text.length, error: 'Not a message' }
+  }
+  try {
+    msg = normalizeSubmissionFrame(msg) as ServerMessage
+  } catch {
+    return { kind: 'malformed', bytes: text.length, error: 'Invalid submission contract' }
   }
   try {
     dispatch(msg)

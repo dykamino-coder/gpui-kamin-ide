@@ -4,10 +4,10 @@
 // message meets the draft and that it does so once per draft owner is the
 // library rule (submission-lifecycle): this class reads and writes the store.
 import { NEWER_INPUT, ReturnOnce, returnInto, withoutBridgeContext, type ReturnedBlock } from '@kamin/bridge-submissions'
-import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
+import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import type { WorkspaceDrafts } from './draft-state.js'
 import type { DraftReturn } from './draft-recovery.js'
-import type { HostFrame } from './protocol.js'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 export class WorkspaceRefusalRestores {
   private readonly once = new ReturnOnce()

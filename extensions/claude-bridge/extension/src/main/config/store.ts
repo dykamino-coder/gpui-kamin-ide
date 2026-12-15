@@ -12,7 +12,7 @@ import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, 
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
 
-export type LayoutState = import("../../../../webview/shared/types").LayoutState
+export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
 export interface NotificationsConfig {
   backgroundToasts: boolean

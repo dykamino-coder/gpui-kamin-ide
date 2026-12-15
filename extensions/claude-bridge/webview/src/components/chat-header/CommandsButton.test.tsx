@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
-import type { CommandSnapshot, RunningCommand } from '../../../shared/commands'
+import type { CommandSnapshot, RunningCommand } from '@kamin/bridge-contracts/commands'
 
 const f = vi.hoisted(() => ({
   hooks: [] as any[],

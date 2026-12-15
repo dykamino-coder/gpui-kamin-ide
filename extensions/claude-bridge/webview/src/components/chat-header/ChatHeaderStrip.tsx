@@ -6,7 +6,7 @@ import { activePlan } from '../../signals/plan'
 import { PlanProgress } from './PlanProgress'
 import { DisconnectButton } from './DisconnectButton'
 import { SessionMenu } from './SessionMenu'
-import { shortFailureLabel } from '../../../shared/transport-failure'
+import { shortFailureLabel } from '@kamin/bridge-contracts/transport-failure'
 import { ReconnectButton } from './ReconnectButton'
 
 // Slim telemetry strip above the chat — KaminIDE owns the session tab (title),

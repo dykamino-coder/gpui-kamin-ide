@@ -1,4 +1,4 @@
-import type { DashboardEngine } from './dashboard-engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 
 export type NetworkStage =
   'Configuration' | 'Proxy DNS' | 'Proxy TCP' | 'Proxy TLS' | 'Proxy CONNECT' | 'DNS' | 'TCP' | 'TLS' | 'HTTP'

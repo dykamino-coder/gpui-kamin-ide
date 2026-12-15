@@ -1,4 +1,4 @@
-import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '../../shared/shell-limits.js'
+import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
 
 const limits = `default ${SHELL_DEFAULT_MS / 60_000} minutes, maximum ${SHELL_MAX_MS / 60_000} minutes`
 export const COMMAND_LIMITS = `Foreground commands and MCP background tasks share the command timeout (${limits}). An earlier task deadline takes precedence.`

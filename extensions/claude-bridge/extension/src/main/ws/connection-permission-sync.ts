@@ -1,5 +1,5 @@
-import { canChooseCollaboration } from '../../../../server/src/shared/collaboration'
-import type { ChatPermissionPolicy } from '../../../../server/src/shared/permission-policy'
+import { canChooseCollaboration } from '@kamin/bridge-contracts/collaboration'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import type { ClientMessage } from '../../shared/mcp-protocol'
 import type { TabInfo } from '../../shared/types'
 

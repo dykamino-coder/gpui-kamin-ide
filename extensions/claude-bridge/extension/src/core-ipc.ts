@@ -11,7 +11,7 @@ import fs from "fs"
 import path from "path"
 import { folderReceiver } from './folder-receiver'
 import { randomUUID } from 'node:crypto'
-import { clipboardImageName } from './shared/attachment-formats'
+import { clipboardImageName } from '@kamin/bridge-contracts/attachment-formats'
 import { imageMime, imageExtensions, imageRoot, readCommittedUpload, uploadImage } from './upload-image'
 import { saveAttachment, saveAttachmentBytes, savePickedFile } from './attachments'
 import { transcribeAudio } from './transcription'

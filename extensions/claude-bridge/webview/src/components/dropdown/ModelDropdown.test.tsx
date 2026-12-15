@@ -42,7 +42,7 @@ import {
   receiveLegacyModels,
   serverListsEngines,
 } from '../../signals/agent'
-import { KNOWN_ENGINES, type AgentEngine, type TabInfo } from '../../../shared/types'
+import { KNOWN_ENGINES, type AgentEngine, type TabInfo } from '@kamin/bridge-contracts/types'
 
 function render(): VNode<any> {
   f.cursor = 0

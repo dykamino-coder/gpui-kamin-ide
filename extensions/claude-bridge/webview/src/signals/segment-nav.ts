@@ -6,7 +6,7 @@
 // the tab in an empty archived view, and a failed replay request was swallowed.
 // One record per tab names the transition (its id, the target) and its state,
 // so the strip can show the reason and offer the same transition again.
-import { matchesRange, type HistoryRange } from '../../shared/history-range'
+import { matchesRange, type HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { signal } from '@preact/signals'
 import type { DisplaySegment } from './compact-segments'
 

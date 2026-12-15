@@ -28,7 +28,7 @@ import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
-import type { DeliveryScope, HostFrame } from "../../workspace/src/protocol"
+import type { DeliveryScope, HostFrame } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "../../workspace/src/view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
@@ -69,7 +69,7 @@ const ACK_WAIT_MS = 9_000
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
 import type { StartState } from './shared/types'
-import { isModelSelection } from '../../webview/shared/agent-preferences'
+import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
 
 // The global console is captured into logs:entry. Reporting a failed delivery
 // there would send another failing delivery, including asynchronous refusals.

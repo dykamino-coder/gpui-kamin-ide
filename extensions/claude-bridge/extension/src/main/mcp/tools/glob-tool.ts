@@ -4,7 +4,7 @@
 // which makes the walk single-threaded and was 2x (Linux) to 8x (Windows)
 // slower on the same trees. Without ripgrep, fast-glob walks in-process with
 // the same pattern meaning. The literal import keeps the fallback bundled.
-import { GLOB_LIST_LIMIT as MAX_GLOB_LISTED } from '../../../../../server/src/shared/file-tool-contract'
+import { GLOB_LIST_LIMIT as MAX_GLOB_LISTED } from '@kamin/bridge-contracts/file-tool-contract'
 import { addAbortSignal, type Readable } from 'node:stream'
 import { searchDirectories, watchSearch } from './search-progress'
 import { spawn } from 'node:child_process'

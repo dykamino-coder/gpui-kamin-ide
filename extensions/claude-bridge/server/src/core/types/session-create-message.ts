@@ -1,6 +1,6 @@
 import type { ToolDefinition } from './pty'
 import type { HistoryRequest } from './history'
-import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
 export interface WsMsgSessionCreate {
   type: 'session:create'

@@ -1,4 +1,4 @@
-import { failureLabel, type TransportFailure } from '../../../../webview/shared/transport-failure'
+import { failureLabel, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
 
 export function transportFailure(err: unknown): TransportFailure {
   const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown }

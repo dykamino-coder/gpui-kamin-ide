@@ -295,7 +295,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     await tool('Read', { file_path: file })
     assert.deepEqual((await invoke('workspace:draft:get', [activeTab])).result, restored, 'Repeated refusals cannot mutate the host draft')
     send('pty-submit-text', [activeTab, 'message once', 'stable-submission'])
-    send('permission-response', ['reopen-permission', 'allow_once' satisfies import('../../server/src/shared/permission-policy.js').PermissionDecision, activeTab])
+    send('permission-response', ['reopen-permission', 'allow_once' satisfies import('@kamin/bridge-contracts/permission-policy').PermissionDecision, activeTab])
     const permitted = await wait(upstreamFrames, upstreamEvents, frame => frame.requestId === 'reopen-permission' &&
       (frame.type === 'mcp:response' || frame.type === 'mcp:denied'), 'permission after reconnect')
     assert.equal(permitted.type, 'mcp:response')

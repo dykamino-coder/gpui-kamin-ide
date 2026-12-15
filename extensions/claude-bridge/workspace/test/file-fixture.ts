@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { TestContext } from 'node:test'
 import { WorkspaceFiles } from '../src/files.js'
-import type { ClientFrame, HostFrame } from '../src/protocol.js'
+import type { ClientFrame, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 export async function fileFixture(t: TestContext, onMutation?: (path: string) => void) {
   const root = await mkdtemp(join(tmpdir(), 'bridgeweb-files-'))

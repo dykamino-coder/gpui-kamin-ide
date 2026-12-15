@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { RollingLogWriter } from "../../../../src/kamin-host/rolling-log.js"
 import type { SafeInvokeBoundary } from './invoke-diagnostics'
 import { conversationRef } from './main/ws/conversation-ref'
-import { knownFailure, type TransportFailure } from '../../webview/shared/transport-failure'
+import { knownFailure, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
 const MAX_TRACKED_TABS = 256
 const MAX_TRACKED_RENDERERS = 16
 const MAX_COUNTER = 1_000_000_000

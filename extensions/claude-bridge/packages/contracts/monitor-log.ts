@@ -1,4 +1,4 @@
-import { CircularBuffer } from './circular-buffer'
+import { CircularBuffer } from '@kamin/bridge-contracts/circular-buffer'
 
 export interface MonitorLine {
   seq: number

@@ -6,7 +6,7 @@ import { SessionSidebar } from './SessionSidebar'
 import { savedSessionsSignal } from '../../signals/saved-sessions'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { shellState } from './state'
-import type { SavedSession } from '../../../shared/types'
+import type { SavedSession } from '@kamin/bridge-contracts/types'
 
 let root: HTMLDivElement
 

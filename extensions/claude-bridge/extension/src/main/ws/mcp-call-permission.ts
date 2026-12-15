@@ -1,5 +1,5 @@
 import type { McpCallCtx, PendingPermissionDecision } from './mcp-call-pipeline'
-import { isCatalogRelay, unavailableClientTool } from '../../../../server/src/shared/client-tools'
+import { isCatalogRelay, unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import { findMatchingUserDenyRule } from '../mcp/user-deny-rules'
 
 export type PermissionOutcome = { allowed: true } | { allowed: false; reason: string }

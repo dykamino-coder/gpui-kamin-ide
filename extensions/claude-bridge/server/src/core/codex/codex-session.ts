@@ -2,7 +2,7 @@
 import type { CodexPrompt } from './prompt-input'
 
 import { randomUUID } from 'node:crypto'
-import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import { codexWorkspacePermissions } from './workspace-permissions'
 import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine/agent-session'
 import { agentEventStream } from '../engine/event-stream'

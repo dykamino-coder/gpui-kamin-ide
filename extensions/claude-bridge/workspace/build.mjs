@@ -10,6 +10,12 @@ import { readFile } from 'node:fs/promises'
 const bridgePackages = {
   name: 'bridge-packages',
   setup(builder) {
+    builder.onResolve({ filter: /^@kamin\/bridge-contracts\/([a-z0-9-]+)$/ }, (args) => ({
+      path: path.resolve("../packages/contracts", args.path.split("/").pop() + ".ts"),
+    }))
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
+      path: path.resolve("../packages/submission-contract/navigation.ts"),
+    }))
     builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/fixtures)?$/ }, args => ({
       path: path.resolve('../packages/submission-contract', args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
     }))

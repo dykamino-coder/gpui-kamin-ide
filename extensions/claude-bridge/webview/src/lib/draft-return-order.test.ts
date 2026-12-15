@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { draftOf } from '../../shared/workspace-draft'
+import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
 import { draftOwner, draftValue, resetOwnedDraft, retainOwnedDrafts, returnToDraft, writeDraft } from './draft-owner'
 import { withReturned } from '@kamin/bridge-submissions'
 

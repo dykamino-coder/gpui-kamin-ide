@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
-import type { ExternalMcpServerInfo } from '../../../../shared/types'
+import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { ContainerPathButton } from '../shared/ContainerPathButton'

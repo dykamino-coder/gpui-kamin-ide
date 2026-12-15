@@ -7,7 +7,7 @@ import { McpElicitationWidget, type McpElicitationData } from './McpElicitationW
 import { PermissionWidget } from './PermissionWidget'
 import { AskUserWidget } from './AskUserWidget'
 import { QueueWidget } from './QueueWidget'
-import type { ElicitationRequest, PermissionRequest } from '../../../shared/types'
+import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 import styles from './WidgetsPanel.module.css'
 
 export function WidgetsPanel() {
