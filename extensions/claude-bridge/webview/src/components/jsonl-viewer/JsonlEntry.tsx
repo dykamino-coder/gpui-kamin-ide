@@ -118,15 +118,10 @@ export function prepareJsonlRow({ entry, toolResults }: JsonlEntryProps): (() =>
     // a muted system/warning block instead.
     if (rawText.trim().startsWith('Unknown command:')) {
       return () => (
-        <div class="jsonl-entry jsonl-entry-system">
-          <div class="entry-role">
-            <i class="fas fa-circle-exclamation" style="font-size:10px;color:var(--accent-yellow)" />
-            {' '}
-            <span style="color:var(--accent-yellow);font-weight:600">Unknown command</span>
-            {' '}
-            {entry.timestamp && <span style="color:var(--text-muted);font-size:var(--fs-xs)">{entry.timestamp}</span>}
-          </div>
-          <div style="padding:6px 12px;background:var(--tint-yellow-soft);border:1px solid var(--tint-yellow-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace">
+        // The box's own text says "Unknown command: /x": no caption above it.
+        <div class="jsonl-entry jsonl-entry-system jsonl-unknown-command">
+          <div style="padding:6px 12px;background:var(--tint-yellow-soft);border:1px solid var(--tint-yellow-border);border-radius:var(--radius-sm);color:var(--text-subtext);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace">
+            <i class="fas fa-circle-exclamation" style="font-size:10px;color:var(--accent-yellow);margin-right:6px" aria-hidden="true" />
             {rawText.trim()}
           </div>
         </div>

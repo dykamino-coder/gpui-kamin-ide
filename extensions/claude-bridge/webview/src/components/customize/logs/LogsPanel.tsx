@@ -112,7 +112,7 @@ export function LogsPanel(): JSX.Element {
         {filtered.length === 0 ? (
           <div class={styles.empty}>
             {entries.length === 0
-              ? 'No events captured yet. Errors and warnings surface here as they happen.'
+              ? 'No events captured yet.'
               : 'No entries match the current filter.'}
           </div>
         ) : filtered.map((e, i) => (

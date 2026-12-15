@@ -15,15 +15,7 @@ const ACTIVE_STATUSES = new Set<PlanTask['status']>(['pending', 'in_progress'])
 export function PlanList(): JSX.Element {
   const plan = activePlan.value
   const [tab, setTab] = useState<'active' | 'completed'>('active')
-  if (!plan) {
-    return (
-      <EmptyState
-        icon="fa-list-check"
-        title="No active plan."
-        hint={<>Tasks appear when the agent calls <code>TaskCreate</code>.</>}
-      />
-    )
-  }
+  if (!plan) return <EmptyState title="No active plan." />
 
   const activeTasks = plan.tasks.filter((t) => ACTIVE_STATUSES.has(t.status))
   const completedTasks = plan.tasks.filter((t) => !ACTIVE_STATUSES.has(t.status))
