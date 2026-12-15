@@ -49487,6 +49487,9 @@ function required(read3) {
 function optional(read3) {
   return { read: read3, required: false };
 }
+function droppable(read3) {
+  return { read: read3, required: false, dropInvalid: true };
+}
 function shape(value2, schema) {
   const source = object(value2);
   const result = {};
@@ -49495,6 +49498,12 @@ function shape(value2, schema) {
     const item = source[key2];
     if (item === void 0) {
       if (rule.required) invalid();
+    } else if (rule.dropInvalid) {
+      try {
+        result[key2] = rule.read(item);
+      } catch (error) {
+        if (!(error instanceof SubmissionContractError)) throw error;
+      }
     } else {
       result[key2] = rule.read(item);
     }
@@ -49538,7 +49547,7 @@ var requestSchema = {
   wireVersion: optional(oneOf(1)),
   data: required(string),
   submissionId: optional(string),
-  submissionContext: optional(context)
+  submissionContext: droppable(context)
 };
 var actionSchema = {
   type: required(oneOf("session:submission-action")),
@@ -49549,7 +49558,7 @@ var actionSchema = {
 };
 var receiptSchema = {
   type: required(oneOf("session:submission")),
-  sessionId: required(string),
+  sessionId: optional(string),
   wireVersion: optional(oneOf(1)),
   id: required(string),
   text: optional(string),
