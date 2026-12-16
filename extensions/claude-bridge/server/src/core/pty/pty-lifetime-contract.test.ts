@@ -95,3 +95,26 @@ it('a stop of an owned terminal resolves with its owner, not before', async () =
   expect(sweep).toHaveBeenCalledWith({ pid: 4244 })
   expect(log.warn).not.toHaveBeenCalled()
 })
+
+it('a session stop resolves after the exit only once the owner has ended the tree', async () => {
+  const { killPtyAndWait } = await import('./session-stop')
+  let swept: () => void = () => {}
+  sweep.mockImplementationOnce(() => new Promise((resolve) => (swept = () => resolve({ ended: true }))))
+  const exits: Array<(event: { exitCode: number }) => void> = []
+  class UnixTerminal {
+    pid = 4245
+    kill = vi.fn()
+    onExit = (listener: (event: { exitCode: number }) => void) => {
+      exits.push(listener)
+      return { dispose: () => {} }
+    }
+  }
+  const pty = ownPty(new UnixTerminal() as unknown as IPty)
+  let done = false
+  const stop = killPtyAndWait({ id: 'stopped', pty, state: 'running' } as never).then(() => (done = true))
+  for (const exit of exits) exit({ exitCode: 0 })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(done).toBe(false)
+  swept()
+  await stop
+})

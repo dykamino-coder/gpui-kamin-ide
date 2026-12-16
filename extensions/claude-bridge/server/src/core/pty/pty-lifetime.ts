@@ -67,7 +67,13 @@ export function missingConptyMembers(pty: object): string[] {
 }
 
 let nodePtyModule: Promise<typeof import('node-pty')> | undefined
-const ended = new WeakMap<IPty, Promise<void>>()
+/** `tree`: the PTY's processes are gone. `handles`: and this process has
+ *  released its sockets and output worker (node-pty drains output for 1 s). */
+interface Ends {
+  tree: Promise<void>
+  handles: Promise<void>
+}
+const ended = new WeakMap<IPty, Ends>()
 
 /** The native module, loaded once. */
 export function loadNodePty(): Promise<typeof import('node-pty')> {
@@ -76,17 +82,18 @@ export function loadNodePty(): Promise<typeof import('node-pty')> {
 
 /** Resolves once the PTY's processes are gone and its handles released. */
 export function ptyEnded(pty: IPty): Promise<void> {
-  return ended.get(pty) ?? Promise.resolve()
+  return ended.get(pty)?.handles ?? Promise.resolve()
 }
 
-/** The bound on the owner's end after the exit: the console list or group
- *  sweep, plus node-pty's 1 s output drain. */
+/** The bound on the end of the tree after the exit: the console list or the
+ *  group sweep, each bounded by the tree-kill deadline. */
 export const PTY_END_BOUND_MS = TREE_KILL_DEADLINE_MS + 2_000
 
-/** What every stop waits for: the owner's end, at most `bound`. A missed bound
- *  is logged with what was stopped; the stop then goes on. */
+/** What every stop waits for: the owner has ended the PTY's process tree, at
+ *  most `bound`. A missed bound is logged with what was stopped; the stop then
+ *  goes on. The release of this process's own handles is not waited for. */
 export function awaitPtyEnd(pty: Pick<IPty, 'pid'>, what: string, bound = PTY_END_BOUND_MS): Promise<void> {
-  const end = ended.get(pty as IPty)
+  const end = ended.get(pty as IPty)?.tree
   if (!end) return Promise.resolve()
   let timer: ReturnType<typeof setTimeout> | undefined
   const missed = new Promise<void>((resolve) => {
@@ -114,7 +121,10 @@ export function ownPty<T extends IPty>(pty: T): T {
       // stays, and with it the leaks the owner closes (see the header).
       errorLog('PTY lifetime: node-pty internals changed; using its plain kill', { missing })
     }
-  } else if (kind === 'UnixTerminal' && Number.isSafeInteger(pty.pid) && pty.pid > 1) ended.set(pty, ownGroup(pty))
+  } else if (kind === 'UnixTerminal' && Number.isSafeInteger(pty.pid) && pty.pid > 1) {
+    const tree = ownGroup(pty)
+    ended.set(pty, { tree, handles: tree })
+  }
   return pty
 }
 
@@ -137,7 +147,7 @@ function ownGroup(pty: IPty): Promise<void> {
   })
 }
 
-function ownConpty(pty: IPty, agent: ConptyAgent, native: NativeTerminal): Promise<void> {
+function ownConpty(pty: IPty, agent: ConptyAgent, native: NativeTerminal): Ends {
   const workerGone = new Promise<void>((resolve) => agent._conoutSocketWorker._worker.once('exit', resolve))
   const exited = new Promise<void>((resolve) => pty.onExit(() => resolve()))
   let released = false
@@ -158,9 +168,9 @@ function ownConpty(pty: IPty, agent: ConptyAgent, native: NativeTerminal): Promi
   pty.kill = () => {
     stopping ??= stopConpty(agent, native, release)
   }
-  return Promise.all([exited, workerGone])
-    .then(() => stopping)
-    .then(() => undefined)
+  // A stop lists and ends the console's processes before the exit it causes.
+  const tree = exited.then(() => stopping).then(() => undefined)
+  return { tree, handles: Promise.all([tree, workerGone]).then(() => undefined) }
 }
 
 async function stopConpty(agent: ConptyAgent, native: NativeTerminal, release: () => void): Promise<void> {
