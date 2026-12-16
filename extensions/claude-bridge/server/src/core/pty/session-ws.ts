@@ -24,6 +24,7 @@ import {
 } from './claude-permissions'
 import { engineModeChangeBlocker, retainEngineMode, selectedEngineMode } from './permission-modes'
 import { changeClaudeModeInPlace } from './claude-mode-switch'
+import { modeRequiresRestart } from './mode-restart'
 import {
   acceptCommandReport,
   runningShellCount,
@@ -751,6 +752,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             publishClaudePermissions(session, 'The chat changed before it could restart.')
             return
           }
+          modeRequiresRestart(session, mode, 'mode is selected at launch')
           await wake(true)
           return
         }
@@ -772,8 +774,6 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           }
           publishClaudePermissions(session)
           if (observedClaudeMode(session) === msg.mode) return
-          // No await between admission and stopping the idle terminal. The normal
-          // wake path owns the old process, socket, transcript and queued input.
           if (!hibernate()) {
             publishClaudePermissions(session, 'The chat changed before it could restart.')
             return
