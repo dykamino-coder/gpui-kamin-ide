@@ -1,5 +1,5 @@
 //! Rails of the right column. They are drawn whether or not their panel is
-//! shown: visibility is the Layout flags (`state::layout_flags`), the rail is
+//! shown: visibility is the Layout flags (`layout_visibility`), the rail is
 //! how a hidden panel comes back (VS Code activity bar with a closed sidebar).
 
 use crate::activity::PanelSlot;

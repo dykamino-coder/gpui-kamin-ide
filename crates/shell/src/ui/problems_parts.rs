@@ -12,13 +12,7 @@ use smol::channel::Sender;
 
 pub(crate) const FILE_CAP_STEP: usize = 200;
 pub(crate) const ROW_CAP: usize = 200;
-pub(crate) fn dir_name(path: &str) -> String {
-    let p = path.replace('\\', "/");
-    match p.rfind('/') {
-        Some(i) => p[..i].to_string(),
-        None => String::new(),
-    }
-}
+pub(crate) use crate::file_names::dir_name;
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
 /// .countBtn: тумблер severity-фильтра в хедере.

@@ -162,7 +162,7 @@ impl RootView {
                         } else {
                             // A rail stays on screen while its panel is hidden;
                             // clicking a tool there shows the panel with it.
-                            let patch = crate::state::layout_flags::activate_from_rail(
+                            let patch = crate::layout_visibility::activate_from_rail(
                                 &mut this.activity,
                                 &mut this.layout,
                                 td.src,

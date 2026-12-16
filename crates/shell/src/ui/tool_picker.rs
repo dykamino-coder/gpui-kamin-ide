@@ -110,21 +110,28 @@ pub fn tool_picker(
                 below
             };
             (
-                (ax + aw / 2.0 - menu_w / 2.0)
-                    .clamp(MARGIN, (viewport_w - menu_w - MARGIN).max(MARGIN)),
+                crate::ui::popover::placement::axis(
+                    ax + aw / 2.0 - menu_w / 2.0,
+                    menu_w,
+                    viewport_w,
+                    MARGIN,
+                ),
                 top,
             )
         }
         // Фолбэк до первого замера триггера — прежняя точка клика
         None => (
-            x.min(viewport_w - menu_w - MARGIN).max(MARGIN),
-            if up {
-                (y - est_h - 6.0).max(MARGIN)
-            } else {
-                y + 6.0
-            }
-            .min(viewport_h - est_h - MARGIN)
-            .max(MARGIN),
+            crate::ui::popover::placement::axis(x, menu_w, viewport_w, MARGIN),
+            crate::ui::popover::placement::axis(
+                if up {
+                    (y - est_h - 6.0).max(MARGIN)
+                } else {
+                    y + 6.0
+                },
+                est_h,
+                viewport_h,
+                MARGIN,
+            ),
         ),
     };
 
