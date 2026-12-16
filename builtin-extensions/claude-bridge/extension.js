@@ -50006,27 +50006,18 @@ var SubmissionHandoff = class {
 };
 
 // ../packages/client/session/outbox.ts
-var RECONNECT_HOLD_MS = 6e4;
 var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
-var EXPIRED_WARNING = "Message not delivered: the chat did not reconnect within a minute. Your text was returned to the composer.";
 var CHANGED_WARNING = "Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.";
 var CLOSED_WARNING = "Message not sent: the chat closed while reconnecting. Your text was returned to the composer.";
 var ReconnectOutbox = class {
-  constructor(emit2, expire, holdMs = RECONNECT_HOLD_MS) {
+  constructor(emit2) {
     this.emit = emit2;
-    this.expire = expire;
-    this.holdMs = holdMs;
   }
   emit;
-  expire;
-  holdMs;
   held = /* @__PURE__ */ new Map();
   hold(message) {
     if (this.held.has(message.id)) return;
-    const timer = setTimeout(() => {
-      if (this.held.delete(message.id)) this.expire(message);
-    }, this.holdMs);
-    this.held.set(message.id, { ...message, timer });
+    this.held.set(message.id, { ...message });
     this.emit({ id: message.id, text: message.text, state: "queued", cancelable: true, warning: HOLD_WARNING });
   }
   has(id) {
@@ -50040,18 +50031,12 @@ var ReconnectOutbox = class {
   take() {
     const all = [...this.held.values()];
     this.held.clear();
-    return all.map(({ timer, ...message }) => {
-      clearTimeout(timer);
-      return message;
-    });
+    return all;
   }
   cancel(id) {
     const item = this.held.get(id);
-    if (!item) return void 0;
-    clearTimeout(item.timer);
     this.held.delete(id);
-    const { timer: _timer, ...message } = item;
-    return message;
+    return item;
   }
 };
 
@@ -50069,10 +50054,7 @@ var SubmissionDesk = class {
   constructor(host) {
     this.host = host;
     this.handoff = new SubmissionHandoff((update) => this.host.emit(update));
-    this.outbox = new ReconnectOutbox(
-      (update) => this.host.emit(update),
-      (held) => this.refuse(held.id, held.text, EXPIRED_WARNING, held.original)
-    );
+    this.outbox = new ReconnectOutbox((update) => this.host.emit(update));
   }
   host;
   handoff;
@@ -55342,6 +55324,7 @@ var TerminalDrawnRelay = class {
 };
 
 // src/main/ws/connection-manager.ts
+var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_FRAME_ENTRIES = 150;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
@@ -55795,6 +55778,8 @@ var ConnectionManager = class _ConnectionManager {
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState2(plan, this.state)),
       mayRedial: () => !!this.config.token,
+      // Every retry would be refused the same way: the tab says why and waits.
+      terminal: (code) => code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0,
       tick: () => this.announceExecutor(),
       showHeld: (error) => this.setState({ status: "error", error }),
       showParked: (identityHeld) => this.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
@@ -58226,16 +58211,9 @@ function registerSessionsIPC(ctx) {
       if (["list", "stop", "output", "clear"].includes(action)) tm()?.getConnection(tabId)?.commandAction(action, id);
     }
   );
-  const rememberConnection = ({ serverUrl, token }) => {
-    const current2 = ctx.configStore.get();
-    if (current2.serverUrl !== serverUrl || current2.token !== token) {
-      ctx.configStore.set({ ...current2, serverUrl, token });
-    }
-  };
   const prepareNew = (config) => {
     const cwd = "cwd" in config ? void 0 : ctx.getUserCwd();
     const engine = isAgentEngine(config.engine) ? config.engine : ctx.configStore.getDefaultEngine();
-    rememberConnection(config);
     return { ...config, ...cwd ? { cwd } : {}, engine };
   };
   ipcMain.handle("tab:create", (_event, config) => {
@@ -58437,7 +58415,6 @@ function registerSessionsIPC(ctx) {
       const manager = requireTabs();
       const cwd = config.cwd || ctx.getUserCwd();
       if (cwd) resumeConfig.cwd = cwd;
-      rememberConnection(config);
       resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions().find((session) => session.conversationId === config.conversationId)?.label;
       return manager.resumeSession(resumeConfig, id ? { id } : {});
     }
