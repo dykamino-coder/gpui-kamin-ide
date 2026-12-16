@@ -11,7 +11,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
   it('gates the first Codex MCP tool at the client hook before dispatch and retains post-tool ordering', async () => {
     const { getProjectSyncDir, getUserSyncDir } = await import('../sync/storage')
     const owner = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
-    const cwd = path.join(state.home, 'synthetic-hook-project')
+    const cwd = path.join(state.home, 'p') // Also embedded in the Windows session-directory name.
     const project = getProjectSyncDir(owner, cwd)
     const user = getUserSyncDir(owner)
     fs.mkdirSync(project, { recursive: true })
@@ -71,7 +71,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
     })
     try {
       const session = await createChat(a, { engine: 'codex', cwd, codexHookProtocol: 1 })
-      expect(session.type).toBe('session:created')
+      expect(session.type, session.message ?? session.error).toBe('session:created')
       const { getSession } = await import('./session-core')
       const current = getSession(session.sessionId)!
       const { listSession } = await import('../hooks/registry')
