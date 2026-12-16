@@ -49053,6 +49053,270 @@ init_host_compat();
 var import_path9 = __toESM(require("path"), 1);
 var import_crypto3 = require("crypto");
 
+// ../webview/shared/resume-not-found.ts
+var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
+
+// src/main/sync/sync-client.ts
+var import_fs5 = __toESM(require("fs"), 1);
+var import_path5 = __toESM(require("path"), 1);
+var import_os4 = __toESM(require("os"), 1);
+
+// src/main/sync/sync-publication.ts
+init_publication_budget();
+
+// ../server/src/shared/sync-namespace.ts
+var import_node_crypto3 = require("node:crypto");
+function tokenHash(token) {
+  return (0, import_node_crypto3.createHash)("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+// src/main/sync/sync-publication.ts
+function syncTarget(serverUrl, token) {
+  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
+  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
+}
+var DEBOUNCE_MS = 6e4;
+var published = /* @__PURE__ */ new Map();
+var inFlight = /* @__PURE__ */ new Map();
+var queued = /* @__PURE__ */ new Set();
+var sweepAt = 0;
+function resetSyncTimers() {
+  published.clear();
+  sweepAt = 0;
+}
+function publishSync(target, request) {
+  const { collect, projectPath, force } = request;
+  const user2 = projectPath === void 0;
+  const url = target.base + (user2 ? "/user" : "/project");
+  const key2 = user2 ? url : `${url}\0${projectPath}`;
+  const previous = inFlight.get(key2);
+  if (previous && (!force || queued.has(key2))) return previous;
+  const upload = async () => {
+    queued.delete(key2);
+    const now = performance.now();
+    if (now >= sweepAt) {
+      for (const [id, time] of published) if (now - time >= DEBOUNCE_MS) published.delete(id);
+      sweepAt = now + DEBOUNCE_MS;
+    }
+    const last = published.get(key2);
+    if (!force && last !== void 0 && now - last < DEBOUNCE_MS) return { ok: true, skipped: true };
+    published.delete(key2);
+    const budget = new PublicationBudget();
+    const data = await collect(budget);
+    const scope = user2 ? "User" : "Project";
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
+        body: budget.serialize(data),
+        signal: AbortSignal.timeout(1e4)
+      });
+      if (!resp.ok) return failure(`${scope} sync failed: ${resp.status} ${await resp.text()}`);
+      published.set(key2, now);
+      return { ok: true };
+    } catch (err) {
+      return failure(`${scope} sync error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  if (force) queued.add(key2);
+  const pending5 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
+  inFlight.set(key2, pending5);
+  return pending5.finally(() => {
+    if (inFlight.get(key2) === pending5) inFlight.delete(key2);
+  });
+}
+function failure(error) {
+  console.log(`[sync] ${error}`);
+  return { ok: false, error };
+}
+
+// src/main/sync/sync-client.ts
+init_plugin_snapshot();
+init_component_walk();
+init_component_resources();
+init_component_limits();
+function annotateWithClientPath(content, absClientPath) {
+  const marker = "<!-- bridge-sync -->";
+  if (content.includes(marker)) return content;
+  const footer = [
+    "",
+    "",
+    "---",
+    marker,
+    `**Bridge sync note:** This file was synced from the user's machine. The original path is:`,
+    "",
+    "```",
+    absClientPath,
+    "```",
+    "",
+    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
+    ""
+  ].join("\n");
+  return content + footer;
+}
+async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
+  const result = {};
+  await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
+    if (entry.isDirectory()) {
+      const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
+      for (const cand of candidates) {
+        const mdPath = import_path5.default.join(full, cand);
+        try {
+          const stat2 = await import_fs5.default.promises.stat(mdPath);
+          if (!stat2.isFile() || stat2.size > 1e5) break;
+          const raw = await componentText(mdPath, stat2);
+          if (raw === void 0) break;
+          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
+          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
+          break;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      return;
+    }
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      try {
+        const stat2 = await import_fs5.default.promises.stat(full);
+        if (stat2.size > 1e5) return;
+        const raw = await componentText(full, stat2);
+        if (raw === void 0) return;
+        const relative = import_path5.default.relative(baseDir, full).split(import_path5.default.sep).join("/");
+        result[relative] = annotateWithClientPath(raw, full);
+        componentSources[prefix + relative] = full;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+  });
+  const files2 = orderedFiles(result);
+  if (kind === "skills") await attachSkillResources(files2, componentSources, budget, prefix);
+  return files2;
+}
+async function safeReadFile(filePath) {
+  try {
+    return await import_fs5.default.promises.readFile(filePath, "utf-8");
+  } catch {
+    return void 0;
+  }
+}
+async function userData(budget) {
+  const claudeDir = import_path5.default.join(import_os4.default.homedir(), ".claude");
+  const componentSources = {};
+  const localSkills = readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const [skills, agents, commands8, plugins, settings2, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+    localSkills,
+    readEntrypointMd(import_path5.default.join(claudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path5.default.join(claudeDir, "commands"), "commands", componentSources),
+    buildPluginSnapshots(void 0, budget, localSkills),
+    safeReadFile(import_path5.default.join(claudeDir, "settings.json")),
+    safeReadFile(import_path5.default.join(claudeDir, "CLAUDE.md")),
+    safeReadFile(import_path5.default.join(claudeDir, "AGENTS.md")),
+    scopedToolHookPlugins(),
+    readEntrypointMd(import_path5.default.join(claudeDir, "rules"), "commands")
+  ]);
+  return {
+    skills,
+    rules,
+    agents,
+    commands: commands8,
+    plugins,
+    settings: settings2,
+    claudeMd,
+    agentsMd,
+    toolHookPlugins,
+    componentSources: orderedFiles(componentSources)
+  };
+}
+async function projectData(projectPath, budget) {
+  const dotClaudeDir = import_path5.default.join(projectPath, ".claude");
+  const componentSources = {};
+  const localSkills = readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const [
+    skills,
+    rules,
+    agents,
+    commands8,
+    settings2,
+    claudeMd,
+    dotClaudeMd,
+    claudeJson,
+    agentsMd,
+    dotAgentsMd,
+    toolHookPlugins,
+    plugins
+  ] = await Promise.all([
+    localSkills,
+    readEntrypointMd(import_path5.default.join(dotClaudeDir, "rules"), "commands"),
+    // rules: flat .md, treat like commands
+    readEntrypointMd(import_path5.default.join(dotClaudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path5.default.join(dotClaudeDir, "commands"), "commands", componentSources),
+    safeReadFile(import_path5.default.join(dotClaudeDir, "settings.json")),
+    safeReadFile(import_path5.default.join(projectPath, "CLAUDE.md")),
+    safeReadFile(import_path5.default.join(dotClaudeDir, "CLAUDE.md")),
+    safeReadFile(import_path5.default.join(projectPath, ".claude.json")),
+    safeReadFile(import_path5.default.join(projectPath, "AGENTS.md")),
+    safeReadFile(import_path5.default.join(dotClaudeDir, "AGENTS.md")),
+    scopedToolHookPlugins(projectPath),
+    buildPluginSnapshots(projectPath, budget, localSkills)
+  ]);
+  return {
+    componentSources: orderedFiles(componentSources),
+    skills,
+    rules,
+    agents,
+    commands: commands8,
+    settings: settings2,
+    claudeMd,
+    dotClaudeMd,
+    claudeJson,
+    agentsMd,
+    dotAgentsMd,
+    projectPath,
+    toolHookPlugins,
+    plugins
+  };
+}
+function syncUserData(serverUrl, token, options) {
+  return publishSync(syncTarget(serverUrl, token), { collect: userData, force: options?.force });
+}
+function syncProjectData(serverUrl, token, projectPath, options) {
+  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
+}
+async function refreshComponents(serverUrl, token, cwd) {
+  const uploads = [syncUserData(serverUrl, token, { force: true })];
+  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }));
+  for (const result of await Promise.all(uploads)) {
+    if (!result.ok) throw new Error(result.error ?? "Component publication failed");
+  }
+}
+
+// src/main/question-undelivered.ts
+var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
+function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
+  try {
+    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
+  } catch {
+  }
+}
+
+// node_modules/ws/wrapper.mjs
+var import_stream = __toESM(require_stream(), 1);
+var import_extension = __toESM(require_extension(), 1);
+var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
+var import_receiver = __toESM(require_receiver(), 1);
+var import_sender = __toESM(require_sender(), 1);
+var import_subprotocol = __toESM(require_subprotocol(), 1);
+var import_websocket = __toESM(require_websocket(), 1);
+var import_websocket_server = __toESM(require_websocket_server(), 1);
+var wrapper_default = import_websocket.default;
+
+// ../packages/client/transport/endpoint.ts
+function sessionEndpoint(serverUrl) {
+  const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+  return `${base}/ws/session`;
+}
+
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
 var CLOSE = "</bridge-context>";
@@ -49602,270 +49866,6 @@ function normalizeSubmissionFrame(value2) {
 }
 function serializeSubmissionFrame(value2) {
   return JSON.stringify(normalizeSubmissionFrame(value2));
-}
-
-// ../webview/shared/resume-not-found.ts
-var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
-
-// src/main/sync/sync-client.ts
-var import_fs5 = __toESM(require("fs"), 1);
-var import_path5 = __toESM(require("path"), 1);
-var import_os4 = __toESM(require("os"), 1);
-
-// src/main/sync/sync-publication.ts
-init_publication_budget();
-
-// ../server/src/shared/sync-namespace.ts
-var import_node_crypto3 = require("node:crypto");
-function tokenHash(token) {
-  return (0, import_node_crypto3.createHash)("sha256").update(token).digest("hex").slice(0, 16);
-}
-
-// src/main/sync/sync-publication.ts
-function syncTarget(serverUrl, token) {
-  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
-  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
-}
-var DEBOUNCE_MS = 6e4;
-var published = /* @__PURE__ */ new Map();
-var inFlight = /* @__PURE__ */ new Map();
-var queued = /* @__PURE__ */ new Set();
-var sweepAt = 0;
-function resetSyncTimers() {
-  published.clear();
-  sweepAt = 0;
-}
-function publishSync(target, request) {
-  const { collect, projectPath, force } = request;
-  const user2 = projectPath === void 0;
-  const url = target.base + (user2 ? "/user" : "/project");
-  const key2 = user2 ? url : `${url}\0${projectPath}`;
-  const previous = inFlight.get(key2);
-  if (previous && (!force || queued.has(key2))) return previous;
-  const upload = async () => {
-    queued.delete(key2);
-    const now = performance.now();
-    if (now >= sweepAt) {
-      for (const [id, time] of published) if (now - time >= DEBOUNCE_MS) published.delete(id);
-      sweepAt = now + DEBOUNCE_MS;
-    }
-    const last = published.get(key2);
-    if (!force && last !== void 0 && now - last < DEBOUNCE_MS) return { ok: true, skipped: true };
-    published.delete(key2);
-    const budget = new PublicationBudget();
-    const data = await collect(budget);
-    const scope = user2 ? "User" : "Project";
-    try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
-        body: budget.serialize(data),
-        signal: AbortSignal.timeout(1e4)
-      });
-      if (!resp.ok) return failure(`${scope} sync failed: ${resp.status} ${await resp.text()}`);
-      published.set(key2, now);
-      return { ok: true };
-    } catch (err) {
-      return failure(`${scope} sync error: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
-  if (force) queued.add(key2);
-  const pending5 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
-  inFlight.set(key2, pending5);
-  return pending5.finally(() => {
-    if (inFlight.get(key2) === pending5) inFlight.delete(key2);
-  });
-}
-function failure(error) {
-  console.log(`[sync] ${error}`);
-  return { ok: false, error };
-}
-
-// src/main/sync/sync-client.ts
-init_plugin_snapshot();
-init_component_walk();
-init_component_resources();
-init_component_limits();
-function annotateWithClientPath(content, absClientPath) {
-  const marker = "<!-- bridge-sync -->";
-  if (content.includes(marker)) return content;
-  const footer = [
-    "",
-    "",
-    "---",
-    marker,
-    `**Bridge sync note:** This file was synced from the user's machine. The original path is:`,
-    "",
-    "```",
-    absClientPath,
-    "```",
-    "",
-    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
-    ""
-  ].join("\n");
-  return content + footer;
-}
-async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
-  const result = {};
-  await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
-    if (entry.isDirectory()) {
-      const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
-      for (const cand of candidates) {
-        const mdPath = import_path5.default.join(full, cand);
-        try {
-          const stat2 = await import_fs5.default.promises.stat(mdPath);
-          if (!stat2.isFile() || stat2.size > 1e5) break;
-          const raw = await componentText(mdPath, stat2);
-          if (raw === void 0) break;
-          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
-          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
-          break;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
-      }
-      return;
-    }
-    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
-      try {
-        const stat2 = await import_fs5.default.promises.stat(full);
-        if (stat2.size > 1e5) return;
-        const raw = await componentText(full, stat2);
-        if (raw === void 0) return;
-        const relative = import_path5.default.relative(baseDir, full).split(import_path5.default.sep).join("/");
-        result[relative] = annotateWithClientPath(raw, full);
-        componentSources[prefix + relative] = full;
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-    }
-  });
-  const files2 = orderedFiles(result);
-  if (kind === "skills") await attachSkillResources(files2, componentSources, budget, prefix);
-  return files2;
-}
-async function safeReadFile(filePath) {
-  try {
-    return await import_fs5.default.promises.readFile(filePath, "utf-8");
-  } catch {
-    return void 0;
-  }
-}
-async function userData(budget) {
-  const claudeDir = import_path5.default.join(import_os4.default.homedir(), ".claude");
-  const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
-  const [skills, agents, commands8, plugins, settings2, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
-    localSkills,
-    readEntrypointMd(import_path5.default.join(claudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(claudeDir, "commands"), "commands", componentSources),
-    buildPluginSnapshots(void 0, budget, localSkills),
-    safeReadFile(import_path5.default.join(claudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(claudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(claudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(),
-    readEntrypointMd(import_path5.default.join(claudeDir, "rules"), "commands")
-  ]);
-  return {
-    skills,
-    rules,
-    agents,
-    commands: commands8,
-    plugins,
-    settings: settings2,
-    claudeMd,
-    agentsMd,
-    toolHookPlugins,
-    componentSources: orderedFiles(componentSources)
-  };
-}
-async function projectData(projectPath, budget) {
-  const dotClaudeDir = import_path5.default.join(projectPath, ".claude");
-  const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
-  const [
-    skills,
-    rules,
-    agents,
-    commands8,
-    settings2,
-    claudeMd,
-    dotClaudeMd,
-    claudeJson,
-    agentsMd,
-    dotAgentsMd,
-    toolHookPlugins,
-    plugins
-  ] = await Promise.all([
-    localSkills,
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "rules"), "commands"),
-    // rules: flat .md, treat like commands
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "commands"), "commands", componentSources),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(projectPath, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(projectPath, ".claude.json")),
-    safeReadFile(import_path5.default.join(projectPath, "AGENTS.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(projectPath),
-    buildPluginSnapshots(projectPath, budget, localSkills)
-  ]);
-  return {
-    componentSources: orderedFiles(componentSources),
-    skills,
-    rules,
-    agents,
-    commands: commands8,
-    settings: settings2,
-    claudeMd,
-    dotClaudeMd,
-    claudeJson,
-    agentsMd,
-    dotAgentsMd,
-    projectPath,
-    toolHookPlugins,
-    plugins
-  };
-}
-function syncUserData(serverUrl, token, options) {
-  return publishSync(syncTarget(serverUrl, token), { collect: userData, force: options?.force });
-}
-function syncProjectData(serverUrl, token, projectPath, options) {
-  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
-}
-async function refreshComponents(serverUrl, token, cwd) {
-  const uploads = [syncUserData(serverUrl, token, { force: true })];
-  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }));
-  for (const result of await Promise.all(uploads)) {
-    if (!result.ok) throw new Error(result.error ?? "Component publication failed");
-  }
-}
-
-// src/main/question-undelivered.ts
-var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-
-// node_modules/ws/wrapper.mjs
-var import_stream = __toESM(require_stream(), 1);
-var import_extension = __toESM(require_extension(), 1);
-var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
-var import_receiver = __toESM(require_receiver(), 1);
-var import_sender = __toESM(require_sender(), 1);
-var import_subprotocol = __toESM(require_subprotocol(), 1);
-var import_websocket = __toESM(require_websocket(), 1);
-var import_websocket_server = __toESM(require_websocket_server(), 1);
-var wrapper_default = import_websocket.default;
-
-// ../packages/client/transport/endpoint.ts
-function sessionEndpoint(serverUrl) {
-  const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-  return `${base}/ws/session`;
 }
 
 // ../packages/client/transport/frames.ts
@@ -56701,9 +56701,7 @@ var ConnectionManager = class _ConnectionManager {
   /** Send a raw JSON message (for server commands like session:delete-data) */
   sendRaw(msg) {
     if (this.identityHold && !["session:create", "session:resume", "session:end"].includes(String(msg.type))) return;
-    if (this.ws?.readyState === wrapper_default.OPEN) {
-      this.ws.send(serializeSubmissionFrame(msg));
-    }
+    this.link.send(msg);
   }
   /** Update internal state and notify renderer via IPC. */
   setState(state) {
