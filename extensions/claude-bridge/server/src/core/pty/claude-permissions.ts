@@ -24,9 +24,16 @@ import { notePlanMode } from './plan-approval'
 const observed = new WeakMap<PtySession, { mode: string; id: string }>()
 // Capture actual launch arguments once; launchConfig later holds pending requests.
 const launched = new WeakMap<PtySession, string>()
+/** Processes whose launch put Bypass in the CLI's own mode cycle. */
+const bypassLaunched = new WeakSet<PtySession>()
 export function noteLaunchedClaudeMode(session: PtySession, args?: readonly string[]): void {
   const previous = observed.get(session)?.mode ?? launched.get(session)
   let mode = session.launchConfig?.claudePermissionMode ?? 'bypassPermissions'
+  const bypass = args
+    ? args.some((arg) => /^--(allow-)?dangerously-skip-permissions$/.test(arg))
+    : mode === 'bypassPermissions'
+  if (bypass) bypassLaunched.add(session)
+  else bypassLaunched.delete(session)
   if (args) {
     // The effective mode is the last permission flag the CLI receives, including
     // a --permission-mode from extra arguments after the default bypass flag.
@@ -52,6 +59,14 @@ export function noteClaudeModeSet(session: PtySession, payload: HookInputPayload
 /** The mode Claude was started with (its launch arguments). */
 export function launchedClaudeMode(session: PtySession): string | undefined {
   return launched.get(session)
+}
+export const claudeBypassLaunched = (session: PtySession): boolean => bypassLaunched.has(session)
+/** The CLI's screen shows `mode` for the running conversation (claude-mode-switch.ts). */
+export function noteClaudeScreenMode(session: PtySession, mode: string): void {
+  if (session.teardown || session.isSubAgent || observedClaudeMode(session) === mode) return
+  const id =
+    (session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId) ?? pristineIds.get(session)
+  if (id) adoptClaudeMode(session, mode, id)
 }
 // SessionStart is the native CLI's prompt-ready signal before a transcript exists.
 const pristineIds = new WeakMap<PtySession, string>()
@@ -116,8 +131,11 @@ export function observeClaudePermission(session: PtySession, payload: HookInputP
     return
   const nativeId = session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId
   if (!payload.session_id || (nativeId && payload.session_id !== nativeId)) return
+  adoptClaudeMode(session, mode, payload.session_id)
+}
+function adoptClaudeMode(session: PtySession, mode: string, id: string): void {
   const previous = observed.get(session)?.mode ?? launched.get(session)
-  observed.set(session, { mode, id: payload.session_id })
+  observed.set(session, { mode, id })
   notePlanMode(session, previous, mode)
   publishClaudePermissions(session)
 }
