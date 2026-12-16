@@ -73,26 +73,6 @@ export function reportListenerError(error: unknown): void {
   console.error(`[Bridge] a session listener failed: ${describe(error)}`)
 }
 
-const FINAL = new Set(['read', 'cancelled', 'fallback'])
-
-/** The final receipt of `id` (read, cancelled, fallback or a refusal). */
-export function untilFinal<R extends { id: string; state?: string; rejected?: unknown }>(
-  rows: Channel<R>,
-  id: string,
-  timeoutMs: number,
-): Promise<R> {
-  const final = (row?: R) => row?.id === id && (FINAL.has(row.state ?? '') || !!row.rejected)
-  return untilState<R | undefined, R>({
-    current: () => undefined,
-    subscribe: (listener) => rows.on(listener),
-    timeoutMs,
-    what: `final receipt for ${id}`,
-    accept: (row) => (final(row) ? row : undefined),
-    hopeless: () => false,
-    reason: () => undefined,
-  })
-}
-
 /** A transport error for people: its message, never its object. */
 export function describe(error: unknown): string {
   if (error instanceof Error) return error.message
