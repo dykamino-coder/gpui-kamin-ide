@@ -10,7 +10,7 @@ export type AgentEngine = KnownAgentEngine | (string & {})
  *  menus from these instead of naming engines. */
 export interface AgentEngineInfo {
   /** Dashboard product mark; missing on older servers. */
-  brandIcon?: import('./engine-icons').EngineBrandIcon
+  brandIcon?: import('./engine-icons.js').EngineBrandIcon
   id: AgentEngine
   name: string
   /** Font Awesome icon (`fa-…`). */

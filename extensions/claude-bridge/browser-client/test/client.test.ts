@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createBridgeClient, type AgentEngine } from '../src/index'
-import { RECONNECT_BASE_MS } from '@kamin/bridge-client'
+import { RECONNECT_BASE_MS } from '@kamin/bridge-client/transport/policy'
 import { event, fakeHost, options } from './fake-host'
 
 // The first retry of the shared reconnect policy, and a little more.

@@ -63,3 +63,8 @@ export function sessionHelp(commands: SlashCommand[]): string {
     'Open the terminal for interactive CLI help and terminal key bindings.',
   ].join('\n')
 }
+
+/** The help card of one engine with the conversation's user commands. */
+export function sessionHelpCard(info: AgentEngineInfo, skills: SkillRow[]): string {
+  return sessionHelp(chatCommands(info, skillCommands(skills)))
+}

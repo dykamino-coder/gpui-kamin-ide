@@ -7,7 +7,7 @@ import {
   SESSION_TAKEN_CLOSE_CODE,
   SESSION_TAKEN_NOTICE,
   stickyRefusal,
-} from '@kamin/bridge-client'
+} from '@kamin/bridge-client/host'
 import { ConnectionManager } from './connection-manager'
 
 // BR-05B: a tab refused at the per-token session limit kept retrying with only

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mkdtempSync, promises as fs, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { TranscriptDownload } from './transcript-download'
+import '@kamin/bridge-client/node'
+import { TranscriptDownload } from '@kamin/bridge-client/host/transcript-download'
 
 let dir: string
 let target: string

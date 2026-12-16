@@ -16,7 +16,7 @@ import {
 } from '@kamin/bridge-client/host'
 import type { PermissionDecision } from '../../shared/types'
 import { OutputTail, PREVIEW_LIMIT } from '../mcp/tools/shell-output-tail'
-import { mcpDiagnostic } from './mcp-diagnostics'
+import { mcpDiagnostic } from '@kamin/bridge-client/node'
 import type { McpOutcome } from './mcp-result-outbox'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import type { ToolCallContext } from '../mcp/tool-context'

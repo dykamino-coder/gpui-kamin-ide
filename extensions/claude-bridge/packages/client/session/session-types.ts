@@ -14,7 +14,7 @@ export interface SessionState {
   status: SessionStatus
   sessionId?: string
   /** Human-readable reason of `error`, or of the last disconnect. */
-  error?: string
+  error?: string | undefined
   /** Set while the session waits for the shell (see SessionRefusal). */
   refusal?: SessionRefusal
   closeCode?: number
@@ -31,7 +31,7 @@ export interface BridgeSessionOptions {
   cwd: string
   /** Resume this conversation instead of creating a chat. */
   conversationId?: string
-  engine?: string
+  engine?: string | undefined
   model?: string
   /** Transport; default: the standard WebSocket of the runtime. */
   socket?: SocketFactory

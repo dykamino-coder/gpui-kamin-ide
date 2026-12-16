@@ -1,7 +1,7 @@
-import type { ChatHistoryStore } from './chat-history-store'
-import { REPLAY_TAIL_MAX } from '../session/chat-replay-window'
-import { MAX_ENTRIES_PER_IPC } from './jsonl-batcher'
-import { LiveStreamCache } from './live-stream-cache'
+import type { ChatHistoryStore } from './chat-history-store.js'
+import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
+import { MAX_ENTRIES_PER_IPC } from './jsonl-batcher.js'
+import { LiveStreamCache } from './live-stream-cache.js'
 const REPLAY_FRAME_ENTRIES = 150
 
 export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): {

@@ -30,8 +30,8 @@ export interface PendingMcpExecution {
   preparation?: boolean
   toolName: string
   input: Record<string, unknown>
-  taskOwner?: string
-  executorId?: string
+  taskOwner?: string | undefined
+  executorId?: string | undefined
   controller?: CallController
   output?: CallOutput
 }
@@ -68,7 +68,7 @@ export interface McpToolsPort {
 export interface McpExecuteOptions {
   tabId: string
   todos: unknown
-  checkTaskChanges?: (ids: string[], createdIds: string[]) => Promise<string | undefined>
+  checkTaskChanges?: ((ids: string[], createdIds: string[]) => Promise<string | undefined>) | undefined
   availableTools: readonly string[] | undefined
   cwd: string | undefined
   signal: CallSignal
@@ -76,7 +76,7 @@ export interface McpExecuteOptions {
   taskDeadlineMs: number | undefined
   shellOwner: string | undefined
   serverSkillCatalog: boolean
-  onProgress?: () => void
+  onProgress?: (() => void) | undefined
   onOutput: (chunk: string) => void
 }
 

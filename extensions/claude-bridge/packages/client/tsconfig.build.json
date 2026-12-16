@@ -1,0 +1,19 @@
+{
+  // The packed package: the public entry only, as ESM with declarations in
+  // dist/. `@kamin/bridge-submissions` stays an import of its own packed
+  // package (built first). Run by scripts/pack.mjs.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": false,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": ".",
+    "paths": {
+      "@kamin/bridge-submissions": ["../submission-contract/dist/index.d.ts"]
+    }
+  },
+  "files": ["index.ts", "runtime.d.ts"],
+  "include": []
+}

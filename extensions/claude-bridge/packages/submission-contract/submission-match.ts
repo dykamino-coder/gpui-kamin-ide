@@ -4,7 +4,7 @@ import { isMainTranscriptRow, mainPromptText, normalizePrompt as norm, type Tran
 export interface LocalQueueItem {
   id: string
   uuid?: string
-  engine?: string
+  engine?: string | undefined
   content: string
   enqueuedAt: number
   /** РўРѕР»СЊРєРѕ СЃС‚СЂРѕРєРё РїРѕСЃР»Рµ СЌС‚РѕР№ РїРѕР·РёС†РёРё РјРѕРіСѓС‚ РїРѕРґС‚РІРµСЂРґРёС‚СЊ РѕС‚РїСЂР°РІРєСѓ. */

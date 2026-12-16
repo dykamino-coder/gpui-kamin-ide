@@ -42,7 +42,7 @@ export interface RelaySignal {
 interface Link {
   socket: RelaySocket
   supported: boolean
-  sessionId?: string
+  sessionId?: string | undefined
   pending: Map<string, (answer: RelayAnswer) => void>
 }
 

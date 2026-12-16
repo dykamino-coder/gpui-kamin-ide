@@ -19,8 +19,8 @@ export interface McpCall {
 
 /** The result of a call, sent back as `mcp:response` or `mcp:denied`. */
 export type McpOutcome =
-  | { type: 'mcp:response'; requestId: string; result: unknown; taskOwner?: string; executorId?: string }
-  | { type: 'mcp:denied'; requestId: string; reason: string; taskOwner?: string; executorId?: string }
+  | { type: 'mcp:response'; requestId: string; result: unknown; taskOwner?: string; executorId?: string | undefined }
+  | { type: 'mcp:denied'; requestId: string; reason: string; taskOwner?: string; executorId?: string | undefined }
 
 /** How a call ended, for the host's activity view. */
 export type McpEnding<O> = O | { status: 'denied' | 'failed'; result: string }

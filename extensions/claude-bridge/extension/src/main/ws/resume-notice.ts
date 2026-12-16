@@ -2,7 +2,7 @@
 // silently rebinding it (INC-2026-0070). Non-blocking: auto-reconnect (unless
 // parked) keeps resuming meanwhile. Owned by the tab's resume episode: it
 // closes when the resume succeeds, when the user decides in the tab, or with the tab.
-import type { IdentityChoice } from '@kamin/bridge-client'
+import type { IdentityChoice } from '@kamin/bridge-client/host'
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 
 const NEW = 'Start new conversation'

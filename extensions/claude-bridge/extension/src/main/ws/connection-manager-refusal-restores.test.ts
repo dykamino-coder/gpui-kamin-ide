@@ -3,7 +3,7 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './connection-manager'
-import { MAX_REFUSAL_RESTORES } from './refusal-restores'
+import { MAX_REFUSAL_RESTORES } from '@kamin/bridge-client/host'
 
 // A refused message must come back to a composer with its attachments even when
 // the view that sent it is gone (reloaded) by the time the refusal arrives. The

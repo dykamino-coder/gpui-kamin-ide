@@ -1,3 +1,4 @@
+import { byteLength } from './transcript-storage.js'
 /** Максимальный допустимый разрыв между курсором и началом append-батча.
  *  Живой хвост примыкает к курсору с точностью до пропущенных torn-строк
  *  (байты); больший разрыв = out-of-order реплей, который зеркалу нельзя. */
@@ -10,8 +11,8 @@ export const MAX_APPEND_GAP_BYTES = 256 * 1024
  *  older uuid failed that proof on nearly every live reconnect. */
 export function uuidProof(
   records: readonly { _pos?: number; uuid?: string }[],
-  previous?: { lastUuid?: string; lastPos?: number } | null,
-): { lastUuid?: string; lastPos?: number } {
+  previous?: { lastUuid?: string | undefined; lastPos?: number | undefined } | null,
+): { lastUuid?: string | undefined; lastPos?: number | undefined } {
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i]!
     if (r.uuid && typeof r._pos === 'number') return { lastUuid: r.uuid, lastPos: r._pos }
@@ -27,7 +28,7 @@ export function contiguous<T extends { _pos?: number; _posEnd?: number }>(sorted
   for (const r of sorted) {
     if (r._pos! - end > MAX_APPEND_GAP_BYTES) break
     out.push(r)
-    end = r._posEnd ?? r._pos! + Buffer.byteLength(JSON.stringify(r)) + 1
+    end = r._posEnd ?? r._pos! + byteLength(JSON.stringify(r)) + 1
   }
   return out
 }
@@ -39,8 +40,8 @@ export interface MirrorCursor {
   pos: number
   /** uuid of the last record — a second, independent check that the server's
    *  view and ours agree at that offset. */
-  lastUuid?: string
-  lastPos?: number
+  lastUuid?: string | undefined
+  lastPos?: number | undefined
 }
 
 // v3 preserves physical file order. Older timestamp-sorted mirrors cannot be

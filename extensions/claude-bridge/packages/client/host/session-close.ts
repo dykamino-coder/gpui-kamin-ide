@@ -1,4 +1,4 @@
-import WebSocket from 'ws'
+import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
 
 const closing = new Set<() => void>()
 
@@ -7,11 +7,19 @@ export function closeSessionEndTransports(): void {
   for (const close of [...closing]) close()
 }
 
-type Socket = Pick<WebSocket, 'readyState' | 'send' | 'close' | 'on' | 'removeAllListeners'>
+/** The part of a Node `ws` socket the session end listens on. */
+export interface ClosingSocket {
+  readonly readyState: number
+  send(text: string): void
+  close(): void
+  on(event: 'error' | 'close', listener: () => void): unknown
+  on(event: 'message', listener: (raw: { toString(): string }) => void): unknown
+  removeAllListeners(): unknown
+}
 
 /** The server's session owns completion. No client grace timer cuts off a hook. */
 export function waitForSessionClosed(
-  sock: Socket,
+  sock: ClosingSocket,
   runHook: (msg: unknown, send: (reply: unknown) => void) => Promise<void>,
   onMessage: (msg: unknown) => void = () => {},
   onClosed: () => void = () => {},
@@ -23,15 +31,15 @@ export function waitForSessionClosed(
     closed = true
     closing.delete(finish)
     onClosed()
-    if (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING) sock.close()
+    if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close()
   }
   const send = (reply: unknown) => {
-    if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(reply))
+    if (sock.readyState === SOCKET_OPEN) sock.send(JSON.stringify(reply))
   }
   sock.removeAllListeners()
   sock.on('error', finish)
   sock.on('close', finish)
-  sock.on('message', (raw: WebSocket.RawData) => {
+  sock.on('message', (raw) => {
     if (closed) return
     let msg: { type?: string; sessionId?: string }
     try { msg = JSON.parse(raw.toString()) as typeof msg } catch { return }

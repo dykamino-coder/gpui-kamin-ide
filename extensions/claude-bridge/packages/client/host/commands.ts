@@ -31,8 +31,8 @@ export interface LocalShells<R extends CommandRow, S extends { id: string; hidde
 const KEPT_ON_CLEAR = ['running', 'stopping', 'disconnected', 'indeterminate']
 
 export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFromCommands?: boolean }> {
-  private remote?: CommandSnapshotOf<R>
-  private published?: CommandSnapshotOf<R>
+  private remote?: CommandSnapshotOf<R> | undefined
+  private published?: CommandSnapshotOf<R> | undefined
   private sessionId = ''
   private readonly offShells: () => void
 
