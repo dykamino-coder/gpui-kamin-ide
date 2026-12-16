@@ -1372,13 +1372,13 @@ var require_directives = __commonJS({
               onError(0, "%YAML directive should contain exactly one part");
               return false;
             }
-            const [version] = parts;
-            if (version === "1.1" || version === "1.2") {
-              this.yaml.version = version;
+            const [version2] = parts;
+            if (version2 === "1.1" || version2 === "1.2") {
+              this.yaml.version = version2;
               return true;
             } else {
-              const isValid = /^\d+\.\d+$/.test(version);
-              onError(6, `Unsupported YAML version ${version}`, isValid);
+              const isValid = /^\d+\.\d+$/.test(version2);
+              onError(6, `Unsupported YAML version ${version2}`, isValid);
               return false;
             }
           }
@@ -4480,14 +4480,14 @@ var require_Document = __commonJS({
           version: "1.2"
         }, options);
         this.options = opt;
-        let { version } = opt;
+        let { version: version2 } = opt;
         if (options?._directives) {
           this.directives = options._directives.atDocument();
           if (this.directives.yaml.explicit)
-            version = this.directives.yaml.version;
+            version2 = this.directives.yaml.version;
         } else
-          this.directives = new directives.Directives({ version });
-        this.setSchema(version, options);
+          this.directives = new directives.Directives({ version: version2 });
+        this.setSchema(version2, options);
         this.contents = value2 === void 0 ? null : this.createNode(value2, _replacer, options);
       }
       /**
@@ -4667,11 +4667,11 @@ var require_Document = __commonJS({
        *
        * Overrides all previously set schema options.
        */
-      setSchema(version, options = {}) {
-        if (typeof version === "number")
-          version = String(version);
+      setSchema(version2, options = {}) {
+        if (typeof version2 === "number")
+          version2 = String(version2);
         let opt;
-        switch (version) {
+        switch (version2) {
           case "1.1":
             if (this.directives)
               this.directives.yaml.version = "1.1";
@@ -4682,9 +4682,9 @@ var require_Document = __commonJS({
           case "1.2":
           case "next":
             if (this.directives)
-              this.directives.yaml.version = version;
+              this.directives.yaml.version = version2;
             else
-              this.directives = new directives.Directives({ version });
+              this.directives = new directives.Directives({ version: version2 });
             opt = { resolveKnownTags: true, schema: "core" };
             break;
           case null:
@@ -4693,7 +4693,7 @@ var require_Document = __commonJS({
             opt = null;
             break;
           default: {
-            const sv = JSON.stringify(version);
+            const sv = JSON.stringify(version2);
             throw new Error(`Expected '1.1', '1.2' or null as first argument, but found: ${sv}`);
           }
         }
@@ -8624,8 +8624,8 @@ function pluginSkillRefs(root, manifest) {
   return skillsRefs;
 }
 function pluginNameFromId(pluginId) {
-  const at = pluginId.lastIndexOf("@");
-  return at > 0 ? pluginId.slice(0, at) : pluginId;
+  const at2 = pluginId.lastIndexOf("@");
+  return at2 > 0 ? pluginId.slice(0, at2) : pluginId;
 }
 function assertUniqueEnabledPluginNames(pluginIds) {
   const byName = /* @__PURE__ */ new Map();
@@ -8738,9 +8738,9 @@ function loadPluginOptions(pluginId) {
     const installed2 = JSON.parse(import_fs.default.readFileSync(installedPath, "utf-8"));
     const root = installed2?.plugins?.[pluginId]?.[0]?.installPath;
     if (typeof root === "string") {
-      const at = pluginId.lastIndexOf("@");
-      const pluginName = at > 0 ? pluginId.slice(0, at) : pluginId;
-      const marketplace = at > 0 ? pluginId.slice(at + 1) : "";
+      const at2 = pluginId.lastIndexOf("@");
+      const pluginName = at2 > 0 ? pluginId.slice(0, at2) : pluginId;
+      const marketplace = at2 > 0 ? pluginId.slice(at2 + 1) : "";
       const schema = readEffectivePluginManifestSync(root, pluginName, marketplace).userConfig;
       if (schema && typeof schema === "object" && !Array.isArray(schema)) {
         for (const [key2, spec] of Object.entries(schema)) {
@@ -9413,6 +9413,7 @@ function shellTimeoutMs(timeout, deadline, now = Date.now()) {
 var SHELL_DEFAULT_MS, SHELL_MAX_MS;
 var init_shell_limits = __esm({
   "../packages/contracts/shell-limits.ts"() {
+    "use strict";
     SHELL_DEFAULT_MS = 25 * 6e4;
     SHELL_MAX_MS = 30 * 6e4;
   }
@@ -13291,9 +13292,9 @@ var require_extension = __commonJS({
         return configurations.map((params) => {
           return [extension2].concat(
             Object.keys(params).map((k) => {
-              let values = params[k];
-              if (!Array.isArray(values)) values = [values];
-              return values.map((v) => v === true ? k : `${k}=${v}`).join("; ");
+              let values2 = params[k];
+              if (!Array.isArray(values2)) values2 = [values2];
+              return values2.map((v) => v === true ? k : `${k}=${v}`).join("; ");
             })
           ).join("; ");
         }).join(", ");
@@ -14593,7 +14594,7 @@ var require_websocket_server = __commonJS({
         socket.on("error", socketOnError);
         const key2 = req.headers["sec-websocket-key"];
         const upgrade = req.headers.upgrade;
-        const version = +req.headers["sec-websocket-version"];
+        const version2 = +req.headers["sec-websocket-version"];
         if (req.method !== "GET") {
           const message = "Invalid HTTP method";
           abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
@@ -14609,7 +14610,7 @@ var require_websocket_server = __commonJS({
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
           return;
         }
-        if (version !== 13 && version !== 8) {
+        if (version2 !== 13 && version2 !== 8) {
           const message = "Missing or invalid Sec-WebSocket-Version header";
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
             "Sec-WebSocket-Version": "13, 8"
@@ -14653,7 +14654,7 @@ var require_websocket_server = __commonJS({
         }
         if (this.options.verifyClient) {
           const info = {
-            origin: req.headers[`${version === 8 ? "sec-websocket-origin" : "origin"}`],
+            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
             secure: !!(req.socket.authorized || req.socket.encrypted),
             req
           };
@@ -17915,7 +17916,7 @@ function lineWindow(source, offset, limit) {
     more: true,
     total: () => {
       let count = shown + 1;
-      for (let at = text2.indexOf("\n", rest); at >= 0; at = text2.indexOf("\n", at + 1)) count++;
+      for (let at2 = text2.indexOf("\n", rest); at2 >= 0; at2 = text2.indexOf("\n", at2 + 1)) count++;
       return count;
     }
   };
@@ -19015,8 +19016,8 @@ function paths(data, end, limit) {
   if (!batch.includes("")) return batch;
   const files2 = [];
   for (let start = 0; start < text2.length && files2.length < limit; ) {
-    const at = text2.indexOf("\0", start);
-    const stop = at < 0 ? text2.length : at;
+    const at2 = text2.indexOf("\0", start);
+    const stop = at2 < 0 ? text2.length : at2;
     if (stop > start) files2.push(text2.slice(start, stop));
     start = stop + 1;
   }
@@ -21158,11 +21159,11 @@ var require_parse2 = __commonJS({
       return value2.replace(/\\(.)/g, "$1");
     };
     var hasRepeatedCharPrefixOverlap = (branches) => {
-      const values = branches.map(normalizeSimpleBranch).filter(Boolean);
-      for (let i = 0; i < values.length; i++) {
-        for (let j = i + 1; j < values.length; j++) {
-          const a = values[i];
-          const b = values[j];
+      const values2 = branches.map(normalizeSimpleBranch).filter(Boolean);
+      for (let i = 0; i < values2.length; i++) {
+        for (let j = i + 1; j < values2.length; j++) {
+          const a = values2[i];
+          const b = values2[j];
           const char = a[0];
           if (!char || a !== char.repeat(a.length) || b !== char.repeat(b.length)) {
             continue;
@@ -25555,10 +25556,10 @@ function rankLiteral(regex, newest, expired) {
     scratch ??= Buffer.allocUnsafe(SLICE_BYTES + 1);
     const { bytes, mtime } = readWithinBudget(file, remaining, scratch);
     if (!bytes.subarray(0, 8192).includes(0)) {
-      const at = needle ? bytes.indexOf(needle) : 0;
-      if (at >= 0) {
+      const at2 = needle ? bytes.indexOf(needle) : 0;
+      if (at2 >= 0) {
         regex.lastIndex = 0;
-        const text2 = needle ? bytes.toString("utf8", at, at + needle.length) : bytes.toString("utf8");
+        const text2 = needle ? bytes.toString("utf8", at2, at2 + needle.length) : bytes.toString("utf8");
         if (regex.test(text2) && !expired()) newest.add(file, mtime);
       }
     }
@@ -25717,9 +25718,9 @@ async function* scanBatches(file, size, literal, signal, turn) {
     if (total > MAX_READ_BYTES) throw new Error("File grew past the fallback read limit");
     if (needle) {
       const block = buffer.subarray(0, length);
-      const at = block.indexOf(needle);
-      if (at !== -1) {
-        yield [block.toString("utf8", at, at + needle.length)];
+      const at2 = block.indexOf(needle);
+      if (at2 !== -1) {
+        yield [block.toString("utf8", at2, at2 + needle.length)];
         return;
       }
       carry = Math.min(needle.length - 1, length);
@@ -42712,9 +42713,9 @@ var require_DOMImplementation = __commonJS({
       // HTML
     };
     DOMImplementation.prototype = {
-      hasFeature: function hasFeature(feature, version) {
+      hasFeature: function hasFeature(feature, version2) {
         var f = supportedFeatures[(feature || "").toLowerCase()];
-        return f && f[version || ""] || false;
+        return f && f[version2 || ""] || false;
       },
       createDocumentType: function createDocumentType(qualifiedName, publicId, systemId) {
         if (!xml.isValidQName(qualifiedName)) utils.InvalidCharacterError();
@@ -44887,8 +44888,8 @@ var init_plugin_lsp_documents = __esm({
         const previous = this.docs.get(uri);
         if (previous) this.docs.delete(uri);
         if (!previous) {
-          const version = ++this.version;
-          this.docs.set(uri, { key: key2, length, version });
+          const version2 = ++this.version;
+          this.docs.set(uri, { key: key2, length, version: version2 });
           for (const [oldest] of this.docs) {
             if (this.docs.size <= this.cap) break;
             this.docs.delete(oldest);
@@ -44896,12 +44897,12 @@ var init_plugin_lsp_documents = __esm({
             this.settle(oldest, false);
             out.push({ method: "textDocument/didClose", params: { textDocument: { uri: oldest } } });
           }
-          out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version, text: content } } });
+          out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version: version2, text: content } } });
         } else if (previous.length !== length || previous.key !== key2) {
-          const version = ++this.version;
-          this.docs.set(uri, { key: key2, length, version });
+          const version2 = ++this.version;
+          this.docs.set(uri, { key: key2, length, version: version2 });
           this.published.delete(uri);
-          out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version }, contentChanges: [{ text: content }] } });
+          out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version: version2 }, contentChanges: [{ text: content }] } });
         } else {
           this.docs.set(uri, previous);
         }
@@ -44909,9 +44910,9 @@ var init_plugin_lsp_documents = __esm({
       }
       // Servers may omit the version. A versioned report belongs only to its
       // matching snapshot, even if the latest analysis has already completed.
-      setDiagnostics(uri, diagnostics, version) {
+      setDiagnostics(uri, diagnostics, version2) {
         const doc = this.docs.get(uri);
-        if (!doc || version !== void 0 && version !== doc.version) return;
+        if (!doc || version2 !== void 0 && version2 !== doc.version) return;
         this.published.set(uri, diagnostics);
         this.settle(uri, true);
       }
@@ -45672,11 +45673,11 @@ async function queryProviders(providers, signal, collect = false) {
         timer = setTimeout(() => interrupt(new Error("LSP provider timed out after 15 seconds")), LSP_TIMEOUT_MS);
       });
       signal?.addEventListener("abort", cancel, { once: true });
-      const values = await Promise.race([interrupted, provider(controller.signal)]);
+      const values2 = await Promise.race([interrupted, provider(controller.signal)]);
       signal?.throwIfAborted();
-      if (values?.length) {
-        if (!collect) return { values, errors: [] };
-        combined = combined.length ? combined.concat(values) : values;
+      if (values2?.length) {
+        if (!collect) return { values: values2, errors: [] };
+        combined = combined.length ? combined.concat(values2) : values2;
       }
     } catch (error) {
       if (signal?.aborted) return { values: [], errors: [String(signal.reason ?? "LSP request cancelled")] };
@@ -45688,7 +45689,7 @@ async function queryProviders(providers, signal, collect = false) {
   }
   return { values: combined, errors };
 }
-function rowsResult(values, context2, format, errors = []) {
+function rowsResult(values2, context2, format, errors = []) {
   const lines = [];
   let remaining = (context2?.resultByteLimit ?? Infinity) - 1024;
   let failure3 = errors.length ? "\n\nDiagnostics incomplete:\n" + errors.join("\n") : "";
@@ -45697,11 +45698,11 @@ function rowsResult(values, context2, format, errors = []) {
     if (size > remaining) failure3 = "\n\nDiagnostics incomplete. Provider error exceeds the response limit.";
     else remaining -= size;
   }
-  for (const value2 of values) {
+  for (const value2 of values2) {
     const line = format(value2, lines.length);
     if (remaining !== Infinity) remaining -= line.length > remaining ? Infinity : Buffer.byteLength(JSON.stringify(line));
     if (remaining < 0) {
-      lines.push("[Response limit reached. Showing " + lines.length + " of " + values.length + " rows.]");
+      lines.push("[Response limit reached. Showing " + lines.length + " of " + values2.length + " rows.]");
       return errorResult(lines.join("\n") + failure3);
     }
     lines.push(line);
@@ -45709,13 +45710,13 @@ function rowsResult(values, context2, format, errors = []) {
   const text2 = lines.join("\n");
   return failure3 ? errorResult(text2 + failure3) : textResult(text2);
 }
-function queryResult({ values, errors }, empty4, format) {
-  if (values.length) return format(values);
+function queryResult({ values: values2, errors }, empty4, format) {
+  if (values2.length) return format(values2);
   return errors.length ? errorResult(errors.join("\n")) : textResult(empty4);
 }
 function hoverText(contents) {
-  const values = Array.isArray(contents) ? contents : [contents];
-  return values.map((value2) => {
+  const values2 = Array.isArray(contents) ? contents : [contents];
+  return values2.map((value2) => {
     if (typeof value2 === "string") return value2;
     if (value2 && typeof value2.value === "string") return value2.value;
     return "";
@@ -45736,9 +45737,9 @@ async function lspHover(input, context2) {
   return queryResult(
     result,
     `No hover information found for ${file}.`,
-    (values) => textResult(`Hover at ${file}:${line + 1}:${character + 1}
+    (values2) => textResult(`Hover at ${file}:${line + 1}:${character + 1}
 
-${values.join("\n\n")}`)
+${values2.join("\n\n")}`)
   );
 }
 async function locations(command, file, line, character, signal) {
@@ -45775,7 +45776,7 @@ async function lspDefinition(input, context2) {
     async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position2 }, context2?.tabId, signal)),
     (signal) => locations("vscode.executeDefinitionProvider", file, line, character, signal)
   ], context2?.signal);
-  return queryResult(result, `No definitions found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
+  return queryResult(result, `No definitions found for ${file}.`, (values2) => rowsResult(values2, context2, formatLocation));
 }
 async function lspReferences(input, context2) {
   const file = requireAbsolutePath(input);
@@ -45790,7 +45791,7 @@ async function lspReferences(input, context2) {
     }, context2?.tabId, signal)),
     (signal) => locations("vscode.executeReferenceProvider", file, line, character, signal)
   ], context2?.signal);
-  return queryResult(result, `No references found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
+  return queryResult(result, `No references found for ${file}.`, (values2) => rowsResult(values2, context2, formatLocation));
 }
 var import_path6, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
@@ -46154,31 +46155,31 @@ var require_semver = __commonJS({
       return true;
     };
     var SemVer = class _SemVer {
-      constructor(version, options) {
+      constructor(version2, options) {
         options = parseOptions(options);
-        if (version instanceof _SemVer) {
-          if (version.loose === !!options.loose && version.includePrerelease === !!options.includePrerelease) {
-            return version;
+        if (version2 instanceof _SemVer) {
+          if (version2.loose === !!options.loose && version2.includePrerelease === !!options.includePrerelease) {
+            return version2;
           } else {
-            version = version.version;
+            version2 = version2.version;
           }
-        } else if (typeof version !== "string") {
-          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version}".`);
+        } else if (typeof version2 !== "string") {
+          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version2}".`);
         }
-        if (version.length > MAX_LENGTH) {
+        if (version2.length > MAX_LENGTH) {
           throw new TypeError(
             `version is longer than ${MAX_LENGTH} characters`
           );
         }
-        debug("SemVer", version, options);
+        debug("SemVer", version2, options);
         this.options = options;
         this.loose = !!options.loose;
         this.includePrerelease = !!options.includePrerelease;
-        const m = version.trim().match(options.loose ? re[t.LOOSE] : re[t.FULL]);
+        const m = version2.trim().match(options.loose ? re[t.LOOSE] : re[t.FULL]);
         if (!m) {
-          throw new TypeError(`Invalid Version: ${version}`);
+          throw new TypeError(`Invalid Version: ${version2}`);
         }
-        this.raw = version;
+        this.raw = version2;
         this.major = +m[1];
         this.minor = +m[2];
         this.patch = +m[3];
@@ -46429,12 +46430,12 @@ var require_parse3 = __commonJS({
   "node_modules/semver/functions/parse.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse = (version, options, throwErrors = false) => {
-      if (version instanceof SemVer) {
-        return version;
+    var parse = (version2, options, throwErrors = false) => {
+      if (version2 instanceof SemVer) {
+        return version2;
       }
       try {
-        return new SemVer(version, options);
+        return new SemVer(version2, options);
       } catch (er) {
         if (!throwErrors) {
           return null;
@@ -46451,8 +46452,8 @@ var require_valid = __commonJS({
   "node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
     var parse = require_parse3();
-    var valid2 = (version, options) => {
-      const v = parse(version, options);
+    var valid2 = (version2, options) => {
+      const v = parse(version2, options);
       return v ? v.version : null;
     };
     module2.exports = valid2;
@@ -46464,8 +46465,8 @@ var require_clean = __commonJS({
   "node_modules/semver/functions/clean.js"(exports2, module2) {
     "use strict";
     var parse = require_parse3();
-    var clean = (version, options) => {
-      const s = parse(version.trim().replace(/^[=v]+/, ""), options);
+    var clean = (version2, options) => {
+      const s = parse(version2.trim().replace(/^[=v]+/, ""), options);
       return s ? s.version : null;
     };
     module2.exports = clean;
@@ -46477,7 +46478,7 @@ var require_inc = __commonJS({
   "node_modules/semver/functions/inc.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var inc = (version, release, options, identifier, identifierBase) => {
+    var inc = (version2, release, options, identifier, identifierBase) => {
       if (typeof options === "string") {
         identifierBase = identifier;
         identifier = options;
@@ -46485,7 +46486,7 @@ var require_inc = __commonJS({
       }
       try {
         return new SemVer(
-          version instanceof SemVer ? version.version : version,
+          version2 instanceof SemVer ? version2.version : version2,
           options
         ).inc(release, identifier, identifierBase).version;
       } catch (er) {
@@ -46575,8 +46576,8 @@ var require_prerelease = __commonJS({
   "node_modules/semver/functions/prerelease.js"(exports2, module2) {
     "use strict";
     var parse = require_parse3();
-    var prerelease = (version, options) => {
-      const parsed = parse(version, options);
+    var prerelease = (version2, options) => {
+      const parsed = parse(version2, options);
       return parsed && parsed.prerelease.length ? parsed.prerelease : null;
     };
     module2.exports = prerelease;
@@ -46764,24 +46765,24 @@ var require_coerce = __commonJS({
     var SemVer = require_semver();
     var parse = require_parse3();
     var { safeRe: re, t } = require_re();
-    var coerce = (version, options) => {
-      if (version instanceof SemVer) {
-        return version;
+    var coerce = (version2, options) => {
+      if (version2 instanceof SemVer) {
+        return version2;
       }
-      if (typeof version === "number") {
-        version = String(version);
+      if (typeof version2 === "number") {
+        version2 = String(version2);
       }
-      if (typeof version !== "string") {
+      if (typeof version2 !== "string") {
         return null;
       }
       options = options || {};
       let match = null;
       if (!options.rtl) {
-        match = version.match(options.includePrerelease ? re[t.COERCEFULL] : re[t.COERCE]);
+        match = version2.match(options.includePrerelease ? re[t.COERCEFULL] : re[t.COERCE]);
       } else {
         const coerceRtlRegex = options.includePrerelease ? re[t.COERCERTLFULL] : re[t.COERCERTL];
         let next;
-        while ((next = coerceRtlRegex.exec(version)) && (!match || match.index + match[0].length !== version.length)) {
+        while ((next = coerceRtlRegex.exec(version2)) && (!match || match.index + match[0].length !== version2.length)) {
           if (!match || next.index + next[0].length !== match.index + match[0].length) {
             match = next;
           }
@@ -46810,32 +46811,32 @@ var require_truncate = __commonJS({
     var parse = require_parse3();
     var constants2 = require_constants5();
     var SemVer = require_semver();
-    var truncate2 = (version, truncation, options) => {
+    var truncate2 = (version2, truncation, options) => {
       if (!constants2.RELEASE_TYPES.includes(truncation)) {
         return null;
       }
-      const clonedVersion = cloneInputVersion(version, options);
+      const clonedVersion = cloneInputVersion(version2, options);
       return clonedVersion && doTruncation(clonedVersion, truncation);
     };
-    var cloneInputVersion = (version, options) => {
-      const versionStringToParse = version instanceof SemVer ? version.version : version;
+    var cloneInputVersion = (version2, options) => {
+      const versionStringToParse = version2 instanceof SemVer ? version2.version : version2;
       return parse(versionStringToParse, options);
     };
-    var doTruncation = (version, truncation) => {
+    var doTruncation = (version2, truncation) => {
       if (isPrerelease(truncation)) {
-        return version.version;
+        return version2.version;
       }
-      version.prerelease = [];
+      version2.prerelease = [];
       switch (truncation) {
         case "major":
-          version.minor = 0;
-          version.patch = 0;
+          version2.minor = 0;
+          version2.patch = 0;
           break;
         case "minor":
-          version.patch = 0;
+          version2.patch = 0;
           break;
       }
-      return version.format();
+      return version2.format();
     };
     var isPrerelease = (type) => {
       return type.startsWith("pre");
@@ -47198,19 +47199,19 @@ var require_range = __commonJS({
         });
       }
       // if ANY of the sets match ALL of its comparators, then pass
-      test(version) {
-        if (!version) {
+      test(version2) {
+        if (!version2) {
           return false;
         }
-        if (typeof version === "string") {
+        if (typeof version2 === "string") {
           try {
-            version = new SemVer(version, this.options);
+            version2 = new SemVer(version2, this.options);
           } catch (er) {
             return false;
           }
         }
         for (let i = 0; i < this.set.length; i++) {
-          if (testSet(this.set[i], version, this.options)) {
+          if (testSet(this.set[i], version2, this.options)) {
             return true;
           }
         }
@@ -47432,13 +47433,13 @@ var require_range = __commonJS({
       }
       return `${from} ${to}`.trim();
     };
-    var testSet = (set, version, options) => {
+    var testSet = (set, version2, options) => {
       for (let i = 0; i < set.length; i++) {
-        if (!set[i].test(version)) {
+        if (!set[i].test(version2)) {
           return false;
         }
       }
-      if (version.prerelease.length && !options.includePrerelease) {
+      if (version2.prerelease.length && !options.includePrerelease) {
         for (let i = 0; i < set.length; i++) {
           debug(set[i].semver);
           if (set[i].semver === Comparator.ANY) {
@@ -47446,7 +47447,7 @@ var require_range = __commonJS({
           }
           if (set[i].semver.prerelease.length > 0) {
             const allowed = set[i].semver;
-            if (allowed.major === version.major && allowed.minor === version.minor && allowed.patch === version.patch) {
+            if (allowed.major === version2.major && allowed.minor === version2.minor && allowed.patch === version2.patch) {
               return true;
             }
           }
@@ -47507,19 +47508,19 @@ var require_comparator = __commonJS({
       toString() {
         return this.value;
       }
-      test(version) {
-        debug("Comparator.test", version, this.options.loose);
-        if (this.semver === ANY2 || version === ANY2) {
+      test(version2) {
+        debug("Comparator.test", version2, this.options.loose);
+        if (this.semver === ANY2 || version2 === ANY2) {
           return true;
         }
-        if (typeof version === "string") {
+        if (typeof version2 === "string") {
           try {
-            version = new SemVer(version, this.options);
+            version2 = new SemVer(version2, this.options);
           } catch (er) {
             return false;
           }
         }
-        return cmp(version, this.operator, this.semver, this.options);
+        return cmp(version2, this.operator, this.semver, this.options);
       }
       intersects(comp, options) {
         if (!(comp instanceof _Comparator)) {
@@ -47576,13 +47577,13 @@ var require_satisfies = __commonJS({
   "node_modules/semver/functions/satisfies.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
-    var satisfies = (version, range, options) => {
+    var satisfies = (version2, range, options) => {
       try {
         range = new Range(range, options);
       } catch (er) {
         return false;
       }
-      return range.test(version);
+      return range.test(version2);
     };
     module2.exports = satisfies;
   }
@@ -47744,8 +47745,8 @@ var require_outside = __commonJS({
     var lt = require_lt();
     var lte = require_lte();
     var gte = require_gte();
-    var outside = (version, range, hilo, options) => {
-      version = new SemVer(version, options);
+    var outside = (version2, range, hilo, options) => {
+      version2 = new SemVer(version2, options);
       range = new Range(range, options);
       let gtfn, ltefn, ltfn, comp, ecomp;
       switch (hilo) {
@@ -47766,7 +47767,7 @@ var require_outside = __commonJS({
         default:
           throw new TypeError('Must provide a hilo val of "<" or ">"');
       }
-      if (satisfies(version, range, options)) {
+      if (satisfies(version2, range, options)) {
         return false;
       }
       for (let i = 0; i < range.set.length; ++i) {
@@ -47788,9 +47789,9 @@ var require_outside = __commonJS({
         if (high.operator === comp || high.operator === ecomp) {
           return false;
         }
-        if ((!low.operator || low.operator === comp) && ltefn(version, low.semver)) {
+        if ((!low.operator || low.operator === comp) && ltefn(version2, low.semver)) {
           return false;
-        } else if (low.operator === ecomp && ltfn(version, low.semver)) {
+        } else if (low.operator === ecomp && ltfn(version2, low.semver)) {
           return false;
         }
       }
@@ -47805,7 +47806,7 @@ var require_gtr = __commonJS({
   "node_modules/semver/ranges/gtr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var gtr = (version, range, options) => outside(version, range, ">", options);
+    var gtr = (version2, range, options) => outside(version2, range, ">", options);
     module2.exports = gtr;
   }
 });
@@ -47815,7 +47816,7 @@ var require_ltr = __commonJS({
   "node_modules/semver/ranges/ltr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var ltr = (version, range, options) => outside(version, range, "<", options);
+    var ltr = (version2, range, options) => outside(version2, range, "<", options);
     module2.exports = ltr;
   }
 });
@@ -47845,12 +47846,12 @@ var require_simplify = __commonJS({
       let first = null;
       let prev = null;
       const v = versions.sort((a, b) => compare2(a, b, options));
-      for (const version of v) {
-        const included = satisfies(version, range, options);
+      for (const version2 of v) {
+        const included = satisfies(version2, range, options);
         if (included) {
-          prev = version;
+          prev = version2;
           if (!first) {
-            first = version;
+            first = version2;
           }
         } else {
           if (prev) {
@@ -49622,7 +49623,7 @@ function withReturned(draft2, returned, block) {
   const head = continues ? block.text : "";
   let rest = draft2.text.slice(head.length);
   if (head && rest.startsWith("\n")) rest = rest.slice(1);
-  const at = continues ? block.attachments : 0;
+  const at2 = continues ? block.attachments : 0;
   let attachments = draft2.attachments;
   if (returned.attachments.length) {
     const held = new Set(attachments.map((item) => item.path));
@@ -49631,12 +49632,12 @@ function withReturned(draft2, returned, block) {
       held.add(item.path);
       return true;
     });
-    if (fresh.length) attachments = [...attachments.slice(0, at), ...fresh, ...attachments.slice(at)];
+    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
   }
   const text2 = join4(head, returned.text);
   return {
     draft: { text: join4(text2, rest), attachments },
-    block: { text: text2, attachments: at + (attachments.length - draft2.attachments.length) }
+    block: { text: text2, attachments: at2 + (attachments.length - draft2.attachments.length) }
   };
 }
 var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
@@ -49717,13 +49718,17 @@ function parseNavigationDraft(value2) {
 
 // ../packages/submission-contract/wire-validation.ts
 var SubmissionContractError = class extends Error {
-  constructor() {
-    super("Invalid submission contract");
+  constructor(field = "", kind = "shape") {
+    super(field ? `Invalid submission contract: ${field}` : "Invalid submission contract");
+    this.field = field;
+    this.kind = kind;
     this.name = "SubmissionContractError";
   }
+  field;
+  kind;
 };
-function invalid() {
-  throw new SubmissionContractError();
+function invalid(kind = "shape") {
+  throw new SubmissionContractError("", kind);
 }
 function object(value2) {
   if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
@@ -49738,8 +49743,8 @@ function boolean(value2) {
 function timestamp(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
 }
-function oneOf(...values) {
-  return (value2) => values.includes(value2) ? value2 : invalid();
+function oneOf(...values2) {
+  return (value2) => values2.includes(value2) ? value2 : invalid("value");
 }
 function strings(value2) {
   if (!Array.isArray(value2)) return invalid();
@@ -49754,25 +49759,44 @@ function optional(read3) {
 function droppable(read3) {
   return { read: read3, required: false, dropInvalid: true };
 }
-function shape(value2, schema) {
+function at(key2, error) {
+  if (!(error instanceof SubmissionContractError)) throw error;
+  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
+}
+function shape(value2, schema, dropped) {
   const source = object(value2);
   const result = {};
   for (const key2 of Object.keys(schema)) {
     const rule = schema[key2];
     const item = source[key2];
     if (item === void 0) {
-      if (rule.required) invalid();
-    } else if (rule.dropInvalid) {
-      try {
-        result[key2] = rule.read(item);
-      } catch (error) {
-        if (!(error instanceof SubmissionContractError)) throw error;
-      }
-    } else {
+      if (rule.required) throw new SubmissionContractError(key2);
+      continue;
+    }
+    try {
       result[key2] = rule.read(item);
+    } catch (error) {
+      const failure3 = at(key2, error);
+      if (rule.required) throw failure3;
+      if (dropped) dropped.push(failure3.field);
+      else if (!rule.dropInvalid) throw failure3;
     }
   }
   return result;
+}
+
+// ../packages/submission-contract/wire-version.ts
+var SUBMISSION_WIRE = 1;
+var SUBMISSION_WIRE_VALUES = {
+  1: {
+    state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
+    action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
+    localResponseKind: ["session-help"]
+  }
+};
+var STATE_FALLBACK = {};
+function peerSubmissionWire(stated) {
+  return typeof stated === "number" && Number.isInteger(stated) && stated >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
 }
 
 // ../packages/submission-contract/submission-validation.ts
@@ -49806,27 +49830,29 @@ function navigation(value2) {
     }))
   });
 }
+var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
+var version = optional(oneOf(SUBMISSION_WIRE));
 var requestSchema = {
   type: required(oneOf("session:submitText")),
-  wireVersion: optional(oneOf(1)),
+  wireVersion: version,
   data: required(string),
   submissionId: optional(string),
   submissionContext: droppable(context)
 };
 var actionSchema = {
   type: required(oneOf("session:submission-action")),
-  wireVersion: optional(oneOf(1)),
+  wireVersion: version,
   id: required(string),
-  action: required(oneOf("cancel", "push", "interrupt", "steer", "close-dialog", "dismiss")),
+  action: required(oneOf(...values.action)),
   dialogEpoch: optional(string)
 };
 var receiptSchema = {
   type: required(oneOf("session:submission")),
   sessionId: optional(string),
-  wireVersion: optional(oneOf(1)),
+  wireVersion: version,
   id: required(string),
   text: optional(string),
-  state: optional(oneOf("queued", "sending", "native", "read", "cancelled", "uncertain", "fallback")),
+  state: optional(oneOf(...values.state)),
   uuid: optional(string),
   cancelable: optional(boolean),
   retryable: optional(boolean),
@@ -49838,7 +49864,7 @@ var receiptSchema = {
   navigation: optional(navigation),
   actionRejected: optional(boolean),
   localResponse: optional(string),
-  localResponseKind: optional(oneOf("session-help")),
+  localResponseKind: optional(oneOf(...values.localResponseKind)),
   localResponseEngine: optional(string),
   localResponseTitle: optional(string),
   receiptMissing: optional(boolean),
@@ -49854,18 +49880,56 @@ function parseSubmissionRequest(value2) {
 function parseSubmissionAction(value2) {
   return shape(value2, actionSchema);
 }
-function parseSubmissionReceipt(value2) {
-  return shape(value2, receiptSchema);
-}
-function normalizeSubmissionFrame(value2) {
+function readSubmissionFrame(value2) {
   const frame = object(value2);
-  if (frame.type === "session:submitText") return parseSubmissionRequest(frame);
-  if (frame.type === "session:submission-action") return parseSubmissionAction(frame);
-  if (frame.type === "session:submission") return parseSubmissionReceipt(frame);
-  return value2;
+  try {
+    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
+    if (frame.type === "session:submission-action") return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
+    if (frame.type === "session:submission") {
+      const dropped = [];
+      return { ok: true, frame: shape(frame, receiptSchema, dropped), dropped };
+    }
+  } catch (error) {
+    if (!(error instanceof SubmissionContractError)) throw error;
+    return { ok: false, refusal: refusalOf(frame, error) };
+  }
+  return { ok: true, frame: value2, dropped: [] };
 }
-function serializeSubmissionFrame(value2) {
-  return JSON.stringify(normalizeSubmissionFrame(value2));
+function refusalOf(frame, error) {
+  const type = frame.type;
+  const id = type === "session:submitText" ? frame.submissionId : frame.id;
+  return {
+    type,
+    ...typeof id === "string" ? { id } : {},
+    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
+    field: error.field,
+    reason: error.field === "wireVersion" ? "version" : error.kind
+  };
+}
+function encodeSubmissionFrame(value2, peer = 1) {
+  const frame = object(value2);
+  const known = SUBMISSION_WIRE_VALUES[peer];
+  const dropped = [];
+  let out = value2;
+  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
+  else if (frame.type === "session:submission-action") {
+    const action = parseSubmissionAction(frame);
+    if (!known.action.includes(action.action)) throw new SubmissionContractError("action", "value");
+    out = action;
+  } else if (frame.type === "session:submission") {
+    const receipt = shape(frame, receiptSchema, dropped);
+    if (receipt.state && !known.state.includes(receipt.state))
+      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
+    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
+      delete receipt.localResponseKind;
+      dropped.push("localResponseKind");
+    }
+    out = receipt;
+  }
+  return { json: JSON.stringify(out), dropped };
+}
+function serializeSubmissionFrame(value2, peer = 1) {
+  return encodeSubmissionFrame(value2, peer).json;
 }
 
 // ../packages/client/transport/frames.ts
@@ -49880,21 +49944,39 @@ function readFrame(raw, dispatch) {
   if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
     return { kind: "malformed", bytes: text2.length, error: "Not a message" };
   }
-  try {
-    msg = normalizeSubmissionFrame(msg);
-  } catch {
-    return { kind: "malformed", bytes: text2.length, error: "Invalid submission contract" };
-  }
+  const read3 = readSubmissionFrame(msg);
+  if (!read3.ok) return { kind: "skipped", type: msg.type, bytes: text2.length, field: read3.refusal.field };
+  msg = read3.frame;
   try {
     dispatch(msg);
-    return { kind: "ok" };
+    return read3.dropped.length ? { kind: "ok", type: msg.type, dropped: read3.dropped } : { kind: "ok" };
   } catch (error) {
     return { kind: "failed", type: msg.type, bytes: text2.length, error: error instanceof Error ? error.message : String(error) };
   }
 }
+function statedSubmissionWire(msg, current2) {
+  if (msg.type !== "session:created" && msg.type !== "session:started") return current2;
+  return peerSubmissionWire(msg.submissionWire);
+}
 function describeLostFrame(outcome) {
   return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
 }
+var DegradedFrames = class {
+  count = 0;
+  reported = /* @__PURE__ */ new Set();
+  settle(outcome, label) {
+    if (outcome.kind !== "ok" && outcome.kind !== "skipped") return false;
+    const fields2 = outcome.kind === "skipped" ? [outcome.field] : outcome.dropped;
+    if (!fields2) return true;
+    this.count += 1;
+    const key2 = `${outcome.kind}:${outcome.type}:${fields2.join(",")}`;
+    if (this.reported.has(key2)) return true;
+    this.reported.add(key2);
+    const what = outcome.kind === "skipped" ? "skipped server event" : "read server event without";
+    console.warn(`[Bridge] ${label}: ${what} ${outcome.type} field(s) ${fields2.join(", ")} (newer or faulty server)`);
+    return true;
+  }
+};
 var LOST_FRAME_RESYNC_MS = 6e4;
 var LostFrames = class {
   lastResync = -Infinity;
@@ -49932,6 +50014,7 @@ var SOCKET_OPEN = 1;
 
 // ../packages/client/transport/link.ts
 var SessionLink = class {
+  // the server's submission format, stated at each session start
   constructor(factory, host) {
     this.factory = factory;
     this.host = host;
@@ -49955,6 +50038,8 @@ var SessionLink = class {
   /** Events of the owned socket go to `to`; a released socket is no longer heard. */
   route = null;
   lostFrames = new LostFrames();
+  degraded = new DegradedFrames();
+  peerWire = 1;
   get open() {
     return this.socket?.readyState === SOCKET_OPEN;
   }
@@ -50032,7 +50117,7 @@ var SessionLink = class {
   transmit(frame) {
     const socket = this.socket;
     if (socket?.readyState !== SOCKET_OPEN) throw new Error("The session socket is not open");
-    socket.send(serializeSubmissionFrame(frame));
+    socket.send(serializeSubmissionFrame(frame, this.peerWire));
   }
   /** Best effort: false when the frame did not reach an open socket. */
   send(frame) {
@@ -50043,14 +50128,16 @@ var SessionLink = class {
       return false;
     }
   }
-  /** One frame of the owned socket. Any readable frame proves the socket alive
-   *  (a busy stream must not look dead between pings). A lost event leaves the
-   *  session on a state the server already left: it is reported without its
-   *  content and the socket is closed, so the reattach restores the session. */
+  /** One frame of the owned socket; any readable one proves it alive. A lost event (not a degraded receipt)
+   *  leaves the session on a state the server already left: it is reported without its content and the
+   *  socket is closed, so the reattach restores the session. */
   receive(raw) {
-    const outcome = readFrame(raw, (msg) => this.host.dispatch(msg));
+    const outcome = readFrame(raw, (msg) => {
+      this.peerWire = statedSubmissionWire(msg, this.peerWire);
+      this.host.dispatch(msg);
+    });
     if (outcome.kind !== "malformed") this.lastHeartbeatAt = Date.now();
-    if (outcome.kind === "ok") return;
+    if (this.degraded.settle(outcome, this.host.label)) return;
     const lost = describeLostFrame(outcome);
     const resync = this.lostFrames.shouldResync(Date.now());
     console.error(`[Bridge] ${this.host.label}: lost ${lost}${resync ? "; reattaching to restore the session" : ""}`);
@@ -50326,6 +50413,8 @@ function newId() {
 // ../packages/client/session/desk.ts
 var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
 var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
+var UNREADABLE_REFUSAL = "Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.";
+var ACTION_NOT_SENT = "Not done: this action did not reach the Bridge server.";
 var SubmissionDesk = class {
   constructor(host) {
     this.host = host;
@@ -50363,8 +50452,9 @@ var SubmissionDesk = class {
         submissionId: id,
         ...original === void 0 ? {} : { submissionContext: { original } }
       });
-    } catch {
-      reject();
+    } catch (error) {
+      if (error instanceof SubmissionContractError) this.refuse(id ?? newId(), text2, UNREADABLE_REFUSAL, original);
+      else reject();
       return false;
     }
     if (id) this.handoff.remember(id, text2, original);
@@ -50415,7 +50505,8 @@ var SubmissionDesk = class {
     }
     if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text2, sid, original) => this.host.resubmit(text2, sid, original)))
       return;
-    this.host.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} });
+    if (!this.host.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} }) && connected)
+      this.host.emit({ id, actionRejected: true, warning: ACTION_NOT_SENT });
   }
   /** A server receipt: keep a live refusal's draft before anything forgets it,
    *  record the state, and return the frame as views should see it. */
@@ -50440,6 +50531,8 @@ function sessionStartFrame(start) {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
+    // Newest submission format this client reads; the server answers with its own.
+    submissionWire: SUBMISSION_WIRE,
     history: { mode: "paged" }
   };
   return start.conversationId ? {
@@ -53193,23 +53286,23 @@ var TranscriptMirror = class {
           rowStart = nl >= 0 ? from + nl + 1 : from;
           if (nl >= 0) break;
         }
-        let at = rowStart;
+        let at2 = rowStart;
         let text2 = "";
         let found = false;
         for (let n = 0; n < 256; n++) {
-          const { bytesRead } = await fh.read(buf, 0, buf.length, at);
+          const { bytesRead } = await fh.read(buf, 0, buf.length, at2);
           if (!bytesRead) break;
           const a = 0;
           const nl = buf.subarray(0, bytesRead).indexOf(10, a);
           text2 += buf.toString("utf8", a, nl < 0 ? bytesRead : nl);
           if (nl >= 0) {
             const row = JSON.parse(text2);
-            if (typeof row._pos === "number" && row._pos < beforePos) low = at + nl + 1;
+            if (typeof row._pos === "number" && row._pos < beforePos) low = at2 + nl + 1;
             else high = rowStart;
             found = true;
             break;
           }
-          at += bytesRead;
+          at2 += bytesRead;
         }
         if (!found) high = mid;
       }
@@ -54811,7 +54904,7 @@ var ConnectionManager = class _ConnectionManager {
       drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text2, attachments: [] }, unrestored: [] }
     ),
     transmit: (frame) => this.link.transmit(frame),
-    send: (frame) => this.send(frame),
+    send: (frame) => this.trySend(frame),
     resubmit: (text2, id, original) => void this.submitText(text2, id, original),
     closed: () => this.disposed,
     refusing: () => !!this.identityHold || !!this.handoffWait,
@@ -55275,13 +55368,13 @@ var ConnectionManager = class _ConnectionManager {
       },
       established: () => this.state.status === "authenticated",
       holds: () => this.reconnectHeld(),
-      retrying: ({ delay, attempt, at }) => this.setState({
+      retrying: ({ delay, attempt, at: at2 }) => this.setState({
         status: "connecting",
         error: `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1e3)}s)`,
         // The UI counts down to this instead of reprinting the delay: the text
         // above is already stale by the time anyone reads it, so a long backoff
         // was indistinguishable from a stalled one.
-        nextRetryAt: at,
+        nextRetryAt: at2,
         retryAttempt: attempt,
         transportFailure: this.state.transportFailure
       }),
@@ -56012,7 +56105,7 @@ var ConnectionManager = class _ConnectionManager {
     };
     const toReplay = this.getChatEntries(REPLAY_TAIL_MAX);
     if (opts.to) {
-      for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES));
+      for (let at2 = 0; at2 < toReplay.length; at2 += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at2, at2 + REPLAY_FRAME_ENTRIES));
       tail3();
     } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail3);
     else tail3();
@@ -58606,10 +58699,10 @@ var WorkspaceDrafts = class {
       }
       return attachments;
     };
-    const accept = (id, state, version, physical) => {
+    const accept = (id, state, version2, physical) => {
       if (!idValid(id) || !Number.isSafeInteger(state.revision) || state.revision < 1) throw new Error("Invalid draft revision");
       let draft2;
-      if (version === 1) draft2 = value(state.value);
+      if (version2 === 1) draft2 = value(state.value);
       else {
         const attachments = readManifest(state.manifest);
         if (typeof state.text !== "string" || Buffer.byteLength(state.text) > MAX_DRAFT_BYTES) throw new Error("Invalid workspace draft");
@@ -60477,8 +60570,8 @@ function registerSkillsAgentsIPC(ctx) {
       if (argumentHint) row.argumentHint = decodeYamlScalar(argumentHint);
       const shellMeta = match("shell");
       if (shellMeta) row.shell = decodeYamlScalar(shellMeta);
-      const version = match("version");
-      if (version) row.version = decodeYamlScalar(version);
+      const version2 = match("version");
+      if (version2) row.version = decodeYamlScalar(version2);
       const whenToUse = match("when_to_use") ?? match("whenToUse");
       if (whenToUse) row.whenToUse = decodeYamlScalar(whenToUse);
       const disableModelInvocation = match("disable-model-invocation") ?? match("disableModelInvocation");
@@ -60779,9 +60872,9 @@ function registerSkillsAgentsIPC(ctx) {
       const perPlugin = await Promise.all(
         Object.entries(data.plugins).map(async ([key2, entries2]) => {
           if (enabledPluginsForAgents.get(key2) === false) return [];
-          const at = key2.lastIndexOf("@");
-          const pluginName = at > 0 ? key2.slice(0, at) : key2;
-          const marketplace = at > 0 ? key2.slice(at + 1) : "";
+          const at2 = key2.lastIndexOf("@");
+          const pluginName = at2 > 0 ? key2.slice(0, at2) : key2;
+          const marketplace = at2 > 0 ? key2.slice(at2 + 1) : "";
           const entry = entries2[0];
           if (!entry?.installPath) return [];
           const pluginRoot = entry.installPath;
@@ -60876,9 +60969,9 @@ function registerSkillsAgentsIPC(ctx) {
     }
     for (const [key2, entries2] of Object.entries(data.plugins)) {
       if (enabled.get(key2) === false) continue;
-      const at = key2.lastIndexOf("@");
-      const pluginName = at > 0 ? key2.slice(0, at) : key2;
-      const marketplace = at > 0 ? key2.slice(at + 1) : "";
+      const at2 = key2.lastIndexOf("@");
+      const pluginName = at2 > 0 ? key2.slice(0, at2) : key2;
+      const marketplace = at2 > 0 ? key2.slice(at2 + 1) : "";
       const entry = entries2[0];
       if (!entry?.installPath) continue;
       const pluginRoot = entry.installPath;
@@ -61144,7 +61237,7 @@ var PluginRegistry = class {
     this.plugins = { ...plugins };
     this.enabled = settings(this.settingsFile).enabledPlugins;
   }
-  async stage(name, marketplace, version, source, sourceRevision) {
+  async stage(name, marketplace, version2, source, sourceRevision) {
     const parent = cacheParent(name, marketplace);
     const from = await import_fs14.default.promises.realpath(source);
     if (!(await import_fs14.default.promises.stat(from)).isDirectory()) throw new Error("Expected a plugin directory");
@@ -61165,7 +61258,7 @@ var PluginRegistry = class {
     this.plugins[key2] = [{
       scope: previous?.scope ?? "user",
       installPath: dir,
-      version,
+      version: version2,
       ...sourceRevision ? { sourceRevision } : {},
       installedAt: previous?.installedAt ?? now,
       lastUpdated: now
@@ -61448,19 +61541,19 @@ function pluginDependencies(manifest, marketplace) {
   for (const raw of manifest.dependencies) {
     let name = "";
     let declaredMarketplace = "";
-    let version;
+    let version2;
     if (typeof raw === "string") name = raw;
     else if (raw && typeof raw === "object") {
       if (typeof raw.name === "string") name = raw.name;
       if (typeof raw.marketplace === "string") declaredMarketplace = raw.marketplace;
-      if (typeof raw.version === "string" && raw.version.trim()) version = raw.version.trim();
+      if (typeof raw.version === "string" && raw.version.trim()) version2 = raw.version.trim();
     }
     if (!name) continue;
     const id = name.includes("@") ? name : `${name}@${declaredMarketplace || marketplace}`;
-    const key2 = JSON.stringify([id, version]);
+    const key2 = JSON.stringify([id, version2]);
     if (seen.has(key2)) continue;
     seen.add(key2);
-    out.push({ id, version });
+    out.push({ id, version: version2 });
   }
   return out;
 }
@@ -61528,9 +61621,9 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
     if (visited.has(id)) return;
     if (visiting.has(id)) throw new Error(`Plugin dependency cycle detected at ${id}`);
     visiting.add(id);
-    const at = id.lastIndexOf("@");
-    const pluginName = at > 0 ? id.slice(0, at) : id;
-    const marketplace = at > 0 ? id.slice(at + 1) : "";
+    const at2 = id.lastIndexOf("@");
+    const pluginName = at2 > 0 ? id.slice(0, at2) : id;
+    const marketplace = at2 > 0 ? id.slice(at2 + 1) : "";
     const effectiveManifest = mergeMarketplaceDependencies(data, pluginName, marketplace, manifest ?? installedManifest(data, id));
     for (const dependency of pluginDependencies(effectiveManifest, marketplace)) {
       const depId = dependency.id;
@@ -61557,14 +61650,14 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
           throw new Error(`Unable to resolve dependency ${depId}: ${source.error || "source directory not found"}`);
         }
         const localManifest = await readPluginManifest(source.dir) ?? {};
-        const version = String(localManifest.version ?? catalogEntry.version ?? "1.0.0");
+        const version2 = String(localManifest.version ?? catalogEntry.version ?? "1.0.0");
         if (dependency.version) {
           if (!import_semver.default.validRange(dependency.version)) throw new Error(`Invalid dependency range ${dependency.version} for ${depId}`);
-          if (!import_semver.default.valid(version) || !import_semver.default.satisfies(version, dependency.version, { includePrerelease: true })) {
-            throw new Error(`Dependency ${depId}@${version} does not satisfy ${dependency.version} required by ${id}`);
+          if (!import_semver.default.valid(version2) || !import_semver.default.satisfies(version2, dependency.version, { includePrerelease: true })) {
+            throw new Error(`Dependency ${depId}@${version2} does not satisfy ${dependency.version} required by ${id}`);
           }
         }
-        await data.stage(depName, depMarketplace, version, source.dir);
+        await data.stage(depName, depMarketplace, version2, source.dir);
         installed2 = data.plugins[depId][0];
       }
       if (dependency.version) {
@@ -61589,9 +61682,9 @@ function enabledDependants(data, targetId) {
   const active2 = /* @__PURE__ */ new Set();
   for (const id of Object.keys(data.plugins)) {
     if (id === targetId) continue;
-    const at = id.lastIndexOf("@");
-    const name = at > 0 ? id.slice(0, at) : id;
-    const market = at > 0 ? id.slice(at + 1) : "";
+    const at2 = id.lastIndexOf("@");
+    const name = at2 > 0 ? id.slice(0, at2) : id;
+    const market = at2 > 0 ? id.slice(at2 + 1) : "";
     const manifest = installedManifest(data, id);
     if (!manifest) continue;
     if (enabled[id] ?? pluginDefaultEnabled(data, name, market, manifest)) active2.add(id);
@@ -61626,19 +61719,19 @@ function publishPlugin(input) {
     const manifest = update?.manifest ?? readJsonObject(file);
     const declared = typeof manifest.name === "string" ? manifest.name.trim() : "";
     const pluginName = input.name ?? (declared || import_path21.default.basename(source));
-    const version = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
+    const version2 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
     const key2 = pluginName + "@" + marketplace;
     if (update) {
       const previous = data.plugins[key2]?.[0];
       if (!previous) return null;
-      if (previous.sourceRevision === update.revision && previous.version === version && ownedCache(pluginName, marketplace, previous.installPath)) return null;
+      if (previous.sourceRevision === update.revision && previous.version === version2 && ownedCache(pluginName, marketplace, previous.installPath)) return null;
     }
     const dependencies = await ensureDependencyClosure(data, key2, manifest);
     const activate2 = (preserveEnabled ? data.enabled[key2] : void 0) ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest);
     if (activate2) await assertCanEnablePlugins(data, [...dependencies, key2]);
-    const cacheDir = await data.stage(pluginName, marketplace, version, source, update?.revision);
+    const cacheDir = await data.stage(pluginName, marketplace, version2, source, update?.revision);
     data.commit({ dependencies, key: key2, enabled: preserveEnabled ? void 0 : activate2, activate: activate2 });
-    return { data, dependencies, cacheDir, key: key2, pluginName, version };
+    return { data, dependencies, cacheDir, key: key2, pluginName, version: version2 };
   });
 }
 
@@ -61653,8 +61746,8 @@ function hookReviewMarker(hashes) {
   return `reviewed:${digest2}`;
 }
 async function collectHookApprovalEntries(pluginId, pluginRoot, catalog) {
-  const at = pluginId.lastIndexOf("@");
-  const manifest = await readEffectivePluginManifest(pluginRoot, pluginId.slice(0, at), pluginId.slice(at + 1), catalog);
+  const at2 = pluginId.lastIndexOf("@");
+  const manifest = await readEffectivePluginManifest(pluginRoot, pluginId.slice(0, at2), pluginId.slice(at2 + 1), catalog);
   const hooks = await collectPluginHooks(pluginRoot, manifest);
   const flat = [];
   for (const [event, matchers] of Object.entries(hooks)) {
@@ -61724,11 +61817,11 @@ async function installPluginCache(input) {
 }
 function registerInstallHandlers(reloadMcp) {
   ipcMain.handle("plugins:install", async (_event, pluginName, marketplace, pluginPath) => {
-    const { key: key2, cacheDir, version } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath });
+    const { key: key2, cacheDir, version: version2 } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath });
     await reloadMcp();
     try {
       const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
-      emitBridgeHookEvent2("PluginInstalled", { pluginId: key2, version, installPath: cacheDir });
+      emitBridgeHookEvent2("PluginInstalled", { pluginId: key2, version: version2, installPath: cacheDir });
     } catch {
     }
   });
@@ -61740,9 +61833,9 @@ function registerInstallHandlers(reloadMcp) {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     const marketplace = "local";
-    const { pluginName, version, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] });
+    const { pluginName, version: version2, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] });
     await reloadMcp();
-    return { name: pluginName, marketplace, version, installPath: cacheDir };
+    return { name: pluginName, marketplace, version: version2, installPath: cacheDir };
   });
   ipcMain.handle("plugins:uninstall", async (_event, pluginName, marketplace) => {
     await changePlugins(async (data) => {
@@ -61826,9 +61919,9 @@ function loadEnabledPluginsHost() {
       const entry = Array.isArray(entries2) ? entries2[0] : null;
       if (!entry?.installPath) continue;
       if (!Object.prototype.hasOwnProperty.call(enabledMap, key2)) {
-        const at = key2.lastIndexOf("@");
-        const name = at > 0 ? key2.slice(0, at) : key2;
-        const marketplace = at > 0 ? key2.slice(at + 1) : "";
+        const at2 = key2.lastIndexOf("@");
+        const name = at2 > 0 ? key2.slice(0, at2) : key2;
+        const marketplace = at2 > 0 ? key2.slice(at2 + 1) : "";
         if (readEffectivePluginManifestSync(entry.installPath, name, marketplace).defaultEnabled === false) continue;
       }
       out.push({ pluginId: key2, installPath: entry.installPath });
@@ -62902,8 +62995,8 @@ function registerOptionsHandlers(reloadRuntime) {
     } catch {
     }
     if (!installPath) return { schema: {}, values: {}, sensitiveKeys: [] };
-    const at = pluginId.lastIndexOf("@");
-    const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1));
+    const at2 = pluginId.lastIndexOf("@");
+    const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at2), pluginId.slice(at2 + 1));
     const schema = manifest?.userConfig && typeof manifest.userConfig === "object" ? manifest.userConfig : {};
     const nonSensitive = {};
     try {
@@ -62918,17 +63011,17 @@ function registerOptionsHandlers(reloadRuntime) {
         sensitiveKeys.push(k);
       }
     }
-    const values = { ...nonSensitive };
+    const values2 = { ...nonSensitive };
     for (const k of sensitiveKeys) {
-      if (k in values) delete values[k];
+      if (k in values2) delete values2[k];
     }
-    return { schema, values, sensitiveKeys };
+    return { schema, values: values2, sensitiveKeys };
   });
-  ipcMain.handle("plugins:save-options", async (_event, pluginId, values) => {
+  ipcMain.handle("plugins:save-options", async (_event, pluginId, values2) => {
     if (typeof pluginId !== "string" || !pluginId.includes("@")) {
       throw new Error("Invalid pluginId");
     }
-    if (!values || typeof values !== "object") throw new Error("Invalid values");
+    if (!values2 || typeof values2 !== "object") throw new Error("Invalid values");
     const pluginsFile = import_path26.default.join(import_os15.default.homedir(), ".claude", "plugins", "installed_plugins.json");
     let installPath = "";
     try {
@@ -62938,13 +63031,13 @@ function registerOptionsHandlers(reloadRuntime) {
     }
     let schema = {};
     if (installPath) {
-      const at = pluginId.lastIndexOf("@");
-      const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1));
+      const at2 = pluginId.lastIndexOf("@");
+      const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at2), pluginId.slice(at2 + 1));
       if (manifest.userConfig && typeof manifest.userConfig === "object") schema = manifest.userConfig;
     }
-    for (const key2 of Object.keys(values)) {
+    for (const key2 of Object.keys(values2)) {
       if (!Object.prototype.hasOwnProperty.call(schema, key2)) throw new Error(`Unknown plugin option: ${key2}`);
-      validateOption(key2, values[key2], schema[key2] ?? {});
+      validateOption(key2, values2[key2], schema[key2] ?? {});
     }
     const settingsPath = import_path26.default.join(import_os15.default.homedir(), ".claude", "settings.json");
     const credsPath = import_path26.default.join(import_os15.default.homedir(), ".claude", ".credentials.json");
@@ -62959,7 +63052,7 @@ function registerOptionsHandlers(reloadRuntime) {
     }
     for (const [key2, spec] of Object.entries(schema)) {
       if (!spec || typeof spec !== "object" || spec.required !== true) continue;
-      const candidate = Object.prototype.hasOwnProperty.call(values, key2) ? values[key2] : existingSecrets[key2] ?? existingOptions[key2] ?? spec.default;
+      const candidate = Object.prototype.hasOwnProperty.call(values2, key2) ? values2[key2] : existingSecrets[key2] ?? existingOptions[key2] ?? spec.default;
       if (candidate === void 0 || candidate === null || candidate === "" || Array.isArray(candidate) && candidate.length === 0) {
         throw new Error(`Required plugin option is missing: ${key2}`);
       }
@@ -62971,7 +63064,7 @@ function registerOptionsHandlers(reloadRuntime) {
     for (const [key2, spec] of Object.entries(schema)) {
       if (spec?.sensitive === true) delete nextOptions[key2];
     }
-    for (const [key2, value2] of Object.entries(values)) {
+    for (const [key2, value2] of Object.entries(values2)) {
       if (schema[key2]?.sensitive === true) continue;
       if (value2 === null) delete nextOptions[key2];
       else nextOptions[key2] = value2;
@@ -62981,14 +63074,14 @@ function registerOptionsHandlers(reloadRuntime) {
     const nextSecrets = { ...creds.pluginSecrets[pluginId] || {} };
     for (const [key2, spec] of Object.entries(schema)) {
       if (spec?.sensitive !== true) continue;
-      if (!Object.prototype.hasOwnProperty.call(values, key2) && !Object.prototype.hasOwnProperty.call(nextSecrets, key2) && Object.prototype.hasOwnProperty.call(existingOptions, key2)) {
+      if (!Object.prototype.hasOwnProperty.call(values2, key2) && !Object.prototype.hasOwnProperty.call(nextSecrets, key2) && Object.prototype.hasOwnProperty.call(existingOptions, key2)) {
         nextSecrets[key2] = existingOptions[key2];
       }
     }
     for (const [key2, spec] of Object.entries(schema)) {
       if (spec?.sensitive !== true) delete nextSecrets[key2];
     }
-    for (const [key2, value2] of Object.entries(values)) {
+    for (const [key2, value2] of Object.entries(values2)) {
       if (schema[key2]?.sensitive !== true) continue;
       if (value2 === null) delete nextSecrets[key2];
       else nextSecrets[key2] = value2;
@@ -63018,7 +63111,7 @@ function registerBrowseHandlers() {
         const hasCommands = import_fs24.default.existsSync(commandsDir) && import_fs24.default.statSync(commandsDir).isDirectory();
         if (!hasManifest && !hasCommands) return;
         let name = pluginDirName;
-        let version = "";
+        let version2 = "";
         let description = "";
         let author = "";
         let keywords = [];
@@ -63026,7 +63119,7 @@ function registerBrowseHandlers() {
           try {
             const manifest = JSON.parse(import_fs24.default.readFileSync(manifestPath, "utf-8"));
             name = manifest.name || pluginDirName;
-            version = manifest.version || "";
+            version2 = manifest.version || "";
             description = manifest.description || "";
             author = manifest.author?.name || (typeof manifest.author === "string" ? manifest.author : "");
             keywords = Array.isArray(manifest.keywords) ? manifest.keywords : [];
@@ -63042,7 +63135,7 @@ function registerBrowseHandlers() {
         }
         results.push({
           name,
-          version,
+          version: version2,
           description,
           author,
           marketplace: marketplaceName,
@@ -63337,9 +63430,9 @@ async function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, rev
     const manifest = readJsonObject(import_path28.default.join(source, ".claude-plugin", "plugin.json"));
     const market = manifest.version ? void 0 : readJsonObject(import_path28.default.join(baseDir, ".claude-plugin", "marketplace.json"));
     const entry = market?.plugins?.find((p) => p.name === pluginName);
-    const version = String(manifest.version ?? entry?.version ?? "1.0.0");
-    const publication = await publishPlugin({ name: pluginName, marketplace, version, source, preserveEnabled: true, update: { revision: revision2, manifest } });
-    return { ok: true, changed: !!publication, version, publication };
+    const version2 = String(manifest.version ?? entry?.version ?? "1.0.0");
+    const publication = await publishPlugin({ name: pluginName, marketplace, version: version2, source, preserveEnabled: true, update: { revision: revision2, manifest } });
+    return { ok: true, changed: !!publication, version: version2, publication };
   } catch (error) {
     return { ok: false, changed: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -63363,9 +63456,9 @@ function registerSourceHandlers(reloadMcp) {
   ipcMain.handle("plugins:get-source-path", async (_event, name, marketplace) => pluginSource(name, marketplace).catch(() => null));
   ipcMain.handle("plugins:sync-cache", async (_event, name, marketplace) => {
     const source = await pluginSource(name, marketplace);
-    const { version, cacheDir } = await installPluginCache({ name, marketplace, source, preserveEnabled: true });
+    const { version: version2, cacheDir } = await installPluginCache({ name, marketplace, source, preserveEnabled: true });
     await reloadMcp();
-    return { version, cacheDir };
+    return { version: version2, cacheDir };
   });
   ipcMain.handle("plugins:retry-plugin-source", async (_event, pluginName, marketplace) => {
     try {
@@ -63891,17 +63984,17 @@ function contentCatalog(servers) {
 function publishedResource(servers, uri) {
   const prefix = "bridge-mcp://resource/";
   if (!uri.startsWith(prefix)) return;
-  const at = uri.indexOf("/", prefix.length);
-  if (at < 0) return;
+  const at2 = uri.indexOf("/", prefix.length);
+  if (at2 < 0) return;
   let serverId;
   try {
-    serverId = decodeURIComponent(uri.slice(prefix.length, at));
+    serverId = decodeURIComponent(uri.slice(prefix.length, at2));
   } catch {
     return;
   }
   const state = servers.get(serverId);
   if (state?.status !== "connected") return;
-  const rawUri = Buffer.from(uri.slice(at + 1), "base64url").toString();
+  const rawUri = Buffer.from(uri.slice(at2 + 1), "base64url").toString();
   if (resourceUri(serverId, rawUri) !== uri || !state.resources.some((item) => item.uri === rawUri)) return;
   return { serverId, rawUri };
 }
