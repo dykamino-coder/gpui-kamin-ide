@@ -102,14 +102,10 @@ impl RootView {
                         .iter()
                         .position(|i| *i == moved)
                         .and_then(|i| ids.get(i + 1).cloned());
-                    std::thread::spawn(move || {
-                        if let Some(c) = crate::host_link::client() {
-                            let _ = c.request(
-                                "kamin:sessions:reorder",
-                                vec![serde_json::json!(moved), serde_json::json!(before)],
-                            );
-                        }
-                    });
+                    crate::host::rpc::fire(
+                        "kamin:sessions:reorder",
+                        vec![serde_json::json!(moved), serde_json::json!(before)],
+                    );
                 }
                 self.chip_order = ids;
             }

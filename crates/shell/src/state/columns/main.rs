@@ -1,6 +1,5 @@
 //! Колонка чата и её нижняя карта.
 
-use crate::host_link::{self};
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
@@ -160,14 +159,10 @@ impl RootView {
                             && let Some(path) = paths.first()
                         {
                             let path = path.to_string_lossy().to_string();
-                            std::thread::spawn(move || {
-                                if let Some(c) = host_link::client() {
-                                    let _ = c.request(
-                                        "kamin:sessions:newSessionInFolder",
-                                        vec![serde_json::json!(path)],
-                                    );
-                                }
-                            });
+                            crate::host::rpc::fire(
+                                "kamin:sessions:newSessionInFolder",
+                                vec![serde_json::json!(path)],
+                            );
                         }
                     })
                     .detach();

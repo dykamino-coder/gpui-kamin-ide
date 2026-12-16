@@ -25,7 +25,7 @@ pub(crate) fn shell_menu(
     let menu_left_rel = match crate::probe::registry::bounds_of("term-add-btn") {
         Some([ax, _, aw, _]) => {
             let want = ax + aw / 2.0 - MENU_MIN_W / 2.0;
-            let clamped = want.clamp(8.0, (viewport_w - MENU_MIN_W - 8.0).max(8.0));
+            let clamped = crate::ui::popover::placement::axis(want, MENU_MIN_W, viewport_w, 8.0);
             clamped - ax
         }
         None => aw_fallback(MENU_MIN_W),

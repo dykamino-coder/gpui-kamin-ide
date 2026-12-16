@@ -34,12 +34,8 @@ pub(super) fn reveal(
     }
     activity.pin(target, container);
 
-    crate::state::layout_flags::set_flags(
-        layout,
-        crate::state::layout_flags::slot_flags(target),
-        true,
-    )
-    .is_some()
+    crate::layout_visibility::set_flags(layout, crate::layout_visibility::slot_flags(target), true)
+        .is_some()
 }
 
 #[cfg(test)]

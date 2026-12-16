@@ -1,15 +1,10 @@
 //! Действия над сессиями: активация, создание, данные контекст-меню.
 
-use crate::host_link::{self};
 use kamin_metrics as m;
 use kamin_model::Session;
 
 pub(crate) fn new_no_folder_session() {
-    std::thread::spawn(|| {
-        if let Some(client) = host_link::client() {
-            let _ = client.request("kamin:sessions:newNoFolderSession", vec![]);
-        }
-    });
+    crate::host_link::send_rpc("kamin:sessions:newNoFolderSession", vec![]);
 }
 /// SessionMenuData из сессии (для контекст-меню; используют сайдбар И табы).
 pub fn menu_data(s: &Session) -> crate::ui::context_menu::SessionMenuData {

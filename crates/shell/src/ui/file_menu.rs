@@ -60,7 +60,8 @@ pub fn file_menu(
     // (`clamp-popup.ts:99-101`): по горизонтали меню центрируется на курсоре,
     // по вертикали — переворачивается вверх, если снизу не влезает, а сверху
     // влезает (было «левый край на курсоре» + съезд, Δ 94 и 106 px)
-    let x = (menu.x - outer_w / 2.0).clamp(MARGIN, (viewport_w - outer_w - MARGIN).max(MARGIN));
+    let x =
+        crate::ui::popover::placement::axis(menu.x - outer_w / 2.0, outer_w, viewport_w, MARGIN);
     // `clampToViewport` для side bottom клампит ТОЛЬКО поперечную ось:
     // при нехватке места снизу меню ПЕРЕВОРАЧИВАЕТСЯ, иначе top остаётся на
     // курсоре, а хвост уходит в собственный скролл
