@@ -2,8 +2,37 @@ import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import WebSocket from 'ws'
 import type { SocketFactory } from '@kamin/bridge-client'
-// The tab's socket also carries its MCP question relay (elicitation-relay.ts).
-export { attachElicitationRelay as relayQuestions } from './elicitation-relay'
+import { ElicitationRelays, type RelayAnswer, type RelayQuestion } from '@kamin/bridge-client/host'
+
+export type { RelayAnswer, RelayQuestion }
+
+// The tab's socket also carries its MCP question relay (@kamin/bridge-client/host).
+const relays = new ElicitationRelays()
+
+function head(raw: WebSocket.RawData): string {
+  const first = Array.isArray(raw) ? raw[0] : raw
+  if (!first) return ''
+  const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first
+  return bytes.subarray(0, 80).toString('latin1')
+}
+
+/** Watches a tab's new session socket for the relay's frames. */
+export function relayQuestions(socket: WebSocket, tabId: string): void {
+  const relay = relays.attach(
+    { open: () => socket.readyState === WebSocket.OPEN, closed: () => socket.readyState === WebSocket.CLOSED, send: (text) => socket.send(text) },
+    tabId,
+  )
+  socket.on('message', (raw: WebSocket.RawData) =>
+    relay.frame(head(raw), () => (Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString())),
+  )
+  socket.once('close', () => relay.closed())
+}
+export const attachElicitationRelay = relayQuestions
+
+/** Sends the question to the tab's server, or undefined when it cannot take it. */
+export function relayToTab(tabId: string, question: RelayQuestion, signal: AbortSignal): Promise<RelayAnswer> | undefined {
+  return relays.relay(tabId, question, signal)
+}
 
 /** Node transport of the session link: `ws` with protocol pings (the link's
  *  liveness watchdog runs on them). Upgrade work may be slow, so a relay that

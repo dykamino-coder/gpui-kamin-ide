@@ -16,7 +16,8 @@
     "paths": {
       "@kamin/bridge-client": ["./index.ts"],
       "@kamin/bridge-client/host": ["./host.ts"],
-      "@kamin/bridge-submissions": ["../submission-contract/index.ts"]
+      "@kamin/bridge-submissions": ["../submission-contract/index.ts"],
+      "@kamin/bridge-elicitation": ["../elicitation-contract/index.ts"]
     }
   },
   "files": ["index.ts", "host.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"]

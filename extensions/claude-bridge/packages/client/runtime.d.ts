@@ -12,6 +12,10 @@ declare const console: {
   warn(...data: unknown[]): void
   log(...data: unknown[]): void
 }
+declare class URL {
+  constructor(url: string, base?: string)
+  readonly protocol: string
+}
 declare class TextDecoder {
   decode(input?: ArrayBuffer | ArrayBufferView): string
 }

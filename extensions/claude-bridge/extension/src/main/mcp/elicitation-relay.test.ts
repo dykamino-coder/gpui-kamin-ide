@@ -9,7 +9,7 @@ import { ACCEPT, FORM_REQUEST } from '@kamin/bridge-elicitation/fixtures'
 import { handleServerMessage, type MessageHandlerCtx } from './server-message-handlers'
 import type { McpServerState } from './transports/context'
 import { trackToolCall } from './elicitation-callers'
-import { attachElicitationRelay } from '../ws/elicitation-relay'
+import { attachElicitationRelay } from '../ws/session-socket'
 
 const bus = new EventEmitter()
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: bus }))
