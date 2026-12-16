@@ -76,13 +76,37 @@ export class Client {
       const frame = this.frames[i]!
       if (pred(frame)) return Promise.resolve(frame)
     }
+    const timeout = new Error('timeout waiting for frame')
     return new Promise((resolve, reject) => {
       const waiter = { pred, resolve: (f: Frame) => (clearTimeout(timer), resolve(f)) }
       const timer = setTimeout(() => {
         this.waiters.splice(this.waiters.indexOf(waiter), 1)
-        reject(new Error(`timeout waiting for frame; got ${this.types()}`))
+        timeout.message += `; got ${this.types()}`
+        reject(timeout)
       }, timeoutMs)
       this.waiters.push(waiter)
+    })
+  }
+
+  /** PTY output is a byte stream: a marker may span several WebSocket frames. */
+  async output(text: string, from = 0): Promise<void> {
+    await this.next(
+      (frame) =>
+        frame.type === 'session:output' &&
+        this.frames
+          .slice(from)
+          .filter((f) => f.type === 'session:output')
+          .map((f) => String(f.data))
+          .join('')
+          .includes(text),
+    ).catch((error: Error) => {
+      const output = this.frames
+        .slice(from)
+        .filter((f) => f.type === 'session:output')
+        .map((f) => String(f.data))
+        .join('')
+      error.message += `; expected output ${JSON.stringify(text)}; output tail ${JSON.stringify(output.slice(-8000))}`
+      throw error
     })
   }
 
