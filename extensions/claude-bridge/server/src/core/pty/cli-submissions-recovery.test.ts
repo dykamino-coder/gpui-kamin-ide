@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
 import { CliSubmissions } from './cli-submissions'
 import { register } from '../../cli-mod/hooks/bridge.js'
-import { SubmissionHandoff } from '../../../../extension/src/main/ws/submission-handoff'
+import { SubmissionHandoff } from '@kamin/bridge-client'
 import {
   clearSessionInputState,
   getSessionInputSnapshot,

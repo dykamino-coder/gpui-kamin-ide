@@ -20,7 +20,8 @@
     // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
     "paths": {
       "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
-      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"]
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"],
+      "@kamin/bridge-client": ["../packages/client/index.ts"]
     }
   },
   "include": ["src/**/*", "bin/**/*"],
