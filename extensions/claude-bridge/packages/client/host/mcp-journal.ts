@@ -3,7 +3,7 @@
 // repeated. A result is saved before it enters the acknowledged transport.
 import { DURABLE_RESULT_BYTES, EXECUTOR_LIMITS } from './mcp-pipeline.js'
 import { ReceiptIndex, readReceipt, receiptKey, reservationBytes, type JournalStore, type Receipt as Entry } from './mcp-receipts.js'
-import { utf8Length } from './mcp-results.js'
+import { utf8Length } from '../session/mcp-results.js'
 import type { McpOutcome } from './mcp-types.js'
 
 export type ExecutionClaim = { state: 'new' | 'running' | 'indeterminate' | 'acknowledged' } | { state: 'completed'; outcome: McpOutcome }
