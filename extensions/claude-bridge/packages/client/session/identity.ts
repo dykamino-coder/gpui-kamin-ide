@@ -193,7 +193,7 @@ export class ConversationIdentity {
   }
 
   /** session:conversation-id. `current`: the server session the tab is in now. */
-  announce(id: string, stamp: { revision?: number; sessionId?: string }, current: string | undefined): Announcement {
+  announce(id: string, stamp: { revision?: number | undefined; sessionId?: string | undefined }, current: string | undefined): Announcement {
     const { revision, sessionId } = stamp
     if (revision !== undefined) {
       if (!sessionId || sessionId !== current || !Number.isSafeInteger(revision) || revision < 1) return { kind: 'stale' }

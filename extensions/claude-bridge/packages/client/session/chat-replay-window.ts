@@ -1,5 +1,5 @@
-import { isChatStoredEntry } from './chat-stored-entries'
-import { cachePosition } from './jsonl-cache-order'
+import { isChatStoredEntry } from './chat-stored-entries.js'
+import { cachePosition } from './jsonl-cache-order.js'
 
 // Cover the renderer window after dedup. Older pages come from the mirror.
 export const REPLAY_TAIL_MAX = 4500

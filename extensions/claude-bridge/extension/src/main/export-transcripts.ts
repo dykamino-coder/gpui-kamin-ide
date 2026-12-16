@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { createServerHttp } from '../server-http'
-import { TranscriptFile } from './transcript-file'
+import { TranscriptFile } from '@kamin/bridge-client/node'
 
 const route = '/api/dashboard/transcripts'
 const rangeSize = 4 * 1024 * 1024

@@ -54,6 +54,14 @@ export class SessionHistory {
     return this.statuses.on(listener)
   }
 
+  /** The session left its conversation for another: the old index and replay
+   *  state go, and listeners hear the boundary (a compacted status) at once. */
+  reset(): void {
+    this.index = null
+    this.replayDone = false
+    this.statuses.emit({ status: 'searching', compacted: true })
+  }
+
   /** One server frame; true when it was a history frame. */
   receive(frame: { type: string; [field: string]: unknown }): boolean {
     if (frame.type === 'jsonl:segment-response') {

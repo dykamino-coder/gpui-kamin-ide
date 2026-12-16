@@ -8,7 +8,7 @@ import {
   STABLE_RESET_MS,
   webSocketPort,
   type WebSocketLike,
-} from '../index.js'
+} from '../host.js'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())

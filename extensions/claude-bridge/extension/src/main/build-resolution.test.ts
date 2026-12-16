@@ -24,7 +24,7 @@ it('preserves shared package module context through named and relative imports',
     return result.outputFiles![0].text
   }
 
-  const direct = await bundle('../packages/client/host/transcript-file.ts')
+  const direct = await bundle('../packages/client/node.ts')
   expect(direct).toContain('__toESM(require("node:path"), 1)')
-  expect(await bundle('@kamin/bridge-client/host/transcript-file')).toBe(direct)
+  expect(await bundle('@kamin/bridge-client/node')).toBe(direct)
 })

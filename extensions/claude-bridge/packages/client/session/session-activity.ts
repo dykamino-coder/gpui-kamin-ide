@@ -2,10 +2,10 @@
  * last assistant message or terminal title. One instance per connection. */
 export class SessionActivity {
   private sessionId?: string
-  private working?: boolean
-  private ready?: boolean
+  private working?: boolean | undefined
+  private ready?: boolean | undefined
 
-  read(frame: import('./session-activity-frame').SessionActivityFrame) {
+  read(frame: import('./session-activity-frame.js').SessionActivityFrame) {
     const hookDriven = frame.hookDriven === true
     const hibernation = typeof frame.hibernation === 'string' ? frame.hibernation : undefined
     const working = typeof frame.isWorking === 'boolean' ? frame.isWorking : undefined

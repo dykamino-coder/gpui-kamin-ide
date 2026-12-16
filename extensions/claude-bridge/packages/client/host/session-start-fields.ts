@@ -1,20 +1,20 @@
-// What every session start of this host carries, whatever the engine and the
+// What every session start of a host carries, whatever the engine and the
 // permissions: the user's base prompt, the external tools, the host's tool
 // catalog and where this machine mirrors transcripts.
-import path from 'path'
-import type { HostToolCatalog } from '../mcp/host-declaration'
+import { transcriptStorage } from './transcript-storage.js'
 
-export function hostStartFields(
+export function hostStartFields<Host>(
   basePrompt: string,
   externalTools: { name: string; description: string; inputSchema: Record<string, unknown> }[],
-  host: HostToolCatalog['current'] | undefined,
+  host: Host | undefined,
 ) {
   // Where THIS machine mirrors the full transcript (uncapped, append-only). The
   // server embeds it in the CLI's system prompt so Claude, whose file tools run
   // on this machine, can read back its own history (incl. turns a /compact
   // dropped). Absolute, so it resolves regardless of the tool shell's cwd.
-  const cacheDir = process.env.KAMIN_CACHE_DIR
-  const transcriptMirrorDir = cacheDir ? path.join(cacheDir, 'transcripts') : undefined
+  const storage = transcriptStorage()
+  const cacheDir = storage.cacheDirectory()
+  const transcriptMirrorDir = cacheDir ? storage.join(cacheDir, 'transcripts') : undefined
   return {
     ...(basePrompt ? { basePrompt } : {}),
     ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),

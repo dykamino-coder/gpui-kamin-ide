@@ -20,7 +20,7 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
    *  chat taken by another window): held until an explicit connect or retry. */
   heldRefusal: string | null = null
   /** A rebind waits for the server to hand off the session's queue. */
-  handoffWait?: { sessionId?: string; finish: (transferable?: string[], acknowledged?: boolean) => void }
+  handoffWait?: { sessionId?: string | undefined; finish: (transferable?: string[], acknowledged?: boolean) => void } | undefined
   reconnectAfterHandoff = false
   /** The server session the last confirmed socket belonged to (a create names it). */
   authenticatedSessionId: string | undefined
