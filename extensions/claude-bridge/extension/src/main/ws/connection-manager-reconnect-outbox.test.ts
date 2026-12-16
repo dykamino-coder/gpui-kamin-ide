@@ -4,7 +4,7 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './connection-manager'
-import { CHANGED_WARNING, EXPIRED_WARNING, HOLD_WARNING, RECONNECT_HOLD_MS } from './reconnect-outbox'
+import { CHANGED_WARNING, EXPIRED_WARNING, HOLD_WARNING, RECONNECT_HOLD_MS } from '@kamin/bridge-client'
 
 // A message written while the chat's own conversation reconnects (Bridge server
 // restart): it waits visibly and goes out once that conversation is back,

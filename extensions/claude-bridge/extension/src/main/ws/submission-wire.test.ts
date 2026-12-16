@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { wireCases, degradedWireCases, otherFamilyFrames, invalidWireCases } from '@kamin/bridge-submissions/fixtures'
 import { normalizeSubmissionFrame, serializeSubmissionFrame, SubmissionContractError } from '@kamin/bridge-submissions'
-import { readFrame } from './inbound-frames'
+import { readFrame } from '@kamin/bridge-client'
 
 for (const sample of wireCases) it(`wire 1.0.179 compatibility: ${sample.name}`, () => {
   expect(normalizeSubmissionFrame(JSON.parse(sample.json))).toEqual(sample.frame)

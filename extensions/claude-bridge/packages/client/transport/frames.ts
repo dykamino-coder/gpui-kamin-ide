@@ -4,7 +4,12 @@ import { normalizeSubmissionFrame } from '@kamin/bridge-submissions'
 // the chat would stay on a state the server has already left. Both are
 // reported by channel and size only (frames carry conversation content and
 // tool data), and the session is restored from the server by reattaching.
-import type { ServerMessage } from '../../shared/mcp-protocol'
+
+/** A server frame as it arrives: a `type` and its fields. Hosts narrow it to their message union. */
+export interface ServerFrame {
+  type: string
+  [field: string]: unknown
+}
 
 export type FrameOutcome =
   | { kind: 'ok' }
@@ -12,11 +17,14 @@ export type FrameOutcome =
   | { kind: 'failed'; type: string; bytes: number; error: string }
 
 /** Parse one frame and hand it to `dispatch`. */
-export function readFrame(raw: { toString(): string }, dispatch: (msg: ServerMessage) => void): FrameOutcome {
+export function readFrame<M extends { type: string } = ServerFrame>(
+  raw: { toString(): string },
+  dispatch: (msg: M) => void,
+): FrameOutcome {
   const text = raw.toString()
-  let msg: ServerMessage
+  let msg: M
   try {
-    msg = JSON.parse(text) as ServerMessage
+    msg = JSON.parse(text) as M
   } catch (error) {
     return { kind: 'malformed', bytes: text.length, error: error instanceof Error ? error.name : 'Error' }
   }
@@ -24,7 +32,7 @@ export function readFrame(raw: { toString(): string }, dispatch: (msg: ServerMes
     return { kind: 'malformed', bytes: text.length, error: 'Not a message' }
   }
   try {
-    msg = normalizeSubmissionFrame(msg) as ServerMessage
+    msg = normalizeSubmissionFrame(msg) as M
   } catch {
     return { kind: 'malformed', bytes: text.length, error: 'Invalid submission contract' }
   }

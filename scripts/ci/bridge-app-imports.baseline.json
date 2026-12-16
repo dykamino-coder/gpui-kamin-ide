@@ -97,7 +97,6 @@
     ["runtime","extension/src/shared/recent-tool-usage.ts","webview/shared/mcp-tool-name.ts"],
     ["runtime","extension/src/shared/session-todos.ts","webview/shared/mcp-tool-name.ts"],
     ["runtime","extension/src/shared/session-todos.ts","webview/shared/todos.ts"],
-    ["test","server/src/core/pty/cli-submissions-recovery.test.ts","extension/src/main/ws/submission-handoff.ts"],
     ["test","server/src/core/pty/grep-roundtrip.test.ts","workspace/test/fixtures/runtime-process.ts"],
     ["test","server/src/core/pty/mcp-interrupt.integration.test.ts","extension/src/main/mcp/tools/shell-foreground.ts"],
     ["test","server/test-support/workspace-lsp.ts","workspace/test/fixtures/external-mcp.ts"],
