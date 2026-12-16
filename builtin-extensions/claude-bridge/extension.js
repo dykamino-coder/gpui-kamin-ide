@@ -52305,6 +52305,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
     controller
   };
   ctx.pendingMcpCalls.set(msg.requestId, call);
+  ctx.commandsChanged?.();
   if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
   if (msg.cancelRequested) controller.abort();
   const activity = (value2) => {
@@ -52370,7 +52371,9 @@ async function handleMcpCall(ctx, msg, publishSkills) {
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
       onOutput: (chunk) => {
-        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= new OutputTail(PREVIEW_LIMIT)).push(chunk);
+        if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+        (call.output ??= new OutputTail(PREVIEW_LIMIT)).push(chunk);
+        ctx.commandsChanged?.();
       }
     });
   } catch (err) {
@@ -52411,7 +52414,10 @@ async function handleMcpCall(ctx, msg, publishSkills) {
       result: `Delivery failed: ${String(error)}`
     });
   } finally {
-    if (ctx.pendingMcpCalls.get(msg.requestId) === call) ctx.pendingMcpCalls.delete(msg.requestId);
+    if (ctx.pendingMcpCalls.get(msg.requestId) === call) {
+      ctx.pendingMcpCalls.delete(msg.requestId);
+      ctx.commandsChanged?.();
+    }
   }
 }
 
@@ -53088,6 +53094,42 @@ var ClientCommands = class {
     if (action === "stop") void stopLocalBackgroundShell(this.tabId, id);
     else this.publish("commands:output", { id, output: shell2.output });
     return true;
+  }
+};
+
+// src/main/ws/command-reporter.ts
+var CommandReporter = class {
+  constructor(currentSession, snapshot2, send) {
+    this.currentSession = currentSession;
+    this.snapshot = snapshot2;
+    this.send = send;
+  }
+  currentSession;
+  snapshot;
+  send;
+  queued = false;
+  session = "";
+  populated = false;
+  changed() {
+    if (this.queued || !this.currentSession()) return;
+    this.queued = true;
+    queueMicrotask(() => {
+      this.queued = false;
+      this.report();
+    });
+  }
+  report(force = false) {
+    const session = this.currentSession();
+    if (!session) return;
+    if (session !== this.session) {
+      this.session = session;
+      this.populated = false;
+    }
+    const report = this.snapshot();
+    const populated = !!(report.calls.length || report.shells.length);
+    if (!force && !populated && !this.populated) return;
+    this.populated = populated;
+    this.send(report);
   }
 };
 
@@ -55573,7 +55615,7 @@ var ConnectionManager = class _ConnectionManager {
     this.commands = new ClientCommands(
       tabId,
       (event, value2) => window8.webContents.send(event, tabId, value2),
-      () => this.reportCommands()
+      () => this.commandReporter.changed()
     );
     if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
     this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
@@ -55951,22 +55993,21 @@ var ConnectionManager = class _ConnectionManager {
   retryStoredConversation() {
     this.core.retryStoredConversation();
   }
-  commandReportSession = "";
-  commandsReported = false;
+  commandReporter = new CommandReporter(
+    () => !this.disposed && this.state.status === "authenticated" ? this.state.sessionId : void 0,
+    () => {
+      const calls2 = [];
+      for (const [id, call] of this.pendingMcpCalls) {
+        if (call.taskOwner && call.taskOwner !== this.mcpTaskOwner) continue;
+        calls2.push({ id, output: call.output?.last() ?? "" });
+        if (calls2.length === 128) break;
+      }
+      return { calls: calls2, shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner) };
+    },
+    (report) => this.send({ type: "commands:report", report })
+  );
   reportCommands(force = false) {
-    if (this.state.status !== "authenticated" || !this.state.sessionId) return;
-    if (this.commandReportSession !== this.state.sessionId) {
-      this.commandReportSession = this.state.sessionId;
-      this.commandsReported = false;
-    }
-    const report = {
-      calls: [...this.pendingMcpCalls].filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
-      shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner)
-    };
-    const populated = !!(report.calls.length || report.shells.length);
-    if (!force && !populated && !this.commandsReported) return;
-    this.commandsReported = populated;
-    this.send({ type: "commands:report", report });
+    this.commandReporter.report(force);
   }
   announceExecutor() {
     if (this.hibernating || this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
@@ -56168,6 +56209,7 @@ var ConnectionManager = class _ConnectionManager {
     this.pendingPermissions.get(requestId)?.("cancelled");
     if (call.executorId) return;
     this.pendingMcpCalls.delete(requestId);
+    this.commandReporter.changed();
     this.window.webContents.send("mcp-activity", this.tabId, {
       requestId,
       toolName: call.toolName,
@@ -56209,7 +56251,10 @@ var ConnectionManager = class _ConnectionManager {
         result: `Delivery failed: ${String(error)}`
       });
     } finally {
-      if (this.pendingMcpCalls.get(outcome.requestId) === call) this.pendingMcpCalls.delete(outcome.requestId);
+      if (this.pendingMcpCalls.get(outcome.requestId) === call) {
+        this.pendingMcpCalls.delete(outcome.requestId);
+        this.commandReporter.changed();
+      }
     }
   }
   executor;
@@ -56943,6 +56988,7 @@ var ConnectionManager = class _ConnectionManager {
     return {
       workingDirectory: () => resolveWorkingDirectory(this.config.cwd),
       commandOwner: () => this.mcpTaskOwner,
+      commandsChanged: () => this.commandReporter.changed(),
       todos: this.todos,
       availableTools: this.sessionHost?.tools,
       window: this.window,
