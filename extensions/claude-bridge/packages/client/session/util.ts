@@ -46,6 +46,37 @@ export function untilState<S, T>(wait: {
   })
 }
 
+/** Listeners of one kind of event; each emit reaches those present when it began. */
+export class Channel<T> {
+  private readonly listeners = new Set<(value: T) => void>()
+  on(listener: (value: T) => void): Unsubscribe {
+    return subscribe(this.listeners, listener)
+  }
+  emit(value: T): void {
+    for (const listener of [...this.listeners]) listener(value)
+  }
+}
+
+const FINAL = new Set(['read', 'cancelled', 'fallback'])
+
+/** The final receipt of `id` (read, cancelled, fallback or a refusal). */
+export function untilFinal<R extends { id: string; state?: string; rejected?: unknown }>(
+  rows: Channel<R>,
+  id: string,
+  timeoutMs: number,
+): Promise<R> {
+  const final = (row?: R) => row?.id === id && (FINAL.has(row.state ?? '') || !!row.rejected)
+  return untilState<R | undefined, R>({
+    current: () => undefined,
+    subscribe: (listener) => rows.on(listener),
+    timeoutMs,
+    what: `final receipt for ${id}`,
+    accept: (row) => (final(row) ? row : undefined),
+    hopeless: () => false,
+    reason: () => undefined,
+  })
+}
+
 /** A transport error for people: its message, never its object. */
 export function describe(error: unknown): string {
   if (error instanceof Error) return error.message

@@ -50122,6 +50122,176 @@ var SubmissionDesk = class {
   }
 };
 
+// ../packages/client/session/identity.ts
+var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
+var RESUME_LOOP_ALIVE_MS = 8e3;
+var ConversationIdentity = class {
+  constructor(id, record2 = () => {
+  }, now = () => Date.now()) {
+    this.record = record2;
+    this.now = now;
+    this.id = id;
+    this.log("bind", { reason: id ? "restored" : "none" });
+  }
+  record;
+  now;
+  id;
+  pendingNew = false;
+  holding = null;
+  parkedNow = false;
+  rapidExits = 0;
+  createdAt = 0;
+  noticeShown = false;
+  announced = null;
+  /** The conversation this tab is bound to. */
+  get conversationId() {
+    return this.id;
+  }
+  set conversationId(id) {
+    this.id = id;
+  }
+  /** The user asked for a new conversation; the next start creates one. */
+  get pendingNewConversation() {
+    return this.pendingNew;
+  }
+  set pendingNewConversation(value2) {
+    this.pendingNew = value2;
+  }
+  /** The server could not resume the stored conversation: the tab keeps its id
+   *  and does not adopt the server's fresh one until the user chooses. */
+  get hold() {
+    return this.holding;
+  }
+  set hold(value2) {
+    this.holding = value2;
+  }
+  /** Automatic reconnect waits for the user's choice. */
+  get parked() {
+    return this.parkedNow;
+  }
+  set parked(value2) {
+    this.parkedNow = value2;
+  }
+  /** The stamp of the identity the tab holds (revisioned servers). */
+  get stamp() {
+    return this.announced;
+  }
+  /** The conversation the next start resumes; null creates one. */
+  resumeTarget() {
+    return this.id && !this.pendingNew ? this.id : null;
+  }
+  /** The conversation a message may wait for across a reconnect. */
+  holdFor(intentional) {
+    return this.id && !this.pendingNew && !this.parkedNow && !intentional ? this.id : null;
+  }
+  /** The start frame went out. */
+  starting() {
+    this.log(this.resumeTarget() ? "send-resume" : "send-create");
+  }
+  /** session:created arrived. */
+  created() {
+    this.createdAt = this.now();
+  }
+  /** session:created confirmed the identity asked for. `startedNew`: the tab
+   *  left its conversation for the new one the user asked for. */
+  confirmed() {
+    const startedNew = this.pendingNew;
+    if (startedNew) {
+      this.id = null;
+      this.pendingNew = false;
+    }
+    if (this.holding?.pendingId) this.log("hold", { next: null, reason: "confirmed" });
+    this.holding = null;
+    this.parkedNow = false;
+    this.noticeShown = false;
+    return { startedNew };
+  }
+  /** session:exit. True when this was one fast resumed exit too many: the
+   *  host stops reconnecting and offers the choice. */
+  exited() {
+    const alive2 = this.createdAt > 0 ? this.now() - this.createdAt : Infinity;
+    if (!this.id || alive2 >= RESUME_LOOP_ALIVE_MS) {
+      this.rapidExits = 0;
+      return false;
+    }
+    this.rapidExits += 1;
+    this.log("rapid-exit", { count: this.rapidExits });
+    if (this.rapidExits < MAX_RESUME_FAILURES_BEFORE_FRESH) return false;
+    this.rapidExits = 0;
+    this.parkedNow = true;
+    this.log("resume-parked", { reason: "rapid-exit" });
+    return true;
+  }
+  /** The server could not find the stored conversation. The id stays (a
+   *  recreated container may be missing its volume); the tab holds and parks. */
+  notFound() {
+    this.rapidExits = 0;
+    this.pendingNew = false;
+    this.holding = { pendingId: null };
+    this.parkedNow = true;
+    this.log("resume-not-found", { reason: "not-found" });
+  }
+  /** The session did not establish `failures` times in a row. True when the
+   *  host should offer the choice now. */
+  establishTimedOut(failures) {
+    this.log("establish-timeout", { count: failures });
+    return !!this.id && failures >= MAX_RESUME_FAILURES_BEFORE_FRESH;
+  }
+  /** True the first time in a resume episode: show the choice once. */
+  offer(reason) {
+    if (this.noticeShown) return false;
+    this.noticeShown = true;
+    this.log("notice", { reason });
+    return true;
+  }
+  /** session:conversation-id. `current`: the server session the tab is in now. */
+  announce(id, stamp, current2) {
+    const { revision: revision2, sessionId } = stamp;
+    if (revision2 !== void 0) {
+      if (!sessionId || sessionId !== current2 || !Number.isSafeInteger(revision2) || revision2 < 1) return { kind: "stale" };
+      const held = this.announced?.sessionId === sessionId ? this.announced.revision : 0;
+      if (revision2 < held) return { kind: "stale" };
+      if (revision2 === held) return id === this.id ? { kind: "repeated", id, ack: { sessionId, revision: revision2 } } : { kind: "stale" };
+    }
+    if (this.holding) {
+      this.holding.pendingId = id;
+      this.log("hold", { next: id, reason: "not-found" });
+      return { kind: "held", id };
+    }
+    const previous = this.id;
+    this.log("adopt", { next: id, reason: !previous ? "discovered" : previous === id ? "confirmed" : "changed" });
+    this.id = id;
+    const ack = revision2 !== void 0 && sessionId ? { sessionId, revision: revision2 } : void 0;
+    if (ack) this.announced = ack;
+    return { kind: "adopted", id, previous, changed: !!previous && previous !== id, ...ack ? { ack } : {} };
+  }
+  /** The user chose a new conversation. False when one is already pending. */
+  startNew() {
+    if (this.pendingNew) return false;
+    this.log("user-new");
+    this.pendingNew = true;
+    this.reopen();
+    return true;
+  }
+  /** The user chose to resume the stored conversation again. */
+  retry() {
+    this.log("user-retry");
+    this.pendingNew = false;
+    this.reopen();
+  }
+  reopen() {
+    this.parkedNow = false;
+    this.noticeShown = false;
+    this.rapidExits = 0;
+  }
+  log(action, extra = {}) {
+    try {
+      this.record({ action, stored: this.id, ...extra });
+    } catch {
+    }
+  }
+};
+
 // ../packages/client/session/history.ts
 function historyStart(cursor, proveFirst = false) {
   return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
@@ -54686,8 +54856,6 @@ var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_FRAME_ENTRIES = 150;
 var RECONNECT_RELOAD_GRACE_MS = 3e4;
 var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
-var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
-var RESUME_LOOP_ALIVE_MS = 8e3;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
 var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0;
 var lastConnectionAuthoritySequence = 0;
@@ -54710,10 +54878,12 @@ var ConnectionManager = class _ConnectionManager {
     send: (frame) => this.send(frame),
     resubmit: (text3, id, original) => void this.submitText(text3, id, original),
     closed: () => this.disposed,
-    refusing: () => !!this.identityHold || !!this.handoffWait,
+    refusing: () => !!this.identity.hold || !!this.handoffWait,
     ready: () => this.state.status === "authenticated" && this.ws?.readyState === wrapper_default.OPEN,
-    holdFor: () => this.conversationId && !this.pendingNewConversation && !this.resumeParked && !this.link.intentional ? this.conversationId : null
+    holdFor: () => this.identity.holdFor(this.link.intentional)
   });
+  /** The conversation this tab is bound to and the rules that keep it (@kamin/bridge-client). */
+  identity;
   /** The server session the last authenticated socket belonged to. */
   authenticatedSessionId;
   // The server holds this chat's CLI while its console output is not drawn;
@@ -54790,25 +54960,37 @@ var ConnectionManager = class _ConnectionManager {
   config;
   window;
   executorAnnouncement;
-  // Ghost-resume loop breaker (see RESUME_LOOP_ALIVE_MS). Tracks when the last
-  // session:created landed and how many resumes authenticated-then-died fast.
-  lastSessionCreatedAt = 0;
-  rapidResumeExits = 0;
-  // INC-2026-0070 identity guard. `identityHold` is set when the server could
-  // not resume the stored conversation and started a fresh one: the tab keeps
-  // its id, and the server's new id is only adopted on an explicit user choice.
-  // `resumeParked` pauses auto-reconnect after repeated fast resumed exits.
-  // `identityNoticeShown` keeps one notice per episode.
-  pendingNewConversation = false;
-  identityHold = null;
-  conversationIdentityRevision = null;
-  resumeParked = false;
+  // The identity state lives in `identity`; these accessors keep the names the
+  // rest of this class and its tests use.
+  get conversationId() {
+    return this.identity.conversationId;
+  }
+  set conversationId(id) {
+    this.identity.conversationId = id;
+  }
+  get pendingNewConversation() {
+    return this.identity.pendingNewConversation;
+  }
+  set pendingNewConversation(value2) {
+    this.identity.pendingNewConversation = value2;
+  }
+  get identityHold() {
+    return this.identity.hold;
+  }
+  set identityHold(value2) {
+    this.identity.hold = value2;
+  }
+  get resumeParked() {
+    return this.identity.parked;
+  }
+  set resumeParked(value2) {
+    this.identity.parked = value2;
+  }
   /** A refusal the server says would repeat (`session:error` retry:false):
    *  every automatic retry started one more session that was refused the
    *  same way and replaced the reason with "Reconnecting...". Held until an
    *  explicit connect or retry. */
   heldRefusal = null;
-  identityNoticeShown = false;
   // True once the socket has opened at least once. A SECOND+ open is a
   // reconnect (server/container restart, network blip): we send `bridge:reconnected`
   // so the webview cleanly RE-SUBSCRIBES its event handlers (bridge-shim bumps a
@@ -54881,7 +55063,6 @@ var ConnectionManager = class _ConnectionManager {
   /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
   lastModel = null;
   lastEffort = null;
-  conversationId = null;
   settingsDir = null;
   /** The transcript download of this connection (one at a time, by transfer id). */
   download = new TranscriptDownload(
@@ -54923,11 +55104,8 @@ var ConnectionManager = class _ConnectionManager {
         if (this.commands.needsServerList(this.state.sessionId ?? "")) this.send({ type: "commands:list" });
       }
     );
-    if (conversationId) {
-      this.conversationId = conversationId;
-      this.todos = new SessionTodos(() => this.cachedJsonlEntries);
-    }
-    this.logIdentity("bind", { reason: conversationId ? "restored" : "none" });
+    if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
+    this.identity = new ConversationIdentity(conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
     this.batcher = new JsonlBatcher(window8, tabId);
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice();
@@ -55120,16 +55298,6 @@ var ConnectionManager = class _ConnectionManager {
   isIdentityHeld() {
     return this.identityHold !== null;
   }
-  logIdentity(action, extra = {}) {
-    try {
-      recordConversationIdentity(this.tabId, {
-        action,
-        stored: this.conversationId,
-        ...extra
-      });
-    } catch {
-    }
-  }
   /**
    * Initiate WebSocket connection to server. On open, sends session:create
    * with auth token (or session:resume when we have a previous conversationId).
@@ -55187,8 +55355,7 @@ var ConnectionManager = class _ConnectionManager {
       // Repeated failures while RESUMING keep the stored id — the next attempt
       // resumes it again — and only offer a fresh conversation (INC-2026-0070).
       establishTimedOut: (failures) => {
-        this.logIdentity("establish-timeout", { count: failures });
-        if (this.conversationId && failures >= MAX_RESUME_FAILURES_BEFORE_FRESH) this.offerIdentityChoice("establish");
+        if (this.identity.establishTimedOut(failures)) this.offerIdentityChoice("establish");
       },
       tick: () => this.announceExecutor()
     };
@@ -55246,7 +55413,7 @@ var ConnectionManager = class _ConnectionManager {
     const cacheDir = process.env.KAMIN_CACHE_DIR;
     const transcriptMirrorDir = cacheDir ? import_path8.default.join(cacheDir, "transcripts") : void 0;
     const effort = this.unsentEffort || this.lastEffort || this.config.effort;
-    this.logIdentity(this.conversationId && !this.pendingNewConversation ? "send-resume" : "send-create");
+    this.identity.starting();
     const shared2 = {
       ...basePrompt ? { basePrompt } : {},
       ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
@@ -55254,8 +55421,9 @@ var ConnectionManager = class _ConnectionManager {
       ...host ? { host } : {}
     };
     const { token, cwd } = this.config;
-    if (this.conversationId && !this.pendingNewConversation) {
-      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, history: historyStart(cursor, !!needsPage), fields: {
+    const resumeId = this.identity.resumeTarget();
+    if (resumeId) {
+      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
         workspacePermission: this.permissionMode,
         ...effort ? { effort } : {},
         ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
@@ -55313,46 +55481,23 @@ var ConnectionManager = class _ConnectionManager {
     if (this.ws !== wait2.sock || wait2.sock.readyState !== wrapper_default.OPEN) return;
     this.sendRaw({ type: "session:config-ready", attachId: wait2.attachId, ...wait2.result });
   }
-  /** session:created arrived — mark the moment so a fast following session:exit is
-   *  recognisable as a ghost-resume blink. */
-  noteSessionCreated() {
-    this.lastSessionCreatedAt = Date.now();
-  }
-  /** session:exit arrived — if this session authenticated then died within
-   *  RESUME_LOOP_ALIVE_MS while RESUMING, it's a ghost-resume loop the establish
-   *  watchdog can't see (it authenticated). Count it; after enough, PARK the
-   *  reconnect loop and let the user choose between retrying the stored
-   *  conversation and starting a new one — never drop the id silently
-   *  (INC-2026-0070). A session that lived longer resets the counter. */
+  /** session:exit: one fast resumed exit too many parks the reconnect loop and
+   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
   noteSessionExit() {
-    const alive2 = this.lastSessionCreatedAt > 0 ? Date.now() - this.lastSessionCreatedAt : Infinity;
-    if (this.conversationId && alive2 < RESUME_LOOP_ALIVE_MS) {
-      this.rapidResumeExits += 1;
-      this.logIdentity("rapid-exit", { count: this.rapidResumeExits });
-      if (this.rapidResumeExits >= MAX_RESUME_FAILURES_BEFORE_FRESH) {
-        this.rapidResumeExits = 0;
-        this.resumeParked = true;
-        this.logIdentity("resume-parked", { reason: "rapid-exit" });
-        this.link.cancelReconnect();
-        this.offerIdentityChoice("rapid-exit");
-      }
-    } else {
-      this.rapidResumeExits = 0;
-    }
+    if (!this.identity.exited()) return;
+    this.link.cancelReconnect();
+    this.offerIdentityChoice("rapid-exit");
   }
   /** The server could not find the stored conversation. Keep the stored id (a recreated container may simply
    *  be missing its volume, and the next resume can succeed), stop mirroring
    *  into the stored conversation's local copy, and let the user decide. */
   noteResumeNotFound() {
-    this.rapidResumeExits = 0;
-    this.identityHold = { pendingId: null };
-    this.logIdentity("resume-not-found", { reason: "not-found" });
+    this.identity.notFound();
     if (this.mirror) void this.mirror.close();
     this.mirror = null;
     this.mirrorHead = null;
     this.link.clearEstablish();
     this.link.cancelReconnect();
-    this.resumeParked = true;
     this.setState({
       status: "error",
       resumeNotFound: true,
@@ -55361,8 +55506,7 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** A session:created that resumed (or freshly created) as requested. */
   noteIdentityConfirmed() {
-    if (this.pendingNewConversation) {
-      this.conversationId = null;
+    if (this.identity.confirmed().startedNew) {
       this.todos = this.todos.nextSession();
       if (this.mirror) void this.mirror.close();
       this.mirror = null;
@@ -55373,33 +55517,27 @@ var ConnectionManager = class _ConnectionManager {
         compacted: true
       });
       this.window.webContents.send("bridge:console-reset", this.tabId);
-      this.pendingNewConversation = false;
     }
-    if (this.identityHold?.pendingId) {
-      this.logIdentity("hold", { next: null, reason: "confirmed" });
-    }
-    this.identityHold = null;
-    this.resumeParked = false;
-    this.endIdentityEpisode();
+    closeOwnedNotices(this.resumeNoticeOwner());
   }
   /** The server reported conversation `id` for this tab's live session. Returns
-   *  whether the tab adopted it (and so whether listeners should persist it). */
-  adoptConversationId(id) {
-    if (this.identityHold) {
-      this.identityHold.pendingId = id;
-      this.logIdentity("hold", { next: id, reason: "not-found" });
+   *  whether the tab adopted it (and so whether listeners should persist it).
+   *  Stale and repeated announcements change nothing (ConversationIdentity). */
+  adoptConversationId(id, revision2, sessionId) {
+    const outcome = this.identity.announce(id, { revision: revision2, sessionId }, this.state.sessionId);
+    if (outcome.kind === "stale") return false;
+    if (outcome.kind === "repeated") {
+      this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
+      return false;
+    }
+    if (outcome.kind === "held") {
       try {
         _ConnectionManager.onDetachedConversation?.(this.tabId, id);
       } catch {
       }
       return false;
     }
-    const previous = this.conversationId;
-    this.logIdentity("adopt", {
-      next: id,
-      reason: !previous ? "discovered" : previous === id ? "confirmed" : "changed"
-    });
-    if (previous && previous !== id) {
+    if (outcome.changed) {
       this.unsentEffort = void 0;
       this.unsentPick = null;
       if (this.mirror) void this.mirror.close();
@@ -55414,24 +55552,17 @@ var ConnectionManager = class _ConnectionManager {
         compacted: true
       });
     }
-    this.conversationId = id;
     this.ensureMirror();
+    if (outcome.ack) this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
     return true;
   }
   resumeNoticeOwner() {
     return tabConditionOwner(this.tabId, "resume");
   }
-  /** The resume episode is over (resumed, or the user chose): its notice goes. */
-  endIdentityEpisode() {
-    this.identityNoticeShown = false;
-    closeOwnedNotices(this.resumeNoticeOwner());
-  }
   /** Offer the user an explicit way out instead of silently rebinding the tab.
    *  Non-blocking: auto-reconnect (unless parked) keeps resuming meanwhile. */
   offerIdentityChoice(reason) {
-    if (this.identityNoticeShown) return;
-    this.identityNoticeShown = true;
-    this.logIdentity("notice", { reason });
+    if (!this.identity.offer(reason)) return;
     const NEW = "Start new conversation";
     const RETRY = "Retry";
     const message = reason === "rapid-exit" ? "Resuming this conversation keeps failing. The tab stays linked to it; reconnect is paused until you choose." : "Still trying to resume this conversation after a server restart. The tab stays linked to it.";
@@ -55453,16 +55584,12 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** Explicit user choice: bind this tab to a new conversation. */
   chooseNewConversation() {
-    if (this.pendingNewConversation) return;
-    this.logIdentity("user-new");
+    if (!this.identity.startNew()) return;
     this.unsentEffort = void 0;
     this.unsentPick = null;
-    this.pendingNewConversation = true;
-    this.resumeParked = false;
     this.heldRefusal = null;
-    this.endIdentityEpisode();
+    closeOwnedNotices(this.resumeNoticeOwner());
     this.link.establishFailures = 0;
-    this.rapidResumeExits = 0;
     this.link.attempt = 0;
     this.link.cancelReconnect();
     if (this.ws?.readyState === wrapper_default.OPEN) void this.startSession(this.ws);
@@ -55470,12 +55597,9 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** Explicit user choice: resume the stored conversation again. */
   retryStoredConversation() {
-    this.logIdentity("user-retry");
-    this.pendingNewConversation = false;
-    this.resumeParked = false;
-    this.endIdentityEpisode();
+    this.identity.retry();
+    closeOwnedNotices(this.resumeNoticeOwner());
     this.link.establishFailures = 0;
-    this.rapidResumeExits = 0;
     this.link.attempt = 0;
     this.reconnectNow();
   }
@@ -56232,7 +56356,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.identityHold && msg.type !== "session:created" && msg.type !== "session:error") return;
     if ((msg.type === "jsonl:entries" || msg.type === "jsonl:status" || msg.type === "jsonl:subagent-entries") && msg.revision !== void 0) {
       if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return;
-      const current2 = this.conversationIdentityRevision;
+      const current2 = this.identity.stamp;
       if (!current2 || current2.sessionId !== msg.sessionId || msg.revision > current2.revision) {
         this.deferredHistory.push(msg);
         if (this.deferredHistory.length > 256) this.deferredHistory.shift();
@@ -56380,32 +56504,13 @@ var ConnectionManager = class _ConnectionManager {
       setSettingsDir: (d) => {
         this.settingsDir = d;
       },
-      setConversationId: (id, revision2, sessionId) => {
-        if (revision2 !== void 0) {
-          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision2) || revision2 < 1)
-            return false;
-          const current2 = this.conversationIdentityRevision;
-          if (current2 && current2.sessionId === sessionId && revision2 < current2.revision) return false;
-          if (current2 && current2.sessionId === sessionId && revision2 === current2.revision && id !== this.conversationId)
-            return false;
-          if (!this.adoptConversationId(id)) return false;
-          this.conversationIdentityRevision = { sessionId, revision: revision2 };
-          this.send({
-            type: "session:conversation-id-ack",
-            sessionId,
-            conversationId: id,
-            revision: revision2
-          });
-          return true;
-        }
-        return this.adoptConversationId(id);
-      },
+      setConversationId: (id, revision2, sessionId) => this.adoptConversationId(id, revision2, sessionId),
       scheduleReconnect: () => this.link.scheduleReconnect(),
       resetReconnectAttempt: () => {
         this.link.armStability();
       },
       noteSessionCreated: () => {
-        this.noteSessionCreated();
+        this.identity.created();
       },
       noteSessionExit: () => {
         this.noteSessionExit();
