@@ -50006,27 +50006,18 @@ var SubmissionHandoff = class {
 };
 
 // ../packages/client/session/outbox.ts
-var RECONNECT_HOLD_MS = 6e4;
 var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
-var EXPIRED_WARNING = "Message not delivered: the chat did not reconnect within a minute. Your text was returned to the composer.";
 var CHANGED_WARNING = "Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.";
 var CLOSED_WARNING = "Message not sent: the chat closed while reconnecting. Your text was returned to the composer.";
 var ReconnectOutbox = class {
-  constructor(emit2, expire, holdMs = RECONNECT_HOLD_MS) {
+  constructor(emit2) {
     this.emit = emit2;
-    this.expire = expire;
-    this.holdMs = holdMs;
   }
   emit;
-  expire;
-  holdMs;
   held = /* @__PURE__ */ new Map();
   hold(message) {
     if (this.held.has(message.id)) return;
-    const timer = setTimeout(() => {
-      if (this.held.delete(message.id)) this.expire(message);
-    }, this.holdMs);
-    this.held.set(message.id, { ...message, timer });
+    this.held.set(message.id, { ...message });
     this.emit({ id: message.id, text: message.text, state: "queued", cancelable: true, warning: HOLD_WARNING });
   }
   has(id) {
@@ -50040,18 +50031,12 @@ var ReconnectOutbox = class {
   take() {
     const all = [...this.held.values()];
     this.held.clear();
-    return all.map(({ timer, ...message }) => {
-      clearTimeout(timer);
-      return message;
-    });
+    return all;
   }
   cancel(id) {
     const item = this.held.get(id);
-    if (!item) return void 0;
-    clearTimeout(item.timer);
     this.held.delete(id);
-    const { timer: _timer, ...message } = item;
-    return message;
+    return item;
   }
 };
 
@@ -50069,10 +50054,7 @@ var SubmissionDesk = class {
   constructor(host) {
     this.host = host;
     this.handoff = new SubmissionHandoff((update) => this.host.emit(update));
-    this.outbox = new ReconnectOutbox(
-      (update) => this.host.emit(update),
-      (held) => this.refuse(held.id, held.text, EXPIRED_WARNING, held.original)
-    );
+    this.outbox = new ReconnectOutbox((update) => this.host.emit(update));
   }
   host;
   handoff;
@@ -53827,6 +53809,10 @@ function toRendererConnectionState(state, authority, authorityGeneration, author
     ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
   };
 }
+var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
+function terminalClose(code) {
+  return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0;
+}
 
 // src/incident-diagnostics.ts
 var import_node_crypto12 = require("node:crypto");
@@ -55795,6 +55781,7 @@ var ConnectionManager = class _ConnectionManager {
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState2(plan, this.state)),
       mayRedial: () => !!this.config.token,
+      terminal: terminalClose,
       tick: () => this.announceExecutor(),
       showHeld: (error) => this.setState({ status: "error", error }),
       showParked: (identityHeld) => this.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
@@ -58226,16 +58213,9 @@ function registerSessionsIPC(ctx) {
       if (["list", "stop", "output", "clear"].includes(action)) tm()?.getConnection(tabId)?.commandAction(action, id);
     }
   );
-  const rememberConnection = ({ serverUrl, token }) => {
-    const current2 = ctx.configStore.get();
-    if (current2.serverUrl !== serverUrl || current2.token !== token) {
-      ctx.configStore.set({ ...current2, serverUrl, token });
-    }
-  };
   const prepareNew = (config) => {
     const cwd = "cwd" in config ? void 0 : ctx.getUserCwd();
     const engine = isAgentEngine(config.engine) ? config.engine : ctx.configStore.getDefaultEngine();
-    rememberConnection(config);
     return { ...config, ...cwd ? { cwd } : {}, engine };
   };
   ipcMain.handle("tab:create", (_event, config) => {
@@ -58437,7 +58417,6 @@ function registerSessionsIPC(ctx) {
       const manager = requireTabs();
       const cwd = config.cwd || ctx.getUserCwd();
       if (cwd) resumeConfig.cwd = cwd;
-      rememberConnection(config);
       resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions().find((session) => session.conversationId === config.conversationId)?.label;
       return manager.resumeSession(resumeConfig, id ? { id } : {});
     }
@@ -59486,14 +59465,21 @@ var WorkspaceRefusalRestores = class {
     this.sentAt.delete(sentKey);
     this.returning(tabId);
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
-    if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored));
+    const told = [
+      typeof update.warning === "string" ? update.warning : "",
+      checked.unrestored.length ? unrestoredNotice(checked.unrestored) : ""
+    ].filter(Boolean).join(" ");
+    if (checked.unrestored.length) this.notice(tabId, told);
     const value2 = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments };
     if (!value2.text && !value2.attachments.length) return;
     const batch = { kind: "refusal", ids: [update.id] };
     let reason;
     try {
       const put = this.put(tabId, value2, batch, false, sentAt);
-      if (put === "put" || put === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") return;
+      if (put === "put" || put === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") {
+        if (told && !checked.unrestored.length) this.notice(tabId, told);
+        return;
+      }
       reason = put === "keep" ? NEWER_INPUT : "the input changed meanwhile";
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
