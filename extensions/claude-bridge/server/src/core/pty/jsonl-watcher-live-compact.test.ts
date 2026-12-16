@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, appendFileSync, statSync, rmSync } from 'node:fs'
+import { writeFileSync, appendFileSync, statSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -32,7 +33,7 @@ describe('JsonlWatcher — live /compact rebuilds the segment index', () => {
 
   it('keeps exact ranges and counts through five compactions and replay', async () => {
     const statuses: JsonlStatus[] = []
-    const dir = mkdtempSync(join(tmpdir(), 'jsonl-live-compact-'))
+    const dir = testDirectorySync(join(tmpdir(), 'jsonl-live-compact-'))
     dirs.push(dir)
     const file = join(dir, 'conv.jsonl')
     // One prior compaction already in the file → initial index has 1 boundary.
@@ -87,7 +88,7 @@ describe('JsonlWatcher — live /compact rebuilds the segment index', () => {
 
   it('does not rebuild the index for an ordinary (non-boundary) tail append', async () => {
     const statuses: JsonlStatus[] = []
-    const dir = mkdtempSync(join(tmpdir(), 'jsonl-live-nocompact-'))
+    const dir = testDirectorySync(join(tmpdir(), 'jsonl-live-nocompact-'))
     dirs.push(dir)
     const file = join(dir, 'conv.jsonl')
     writeFileSync(file, user('u1', '2026-07-24T00:00:00.000Z', 'hello'))

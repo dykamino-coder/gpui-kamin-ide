@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Antigravity's UserPromptSubmit input carries the typed text, as Claude
 // Code's does (live acceptance 1.0.180, K4): Antigravity reports the input it
 // was given, which holds Bridge's signed context in front of the user's text.
@@ -19,7 +20,7 @@ vi.mock('../sync/storage', () => ({
 }))
 
 beforeEach(() => {
-  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hook-input-'))
+  state.root = testDirectorySync(path.join(os.tmpdir(), 'agy-hook-input-'))
   vi.spyOn(os, 'homedir').mockReturnValue(state.root)
   state.dispatch.mockReset().mockResolvedValue({ exitCode: 0, outcome: 'success', stdout: '', stderr: '' })
 })

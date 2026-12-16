@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { OpeningAgentPreview } from './opening-agent-preview'
@@ -10,7 +11,7 @@ afterEach(async () => {
 })
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'opening-reader-'))
+  const root = await testDirectory(join(tmpdir(), 'opening-reader-'))
   dirs.push(root)
   const dir = join(root, 'native', 'subagents')
   await mkdir(dir, { recursive: true })

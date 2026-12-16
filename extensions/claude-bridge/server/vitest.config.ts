@@ -22,6 +22,8 @@ export default defineConfig({
     },
   },
   test: {
+    globalSetup: ['./test-support/test-directory.global-setup.mts'],
+    setupFiles: ['./test-support/test-directory.setup.mts'],
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.
     maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),

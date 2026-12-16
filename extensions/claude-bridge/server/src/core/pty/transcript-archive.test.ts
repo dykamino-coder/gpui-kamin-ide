@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Тянет за собой потоковый прокси → @peculiar/x509 → tsyringe, которому
 // нужен полифил reflect до декораторов. Тот же импорт, что и у точки входа.
 import 'reflect-metadata'
@@ -68,7 +69,7 @@ async function freshArchive(): Promise<typeof import('./transcript-archive')> {
 }
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'inc-0054-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'inc-0054-'))
   dirs.push(home)
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }

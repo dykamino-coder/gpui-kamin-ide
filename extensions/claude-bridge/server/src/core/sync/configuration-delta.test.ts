@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // A repeated identical settings upload: no copy of the tree and no file read;
 // a different upload or a tree changed on disk still goes the full way.
 import fs from 'node:fs'
@@ -18,7 +19,7 @@ vi.mock('../logging', () => ({ warnLog: vi.fn(), debugLog: vi.fn() }))
 
 let root: string
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'config-delta-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'config-delta-'))
   vi.stubEnv('BRIDGE_SYNC_BASE', root)
 })
 afterEach(() => {

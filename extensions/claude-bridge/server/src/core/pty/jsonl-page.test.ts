@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
+import { open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HISTORY_PAGE_BYTES, HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
@@ -10,7 +11,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'history-page-'))
+  const dir = await testDirectory(join(tmpdir(), 'history-page-'))
   dirs.push(dir)
   return join(dir, 'conversation.jsonl')
 }

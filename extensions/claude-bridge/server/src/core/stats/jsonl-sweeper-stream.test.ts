@@ -1,8 +1,9 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Тянет logging → потоковый прокси → @peculiar/x509 → tsyringe (нужен reflect).
 import 'reflect-metadata'
 import { DuckDBConnection } from '@duckdb/node-api'
 
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fsp from 'node:fs/promises'
@@ -33,7 +34,7 @@ let sweeper: typeof import('./jsonl-sweeper')
 let lc: typeof import('./database/lifecycle')
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'inc-0078-sweep-'))
+  dir = testDirectorySync(join(tmpdir(), 'inc-0078-sweep-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('./database/lifecycle')

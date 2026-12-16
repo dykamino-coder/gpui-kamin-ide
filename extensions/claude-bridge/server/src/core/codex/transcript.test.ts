@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -232,7 +233,7 @@ describe('CodexTranscriptProjector', () => {
   it("keeps an image Codex names by its file as the picture itself, never the file's path", () => {
     // app-server UserInput::localImage {type, path} (codex/protocol.ts): the
     // normalizer passes the path on as the image's url.
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-img-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-img-'))
     const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
     const shot = path.join(dir, 'shot.png')
     fs.writeFileSync(shot, png)

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -29,7 +30,7 @@ const row = (uuid: string, engine: AgentEngineId, content: unknown): LogItem => 
 })
 
 it.each(engines)('discovers and caches the exact legacy injection from the first %s native turn', (engine) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-legacy-context-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-legacy-context-'))
   dirs.push(dir)
   const file = path.join(dir, 'transcript.jsonl')
   const entries = [row('injected', engine, text).entry, row('literal', engine, text).entry]

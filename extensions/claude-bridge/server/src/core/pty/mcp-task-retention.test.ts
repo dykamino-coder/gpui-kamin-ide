@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 // Real file I/O and production limits; logical time, no user commands or account.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { copyFileSync, promises as fs } from 'node:fs'
@@ -13,7 +14,7 @@ let store: McpTaskStore
 const limits = { ...TASK_LIMITS }
 beforeEach(async () => {
   vi.useFakeTimers()
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-retention-contract-'))
+  directory = await testDirectory(path.join(os.tmpdir(), 'kamin-retention-contract-'))
   clock = Date.now()
   store = new McpTaskStore(directory, () => clock)
 })
@@ -489,7 +490,7 @@ it.each([false, true])('recovers a pre-upgrade unoffered task for a main host (s
 
 it('resolves a legacy offer interrupted between its record and its send as indeterminate at once', async () => {
   const task = await store.create('owner', 'Bash', { command: 'synthetic command' })
-  const crashed = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-retention-contract-'))
+  const crashed = await testDirectory(path.join(os.tmpdir(), 'kamin-retention-contract-'))
   try {
     // The disk image at the moment of the send is what a process killed
     // before the send left behind.

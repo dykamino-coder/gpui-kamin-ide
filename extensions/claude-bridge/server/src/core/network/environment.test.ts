@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -59,7 +60,7 @@ it('loads Codex native roots without injecting the Node Mozilla store', () => {
   expect(get).toHaveBeenCalledExactlyOnceWith('system')
 })
 it('honors SSL_CERT_DIR native overrides and adds the configured Codex CA', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'network-ca-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'network-ca-'))
   try {
     const pem = tls.rootCertificates[0]!
     fs.writeFileSync(path.join(root, 'valid.pem'), pem)
@@ -90,7 +91,7 @@ it('leaves launch proxy variables untouched when interception CA preparation fai
   expect(env).toEqual(before)
 })
 it('opens the same local interception route and CA environment as the Claude launcher only when checked', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'network-mitm-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'network-mitm-'))
   for (const key of [
     'HTTPS_PROXY',
     'https_proxy',

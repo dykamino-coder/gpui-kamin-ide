@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The client turned its home-folder synchronisation off: the server removes
 // every copy of the token's uploads (none can come back through startup
 // recovery), and a session launched afterwards keeps no synced instructions.
@@ -81,7 +82,7 @@ it('a session launched after the removal drops the synced user and project instr
   const project = path.join(os.tmpdir(), 'removal-session-project')
   publish(owner, undefined, { 'CLAUDE.md': 'user rules', 'agents/helper.md': 'agent', 'plugins/demo/a.md': 'plugin' })
   publish(owner, project, { 'CLAUDE.md': 'project rules' })
-  const settingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'removal-session-'))
+  const settingsDir = testDirectorySync(path.join(os.tmpdir(), 'removal-session-'))
   fs.writeFileSync(path.join(settingsDir, 'CLAUDE.md'), '# Bridge\n\nown text\n')
   applySyncData(settingsDir, owner, project)
   const applied = fs.readFileSync(path.join(settingsDir, 'CLAUDE.md'), 'utf8')
@@ -99,7 +100,7 @@ it('a session launched after the removal drops the synced user and project instr
 
 it('a snapshot without CLAUDE.md (the category was not sent) removes the earlier synced block', () => {
   publish(owner, undefined, { 'CLAUDE.md': 'old rules' })
-  const settingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'removal-category-'))
+  const settingsDir = testDirectorySync(path.join(os.tmpdir(), 'removal-category-'))
   applySyncData(settingsDir, owner, undefined)
   expect(fs.readFileSync(path.join(settingsDir, 'CLAUDE.md'), 'utf8')).toContain('old rules')
   publish(owner, undefined, { 'agents/a.md': 'agent' })

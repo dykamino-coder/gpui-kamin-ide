@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,7 +14,7 @@ afterEach(() => {
   for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true })
 })
 function fixture(count = 4, steers = 2) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-navigation-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'codex-navigation-'))
   homes.push(home)
   const store = new NavigationStore(path.join(home, 'navigation.json'))
   let turns: HistoryTurn[] = []

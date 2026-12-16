@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Same polyfill the entry point loads (the archive module pulls in the proxy).
 import 'reflect-metadata'
 
@@ -46,7 +47,7 @@ let home = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'bridge-switch-'))
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home

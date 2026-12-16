@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,7 +17,7 @@ afterEach(() => {
 })
 
 function setup() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audfix1-config-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'audfix1-config-'))
   roots.push(root)
   vi.stubEnv('BRIDGE_SYNC_BASE', root)
   return '0123456789abcdef'

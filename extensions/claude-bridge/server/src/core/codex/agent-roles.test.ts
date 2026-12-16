@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,7 +21,7 @@ afterEach(() => {
 })
 
 function fixture() {
-  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-roles-'))
+  state.root = testDirectorySync(path.join(os.tmpdir(), 'codex-roles-'))
   const write = (relative: string, content: string) => {
     const file = path.join(state.root, relative)
     fs.mkdirSync(path.dirname(file), { recursive: true })

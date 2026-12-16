@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -10,7 +11,7 @@ import type { PtySession } from '../types/pty'
 
 let directory: string
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-mode-'))
+  directory = testDirectorySync(path.join(os.tmpdir(), 'engine-mode-'))
   vi.spyOn(database, 'getDataDir').mockReturnValue(directory)
 })
 afterEach(() => {

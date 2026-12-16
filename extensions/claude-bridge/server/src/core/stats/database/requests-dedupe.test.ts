@@ -1,7 +1,8 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 // Тянет logging → потоковый прокси → @peculiar/x509 → tsyringe (нужен reflect).
 import 'reflect-metadata'
 
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,7 +20,7 @@ let crud: typeof import('./crud')
 let dd: typeof import('./requests-dedupe')
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'inc-0078-dedupe-'))
+  dir = testDirectorySync(join(tmpdir(), 'inc-0078-dedupe-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('./lifecycle')

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -21,7 +22,7 @@ const record = (uuid: string, type: 'user' | 'assistant') =>
   }) + '\n'
 
 function transcript(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-preview-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'history-preview-'))
   dirs.push(dir)
   const file = path.join(dir, 'conv-1.jsonl')
   fs.writeFileSync(file, record('a', 'user') + record('b', 'assistant') + record('c', 'user'))

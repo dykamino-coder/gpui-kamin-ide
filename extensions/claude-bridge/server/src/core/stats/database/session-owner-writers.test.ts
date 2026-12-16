@@ -1,6 +1,7 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
@@ -33,7 +34,7 @@ beforeEach(async () => {
   instance = await DuckDBInstance.create(':memory:')
   state.db = await instance.connect()
   await initSchema(state.db)
-  dir = mkdtempSync(join(tmpdir(), 'session-owner-writers-'))
+  dir = testDirectorySync(join(tmpdir(), 'session-owner-writers-'))
 })
 afterEach(async () => {
   await drainRollup()

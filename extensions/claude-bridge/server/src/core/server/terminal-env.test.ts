@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -53,7 +54,7 @@ describe('admin terminal Antigravity sign-in', () => {
   it.skipIf(process.platform === 'win32')(
     'runs the pinned agy from the console when PATH finds a self-updated one first',
     async () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-pinned-'))
+      const root = testDirectorySync(path.join(os.tmpdir(), 'bridge-agy-pinned-'))
       try {
         // As in the container: agy's updater put a newer agy first on PATH.
         const updated = path.join(root, 'home', '.antigravity', 'bin')
@@ -85,7 +86,7 @@ describe('admin terminal Antigravity sign-in', () => {
     },
   )
   it.skipIf(process.platform === 'win32')('runs agy in the shared home from the dashboard console', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-login-'))
+    const root = testDirectorySync(path.join(os.tmpdir(), 'bridge-agy-login-'))
     try {
       const bin = path.join(root, 'bin')
       fs.mkdirSync(bin)

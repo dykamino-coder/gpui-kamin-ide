@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { INPUT_BUDGET } from './session-input-budget'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -286,7 +287,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     let journal = ''
     const previous = process.env.BRIDGE_LIFECYCLE_LOG_DIR
     beforeEach(() => {
-      journal = fs.mkdtempSync(path.join(os.tmpdir(), 'resume-journal-'))
+      journal = testDirectorySync(path.join(os.tmpdir(), 'resume-journal-'))
       process.env.BRIDGE_LIFECYCLE_LOG_DIR = journal
     })
     afterEach(() => {
@@ -692,7 +693,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     async () => {
       vi.useRealTimers()
       vi.stubEnv('OCB_DETACH_GRACE_MS', '200')
-      h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'startup-owner-test-'))
+      h.root = testDirectorySync(path.join(os.tmpdir(), 'startup-owner-test-'))
       fs.writeFileSync(path.join(h.root, 'claude'), '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec /bin/sleep 60\n', {
         mode: 0o700,
       })

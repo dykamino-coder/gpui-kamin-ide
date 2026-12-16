@@ -1,7 +1,8 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 // Тянет logging → потоковый прокси → @peculiar/x509 → tsyringe (нужен reflect).
 import 'reflect-metadata'
 
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,7 @@ let lc: typeof import('./lifecycle')
 let crud: typeof import('./crud')
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'clear-all-db-'))
+  dir = testDirectorySync(join(tmpdir(), 'clear-all-db-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('./lifecycle')

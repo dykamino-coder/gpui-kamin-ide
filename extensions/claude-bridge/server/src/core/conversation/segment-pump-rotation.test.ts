@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,7 +17,7 @@ afterEach(() => {
 
 const line = (uuid: string) => JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: uuid } }) + '\n'
 function setup(count: number) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-rotations-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-rotations-'))
   roots.push(dir)
   const log = new UnifiedLog(path.join(dir, 'out', 'chat.jsonl'))
   const ids = Array.from({ length: count }, (_, i) => String(i).padStart(3, '0'))

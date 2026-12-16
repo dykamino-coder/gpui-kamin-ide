@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -54,7 +55,7 @@ const asstEntry = (uuid: string, content: unknown, ts: string, sid = 's1', model
   }) as JsonlEntry
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-review-'))
+  tmp = testDirectorySync(path.join(os.tmpdir(), 'switch-review-'))
   prevHome = process.env.HOME
   prevUserProfile = process.env.USERPROFILE
   prevDataDir = process.env.CLAUDE_BRIDGE_DATA_DIR

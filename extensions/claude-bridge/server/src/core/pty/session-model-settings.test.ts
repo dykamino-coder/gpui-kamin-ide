@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Bridge owns launch models through CLI arguments, never through a stale
 // project-local pin that /model would warn about after a live switch.
 import 'reflect-metadata'
@@ -24,7 +25,7 @@ let settingsDir = ''
 const localFile = () => path.join(settingsDir, '.claude', 'settings.local.json')
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-model-settings-'))
+  root = testDirectorySync(path.join(process.env.TMPDIR || '/tmp', 'bridge-model-settings-'))
   roots.home = path.join(root, 'home')
   roots.sync = path.join(root, 'sync')
   settingsDir = path.join(root, 'session')

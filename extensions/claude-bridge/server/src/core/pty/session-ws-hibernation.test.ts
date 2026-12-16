@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -248,7 +249,7 @@ describe('idle hibernation on the session socket', () => {
   )
 
   it('changes mode on the bound idle transcript exactly once and resumes without terminal input', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mode-ws-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'mode-ws-'))
     const store = vi.spyOn(dbLifecycle, 'getDataDir').mockReturnValue(dir)
     try {
       const file = path.join(dir, 'conv-1.jsonl')

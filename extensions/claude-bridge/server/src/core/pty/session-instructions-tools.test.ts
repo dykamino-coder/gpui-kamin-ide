@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { describe, expect, it, vi, onTestFinished } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -29,7 +30,7 @@ describe('sessionInstructions tool naming hygiene across engines', () => {
   it.each(['codex', 'antigravity'] as const)(
     'refreshes %s skill discovery after sync without asking for an empty catalog',
     (engine) => {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-skill-sync-'))
+      const tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-skill-sync-'))
       vi.stubEnv('BRIDGE_SYNC_BASE', tmp)
       onTestFinished(() => {
         vi.unstubAllEnvs()

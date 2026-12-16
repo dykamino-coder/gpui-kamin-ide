@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -26,7 +27,7 @@ async function boot(): Promise<void> {
 }
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-rollup-window-'))
+  dir = testDirectorySync(join(tmpdir(), 'bridge-rollup-window-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   await boot()
   await rollup.startRollupBuild(async () => db)

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Settings-folder lifecycle through the session core (audit B1, B4, B5), with a
 // fake engine whose PTY exits only when told to.
 import 'reflect-metadata'
@@ -118,7 +119,7 @@ let core: typeof import('./session-core')
 const socket = { readyState: 1, send: vi.fn(), close: vi.fn() } as any
 
 beforeEach(async () => {
-  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'folder-life-'))
+  h.root = testDirectorySync(path.join(os.tmpdir(), 'folder-life-'))
   h.launches.length = 0
   h.exitAfterMs = 0
   h.failing.clear()

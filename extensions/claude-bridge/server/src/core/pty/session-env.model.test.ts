@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
@@ -99,7 +100,7 @@ describe('Claude CLI model selection', () => {
   })
 
   it('recovers the last real model from a prior transcript', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-model-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-model-'))
     const transcript = path.join(dir, 'session.jsonl')
     try {
       const line = (type: string, model?: string) => JSON.stringify({ type, message: { model } })

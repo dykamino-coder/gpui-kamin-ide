@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sendTranscriptDownload, streamFileChunks } from './download-backpressure'
@@ -13,7 +14,7 @@ afterEach(() => {
 })
 
 function file(content: string): { path: string; size: number } {
-  const dir = mkdtempSync(join(tmpdir(), 'dl-stream-'))
+  const dir = testDirectorySync(join(tmpdir(), 'dl-stream-'))
   dirs.push(dir)
   const path = join(dir, 't.jsonl')
   writeFileSync(path, content)

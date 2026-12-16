@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // MessageDisplay through the real journal watcher (session-jsonl-wiring.ts +
 // JsonlWatcher) over a real journal file: a message the page receives from the
 // live tail runs the hook once; the same journal restored in a new server run,
@@ -67,7 +68,7 @@ function agy(uuid: string, type: string, message: unknown) {
 const dirs: string[] = []
 const sessions: PtySession[] = []
 function journal(): { settingsDir: string; file: string } {
-  const settingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-display-'))
+  const settingsDir = testDirectorySync(path.join(os.tmpdir(), 'bridge-display-'))
   dirs.push(settingsDir)
   const slugDir = path.join(settingsDir, 'projects', computeProjectSlug(settingsDir))
   fs.mkdirSync(slugDir, { recursive: true })

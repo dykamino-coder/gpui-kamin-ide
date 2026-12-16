@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // A native transcript rewritten under the pump (the resume-time tail repair
 // drops a line before the copied offset) must not cost the records after it.
 // Live 1.0.164: the first user message after a resume was in the CLI journal
@@ -18,7 +19,7 @@ afterEach(() => {
 })
 
 function tmp(): string {
-  const r = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-pump-rw-'))
+  const r = testDirectorySync(path.join(os.tmpdir(), 'bridge-pump-rw-'))
   roots.push(r)
   return r
 }

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // AGENTS.md sync: Bridge reproduces Claude CLI's default instruction rule
 // (`claude-md-or-agents-md`, CLI 2.1.277+) because the CLI's cwd is the
 // session settingsDir, whose Bridge-written CLAUDE.md always exists.
@@ -37,7 +38,7 @@ import { BRIDGE_ONLY_MCP_TOOLS, getDisallowedBuiltinTools } from './session-env'
 const tempDirs: string[] = []
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-agents-md-'))
+  const dir = testDirectorySync(path.join(process.env.TMPDIR || '/tmp', 'bridge-agents-md-'))
   tempDirs.push(dir)
   return dir
 }

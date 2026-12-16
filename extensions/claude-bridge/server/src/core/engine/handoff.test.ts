@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import {
@@ -222,7 +223,7 @@ describe('history note at the end of the block', () => {
     const fs = await import('node:fs')
     const os = await import('node:os')
     const path = await import('node:path')
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-note-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'handoff-note-'))
     try {
       const file = path.join(dir, 'c.jsonl')
       fs.writeFileSync(file, entries.map((e) => JSON.stringify(e)).join('\n') + '\n')

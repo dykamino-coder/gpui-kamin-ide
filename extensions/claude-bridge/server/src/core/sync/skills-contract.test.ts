@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
@@ -31,7 +32,7 @@ import { createSyncRoutes, getProjectSyncDir, getUserSyncDir, syncSkillsSnapshot
 const tempDirs: string[] = []
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-sync-skills-'))
+  const dir = testDirectorySync(path.join(process.env.TMPDIR || '/tmp', 'bridge-sync-skills-'))
   tempDirs.push(dir)
   return dir
 }

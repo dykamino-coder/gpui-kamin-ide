@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -22,7 +23,7 @@ afterEach(() => {
 
 describe('Antigravity user configuration capability', () => {
   function fixture() {
-    state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-config-'))
+    state.root = testDirectorySync(path.join(os.tmpdir(), 'agy-config-'))
     const write = (relative: string, content: string) => {
       const file = path.join(state.root, relative)
       fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -398,7 +399,7 @@ describe('Antigravity user configuration capability', () => {
   )
 
   it('materializes an exact session snapshot with project precedence and converted commands and agents', async () => {
-    state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-config-'))
+    state.root = testDirectorySync(path.join(os.tmpdir(), 'agy-config-'))
     const write = (rel: string, text: string) => {
       const file = path.join(state.root, rel)
       fs.mkdirSync(path.dirname(file), { recursive: true })

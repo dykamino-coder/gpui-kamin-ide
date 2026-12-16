@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -36,7 +37,7 @@ vi.mock('../logging', () => ({ warnLog: vi.fn(), debugLog: vi.fn() }))
 let root: string
 const token = tokenHash('test')
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-validated-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'bridge-validated-'))
   vi.stubEnv('BRIDGE_SYNC_BASE', root)
   state.enabled = false
   state.sessions = [{ engine: 'antigravity', state: 'running', bearerHash: token, cwd: '/workspace', ws: {} }]

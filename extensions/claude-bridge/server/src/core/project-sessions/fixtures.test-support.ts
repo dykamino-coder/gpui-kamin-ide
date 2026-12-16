@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Test fixtures for the project session tools: a real on-disk layout of
 // settings dirs, project slug dirs, subagents and the archive under a temp root.
 
@@ -25,7 +26,7 @@ export interface Layout {
 }
 
 export function makeLayout(): Layout {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'projsess-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'projsess-'))
   const l = {
     root,
     sessionsBase: path.join(root, 'bridge-sessions'),

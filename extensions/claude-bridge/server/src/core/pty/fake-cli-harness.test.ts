@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Exercise real child processes/PTY/JSONL watcher and loopback HTTP, no Claude account.
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -19,7 +20,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 function sandbox() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-fake-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'bridge-fake-'))
   cleanups.push(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }))
   const cwd = path.join(root, 'session')
   fs.mkdirSync(cwd)

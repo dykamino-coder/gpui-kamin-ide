@@ -1,4 +1,5 @@
-import { mkdtemp, writeFile, rm, appendFile } from 'fs/promises'
+import { testDirectory } from '../../../test-support/test-directory.mts'
+import { writeFile, rm, appendFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, it, expect, afterAll } from 'vitest'
@@ -6,7 +7,7 @@ import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches }
 
 const dirs: string[] = []
 async function tmpFile(content: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'fp-'))
+  const dir = await testDirectory(join(tmpdir(), 'fp-'))
   dirs.push(dir)
   const file = join(dir, 'transcript.jsonl')
   await writeFile(file, content, 'utf8')

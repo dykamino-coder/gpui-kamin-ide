@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The checkout-only fake CLI after a Bridge server restart: a resumed process must not
 // reuse record UUIDs (the client drops a reused UUID as a duplicate, and the queue item
 // that row would confirm stays pending), and a queue acceptance run can opt in to rows
@@ -19,7 +20,7 @@ async function resumeOnce(
   input: string,
   record: boolean,
 ): Promise<{ rows: Array<Record<string, unknown>>; before: number }> {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-cli-resume-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'fake-cli-resume-'))
   dirs.push(root)
   const home = path.join(root, 'home')
   const work = path.join(root, 'work')

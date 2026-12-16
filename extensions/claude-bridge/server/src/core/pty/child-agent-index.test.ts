@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ChildAgentIndex, MAX_CHILD_AGENTS } from './child-agent-index'
@@ -37,7 +38,7 @@ const ended = (child: string, status: string, at: string) =>
   line({ type: 'system', subtype: 'task_notification', task_id: child, status, timestamp: at })
 
 async function session() {
-  const dir = await mkdtemp(join(tmpdir(), 'child-agent-index-'))
+  const dir = await testDirectory(join(tmpdir(), 'child-agent-index-'))
   dirs.push(dir)
   const agents = join(dir, 'subagents')
   await mkdir(agents)

@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { expect, it, onTestFinished } from 'vitest'
-import { mkdtemp, mkdir, writeFile, link, rm, symlink, lstat } from 'node:fs/promises'
+import { mkdir, writeFile, link, rm, symlink, lstat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { chatDiskSampler, measureChatDisk } from './chat-disk'
@@ -7,7 +8,7 @@ import { computeProjectSlug } from '../conversation/native-paths'
 import { chatDiskItem, storageItems } from '../../ui/src/components/dashboard/chat-disk'
 
 it('counts session trees and engine stores without reading or multiplying linked files', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'chat-disk-'))
+  const root = await testDirectory(path.join(os.tmpdir(), 'chat-disk-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const claude = path.join(root, 'claude')
   const codex = path.join(root, 'codex')

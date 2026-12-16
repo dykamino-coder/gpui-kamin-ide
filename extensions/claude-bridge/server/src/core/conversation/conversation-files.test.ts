@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,7 +21,7 @@ afterEach(() => {
   for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true })
 })
 function tmp(): string {
-  const r = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-conv-'))
+  const r = testDirectorySync(path.join(os.tmpdir(), 'bridge-conv-'))
   roots.push(r)
   return r
 }

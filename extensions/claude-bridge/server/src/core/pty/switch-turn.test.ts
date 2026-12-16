@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,7 +16,7 @@ afterEach(() => {
 
 describe('switching an active turn', () => {
   it('extends a failed cut by newly delivered text, while ignoring newer retry snapshots', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-retry-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'switch-retry-'))
     dirs.push(dir)
     const session = { settingsDir: dir } as PtySession
     const entry = (text: string) => ({ type: 'assistant' as const, uuid: 'a', message: { id: 'a', content: text } })
@@ -31,7 +32,7 @@ describe('switching an active turn', () => {
       for (const point of ['before-first', 'middle', 'after-last', 'tool']) {
         it(`${from} -> ${to}: freezes the feed at ${point}, including restart/retry`, async () => {
           vi.useFakeTimers()
-          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-feed-'))
+          const dir = testDirectorySync(path.join(os.tmpdir(), 'switch-feed-'))
           dirs.push(dir)
           const session = { id: `${from}-${to}-${point}`, settingsDir: dir } as PtySession
           let seed = 17
@@ -97,7 +98,7 @@ describe('switching an active turn', () => {
       for (const timeout of [true, false]) {
         it(`${engine}: native partial=${recorded}, native end timeout=${timeout}`, async () => {
           vi.useFakeTimers()
-          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-turn-'))
+          const dir = testDirectorySync(path.join(os.tmpdir(), 'switch-turn-'))
           dirs.push(dir)
           const file = path.join(dir, 'native.jsonl')
           fs.writeFileSync(file, '')
@@ -180,7 +181,7 @@ describe('switching an active turn', () => {
   })
 
   it('preserves only the missing suffix, across tool results and repeated client delivery', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-turn-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'switch-turn-'))
     dirs.push(dir)
     const file = path.join(dir, 'native.jsonl')
     fs.writeFileSync(

@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -25,7 +26,7 @@ afterEach(() => {
 })
 
 async function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'jsonl-rewrite-'))
+  const dir = testDirectorySync(join(tmpdir(), 'jsonl-rewrite-'))
   dirs.push(dir)
   const file = join(dir, 'conversation.jsonl')
   const prefix = user('first') + boundary('b1')

@@ -1,7 +1,8 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { DuckDBConnection } from '@duckdb/node-api'
 import { Hono } from 'hono'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ let clear: () => void
 const start = Date.parse('2026-01-08T00:59:59Z')
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-stats-window-'))
+  dir = testDirectorySync(join(tmpdir(), 'bridge-stats-window-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   db = await import('./lifecycle')

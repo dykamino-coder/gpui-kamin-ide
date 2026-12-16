@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { claudeDriver } from './claude-launch'
@@ -19,7 +20,7 @@ describe('versioned conversation declaration', () => {
   it.each(['claude', 'codex', 'antigravity'] as const)(
     'retains structural uploads before and after %s declares its native id',
     (engine) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-submission-native-'))
+      const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-submission-native-'))
       const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir)
       try {
         const session = {

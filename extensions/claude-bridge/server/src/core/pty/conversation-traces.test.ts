@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Same polyfill as the entry point: session-core reaches the streaming proxy.
 import 'reflect-metadata'
 
@@ -42,7 +43,7 @@ const historyLine = (sessionId: string, display: string, hash?: string) =>
   })
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'conversation-traces-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'conversation-traces-'))
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home

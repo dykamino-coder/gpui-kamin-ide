@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -37,7 +38,7 @@ let tmp = ''
 const ts = (s: number) => `2026-12-06T13:35:${String(s).padStart(2, '0')}.000Z`
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-user-vis-'))
+  tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-user-vis-'))
   holder.dataDir = path.join(tmp, 'data')
   vi.stubEnv('HOME', tmp)
   vi.stubEnv('USERPROFILE', tmp)

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Same polyfill the entry point loads (the real drivers pull in the proxy).
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -92,7 +93,7 @@ let core: typeof import('./session-core')
 const socket = { readyState: 1, send: vi.fn(), close: vi.fn() } as any
 
 beforeEach(async () => {
-  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-engine-'))
+  h.root = testDirectorySync(path.join(os.tmpdir(), 'fake-engine-'))
   h.launches.length = 0
   h.killed.length = 0
   core = await import('./session-core')

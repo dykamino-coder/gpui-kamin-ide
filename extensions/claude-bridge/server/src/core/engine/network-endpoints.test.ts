@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { testDirectory } from '../../../test-support/test-directory.mts'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -108,7 +109,7 @@ it('declares credential-free working paths and expected statuses for all server 
   }
 })
 it('reads configured homes and reports missing, invalid or rotating account files for every driver', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'network-account-'))
+  const home = await testDirectory(path.join(os.tmpdir(), 'network-account-'))
   vi.stubEnv('BRIDGE_CODEX_HOME', path.join(home, 'codex'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(home, 'agy'))
   vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(home, 'claude'))

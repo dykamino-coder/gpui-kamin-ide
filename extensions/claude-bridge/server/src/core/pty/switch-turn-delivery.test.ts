@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -24,7 +25,7 @@ describe('the delivery owner preserves what either client has already seen', () 
     for (const to of ['claude', 'codex', 'antigravity'].filter((engine) => engine !== from)) {
       for (const point of ['before-first', 'middle', 'after-last', 'tool']) {
         it(`${from} -> ${to}: a lagging switching client cannot shrink ${point}`, async () => {
-          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-delivery-'))
+          const dir = testDirectorySync(path.join(os.tmpdir(), 'switch-delivery-'))
           dirs.push(dir)
           const session = { id: `${from}-${to}-${point}-delivery`, settingsDir: dir } as PtySession
           let seed = 31
@@ -91,7 +92,7 @@ describe('cut, native commit and recovery are order independent', () => {
       for (const order of ['native-first', 'recovery-first', 'split-native']) {
         for (const restart of [false, true]) {
           it(`${from} -> ${to}: ${order}, restart=${restart}`, async () => {
-            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-order-'))
+            const dir = testDirectorySync(path.join(os.tmpdir(), 'switch-order-'))
             dirs.push(dir)
             const session = { id: `${from}-${to}-${order}`, settingsDir: dir } as PtySession
             const text = '001 Новая строка. 002 Ещё один фрагмент.'

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
@@ -27,7 +28,7 @@ const tempDirs: string[] = []
 
 function tempDir(): string {
   const base = process.env.TMPDIR || '/tmp'
-  const dir = fs.mkdtempSync(path.join(base, 'bridge-session-settings-'))
+  const dir = testDirectorySync(path.join(base, 'bridge-session-settings-'))
   tempDirs.push(dir)
   return dir
 }

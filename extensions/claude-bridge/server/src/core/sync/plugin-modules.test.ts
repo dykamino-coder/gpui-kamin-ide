@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -8,7 +9,7 @@ import { writePluginModuleTree } from './plugin-modules'
 const tempDirs: string[] = []
 
 function pluginRoot(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-plugin-modules-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-plugin-modules-'))
   tempDirs.push(dir)
   return path.join(dir, 'plugin')
 }

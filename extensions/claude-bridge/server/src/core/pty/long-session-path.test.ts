@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
@@ -38,7 +39,7 @@ let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
   // Deep enough that the folder name passes 200 characters on every OS.
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'long-session-path-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'long-session-path-'))
   home = path.join(root, 'h'.repeat(40))
   fs.mkdirSync(home, { recursive: true })
   holder.dataDir = path.join(home, 'data')

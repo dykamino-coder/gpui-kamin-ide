@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -76,7 +77,7 @@ const socket = { readyState: 1, send: vi.fn() } as any
 beforeEach(async () => {
   vi.resetModules()
   vi.stubEnv('BRIDGE_MAX_SESSIONS', '2')
-  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'admission-test-'))
+  h.root = testDirectorySync(path.join(os.tmpdir(), 'admission-test-'))
   h.spawn.mockReset().mockImplementation(() => {
     const exits = new Set<(event: { exitCode: number }) => void>()
     return {

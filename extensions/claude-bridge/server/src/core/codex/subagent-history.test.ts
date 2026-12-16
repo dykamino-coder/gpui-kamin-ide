@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -28,7 +29,7 @@ const child = (id: string, agentRole: string | null = null) => ({
 })
 
 function setup(handlers: Record<string, (params: any) => unknown>) {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-subagent-history-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'codex-subagent-history-'))
   const transcript = path.join(dir, 't1.jsonl')
   const proc = new FakeCodexProcess(handlers)
   const host = new CodexHost(proc)

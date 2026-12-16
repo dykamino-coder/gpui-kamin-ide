@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,7 +35,7 @@ const synthetic = (uuid: string, parentUuid: string | null): string =>
   })
 
 function setup(content: string): { dir: string; file: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'jsonl-repair-'))
+  const dir = testDirectorySync(join(tmpdir(), 'jsonl-repair-'))
   dirs.push(dir)
   const file = join(dir, 'c.jsonl')
   writeFileSync(file, content)

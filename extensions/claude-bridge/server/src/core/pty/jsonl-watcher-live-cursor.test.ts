@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -16,7 +17,7 @@ afterEach(async () => {
 const line = (uuid: string, type = 'assistant') => `${JSON.stringify({ type, uuid, message: { content: uuid } })}\n`
 
 async function pagedWatcher(initial: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'live-cursor-'))
+  const dir = await testDirectory(join(tmpdir(), 'live-cursor-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await writeFile(file, initial)

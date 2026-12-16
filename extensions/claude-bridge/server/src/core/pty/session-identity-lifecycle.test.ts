@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -88,7 +89,7 @@ function rows(): Array<Record<string, unknown>> {
 
 beforeEach(async () => {
   vi.resetModules()
-  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'identity-test-'))
+  h.root = testDirectorySync(path.join(os.tmpdir(), 'identity-test-'))
   journal = path.join(h.root, 'journal')
   vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', journal)
   // The compact-link map lives under the home directory and is resolved on

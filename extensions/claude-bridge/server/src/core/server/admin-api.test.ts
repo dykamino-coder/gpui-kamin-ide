@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api'
@@ -93,7 +94,7 @@ import { generateSyntheticStats } from '../stats/database/synthetic-stats'
 let instance: DuckDBInstance
 let db: DuckDBConnection
 beforeAll(async () => {
-  fixture.dataDir = fs.mkdtempSync(path.join(process.env.BRIDGE_TEST_DATA_DIR || os.tmpdir(), 'bridge-api-'))
+  fixture.dataDir = testDirectorySync(path.join(process.env.BRIDGE_TEST_DATA_DIR || os.tmpdir(), 'bridge-api-'))
   fs.mkdirSync(path.join(fixture.dataDir, 'bridge-sync'))
   instance = await DuckDBInstance.create(':memory:', { threads: '2', memory_limit: '256MB' })
   db = await instance.connect()

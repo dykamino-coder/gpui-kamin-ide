@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -42,7 +43,7 @@ describe('JsonlWatcher — tail preview', () => {
   })
 
   function setup() {
-    const dir = mkdtempSync(join(tmpdir(), 'jsonl-preview-'))
+    const dir = testDirectorySync(join(tmpdir(), 'jsonl-preview-'))
     dirs.push(dir)
     const file = join(dir, 'big.jsonl')
     bigTranscript(file)

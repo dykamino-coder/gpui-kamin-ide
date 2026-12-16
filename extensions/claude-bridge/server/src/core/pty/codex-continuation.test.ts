@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -349,7 +350,7 @@ it('background resume supplies a valid transport even for disabled MCP servers',
 it.each(['absent', 'empty', 'partial'].flatMap((initial) => ['open', 'background'].map((mode) => ({ initial, mode }))))(
   'uses durable receipts with an initially $initial rollout in $mode delivery after a failed response',
   async ({ initial, mode }) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-receipts-'))
     const rollout = path.join(dir, 'rollout.jsonl')
     if (initial !== 'absent') {
       const accepted = initial === 'partial' ? codexItems(conversation(), undefined, true).slice(0, 2) : []
@@ -410,7 +411,7 @@ it.each(['EACCES', 'EIO'])('does not inject without readable receipts on %s', as
 })
 
 it('confirms delivery without duplicating when thread/inject_items times out after 30s following rollout flush', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-timeout-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-timeout-'))
   const rollout = path.join(dir, 'rollout.jsonl')
   let advertisedPath: string | null = null
   const { proc, host } = setup({

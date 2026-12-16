@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,7 +7,7 @@ import { expect, it } from 'vitest'
 import { antigravityTitle } from './antigravity-title'
 
 it('does not hold the Bridge event loop while the CLI writes a title, and reads the next commit', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-title-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agy-title-'))
   const file = path.join(root, 'conversation_summaries.db')
   try {
     expect(antigravityTitle(root, 'chat')).toBeUndefined()

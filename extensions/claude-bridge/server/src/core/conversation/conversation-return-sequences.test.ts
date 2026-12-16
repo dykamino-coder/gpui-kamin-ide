@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,7 +21,7 @@ let home: string
 let oldHome: string | undefined
 let oldProfile: string | undefined
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-return-sequences-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'bridge-return-sequences-'))
   holder.dataDir = path.join(home, 'data')
   oldHome = process.env.HOME
   oldProfile = process.env.USERPROFILE

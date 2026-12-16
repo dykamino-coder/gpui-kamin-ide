@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -79,7 +80,7 @@ it('shows no TLS setting for engines whose connections the Bridge does not make'
   expect(codexCardDriver.details).toBeTypeOf('function')
 })
 it('lets chats back in once a token is written after the CLI asked for a sign-in', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-token-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'agy-token-'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
   observeAntigravitySignIn(false)
   expect(antigravityObservedSignIn()).toBe(false)

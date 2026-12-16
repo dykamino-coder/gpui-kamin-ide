@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
@@ -36,7 +37,7 @@ beforeEach(() => {
   // Reversing a slug after settings disappear requires an uncut CLI name.
   // long-session-path.test.ts covers the irreversible, hashed variant.
   const parent = os.tmpdir().length > 50 ? os.homedir() : os.tmpdir()
-  home = fs.mkdtempSync(path.join(parent, 'inc-0070-slug-'))
+  home = testDirectorySync(path.join(parent, 'inc-0070-slug-'))
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home

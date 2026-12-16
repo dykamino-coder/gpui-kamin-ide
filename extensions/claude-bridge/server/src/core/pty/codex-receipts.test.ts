@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +12,7 @@ afterEach(() => {
 const row = (id: string) => JSON.stringify({ type: 'response_item', payload: { id } }) + '\n'
 
 it('indexes only Bridge ids including escaped and split prefixes without accepting text matches', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-filtered-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-filtered-'))
   dirs.push(dir)
   const file = path.join(dir, 'rollout.jsonl')
   const index = new CodexReceipts(BRIDGE_RECEIPT_PREFIX)
@@ -28,7 +29,7 @@ it('indexes only Bridge ids including escaped and split prefixes without accepti
 })
 
 it('indexes asynchronously once and reads only appended bytes for every new receipt', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-receipts-'))
   dirs.push(dir)
   const file = path.join(dir, 'rollout.jsonl')
   fs.writeFileSync(file, Array.from({ length: 40000 }, (_, i) => row(`old-${i}`)).join(''))
@@ -53,7 +54,7 @@ it('indexes asynchronously once and reads only appended bytes for every new rece
 })
 
 it('keeps split UTF-8 and exact offsets across a large receipt and an unfinished tail', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-receipts-'))
   dirs.push(dir)
   const file = path.join(dir, 'rollout.jsonl')
   const receipts = new CodexReceipts()
@@ -71,7 +72,7 @@ it('keeps split UTF-8 and exact offsets across a large receipt and an unfinished
 })
 
 it('retries incomplete rows and resets on truncation, replacement, deletion and restart', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-receipts-'))
   dirs.push(dir)
   const file = path.join(dir, 'rollout.jsonl')
   const receipts = new CodexReceipts()

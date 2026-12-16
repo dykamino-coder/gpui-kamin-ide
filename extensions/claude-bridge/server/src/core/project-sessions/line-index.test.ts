@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -23,7 +24,7 @@ async function seekLine(fh: fsp.FileHandle, idx: Awaited<ReturnType<typeof lineI
 
 let dir = ''
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'line-index-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'line-index-'))
   resetLineIndexForTests()
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))

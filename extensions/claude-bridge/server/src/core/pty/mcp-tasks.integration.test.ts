@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 // Real HTTP handler and task persistence, synthetic WS only; no CLI or host profile.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -76,7 +77,7 @@ async function create(command = 'synthetic long command') {
   return handle.taskId as string
 }
 beforeAll(async () => {
-  mock.home = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-mcp-wire-'))
+  mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-wire-'))
   tasks = await import('./mcp-tasks')
   const { handleMcpRequest } = await import('./mcp-http-handler')
   app = new Hono().post('/mcp/:sessionId', handleMcpRequest)

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,7 +24,7 @@ afterEach(() => {
   for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true })
 })
 const tmp = () => {
-  const r = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-home-test-'))
+  const r = testDirectorySync(path.join(os.tmpdir(), 'codex-home-test-'))
   roots.push(r)
   return r
 }

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'child_process'
 import fs from 'fs'
@@ -47,7 +48,7 @@ const PAYLOAD = {
 let tmp: string | null = null
 let store: string
 beforeEach(() => {
-  store = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-limits-store-'))
+  store = testDirectorySync(path.join(os.tmpdir(), 'bridge-limits-store-'))
   resetAccountLimitsForTests(path.join(store, 'statusline-limits.json'))
 })
 afterEach(() => {
@@ -116,7 +117,7 @@ describe('status-line script', () => {
     { tokens: 24000, size: 0, expected: null },
     { tokens: 24000, size: undefined, expected: null },
   ])('uses full-window token units, not the CLI display percentage: %j', ({ tokens, size, expected }) => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
+    tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-sl-test-'))
     writeStatusLineScript(tmp)
     const result = path.join(tmp, STATUSLINE_RESULT_NAME)
     execFileSync(process.execPath, [path.join(tmp, 'bridge-statusline.cjs'), result], {
@@ -130,7 +131,7 @@ describe('status-line script', () => {
   })
 
   it('keeps only limits, context, model and effort from the CLI payload', () => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
+    tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-sl-test-'))
     const setting = writeStatusLineScript(tmp)
     expect(setting.type).toBe('command')
     const script = path.join(tmp, 'bridge-statusline.cjs')
@@ -148,7 +149,7 @@ describe('status-line script', () => {
   })
 
   it('pushes a changed snapshot once and re-sends it on reattach', () => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
+    tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-sl-test-'))
     const result = path.join(tmp, STATUSLINE_RESULT_NAME)
     const session = { id: 's1', ws: {} } as unknown as PtySession
     const previous = { own: null, key: '' }
@@ -263,7 +264,7 @@ describe('account-wide limits (CLI has no rate_limits before its first response)
   })
 
   it('pushes the windows to a live session as soon as another session reports them', async () => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
+    tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-sl-test-'))
     const resumed = { id: 'resumed', ws: {} } as unknown as PtySession
     fs.writeFileSync(path.join(tmp, STATUSLINE_RESULT_NAME), JSON.stringify(ctxOnly(65)))
     const watcher = watchSessionStatusLine(resumed, tmp)

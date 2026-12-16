@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -64,7 +65,7 @@ const lines = (es: object[]) => es.map((e) => JSON.stringify(e) + '\n').join('')
 let dir: string
 let file: string
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'digest-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'digest-'))
   file = path.join(dir, 'c1.jsonl')
   resetDigestsForTests()
   setCheckpointBytesForTests(16 * 1024)

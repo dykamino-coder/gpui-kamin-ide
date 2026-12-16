@@ -1,10 +1,11 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { transcriptHasTurns } from './session-codex'
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-empty-chat-'))
+const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-empty-chat-'))
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 function transcript(name: string, lines: string[]): string {

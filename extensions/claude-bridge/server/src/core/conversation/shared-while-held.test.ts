@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -46,7 +47,7 @@ describe('SharedWhileHeld', () => {
 describe('conversation memory', () => {
   let dir: string
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'conv-memory-'))
+    dir = testDirectorySync(path.join(os.tmpdir(), 'conv-memory-'))
     UnifiedLog.resetForTests()
     resetManifestCacheForTests()
   })

@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises'
+import { appendFile, rm, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TranscriptTail } from './jsonl-tail'
@@ -14,7 +15,7 @@ const rec = (uuid: string, extra: Record<string, unknown> = {}) =>
   `${JSON.stringify({ type: 'user', uuid, ...extra })}\n`
 
 async function tailOf(content: string, batch = 4 * 1024 * 1024) {
-  const dir = await mkdtemp(join(tmpdir(), 'tail-'))
+  const dir = await testDirectory(join(tmpdir(), 'tail-'))
   dirs.push(dir)
   const file = join(dir, 'c.jsonl')
   await writeFile(file, content)

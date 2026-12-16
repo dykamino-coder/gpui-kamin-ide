@@ -1,6 +1,7 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { descriptor } from '../../../test-support/agy-descriptor.js'
 import { describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { analyzeClaude } from './claude.js'
@@ -149,7 +150,7 @@ describe('native format extraction and acceptance boundaries', () => {
     const report = compare(before, after, mapping)
     expect(report.stale).toContain('claude/Record')
     expect(markdown(report)).toContain('REVIEW REQUIRED (red)')
-    const directory = await mkdtemp(join(tmpdir(), 'fmtmap1-test-'))
+    const directory = await testDirectory(join(tmpdir(), 'fmtmap1-test-'))
     for (const [name, data] of Object.entries({ before, after, mapping }))
       await writeFile(join(directory, `${name}.json`), JSON.stringify(data))
     expect(
@@ -168,7 +169,7 @@ describe('native format extraction and acceptance boundaries', () => {
   it('reports skipped fresh keys inside known Claude content without publishing private keys or values', async () => {
     const snapshot = fixture()
     snapshot.engines.claude.definitions.Record!.fields.content = { signature: 'array', refs: [] }
-    const directory = await mkdtemp(join(tmpdir(), 'fmtmap1-test-'))
+    const directory = await testDirectory(join(tmpdir(), 'fmtmap1-test-'))
     const content = JSON.stringify({ type: 'user', message: { content: [{ freshPrivateKey: 'PRIVATE_SENTINEL' }] } })
     await writeFile(join(directory, 'native.jsonl'), content)
     await writeFile(
@@ -283,7 +284,7 @@ describe('native format extraction and acceptance boundaries', () => {
   })
 
   it('inspects one binary without requiring the other clients and preserves duplicate descriptor copies', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'agy-inspect-'))
+    const dir = await testDirectory(join(tmpdir(), 'agy-inspect-'))
     try {
       const [binary, config, out] = [join(dir, 'agy'), join(dir, 'client.json'), join(dir, 'result.json')] as const
       const data = Buffer.concat([descriptor(), Buffer.alloc(8), descriptor('second')])
@@ -365,7 +366,7 @@ describe('native format extraction and acceptance boundaries', () => {
   })
 
   it('counts a broken line without dropping valid records, and excludes historical/CLI copies from scenario coverage', async () => {
-    const directory = await mkdtemp(join(process.env['FMTMAP_TEST_TMP'] ?? tmpdir(), 'fmtmap1-test-'))
+    const directory = await testDirectory(join(process.env['FMTMAP_TEST_TMP'] ?? tmpdir(), 'fmtmap1-test-'))
     const content =
       '{"type":"user","message":{"content":"PRIVATE_SENTINEL","privateDictionaryKey":"PRIVATE_VALUE"}}\nBROKEN\n{"type":"assistant"}\n'
     await writeFile(join(directory, 'native.jsonl'), content)

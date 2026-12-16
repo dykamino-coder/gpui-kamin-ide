@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -19,7 +20,7 @@ afterEach(() => {
   if (fixture.root) fs.rmSync(fixture.root, { recursive: true, force: true })
 })
 it.each(['codex', 'antigravity'])('%s submits expanded command, not raw slash text, on the real route', (engine) => {
-  fixture.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-command-route-'))
+  fixture.root = testDirectorySync(path.join(os.tmpdir(), 'bridge-command-route-'))
   fs.mkdirSync(path.join(fixture.root, 'commands'))
   fs.writeFileSync(path.join(fixture.root, 'commands/audit-user.md'), 'Reply exactly COMMAND_MARKER $ARGUMENTS')
   const submit = vi.fn()
@@ -38,7 +39,7 @@ it.each(['codex', 'antigravity'])('%s submits expanded command, not raw slash te
 
 it('expands a command through the actual terminal queue while retaining the original receipt', () => {
   vi.useFakeTimers()
-  fixture.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-command-route-'))
+  fixture.root = testDirectorySync(path.join(os.tmpdir(), 'bridge-command-route-'))
   fs.mkdirSync(path.join(fixture.root, 'commands'))
   fs.writeFileSync(path.join(fixture.root, 'commands/audit-user.md'), 'Reply exactly TERMINAL_MARKER $ARGUMENTS')
   const writes: string[] = []

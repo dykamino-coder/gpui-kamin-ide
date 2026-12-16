@@ -1,8 +1,9 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Тянет за собой потоковый прокси → @peculiar/x509 → tsyringe, которому нужен
 // полифил reflect до декораторов. Тот же импорт, что и у точки входа.
 import 'reflect-metadata'
 
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -24,7 +25,7 @@ vi.mock('../stats/database/lifecycle', () => ({ getDb: () => Promise.resolve(hol
 let dir = ''
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'inc-0016-'))
+  dir = testDirectorySync(join(tmpdir(), 'inc-0016-'))
   const instance = await DuckDBInstance.create(join(dir, 'test.duckdb'))
   holder.conn = await instance.connect()
   await holder.conn.run(`

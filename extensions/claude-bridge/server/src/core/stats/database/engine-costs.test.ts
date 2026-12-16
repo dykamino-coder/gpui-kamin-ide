@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
-import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -35,7 +36,7 @@ const agyTurn = (session: string) => [
 ]
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-engine-costs-'))
+  dir = testDirectorySync(join(tmpdir(), 'bridge-engine-costs-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('./lifecycle')

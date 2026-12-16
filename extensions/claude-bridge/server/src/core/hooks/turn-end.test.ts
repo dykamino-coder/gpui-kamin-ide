@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // One turn end runs the same user hook on every engine: Stop for a finished
 // turn, StopFailure (matcher = error type) for an API error, nothing for an
 // interrupted turn — as Claude Code does natively.
@@ -41,7 +42,7 @@ let commands = new Map<string, string>()
 const hookCommand = (id: string) => commands.get(id)
 
 beforeEach(() => {
-  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-end-'))
+  state.root = testDirectorySync(path.join(os.tmpdir(), 'turn-end-'))
   state.dispatch.mockReset().mockResolvedValue({ exitCode: 0, outcome: 'success', stdout: '', stderr: '' })
 })
 afterEach(() => {

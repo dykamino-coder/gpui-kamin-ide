@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The Bridge tools reach Claude as the session's project .mcp.json server. The
 // CLI connects such a server only once it is approved, and it keeps the answer
 // in .claude/settings.local.json, a file every Bridge launch rewrites. A chat
@@ -28,7 +29,7 @@ const projectServers = () =>
   Object.keys(JSON.parse(fs.readFileSync(path.join(settingsDir, '.mcp.json'), 'utf8')).mcpServers)
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-tools-approval-'))
+  root = testDirectorySync(path.join(process.env.TMPDIR || '/tmp', 'bridge-tools-approval-'))
   roots.home = path.join(root, 'home')
   roots.sync = path.join(root, 'sync')
   settingsDir = path.join(root, 'session')

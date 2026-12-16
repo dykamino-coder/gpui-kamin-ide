@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,7 +34,7 @@ async function publish(token: string, files: Record<string, string>, project?: s
 
 describe('configuration verdicts', () => {
   it('re-checks only projects whose user or project content changed and keeps reporting standing rejections', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'config-verdicts-'))
+    const root = testDirectorySync(path.join(os.tmpdir(), 'config-verdicts-'))
     roots.push(root)
     vi.stubEnv('BRIDGE_SYNC_BASE', root)
     const token = 'fedcba9876543210'

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -59,7 +60,7 @@ async function discover(active: PtySession) {
 }
 
 beforeEach(() => {
-  fixture.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-components-'))
+  fixture.root = testDirectorySync(path.join(os.tmpdir(), 'bridge-components-'))
   put('plugins/pkg/.claude-plugin/plugin.json', '{"name":"pkg"}')
 })
 afterEach(() => {

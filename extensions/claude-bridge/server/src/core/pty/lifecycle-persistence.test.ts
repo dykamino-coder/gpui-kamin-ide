@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Exercise the actual teardown path: default-level diagnostics must survive
 // without persisting arbitrary legacy debug/error payloads.
 import 'reflect-metadata'
@@ -13,7 +14,7 @@ vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.
 
 let directory: string
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(process.env.BRIDGE_TEST_TMP || os.tmpdir(), 'lifecycle-proof-'))
+  directory = testDirectorySync(path.join(process.env.BRIDGE_TEST_TMP || os.tmpdir(), 'lifecycle-proof-'))
   vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', directory)
   vi.useFakeTimers()
 })

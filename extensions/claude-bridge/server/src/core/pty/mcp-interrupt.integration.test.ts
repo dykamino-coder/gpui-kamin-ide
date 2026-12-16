@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 // INC-2026-0096: a user interrupt must stop the command on the client host.
 // Real HTTP handler, real pending-call and task bookkeeping, and the client's
 // real foreground shell executor behind a synthetic WS; no CLI, no host profile.
@@ -129,7 +130,7 @@ async function deadWithin(pids: number[], limitMs: number): Promise<number> {
 }
 
 beforeAll(async () => {
-  mock.home = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-mcp-interrupt-'))
+  mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-interrupt-'))
   tasks = await import('./mcp-tasks')
   calls = await import('./session-mcp-call')
   foreground = await import('./mcp-foreground-calls')

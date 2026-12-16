@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -21,7 +22,7 @@ afterEach(() => {
 })
 
 function tmp(): string {
-  const r = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-pump-budget-'))
+  const r = testDirectorySync(path.join(os.tmpdir(), 'bridge-pump-budget-'))
   roots.push(r)
   return r
 }

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -12,7 +13,7 @@ import { resolveScope } from './scope'
 
 let root = ''
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-engine-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'scope-engine-'))
   log.warn.mockClear()
 })
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }))

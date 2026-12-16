@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -50,7 +51,7 @@ function expectSharedCleaned() {
 }
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-forget-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'agy-forget-'))
   appDir = path.join(root, 'antigravity-cli')
   workspace = path.join(root, 'bridge-sessions', 'token-workspace', 'e4beea43-69eb-43d5-b1d5-41e8240ec800')
   holder.dataDir = path.join(root, 'data')

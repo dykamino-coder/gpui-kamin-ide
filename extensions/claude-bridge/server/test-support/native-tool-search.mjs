@@ -1,8 +1,9 @@
+import { testDirectorySync } from './test-directory.mts'
 // Run with tsx inside a disposable, network-disabled Bridge image. Use an
 // empty /tmp working directory and the image's CLI. The only peers are the
 // local Messages stream and the MCP catalog from the checkout under test.
 import { networkInterfaces } from 'node:os'
-import { mkdtempSync } from 'node:fs'
+
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -16,7 +17,7 @@ assert.ok(
     .every((a) => a.internal),
   'Require --network none',
 )
-const home = mkdtempSync('/tmp/search-')
+const home = testDirectorySync('/tmp/search-')
 let seen = false,
   done = false,
   lists = 0

@@ -1,7 +1,8 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Regression coverage for INC-2026-0069: retirement must preserve consumption.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -23,7 +24,7 @@ describe('retired subagent transcripts', () => {
       throw new Error('use polling in tests')
     })
     send.mockClear()
-    dir = mkdtempSync(join(tmpdir(), 'subagent-retire-'))
+    dir = testDirectorySync(join(tmpdir(), 'subagent-retire-'))
     mkdirSync(join(dir, 'conversation', 'subagents'), { recursive: true })
     file = join(dir, 'conversation', 'subagents', 'agent-one.jsonl')
     watcher = new JsonlWatcher(

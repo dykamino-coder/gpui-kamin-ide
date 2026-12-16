@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // UserPromptExpansion for an engine whose user commands Bridge expands itself:
 // the event is Bridge's own expansion of a delivered message — not a lookup of
 // the command, not a second pass of the same message, and not an engine that
@@ -59,7 +60,7 @@ function declare(active: PtySession, engine: Engine, matcher?: string) {
 const inputs = () => fixture.dispatch.mock.calls.map((call) => call[2])
 
 beforeEach(() => {
-  fixture.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-expansion-'))
+  fixture.root = testDirectorySync(path.join(os.tmpdir(), 'bridge-expansion-'))
   fs.mkdirSync(path.join(fixture.root, 'user', 'commands'), { recursive: true })
   fs.writeFileSync(path.join(fixture.root, 'user', 'commands', 'audit.md'), 'Audit $ARGUMENTS')
   fixture.dispatch.mockResolvedValue(ok)

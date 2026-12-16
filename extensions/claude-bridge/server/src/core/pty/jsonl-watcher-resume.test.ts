@@ -1,6 +1,7 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { describe, it, expect, afterEach } from 'vitest'
 import fsp from 'node:fs/promises'
-import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs'
+import { writeFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { JsonlWatcher, type TranscriptSwitchReason } from './jsonl-watcher'
@@ -26,7 +27,7 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     rec({ type: 'user', uuid, timestamp: '2026-11-17T07:00:00.000Z', message: { role: 'user', content: text } })
 
   function setup() {
-    const dir = mkdtempSync(join(tmpdir(), 'jsonl-resume-'))
+    const dir = testDirectorySync(join(tmpdir(), 'jsonl-resume-'))
     dirs.push(dir)
     const resumed = join(dir, `${RESUMED}.jsonl`)
     const cleared = join(dir, `${CLEARED}.jsonl`)

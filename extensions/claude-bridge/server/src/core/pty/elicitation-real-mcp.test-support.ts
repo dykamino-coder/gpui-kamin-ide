@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The real parts around an MCP elicitation, for elicitation-real-mcp.test.ts:
 // a real MCP server process (test-support/elicitation-mcp-server.mjs) behind a
 // stdio client, and the chat client's socket, which runs a relayed hook as the
@@ -160,7 +161,7 @@ export function registerHooks(session: PtySession, engine: AgentEngineId, settin
 
 /** A hook declaration whose executions are logged, one JSON line each. */
 export function loggedHooks() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-elicitation-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-elicitation-'))
   const file = (name: string) => path.join(dir, `${name}.jsonl`)
   return {
     /** The command a user declares: `node elicitation-hook.mjs <log> <behaviour>`. */

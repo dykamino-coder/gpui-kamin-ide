@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -24,7 +25,7 @@ afterEach(() => {
 beforeEach(() => vi.clearAllMocks())
 
 function tmp(): string {
-  const r = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-pump-'))
+  const r = testDirectorySync(path.join(os.tmpdir(), 'bridge-pump-'))
   roots.push(r)
   return r
 }

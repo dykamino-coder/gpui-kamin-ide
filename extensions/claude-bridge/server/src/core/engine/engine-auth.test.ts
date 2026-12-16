@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -100,7 +101,7 @@ describe('Claude sign-in monitor', () => {
   })
 
   it('re-reads the sign-in when the credentials file changes', async () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-auth-watch-'))
+    const home = testDirectorySync(path.join(os.tmpdir(), 'claude-auth-watch-'))
     fs.mkdirSync(path.join(home, '.claude'))
     const { monitor, probe } = claude(true)
     try {

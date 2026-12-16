@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
@@ -25,7 +26,7 @@ vi.mock('../hooks/bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn(async 
 
 let dir: string
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'permission-fixture-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'permission-fixture-'))
   vi.spyOn(database, 'getDataDir').mockReturnValue(dir)
 })
 afterEach(() => {

@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,7 +10,7 @@ let directory: string
 let store: McpTaskStore
 beforeEach(async () => {
   vi.useFakeTimers()
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bridge-task-files-'))
+  directory = await testDirectory(path.join(os.tmpdir(), 'bridge-task-files-'))
   store = new McpTaskStore(directory)
 })
 afterEach(async () => {

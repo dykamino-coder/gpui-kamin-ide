@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -34,7 +35,7 @@ let tmp = ''
 let prevDataDir: string | undefined
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'context-parity-'))
+  tmp = testDirectorySync(path.join(os.tmpdir(), 'context-parity-'))
   prevDataDir = process.env.BRIDGE_SYNC_BASE
   process.env.BRIDGE_SYNC_BASE = path.join(tmp, 'sync')
 })

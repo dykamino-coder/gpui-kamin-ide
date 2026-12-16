@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // INC-2026-0072 through the real MCP HTTP handler: the tools are advertised,
 // run on the server (never forwarded to the client host), take their scope from
 // the authenticated session — real SESSIONS_BASE and sanitizeDirName — and leave
@@ -85,7 +86,7 @@ async function rpc(sessionId: string, method: string, params: Record<string, unk
 }
 
 beforeAll(async () => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'projsess-home-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'projsess-home-'))
   lifecycleDir = path.join(home, 'lifecycle')
   process.env.HOME = home
   process.env.USERPROFILE = home

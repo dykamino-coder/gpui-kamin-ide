@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The chat title is the user's first prompt, for every engine and across an
 // engine switch (live acceptance 1.0.180, K2): a switch must not name the chat
 // after the assistant's newest text or the context Bridge adds to a prompt.
@@ -14,7 +15,7 @@ import { deriveSessionTitleAsync } from './session-rename'
 
 let home: string
 beforeAll(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-title-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'bridge-title-'))
   vi.spyOn(os, 'homedir').mockReturnValue(home)
 })
 afterAll(() => {
@@ -60,7 +61,7 @@ it.each(['claude', 'codex', 'antigravity'])(
 )
 
 it('names a switched chat without a title after its first prompt, also when the journal tail holds none', async () => {
-  const dir = fs.mkdtempSync(path.join(home, 'conv-'))
+  const dir = testDirectorySync(path.join(home, 'conv-'))
   const conversation = { id: 'shared-chat', dir }
   const file = unifiedLogPath(conversation)
   fs.mkdirSync(path.dirname(file), { recursive: true })

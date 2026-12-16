@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
 import fs from 'node:fs'
@@ -42,7 +43,7 @@ import { registerStatsRoutes } from './stats'
 let root: string
 let app: Hono
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'jsonl-export-test-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'jsonl-export-test-'))
   h.file = path.join(root, 'session.jsonl')
   h.owner = 'owner'
   fs.writeFileSync(h.file, Buffer.alloc(2 * 1024 * 1024, 97))

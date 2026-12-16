@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
@@ -18,7 +19,7 @@ import * as database from '../stats/database/lifecycle'
 
 let dir: string
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mode-local-command-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'mode-local-command-'))
   vi.spyOn(database, 'getDataDir').mockReturnValue(dir)
 })
 afterEach(() => {
