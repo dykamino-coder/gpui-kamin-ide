@@ -1,7 +1,7 @@
 // A tab's connection state and the state its views see. F is the host's
 // transport failure label (an allowlisted code, never error text).
 import type { RetryPlan } from '../transport/link-host.js'
-import { stickyRefusal, type ConnectionRefusal } from '../transport/policy.js'
+import { INVALID_TOKEN_CLOSE_CODE, stickyRefusal, type ConnectionRefusal } from '../transport/policy.js'
 
 /**
  * Connection states:
@@ -117,4 +117,12 @@ export function toRendererConnectionState<F>(
     inputBytes: state.inputBytes,
     ...(workspaceSyncFailed ? { workspaceSyncFailed } : {}),
   }
+}
+
+/** A tab whose token the server refused (close 4001). */
+export const TOKEN_REFUSED = 'The Bridge server refused this token. Set a valid token in the Bridge connection settings.'
+
+/** A close every retry would repeat: the tab says why and waits for the user's Retry. */
+export function terminalClose(code: number): string | undefined {
+  return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : undefined
 }
