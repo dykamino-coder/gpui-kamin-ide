@@ -7,7 +7,8 @@
       "@kamin/bridge-elicitation/fixtures": ["../packages/elicitation-contract/fixtures.ts"],
       "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
       "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"],
-      "@kamin/bridge-client": ["../packages/client/index.ts"]
+      "@kamin/bridge-client": ["../packages/client/index.ts"],
+      "@kamin/bridge-client/*": ["../packages/client/*.ts"]
     }
   },
   "include": ["src/runtime.ts", "src/cli.ts", "src/headless.ts", "src/environment.ts", "src/protocol.ts"]

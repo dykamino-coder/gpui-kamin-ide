@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
 import {
   CLOSED_WARNING,
   type ConversationIdentity,
@@ -304,6 +305,7 @@ export class ConnectionManager {
     this.window = window
     this.tabId = tabId
     this.permissions = new TabPermissions({
+      autoAskStoredWithoutOrigin: engine => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
       port: { send: msg => this.trySend(msg), sessionId: () => this.getSessionId(), engine: () => this.getEngine(),
         window: () => this.window, tabId: () => this.tabId, publishState: () => this.publishState() },
       authenticated: () => this.state.status === 'authenticated', engineModes: () => this.engineModes(),
@@ -314,6 +316,7 @@ export class ConnectionManager {
     }, config, restoredPermission, restoredSelection)
     const manager = this
     this.tabEngine = new TabEngine({
+      legacyEngine: LEGACY_ENGINE, knownEngines: KNOWN_ENGINES,
       port: this.permissions.host.port, permissions: this.permissions,
       get config() { return manager.config }, set config(value) { manager.config = value },
       authenticated: () => this.state.status === 'authenticated', socketOpen: () => this.ws?.readyState === WebSocket.OPEN,

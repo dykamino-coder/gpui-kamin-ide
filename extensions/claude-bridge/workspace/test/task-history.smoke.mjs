@@ -65,7 +65,7 @@ test('two chat windows agree on tasks and selected tool history', { timeout: 350
       assertion: 'The requested remote command output reaches both windows tagged with the originating tab and command.' },
     open: { ids: ['api:openToolUsage', 'send:toolusage:open', 'api:onToolUsageOpen', 'event:toolusage-open'],
       assertion: 'Opening a tool broadcasts the selected tool name once per attached window.' },
-    background: { ids: ['forward:extension/src/main/ws/chat-history-replay.ts#channel'],
+    background: { ids: ['forward:packages/client/host/chat-history-replay.ts#channel'],
       assertion: 'Creating another chat mutes the old transcript. Both windows recover withheld history before activation and resume an in-flight stream once.' },
     history: { ids: ['api:getToolUsageEntries', 'invoke:toolusage:entries'],
       assertion: 'Mixed messages return only the requested tool and its paired result in both windows, with no leakage to an unknown tab.' },

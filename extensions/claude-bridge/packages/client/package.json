@@ -2,9 +2,11 @@
   "name": "@kamin/bridge-client",
   "version": "0.0.0",
   "private": true,
-  "description": "Client core of the Kamin Bridge session protocol: transport, session start, send, receipts and reconnect. No IDE, DOM or Node built-ins.",
+  "description": "Client core of the Kamin Bridge session protocol: transport, session start, send, receipts and reconnect. Portable session policies and transport, with Node transcript storage behind host ports.",
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./session/*": "./session/*.ts",
+    "./host/*": "./host/*.ts"
   }
 }
