@@ -31,6 +31,68 @@ const launched = (call: string, child: string) =>
     message: { content: [{ type: 'tool_result', tool_use_id: call, asyncAgentId: child, content: 'launched' }] },
   })
 
+// Live acceptance 1.0.180 (K5): after an engine switch the index read only the
+// running engine's folder, so an Antigravity child and a Claude teammate of the
+// earlier segment lost their models (the tile then had only the transcript row).
+it('after an engine switch keeps every segment’s children, each with the model its journal names', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'paged-child-segments-'))
+  dirs.push(dir)
+  const file = join(dir, 'unified.jsonl')
+  await writeFile(file, spawn('call-a') + launched('call-a', 'agy1') + spawn('toolu_t'))
+  const folder = async (native: string, id: string, meta: object, model: string) => {
+    const agents = join(dir, native, 'subagents')
+    await mkdir(agents, { recursive: true })
+    await writeFile(join(agents, `agent-${id}.meta.json`), JSON.stringify(meta))
+    await writeFile(join(agents, `agent-${id}.jsonl`), line({ type: 'assistant', message: { model, content: 'x' } }))
+    return agents
+  }
+  const agy = await folder(
+    'agy-native',
+    'agy1',
+    { engine: 'antigravity', agentType: 'Command Runner' },
+    'gemini-4-neon-low',
+  )
+  const claude = await folder('claude-native', 'tm1', { agentType: 'op5-b', toolUseId: 'toolu_t' }, 'claude-haiku-5-5')
+  const running = join(dir, 'codex-native', 'subagents')
+  const statuses: JsonlStatus[] = []
+  const w = new JsonlWatcher(
+    Date.now(),
+    () => true,
+    (s) => statuses.push(s),
+    undefined,
+    undefined,
+    undefined,
+    () => true,
+    undefined,
+    undefined,
+    undefined,
+    { mode: 'paged' },
+  )
+  watchers.push(w)
+  Object.assign(w, { filePath: file, slugDir: dir })
+  // The running engine (after the switch) is Codex; the index covers all three segments.
+  w.subagentsDirOf = () => running
+  w.childDirsOf = () => [agy, claude, running]
+  w.replayAll({ mode: 'paged' })
+  await expect.poll(() => statuses.some((s) => s.segmentIndex)).toBe(true)
+  await w.scanSubagents()
+  const children = () =>
+    statuses
+      .map((s) => (s.segmentIndex as SegmentIndex | undefined)?.childAgents)
+      .filter(Boolean)
+      .at(-1)
+  await expect
+    .poll(() =>
+      children()
+        ?.map((r) => [r.id, r.model])
+        .sort(),
+    )
+    .toEqual([
+      ['agy1', 'gemini-4-neon-low'],
+      ['tm1', 'claude-haiku-5-5'],
+    ])
+})
+
 it('sends every child at any depth with the segment index, with no child reader open', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'paged-child-index-'))
   dirs.push(dir)

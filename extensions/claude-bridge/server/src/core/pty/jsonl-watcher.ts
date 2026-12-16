@@ -29,6 +29,7 @@ import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches }
 import { readHistoryPage } from './jsonl-page'
 import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
 import { ChildAgentIndex } from './child-agent-index'
+import { OwedRun } from './owed-run'
 import { readJsonlLines, readRange } from './jsonl-lines'
 import { TranscriptTail } from './jsonl-tail'
 import {
@@ -161,10 +162,10 @@ export class JsonlWatcher {
 
   /** The slug directory where this session's JSONL files live */
   private slugDir: string | null
-  /** Where sub-agent transcripts are, when not next to the tailed file: a
-   *  multi-engine conversation tails its unified log, while the running
-   *  engine writes sub-agents under its own native session. */
+  /** A multi-engine chat tails its unified log; each engine writes sub-agents under its own native
+   *  session: the running one's (the reader), every segment's (the child index). */
   subagentsDirOf?: () => string | null
+  childDirsOf?: () => readonly string[]
   /** Every record on its way to the client (live tail, the first read of a new
    *  file, history pages), before it waits for a writable socket: server-side
    *  consumers (read receipts) do not stall while no client is attached. A
@@ -219,7 +220,7 @@ export class JsonlWatcher {
   /** Active subagent JSONL watchers (keyed by file path) */
   private subagentWatchers = new Map<string, SubagentJsonlWatcher>()
   private retiredSubagents = new Map<string, RetiredSubagent>()
-  private scanningSubagents = false
+  private readonly subagentScans = new OwedRun(() => this.scanSubagentsOnce())
   // A file switch invalidates discoveries as well as already running readers.
   private subagentGeneration = 0
   private subagentScanTimer: ReturnType<typeof setInterval> | null = null
@@ -299,27 +300,26 @@ export class JsonlWatcher {
     debugLog(`[jsonl-timing] +${String(ms)}ms ${step}${extra ? ' ' + extra : ''}`)
   }
 
-  /** Watch by transcript path. Parallel agents can share the same display name. */
-  async scanSubagents(): Promise<void> {
-    if (this.stopped || !this.sendSubagentEntries || this.scanningSubagents) return
+  /** Watch by transcript path. Parallel agents can share the same display name.
+   *  Settles after a scan that started after this request (one scan at a time). */
+  scanSubagents(): Promise<void> {
+    return this.stopped || !this.sendSubagentEntries ? Promise.resolve() : this.subagentScans.request()
+  }
+
+  private async scanSubagentsOnce(): Promise<boolean> {
+    if (this.stopped || !this.sendSubagentEntries) return false
     const generation = this.subagentGeneration
     const live = () => !this.stopped && generation === this.subagentGeneration
     // Capture the owner's sender BEFORE discovery performs its first await.
     const send = this.captureSubagentSender?.() ?? this.sendSubagentEntries
-    this.scanningSubagents = true
-    try {
-      await this.scanSubagentFiles(live, send)
-    } finally {
-      this.scanningSubagents = false
-      // A switch/selection during an awaited discovery owes the new owner a scan.
-      if (!this.stopped && !live()) void this.scanSubagents()
-    }
+    await this.scanSubagentFiles(live, send)
+    // A switch/selection during an awaited discovery owes the new owner a scan.
+    return !this.stopped && !live()
   }
 
   private async scanSubagentFiles(live: () => boolean, send: SubagentSender): Promise<void> {
-    // Paged clients subscribe to the reader they opened: no background replay of unrelated
-    // transcripts. The bounded child index tells them about every child instead.
-    if (this.history?.mode === 'paged' && (await this.children.scan(this.childDir(), live))) this.announceIndexSoon()
+    const dirs = this.childDirsOf?.() ?? [this.childDir()] // paged readers learn of every child here
+    if (this.history?.mode === 'paged' && (await this.children.scan(dirs, live))) this.announceIndexSoon()
     if (this.history?.mode === 'paged' && !this.activeSubagentId) return
     // Retire watchers for subagents that finished (JSONL is append-only +
     // terminal, so no growth for SUBAGENT_RETIRE_MS means done). Without this

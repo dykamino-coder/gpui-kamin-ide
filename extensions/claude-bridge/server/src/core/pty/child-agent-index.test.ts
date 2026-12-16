@@ -74,7 +74,7 @@ it('builds the tree at any depth for every engine, without holding what the agen
     said('gemini-4-neon-high', '2026-12-16T10:01:02Z'),
   )
   const index = new ChildAgentIndex()
-  expect(await index.scan(agents)).toBe(true)
+  expect(await index.scan([agents])).toBe(true)
   const root = [
     { call: 'toolu_1', child: 'a1' },
     { call: 'spawn-c1', child: 'c1', status: 'stopped' as const, endedAt: '2026-12-16T10:02:00Z' },
@@ -115,23 +115,23 @@ it('follows growth, and a new index (reconnect, restart) rebuilds the same recor
   const { agents, child } = await session()
   await child('p', { agentType: 'lead' }, said('m', '2026-12-16T09:00:00Z'))
   const index = new ChildAgentIndex()
-  await index.scan(agents)
+  await index.scan([agents])
   index.take([])
-  expect(await index.scan(agents)).toBe(false)
+  expect(await index.scan([agents])).toBe(false)
   await appendFile(
     join(agents, 'agent-p.jsonl'),
     spawn('k', '2026-12-16T09:00:01Z') + receipt('k', { asyncAgentId: 'q' }),
   )
   await child('q', { agentType: 'worker' }, said('m2', '2026-12-16T09:00:02Z'))
-  expect(await index.scan(agents)).toBe(true)
+  expect(await index.scan([agents])).toBe(true)
   const live = index.take([])!
   expect(live.find((r) => r.id === 'q')).toMatchObject({ parent: 'p', state: 'running', model: 'm2' })
   await appendFile(join(agents, 'agent-p.jsonl'), ended('q', 'failed', '2026-12-16T09:00:05Z'))
-  await index.scan(agents)
+  await index.scan([agents])
   const after = index.take([])!
   expect(after.find((r) => r.id === 'q')).toMatchObject({ state: 'failed', endedAt: '2026-12-16T09:00:05Z' })
   const rebuilt = new ChildAgentIndex()
-  await rebuilt.scan(agents)
+  await rebuilt.scan([agents])
   expect(rebuilt.take([])).toEqual(after)
   // An unlinked child is reported as such, not as running.
   expect(after.find((r) => r.id === 'p')).toMatchObject({ parent: null, state: 'unknown' })
@@ -145,10 +145,10 @@ it(`keeps at most ${MAX_CHILD_AGENTS} journals, the newest, without rereading re
     await child(`n${i}`, { agentType: 'w' }, said('m', at))
   }
   const index = new ChildAgentIndex()
-  await index.scan(agents)
+  await index.scan([agents])
   const records = index.take([])!
   expect(records).toHaveLength(MAX_CHILD_AGENTS)
   expect(records.map((r) => r.id)).not.toContain('n0')
   expect(records.map((r) => r.id)).toContain(`n${total - 1}`)
-  expect(await index.scan(agents)).toBe(false)
+  expect(await index.scan([agents])).toBe(false)
 }, 60_000)

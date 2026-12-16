@@ -1137,13 +1137,6 @@ export function acknowledgeTurnContext(ref: ConversationRef, text: string, _subm
   saveManifest(manifest)
 }
 
-/** Where the running segment's sub-agent transcripts are. */
-export function segmentSubagentsDir(ref: ConversationRef): string | null {
-  const manifest = loadManifest(ref.dir)
-  const segment = manifest ? activeSegment(manifest) : null
-  return segment?.nativeId ? path.join(slugDirOf(segment.settingsDir), segment.nativeId, 'subagents') : null
-}
-
 /** Copy the running segment's native transcript into the unified log.
  *  `onCopied`: entries reached the log (the other engines' sessions can be
  *  brought up to date). */

@@ -45,6 +45,7 @@ export interface ChildAgentRecord {
 }
 
 interface Journal {
+  id: string
   offset: number
   /** dev/ino: a replaced file is read again from its start. */
   identity: string
@@ -56,57 +57,58 @@ interface Journal {
   rows: unknown[]
 }
 
+/** Segment folders followed per session (each engine of a chat writes its own). */
+export const MAX_CHILD_DIRS = 64
+
 export class ChildAgentIndex {
+  /** By journal path: two segments' folders may name the same id. */
   private journals = new Map<string, Journal>()
   private retired = new Set<string>()
-  private dir: string | null = null
   private dirty = false
 
-  /** Reads what the journals in `dir` added since the last scan; true when the index changed. */
-  async scan(dir: string | null, live: () => boolean = () => true): Promise<boolean> {
+  /** Reads what the journals in `dirs` (every segment of the chat) added since
+   *  the last scan, the newest folder first; true when the index changed. */
+  async scan(dirs: readonly (string | null)[], live: () => boolean = () => true): Promise<boolean> {
     let changed = false
-    if (dir !== this.dir) {
-      changed = this.journals.size > 0
-      this.dir = dir
-      this.journals.clear()
-      this.retired.clear()
-    }
-    const names = dir ? await fsp.readdir(dir).catch(() => [] as string[]) : []
-    if (!live() || !dir) return this.mark(changed)
     const present = new Set<string>()
     let budget = CHILD_SCAN_BUDGET
-    for (const name of names) {
-      const id = FILE.exec(name)?.[1]
-      if (!id) continue
-      present.add(id)
-      if (budget <= 0 || this.retired.has(id)) continue
-      const file = path.join(dir, name)
-      const stat = await fsp.stat(file).catch(() => null)
+    const folders = [...new Set(dirs.filter((dir): dir is string => !!dir))].slice(-MAX_CHILD_DIRS).reverse()
+    for (const dir of folders) {
+      const names = await fsp.readdir(dir).catch(() => [] as string[])
       if (!live()) return this.mark(changed)
-      if (!stat?.isFile()) continue
-      const identity = `${stat.dev}/${stat.ino}`
-      let journal = this.journals.get(id)
-      if (!journal || journal.identity !== identity || stat.size < journal.offset) {
-        journal = { offset: 0, identity, agents: new AgentHistoryIndex(), links: [], rows: [] }
-        this.journals.set(id, journal)
-        changed = true
-      }
-      if (!journal.meta) {
-        const meta = await readSubagentMeta(path.join(dir, `agent-${id}.meta.json`))
+      for (const name of names) {
+        const id = FILE.exec(name)?.[1]
+        if (!id) continue
+        const file = path.join(dir, name)
+        present.add(file)
+        if (budget <= 0 || this.retired.has(file)) continue
+        const stat = await fsp.stat(file).catch(() => null)
         if (!live()) return this.mark(changed)
-        if (meta) journal.meta = { type: meta.agentType?.slice(0, 128), call: meta.toolUseId }
-        changed ||= !!meta
+        if (!stat?.isFile()) continue
+        const identity = `${stat.dev}/${stat.ino}`
+        let journal = this.journals.get(file)
+        if (!journal || journal.identity !== identity || stat.size < journal.offset) {
+          journal = { id, offset: 0, identity, agents: new AgentHistoryIndex(), links: [], rows: [] }
+          this.journals.set(file, journal)
+          changed = true
+        }
+        if (!journal.meta) {
+          const meta = await readSubagentMeta(path.join(dir, `agent-${id}.meta.json`))
+          if (!live()) return this.mark(changed)
+          if (meta) journal.meta = { type: meta.agentType?.slice(0, 128), call: meta.toolUseId }
+          changed ||= !!meta
+        }
+        if (stat.size > journal.offset) {
+          const start = journal.offset
+          changed = (await this.read(file, journal, Math.min(stat.size, start + budget), stat.size)) || changed
+          budget -= journal.offset - start
+        }
+        changed = this.bound() || changed
+        if (!live()) return this.mark(changed)
       }
-      if (stat.size > journal.offset) {
-        const start = journal.offset
-        changed = (await this.read(file, journal, Math.min(stat.size, start + budget), stat.size)) || changed
-        budget -= journal.offset - start
-      }
-      changed = this.bound() || changed
-      if (!live()) return this.mark(changed)
     }
-    for (const id of this.journals.keys()) if (!present.has(id)) changed = this.journals.delete(id) || changed
-    for (const id of this.retired) if (!present.has(id)) this.retired.delete(id)
+    for (const file of this.journals.keys()) if (!present.has(file)) changed = this.journals.delete(file) || changed
+    for (const file of this.retired) if (!present.has(file)) this.retired.delete(file)
     return this.mark(changed)
   }
 
@@ -127,10 +129,12 @@ export class ChildAgentIndex {
       }
     }
     note(null, root)
-    for (const [id, journal] of this.journals) note(id, journal.links)
+    for (const journal of this.journals.values()) note(journal.id, journal.links)
     const parents = new Map<string, string | null>()
     const records: ChildAgentRecord[] = []
-    for (const [id, journal] of this.journals) {
+    for (const journal of this.journals.values()) {
+      const { id } = journal
+      if (parents.has(id)) continue // the same id in two segments: one record
       const call = journal.meta?.call
       const found = owners.get('id:' + id) ?? (call ? owners.get('call:' + call) : undefined)
       const parent = found?.owner && found.owner !== id ? found.owner : null
@@ -164,7 +168,7 @@ export class ChildAgentIndex {
     return changed
   }
 
-  /** Keeps the newest journals; a retired id is not read again while its file exists. */
+  /** Keeps the newest journals; a retired one is not read again while its file exists. */
   private bound(): boolean {
     let changed = false
     while (this.journals.size > MAX_CHILD_AGENTS) {
