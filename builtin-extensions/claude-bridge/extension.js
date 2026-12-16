@@ -10989,24 +10989,24 @@ var require_sender = __commonJS({
        * @public
        */
       ping(data, mask, cb) {
-        let byteLength;
+        let byteLength2;
         let readOnly;
         if (typeof data === "string") {
-          byteLength = Buffer.byteLength(data);
+          byteLength2 = Buffer.byteLength(data);
           readOnly = false;
         } else if (isBlob(data)) {
-          byteLength = data.size;
+          byteLength2 = data.size;
           readOnly = false;
         } else {
           data = toBuffer(data);
-          byteLength = data.length;
+          byteLength2 = data.length;
           readOnly = toBuffer.readOnly;
         }
-        if (byteLength > 125) {
+        if (byteLength2 > 125) {
           throw new RangeError("The data size must not be greater than 125 bytes");
         }
         const options = {
-          [kByteLength]: byteLength,
+          [kByteLength]: byteLength2,
           fin: true,
           generateMask: this._generateMask,
           mask,
@@ -11036,24 +11036,24 @@ var require_sender = __commonJS({
        * @public
        */
       pong(data, mask, cb) {
-        let byteLength;
+        let byteLength2;
         let readOnly;
         if (typeof data === "string") {
-          byteLength = Buffer.byteLength(data);
+          byteLength2 = Buffer.byteLength(data);
           readOnly = false;
         } else if (isBlob(data)) {
-          byteLength = data.size;
+          byteLength2 = data.size;
           readOnly = false;
         } else {
           data = toBuffer(data);
-          byteLength = data.length;
+          byteLength2 = data.length;
           readOnly = toBuffer.readOnly;
         }
-        if (byteLength > 125) {
+        if (byteLength2 > 125) {
           throw new RangeError("The data size must not be greater than 125 bytes");
         }
         const options = {
-          [kByteLength]: byteLength,
+          [kByteLength]: byteLength2,
           fin: true,
           generateMask: this._generateMask,
           mask,
@@ -11094,23 +11094,23 @@ var require_sender = __commonJS({
         const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
         let opcode = options.binary ? 2 : 1;
         let rsv1 = options.compress;
-        let byteLength;
+        let byteLength2;
         let readOnly;
         if (typeof data === "string") {
-          byteLength = Buffer.byteLength(data);
+          byteLength2 = Buffer.byteLength(data);
           readOnly = false;
         } else if (isBlob(data)) {
-          byteLength = data.size;
+          byteLength2 = data.size;
           readOnly = false;
         } else {
           data = toBuffer(data);
-          byteLength = data.length;
+          byteLength2 = data.length;
           readOnly = toBuffer.readOnly;
         }
         if (this._firstFragment) {
           this._firstFragment = false;
           if (rsv1 && perMessageDeflate && perMessageDeflate.params[perMessageDeflate._isServer ? "server_no_context_takeover" : "client_no_context_takeover"]) {
-            rsv1 = byteLength >= perMessageDeflate._threshold;
+            rsv1 = byteLength2 >= perMessageDeflate._threshold;
           }
           this._compress = rsv1;
         } else {
@@ -11119,7 +11119,7 @@ var require_sender = __commonJS({
         }
         if (options.fin) this._firstFragment = true;
         const opts = {
-          [kByteLength]: byteLength,
+          [kByteLength]: byteLength2,
           fin: options.fin,
           generateMask: this._generateMask,
           mask: options.mask,
@@ -51891,8 +51891,8 @@ async function readReceipt(store2, key2, identity2) {
   }
 }
 var ReceiptIndex = class {
-  constructor(byteLength = utf8Length) {
-    this.byteLength = byteLength;
+  constructor(byteLength2 = utf8Length) {
+    this.byteLength = byteLength2;
   }
   byteLength;
   records = /* @__PURE__ */ new Map();
@@ -52098,9 +52098,9 @@ var McpExecutorJournal = class {
     });
   }
 };
-function boundedOutcome(outcome, byteLength) {
+function boundedOutcome(outcome, byteLength2) {
   if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
-  if (byteLength(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
+  if (byteLength2(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
   const result = outcome.result;
   const text3 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
   const head2 = new TextDecoder().decode(new TextEncoder().encode(text3).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6));
@@ -52369,6 +52369,23 @@ var LiveStreamCache = class {
   }
 };
 
+// ../packages/client/host/transcript-storage.ts
+var installed;
+function useTranscriptStorage(storage) {
+  installed = storage;
+}
+function transcriptStorage() {
+  if (!installed) throw new Error("No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()");
+  return installed;
+}
+function byteLength(text3) {
+  return installed ? installed.byteLength(text3) : utf8Length(text3);
+}
+var decoder = new TextDecoder();
+function utf8Text(bytes, start = 0, end = bytes.length) {
+  return decoder.decode(bytes.subarray(start, end));
+}
+
 // ../packages/client/host/subagent-cache.ts
 var SUBAGENT_CACHE_LIMITS = {
   maxSlots: AGENT_RETENTION.slots,
@@ -52407,7 +52424,7 @@ var SubagentCache = class {
     const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
     const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
       if (typeof row?._pos === "number" && row._pos < floor) return false;
-      const size = utf8Length(JSON.stringify(row) ?? "");
+      const size = byteLength(JSON.stringify(row) ?? "");
       if (size > budget) return false;
       if (compareAgentRows(last, row) > 0) unordered = true;
       last = row;
@@ -53061,20 +53078,6 @@ function handleServerMessage(msg, ctx) {
   void (transcriptFrame(msg, ctx) || sessionFrame(msg, ctx) || infoFrame(msg, ctx));
 }
 
-// ../packages/client/host/transcript-storage.ts
-var installed;
-function useTranscriptStorage(storage) {
-  installed = storage;
-}
-function transcriptStorage() {
-  if (!installed) throw new Error("No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()");
-  return installed;
-}
-var decoder = new TextDecoder();
-function utf8Text(bytes, start = 0, end = bytes.length) {
-  return decoder.decode(bytes.subarray(start, end));
-}
-
 // ../packages/client/host/session-close.ts
 var closing = /* @__PURE__ */ new Set();
 function closeSessionEndTransports() {
@@ -53280,7 +53283,8 @@ var nodeTranscriptStorage = {
   size: async (file) => (await import_promises3.default.stat(file)).size,
   appendSink: (file) => import_node_fs12.default.createWriteStream(file, { flags: "a" }),
   download: (target) => new TranscriptFile(target),
-  randomId: () => (0, import_node_crypto4.randomUUID)()
+  randomId: () => (0, import_node_crypto4.randomUUID)(),
+  byteLength: (text3) => Buffer.byteLength(text3)
 };
 
 // ../packages/client/node/conversation-ref.ts
@@ -54921,7 +54925,7 @@ function contiguous(sorted, from) {
   for (const r of sorted) {
     if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
     out.push(r);
-    end = r._posEnd ?? r._pos + utf8Length(JSON.stringify(r)) + 1;
+    end = r._posEnd ?? r._pos + byteLength(JSON.stringify(r)) + 1;
   }
   return out;
 }
@@ -55245,7 +55249,7 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
   append(records2, head2) {
     if (records2.length === 0 || this.closed || this.state !== "ok") return this.queue;
     const lines = records2.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
-    const bytes = lines.reduce((sum, { line }) => sum + utf8Length(line) + 1, 0);
+    const bytes = lines.reduce((sum, { line }) => sum + byteLength(line) + 1, 0);
     if (this.pendingBytes + bytes > this.maxPendingBytes) {
       this.stop("behind", `more than ${this.maxPendingBytes} bytes waiting for disk`);
       return this.queue;
@@ -55268,7 +55272,7 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
     for (const item of sorted) {
       if (item.r._pos - end > MAX_APPEND_GAP_BYTES) break;
       fresh.push(item);
-      end = item.r._posEnd ?? item.r._pos + utf8Length(item.line) + 1;
+      end = item.r._posEnd ?? item.r._pos + byteLength(item.line) + 1;
     }
     if (fresh.length === 0) return;
     this.stream ??= this.openStream();
@@ -55538,7 +55542,7 @@ var TranscriptDownload = class {
     if (frame.error || !frame.content || typeof frame.content !== "string") return this.fail(t, frame.error || "No content");
     if (t.total !== void 0) return this.fail(t, "Unexpected single-frame response");
     t.ended = true;
-    t.bytes = utf8Length(frame.content);
+    t.bytes = byteLength(frame.content);
     t.file.stream.end(frame.content);
   }
   begin(frame) {
