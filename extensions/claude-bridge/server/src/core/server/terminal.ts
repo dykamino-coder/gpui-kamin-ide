@@ -65,13 +65,8 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       // Resolve the registry pair before loading the native PTY module.
       const nodePty = await loadNodePty()
       if (cancelled()) return abandonLaunch()
-      const options = {
-        name: 'xterm-256color',
-        cols: 80,
-        rows: 24,
-        cwd: os.homedir(),
-        env: launch.env ?? terminalEnv(),
-      }
+      const env = launch.env ?? terminalEnv()
+      const options = { name: 'xterm-256color', cols: 80, rows: 24, cwd: os.homedir(), env }
       pty = ownPty(nodePty.spawn(launch.file, launch.args, options))
     } catch (err) {
       if (cancelled()) return abandonLaunch()
