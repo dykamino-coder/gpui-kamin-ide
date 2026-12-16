@@ -24,15 +24,26 @@ describe('@kamin/bridge-client examples', () => {
       ['after the reconnect', 'read'],
     ])
     expect(run.conversationId).toEqual(expect.any(String))
-    // The reconnect reattached the same server session (its CLI kept running).
-    expect(run.sessions).toHaveLength(2)
+    // The history read back holds both messages (each was read before it settled).
+    const said = JSON.stringify(run.history)
+    for (const text of ['first message', 'after the reconnect']) expect(said).toContain(text)
+    // The reconnect reattached the same server session (its CLI kept running);
+    // conversation.startNew() left the conversation for a new session.
+    expect(run.sessions).toHaveLength(3)
     expect(run.sessions[1]).toBe(run.sessions[0])
+    expect(run.sessions[2]).not.toBe(run.sessions[0])
+    expect(run.afterStartNew).not.toBe(run.conversationId)
+    expect(run.listenerErrors).toEqual([])
     expect(run.statuses).toEqual([
       'connecting',
       'connected',
       'authenticated',
       'disconnected',
       'connecting',
+      'connected',
+      'authenticated',
+      // startNew() starts the new conversation on the open socket; the server
+      // ends the session it had there (its exit is not this client's loss).
       'connected',
       'authenticated',
       'disconnected',

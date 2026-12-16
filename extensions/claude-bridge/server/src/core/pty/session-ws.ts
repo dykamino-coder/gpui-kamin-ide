@@ -631,8 +631,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         )
         return
       }
-      // In arrival order: an answer meant for an earlier resume is void, one
-      // that comes while this resume awaits its token is kept.
+      if (msg.type === 'session:ping') return void ws.send('{"type":"session:pong"}') // liveness: at once, wakes nothing
+      // In arrival order: an answer for an earlier resume is void; one while this resume awaits its token is kept.
       if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()
       const waited = holdWhileWaiting(msg)
       if (waited === false) return

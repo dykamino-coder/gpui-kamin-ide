@@ -10,6 +10,12 @@ vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 vi.mock('../mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
 
+// This peer is a server without the liveness probe: it ignores session:ping.
+function keepFrame(frames: unknown[], bytes: { toString(): string }): void {
+  const frame = JSON.parse(bytes.toString())
+  if (frame.type !== 'session:ping') frames.push(frame)
+}
+
 it('retries a silent loopback upgrade and resumes the same chat exactly once', async () => {
   const http = createServer()
   const ws = new WebSocketServer({ noServer: true })
@@ -24,7 +30,7 @@ it('retries a silent loopback upgrade and resumes the same chat exactly once', a
     // A stale WSL port relay accepts TCP but never answers the WebSocket upgrade.
     if (++upgrades === 1) return
     ws.handleUpgrade(req, socket, head, peer => {
-      peer.on('message', bytes => frames.push(JSON.parse(bytes.toString())))
+      peer.on('message', bytes => keepFrame(frames, bytes))
     })
   })
   http.listen(0, '127.0.0.1')
@@ -62,7 +68,7 @@ it.each(['127.0.0.1', 'localhost'])('accepts a healthy %s server taking five sec
   http.on('upgrade', (request, socket, head) => {
     timers.push(setTimeout(() => {
       if (!socket.destroyed) ws.handleUpgrade(request, socket, head, peer => {
-        peer.on('message', bytes => frames.push(JSON.parse(bytes.toString())))
+        peer.on('message', bytes => keepFrame(frames, bytes))
       })
     }, 5000))
   })
