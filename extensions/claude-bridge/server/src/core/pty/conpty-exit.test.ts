@@ -5,7 +5,7 @@ import { expect, it } from 'vitest'
 
 // The fixture waits on the PTY owner's own end signal; the execFile limit only
 // bounds a hang (a PTY whose worker or socket outlives it never ends).
-it.runIf(process.platform === 'win32').each(['kill', 'exit'])(
+it.runIf(process.platform === 'win32').each(['kill', 'early', 'exit'])(
   'ends the ConPTY process tree and releases its handles on %s',
   async (mode) => {
     const fixture = fileURLToPath(new URL('../../../test-support/conpty-exit.mjs', import.meta.url))

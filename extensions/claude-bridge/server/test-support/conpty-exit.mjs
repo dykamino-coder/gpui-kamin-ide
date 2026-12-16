@@ -24,12 +24,14 @@ if (role === 'shell') {
       .sort()
   const before = resources()
   const pty = ownPty(
-    mode === 'kill'
-      ? spawnPty(process.execPath, ['--import', 'tsx', script, mode, 'shell'])
-      : spawnPty('powershell.exe', ['-NoProfile', '-Command', leaveDescendant]),
+    mode === 'exit'
+      ? spawnPty('powershell.exe', ['-NoProfile', '-Command', leaveDescendant])
+      : spawnPty(process.execPath, ['--import', 'tsx', script, mode, 'shell']),
   )
   const { promise, resolve } = Promise.withResolvers()
   pty.onExit(resolve)
+  // `early`: stopped before the CLI was even connected or printed anything.
+  if (mode === 'early') pty.kill()
   let output = ''
   let childPid
   pty.onData((chunk) => {
@@ -42,8 +44,8 @@ if (role === 'shell') {
   })
   await promise
   await ptyEnded(pty)
-  assert.ok(childPid > 0 && pty.pid > 0, JSON.stringify(output))
-  for (const pid of [pty.pid, childPid]) {
+  assert.ok((mode === 'early' || childPid > 0) && pty.pid > 0, JSON.stringify(output))
+  for (const pid of [pty.pid, childPid].filter(Boolean)) {
     for (let attempt = 0; attempt < 50; attempt++) {
       try {
         process.kill(pid, 0)

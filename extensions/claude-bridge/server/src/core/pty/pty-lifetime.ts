@@ -26,11 +26,13 @@ interface ConptyAgent {
   _ptyNative: { kill(id: number, useConptyDll: boolean): void }
   _inSocket: { destroy(): void }
   _conoutSocketWorker: { dispose(): void; _worker?: { once(event: 'exit', listener: () => void): void } }
-  kill(): void
+  onError(listener: () => void): unknown
 }
 interface NativeTerminal {
   _agent?: ConptyAgent
   _close?: () => void
+  /** The output socket; `ready_datapipe` once the CLI process is connected. */
+  _socket?: { once(event: 'ready_datapipe', listener: () => void): void }
 }
 
 let nodePtyModule: Promise<typeof import('node-pty')> | undefined
@@ -84,9 +86,7 @@ function ownConpty(pty: IPty, agent: ConptyAgent, native: NativeTerminal): Promi
     if (worker) worker.once('exit', resolve)
     else resolve()
   })
-  let exit!: () => void
-  const exited = new Promise<void>((resolve) => (exit = resolve))
-  pty.onExit(() => exit())
+  const exited = new Promise<void>((resolve) => pty.onExit(() => resolve()))
   let released = false
   // Closing conin and the conout pipe ends the console's remaining clients.
   const release = () => {
@@ -103,26 +103,25 @@ function ownConpty(pty: IPty, agent: ConptyAgent, native: NativeTerminal): Promi
   let stopping: Promise<void> | undefined
   // Not deferred to the first output byte, and the same stop however often asked.
   pty.kill = () => {
-    stopping ??= stopConpty(agent, native, release, exit)
+    stopping ??= stopConpty(agent, native, release)
   }
   return Promise.all([exited, workerGone])
     .then(() => stopping)
     .then(() => undefined)
 }
 
-async function stopConpty(
-  agent: ConptyAgent,
-  native: NativeTerminal,
-  release: () => void,
-  exit: () => void,
-): Promise<void> {
+async function stopConpty(agent: ConptyAgent, native: NativeTerminal, release: () => void): Promise<void> {
+  // A kill right after spawn: the CLI starts once the output worker connects
+  // (or the launch fails, which node-pty reports as the exit). Then stop it.
+  if (agent._innerPid <= 0)
+    await new Promise<void>((resolve) => {
+      native._socket?.once('ready_datapipe', () => resolve())
+      agent.onError(() => resolve())
+    })
   native._close?.()
   const shell = agent._innerPid
   if (shell <= 0) {
-    // Not connected yet: no process was started, node-pty abandons the launch.
-    agent.kill()
     release()
-    exit()
     return
   }
   // The list is taken while the console still exists, by a helper that has
