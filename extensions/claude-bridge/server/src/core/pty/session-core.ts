@@ -75,7 +75,6 @@ import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession } from '../hooks/registry'
 import { cancelSessionLocalExecs } from '../hooks/dispatcher'
 import { resendImageProgress } from './image-progress'
-import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
 import { forgetInstructionsUpdate } from './instruction-note'
 import { forgetUserStatusLine } from './user-statusline'
@@ -528,7 +527,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   replaySubmissionReceipts(session)
   session.lastActivityAt = new Date()
   notifySessionAttachmentChanged(session)
-  resendSessionUsage(session)
+  engineDriver(engineOrLegacy(session.engine)).reattached?.(session, 'bound')
   resendSessionTitle(session)
   resendImageProgress(session)
 

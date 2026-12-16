@@ -188,9 +188,8 @@ export function getSessionWs(sessionId: string): WS | undefined {
 }
 // The CLI may have reported activity before the client learned this session id.
 function publishAttachedState(session: PtySession, title = false): void {
-  publishClaudePermissions(session)
+  engineDriver(engineOrLegacy(session.engine)).reattached?.(session, 'ready')
   if (title) resendSessionTitle(session)
-  codexBinding(session)?.pushPlanLimits()
   const control = sessionCliControl(session)
   if (control?.authoritative()) control.snapshot()
 }

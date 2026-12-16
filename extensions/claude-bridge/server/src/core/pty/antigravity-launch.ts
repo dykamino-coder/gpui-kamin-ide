@@ -1,7 +1,6 @@
+import { sessionUsagePublisher } from './usage-publisher'
+import { antigravityReattached } from './engine-reattached'
 import { launchPermissionModes } from './launch-permission-modes'
-// Интерактивный agy: https://antigravity.google/docs/cli-reference
-// Живой поток и история пока из хвоста журнала: транспорт модели/CA не установлены.
-// Дом CLI общий на сервер (antigravity-home.ts); сессионное — в каталоге сессии.
 import fs from 'node:fs'
 import { observedCapacity, observeNativeWindow } from '../engine/native-capacity'
 import path from 'node:path'
@@ -126,8 +125,7 @@ const AGY_MCP_LOADED = `✓ ${AGY_MCP_SERVER}`
 /** agy 1.5.20's compaction override: a token count, `800K` or a percentage. */
 const AGY_AUTO_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
 /** Each model's window as agy's status line reported it (context_window_size).
- *  A launch of that model compacts at Claude chats' point within it; a model
- *  not seen yet is bounded by Bridge's own window, as a Claude model whose
+ *  That model compacts at the Claude threshold; an unseen model uses Bridge's window, as a Claude model whose
  *  window is unknown. */
 const agyModelWindows = new Map<string, number>()
 /** agy 1.5.20's answer to /compact with nothing to compact (live 02.12). */
@@ -218,6 +216,7 @@ export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
 const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  reattached: antigravityReattached,
   firstPrompt: antigravityFirstPrompt,
   modelSwitch: antigravityModelSwitch,
   permissionModes: launchPermissionModes,
@@ -634,10 +633,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const windows = quota?.owner === conversation ? quota : null
     const counted = context && context.owner === conversation ? context.fact : null
     if (!windows?.windows.length && !counted) return
-    sendToClient(session.ws, {
-      type: 'session:usage',
-      sessionId: session.id,
-      usage: {
+    sessionUsagePublisher(session).publish(
+      {
         windows: windows?.windows ?? [],
         ...engineContextUsage(counted, (session.model && agyModelWindows.get(session.model)) || null),
         // The meter's 100% is where this agy compacts, as in Claude chats.
@@ -648,7 +645,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         limitsObservedAt: windows?.at ?? null,
         engine: 'antigravity',
       },
-    })
+      { deduplicate: false },
+    )
   }
   const publishUsage = (afterTurn = false) => {
     const owner = conversation

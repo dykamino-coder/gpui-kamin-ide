@@ -131,6 +131,8 @@ export interface EngineDriver {
    *  it, after `userConfiguration.verifyAttach`. Failures retry in the background
    *  while the stream stays attached and the next turn waits. */
   reattach?(session: PtySession, config: SessionConfig): Promise<void>
+  /** Bound transport replay precedes ready-state publication after configuration. */
+  reattached?(session: PtySession, phase: 'bound' | 'ready'): void
   /** Launch-phase contract (launch-phase.ts): how long a held message waits
    *  for the CLI's first prompt and what its sender is told then. null: no
    *  message is held for a prompt of this engine (it has its own bounded hand-off). */
