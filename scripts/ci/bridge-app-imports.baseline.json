@@ -205,8 +205,6 @@
     ["runtime","webview/src/lib/transcript-roles.ts","server/src/shared/transcript-roles.ts"],
     ["test","webview/src/lib/undelivered.test.ts","browser-client/src/transport.ts"],
     ["runtime","webview/src/lib/upload-reference.ts","extension/src/shared/attachment-formats.ts"],
-    ["runtime","webview/src/signals/agent-retention.ts","server/src/shared/agent-retention.ts"],
-    ["runtime","webview/src/signals/agents.ts","server/src/shared/agent-retention.ts"],
     ["runtime","webview/src/signals/jsonl.ts","extension/src/shared/chat-stored-entries.ts"],
     ["runtime","webview/src/signals/jsonl.ts","extension/src/shared/streaming-delta.ts"],
     ["type-only","webview/src/signals/open-timeline.ts","extension/src/shared/engine-switch-timing.ts"],
