@@ -16,6 +16,7 @@ use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::picker_frame::{self, Style};
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
@@ -68,7 +69,7 @@ pub fn quick_pick(
     }
 
     let panel_w = 640.0_f32.min(vw - 32.0);
-    let mut boxx = div()
+    let mut boxx = picker_frame::panel(Style::Modal, p)
         .id("quick-pick")
         .occlude()
         .absolute()
@@ -80,15 +81,7 @@ pub fn quick_pick(
         // `align-items` растягивал панель до потолка, и пик из трёх пунктов
         // оставлял под ними пустую панель в 60 % окна; владелец признал это
         // дефектом, поэтому здесь сознательно как в VS Code.
-        .max_h(px((0.6_f32 * vh).min(vh - 84.0)))
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_mantle))
-        .border_1()
-        .border_color(tint(rgba(p.bg_surface), 0.8))
-        .shadow(crate::ui::shadows::modal());
+        .max_h(px((0.6_f32 * vh).min(vh - 84.0)));
     if let Some(t) = &st.title {
         boxx = boxx.child(
             div()
@@ -170,12 +163,7 @@ pub fn quick_pick(
     // закрывает пикер, если расширение не запросило `ignoreFocusOut`.
     let tx_scrim = tx.clone();
     let ignore_focus_out = st.ignore_focus_out;
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .bg(crate::ui::scrim::modal())
+    picker_frame::backdrop(Style::Modal)
         .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
             if !ignore_focus_out {
                 let _ = tx_scrim.try_send(ShellEvent::QuickPickResolve(req_id, None));

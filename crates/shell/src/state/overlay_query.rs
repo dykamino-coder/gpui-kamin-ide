@@ -49,21 +49,15 @@ impl RootView {
     /// prompt-инпута (CreateEntry/RenameFs). Host-RPC/fs — в фоне.
     /// Индексы активных строк оверлеев с кламом по длине списка.
     pub fn qo_active_idx(&self) -> usize {
-        self.sov
-            .qo_active
-            .min(self.sov.quickopen_results.len().saturating_sub(1))
+        crate::list_cursor::ListCursor::index(self.sov.qo_active, self.sov.quickopen_results.len())
     }
 
     pub fn fif_active_idx(&self) -> usize {
-        self.sov
-            .fif_active
-            .min(self.sov.fif_results.len().saturating_sub(1))
+        crate::list_cursor::ListCursor::index(self.sov.fif_active, self.sov.fif_results.len())
     }
 
     pub fn ws_active_idx(&self) -> usize {
-        self.sov
-            .ws_active
-            .min(self.sov.ws_results.len().saturating_sub(1))
+        crate::list_cursor::ListCursor::index(self.sov.ws_active, self.sov.ws_results.len())
     }
 
     /// ↑/↓ в открытом инпут-оверлее: сдвиг активной строки с кламом
@@ -78,12 +72,7 @@ impl RootView {
         } else {
             return;
         };
-        if len == 0 {
-            *active = 0;
-            return;
-        }
-        let next = (*active as i32 + delta).clamp(0, len as i32 - 1);
-        *active = next as usize;
+        crate::list_cursor::ListCursor::move_by(active, len, delta);
     }
 
     /// Раскрыть все директории, чей листинг уже загружен, и запросить

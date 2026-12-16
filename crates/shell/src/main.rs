@@ -45,6 +45,7 @@ mod job;
 mod layout_store;
 mod layout_visibility;
 mod legacy_bridge;
+mod list_cursor;
 #[cfg(any(debug_assertions, test))]
 mod native_acceptance;
 mod os_clipboard;
@@ -58,6 +59,7 @@ mod state;
 mod term;
 #[cfg(test)]
 mod test_temp;
+mod text_filter;
 mod theme;
 mod theme_sync;
 mod toast;
