@@ -301,8 +301,8 @@ function sharedListing(list, dir) {
   let paths2 = pending.get(list);
   if (!paths2) pending.set(list, paths2 = /* @__PURE__ */ new Map());
   const key2 = import_node_path3.default.win32.resolve(dir);
-  const active2 = paths2.get(key2);
-  if (active2) return active2;
+  const active3 = paths2.get(key2);
+  if (active3) return active3;
   const task = Promise.resolve().then(() => list(dir)).catch(() => []).finally(() => paths2.delete(key2));
   paths2.set(key2, task);
   return task;
@@ -625,6 +625,39 @@ var init_script_file = __esm({
   }
 });
 
+// ../server/src/core/utils/registered-timers.ts
+function registeredTimers(kind) {
+  function setTimeout4(callback, ms, ...args) {
+    const handle = globalThis.setTimeout(() => {
+      active.delete(handle);
+      callback(...args);
+    }, ms);
+    active.set(handle, { kind, repeating: false });
+    return handle;
+  }
+  function setInterval2(callback, ms, ...args) {
+    const handle = globalThis.setInterval(callback, ms, ...args);
+    active.set(handle, { kind, repeating: true });
+    return handle;
+  }
+  function clearTimeout4(handle) {
+    active.delete(handle);
+    globalThis.clearTimeout(handle);
+  }
+  function clearInterval2(handle) {
+    active.delete(handle);
+    globalThis.clearInterval(handle);
+  }
+  return { setTimeout: setTimeout4, setInterval: setInterval2, clearTimeout: clearTimeout4, clearInterval: clearInterval2 };
+}
+var active;
+var init_registered_timers = __esm({
+  "../server/src/core/utils/registered-timers.ts"() {
+    "use strict";
+    active = /* @__PURE__ */ new Map();
+  }
+});
+
 // ../server/src/shared/process-tree.ts
 function alive(root) {
   if (root.exitCode != null || root.signalCode != null) return false;
@@ -658,7 +691,7 @@ function endProcessTree(root, options = {}) {
     const settle = (end) => {
       if (settled) return;
       settled = true;
-      clearTimeout(deadline);
+      clearTimeout2(deadline);
       resolve2(end);
     };
     const fallback = (reason) => {
@@ -672,7 +705,7 @@ function endProcessTree(root, options = {}) {
       fallback(`taskkill could not start: ${String(error)}`);
       return;
     }
-    deadline = setTimeout(() => {
+    deadline = setTimeout2(() => {
       try {
         killer.kill();
       } catch {
@@ -741,17 +774,19 @@ async function endGroup(root, pid, deadlineMs, signal = "SIGKILL") {
     }
     const remaining = until - Date.now();
     if (remaining <= 0) return { tree: false, via: "tree", reason: `the group outlived ${deadlineMs} ms` };
-    await new Promise((resolve2) => setTimeout(resolve2, Math.min(delay, remaining)));
+    await new Promise((resolve2) => setTimeout2(resolve2, Math.min(delay, remaining)));
     delay = Math.min(delay * 2, GROUP_POLL_MS);
   }
   return { tree: true, via: "tree" };
 }
-var import_node_child_process3, import_promises, TREE_KILL_DEADLINE_MS, GROUP_POLL_MS;
+var import_node_child_process3, import_promises, clearTimeout2, setTimeout2, TREE_KILL_DEADLINE_MS, GROUP_POLL_MS;
 var init_process_tree = __esm({
   "../server/src/shared/process-tree.ts"() {
     "use strict";
     import_node_child_process3 = require("node:child_process");
     import_promises = require("node:fs/promises");
+    init_registered_timers();
+    ({ clearTimeout: clearTimeout2, setTimeout: setTimeout2 } = registeredTimers("shared.process-tree"));
     TREE_KILL_DEADLINE_MS = 3e3;
     GROUP_POLL_MS = 25;
   }
@@ -10461,8 +10496,8 @@ async function cachedRead(filePath, stat2, source) {
     cache.set(filePath, cached3);
     return cached3;
   }
-  const active2 = pending2.get(filePath);
-  if (active2 && active2.rendered === rendered && sameRevision(active2.stat, stat2)) return active2.read;
+  const active3 = pending2.get(filePath);
+  if (active3 && active3.rendered === rendered && sameRevision(active3.stat, stat2)) return active3.read;
   const read3 = loadText(filePath, stat2, source);
   pending2.set(filePath, { stat: stat2, rendered, read: read3 });
   try {
@@ -15433,8 +15468,8 @@ function afterBackgroundDrain(child, finish) {
   child.once("close", onClose);
 }
 function stopBackgroundProcess(child) {
-  const active2 = stopping.get(child);
-  if (active2) return active2;
+  const active3 = stopping.get(child);
+  if (active3) return active3;
   const stop = terminate2(child).then(() => confirmDrain(child)).finally(() => stopping.delete(child));
   stopping.set(child, stop);
   return stop;
@@ -17093,7 +17128,7 @@ function collectHookResult(proc, payload, start, timeoutMs) {
 [hook stdout exceeded ${HOOK_OUTPUT_CAP} characters; ${stdoutCap.dropped} were dropped]` : "") + (stderrCap.dropped ? `
 [hook stderr exceeded ${HOOK_OUTPUT_CAP} characters; ${stderrCap.dropped} were dropped]` : "")
     });
-    const killer = setTimeout(() => {
+    const killer = setTimeout3(() => {
       void endProcessTree(proc);
       const { stdout, stderr } = streams();
       finish({
@@ -17108,8 +17143,8 @@ function collectHookResult(proc, payload, start, timeoutMs) {
     let drain2;
     const report = (code, signal) => {
       if (settled) return;
-      clearTimeout(killer);
-      clearTimeout(drain2);
+      clearTimeout3(killer);
+      clearTimeout3(drain2);
       const { stdout, stderr } = streams();
       let jsonOutput;
       if (code === 0 && !stdoutCap.dropped) {
@@ -17132,15 +17167,15 @@ function collectHookResult(proc, payload, start, timeoutMs) {
     let exitCode = null;
     proc.once("exit", (code, signal) => {
       if (settled) return;
-      clearTimeout(killer);
+      clearTimeout3(killer);
       exitCode = code;
-      drain2 = setTimeout(() => report(code, signal), HOOK_OUTPUT_DRAIN_MS);
+      drain2 = setTimeout3(() => report(code, signal), HOOK_OUTPUT_DRAIN_MS);
     });
     proc.once("close", (code, signal) => report(code ?? exitCode, signal));
     proc.once("error", (err) => {
       if (settled) return;
-      clearTimeout(killer);
-      clearTimeout(drain2);
+      clearTimeout3(killer);
+      clearTimeout3(drain2);
       const { stdout, stderr } = streams();
       finish({
         stdout,
@@ -17160,11 +17195,13 @@ spawn error: ${err.message}`,
     }
   });
 }
-var HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS;
+var clearTimeout3, setTimeout3, HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS;
 var init_hook_process = __esm({
   "../server/src/shared/hook-process.ts"() {
     "use strict";
     init_process_tree();
+    init_registered_timers();
+    ({ clearTimeout: clearTimeout3, setTimeout: setTimeout3 } = registeredTimers("shared.hook-process"));
     HOOK_OUTPUT_CAP = 1024 * 1024;
     HOOK_OUTPUT_DRAIN_MS = 1e3;
   }
@@ -17386,10 +17423,10 @@ async function withPathAccess(file, mode, task, cancel) {
   const signal = cancel?.signal;
   if (cancel?.signal.aborted) return cancel.result();
   const key2 = pathKey(file);
-  let access = active.get(key2);
+  let access = active2.get(key2);
   if (!access) {
     access = { writer: false, readers: 0, queue: /* @__PURE__ */ new Set() };
-    active.set(key2, access);
+    active2.set(key2, access);
   }
   if (access.writer || access.queue.size || mode === "write" && access.readers) {
     if (!await wait(access, mode, signal)) return cancel.result();
@@ -17401,19 +17438,19 @@ async function withPathAccess(file, mode, task, cancel) {
     if (mode === "write") access.writer = false;
     else access.readers--;
     if (access.queue.size) drain(access);
-    if (!access.writer && !access.readers) active.delete(key2);
+    if (!access.writer && !access.readers) active2.delete(key2);
   }
 }
 function pathKey(file) {
   const absolute = import_node_path23.default.resolve(file);
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
-var import_node_path23, active;
+var import_node_path23, active2;
 var init_file_access = __esm({
   "../server/src/shared/file-access.ts"() {
     "use strict";
     import_node_path23 = __toESM(require("node:path"), 1);
-    active = /* @__PURE__ */ new Map();
+    active2 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -24945,10 +24982,10 @@ async function listGlob(q, limit = GLOB_LIST_LIMIT, signal, onProgress) {
   signal?.throwIfAborted();
   if (rg) return listWithRipgrep(rg, q, limit, signal, onProgress);
   const deadline = AbortSignal.timeout(GLOB_TIMEOUT_MS);
-  const active2 = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const active3 = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
-    const result = await listWithFastGlob(q, limit, active2, onProgress);
-    active2.throwIfAborted();
+    const result = await listWithFastGlob(q, limit, active3, onProgress);
+    active3.throwIfAborted();
     return result;
   } catch (error) {
     signal?.throwIfAborted();
@@ -52998,19 +53035,18 @@ init_commands();
 
 // src/main/ws/client-commands.ts
 init_shell();
-var SERVER_FRESH_MS = 15e3;
-var SERVER_ASK_AFTER_MS = 12e3;
 var ClientCommands = class {
-  /** Every change is published here, so the view never polls: a local shell
-   *  that starts, ends or stops, a server snapshot, and that snapshot going
-   *  stale (then `ask` requests a fresh one). */
+  /** Execution changes publish immediately; connection loss resets the remote
+   *  snapshot. An unchanged snapshot remains valid while connected. */
   constructor(tabId, publish2, ask = () => {
   }) {
     this.tabId = tabId;
     this.publish = publish2;
     this.ask = ask;
     this.offShells = onLocalShellChange((tab) => {
-      if (tab === this.tabId) this.list(this.sessionId);
+      if (tab !== this.tabId) return;
+      this.list(this.sessionId);
+      this.ask();
     });
   }
   tabId;
@@ -53019,22 +53055,12 @@ var ClientCommands = class {
   remote;
   published;
   sessionId = "";
-  stale;
   offShells;
   receive(snapshot2) {
-    this.remote = { snapshot: snapshot2, at: Date.now() };
+    this.remote = snapshot2;
     this.list(snapshot2.sessionId);
-    if (this.stale) clearTimeout(this.stale);
-    this.stale = setTimeout(() => {
-      this.stale = void 0;
-      this.list(this.sessionId);
-      this.ask();
-    }, SERVER_FRESH_MS);
-    this.stale.unref?.();
   }
   reset() {
-    if (this.stale) clearTimeout(this.stale);
-    this.stale = void 0;
     this.sessionId = "";
     this.remote = void 0;
     this.published = void 0;
@@ -53043,19 +53069,18 @@ var ClientCommands = class {
     this.offShells();
     this.reset();
   }
-  /** Whether a `commands:list` request is worth sending: the server's own
-   *  rounds keep the snapshot fresh, so an idle chat sends none. */
+  /** A new view needs a snapshot only when this connection has none. */
   needsServerList(sessionId) {
-    return this.remote?.snapshot.sessionId !== sessionId || Date.now() - this.remote.at > SERVER_ASK_AFTER_MS;
+    return this.remote?.sessionId !== sessionId;
   }
   /** Publish the merged snapshot when it differs from the last one published,
    *  or always with `force` (a view that just mounted has none). */
   list(sessionId, force = false) {
     this.sessionId = sessionId;
     const shells = localBackgroundShellSnapshot(this.tabId, false);
-    const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS;
+    const serverAvailable = this.remote?.sessionId === sessionId;
     const localIds = serverAvailable && shells.length ? new Set(shells.map((s) => s.id)) : void 0;
-    const commands8 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !localIds?.has(c.id)) : [];
+    const commands8 = serverAvailable ? this.remote.commands.filter((c) => !localIds?.has(c.id)) : [];
     for (const shell2 of shells) {
       if (!shell2.hiddenFromCommands) commands8.push(shellCommand(shell2));
     }
@@ -53068,9 +53093,9 @@ var ClientCommands = class {
   clear() {
     clearLocalCompletedShells(this.tabId);
     if (this.remote)
-      this.remote.snapshot = {
-        ...this.remote.snapshot,
-        commands: this.remote.snapshot.commands.filter(
+      this.remote = {
+        ...this.remote,
+        commands: this.remote.commands.filter(
           (c) => ["running", "stopping", "disconnected", "indeterminate"].includes(c.status)
         )
       };
@@ -55562,10 +55587,7 @@ var ConnectionManager = class _ConnectionManager {
     this.commands = new ClientCommands(
       tabId,
       (event, value2) => window8.webContents.send(event, tabId, value2),
-      // The server's snapshot went stale without a new round: ask once.
-      () => {
-        if (this.commands.needsServerList(this.state.sessionId ?? "")) this.send({ type: "commands:list" });
-      }
+      () => this.reportCommands()
     );
     if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
     this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
@@ -55941,6 +55963,13 @@ var ConnectionManager = class _ConnectionManager {
   /** Explicit user choice: resume the stored conversation again. */
   retryStoredConversation() {
     this.core.retryStoredConversation();
+  }
+  reportCommands() {
+    if (this.state.status !== "authenticated" || !this.state.sessionId) return;
+    this.send({ type: "commands:report", report: {
+      calls: [...this.pendingMcpCalls].filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
+      shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner)
+    } });
   }
   announceExecutor() {
     if (this.hibernating || this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
@@ -56629,13 +56658,7 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
     if (msg.type === "commands:request") {
-      this.send({
-        type: "commands:report",
-        report: {
-          calls: [...this.pendingMcpCalls].filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
-          shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner)
-        }
-      });
+      this.reportCommands();
       return;
     }
     if (msg.type === "commands:stop-shell") {
@@ -57003,6 +57026,7 @@ var ConnectionManager = class _ConnectionManager {
         this.mcpSessionId = state.sessionId;
         this.mcpResults.attach(state.sessionId, this.mcpTaskOwner);
         this.announceExecutor();
+        this.reportCommands();
       }
     } else {
       this.mcpResults.detach();
@@ -62170,7 +62194,7 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
 function enabledDependants(data, targetId) {
   const enabled = data.enabled;
   const parents = /* @__PURE__ */ new Map();
-  const active2 = /* @__PURE__ */ new Set();
+  const active3 = /* @__PURE__ */ new Set();
   for (const id of Object.keys(data.plugins)) {
     if (id === targetId) continue;
     const at = id.lastIndexOf("@");
@@ -62178,7 +62202,7 @@ function enabledDependants(data, targetId) {
     const market = at > 0 ? id.slice(at + 1) : "";
     const manifest = installedManifest(data, id);
     if (!manifest) continue;
-    if (enabled[id] ?? pluginDefaultEnabled(data, name, market, manifest)) active2.add(id);
+    if (enabled[id] ?? pluginDefaultEnabled(data, name, market, manifest)) active3.add(id);
     const effective = mergeMarketplaceDependencies(data, name, market, manifest);
     for (const dep of pluginDependencies(effective, market)) {
       let incoming = parents.get(dep.id);
@@ -62190,7 +62214,7 @@ function enabledDependants(data, targetId) {
   for (const id of seen) {
     for (const parent of parents.get(id) ?? []) seen.add(parent);
   }
-  return [...active2].filter((id) => seen.has(id));
+  return [...active3].filter((id) => seen.has(id));
 }
 async function assertCanEnablePlugins(data, pluginIds) {
   if (pluginIds.length === 0) return;
@@ -69689,7 +69713,7 @@ var NativeRespawnState = class {
     }
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
-  restore(sessions7, active2) {
+  restore(sessions7, active3) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
@@ -69727,8 +69751,8 @@ var NativeRespawnState = class {
         this.nativeToTab.set(tab.nativeId, tab.id);
       }
     }
-    const changed2 = active2 && active2.id !== saved.activeNativeId;
-    const selected = changed2 ? this.nativeToTab.get(active2.id) : saved.activeTabId;
+    const changed2 = active3 && active3.id !== saved.activeNativeId;
+    const selected = changed2 ? this.nativeToTab.get(active3.id) : saved.activeTabId;
     if (selected && this.tm.getTab(selected)) {
       if (changed2) this.tm.attachDormant(selected);
       this.tm.switchTab(selected);
