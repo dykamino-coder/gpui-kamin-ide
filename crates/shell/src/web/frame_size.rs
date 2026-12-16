@@ -29,7 +29,7 @@ const SLACK_PX: i32 = 2;
 /// Размер для CEF: под драгом — вверх до шага (кадр не меньше панели),
 /// иначе точный; точный уходит и по отпусканию ручки.
 pub(crate) fn for_drag(width: i32, height: i32) -> (i32, i32) {
-    if crate::state::drag_flag::is_dragging() {
+    if crate::drag_flag::is_dragging() {
         (quantize(width), quantize(height))
     } else {
         (width, height)

@@ -31,6 +31,7 @@ mod assets;
 mod colors;
 #[cfg(windows)]
 mod contrib_keys;
+mod drag_flag;
 mod editor_file;
 mod editor_lsp;
 mod file_names;
@@ -42,6 +43,7 @@ mod icon_raster;
 mod icon_theme;
 mod job;
 mod layout_store;
+mod layout_visibility;
 mod legacy_bridge;
 #[cfg(any(debug_assertions, test))]
 mod native_acceptance;
@@ -50,6 +52,7 @@ mod output_log;
 mod overlay;
 mod probe;
 mod root;
+mod slot_toggle;
 mod startup;
 mod state;
 mod term;

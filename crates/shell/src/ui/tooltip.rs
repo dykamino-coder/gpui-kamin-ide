@@ -223,7 +223,7 @@ pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) 
     let text: SharedString = text.into();
     move |_, cx| {
         // Во время драга ручек тултипы молчат (флаг вместо блокера ввода).
-        let text = if crate::state::drag_flag::active() {
+        let text = if crate::drag_flag::active() {
             SharedString::default()
         } else {
             text.clone()

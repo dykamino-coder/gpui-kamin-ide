@@ -100,7 +100,7 @@ impl RootView {
                 }
             }
             ShellEvent::ToggleLayoutFlag(key) => {
-                let Some((flag, _)) = crate::state::layout_flags::flag_mut(&mut self.layout, key)
+                let Some((flag, _)) = crate::layout_visibility::flag_mut(&mut self.layout, key)
                 else {
                     return;
                 };
@@ -110,7 +110,7 @@ impl RootView {
                 self.apply_layout_flags(&[key], value);
             }
             ShellEvent::ToggleSlotPanel(slot) => {
-                let patch = crate::state::slot_toggle::toggle_slot(&mut self.layout, slot);
+                let patch = crate::slot_toggle::toggle_slot(&mut self.layout, slot);
                 self.persist_layout_patch(patch);
             }
             ShellEvent::ApplyLayoutPreset(name) => {
