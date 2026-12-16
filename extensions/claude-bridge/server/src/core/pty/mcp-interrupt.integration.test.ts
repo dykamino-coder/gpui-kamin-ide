@@ -9,22 +9,7 @@ import { Hono } from 'hono'
 import type { PtySession } from '../types/pty'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
 
-type Frame = {
-  type: string
-  requestId: string
-  taskOwner?: string
-  executorId?: string
-  input?: { command?: string }
-}
-type RunForeground = (
-  command: string,
-  shell: string,
-  timeout: number,
-  shellFlags: string[],
-  env: NodeJS.ProcessEnv,
-  signal: AbortSignal,
-  onOutput: (chunk: string) => void,
-) => Promise<unknown>
+import { createInterruptHost, type Frame, type RunForeground } from '../../../test-support/interrupt-host'
 
 const mock = vi.hoisted(() => ({
   home: '',
@@ -50,15 +35,7 @@ let foreground: typeof import('./mcp-foreground-calls')
 let app: Hono
 let session: PtySession
 
-/** The client host: runs every `mcp:call` through the extension's own Bash
- *  executor and obeys `mcp:cancel` exactly as the connection manager does. */
-const host = {
-  running: new Map<string, AbortController>(),
-  pending: new Set<Promise<void>>(),
-  output: new Map<string, string>(),
-  cancels: [] as Frame[],
-  acks: [] as boolean[],
-}
+let host: ReturnType<typeof createInterruptHost>
 let runForegroundCommand: RunForeground
 const executorId = '22222222-2222-4222-8222-222222222222'
 
@@ -68,56 +45,6 @@ const LONG = `const {spawn}=require('node:child_process');const c=spawn(process.
 // `taskkill /T /F`, whose own start-up can take over a second on a busy machine.
 const KILL_LIMIT_MS = process.platform === 'win32' ? 5000 : 1000
 const QUICK = `console.log('next prompt works')`
-
-function onFrame(frame: Frame): boolean {
-  if (frame.type === 'mcp:cancel') {
-    host.cancels.push(frame)
-    host.running.get(frame.requestId)?.abort()
-    return true
-  }
-  if (frame.type !== 'mcp:call') return true
-  if (host.running.has(frame.requestId)) return true
-  const controller = new AbortController()
-  host.running.set(frame.requestId, controller)
-  // A receipt-capable host confirms ownership before execution. Without this
-  // handshake a full offer remains retryable, including the exit/settlement gap.
-  const accepted = frame.taskOwner
-    ? tasks.receiveMcpReceipt(session, {
-        requestId: frame.requestId,
-        taskOwner: frame.taskOwner,
-        executorId: frame.executorId!,
-        state: 'running',
-      })
-    : Promise.resolve()
-  const completion = accepted
-    .then(() =>
-      runForegroundCommand(
-        String(frame.input?.command),
-        process.execPath,
-        60_000,
-        ['-e'],
-        process.env,
-        controller.signal,
-        (chunk) => host.output.set(frame.requestId, (host.output.get(frame.requestId) ?? '') + chunk),
-      ),
-    )
-    .then(async (result) => {
-      host.running.delete(frame.requestId)
-      const outcome = {
-        type: 'mcp:response' as const,
-        requestId: frame.requestId,
-        taskOwner: frame.taskOwner,
-        executorId: frame.executorId,
-        result,
-      }
-      host.acks.push(
-        frame.taskOwner ? await tasks.settleMcpTask(session, outcome) : calls.settleMcpResult(session.id, outcome),
-      )
-    })
-    .finally(() => host.pending.delete(completion))
-  host.pending.add(completion)
-  return true
-}
 
 type Mode = 'task' | 'modern' | 'legacy'
 function post(mode: Mode, method: string, params: Record<string, unknown>, id?: number) {
@@ -226,14 +153,16 @@ beforeAll(async () => {
     lastActivityAt: new Date(),
   } as unknown as PtySession
   mock.sessions = [session]
-  mock.send.mockImplementation((_ws: unknown, frame: Frame) => onFrame(frame))
+  host = createInterruptHost(tasks, calls, session, runForegroundCommand)
+  mock.send.mockImplementation((_ws: unknown, frame: Frame) => host.onFrame(frame))
   mock.call.mockImplementation((_id: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal) =>
     calls.sendMcpCall(session, tool, input, signal),
   )
   tasks.startMcpTaskDelivery(() => mock.sessions)
   tasks.registerMcpExecutor(session, executorId)
 })
-afterEach(async () => {
+afterEach(async ({ task }) => {
+  if (task.result?.state === 'fail') for (const controller of host.running.values()) controller.abort()
   // The HTTP interrupt and process exit precede the host's persisted outcome.
   // Finish that acknowledgement before clearing frames: delivery retries an
   // unsettled cancellation, which otherwise leaks into the next test.

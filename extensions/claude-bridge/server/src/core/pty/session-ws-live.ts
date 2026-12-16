@@ -19,6 +19,7 @@ import { INPUT_BUDGET } from './session-input-budget'
 import { destroySession, getSession, reattachSession } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { ConfigMailbox } from './session-ws-opening'
+import { SESSION_PROTOCOLS } from './client-elicitation'
 
 export interface LiveAttach {
   live: PtySession
@@ -65,7 +66,7 @@ export function attachLiveSession(o: LiveAttach): void {
   ws.send(
     JSON.stringify({
       type: 'session:created',
-      sessionEndProtocol: 1,
+      ...SESSION_PROTOCOLS,
       inputBytes: INPUT_BUDGET.bytes,
       sessionId: live.id,
       mcpTaskOwner: live.mcpEndpoint?.id,

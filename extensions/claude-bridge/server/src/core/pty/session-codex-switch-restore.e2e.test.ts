@@ -1,6 +1,7 @@
 import { state, port, runtimeMod, app, newRuntime, createChat, say } from './session-codex-fixture'
 import { switchTo } from './session-switch-fixture'
 import { Client, text } from '../../../test-support/session-client'
+import { endTestSessions } from '../../../test-support/end-sessions'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -194,6 +195,7 @@ describe('engine switch inside one chat', () => {
     } finally {
       client.send({ type: 'session:end' })
       client.close()
+      await endTestSessions()
       await runtimeMod.codexRuntime().close()
       runtimeMod.setCodexRuntimeForTests(previous)
     }

@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import type WS from 'ws'
 import { sendToClient } from './session-io'
+import { SESSION_PROTOCOLS } from './client-elicitation'
 import { INPUT_BUDGET } from './session-input-budget'
 import { previewHistory, type HistoryPreview } from './session-history-preview'
 import type { SessionOpening, SessionPlacement } from './session-core'
@@ -117,7 +118,7 @@ export function configPendingOpening(options: {
       options.onPlaced(placement)
       sendToClient(ws, {
         type: 'session:created',
-        sessionEndProtocol: 1,
+        ...SESSION_PROTOCOLS,
         inputBytes: INPUT_BUDGET.bytes,
         sessionId: placement.sessionId,
         engine: placement.engine,

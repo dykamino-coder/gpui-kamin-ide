@@ -145,12 +145,12 @@ export interface PtySession {
     segmentRange?(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null>
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void
-    /** Send everything after a byte offset — the incremental catch-up for a
-     *  client that already mirrors the transcript. Callers must verify the
-     *  file's fingerprint first. */
+    /** Send everything after a byte offset — the incremental catch-up for a client that
+     *  already mirrors the transcript. Callers must verify the file's fingerprint first. */
     streamFrom?(offset: number, live: () => boolean): Promise<number>
     /** The CLI signalled activity (a hook); look at the transcript now. */
     poke?(): void
+    readSince?(since: number): boolean // a pass begun at or after `since` read to the end; else one is asked for
   }
   /** The subagent the client's Agents reader has open; a watcher started
    *  later (a chat woken from its history) streams it too. */

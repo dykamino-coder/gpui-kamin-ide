@@ -23,6 +23,8 @@ import {
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
+import type { SubmissionTransport } from './submission-transport'
+export type { SubmissionTransport } from './submission-transport'
 
 type State = 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
 export type PrepareSubmission = () => { text: string; accepted: () => void; released?: () => void }
@@ -46,6 +48,8 @@ interface Submission {
   createdAt: number
   /** Server time the mod reported the CLI accepted an idle submit. */
   acceptedAt?: number
+  /** Since when the CLI has been idle again after accepting it. */
+  idleSince?: number
   prepare?: PrepareSubmission
   accepted?: () => void
   released?: () => void
@@ -66,35 +70,6 @@ export interface CarriedSubmission {
   createdAt: number
 }
 
-/** How a submission reaches the CLI: its mod (cli-mod-transport.ts), or the
- *  terminal for a CLI without one (terminal-delivery.ts). */
-export interface SubmissionTransport {
-  healthy(): boolean
-  /** `dropped`: the text never reached the CLI (a transport that knows it). */
-  submit(
-    text: string,
-    fallback: () => void,
-    submissionId?: string,
-    accepted?: (boundary?: InputSurface) => void,
-    dropped?: () => void,
-    userText?: string,
-    deferred?: () => void,
-  ): boolean
-  arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
-  withdrawSubmission(submissionId: string): boolean
-  /** The CLI's own queue cannot be addressed by id: a message stays with
-   *  Bridge, queued, while a turn runs and goes when the CLI is idle again. */
-  readonly holdsWhileBusy?: boolean
-  /** Why the CLI's prompt does not take a line now (a picker or panel is
-   *  open), or has not shown again since the hand-off at `since`. */
-  readonly promptWait?: (since: number) => string | undefined
-  /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
-  readonly steer?: (text: string, accepted: () => void, dropped: () => void) => boolean
-  readonly steerWait?: () => string | undefined
-  /** Last confirmed progress of this particular delivery, not a heartbeat. */
-  progressAt?(submissionId: string): number | undefined
-}
-
 /** A text handed to the CLI whose stored prompt row is not seen yet. */
 interface Awaiting {
   item: Submission
@@ -103,7 +78,9 @@ interface Awaiting {
 }
 
 /** An accepted idle submit whose prompt row has not appeared this long after
- * the CLI went idle again is reported unconfirmed instead of blocking the queue. */
+ * the CLI went idle again, in a transcript read since then, is reported
+ * unconfirmed instead of blocking the queue. Time alone proves nothing: a
+ * loaded host can read the row later than any fixed delay. */
 const UNMATCHED_MS = 5000
 /** A prompt that stays away this long gets the driver's reason in the chat. */
 const PROMPT_NOTICE_MS = 1500
@@ -614,15 +591,16 @@ export class CliSubmissions {
       this.dispatching = undefined
       this.unconfirm(sent, 'The CLI did not confirm delivery. Check the transcript before resending.')
     }
-    if (
-      sent?.state === 'sending' &&
-      sent.acceptedAt !== undefined &&
-      Date.now() - sent.acceptedAt > UNMATCHED_MS &&
-      !this.busy()
+    const accepted = sent?.state === 'sending' && sent.acceptedAt !== undefined ? sent : undefined
+    if (accepted && this.busy()) accepted.idleSince = undefined
+    else if (
+      accepted &&
+      Date.now() - (accepted.idleSince ??= Date.now()) > UNMATCHED_MS &&
+      (this.session.jsonlWatcher?.readSince?.(accepted.idleSince) ?? true)
     ) {
-      this.releasePrepared(sent)
+      this.releasePrepared(accepted)
       this.dispatching = undefined
-      this.unconfirm(sent, 'Delivery could not be confirmed. Check the transcript before resending.')
+      this.unconfirm(accepted, 'Delivery could not be confirmed. Check the transcript before resending.')
     }
     const queued = [...this.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]
