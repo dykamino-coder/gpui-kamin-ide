@@ -29,6 +29,8 @@ export interface HeadlessRun {
   history: unknown[]
   /** The conversation after conversation.startNew(): none until the engine names one. */
   afterStartNew?: string | null
+  /** Errors thrown by this script's own listeners (the session went on). */
+  listenerErrors: string[]
 }
 
 export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun> {
@@ -40,7 +42,9 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun
     engine: options.engine,
     label: 'headless example',
   })
-  const run: HeadlessRun = { conversationId: null, sessions: [], receipts: [], statuses: [], history: [] }
+  const run: HeadlessRun = { conversationId: null, sessions: [], receipts: [], statuses: [], history: [], listenerErrors: [] }
+  // A bug in one of this script's listeners is reported here; the session goes on.
+  session.onListenerError((error) => run.listenerErrors.push(error instanceof Error ? error.message : String(error)))
   session.onState((state) => {
     if (run.statuses.at(-1) !== state.status) run.statuses.push(state.status)
   })

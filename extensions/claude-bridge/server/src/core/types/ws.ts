@@ -46,6 +46,12 @@ export interface WsMsgSessionDrawn {
   total: number
 }
 
+/** The client asks whether its link is alive. The server answers
+ *  `{ type: 'session:pong' }` at once (browsers cannot see protocol pings). */
+export interface WsMsgSessionPing {
+  type: 'session:ping'
+}
+
 export interface WsMsgMcpResponse {
   type: 'mcp:response'
   taskOwner?: string
@@ -241,6 +247,7 @@ export type CommandClientMessage =
 
 export type ClientToServerMsg =
   | CommandClientMessage
+  | WsMsgSessionPing
   | WsMsgSessionCreate
   | WsMsgSessionEnd
   | WsMsgSessionInput
