@@ -7,29 +7,23 @@ import {
   SessionLink,
   SubmissionDesk,
   historyStart,
-  olderPageRequest,
-  segmentRequest,
   sessionEndpoint,
   sessionStartFrame,
   stickyRefusal,
   type HistoryCursor,
   type LinkHost,
-  type SubmissionAction,
+  type SubmissionAction
 } from '@kamin/bridge-client'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
-import fs from 'fs'
 import { randomUUID } from 'node:crypto'
 import path from 'path'
 import WebSocket from 'ws'
-import type { HistoryRange } from '../../../../webview/shared/history-range'
 import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 import { isChatStoredEntry } from '../../shared/chat-stored-entries'
-import { cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
-import { recentToolUsage } from '../../shared/recent-tool-usage'
 import { SessionTodos } from '../../shared/session-todos'
 import type {
   AgentEngine,
@@ -46,13 +40,12 @@ import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellFo
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { publishQuestionUndelivered } from '../question-undelivered'
 import { refreshComponents } from '../sync/sync-client'
-import { ChatReplayWindow, REPLAY_TAIL_MAX } from './chat-replay-window'
+import type { HistoryRange } from './chat-history-store'
+import { ChatHistoryStore } from './chat-history-store'
 import { ClientCommands } from './client-commands'
 import { toRendererConnectionState } from './connection-state'
-import { EntryKeyIndex } from './entry-key-index'
 import { FrameIdentity } from './frame-identity'
 import { handleServerMessage } from './handle-server-message'
-import { JsonlBatcher, MAX_ENTRIES_PER_IPC } from './jsonl-batcher'
 import { LiveStreamCache } from './live-stream-cache'
 import {
   cancelMcpCall, outcomeActivity, handleHookExecute as runHookExecute,
@@ -63,27 +56,22 @@ import { mcpExecutorJournal } from './mcp-executor-journal'
 import { MCP_RESULT_LIMITS, McpResultOutbox } from './mcp-result-outbox'
 import { McpTaskExecutor } from './mcp-task-executor'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
-import { mergeSegmentIndex, type CachedSegmentIndex } from './segment-index-cache'
 import { SessionActivity } from './session-activity'
 import { waitForSessionClosed } from './session-close'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { SessionIdleTracker } from './session-idle-tracker'
 import { relayQuestions, sessionSocket } from './session-socket'
-import { SubagentCache } from './subagent-cache'
 import { TabEngine } from './tab-engine'
 import type { PermissionSelection } from './tab-permissions'
 import { TabPermissions } from './tab-permissions'
 import { TerminalDrawnRelay } from './terminal-drawn-relay'
-import { TranscriptDownload, type DownloadResult } from './transcript-download'
-import { TranscriptMirror } from './transcript-mirror'
+import { type DownloadResult } from './transcript-download'
 import { socketError } from './transport-error'
 
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
 const MIRROR_PAINT_RECORDS = 200
-/** Entries per jsonl-entries frame of a catch-up replay (the batcher's chunk size). */
-const REPLAY_FRAME_ENTRIES = 150
 
 import type { WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -144,6 +132,7 @@ export interface DeletionResult {
 const DELETION_TIMEOUT_MS = 60_000
 
 export class ConnectionManager {
+  private readonly history: ChatHistoryStore
   private readonly tabEngine: TabEngine
   private readonly permissions: TabPermissions
   private readonly frameIdentity = new FrameIdentity()
@@ -326,38 +315,31 @@ export class ConnectionManager {
   private pendingPermissions = new Map<string, (decision: PendingPermissionDecision) => void>()
   /** Elicitations this session asked and the person has not answered yet. */
   private pendingElicitations = new Set<string>()
-  /** The server's last usage snapshot: it comes only when the CLI's status
-   *  line changes, so a page that reloads gets it from here. */
-  private lastUsage: object | undefined
+  get lastUsage(): ChatHistoryStore['lastUsage'] { return this.history.lastUsage }
+  set lastUsage(value: ChatHistoryStore['lastUsage']) { this.history.lastUsage = value }
 
   private idleTracker: SessionIdleTracker
-
-  private cachedJsonlEntries: any[] = []
-  // По cacheKey (agentId — хэш файла) храним И имя агента: реплей из кэша
-  // обязан слать НАСТОЯЩЕЕ agentName — под ключом-хэшем вид агента по имени
-  // записи не находил («No messages from this agent yet» после рестарта).
-  // Bounded and deduplicated (subagent-cache.ts): every resync replays them.
-  private cachedSubagentEntries = new SubagentCache()
-  // Keys of cachedJsonlEntries, kept between batches (entry-key-index.ts).
-  private readonly jsonlKeys = new EntryKeyIndex()
-  private readonly chatWindow = new ChatReplayWindow()
-  // Built only for Tools. Null means chronological, undefined means unchecked.
-  private toolOrder?: number[] | null
-  private cachedJsonlStatus: any = null
-  // Server's authoritative compact-segment index (delivered with replayComplete).
-  // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
-  // compaction. Replaces the old mirror-computed index, which was blind to
-  // out-of-window segments and inflated by resume-duplicated records.
-  private lastSegmentIndex: CachedSegmentIndex | null = null
-  private readonly streams = new LiveStreamCache()
-
-  private batcher: JsonlBatcher
+  get cachedJsonlEntries(): ChatHistoryStore['cachedJsonlEntries'] { return this.history.cachedJsonlEntries }
+  set cachedJsonlEntries(value: ChatHistoryStore['cachedJsonlEntries']) { this.history.cachedJsonlEntries = value }
+  get cachedSubagentEntries(): ChatHistoryStore['cachedSubagentEntries'] { return this.history.cachedSubagentEntries }
+  set cachedSubagentEntries(value: ChatHistoryStore['cachedSubagentEntries']) { this.history.cachedSubagentEntries = value }
+  get jsonlKeys(): ChatHistoryStore['jsonlKeys'] { return this.history.jsonlKeys }
+  get chatWindow(): ChatHistoryStore['chatWindow'] { return this.history.chatWindow }
+  get toolOrder(): ChatHistoryStore['toolOrder'] { return this.history.toolOrder }
+  set toolOrder(value: ChatHistoryStore['toolOrder']) { this.history.toolOrder = value }
+  get cachedJsonlStatus(): ChatHistoryStore['cachedJsonlStatus'] { return this.history.cachedJsonlStatus }
+  set cachedJsonlStatus(value: ChatHistoryStore['cachedJsonlStatus']) { this.history.cachedJsonlStatus = value }
+  get lastSegmentIndex(): ChatHistoryStore['lastSegmentIndex'] { return this.history.lastSegmentIndex }
+  set lastSegmentIndex(value: ChatHistoryStore['lastSegmentIndex']) { this.history.lastSegmentIndex = value }
+  get streams(): ChatHistoryStore['streams'] { return this.history.streams }
+  get batcher(): ChatHistoryStore['batcher'] { return this.history.batcher }
+  set batcher(value: ChatHistoryStore['batcher']) { this.history.batcher = value }
   private get permissionMode(): TabPermissions['permissionMode'] { return this.permissions.permissionMode }
   private set permissionMode(value: TabPermissions['permissionMode']) { this.permissions.permissionMode = value }
   get permissionChoice(): TabPermissions['permissionChoice'] { return this.permissions.permissionChoice }
   set permissionChoice(value: TabPermissions['permissionChoice']) { this.permissions.permissionChoice = value }
-  private get permissionResetNotice(): TabPermissions['permissionResetNotice'] { return this.permissions.permissionResetNotice }
-  private set permissionResetNotice(value: TabPermissions['permissionResetNotice']) { this.permissions.permissionResetNotice = value }
+  get permissionResetNotice(): TabPermissions['permissionResetNotice'] { return this.permissions.permissionResetNotice }
+  set permissionResetNotice(value: TabPermissions['permissionResetNotice']) { this.permissions.permissionResetNotice = value }
   get appliedPermissionChoice(): TabPermissions['appliedPermissionChoice'] { return this.permissions.appliedPermissionChoice }
   set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
   private readonly activity = new SessionActivity()
@@ -370,20 +352,11 @@ export class ConnectionManager {
   get lastEffort(): TabEngine['lastEffort'] { return this.tabEngine.lastEffort }
   set lastEffort(value: TabEngine['lastEffort']) { this.tabEngine.lastEffort = value }
   private settingsDir: string | null = null
-  /** The transcript download of this connection (one at a time, by transfer id). */
-  private readonly download = new TranscriptDownload(
-    (msg) => this.sendRaw(msg),
-    (p) => this.window.webContents.send('jsonl:download-progress', this.tabId, p),
-  )
-
-  /** Local copy of this session's transcript, so a restart doesn't re-pull it
-   *  over the network. Created once the conversation id is known — that is the
-   *  file's identity. Absent (no id yet, or no cache dir) simply means no
-   *  mirroring this run; the session works exactly as before. */
-  private mirror: TranscriptMirror | null = null
-  /** Fingerprint the server last reported for the transcript file. Stored with
-   *  the mirror so a later run can prove its copy is still a prefix. */
-  private mirrorHead: string | null = null
+  get download(): ChatHistoryStore['download'] { return this.history.download }
+  get mirror(): ChatHistoryStore['mirror'] { return this.history.mirror }
+  set mirror(value: ChatHistoryStore['mirror']) { this.history.mirror = value }
+  get mirrorHead(): ChatHistoryStore['mirrorHead'] { return this.history.mirrorHead }
+  set mirrorHead(value: ChatHistoryStore['mirrorHead']) { this.history.mirrorHead = value }
 
   constructor(
     config: ConnectionConfig,
@@ -415,6 +388,13 @@ export class ConnectionManager {
       basePrompt: () => ConnectionManager.getBasePrompt?.(this.config.cwd), entries: () => this.cachedJsonlEntries,
       infoChanged: (effort, model) => ConnectionManager.onSessionInfo?.(this.tabId, effort, model),
     }, config)
+    this.history = new ChatHistoryStore({
+      port: this.permissions.host.port, permissions: this.permissions,
+      state: () => this.state, conversationId: () => this.conversationId, identityHeld: () => !!this.identityHold,
+      disposed: () => this.disposed, rendererMuted: () => this.rendererMuted, socket: () => this.ws,
+      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => ConnectionManager.currentTree(),
+      replayHandoff: () => this.desk.handoff.replay(),
+    })
     this.commands = new ClientCommands(
       tabId,
       (event, value) => window.webContents.send(event, tabId, value),
@@ -425,7 +405,7 @@ export class ConnectionManager {
     )
     if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries)
     this.identity = new ConversationIdentity(conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry))
-    this.batcher = new JsonlBatcher(window, tabId)
+
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice()
       ConnectionManager.onSessionIdle?.(this.tabId, rawTitle)
@@ -473,7 +453,7 @@ export class ConnectionManager {
   private retryPermissionChoice(): void { return this.permissions.retryPermissionChoice() }
   getPermissionSelection(): PermissionSelection | undefined { return this.permissions.getPermissionSelection() }
   finishPlanMode(nativeExit = false): void { return this.permissions.finishPlanMode(nativeExit) }
-  private permissionNotice(): any[] { return this.permissions.permissionNotice() }
+  permissionNotice(): any[] { return this.permissions.permissionNotice() }
 
   getSessionId(): string | undefined {
     return this.state.sessionId
@@ -1230,216 +1210,25 @@ export class ConnectionManager {
     if (!this.mcpSessionId) throw new Error('MCP server session ended')
     return this.mcpResults.deliver(this.mcpSessionId, outcome)
   }
-
-  /** Paint the chat from the LOCAL copy, before the network is involved at all.
-   *  Hold the same mirror through both reads, even across a session switch.
-   *
-   *  Returns how many records were served, so the caller can tell whether it
-   *  still owes the renderer a full replay. Zero means the mirror was empty,
-   *  unreadable, or belongs to a file the server has since rewritten — every
-   *  one of which falls back to the network path unchanged. */
   async replayFromMirror(
     maxRecords = MIRROR_PAINT_RECORDS,
     to?: (channel: string, ...args: unknown[]) => void,
-  ): Promise<number> {
-    this.ensureMirror()
-    const { mirror, conversationId } = this
-    if (!mirror) return 0
-    const stale = () => mirror !== this.mirror || conversationId !== this.conversationId
-    const cursor = await mirror.readCursor()
-    if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0
-    const records = await mirror.readTail(maxRecords, isChatStoredEntry)
-    if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
-    this.todos.restoreMirror(records)
-    if (to) to('jsonl-entries', this.tabId, records)
-    else this.window.webContents.send('jsonl-entries', this.tabId, records)
-    return records.length
-  }
-
-  /** Memory replaces the local copy only when it holds chat rows from inside
-   *  it (a full page: the copy adds nothing). A resume from the copy brings
-   *  only what came after it, often just bookkeeping rows a resumed CLI wrote
-   *  (another window opened the chat); taking that for the chat painted it
-   *  empty. Rows without a position are live, newer than any copy. */
-  private memoryReaches(copyEnd: number): boolean {
-    return this.cachedJsonlEntries.some((entry: { _pos?: unknown }) =>
-      isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
-  }
-
-  // Authentication alone creates no transcript. A fresh idle tab will get
-  // no server replay until its first message, even after a renderer reload.
-  private emptyBeforeFirstTurn(streams: number): boolean {
-    return !this.conversationId && !this.cachedJsonlEntries.length && !this.cachedSubagentEntries.size &&
-      !this.lastSegmentIndex && streams === 0
-  }
-
-  /** The delivery ledger only matches rows of the main conversation.
-   * Do not copy live streams or subagent histories on each submission. */
-  getChatEntries(maxRecords = 200): any[] {
-    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
-    const entries = this.chatWindow.tail(count)
-    if (this.permissionResetNotice) entries.push(...this.permissionNotice())
-    return entries
-  }
-
-  /** Read the authoritative cache without broadcasting a replay to other views.
-   * Serialization by the caller detaches the disposable renderer projection. */
+  ): Promise<number> { return this.history.replayFromMirror(maxRecords, to) }
+  memoryReaches(copyEnd: number): boolean { return this.history.memoryReaches(copyEnd) }
+  emptyBeforeFirstTurn(streams: number): boolean { return this.history.emptyBeforeFirstTurn(streams) }
+  getChatEntries(maxRecords = 200): any[] { return this.history.getChatEntries(maxRecords) }
   getViewSnapshot(maxRecords = 200): {
     entries: any[]
     streams: ReturnType<LiveStreamCache['snapshot']>
     status: any
     subagents: { agentName: string; agentId: string; entries: any[] }[]
     boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
-  } {
-    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
-    const streams = this.streams.snapshot()
-    return {
-      entries: this.getChatEntries(count),
-      streams,
-      subagents: [...this.cachedSubagentEntries].map(([key, slot]) => ({
-        ...slot,
-        agentId: slot.agentId ?? key,
-        entries: slot.entries.slice(-count),
-      })),
-      boundaries: this.lastSegmentIndex,
-      status: this.cachedJsonlStatus ?? {
-        status: 'watching',
-        replayComplete: this.state.status !== 'authenticated' || this.emptyBeforeFirstTurn(streams.length),
-      },
-    }
-  }
-
-  /** `mirrorPainted`: the caller has just painted this tab from its local
-   *  mirror, so the renderer already shows the chat's history. */
-  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void {
-    // `to`: one view catching up after it was hidden (BridgeHost.catchUp);
-    // without it the replay goes to every view.
-    const send = opts.to ?? ((channel: string, ...args: unknown[]) => this.window.webContents.send(channel, ...args))
-    this.desk.handoff.replay()
-    // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
-    // stale cache first and a 50ms-later batch with overlapping entries
-    // second, which confuses dedup + scroll-pinning.
-    this.batcher.flushMain()
-    this.batcher.flushSubagent()
-    const replayStreams = () => {
-      for (const entry of this.streams.snapshot()) send('streaming-entry', this.tabId, entry)
-    }
-
-    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
-      if (!this.conversationId && (this.state.status !== 'authenticated' ||
-        this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
-        send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
-      } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
-        // The history exists, but only on the server, and this tab is offline
-        // on purpose (a restored chat connects when the user acts). Nothing will
-        // arrive by itself, so say so: the viewer shows that state with the act
-        // that loads it, instead of timing out into a Retry that cannot work.
-        // Not a completion: the real replay still comes when the tab connects,
-        // and a completion here would let its history read as live.
-        send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
-      }
-      // A first turn can stream before any history. Keep Agents intact by
-      // replaying only live frames, without a synthetic completion.
-      if (this.state.status === 'authenticated') replayStreams()
-      return
-    }
-
-    // Reset the renderer's live flag so it re-enters replay mode. Without
-    // this, a tab that previously saw `replayComplete` would treat the
-    // cached historical entries below as live, resurrecting dead agents/teams
-    // in the sidebar. The cached replayComplete is re-sent at the end, so
-    // the renderer transitions back to live after all replay entries are
-    // parsed.
-    send('jsonl-status', this.tabId, {
-      status: 'watching',
-      replayComplete: false,
-    })
-
-    // Everything after the entries must run as the drain's CONTINUATION, not on
-    // the next line: the transcript now leaves in bounded, yielding chunks, so a
-    // trailing send issued here would overtake the chunks still in flight and
-    // the renderer would see `replayComplete` before the history it completes.
-    const tail = (): void => {
-      for (const [cacheKey, slot] of this.cachedSubagentEntries) {
-        for (let i = 0; i < slot.entries.length; i += MAX_ENTRIES_PER_IPC) {
-          send(
-            'jsonl-subagent-entries',
-            this.tabId,
-            slot.agentName,
-            slot.entries.slice(i, i + MAX_ENTRIES_PER_IPC),
-            slot.agentId ?? cacheKey,
-          )
-        }
-      }
-      // Replay actual cached status LAST so replayComplete transition happens
-      // after all historical entries have been processed.
-      if (this.cachedJsonlStatus) {
-        send('jsonl-status', this.tabId, this.cachedJsonlStatus)
-      } else if (this.state.status !== 'authenticated') {
-        // Warm-prefill без единого серверного replayComplete (аудит #70 C12):
-        // кэша статуса нет, и рендерер застревал в replay-mode (флаг live
-        // сброшен выше и никем не возвращался). Зеркало показано целиком —
-        // закрываем реплей синтетически; активация таба прогонит настоящий
-        // цикл false→true заново. У АУТЕНТИФИЦИРОВАННОГО соединения статуса
-        // может не быть лишь при реплее В ПОЛЁТЕ — там закрывать нельзя
-        // (исторические записи прочитались бы как live).
-        send('jsonl-status', this.tabId, {
-          status: 'watching',
-          replayComplete: true,
-        })
-      }
-      const tree = ConnectionManager.currentTree()
-      if (tree) send('tree-update', tree)
-      // Live frames follow the history so canonical rows win on matching ids.
-      replayStreams()
-    }
-
-    // Live views and fresh snapshots use the same file-ordered window.
-    // Keep the 150-row frame cap here too. A single replay once sent
-    // 46 MB through IPC and stalled the renderer during JSON parsing.
-    const toReplay = this.getChatEntries(REPLAY_TAIL_MAX)
-    if (opts.to) {
-      // The catch-up sink paces its own frames; the live batch is not involved.
-      for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send('jsonl-entries', this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES))
-      tail()
-    } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail)
-    else tail()
-  }
-
-  private stopImageProgress(): void {
-    if (!this.streams.imageProgress?.__streaming) return
-    this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted)
-    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send('streaming-entry', this.tabId, this.streams.imageProgress)
-  }
-
-  private clearJsonlCache(): void {
-    if (!this.disposed) this.stopImageProgress()
-    this.jsonlKeys.reset()
-    this.chatWindow.reset()
-    this.todos.historyChanged(true)
-    this.toolOrder = undefined
-    this.cachedJsonlEntries = []
-    this.cachedSubagentEntries.clear()
-    this.cachedJsonlStatus = null
-    this.streams.clearText()
-  }
-
-  /** Tools requests call/result pairs on demand from the host cache. */
-  toolUsageEntries(toolName: string, max = 60): unknown[] {
-    if (this.toolOrder === undefined) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null
-    return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder)
-  }
-
-  /** Give the last usage snapshot to the pages again (after a reload). */
-  resendUsage(to?: (channel: string, ...args: unknown[]) => void): void {
-    if (!this.lastUsage) return
-    try {
-      if (to) to('session:usage', this.tabId, this.lastUsage)
-      else this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
-    } catch {
-      // No page to show it: the next replay brings it.
-    }
-  }
+  } { return this.history.getViewSnapshot(maxRecords) }
+  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return this.history.replayJsonlToRenderer(opts) }
+  private stopImageProgress(): void { return this.history.stopImageProgress() }
+  private clearJsonlCache(): void { return this.history.clearJsonlCache() }
+  toolUsageEntries(toolName: string, max = 60): unknown[] { return this.history.toolUsageEntries(toolName, max) }
+  resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { return this.history.resendUsage(to) }
 
   /** The question ended without an answer from this chat: its card goes. */
   private settleHeldElicitation(requestId: string): void {
@@ -1510,104 +1299,16 @@ export class ConnectionManager {
       ...(host ? { host } : {}),
     } }))
   }
-
-  /** Point the mirror at this conversation's file. Cheap and idempotent — the
-   *  conversation id can be learned more than once (resume, restart). */
-  private ensureMirror(): void {
-    const dir = process.env.KAMIN_CACHE_DIR
-    // While held, the live session is NOT the stored conversation: mirroring it
-    // under the stored id would corrupt that conversation's local copy.
-    if (!dir || !this.conversationId || this.mirror || this.identityHold) return
-    try {
-      const root = path.join(dir, 'transcripts')
-      fs.mkdirSync(root, { recursive: true })
-      this.mirror = new TranscriptMirror(root, this.conversationId)
-    } catch {
-      this.mirror = null // no local copy this run; the session is unaffected
-    }
-  }
-
-  /** What our local copy can prove it holds — the resume point handed to the
-   *  server. `null` means "send me everything". */
-  async getMirrorCursor(): Promise<HistoryCursor | null> {
-    this.ensureMirror()
-    const cursor = await this.mirror?.readCursor()
-    return cursor ?? null
-  }
-
-  async readMirrorTail(maxRecords: number): Promise<unknown[]> {
-    this.ensureMirror()
-    const { mirror, conversationId } = this
-    if (!mirror || !(await mirror.readCursor()) || mirror !== this.mirror) return []
-    const rows = await mirror.readTail(maxRecords)
-    return mirror === this.mirror && conversationId === this.conversationId ? rows : []
-  }
-
-  /** Serve the page of records just OLDER than `beforePos` (the webview's oldest
-   *  held byte offset) so a windowed chat can grow upward on scroll. Delivered on
-   *  a DEDICATED channel — the renderer prepends them as-is (they are already in
-   *  file order and entirely older than the window), never re-sorting the store.
-   *  The server owns byte positions; the disk mirror is a fallback while offline. */
-  async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> {
-    const fromTs = range?.fromTs ?? '', toTs = range?.toTs ?? ''
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.sendRaw(olderPageRequest(beforePos, range))
-      return
-    }
-    if (!range) this.ensureMirror()
-    const mirror = this.mirror, conversation = this.conversationId
-    // Offline, an empty page is not the start of the history: the mirror may
-    // not hold that range, or cannot be read. Say so, and the chat asks again.
-    let records: unknown[] = []
-    try {
-      // The local tail has no authoritative compact boundaries.
-      if (!range) records = (await mirror?.readRange(beforePos, count)) ?? []
-    } catch (error) {
-      console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
-    }
-    if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return
-    this.window.webContents.send('jsonl:older-page', this.tabId, {
-      beforePos,
-      records,
-      ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
-      fromTs, toTs,
-    })
-  }
-
-  /** The FULL compact-segment index — every segment with visible-message counts,
-   *  not just the ones in the renderer's resident window. Computed server-side
-   *  from the authoritative transcript and pushed with replayComplete; this
-   *  on-demand path just re-sends the cached copy (a webview reload re-requests
-   *  it). Empty until the first replay-complete lands. */
-  loadBoundaries(): void {
-    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] }
-    this.window.webContents.send('jsonl:boundaries-result', this.tabId, index)
-  }
-
-  /** The newest page of an archived compact segment, identified by its boundaries — the renderer
-   *  replaces its window with it (the "view an old conversation" path). Served by
-   *  the SERVER from the authoritative file (the local mirror is a bounded tail
-   *  and may not hold an old range); the response arrives on `jsonl:segment-response`
-   *  and is forwarded to the renderer. Empty fromTs = from the start; empty
-   *  toTs = to the newest. */
-  loadSegment(fromTs: string, toTs: string): void {
-    this.sendRaw(segmentRequest(fromTs, toTs))
-  }
-
-  /** The subagent the Agents reader has open. A dormant chat has no socket when
-   *  the reader opens; the selection is sent again once the session is up. */
-  private selectedSubagent: string | null = null
-
-  selectSubagent(agentId: string | null): void {
-    this.selectedSubagent = agentId
-    this.sendRaw({ type: 'jsonl:subagent-select', agentId })
-  }
-
-  requestJsonlDownload(target: string, agentId?: string): Promise<DownloadResult> {
-    if (this.identityHold || this.ws?.readyState !== WebSocket.OPEN)
-      return Promise.resolve({ error: 'Connect to the session before downloading its transcript' })
-    return this.download.request(target, agentId, this.ws)
-  }
+  private ensureMirror(): void { return this.history.ensureMirror() }
+  async getMirrorCursor(): Promise<HistoryCursor | null> { return this.history.getMirrorCursor() }
+  async readMirrorTail(maxRecords: number): Promise<unknown[]> { return this.history.readMirrorTail(maxRecords) }
+  async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> { return this.history.loadOlderPage(beforePos, count, range) }
+  loadBoundaries(): void { return this.history.loadBoundaries() }
+  loadSegment(fromTs: string, toTs: string): void { return this.history.loadSegment(fromTs, toTs) }
+  get selectedSubagent(): ChatHistoryStore['selectedSubagent'] { return this.history.selectedSubagent }
+  set selectedSubagent(value: ChatHistoryStore['selectedSubagent']) { this.history.selectedSubagent = value }
+  selectSubagent(agentId: string | null): void { return this.history.selectSubagent(agentId) }
+  requestJsonlDownload(target: string, agentId?: string): Promise<DownloadResult> { return this.history.requestJsonlDownload(target, agentId) }
 
   // ─── Private ────────────────────────────────────────────
 
@@ -1877,29 +1578,7 @@ export class ConnectionManager {
         this.noteIdentityConfirmed()
       },
       clearJsonlCache: () => this.clearJsonlCache(),
-      noteTranscriptFingerprint: (head) => {
-        // Records only start being mirrored once we know WHICH file they belong
-        // to — a copy with no identity could never be proven a prefix later, so
-        // writing it would be wasted disk.
-        this.mirrorHead = head
-        this.ensureMirror()
-        // The history that streamed BEFORE this point (a resumed session's whole
-        // transcript) was never mirrored — the append path was gated on this very
-        // head. Write it down now, in file order, so the windowed store can
-        // scroll it back after eviction instead of losing it. Idempotent on a
-        // lived-from-start session: its first replay-complete has an empty cache,
-        // so this no-ops and live appends build the mirror as before.
-        if (this.cachedJsonlEntries.length > 0) {
-          void this.mirror?.rewriteInOrder(
-            this.cachedJsonlEntries as {
-              _pos?: number
-              _posEnd?: number
-              uuid?: string
-            }[],
-            head,
-          )
-        }
-      },
+      noteTranscriptFingerprint: (head) => this.history.noteTranscriptFingerprint(head),
       resetTranscriptMirror: () => {
         this.mirrorHead = null
         void this.mirror?.reset()
@@ -1908,18 +1587,7 @@ export class ConnectionManager {
       beginDownload: (frame) => this.download.begin(frame),
       appendDownloadChunk: (frame) => this.download.chunk(frame),
       endDownload: (frame) => this.download.end(frame),
-      pushJsonlCache: (entries, replay) => {
-        const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
-        if (added.length) {
-          this.chatWindow.append(added)
-          this.toolOrder = undefined
-          this.todos.historyChanged()
-        }
-        // Append only live rows. Replay arrives tail-first, so advancing the cursor
-        // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
-        if (!replay && this.mirrorHead)
-          void this.mirror?.append(entries as { _pos?: number; uuid?: string }[], this.mirrorHead)
-      },
+      pushJsonlCache: (entries, replay) => this.history.pushJsonlCache(entries, replay),
       getCachedJsonl: () => this.cachedJsonlEntries,
       streams: this.streams,
       pushSubagentCache: (key, agentName, agentId, entries) => {
@@ -1929,10 +1597,7 @@ export class ConnectionManager {
         this.cachedJsonlStatus = s
       },
       isRendererMuted: () => this.rendererMuted,
-      setSegmentIndex: (index) => {
-        // Count-only updates omit unchanged agent metadata. Keep it for a newly opened panel.
-        this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index)
-      },
+      setSegmentIndex: (index) => this.history.setSegmentIndex(index),
       isIntentionallyDisconnected: () => this.link.intentional,
       notifyAuthenticated: () => {
         this.permissions.onSessionStarted()
