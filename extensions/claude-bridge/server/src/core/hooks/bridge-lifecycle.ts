@@ -4,6 +4,7 @@
 // declaration never has `bridgeHook`, so reporting an event is always safe:
 // on an engine with the callback the report runs nothing.
 import type { PtySession } from '../types/pty'
+import { typedPrompt } from './hook-context'
 import {
   basePayload,
   bridgeHooks,
@@ -149,7 +150,7 @@ export async function runPromptSubmit(session: PtySession, prompt: string): Prom
   const outcome: PromptSubmitOutcome = { context: [] }
   const hooks = bridgeHooks(session, 'UserPromptSubmit', '')
   if (!hooks.length) return outcome
-  const payload: HookInputPayload = { ...basePayload(session, 'UserPromptSubmit'), prompt }
+  const payload: HookInputPayload = { ...basePayload(session, 'UserPromptSubmit'), prompt: typedPrompt(prompt) }
   for (const hook of hooks) {
     const result = await run(session, hook, payload)
     const data = jsonOutput(result)

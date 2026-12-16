@@ -1,9 +1,9 @@
 // MessageDisplay for an engine whose hooks Bridge runs. The fact is one for
 // every such engine: a record of the chat's journal with assistant text has
 // left for the page in the live tail (session-jsonl-wiring.ts). History, a
-// preview and a restored or reconnected chat reach the page as replay and
-// never pass here, and a record is reported once per chat by its id, so a tail
-// that reads a rewritten journal again reports nothing twice.
+// preview and a restored or reconnected chat reach the page as replay, which
+// only names the current turn, and a record is reported once per chat by its
+// id, so a tail that reads a rewritten journal again reports nothing twice.
 //
 // The call has the form Claude Code gives a run without a terminal: one call
 // per message, after it is complete, with the whole text (index 0, final).
@@ -44,8 +44,11 @@ function isPrompt(row: Row): boolean {
   return typeof content === 'string' || blocks(row).some((block) => block?.type !== 'tool_result')
 }
 
-/** Report the assistant messages of a batch the page has just received live. */
-export function noteDisplayedMessages(session: PtySession, entries: readonly unknown[]): void {
+/** Report the assistant messages of a batch the page has just received.
+ *  `replay`: history the page receives again (a reconnect) or for the first
+ *  time (the journal's discovery, which carries the first prompt of a new
+ *  session): it names the current turn but reports no message. */
+export function noteDisplayedMessages(session: PtySession, entries: readonly unknown[], replay = false): void {
   let state = shown.get(session)
   if (!state) shown.set(session, (state = { reported: new Set() }))
   for (const entry of entries) {
@@ -57,13 +60,15 @@ export function noteDisplayedMessages(session: PtySession, entries: readonly unk
       if (isPrompt(row)) state.turnId = row.uuid
       continue
     }
-    if (row.type !== 'assistant') continue
+    if (replay || row.type !== 'assistant') continue
     const text = assistantText(row)
     if (!text) continue
-    const messageId = typeof row.message?.id === 'string' && row.message.id ? row.message.id : row.uuid
-    if (state.reported.has(messageId)) continue
-    state.reported.add(messageId)
+    // One report per message (an engine may split one into several records);
+    // its id is the journal record's, as Claude Code's is no provider id.
+    const key = typeof row.message?.id === 'string' && row.message.id ? row.message.id : row.uuid
+    if (state.reported.has(key)) continue
+    state.reported.add(key)
     if (state.reported.size > REMEMBERED) state.reported.delete(state.reported.values().next().value!)
-    void runObservedLifecycle(session, { event: 'MessageDisplay', turnId: state.turnId, messageId, text })
+    void runObservedLifecycle(session, { event: 'MessageDisplay', turnId: state.turnId, messageId: row.uuid, text })
   }
 }
