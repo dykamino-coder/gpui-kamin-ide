@@ -193,7 +193,7 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     expect(m.getState().status).toBe('error')
     expect(h.warnings).toHaveLength(1)
     expect(h.warnings[0]!.items).toEqual(['Start new conversation', 'Retry'])
-    const scheduled = internal.reconnectTimer
+    const scheduled = internal.link.reconnectTimer
     h.warnings[0]!.answer('Retry')
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(internal.resumeParked).toBe(false)
@@ -248,7 +248,7 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     internal.dispatchMessage({ type: 'session:resume-not-found' })
     expect(m.getState()).toMatchObject({ status: 'error', resumeNotFound: true })
     expect(m.getState().sessionId).toBeUndefined()
-    expect(internal.establishTimer).toBeNull()
+    expect(internal.link.establishTimer).toBeNull()
     expect(internal.resumeParked).toBe(true)
     expect(m.getConversationId()).toBe(A)
     frames.length = 0
@@ -273,7 +273,7 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'temporary', conversationId: B })
     internal.dispatchMessage({ type: 'session:exit', sessionId: 'temporary', code: 0 })
     expect(m.getConversationId()).toBe(A)
-    expect(internal.reconnectTimer).toBeNull()
+    expect(internal.link.reconnectTimer).toBeNull()
     m.chooseNewConversation()
     await Promise.resolve()
     expect(frames.at(-1)).toMatchObject({ type: 'session:create' })

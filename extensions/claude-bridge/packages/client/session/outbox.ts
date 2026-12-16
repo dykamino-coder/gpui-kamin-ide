@@ -1,4 +1,4 @@
-import type { SubmissionUpdate } from '../../shared/types'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 /** How long a message waits for its chat to reconnect before it goes back to
  *  the composer. A Bridge release restarts the server; the tab is back within

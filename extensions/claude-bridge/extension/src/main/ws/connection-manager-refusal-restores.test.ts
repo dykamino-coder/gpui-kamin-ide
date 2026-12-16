@@ -3,7 +3,7 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './connection-manager'
-import { RECONNECT_HOLD_MS } from './reconnect-outbox'
+import { RECONNECT_HOLD_MS } from '@kamin/bridge-client'
 import { MAX_REFUSAL_RESTORES } from './refusal-restores'
 
 // A refused message must come back to a composer with its attachments even when
