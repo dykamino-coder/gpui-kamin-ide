@@ -55204,7 +55204,7 @@ var import_node_crypto8 = require("node:crypto");
 // ../packages/client/host/transcript-file.ts
 var import_node_crypto7 = require("node:crypto");
 var import_node_fs20 = require("node:fs");
-var import_node_path20 = __toESM(require("node:path"), 1);
+var import_node_path20 = __toESM(require("node:path"));
 var TranscriptFile = class {
   constructor(target) {
     this.target = target;
