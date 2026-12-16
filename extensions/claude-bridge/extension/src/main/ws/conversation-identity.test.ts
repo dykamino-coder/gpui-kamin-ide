@@ -44,6 +44,8 @@ import { configureOwnedNotices } from '../notifications/toast-window'
 import { formatIncidentLine, normalizeConversationIdentity } from '../../incident-diagnostics'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { TabHooks } from './tab-hooks'
+const tabHooks = new TabHooks()
 
 const A = '00000000-0000-4000-8000-000000000001'
 const B = '00000000-0000-4000-8000-000000000002'
@@ -54,7 +56,7 @@ const detached: Array<[string, string]> = []
 
 function manager(stored?: string) {
   const m = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as ConnectionConfig,
-    { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab', stored)
+    { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab', stored, undefined, undefined, tabHooks)
   managers.push(m)
   const frames: Array<Record<string, unknown>> = []
   const socket = {
@@ -76,13 +78,13 @@ beforeEach(() => {
   h.identity.length = 0
   adopted.length = 0
   detached.length = 0
-  ConnectionManager.onConversationId = (tab, id) => { adopted.push([tab, id]) }
-  ConnectionManager.onDetachedConversation = (tab, id) => { detached.push([tab, id]) }
+  tabHooks.onConversationId = (tab, id) => { adopted.push([tab, id]) }
+  tabHooks.onDetachedConversation = (tab, id) => { detached.push([tab, id]) }
 })
 afterEach(() => {
   for (const m of managers.splice(0)) m.disconnect({ endSession: true })
-  ConnectionManager.onConversationId = null
-  ConnectionManager.onDetachedConversation = null
+  tabHooks.onConversationId = null
+  tabHooks.onDetachedConversation = null
   vi.useRealTimers()
 })
 

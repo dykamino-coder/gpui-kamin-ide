@@ -44,8 +44,28 @@ const PUBLIC = [
   'webSocketPort',
 ]
 
-// One program for both checks: building it takes seconds on a loaded machine.
-let built: { names: string[]; local: string[]; errors: string[] } | undefined
+/** The ./http entry: the server's HTTP API. */
+const HTTP = [
+  'BridgeHttp',
+  'BridgeHttpOptions',
+  'DeletionConnection',
+  'DeletionResult',
+  'DeletionServer',
+  'ExportResult',
+  'HttpAnswer',
+  'HttpBody',
+  'HttpFetch',
+  'HttpRequest',
+  'HttpResponse',
+  'Transcript',
+  'TranscriptProgress',
+  'TranscriptSink',
+  'deleteConversationOnServer',
+  'exportTranscripts',
+]
+
+// One program for every check: building it takes seconds on a loaded machine.
+let built: { names: string[]; http: string[]; local: string[]; errors: string[] } | undefined
 function entry() {
   return (built ??= program())
 }
@@ -53,25 +73,29 @@ function entry() {
 function program() {
   const config = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root)
-  const program = ts.createProgram([path.join(root, 'index.ts'), path.join(root, 'runtime.d.ts')], { ...options, noEmit: true })
-  const file = program.getSourceFile(path.join(root, 'index.ts'))!
+  const entries = ['index.ts', 'http.ts'].map((file) => path.join(root, file))
+  const program = ts.createProgram([...entries, path.join(root, 'runtime.d.ts')], { ...options, noEmit: true })
   const checker = program.getTypeChecker()
-  const names = checker.getExportsOfModule(checker.getSymbolAtLocation(file)!).map((s) => s.name)
+  const [names, http] = entries.map((entry) => checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(entry)!)!).map((s) => s.name))
   const local = program
     .getSourceFiles()
     .map((f) => path.relative(root, f.fileName).replaceAll('\\', '/'))
     .filter((f) => !f.startsWith('..') && !f.includes('node_modules'))
-  return { names, local, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
+  return { names: names!, http: http!, local, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
 }
 
-it('exports exactly the public contract, version 2', { timeout: 60_000 }, () => {
+it('exports exactly the public contract, version 3', { timeout: 60_000 }, () => {
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
   expect(CLIENT_API_VERSION).toBe(3)
 })
 
-it('keeps host and Node modules out of the public import graph', { timeout: 60_000 }, () => {
+it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {
+  expect([...entry().http].sort()).toEqual([...HTTP].sort())
+})
+
+it('keeps host and Node modules out of the public import graphs', { timeout: 60_000 }, () => {
   const { local } = entry()
   expect(local).toContain('session/bridge-session.ts')
   expect(local.filter((f) => /^(host|node)\b|^host\.ts$|^node\.ts$/.test(f))).toEqual([])
