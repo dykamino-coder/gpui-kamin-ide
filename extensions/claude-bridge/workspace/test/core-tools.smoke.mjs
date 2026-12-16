@@ -1,5 +1,6 @@
 // Actual shared client handlers with zero pages; synthetic upstream, no model.
 import './linux-browser-only.mjs'
+import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
 import { writeFixture } from '../acceptance/fixture-evidence.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -181,7 +182,7 @@ test('shared core tools execute and retain results with every browser page close
   })
   // The temporary workspace owns this repository and every ref in it.
   const git = (cwd, ...args) => execFileSync('git', args, {
-    cwd, timeout: 5000, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(fixture.root, 'home'), GIT_CONFIG_NOSYSTEM: '1' },
+    cwd, timeout: 5000, encoding: 'utf8', env: { PATH: process.env.PATH, ...homeEnvironment(path.join(fixture.root, 'home')), GIT_CONFIG_NOSYSTEM: '1' },
   }).trim()
   const root = fixture.root
   const linked = path.join(root, '.claude', 'worktrees', 'fixture')

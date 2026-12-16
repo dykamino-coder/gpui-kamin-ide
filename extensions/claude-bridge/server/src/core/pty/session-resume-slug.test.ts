@@ -36,8 +36,8 @@ async function freshHelpers(): Promise<typeof import('./session-resume-helpers')
 beforeEach(() => {
   // Reversing a slug after settings disappear requires an uncut CLI name.
   // long-session-path.test.ts covers the irreversible, hashed variant.
-  const parent = os.tmpdir().length > 50 ? os.homedir() : os.tmpdir()
-  home = testDirectorySync(path.join(parent, 'inc-0070-slug-'))
+  const parent = process.env.BRIDGE_TEST_ISOLATED_ROOT || os.tmpdir()
+  home = testDirectorySync(path.join(parent, 's-'))
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home
@@ -49,7 +49,7 @@ afterEach(() => {
   else process.env.HOME = envBefore.HOME
   if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
   else process.env.USERPROFILE = envBefore.USERPROFILE
-  if (path.basename(home).startsWith('inc-0070-slug-')) fs.rmSync(home, { recursive: true, force: true })
+  if (path.basename(home).startsWith('s-')) fs.rmSync(home, { recursive: true, force: true })
 })
 
 describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () => {

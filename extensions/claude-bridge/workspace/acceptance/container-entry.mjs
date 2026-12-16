@@ -1,3 +1,4 @@
+import '/source/extensions/claude-bridge/packages/test-support/setup.mjs'
 import { cp, lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -45,6 +46,7 @@ const args = mode !== 'fixture'
   // minus one, exhausting Podman's 2048 tasks on high-core machines.
   : ['--test', '--test-concurrency=6', '--test-reporter=spec', '--test-reporter-destination=stdout',
     '--test-reporter=tap', '--test-reporter-destination=/reports/fixture.tap', ...((await readdir(path.join(workspace, 'test'))).filter(n => n.endsWith('.smoke.mjs')).map(n => `test/${n}`))]
+args.unshift('--import', '../packages/test-support/setup.mjs')
 const child = spawn('node', args, { cwd: workspace, stdio: ['ignore', 'inherit', 'inherit'] })
 child.once('error', () => { process.exitCode = 1 })
 const code = await new Promise(resolve => child.once('close', resolve))

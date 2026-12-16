@@ -14,10 +14,13 @@ import type { LogItem } from '../conversation/unified-log'
 // Exercise the serializer, not media availability/network policy.
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 
-const pinned = (JSON.parse(fs.readFileSync('src/core/native-format-map/data/managed-cli.json', 'utf8')) as Snapshot)
-  .engines.antigravity
+const pinned = (
+  JSON.parse(
+    fs.readFileSync(new URL('../native-format-map/data/managed-cli.json', import.meta.url), 'utf8'),
+  ) as Snapshot
+).engines.antigravity
 const version = fs
-  .readFileSync('Dockerfile', 'utf8')
+  .readFileSync(new URL('../../../Dockerfile', import.meta.url), 'utf8')
   .match(/^ARG AGY_VERSION=(.+)$/m)![1]!
   .trim()
 let home = ''

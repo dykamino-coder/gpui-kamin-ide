@@ -3,7 +3,7 @@ import { testDirectorySync } from './test-directory.mts'
 // empty /tmp working directory and the image's CLI. The only peers are the
 // local Messages stream and the MCP catalog from the checkout under test.
 import { networkInterfaces } from 'node:os'
-
+import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -117,7 +117,7 @@ const child = spawn(
     stdio: 'ignore',
     env: {
       PATH: process.env.PATH,
-      HOME: home,
+      ...homeEnvironment(home),
       CLAUDE_CONFIG_DIR: home + '/.claude',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       ANTHROPIC_API_KEY: 'synthetic',

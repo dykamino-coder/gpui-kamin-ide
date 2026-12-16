@@ -94,6 +94,10 @@ import { generateSyntheticStats } from '../stats/database/synthetic-stats'
 let instance: DuckDBInstance
 let db: DuckDBConnection
 beforeAll(async () => {
+  // Runtime routes serve cwd-relative assets; copy the real build into this
+  // worker's private cwd alongside its writable server state.
+  const dashboard = new URL('../../../dist/dashboard/', import.meta.url)
+  if (fs.existsSync(dashboard)) fs.cpSync(dashboard, path.resolve('dist/dashboard'), { recursive: true })
   fixture.dataDir = testDirectorySync(path.join(process.env.BRIDGE_TEST_DATA_DIR || os.tmpdir(), 'bridge-api-'))
   fs.mkdirSync(path.join(fixture.dataDir, 'bridge-sync'))
   instance = await DuckDBInstance.create(':memory:', { threads: '2', memory_limit: '256MB' })
@@ -150,7 +154,7 @@ describe('admin API discovery', () => {
   // The page is the dashboard build output: `npm test` builds it first
   // (package.json pretest), a bare `vitest run` may not have it. CI always
   // requires it, so a missing build fails there instead of skipping.
-  const builtDocs = fs.existsSync(path.resolve('dist/dashboard/api-docs.html'))
+  const builtDocs = fs.existsSync(new URL('../../../dist/dashboard/api-docs.html', import.meta.url))
   it.skipIf(!builtDocs && !process.env.CI)('serves Scalar using only local assets', async () => {
     const response = await createApp().request('/api/docs')
     expect(response.status).toBe(200)
