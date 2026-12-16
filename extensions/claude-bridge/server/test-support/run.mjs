@@ -1,5 +1,6 @@
 // Launch from a checkout, with all runtime state/logs under an explicit external root.
 import fs from 'node:fs'
+import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
@@ -18,8 +19,7 @@ const env = {
   NODE_ENV: 'development',
   BRIDGE_DEV_FAKE_CLI: '1',
   BRIDGE_FAKE_CLI_HOME: home,
-  USERPROFILE: home,
-  HOME: home,
+  ...homeEnvironment(home),
   CLAUDE_PROXY_HOST: '127.0.0.1',
   CLAUDE_PROXY_PORT: process.env.CLAUDE_PROXY_PORT ?? '3456',
   BRIDGE_LIFECYCLE_LOG_DIR: path.join(root, 'logs', 'lifecycle'),
