@@ -1,4 +1,3 @@
-import { serializeSubmissionFrame } from '@kamin/bridge-submissions'
 import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
 import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { refreshComponents } from '../sync/sync-client'
@@ -2513,9 +2512,8 @@ export class ConnectionManager {
   /** Send a raw JSON message (for server commands like session:delete-data) */
   sendRaw(msg: ClientMessage | Record<string, unknown>): void {
     if (this.identityHold && !['session:create', 'session:resume', 'session:end'].includes(String(msg.type))) return
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(serializeSubmissionFrame(msg))
-    }
+    // The link writes only to an open socket, through the contract's serializer.
+    this.link.send(msg)
   }
 
   /** Update internal state and notify renderer via IPC. */
