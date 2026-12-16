@@ -31,7 +31,7 @@ describe('engine switch inside one chat', () => {
         .map((f) => f.conversationId),
     )
     expect(ids.size).toBe(1)
-    client.send({ type: 'session:end' })
+    await client.end(client.frames.findLast((f) => f.type === 'session:restarted')!.sessionId)
     client.close()
   }, 30_000)
 
@@ -67,7 +67,7 @@ describe('engine switch inside one chat', () => {
     await say(client, '/fake-recall BULKMARK-0', 'b11')
     const oldest = text(await after(client, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:')))
     expect(oldest).toContain('BULKMARK-0 ' + 'ж'.repeat(30_000))
-    client.send({ type: 'session:end' })
+    await client.end(client.frames.findLast((f) => f.type === 'session:restarted')!.sessionId)
     client.close()
   }, 90_000)
 
@@ -84,7 +84,7 @@ describe('engine switch inside one chat', () => {
     let mark = client.frames.length
     await say(client, 'hello codex', 'l2') // takes the first-turn history
     await after(client, mark)((e) => text(e).startsWith('echo: hello codex'))
-    client.send({ type: 'session:end' })
+    await client.end(client.frames.findLast((f) => f.type === 'session:restarted')!.sessionId)
     client.close()
 
     // The app-server goes and its threads with it.
@@ -103,7 +103,7 @@ describe('engine switch inside one chat', () => {
     expect(text(await after(again, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:')))).toContain(
       'noted: 9001',
     )
-    again.send({ type: 'session:end' })
+    await again.end(again.frames.find((f) => f.type === 'session:created')!.sessionId)
     again.close()
   }, 60_000)
 })

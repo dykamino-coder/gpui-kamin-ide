@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest'
 import { Client as SessionClient, type Frame } from '../../../test-support/session-client'
+import { stopRecordedRelays } from '../../../test-support/fake-relays'
 
 // The administrator enabled Antigravity (it is off by default).
 vi.mock('../engine/engine-enablement', async (original) => ({
@@ -70,7 +71,14 @@ beforeAll(async () => {
   }))
 }, 30_000)
 
-afterEach(() => Client.closeAll())
+async function finishChats() {
+  await (await import('../../../test-support/end-sessions')).endTestSessions()
+  await stopRecordedRelays(state.home)
+}
+afterEach(async () => {
+  await finishChats()
+  await Client.closeAll()
+}, 30_000)
 afterAll(async () => {
   try {
     await shutdown(server)
@@ -102,11 +110,7 @@ async function withChat(
     expect(created).toMatchObject({ type: 'session:created', engine: 'antigravity' })
     await run({ client, sessionId: created.sessionId, dir: getSession(created.sessionId)!.settingsDir })
   } finally {
-    try {
-      client.send({ type: 'session:end' })
-    } catch {
-      /* socket already closed */
-    }
+    await finishChats()
     client.close()
     for (const key of Object.keys(env)) delete process.env[key]
   }
@@ -214,6 +218,8 @@ const chat = async (cwd: string, token = 'tok-a') => {
     await client.next((f) => f.type === 'session:submission' && f.id === submissionId, 20_000, from)
     const busy = await client.next((f) => f.type === 'session:activity' && f.isWorking, 20_000, from)
     await client.next((f) => f.type === 'session:activity' && !f.isWorking, 20_000, client.frames.indexOf(busy) + 1)
+    // Stop can publish idle before the CLI has finished writing its prompt.
+    await client.output(`turn-end ${data}`, from)
   }
   const close = () => {
     client.send({ type: 'session:end' })

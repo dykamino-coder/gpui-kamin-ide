@@ -1,7 +1,7 @@
 import { start, signIn } from './antigravity-test-driver'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ANTIGRAVITY_SETUP_UNFINISHED } from './antigravity-start'
-import { launchPhaseOf, setFirstPromptLimitForTests } from './launch-phase'
+import { launchPhaseOf, launchRefusal, setFirstPromptLimitForTests } from './launch-phase'
 
 describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 60_000 }, () => {
   afterEach(() => setFirstPromptLimitForTests(undefined))
@@ -12,7 +12,6 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       const { submitTextToSession } = await import('./session-io')
       signIn()
       vi.stubEnv('FAKE_AGY_STUCK_START', stuck)
-      setFirstPromptLimitForTests(4000)
       const cli = await start({ prompt: false })
       const written: string[] = []
       const write = cli.session.pty.write.bind(cli.session.pty)
@@ -22,6 +21,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       }
       submitTextToSession(cli.session, 'first text', 'held-1')
       submitTextToSession(cli.session, 'second text', 'held-2')
+      expect(launchPhaseOf(cli.session).phase).toBe('starting')
+      // Expire the launch contract after both submissions are held.
+      cli.session.createdAt = new Date(0)
       const returned = () => cli.messages.filter((m) => m.type === 'session:submission' && m.rejected)
       await expect.poll(() => returned().map((m) => m.id), { timeout: 20_000 }).toEqual(['held-1', 'held-2'])
       expect(returned()[0]).toMatchObject({
@@ -46,8 +48,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
   it('ends the launch phase at the first prompt: a running chat is never measured against it', async () => {
     signIn()
     // A limit already past when the first message is written.
-    setFirstPromptLimitForTests(1)
     const cli = await start()
+    setFirstPromptLimitForTests(1)
+    expect(launchRefusal(cli.session, Number.MAX_SAFE_INTEGER)).toBeUndefined()
     expect(launchPhaseOf(cli.session)).toEqual({ phase: 'ready' })
     const { submitTextToSession } = await import('./session-io')
     submitTextToSession(cli.session, 'tool allow', 'running-1')
@@ -55,7 +58,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     // A token refresh that never ends, and a message written during it.
     cli.session.pty.write('/auth-stuck\r')
     submitTextToSession(cli.session, 'after the refresh began', 'running-2')
-    await new Promise((resolve) => setTimeout(resolve, 3000))
+    await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-auth-stuck')
     expect(launchPhaseOf(cli.session)).toEqual({ phase: 'ready' })
     expect(cli.messages.filter((m) => m.type === 'session:submission' && m.rejected)).toEqual([])
     expect(cli.session.state).toBe('running')
