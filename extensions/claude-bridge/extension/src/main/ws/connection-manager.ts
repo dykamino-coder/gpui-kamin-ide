@@ -56,7 +56,7 @@ import type { HistoryRange } from '@kamin/bridge-client/host/chat-history-store'
 import { ChatHistoryStore } from '@kamin/bridge-client/host/chat-history-store'
 import { ClientCommands } from './client-commands'; import { TabHooks } from './tab-hooks'
 import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from '@kamin/bridge-client/host'
-import { FrameIdentity } from '@kamin/bridge-client/host'
+import { admits, FrameIdentity } from '@kamin/bridge-client/host'
 import { handleServerMessage } from './handle-server-message'
 import { createHandlerCtx, type HandlerCtxHost } from '@kamin/bridge-client/host/handler-ctx'
 import { LiveStreamCache } from '@kamin/bridge-client/host'
@@ -900,16 +900,9 @@ export class ConnectionManager {
     const own = this.core.receive(msg)
     if (!own) return
     msg = own
-    if (msg.type === 'session:output' && this.state.status !== 'authenticated') return
-    if (msg.type === 'session:activity' || msg.type === 'streaming:entry' || msg.type === 'streaming:delta' || msg.type === 'streaming:status' ||
-        msg.type === 'session:model-changed' || msg.type === 'session:codex-collaboration' ||
-        msg.type === 'session:claude-permissions' || (msg.type === 'codex:auth' && msg.sessionId !== undefined)) {
-      if (!this.frameIdentity.accept(msg, this.state)) return
-    }
-    if (this.identityHold && msg.type !== 'session:created' && msg.type !== 'session:error') return
-    // History stamped with an identity the tab has not adopted waits for it.
-    const history = msg.type === 'jsonl:entries' || msg.type === 'jsonl:status' || msg.type === 'jsonl:subagent-entries'
-    if (history && this.core.holdsHistory(msg)) return
+    // One admission for every client (session/admission.ts); dropped stream frames are logged once per kind.
+    const gate = { authenticated: this.state.status === 'authenticated', sessionId: this.state.sessionId, held: !!this.identityHold }
+    if (!admits(msg, { ...gate, bound: (frame) => this.frameIdentity.accept(frame as never, this.state), holdsHistory: (frame) => this.core.holdsHistory(frame) })) return
 
     if (this.hooks.receive(msg as Parameters<ConfigHandshake<WebSocket>['receive']>[0])) return
     if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1

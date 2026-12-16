@@ -1,6 +1,6 @@
 // Public shapes of BridgeSession.
-import type { ServerFrame } from '../transport/frames.js'
 import type { SocketFactory } from '../transport/socket.js'
+import type { ToolCallHandler } from './tool-calls.js'
 
 export type SessionStatus = 'disconnected' | 'connecting' | 'connected' | 'authenticated' | 'error'
 
@@ -37,8 +37,9 @@ export interface BridgeSessionOptions {
   socket?: SocketFactory
   /** Further fields of every session start (host tool catalog, instructions). */
   start?: () => Record<string, unknown>
-  /** Answer a client tool call (`mcp:call`). Without it every call is denied. */
-  toolCall?: (call: ServerFrame) => Promise<unknown>
+  /** Answer a client tool call (`mcp:call`); without it every call is denied.
+   *  Each request id runs once; its signal aborts when the server withdraws it. */
+  toolCall?: ToolCallHandler
   /** Diagnostics prefix, never content. */
   label?: string
   /** Liveness probe period and the silence that means the link is dead;

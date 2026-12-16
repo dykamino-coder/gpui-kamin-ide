@@ -35,8 +35,14 @@ export type SessionStartFrame = Record<string, unknown> & {
 /** `session:resume` asks the server not to start a new CLI when the stored
  *  conversation is missing (`session:resume-not-found` instead): a silent new
  *  chat would rebind the client to an empty conversation (INC-2026-0070). */
+/** The fields only the protocol sets; a host's start fields never carry them. */
+const PROTOCOL_FIELDS = ['type', 'token', 'cwd', 'cols', 'rows', 'protocolVersion', 'history', 'noSpawnOnNotFound', 'conversationId', 'previousSessionId']
+
 export function sessionStartFrame(start: SessionStart): SessionStartFrame {
+  const fields: Record<string, unknown> = { ...start.fields }
+  for (const key of PROTOCOL_FIELDS) delete fields[key]
   const common = {
+    ...fields,
     token: start.token,
     cwd: start.cwd,
     cols: START_COLUMNS,
@@ -46,16 +52,14 @@ export function sessionStartFrame(start: SessionStart): SessionStartFrame {
   }
   return start.conversationId
     ? {
-        type: 'session:resume',
         ...common,
+        type: 'session:resume',
         noSpawnOnNotFound: true,
         conversationId: start.conversationId,
-        ...start.fields,
       }
     : {
-        type: 'session:create',
         ...common,
+        type: 'session:create',
         ...(start.previousSessionId ? { previousSessionId: start.previousSessionId } : {}),
-        ...start.fields,
       }
 }
