@@ -378,7 +378,6 @@ export interface SavedSession {
   folderName: string
   model: string
   lastActivity: string
-  messageCount: number
 }
 
 // ---------------------------------------------------------------------------
