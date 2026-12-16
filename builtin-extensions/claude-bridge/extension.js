@@ -55204,7 +55204,7 @@ var import_node_crypto8 = require("node:crypto");
 // ../packages/client/host/transcript-file.ts
 var import_node_crypto7 = require("node:crypto");
 var import_node_fs20 = require("node:fs");
-var import_node_path20 = __toESM(require("node:path"));
+var import_node_path20 = __toESM(require("node:path"), 1);
 var TranscriptFile = class {
   constructor(target) {
     this.target = target;
@@ -55583,6 +55583,27 @@ var CommandReporter = class {
     this.send(report);
   }
 };
+
+// src/main/ws/tab-command-events.ts
+init_shell();
+function commandSnapshot(pending5, tabId, owner2) {
+  const calls2 = [];
+  for (const [id, call] of pending5) {
+    if (call.taskOwner && call.taskOwner !== owner2) continue;
+    calls2.push({ id, output: call.output?.last() ?? "" });
+    if (calls2.length === 128) break;
+  }
+  return { calls: calls2, shells: backgroundShellSnapshot(tabId, owner2) };
+}
+function mcpActivity(requestId, call, ending) {
+  return {
+    requestId,
+    toolName: call.toolName,
+    input: call.input,
+    timestamp: Date.now(),
+    ..."type" in ending ? outcomeActivity(ending) : ending
+  };
+}
 
 // ../packages/client/session/collaboration.ts
 var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
@@ -57132,7 +57153,7 @@ var ConnectionManager = class _ConnectionManager {
       retrying: (plan) => this.setState(retryingState2(plan, this.state)),
       mayRedial: () => !!this.config.token,
       terminal: terminalClose,
-      tick: () => this.announceExecutor(),
+      tick: () => this.mcp.announce(),
       showHeld: (error) => this.setState({ status: "error", error }),
       showParked: (identityHeld) => this.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
       showNotFound: () => this.setState({ status: "error", resumeNotFound: true, error: RESUME_NOT_FOUND }),
@@ -57267,33 +57288,12 @@ var ConnectionManager = class _ConnectionManager {
   }
   commandReporter = new CommandReporter(
     () => !this.disposed && this.state.status === "authenticated" ? this.state.sessionId : void 0,
-    () => {
-      const calls2 = [];
-      for (const [id, call] of this.pendingMcpCalls) {
-        if (call.taskOwner && call.taskOwner !== this.mcpTaskOwner) continue;
-        calls2.push({ id, output: call.output?.last() ?? "" });
-        if (calls2.length === 128) break;
-      }
-      return { calls: calls2, shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner) };
-    },
+    () => commandSnapshot(this.pendingMcpCalls, this.tabId, this.mcpTaskOwner),
     (report) => this.send({ type: "commands:report", report })
   );
-  reportCommands(force = false) {
-    this.commandReporter.report(force);
-  }
-  announceExecutor() {
-    this.mcp.announce();
-  }
   /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */
   mcpPort() {
     const manager = this;
-    const activity = (requestId, call, ending) => this.window.webContents.send("mcp-activity", this.tabId, {
-      requestId,
-      toolName: call.toolName,
-      input: call.input,
-      timestamp: Date.now(),
-      ..."type" in ending ? outcomeActivity(ending) : ending
-    });
     return {
       send: (frame) => this.send(frame),
       sendNow: (frame) => {
@@ -57309,9 +57309,9 @@ var ConnectionManager = class _ConnectionManager {
       },
       executor: () => this.taskExecutor,
       existingExecutor: () => this.executor,
-      announce: () => this.announceExecutor(),
+      announce: () => this.mcp.announce(),
       run: (offer) => handleMcpCall2(this.mcpCallCtx(), offer),
-      activity,
+      activity: (id, call, ending) => this.window.webContents.send("mcp-activity", this.tabId, mcpActivity(id, call, ending)),
       commandsChanged: () => this.commandReporter.changed(),
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
@@ -57655,7 +57655,7 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
     if (msg.type === "commands:request") {
-      this.reportCommands(true);
+      this.commandReporter.report(true);
       return;
     }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return;
@@ -57808,7 +57808,7 @@ var ConnectionManager = class _ConnectionManager {
       this.link.confirmed();
       if (state.sessionId) {
         this.mcp.confirmed(state.sessionId);
-        this.reportCommands();
+        this.commandReporter.report();
       }
     } else {
       this.commands.reset();
