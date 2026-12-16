@@ -32,9 +32,17 @@ export class BridgeSession {
   private readonly frames = new Channel<ServerFrame>()
 
   constructor(private readonly options: BridgeSessionOptions) {
-    this.conversation = new SessionConversation(options.conversationId ?? null, () => {
+    this.conversation = new SessionConversation(options.conversationId ?? null, (fresh) => {
       this.link.establishFailures = this.link.attempt = 0
-      this.connect()
+      // An open socket carries the start (the server ends its session first); on a new socket a
+      // create naming the old session would continue it, so a new conversation does not name it.
+      if (!this.link.open) {
+        if (fresh) this.lastSessionId = undefined
+        return this.connect()
+      }
+      this.heldError = null
+      this.link.cancelReconnect()
+      this.opened()
     })
     const host: LinkHost<SessionSocket> = {
       label: options.label ?? 'session',
@@ -130,12 +138,10 @@ export class BridgeSession {
   interrupt(): void {
     this.link.send({ type: 'session:interrupt' })
   }
-
   /** One raw protocol frame; false when no open session socket took it. */
   send(frame: { type: string; [field: string]: unknown }): boolean {
     return this.link.send(frame)
   }
-
   /** Lose the transport as a network fault would; the session reconnects and resumes. */
   drop(): void {
     this.link.terminate()
@@ -200,8 +206,8 @@ export class BridgeSession {
     } else if (frame.type === 'session:submission') {
       shown = this.desk.receipt(frame as unknown as ReceiptFrame) as unknown as ServerFrame
       this.receipts.emit(shown as unknown as SubmissionUpdate)
-    } else if (frame.type === 'session:exit') {
-      // One fast resumed exit too many parks the session until the shell chooses.
+    } else if (frame.type === 'session:exit' && this.sessionId && (frame.sessionId ?? this.sessionId) === this.sessionId) {
+      // Not a session this socket replaced; one fast resumed exit too many parks until the shell chooses.
       const parked = this.conversation.exited()
       if (parked) this.link.cancelReconnect() // an earlier exit's retry must not slip past the park
       this.heldError = parked ?? this.heldError
@@ -225,10 +231,7 @@ export class BridgeSession {
   }
 
   private closed(code: number, reason: string, intentional: boolean): void {
-    if (intentional) {
-      this.setState({ status: 'disconnected' })
-      return
-    }
+    if (intentional) return this.setState({ status: 'disconnected' })
     if (code === SESSION_TAKEN_CLOSE_CODE) this.heldError = SESSION_TAKEN_NOTICE
     this.setState({ status: 'disconnected', closeCode: code, error: reason ? `Connection closed (code ${code})` : undefined })
     this.link.scheduleReconnect()
