@@ -26,7 +26,19 @@ export function issueKeys(report) {
 
 export function addedIssues(current, baseline) {
   const known = new Set(baseline);
-  return current.filter((issue) => !known.has(issue));
+  const unusedFiles = new Set(
+    baseline
+      .map((issue) => JSON.parse(issue))
+      .filter(([, type]) => type === "files")
+      .map(([file]) => file),
+  );
+  return current.filter((issue) => {
+    if (known.has(issue)) return false;
+    const [file, type] = JSON.parse(issue);
+    // Knip reports either an unused file or its unused symbols. Bringing part
+    // of a file into use reveals existing debt; it does not create new debt.
+    return !((type === "exports" || type === "types") && unusedFiles.has(file));
+  });
 }
 
 function main(args) {
