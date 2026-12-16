@@ -7,8 +7,9 @@
 //! рисующие функции (`tool_btn` и т.п.) не получают ни `cx`, ни `window`,
 //! поэтому новые хэндлы чеканятся в начале следующего кадра (`flush`), а
 //! состояние фокуса снимается там же (`begin_frame`). Хэндл живёт, пока его
-//! элемент нарисован или в фокусе (`registry`): `begin_frame`/`end_frame`
-//! ограничивают рендер корня, кэшированный вью держит свою [`FocusScope`].
+//! элемент нарисован или в фокусе (`scope`, `registry`): `begin_frame` и
+//! `end_frame` ограничивают рендер корня, кэшированный вью держит свою
+//! [`FocusScope`].
 
 use std::sync::{LazyLock, Mutex};
 
@@ -17,8 +18,9 @@ use gpui::{App, Window, div, px};
 
 mod registry;
 mod reveal;
-pub use registry::FocusScope;
+mod scope;
 pub use reveal::reveal_in;
+pub use scope::FocusScope;
 
 #[cfg(test)]
 mod keymap_tests;
@@ -42,7 +44,7 @@ static FRAME: LazyLock<Mutex<(bool, Option<String>)>> = LazyLock::new(|| Mutex::
 /// Начать рендер корня и снять состояние фокуса на кадр. Вызывать в начале
 /// `RootView::render`.
 pub fn begin_frame(window: &Window, cx: &App) {
-    registry::begin_root();
+    scope::begin_root();
     let visible = window.focus_visible();
     let focused = registry::focused(window, cx);
     let mut frame = FRAME.lock().unwrap();
@@ -55,7 +57,7 @@ pub fn begin_frame(window: &Window, cx: &App) {
 /// Конец рендера корня: хэндлы, которые он не нарисовал, отпускаются.
 /// Без вызова то же случится в следующем `begin_frame`.
 pub fn end_frame() {
-    registry::end_root();
+    scope::end_root();
 }
 
 /// Отчеканить хэндлы, запрошенные за кадр. Возвращает true, если появились
