@@ -1,5 +1,5 @@
-import './antigravity-test-env'
-import { start } from './antigravity-test-driver'
+import './antigravity-test-env.test-support'
+import { start } from './antigravity-test-driver.test-support'
 import { expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 

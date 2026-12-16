@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { Client } from '../../../test-support/session-client'
-import { createChat, port } from './session-codex-fixture'
+import { createChat, port } from './session-codex-fixture.test-support'
 
 it('replies to permission changes on a fresh Codex session without launch modes', async () => {
   const client = await Client.open(port)
