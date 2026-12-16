@@ -19,9 +19,6 @@ struct ClippedSessions {
 impl Render for ClippedSessions {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(window, cx);
-        if flush(cx) {
-            cx.notify();
-        }
         let p = kamin_theme::ThemeKind::Dark.palette();
         let mut clip = div().flex().overflow_hidden();
         clip = if self.chips {

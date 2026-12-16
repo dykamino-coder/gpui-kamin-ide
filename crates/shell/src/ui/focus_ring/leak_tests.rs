@@ -27,9 +27,6 @@ pub(super) fn row(index: usize) -> String {
 impl Render for Rows {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(window, cx);
-        if flush(cx) {
-            cx.notify();
-        }
         let mut list = div().w(px(200.)).flex().flex_col();
         for index in self.first..self.first + self.count {
             if self.removed == Some(index) {
@@ -44,7 +41,6 @@ impl Render for Rows {
                     .child(id),
             );
         }
-        end_frame();
         list
     }
 }
@@ -103,9 +99,13 @@ fn retained_handles_are_bounded_by_the_drawn_rows_not_by_rows_ever_drawn(cx: &mu
     const WINDOW: usize = 20;
     const DISTINCT: usize = 2000;
     let (rows, cx) = fixture(WINDOW, cx);
+    let outside = cx.update(|_, cx| cx.focus_handle());
     for first in (0..DISTINCT).step_by(WINDOW) {
         show(&rows, first, cx);
-        // Клавиатурный шаг: смена фокуса заставляет `begin_frame` искать.
+        // Несовпадение заставляет пройти весь реестр, а не быстрый путь PIN.
+        cx.update(|window, cx| window.focus(&outside, cx));
+        draw(cx);
+        assert_eq!(debug_counts(), (WINDOW, WINDOW), "full scan at {first}");
         step(true, cx);
         let (retained, visited) = debug_counts();
         assert!(
@@ -119,6 +119,23 @@ fn retained_handles_are_bounded_by_the_drawn_rows_not_by_rows_ever_drawn(cx: &mu
         assert_eq!(focused_id(), Some(row(first)), "Tab lands in the window");
     }
     assert_eq!(debug_counts().0, WINDOW, "after {DISTINCT} distinct rows");
+}
+
+#[gpui::test]
+fn changing_a_row_identity_keeps_only_the_new_row_and_parked_focus(cx: &mut TestAppContext) {
+    let _guard = keymap_tests::SERIAL
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    let (rows, cx) = fixture(1, cx);
+    step(true, cx);
+    // Путь входит в id строки дерева: rename заменяет id, а не его хэндл.
+    show(&rows, 1, cx);
+    assert_eq!(focused_id(), Some(row(0)));
+    assert_eq!(debug_counts().0, 2);
+    step(true, cx);
+    assert_eq!(focused_id(), Some(row(1)));
+    assert_eq!(debug_state().2, vec![row(1)]);
+    assert_eq!(debug_counts().0, 1);
 }
 
 #[gpui::test]

@@ -19,8 +19,7 @@ impl RootView {
             window.remove_window();
             return;
         }
-        // `:focus-visible`: снимок фокуса на кадр + чеканка новых хэндлов
-        // (рисующие функции не получают ни `cx`, ни `window`)
+        // Выполнить отложенный шаг до кадрового снимка `:focus-visible`.
         if let Some(forward) = self.pending_focus_step.take() {
             if forward {
                 window.focus_next(cx);
@@ -73,8 +72,5 @@ impl RootView {
             crate::probe::registry::record_shape(req.text, w);
         }
         crate::ui::focus_ring::begin_frame(window, cx);
-        if crate::ui::focus_ring::flush(cx) {
-            cx.notify();
-        }
     }
 }

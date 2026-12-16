@@ -59,9 +59,6 @@ struct Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(window, cx);
-        if flush(cx) {
-            cx.notify();
-        }
         let p = kamin_theme::ThemeKind::Dark.palette();
         div()
             .w(px(240.))

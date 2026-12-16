@@ -44,9 +44,6 @@ pub struct FileTreePanel {
     /// сущность и так заведена под конкретный слот.
     probe_id: &'static str,
     props: FileTreeProps,
-    /// Фокус-хэндлы строк: gpui переигрывает кэш панели без `render`, и они
-    /// должны жить, пока её вывод на экране, — и уйти вместе с панелью.
-    focus: crate::ui::focus_ring::FocusScope,
 }
 
 impl FileTreePanel {
@@ -65,7 +62,6 @@ impl FileTreePanel {
             tx,
             probe_id,
             props,
-            focus: crate::ui::focus_ring::FocusScope::new(cx.entity_id()),
         }
     }
 
@@ -81,7 +77,6 @@ impl FileTreePanel {
 
 impl Render for FileTreePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _focus = self.focus.enter();
         let p = self.props.theme.palette();
         let tree = self.tree.read(cx);
         let send = |event: ShellEvent, tx: &smol::channel::Sender<ShellEvent>| {

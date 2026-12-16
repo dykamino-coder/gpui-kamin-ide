@@ -1,6 +1,5 @@
-//! Кэшированный вью со своей [`FocusScope`]: пока gpui переигрывает его
-//! вывод без `render`, хэндлы строк живы и достижимы Tab; вместе с вью они
-//! уходят.
+//! Replay сохраняет lease элементов; скрытая, но живая Entity панели
+//! не удерживает lease строк, отсутствующих в кадре.
 
 use super::leak_tests::{ACCENT, draw};
 use super::*;
@@ -12,13 +11,11 @@ use gpui::{
 const ROWS: usize = 5;
 
 struct Panel {
-    focus: FocusScope,
     renders: usize,
 }
 
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let _focus = self.focus.enter();
         self.renders += 1;
         let mut list = div().size_full().flex().flex_col();
         for index in 0..ROWS {
@@ -37,22 +34,19 @@ impl Render for Panel {
 
 struct Host {
     panel: Option<Entity<Panel>>,
+    hidden: bool,
     frames: usize,
 }
 
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(window, cx);
-        if flush(cx) {
-            cx.notify();
-        }
         self.frames += 1;
         let mut root = div().size_full().flex().flex_col();
-        if let Some(panel) = &self.panel {
+        if let Some(panel) = self.panel.as_ref().filter(|_| !self.hidden) {
             root = root
                 .child(AnyView::from(panel.clone()).cached(StyleRefinement::default().size_full()));
         }
-        end_frame();
         root
     }
 }
@@ -70,20 +64,16 @@ fn renders(host: &Entity<Host>, cx: &mut VisualTestContext) -> usize {
 }
 
 #[gpui::test]
-fn a_cached_view_keeps_its_handles_while_replayed_and_frees_them_with_itself(
-    cx: &mut TestAppContext,
-) {
+fn cached_rows_live_through_replay_but_not_a_hidden_retained_panel(cx: &mut TestAppContext) {
     let _guard = keymap_tests::SERIAL
         .lock()
         .unwrap_or_else(|err| err.into_inner());
     reset_for_tests();
     let (host, cx) = cx.add_window_view(|_, cx| {
-        let panel = cx.new(|cx| Panel {
-            focus: FocusScope::new(cx.entity_id()),
-            renders: 0,
-        });
+        let panel = cx.new(|_| Panel { renders: 0 });
         Host {
             panel: Some(panel),
+            hidden: false,
             frames: 0,
         }
     });
@@ -111,10 +101,24 @@ fn a_cached_view_keeps_its_handles_while_replayed_and_frees_them_with_itself(
     // Вью ушёл и фокус ушёл с его строки — хэндлов не остаётся.
     cx.update(|window, cx| window.blur(cx));
     host.update(cx, |host, cx| {
-        host.panel = None;
+        host.hidden = true;
         cx.notify();
     });
     draw(cx);
     assert_eq!(panel_ids(), 0, "the panel's handles left with it");
     assert_eq!(debug_counts().0, 0);
+    assert!(host.read_with(cx, |host, _| host.panel.is_some()));
+    host.update(cx, |host, cx| {
+        host.hidden = false;
+        cx.notify();
+    });
+    draw(cx);
+    assert_eq!(
+        panel_ids(),
+        ROWS,
+        "showing the retained Entity recreates its rows"
+    );
+    cx.update(|window, cx| window.focus_next(cx));
+    draw(cx);
+    assert_eq!(focused_id().as_deref(), Some("prow:0"));
 }

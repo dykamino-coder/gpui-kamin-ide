@@ -19,9 +19,6 @@ struct Keys {
 impl Render for Keys {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(window, cx);
-        if flush(cx) {
-            cx.notify();
-        }
         self.root.update(cx, |root, cx| {
             let p = kamin_theme::ThemeKind::Dark.palette();
             let mut content = div()
@@ -76,7 +73,7 @@ fn fixture(
         }
     });
     let root = keys.read_with(visual, |keys, _| keys.root.clone());
-    // Первый кадр запрашивает хэндлы, второй чеканит, третий рисует tab-стопы.
+    // Хэндлы готовы в первом layout; доводим кадровый снимок и paint до покоя.
     for _ in 0..3 {
         draw(visual);
     }
