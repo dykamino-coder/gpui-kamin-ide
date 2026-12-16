@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createChat, port } from './session-codex-fixture'
+import { createChat, port } from './session-codex-fixture.test-support'
 import { Client, type Frame } from '../../../test-support/session-client'
 
 class TasksClient extends Client {

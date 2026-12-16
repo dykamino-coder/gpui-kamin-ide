@@ -4,7 +4,7 @@
 // message sent into the dead link must still be read exactly once: the
 // client's liveness probe (`session:ping`, answered by this server) detects
 // the silence, the link reconnects, resumes the session and re-sends.
-import { port } from './session-codex-fixture'
+import { port } from './session-codex-fixture.test-support'
 import net from 'node:net'
 import { afterEach, expect, it } from 'vitest'
 import { BridgeSession, type SessionState } from '@kamin/bridge-client'

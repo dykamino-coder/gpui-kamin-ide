@@ -1,7 +1,7 @@
 // The client library's examples against a real Bridge server: the session
 // WebSocket, admission and a scripted ChatGPT engine run as in production; the
 // client is @kamin/bridge-client over the runtime's standard WebSocket.
-import { port } from './session-codex-fixture'
+import { port } from './session-codex-fixture.test-support'
 import { describe, expect, it } from 'vitest'
 import { runHeadless } from '../../../../packages/client/examples/headless'
 import { startChat } from '../../../../packages/client/examples/browser'
