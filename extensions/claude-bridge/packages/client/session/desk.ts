@@ -14,7 +14,7 @@ export type SubmissionAction = 'cancel' | 'push' | 'interrupt' | 'steer' | 'clos
 export interface SubmitFrame {
   type: 'session:submitText'
   data: string
-  submissionId?: string
+  submissionId?: string | undefined
   submissionContext?: { original: unknown }
 }
 

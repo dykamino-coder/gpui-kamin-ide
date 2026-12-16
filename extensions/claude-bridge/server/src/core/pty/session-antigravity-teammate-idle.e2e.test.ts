@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { chat, success, upload } from './session-antigravity-fixture'
+import { chat, success, upload } from './session-antigravity-fixture.test-support'
 
 it('relays only one fully idle child from the Antigravity hook transport', async () => {
   await upload('tok-a', 'user', {

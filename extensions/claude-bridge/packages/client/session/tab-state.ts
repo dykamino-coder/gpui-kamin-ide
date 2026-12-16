@@ -10,18 +10,18 @@ export type ExtendedStatus = 'disconnected' | 'connecting' | 'connected' | 'auth
 
 export interface ExtendedConnectionState {
   status: ExtendedStatus
-  sessionId?: string
-  error?: string
-  resumeNotFound?: boolean
+  sessionId?: string | undefined
+  error?: string | undefined
+  resumeNotFound?: boolean | undefined
   /** Epoch ms of the scheduled reconnect + which attempt it will be. Forwarded
    *  to the renderer so the status dot can count down to it instead of showing
    *  a delay that was already stale when it was written. */
-  nextRetryAt?: number
-  retryAttempt?: number
-  refusal?: 'session-limit'
-  transportFailure?: import('./transport-failure').TransportFailure
-  closeCode?: number
+  nextRetryAt?: number | undefined
+  retryAttempt?: number | undefined
+  refusal?: 'session-limit' | undefined
+  transportFailure?: import('./transport-failure.js').TransportFailure | undefined
+  closeCode?: number | undefined
   /** The server's input budget for this chat (session:created), kept across
    *  reconnects: the largest message it can take. */
-  inputBytes?: number
+  inputBytes?: number | undefined
 }

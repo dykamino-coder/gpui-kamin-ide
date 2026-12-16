@@ -3,7 +3,7 @@ import { clearSession } from '../hooks/registry'
 import { offerTaskPermission } from '../hooks/permission-request'
 import { mcpTasks } from './mcp-tasks'
 import { checkMcpPermission } from './mcp-permission'
-import { client, setup, sid } from './permission-test-client'
+import { client, setup, sid } from './permission-test-client.test-support'
 import { runPlanModeTool } from './plan-mode-gateway'
 import type { EngineDriver } from './engine-driver'
 import {

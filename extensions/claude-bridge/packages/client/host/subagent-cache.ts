@@ -1,6 +1,6 @@
-import { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from '../session/agent-retention'
-import { EntryKeyIndex } from '../session/entry-key-index'
-import { utf8Length } from './mcp-results.js'
+import { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from '../session/agent-retention.js'
+import { EntryKeyIndex } from '../session/entry-key-index.js'
+import { byteLength } from './transcript-storage.js'
 
 // Subagent transcripts the host keeps for a renderer reload. Every resync
 // replays them, and a long session runs many subagents, so the cache holds each
@@ -10,7 +10,7 @@ import { utf8Length } from './mcp-results.js'
 
 export interface SubagentSlot {
   agentName: string
-  agentId?: string
+  agentId?: string | undefined
   entries: any[]
 }
 
@@ -61,7 +61,7 @@ export class SubagentCache implements Iterable<[string, SubagentSlot]> {
     // never serializes retained messages a second time.
     const added = held.index.appendNew(rows, entries, Infinity, row => {
       if (typeof row?._pos === 'number' && row._pos < floor) return false
-      const size = utf8Length(JSON.stringify(row) ?? '')
+      const size = byteLength(JSON.stringify(row) ?? '')
       if (size > budget) return false
       if (compareAgentRows(last, row) > 0) unordered = true
       last = row

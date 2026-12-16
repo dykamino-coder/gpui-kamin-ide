@@ -2,7 +2,7 @@
 // its channel and size (never its content); the session is restored at most
 // once per window.
 import { expect, it } from 'vitest'
-import { LOST_FRAME_RESYNC_MS, LostFrames, readFrame } from '../index.js'
+import { LOST_FRAME_RESYNC_MS, LostFrames, readFrame } from '../host.js'
 
 it('tells a frame it could not read from one whose handling failed', () => {
   const seen: unknown[] = []

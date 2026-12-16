@@ -14,14 +14,14 @@ export default {
       { find: '@kamin/bridge-elicitation', replacement: path.resolve(dir, '../packages/elicitation-contract/index.ts') },
       { find: '@kamin/bridge-submissions/fixtures', replacement: path.resolve(dir, '../packages/submission-contract/fixtures.ts') },
       { find: '@kamin/bridge-submissions', replacement: path.resolve(dir, '../packages/submission-contract/index.ts') },
-      { find: /^@kamin\/bridge-client\/host$/, replacement: path.resolve(dir, '../packages/client/host.ts') },
+      { find: /^@kamin\/bridge-client\/(host|node)$/, replacement: path.resolve(dir, '../packages/client') + '/$1.ts' },
       { find: /^@kamin\/bridge-client\/(session|host)\/(.+)$/, replacement: path.resolve(dir, '../packages/client') + '/$1/$2' },
       { find: /^@kamin\/bridge-client$/, replacement: path.resolve(dir, '../packages/client/index.ts') },
     ],
   },
   test: {
     // The client library's own suite runs here: this host is its first consumer.
-    include: ['src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts'],
+    include: ['build-packages.test.mjs', 'src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',
   },

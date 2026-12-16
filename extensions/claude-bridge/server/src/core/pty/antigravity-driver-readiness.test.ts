@@ -1,5 +1,5 @@
-import { root, rows } from './antigravity-test-env'
-import { start, exited } from './antigravity-test-driver'
+import { root, rows } from './antigravity-test-env.test-support'
+import { start, exited } from './antigravity-test-driver.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'

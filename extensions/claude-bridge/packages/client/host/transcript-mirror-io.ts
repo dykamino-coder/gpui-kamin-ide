@@ -15,13 +15,11 @@
 // mirror is NOT a prefix of it. Extending it then would splice new records onto
 // stale ones and fabricate a conversation that never happened, so that case
 // throws the mirror away instead.
-import { createWriteStream, type WriteStream } from 'fs'
-import fsp from 'fs/promises'
-import path from 'path'
-import { invalidateTail, readMirrorTail } from './mirror-tail'
+import { transcriptStorage, type FileSink } from './transcript-storage.js'
+import { invalidateTail, readMirrorTail } from './mirror-tail.js'
 
-import { MAX_PENDING_BYTES, type MirrorCursor, type MirrorState, type Sidecar } from './mirror-records'
-import { MirrorRange } from './mirror-range'
+import { MAX_PENDING_BYTES, type MirrorCursor, type MirrorState, type Sidecar } from './mirror-records.js'
+import { MirrorRange } from './mirror-range.js'
 
 /** Every writer of one mirror file, across the instances a session creates
  *  over reconnects, writes in one order: a new instance waits for the old one. */
@@ -30,7 +28,7 @@ const fileQueues = new Map<string, Promise<void>>()
 export class TranscriptMirrorIO {
   protected readonly file: string
   protected readonly sidecar: string
-  protected stream: WriteStream | null = null
+  protected stream: FileSink | null = null
   protected cursor: MirrorCursor | null = null
   /** Writes are chained so a burst of arriving batches cannot interleave. */
   protected queue: Promise<void> = Promise.resolve()
@@ -42,8 +40,8 @@ export class TranscriptMirrorIO {
   protected error: string | undefined
 
   constructor(dir: string, conversationId: string, options: { maxPendingBytes?: number } = {}) {
-    this.file = path.join(dir, `${conversationId}.jsonl`)
-    this.sidecar = path.join(dir, `${conversationId}.cursor.json`)
+    this.file = transcriptStorage().join(dir, `${conversationId}.jsonl`)
+    this.sidecar = transcriptStorage().join(dir, `${conversationId}.cursor.json`)
     this.maxPendingBytes = options.maxPendingBytes ?? MAX_PENDING_BYTES
   }
 
@@ -58,7 +56,7 @@ export class TranscriptMirrorIO {
     if (this.state === 'failed') return
     this.state = state
     this.error = error instanceof Error ? error.message : String(error)
-    console.warn(`[transcript-mirror] ${path.basename(this.file)} ${state}: ${this.error}`)
+    console.warn(`[transcript-mirror] ${transcriptStorage().basename(this.file)} ${state}: ${this.error}`)
     if (state === 'failed') {
       this.stream?.destroy()
       this.stream = null
@@ -76,8 +74,8 @@ export class TranscriptMirrorIO {
     return next
   }
 
-  protected openStream(): WriteStream {
-    const stream = createWriteStream(this.file, { flags: 'a' })
+  protected openStream(): FileSink {
+    const stream = transcriptStorage().appendSink(this.file)
     // A stream error (disk full, file replaced by a directory) ends this run's
     // mirroring; without a listener it would escape to the process.
     stream.on('error', (error) => { if (this.stream === stream) this.stop('failed', error) })
@@ -96,25 +94,25 @@ export class TranscriptMirrorIO {
     return read
   }
 
-  protected readingCursor?: Promise<MirrorCursor | null>
+  protected readingCursor?: Promise<MirrorCursor | null> | undefined
 
   protected resetEpoch = 0
   protected resetting = false
 
   protected async loadCursor(epoch: number): Promise<MirrorCursor | null> {
     try {
-      const raw = await fsp.readFile(this.sidecar, 'utf8')
+      const raw = await transcriptStorage().readText(this.sidecar)
       const parsed = JSON.parse(raw) as Sidecar
       if (parsed.v !== 3 || typeof parsed.pos !== 'number' || !parsed.head) return null
       // A sidecar claiming more than the file holds means we died mid-write;
       // trusting it would ask the server to resume past records we never stored.
-      const stat = await fsp.stat(this.file)
-      if (stat.size === 0) return null
+      const size = await transcriptStorage().size(this.file)
+      if (size === 0) return null
       // Local-size check (C9): mirror shorter than at sidecar write = torn
       // tail → the cursor lies about what we hold; full pull instead of a
       // permanent history hole. `>=` is fine — appends after the debounced
       // sidecar write only make the file longer.
-      if (typeof parsed.size === 'number' && stat.size < parsed.size) return null
+      if (typeof parsed.size === 'number' && size < parsed.size) return null
       if (epoch !== this.resetEpoch || this.cursor) return this.cursor
       this.cursor = { head: parsed.head, pos: parsed.pos, lastUuid: parsed.lastUuid, lastPos: parsed.lastPos }
       return this.cursor
@@ -153,8 +151,8 @@ export class TranscriptMirrorIO {
       try {
         await this.closeStream()
         this.cursor = null
-        await fsp.rm(this.file, { force: true })
-        await fsp.rm(this.sidecar, { force: true })
+        await transcriptStorage().remove(this.file)
+        await transcriptStorage().remove(this.sidecar)
       } finally { this.resetting = false }
       // A fresh file: an earlier stop no longer describes it.
       this.state = 'ok'
@@ -196,12 +194,12 @@ export class TranscriptMirrorIO {
 
   protected async writeSidecar(): Promise<void> {
     if (!this.cursor) return
-    const st = await fsp.stat(this.file).catch(() => null)
-    const body: Sidecar = { v: 3, ...this.cursor, ...(st ? { size: st.size } : {}) }
+    const size = await transcriptStorage().size(this.file).catch(() => null)
+    const body: Sidecar = { v: 3, ...this.cursor, ...(size !== null ? { size } : {}) }
     // Write-then-rename: a torn sidecar would be read as a valid cursor and send
     // us asking for the wrong offset.
     const tmp = `${this.sidecar}.tmp`
-    await fsp.writeFile(tmp, JSON.stringify(body), 'utf8')
-    await fsp.rename(tmp, this.sidecar)
+    await transcriptStorage().writeText(tmp, JSON.stringify(body))
+    await transcriptStorage().rename(tmp, this.sidecar)
   }
 }

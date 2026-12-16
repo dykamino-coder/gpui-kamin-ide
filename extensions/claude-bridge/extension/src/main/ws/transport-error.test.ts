@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { normalizeConnectionTransition } from '../../incident-diagnostics'
-import { socketError } from './transport-error'
+import { socketError } from '@kamin/bridge-client/session/transport-failure'
 
 it.each([
   ['ECONNREFUSED', 'refused'], ['ECONNRESET', 'reset'], ['ENOTFOUND', 'dns'],

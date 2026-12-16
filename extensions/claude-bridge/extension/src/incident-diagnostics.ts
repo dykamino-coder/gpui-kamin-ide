@@ -2,10 +2,10 @@ import { createHmac, randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
-import type { IdentityAction, IdentityReason } from '@kamin/bridge-client'
+import type { IdentityAction, IdentityReason } from '@kamin/bridge-client/host'
 import { RollingLogWriter } from "../../../../src/kamin-host/rolling-log.js"
 import type { SafeInvokeBoundary } from './invoke-diagnostics'
-import { conversationRef } from './main/ws/conversation-ref'
+import { conversationRef } from '@kamin/bridge-client/node'
 import { knownFailure, type TransportFailure } from '../../webview/shared/transport-failure'
 const MAX_TRACKED_TABS = 256
 const MAX_TRACKED_RENDERERS = 16

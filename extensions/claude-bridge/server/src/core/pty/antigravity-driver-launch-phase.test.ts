@@ -1,4 +1,4 @@
-import { start, signIn } from './antigravity-test-driver'
+import { start, signIn } from './antigravity-test-driver.test-support'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ANTIGRAVITY_SETUP_UNFINISHED } from './antigravity-start'
 import { launchPhaseOf, launchRefusal, setFirstPromptLimitForTests } from './launch-phase'

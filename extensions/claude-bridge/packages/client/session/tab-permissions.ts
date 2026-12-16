@@ -1,18 +1,18 @@
-import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, workspacePermission as workspaceMode, type PermissionSelection } from './permission-policy'
-import type { PolicyMessage as ClientMessage } from './tab-ports'
-import type { AgentEngine, AgentEngineInfo } from './engine-description'
-import type { ConnectionConfig, PermissionState as TabInfo, WorkspacePermissionMode } from './tab-types'
-import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
-import type { PermissionDecision } from './permission-policy'
+import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, workspacePermission as workspaceMode, type PermissionSelection } from './permission-policy.js'
+import type { PolicyMessage as ClientMessage } from './tab-ports.js'
+import type { AgentEngine, AgentEngineInfo } from './engine-description.js'
+import type { ConnectionConfig, PermissionState as TabInfo, WorkspacePermissionMode } from './tab-types.js'
+import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync.js'
+import type { PermissionDecision } from './permission-policy.js'
 interface PendingMcpExecution {
   finishPermissionHook?: (ask: boolean, reason?: string) => void
   finishTaskHook?: (allowed: boolean, reason?: string) => void
 }
 type PendingPermissionDecision = PermissionDecision | 'cancelled' | 'disconnected'
-import { noteClaudePermissions, noteCollaboration } from './tab-permission-events'
-import type { StartFields, TabPort } from './tab-ports'
-export { DEFAULT_WORKSPACE_PERMISSION, nativePermission, workspacePermission as workspaceMode } from './permission-policy'
-export type { PermissionSelection } from './permission-policy'
+import { noteClaudePermissions, noteCollaboration } from './tab-permission-events.js'
+import type { StartFields, TabPort } from './tab-ports.js'
+export { DEFAULT_WORKSPACE_PERMISSION, nativePermission, workspacePermission as workspaceMode } from './permission-policy.js'
+export type { PermissionSelection } from './permission-policy.js'
 type PermissionMode = WorkspacePermissionMode
 export interface PermissionHost {
   port: TabPort

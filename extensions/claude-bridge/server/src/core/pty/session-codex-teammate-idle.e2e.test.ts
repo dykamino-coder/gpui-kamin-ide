@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createChat, port, say } from './session-codex-fixture'
+import { createChat, port, say } from './session-codex-fixture.test-support'
 import { Client } from '../../../test-support/session-client'
 
 it('relays a Codex child status once through the session socket', async () => {

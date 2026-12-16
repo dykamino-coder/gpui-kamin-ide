@@ -1,5 +1,5 @@
-import type { AgentEngine } from './engine-description'
-import type { ChatPermissionPolicy } from './permission-policy'
+import type { AgentEngine } from './engine-description.js'
+import type { ChatPermissionPolicy } from './permission-policy.js'
 export interface ConnectionConfig {
   serverUrl: string
   token: string
@@ -10,8 +10,8 @@ export interface ConnectionConfig {
   whisperToken?: string
   whisperModel?: string
   /** Engine of a NEW chat in this tab (absent → Claude). */
-  engine?: AgentEngine
-  effort?: string
+  engine?: AgentEngine | undefined
+  effort?: string | undefined
   /** Model the new chat should start on (a GPT id for a codex chat). */
   model?: string
 }
@@ -23,5 +23,5 @@ export interface PermissionState {
     requested?: string
     reason?: string
   }
-  codexCollaboration?: import('./collaboration').CollaborationState
+  codexCollaboration?: import('./collaboration.js').CollaborationState
 }

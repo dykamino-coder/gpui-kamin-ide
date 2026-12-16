@@ -1,7 +1,7 @@
 // SessionCore and ConfigHandshake for a host with its own views: the protocol
 // decisions are the core's, the host only records what it is asked to show.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ConfigHandshake, SESSION_TAKEN_CLOSE_CODE, SessionCore, type CoreHost } from '../index.js'
+import { ConfigHandshake, SESSION_TAKEN_CLOSE_CODE, SessionCore, type CoreHost } from '../host.js'
 import { fakeSockets, type FakeSocket } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
