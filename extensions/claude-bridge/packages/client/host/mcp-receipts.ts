@@ -1,7 +1,7 @@
 // The receipts of the durable task executor and the store they live in. A
 // receipt is published once, exclusively, under a key of (owner, request id).
 import { EXECUTOR_LIMITS } from './mcp-pipeline.js'
-import { utf8Length } from './mcp-results.js'
+import { utf8Length } from '../session/mcp-results.js'
 import type { McpOutcome } from './mcp-types.js'
 
 /** Durable files of one journal directory (names only, never paths). */

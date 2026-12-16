@@ -11,6 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ts = createRequire(path.join(root, '..', '..', 'extension', 'package.json'))('typescript') as typeof import('typescript')
 
 const PUBLIC = [
+  'ActionRefusal',
   'BridgeSession',
   'BridgeSessionOptions',
   'CHANGED_WARNING',
@@ -23,6 +24,7 @@ const PUBLIC = [
   'INVALID_TOKEN_NOTICE',
   'NOT_FOUND_NOTICE',
   'RECONNECTING_REFUSAL',
+  'RETURNED_BY_ESCAPE',
   'SegmentIndex',
   'SessionConversation',
   'SessionHistory',
@@ -33,6 +35,8 @@ const PUBLIC = [
   'SocketFactory',
   'SocketListener',
   'SubmissionUpdate',
+  'ToolCallContext',
+  'ToolCallHandler',
   'Unsubscribe',
   'WebSocketConstructor',
   'WebSocketLike',
@@ -64,7 +68,7 @@ it('exports exactly the public contract, version 2', { timeout: 60_000 }, () => 
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
-  expect(CLIENT_API_VERSION).toBe(2)
+  expect(CLIENT_API_VERSION).toBe(3)
 })
 
 it('keeps host and Node modules out of the public import graph', { timeout: 60_000 }, () => {
