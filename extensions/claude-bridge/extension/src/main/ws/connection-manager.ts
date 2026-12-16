@@ -57,7 +57,7 @@ import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { TranscriptMirror } from './transcript-mirror'
-import { nextState, peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
+import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 
 /** How much of the local copy is painted before the network answers. The chat
@@ -576,7 +576,6 @@ export class ConnectionManager {
     return this.identityHold !== null
   }
 
-
   /**
    * Initiate WebSocket connection to server. On open, sends session:create
    * with auth token (or session:resume when we have a previous conversationId).
@@ -613,6 +612,7 @@ export class ConnectionManager {
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
       mayRedial: () => !!this.config.token,
+      terminal: terminalClose,
       tick: () => this.announceExecutor(),
       showHeld: (error) => this.setState({ status: 'error', error }),
       showParked: (identityHeld) =>
@@ -1612,7 +1612,6 @@ export class ConnectionManager {
         id,
       })
   }
-
 
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return

@@ -96,16 +96,15 @@ it('disconnect ends every session and then resets their delivery state', () => {
   expect(tabs.disconnectAll.mock.invocationCallOrder[0]).toBeLessThan(forgetDeliverySessions.mock.invocationCallOrder[0])
 })
 
-it.each(['tab:create', 'session:resume', 'connect'])('%s only persists connection changes', async channel => {
+it.each(['tab:create', 'session:resume', 'connect'])('%s keeps the tab connection to the tab, never saving it', async channel => {
   const { call, configStore, stored } = setup()
-  const open = (patch = {}) => call(channel, { ...stored(), conversationId: 'c1', ...patch })
+  const saved = stored()
+  const open = (patch = {}) => call(channel, { ...saved, conversationId: 'c1', ...patch })
   await open()
-  expect(configStore.set).not.toHaveBeenCalled()
   await open({ token: 'other' })
   await open({ serverUrl: 'ws://another' })
-  await open()
-  expect(configStore.set).toHaveBeenCalledTimes(2)
-  expect(stored()).toEqual({ token: 'other', serverUrl: 'ws://another' })
+  expect(configStore.set).not.toHaveBeenCalled()
+  expect(stored()).toEqual(saved)
 })
 
 it.each(['tab:create', 'session:resume'])('%s validates the tab id before changing accounts', async channel => {
@@ -144,11 +143,11 @@ describe('tab:create', () => {
     expect(stored()).toEqual({ serverUrl: 'ws://127.0.0.1:3462', token: 'stored-token' })
   })
 
-  it('opens a tab and stores a complete config', () => {
+  it('opens a tab with a complete config and keeps the saved one', () => {
     const { create, tabs, stored } = setup()
     expect(create({ serverUrl: 'ws://bridge:3456', token: 'new-token', cwd: '' })).toBe('tab-1')
-    expect(tabs.createTab).toHaveBeenCalledTimes(1)
-    expect(stored()).toMatchObject({ serverUrl: 'ws://bridge:3456', token: 'new-token' })
+    expect(tabs.createTab).toHaveBeenCalledWith(expect.objectContaining({ serverUrl: 'ws://bridge:3456', token: 'new-token' }), {})
+    expect(stored()).toEqual({ serverUrl: 'ws://127.0.0.1:3462', token: 'stored-token' })
   })
 
   it('names the missing field', () => {
@@ -194,11 +193,11 @@ describe('session:resume and the legacy connect', () => {
     expect(stored()).toEqual(kept)
   })
 
-  it('resume with a complete config opens the conversation and stores it', async () => {
+  it('resume with a complete config opens the conversation and keeps the saved one', async () => {
     const { call, tabs, stored } = setup()
     await expect(call('session:resume', { serverUrl: 'ws://bridge:3456', token: 'new-token', conversationId: 'c1' })).resolves.toBe('tab-2')
-    expect(tabs.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1' }), {})
-    expect(stored()).toMatchObject({ serverUrl: 'ws://bridge:3456', token: 'new-token' })
+    expect(tabs.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1', token: 'new-token' }), {})
+    expect(stored()).toEqual({ serverUrl: 'ws://127.0.0.1:3462', token: 'stored-token' })
   })
 
   it('a partial legacy connect changes nothing', () => {
