@@ -21,14 +21,13 @@ import fs from 'fs'
 import { randomUUID } from 'node:crypto'
 import path from 'path'
 import WebSocket from 'ws'
-import { historyModel } from '../../../../server/src/shared/model-label'
 import type { HistoryRange } from '../../../../webview/shared/history-range'
 import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 import { isChatStoredEntry } from '../../shared/chat-stored-entries'
-import { cachePosition, cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
+import { cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { recentToolUsage } from '../../shared/recent-tool-usage'
 import { SessionTodos } from '../../shared/session-todos'
@@ -71,6 +70,7 @@ import { SessionHelpSnapshots } from './session-help-snapshots'
 import { SessionIdleTracker } from './session-idle-tracker'
 import { relayQuestions, sessionSocket } from './session-socket'
 import { SubagentCache } from './subagent-cache'
+import { TabEngine } from './tab-engine'
 import type { PermissionSelection } from './tab-permissions'
 import { TabPermissions } from './tab-permissions'
 import { TerminalDrawnRelay } from './terminal-drawn-relay'
@@ -144,6 +144,7 @@ export interface DeletionResult {
 const DELETION_TIMEOUT_MS = 60_000
 
 export class ConnectionManager {
+  private readonly tabEngine: TabEngine
   private readonly permissions: TabPermissions
   private readonly frameIdentity = new FrameIdentity()
   private disposed = false
@@ -357,16 +358,17 @@ export class ConnectionManager {
   set permissionChoice(value: TabPermissions['permissionChoice']) { this.permissions.permissionChoice = value }
   private get permissionResetNotice(): TabPermissions['permissionResetNotice'] { return this.permissions.permissionResetNotice }
   private set permissionResetNotice(value: TabPermissions['permissionResetNotice']) { this.permissions.permissionResetNotice = value }
-  private get appliedPermissionChoice(): TabPermissions['appliedPermissionChoice'] { return this.permissions.appliedPermissionChoice }
-  private set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
+  get appliedPermissionChoice(): TabPermissions['appliedPermissionChoice'] { return this.permissions.appliedPermissionChoice }
+  set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
   private readonly activity = new SessionActivity()
   private hibernating = false
   private permissionManager = new PermissionManager()
 
   private tabId: string
-  /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
-  private lastModel: string | null = null
-  lastEffort: string | null = null
+  get lastModel(): TabEngine['lastModel'] { return this.tabEngine.lastModel }
+  set lastModel(value: TabEngine['lastModel']) { this.tabEngine.lastModel = value }
+  get lastEffort(): TabEngine['lastEffort'] { return this.tabEngine.lastEffort }
+  set lastEffort(value: TabEngine['lastEffort']) { this.tabEngine.lastEffort = value }
   private settingsDir: string | null = null
   /** The transcript download of this connection (one at a time, by transfer id). */
   private readonly download = new TranscriptDownload(
@@ -392,8 +394,6 @@ export class ConnectionManager {
     restoredSelection?: unknown,
   ) {
     this.config = config
-    this.engine = config.engine
-    this.pendingModel = config.model ?? null
     this.window = window
     this.tabId = tabId
     this.permissions = new TabPermissions({
@@ -405,6 +405,16 @@ export class ConnectionManager {
       workspaceChanged: mode => ConnectionManager.onWorkspacePermission?.(this.tabId, mode),
       infoChanged: () => ConnectionManager.onSessionInfo?.(this.tabId),
     }, config, restoredPermission, restoredSelection)
+    const manager = this
+    this.tabEngine = new TabEngine({
+      port: this.permissions.host.port, permissions: this.permissions,
+      get config() { return manager.config }, set config(value) { manager.config = value },
+      authenticated: () => this.state.status === 'authenticated', socketOpen: () => this.ws?.readyState === WebSocket.OPEN,
+      identityHeld: () => !!this.identityHold, pendingNewConversation: () => this.pendingNewConversation,
+      conversationId: () => this.conversationId, engines: () => ConnectionManager.engines,
+      basePrompt: () => ConnectionManager.getBasePrompt?.(this.config.cwd), entries: () => this.cachedJsonlEntries,
+      infoChanged: (effort, model) => ConnectionManager.onSessionInfo?.(this.tabId, effort, model),
+    }, config)
     this.commands = new ClientCommands(
       tabId,
       (event, value) => window.webContents.send(event, tabId, value),
@@ -421,16 +431,12 @@ export class ConnectionManager {
       ConnectionManager.onSessionIdle?.(this.tabId, rawTitle)
     })
   }
-
-  /** Requested engine of a new chat, replaced by the server's answer. */
-  private engine: AgentEngine | undefined
-  /** Model the tab asked for, applied once after the first session:created. */
-  private pendingModel: string | null = null
-  /** Last model chosen in this chat. A chat without a conversation yet has
-   *  nothing on the server that remembers it: after a server restart the next
-   *  session:create came back on the default model (Sonnet picked, Opus back).
-   *  It is re-applied to every fresh session:create of this tab. */
-  private chosenModel: string | null = null
+  get engine(): TabEngine['engine'] { return this.tabEngine.engine }
+  set engine(value: TabEngine['engine']) { this.tabEngine.engine = value }
+  get pendingModel(): TabEngine['pendingModel'] { return this.tabEngine.pendingModel }
+  set pendingModel(value: TabEngine['pendingModel']) { this.tabEngine.pendingModel = value }
+  get chosenModel(): TabEngine['chosenModel'] { return this.tabEngine.chosenModel }
+  set chosenModel(value: TabEngine['chosenModel']) { this.tabEngine.chosenModel = value }
 
   private rendererMuted = false
   private rendererShown = false
@@ -447,10 +453,7 @@ export class ConnectionManager {
     if (returning && behind) this.replayJsonlToRenderer()
     else if (returning) for (const entry of withheld) this.window.webContents.send('streaming-entry', this.tabId, entry)
   }
-
-  getLastModel(): string | null {
-    return this.lastModel ?? historyModel(this.cachedJsonlEntries, this.getEngine(), cachePosition) ?? null
-  }
+  getLastModel(): string | null { return this.tabEngine.getLastModel() }
   getTabId(): string {
     return this.tabId
   }
@@ -1472,147 +1475,28 @@ export class ConnectionManager {
     }
     return 'answered'
   }
-
-  // This tab's latest explicit pick until launch confirms it or a live socket accepts it.
-  private unsentEffort?: string
-
-  changeEffort(effort: string): boolean {
-    if (this.identityHold || this.pendingNewConversation || this.switchUndo) return false
-    const sent = this.state.status === 'authenticated' && this.trySend({ type: 'session:change-effort', effort })
-    this.unsentEffort = sent ? undefined : effort
-    return true
-  }
-
-  /** A different engine continues this conversation in the same tab. */
-  changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
-    const engine = picked ?? this.getEngine()
-    const switching = engine !== this.getEngine()
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    const common = { model, ...(basePrompt !== undefined ? { basePrompt } : {}) }
-    const sent = this.state.status === 'authenticated' && this.trySend(switching
-      ? { type: 'session:switch-engine', ...common, engine, ...(shownTurn === undefined ? {} : { shownTurn }) }
-      : { type: 'session:change-model', ...common })
-    if (!sent) {
-      this.unsentPick = { model, picked, shownTurn }
-      return
-    }
-    this.unsentPick = null
-    if (switching) {
-      this.unsentEffort = undefined
-      this.switchUndo ??= { engine: this.config.engine, chosenModel: this.chosenModel }
-      this.config = { ...this.config, engine }
-    }
-    this.chosenModel = model
-  }
-
-  /** An explicit pick made offline, distinct from the restored launch default. */
-  private unsentPick: { model: string; picked?: AgentEngine; shownTurn?: unknown } | null = null
-
-  /** Push updated standing instructions (Base Prompt) to a live session. */
-  updateBasePrompt(): void {
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    if (basePrompt === undefined || this.ws?.readyState !== WebSocket.OPEN) return
-    this.send({ type: 'session:update-base-prompt', basePrompt })
-  }
-
-  /** What a pending engine switch changed in the tab; a refusal restores it. */
-  private switchUndo: {
-    engine: AgentEngine | undefined
-    chosenModel: string | null
-  } | null = null
-
-  /** The server reported the switch: done, or refused (the chat stays on its engine). */
-  private settleEngineSwitch(ok: boolean): void {
-    const undo = this.switchUndo
-    this.switchUndo = null
-    if (ok || !undo) return
-    this.config = { ...this.config, engine: undo.engine }
-    this.chosenModel = undo.chosenModel
-  }
-
-  /** The chat's agent: the tab's request until the server reports the real one. */
-  getEngine(): AgentEngine {
-    return this.engine ?? LEGACY_ENGINE
-  }
+  get unsentEffort(): TabEngine['unsentEffort'] { return this.tabEngine.unsentEffort }
+  set unsentEffort(value: TabEngine['unsentEffort']) { this.tabEngine.unsentEffort = value }
+  changeEffort(effort: string): boolean { return this.tabEngine.changeEffort(effort) }
+  changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { return this.tabEngine.changeModel(model, picked, shownTurn) }
+  get unsentPick(): TabEngine['unsentPick'] { return this.tabEngine.unsentPick }
+  set unsentPick(value: TabEngine['unsentPick']) { this.tabEngine.unsentPick = value }
+  updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
+  get switchUndo(): TabEngine['switchUndo'] { return this.tabEngine.switchUndo }
+  set switchUndo(value: TabEngine['switchUndo']) { this.tabEngine.switchUndo = value }
+  private settleEngineSwitch(ok: boolean): void { return this.tabEngine.settleEngineSwitch(ok) }
+  getEngine(): AgentEngine { return this.tabEngine.getEngine() }
 
   /** The registered engines as the server last described them (agent:preferences). */
   static engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
-
-  hasConsole(): boolean {
-    const id = this.getEngine()
-    return (
-      (ConnectionManager.engines.find((info) => info.id === id)?.hasConsole ??
-        KNOWN_ENGINES.find((info) => info.id === id)?.hasConsole) === true
-    )
-  }
-
-  /** Where the chat's modes come from, by its engine's description. */
-  private engineModes(): AgentEngineInfo['modes'] {
-    const id = this.getEngine()
-    return ConnectionManager.engines.find(info => info.id === id)?.modes
-      ?? KNOWN_ENGINES.find(info => info.id === id)?.modes ?? 'session'
-  }
-
-  /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
-  requestCodexModels(): void {
-    this.send({ type: 'codex:models' })
-  }
-
-  /** An engine's model list from its server driver (reply: engine:models).
-   *  False when this chat has no socket to ask on (a dormant chat); `hold`
-   *  then keeps the request for the session this chat is attaching to. */
-  requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean {
-    const sent = this.trySend({
-      type: 'engine:models',
-      engine,
-      ...(preferences ? { preferences: true } : {}),
-    })
-    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true)
-    return sent
-  }
-
-  /** Model lists asked for while this chat had no socket (engine → preferences). */
-  private heldModelLists = new Map<AgentEngine, boolean>()
-
-  /** The user's main agent for new chats; the server stores it per token. */
-  setDefaultEngine(engine: AgentEngine): void {
-    this.send({ type: 'agent:set-default-engine', engine })
-  }
-
-  /** Replay only offline picks. Replaying a stored model live changes CLI defaults. */
-  private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void {
-    const requested = this.config.engine
-    const sameEngine = !engine || !requested || engine === requested
-    if (engine && engine !== this.engine) {
-      if (this.engine) {
-        this.unsentEffort = undefined
-        this.config = { ...this.config, effort: undefined }
-      }
-      this.lastModel = this.lastEffort = null
-      this.claudePermissions = undefined
-      this.codexCollaboration = undefined
-      this.appliedPermissionChoice = undefined
-    }
-    if (engine) {
-      this.engine = engine
-      if (!this.switchUndo && engine !== requested) {
-        if (!sameEngine) this.chosenModel = null
-        this.config = { ...this.config, engine }
-      }
-    }
-    const lists = [...this.heldModelLists]
-    this.heldModelLists.clear()
-    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences)
-    // A reconnect before the first turn creates another empty session.
-    // Keep a confirmed launch pick, without overwriting a later menu choice.
-    if (sameEngine && !this.conversationId && model === this.pendingModel) this.chosenModel ??= model
-    this.pendingModel = null
-    const pick = this.unsentPick
-    this.unsentPick = null
-    if (!pick) return
-    const otherEngine = !!pick.picked && pick.picked !== this.getEngine()
-    if (otherEngine || (sameEngine && model !== pick.model)) this.changeModel(pick.model, pick.picked, pick.shownTurn)
-  }
+  hasConsole(): boolean { return this.tabEngine.hasConsole() }
+  private engineModes(): AgentEngineInfo['modes'] { return this.tabEngine.engineModes() }
+  requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
+  requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean { return this.tabEngine.requestEngineModels(engine, preferences, hold) }
+  get heldModelLists(): TabEngine['heldModelLists'] { return this.tabEngine.heldModelLists }
+  set heldModelLists(value: TabEngine['heldModelLists']) { this.tabEngine.heldModelLists = value }
+  setDefaultEngine(engine: AgentEngine): void { return this.tabEngine.setDefaultEngine(engine) }
+  private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void { return this.tabEngine.noteSessionEngine(engine, model) }
 
   /** Resume a previous session by conversationId. */
   resume(conversationId: string): void {
@@ -2100,18 +1984,7 @@ export class ConnectionManager {
       },
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
       notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
-      notifySessionInfo: (effort, model) => {
-        // Снимок для claude-bridge.getSessionInfo (тест-команды).
-        if (effort) this.lastEffort = effort
-        // The server queues changes at its CLI startup gate. Send before
-        // notifyAuthenticated drains the user's first message into that gate.
-        if (this.unsentEffort && (msg.type === 'session:created' || msg.type === 'session:started')) {
-          if (this.unsentEffort === effort) this.unsentEffort = undefined
-          else this.changeEffort(this.unsentEffort)
-        }
-        if (model) this.lastModel = model
-        ConnectionManager.onSessionInfo?.(this.tabId, effort, model)
-      },
+      notifySessionInfo: (effort, model) => this.tabEngine.noteSessionInfo(effort, model, msg),
       notifyTreeUpdate: (tree) => {
         ConnectionManager.lastTree = tree
         this.window.webContents.send('tree-update', ConnectionManager.currentTree())
