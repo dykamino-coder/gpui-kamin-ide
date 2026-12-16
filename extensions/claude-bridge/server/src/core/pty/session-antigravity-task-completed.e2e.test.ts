@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { chat, success, upload } from './session-antigravity-fixture'
+import { chat, success, upload } from './session-antigravity-fixture.test-support'
 
 it('checks identified Antigravity tasks against the confirmed client list before replacing it', async () => {
   await upload('tok-a', 'user', {
