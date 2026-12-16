@@ -15,10 +15,8 @@
 // same connection — no reconnect, no respawn.
 //
 // Lifecycle contract (see the INC-2026-0042 research boundary):
-// - at most ONE stream per session: a new GET replaces (closes) the previous
-//   one, so a notification is never broadcast on several streams (spec) and
-//   resources stay bounded across client reconnects;
-// - streams are keyed by the authenticated session id only — no cross-session
+// - at most ONE stream per MCP client of a session (mcp-tool-streams.ts);
+// - streams are keyed by the authenticated session id — no cross-session
 //   delivery;
 // - the outgoing queue is bounded. `list_changed` carries no payload and the
 //   CLI always re-reads the CURRENT snapshot, so any number of changes that
@@ -26,10 +24,7 @@
 //   the reader pulls again. A reader that stays full across several keepalive
 //   ticks is treated as stalled: the stream is closed with a warning and its
 //   unsent change is kept as the pending flag below;
-// - a change while no stream is attached (CLI between reconnects) is kept as a
-//   single pending flag per session and flushed when the next stream opens;
-//   the set of pending sessions is capped, and every session terminal path
-//   (exit/finalize, destroy, restart, shutdown) forgets the flag;
+// - a change while a client has no stream is kept as a pending flag;
 // - the stream ends when the request is aborted, when keepalive finds the
 //   session gone, or on teardown.
 // Only the tools catalog is announced: resources/prompts keep their old
@@ -39,6 +34,25 @@
 
 import { debugLog, warnLog } from '../logging'
 import type { ToolDefinition } from '../types/pty'
+import {
+  addStream,
+  markPending,
+  notifyToolListChanged,
+  removeStream,
+  replaceStream,
+  takePending,
+  type NotificationStream,
+} from './mcp-tool-streams'
+export {
+  MAX_PENDING_SESSIONS,
+  closeToolNotificationStream,
+  hasPendingToolNotification,
+  hasToolNotificationStream,
+  notifyTaskChanged,
+  notifyToolListChanged,
+  pendingToolNotificationCount,
+  type NotifyResult,
+} from './mcp-tool-streams'
 
 export const KEEPALIVE_MS = 25_000
 /** Frames the stream may hold for a slow reader (headers flush + one change +
@@ -48,10 +62,6 @@ export const STREAM_QUEUE_FRAMES = 4
 /** Consecutive keepalive ticks with a full queue before the reader counts as
  *  stalled and the stream is closed. */
 export const STALLED_KEEPALIVE_TICKS = 3
-/** Upper bound on sessions holding an undelivered flag without a stream. Only
- *  live sessions add to it and every terminal path removes them, so the cap is
- *  a guard against a missed cleanup, not a normal limit. */
-export const MAX_PENDING_SESSIONS = 1024
 const encoder = new TextEncoder()
 
 export interface DeliveryFrame {
@@ -87,20 +97,6 @@ export function deliveredByteStream(source: ReadableStream<DeliveryFrame>): Read
 }
 
 export const TOOLS_LIST_CHANGED = 'notifications/tools/list_changed'
-
-/** Outcome of one change announcement. */
-export type NotifyResult = 'sent' | 'coalesced' | 'pending' | 'dropped'
-
-interface NotificationStream {
-  readonly id: number
-  /** Announce a change: send now if the reader has room, else coalesce. */
-  notify(): 'sent' | 'coalesced' | 'closed'
-  task(task: Record<string, unknown>, delivered?: () => Promise<void>): void
-  close(): void
-}
-
-const streams = new Map<string, NotificationStream>()
-const pending = new Set<string>()
 let nextStreamId = 1
 
 function frame(message: unknown): string {
@@ -111,33 +107,20 @@ const LIST_CHANGED_FRAME = encoder.encode(frame({ jsonrpc: '2.0', method: TOOLS_
 const OPEN_FRAME = encoder.encode(': open\n\n')
 const KEEPALIVE_FRAME = encoder.encode(': keepalive\n\n')
 
-function markPending(sessionId: string, reason: string): 'pending' | 'dropped' {
-  if (pending.has(sessionId)) return 'pending'
-  if (pending.size >= MAX_PENDING_SESSIONS) {
-    warnLog('MCP tools/list_changed dropped: pending cap reached', {
-      sessionId,
-      reason,
-      cap: MAX_PENDING_SESSIONS,
-    })
-    return 'dropped'
-  }
-  pending.add(sessionId)
-  return 'pending'
-}
-
 /**
- * Open the session's server→client SSE stream. Replaces any earlier stream of
- * the same session. `isAlive` is checked on every keepalive so a stream never
- * outlives its session even if the teardown hook is missed; `signal` (the
- * request's abort signal) ends it as soon as the client goes away.
+ * Open the server→client SSE stream of one MCP client of the session. Replaces
+ * any earlier stream of the same client. `isAlive` is checked on every keepalive
+ * so a stream never outlives its session even if the teardown hook is missed;
+ * `signal` (the request's abort signal) ends it as soon as the client goes away.
  */
 export function openToolNotificationStream(
   sessionId: string,
   isAlive: () => boolean,
   signal?: AbortSignal,
   subscription?: { id: string | number; toolsListChanged: boolean; taskIds?: string[] },
+  client = '',
 ): Response {
-  streams.get(sessionId)?.close()
+  replaceStream(sessionId, client)
 
   const listFrame = subscription
     ? encoder.encode(
@@ -178,10 +161,10 @@ export function openToolNotificationStream(
     if (timer) clearInterval(timer)
     timer = null
     signal?.removeEventListener('abort', onAbort)
-    if (streams.get(sessionId)?.id === id) streams.delete(sessionId)
+    removeStream(sessionId, client, id)
     if (dirty) {
       dirty = false
-      markPending(sessionId, 'stream-closed')
+      markPending(sessionId, client, 'stream-closed')
     }
   }
   function finish(reason: string): void {
@@ -254,7 +237,7 @@ export function openToolNotificationStream(
               )
             : OPEN_FRAME,
         )
-        if (pending.delete(sessionId) && (!subscription || subscription.toolsListChanged)) dirty = true
+        if (takePending(sessionId, client) && (!subscription || subscription.toolsListChanged)) dirty = true
         if (dirty && offer(listFrame)) dirty = false
         timer = setInterval(() => {
           if (!isAlive()) {
@@ -295,8 +278,8 @@ export function openToolNotificationStream(
     if (signal.aborted) queueMicrotask(onAbort)
     else signal.addEventListener('abort', onAbort, { once: true })
   }
-  streams.set(sessionId, handle)
-  debugLog('MCP notification stream opened', { sessionId, streamId: id })
+  addStream(sessionId, client, handle)
+  debugLog('MCP notification stream opened', { sessionId, streamId: id, client })
 
   return new Response(deliveredByteStream(body), {
     status: 200,
@@ -308,47 +291,6 @@ export function openToolNotificationStream(
       ...(!subscription ? { 'Mcp-Session-Id': sessionId } : {}),
     },
   })
-}
-
-/** Announce `notifications/tools/list_changed` to the session's CLI:
- *  `sent` — written to the live stream; `coalesced` — the reader is behind and
- *  already owes one notification; `pending` — no stream, flushed when the next
- *  one opens; `dropped` — no stream and the pending cap is reached (logged). */
-export function notifyTaskChanged(
-  sessionId: string,
-  task: Record<string, unknown>,
-  delivered?: () => Promise<void>,
-): void {
-  streams.get(sessionId)?.task(task, delivered)
-}
-
-export function notifyToolListChanged(sessionId: string): NotifyResult {
-  const result = streams.get(sessionId)?.notify()
-  if (result === 'sent' || result === 'coalesced') {
-    pending.delete(sessionId)
-    return result
-  }
-  return markPending(sessionId, 'no-stream')
-}
-
-/** Close the stream and forget pending state. Every session terminal path
- *  calls it: destroy, exit/finalize, restart and shutdown. */
-export function closeToolNotificationStream(sessionId: string): void {
-  streams.get(sessionId)?.close()
-  pending.delete(sessionId)
-}
-
-export function hasToolNotificationStream(sessionId: string): boolean {
-  return streams.has(sessionId)
-}
-
-export function hasPendingToolNotification(sessionId: string): boolean {
-  return pending.has(sessionId)
-}
-
-/** Diagnostics/tests: number of sessions holding an undelivered flag. */
-export function pendingToolNotificationCount(): number {
-  return pending.size
 }
 
 /** Semantic catalog identity: names, descriptions and schemas, order-free. */

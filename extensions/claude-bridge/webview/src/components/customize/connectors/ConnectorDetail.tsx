@@ -35,12 +35,10 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         <div class={styles.header}>
           <h2>User Tools (built-in)</h2>
           <div class={styles.meta}>
-            <span class={styles.badge}>Built-in</span>
             <span>{BUILTIN_TOOLS.length} tools via MCP</span>
           </div>
         </div>
         <div class={styles.section}>
-          <h3>Tools</h3>
           <div class={styles.toolsGrid}>
             {[...BUILTIN_TOOLS].sort((a, b) => a.localeCompare(b)).map((t) => <ConnectorToolItem key={t} name={t} />)}
           </div>

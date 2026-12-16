@@ -21,6 +21,9 @@ const tools = (id: string, s: number, name = 'Read', input: unknown = { file_pat
 const say = (id: string, s: number, text: string): JsonlEntryData => ({
   type: 'assistant', uuid: id, timestamp: at(s), message: { role: 'assistant', content: [{ type: 'text', text }] },
 })
+const think = (id: string, s: number): JsonlEntryData => ({
+  type: 'assistant', uuid: id, timestamp: at(s), message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm' }] },
+})
 const keys = (rows: JsonlEntryData[]): string[] => rows.map((r) => (isTurnSteps(r) ? `[${r._stepEntries.map((s) => s.uuid).join(',')}]` : String(r.uuid)))
 
 describe('turn steps fold', () => {
@@ -106,6 +109,18 @@ describe('turn steps fold', () => {
     const rows = [prompt('p', 0), ...Array.from({ length: 50 }, (_, k) => say(`r${k}`, k + 1, `Record ${k}`))]
     expect(foldTurnSteps(rows, { working: true }).rows).toBe(rows)
     expect(foldTurnSteps(rows.slice(1), { working: true }).rows).toEqual(rows.slice(1))
+  })
+
+  it('folds the thinking of a turn without tool calls, live while it runs, and keeps its prose out', () => {
+    const rows = [prompt('p', 0), think('t1', 3), say('n', 4, 'Let me see.'), think('t2', 9), say('ans', 20, 'Answer.')]
+    const done = foldTurnSteps(rows, { working: false }).rows
+    expect(keys(done)).toEqual(['p', '[t1,n,t2]', 'ans'])
+    expect((done[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 2, running: false, endMs: Date.parse(at(20)) })
+    const live = foldTurnSteps(rows.slice(0, 2), { working: true }).rows
+    expect(keys(live)).toEqual(['p', '[t1]'])
+    expect((live[1] as TurnStepsEntry)._turnSteps).toMatchObject({ running: true, current: 'thinking' })
+    // The answer that follows the thinking is never folded, running or not.
+    expect(keys(foldTurnSteps(rows.slice(0, 3), { working: true }).rows)).toEqual(['p', '[t1]', 'n'])
   })
 
   it('gives no time when the prompt has no timestamp', () => {

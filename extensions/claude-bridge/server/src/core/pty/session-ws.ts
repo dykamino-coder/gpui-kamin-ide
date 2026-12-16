@@ -25,6 +25,7 @@ import {
   retainClaudeMode,
 } from './claude-permissions'
 import { engineModeChangeBlocker, retainEngineMode, selectedEngineMode } from './permission-modes'
+import { changeClaudeModeInPlace } from './claude-mode-switch'
 import {
   acceptCommandReport,
   runningShellCount,
@@ -756,16 +757,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           await wake(true)
           return
         }
-        if (!isClaudeMode(msg.mode)) {
-          publishClaudePermissions(session, 'Select the requested mode in the native Console.')
-          return
-        }
+        if (!isClaudeMode(msg.mode))
+          return publishClaudePermissions(session, 'Select the requested mode in the native Console.')
+        // In the running CLI when its own mode cycle reaches the pick
+        // (claude-mode-switch.ts); otherwise a restart on its conversation.
+        if (await changeClaudeModeInPlace(session, msg.mode)) return
         const pristineId = pristineClaudeChatId(session)
         const reason = permissionChangeBlocker(session, pristineId)
-        if (reason) {
-          publishClaudePermissions(session, reason)
-          return
-        }
+        if (reason) return publishClaudePermissions(session, reason)
         try {
           retainClaudeMode(session, msg.mode)
           session.launchConfig = {
