@@ -25,7 +25,7 @@ import {
 } from '@kamin/bridge-client/host'
 import { closeResumeChoice, offerResumeChoice } from './resume-notice'
 import { ReconnectResync } from '@kamin/bridge-client/host'
-import { hostStartFields } from './session-start-fields'
+import { hostStartFields } from '@kamin/bridge-client/host'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
 // The local-disk storage of this host's transcript copies and downloads.
 import '@kamin/bridge-client/node'
@@ -68,9 +68,9 @@ import {
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { MCP_RESULT_LIMITS, McpResultOutbox, type McpOutcome } from './mcp-result-outbox'
 import { McpTaskExecutor } from '@kamin/bridge-client/host'
-import { RefusalRestores, type RefusalRestore } from './refusal-restores'
+import { RefusalRestores, type RefusalRestore } from '@kamin/bridge-client/host'
 import { SessionActivity } from '@kamin/bridge-client/host'
-import { waitForSessionClosed } from './session-close'
+import { waitForSessionClosed } from '@kamin/bridge-client/host'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { SessionIdleTracker } from '@kamin/bridge-client/host'
 import { relayQuestions, sessionSocket } from './session-socket'
@@ -79,7 +79,7 @@ import type { PermissionSelection } from '@kamin/bridge-client/session/tab-permi
 import { TabPermissions } from '@kamin/bridge-client/session/tab-permissions'
 import { TerminalDrawnRelay } from '@kamin/bridge-client/host'
 import { type DownloadResult } from '@kamin/bridge-client/host/transcript-download'
-import { socketError } from './transport-error'
+import { socketError } from '@kamin/bridge-client/session/transport-failure'
 
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
