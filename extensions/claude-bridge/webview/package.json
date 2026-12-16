@@ -9,6 +9,7 @@
     "dev": "vite build --watch",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
+    "knip:production": "node ../../../scripts/ci/bridge-knip.mjs webview",
     "test": "vitest run"
   },
   "dependencies": {

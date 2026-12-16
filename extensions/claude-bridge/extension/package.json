@@ -7,7 +7,8 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.acceptance.json",
     "test": "vitest run",
-    "knip": "knip"
+    "knip": "knip",
+    "knip:production": "node ../../../scripts/ci/bridge-knip.mjs extension"
   },
   "dependencies": {
     "fast-glob": "^3.3.3",

@@ -1,0 +1,16 @@
+[
+  "[\"src/main/hooks/direct-node.ts\",\"exports\",\"resetEnvCaptures\"]",
+  "[\"src/main/hooks/direct-node.ts\",\"exports\",\"settleEnvCaptures\"]",
+  "[\"src/main/mcp/tools/local-search/rg-glob.ts\",\"exports\",\"compileRgGlob\"]",
+  "[\"src/main/mcp/tools/local-search/walk.ts\",\"exports\",\"resetWalkRoutingForTests\"]",
+  "[\"src/main/mcp/tools/ripgrep-path.ts\",\"exports\",\"resetRipgrepPathForTests\"]",
+  "[\"src/main/mcp/tools/tree-kill.test-double.ts\",\"files\"]",
+  "[\"src/main/mcp/user-deny-settings.ts\",\"exports\",\"clearUserDenyRuleCache\"]",
+  "[\"src/main/notifications/toast-window.ts\",\"exports\",\"configureToastGate\"]",
+  "[\"src/main/utils/file-read-cache.ts\",\"exports\",\"clearFileCache\"]",
+  "[\"src/main/ws/connection-test-manager.ts\",\"files\"]",
+  "[\"src/shared/monitor-log.ts\",\"types\",\"MonitorError\"]",
+  "[\"src/shared/voice.ts\",\"exports\",\"VOICE_DURATION_MS\"]",
+  "[\"src/shared/voice.ts\",\"exports\",\"VOICE_RATE\"]",
+  "[\"src/shared/voice.ts\",\"exports\",\"WAV_HEADER_BYTES\"]"
+]

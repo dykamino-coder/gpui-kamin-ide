@@ -29,6 +29,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
+    "knip:production": "node ../../../scripts/ci/bridge-knip.mjs server",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
