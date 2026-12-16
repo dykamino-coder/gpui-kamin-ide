@@ -11,6 +11,7 @@ import { webSocketFactory, type SessionSocket } from '../transport/socket.js'
 import { SubmissionDesk, type DeskHost, type ReceiptFrame, type SubmissionAction } from './desk.js'
 import { CLOSED_WARNING } from './outbox.js'
 import type { BridgeSessionOptions, SessionState } from './session-types.js'
+import { SessionHistory } from './session-history.js'
 import { sessionStartFrame } from './start.js'
 import { answerToolCall } from './tool-call.js'
 import { describe, newId, subscribe, untilState, type Unsubscribe } from './util.js'
@@ -20,6 +21,8 @@ const FINAL = new Set(['read', 'cancelled', 'fallback'])
 export class BridgeSession {
   private readonly link: SessionLink<SessionSocket>
   private readonly desk: SubmissionDesk
+  /** Paged history: ask for older pages and archived segments, hear them. */
+  readonly history: SessionHistory
   private current: SessionState = { status: 'disconnected' }
   private conversation: string | null
   private lastSessionId: string | undefined
@@ -41,21 +44,16 @@ export class BridgeSession {
       closed: (code, reason, intentional) => this.closed(code, reason, intentional),
       established: () => this.current.status === 'authenticated',
       holds: () => this.holds(),
-      retrying: ({ delay, attempt, at }) =>
-        this.setState({
-          status: 'connecting',
-          error: `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1000)}s)`,
-          nextRetryAt: at,
-          retryAttempt: attempt,
-        }),
+      retrying: ({ delay, attempt, at }) => {
+        const error = `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1000)}s)`
+        this.setState({ status: 'connecting', error, nextRetryAt: at, retryAttempt: attempt })
+      },
       redial: () => this.connect(),
     }
     this.link = new SessionLink(options.socket ?? webSocketFactory(), host)
     const desk: DeskHost = {
       emit: (update) => this.publish(update),
-      keep: () => {
-        /* the returned row carries the text; this client keeps no composer */
-      },
+      keep: () => {}, // the returned row carries the text; this client keeps no composer
       transmit: (frame) => this.link.transmit(frame),
       send: (frame) => void this.link.send(frame),
       resubmit: (text, id, original) => void this.desk.submit(text, id, original),
@@ -65,6 +63,7 @@ export class BridgeSession {
       holdFor: () => (this.link.intentional ? null : this.conversation),
     }
     this.desk = new SubmissionDesk(desk)
+    this.history = new SessionHistory((frame) => this.link.send(frame))
   }
 
   get state(): SessionState {
@@ -211,6 +210,7 @@ export class BridgeSession {
       this.setState({ ...this.current, status: 'error', error: String(frame.error) })
       this.link.socket?.close(1011, 'Session error')
     } else if (frame.type === 'mcp:call') void answerToolCall(frame, this.options.toolCall, (reply) => this.link.send(reply))
+    else this.history.receive(frame)
     for (const listener of [...this.frames]) listener(shown)
   }
 

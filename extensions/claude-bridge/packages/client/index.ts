@@ -8,6 +8,7 @@ export const CLIENT_API_VERSION = 1
 
 // A chat on a Bridge server, for any shell.
 export { BridgeSession } from './session/bridge-session.js'
+export { SessionHistory, type HistoryAnswer } from './session/session-history.js'
 export type { BridgeSessionOptions, SessionState, SessionStatus } from './session/session-types.js'
 export type { Unsubscribe } from './session/util.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'
@@ -15,6 +16,7 @@ export type { SubmissionUpdate } from '@kamin/bridge-submissions'
 // Transport port: bring your own socket, or use the standard WebSocket.
 export {
   webSocketFactory,
+  webSocketPort,
   SOCKET_CONNECTING,
   SOCKET_OPEN,
   type SessionSocket,
@@ -29,20 +31,38 @@ export type { ServerFrame } from './transport/frames.js'
 // Host building blocks: the pieces BridgeSession composes, for hosts with their
 // own session policy (the KaminIDE and browser workspace hosts).
 export { SessionLink } from './transport/link.js'
+export { ReconnectSchedule } from './transport/schedule.js'
 export type { LinkHost, RetryPlan } from './transport/link-host.js'
 export { readFrame, describeLostFrame, LostFrames, LOST_FRAME_RESYNC_MS, type FrameOutcome } from './transport/frames.js'
 export {
   reconnectDelay,
+  reconnectStep,
+  RECONNECT_FIRST_MS,
+  RECONNECT_JITTER,
   stickyRefusal,
   INVALID_TOKEN_CLOSE_CODE,
   SESSION_LIMIT_CLOSE_CODE,
   SESSION_TAKEN_CLOSE_CODE,
   SESSION_TAKEN_NOTICE,
   SESSION_ESTABLISH_TIMEOUT_MS,
+  SOCKET_OPEN_TIMEOUT_MS,
   STABLE_RESET_MS,
+  RECONNECT_BASE_MS,
+  RECONNECT_MAX_MS,
   type ConnectionRefusal,
 } from './transport/policy.js'
 export { sessionStartFrame, CLIENT_STREAM_PROTOCOL, type SessionStart, type SessionStartFrame } from './session/start.js'
+export {
+  historyStart,
+  olderPageRequest,
+  segmentRequest,
+  historyPage,
+  historyStatus,
+  type HistoryCursor,
+  type HistoryPage,
+  type HistoryStatus,
+  type SegmentIndex,
+} from './session/history.js'
 export {
   SubmissionDesk,
   RECONNECTING_REFUSAL,
