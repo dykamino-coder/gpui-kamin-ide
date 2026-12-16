@@ -18,10 +18,7 @@ struct Keys {
 
 impl Render for Keys {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        begin_frame(window);
-        if flush(cx) {
-            cx.notify();
-        }
+        begin_frame(window, cx);
         self.root.update(cx, |root, cx| {
             let p = kamin_theme::ThemeKind::Dark.palette();
             let mut content = div()
@@ -64,9 +61,7 @@ fn fixture(
     Receiver<ShellEvent>,
     &mut VisualTestContext,
 ) {
-    HANDLES.lock().unwrap().clear();
-    PENDING.lock().unwrap().clear();
-    *FRAME.lock().unwrap() = (false, None);
+    reset_for_tests();
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
     let (keys, visual) = cx.add_window_view(|window, cx| {
@@ -78,7 +73,7 @@ fn fixture(
         }
     });
     let root = keys.read_with(visual, |keys, _| keys.root.clone());
-    // Первый кадр запрашивает хэндлы, второй чеканит, третий рисует tab-стопы.
+    // Хэндлы готовы в первом layout; доводим кадровый снимок и paint до покоя.
     for _ in 0..3 {
         draw(visual);
     }

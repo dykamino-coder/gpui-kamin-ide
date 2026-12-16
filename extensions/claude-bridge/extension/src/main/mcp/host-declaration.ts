@@ -7,6 +7,8 @@ import { findBashExecutable, findPowerShellExecutable, whichExecutable, type Run
 
 import { clientTool, type HostDeclaration } from '../../../../server/src/shared/client-tools'
 export type { HostDeclaration } from '../../../../server/src/shared/client-tools'
+// What a call may run beyond this declaration: protocol relays, and tools not offered in a session.
+export { isCatalogRelay, unavailableClientTool } from '../../../../server/src/shared/client-tools'
 
 /** Properties of the embedding host that cannot be probed from this module. */
 export interface HostTraits {

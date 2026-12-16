@@ -5,7 +5,7 @@ import type { McpServerState } from './transports/context'
 import { MCP_ELICITATION_TIMEOUT_MS, noteMcpActivity } from './transports/request-deadline'
 import { callerOf } from './elicitation-callers'
 import { exposedToolName } from './content-catalog'
-import { relayToTab, type RelayAnswer } from '../ws/elicitation-relay'
+import { relayToTab, type RelayAnswer } from '../ws/session-socket'
 
 export const CANCELLED = Symbol('cancelled MCP request')
 

@@ -22,7 +22,6 @@ impl Render for RootView {
         #[cfg(all(debug_assertions, windows))]
         crate::native_acceptance::device::observe(window);
         let _draw_started = std::time::Instant::now();
-
         let _ctx_started = std::time::Instant::now();
         let crate::state::frame_ctx::FrameCtx {
             p,

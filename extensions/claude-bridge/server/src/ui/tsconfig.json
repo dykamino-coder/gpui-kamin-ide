@@ -13,7 +13,8 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@kamin/bridge-client/*": ["../../../packages/client/*.ts"]
     }
   },
   "include": ["src"],
