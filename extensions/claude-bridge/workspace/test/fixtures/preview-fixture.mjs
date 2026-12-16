@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { homeEnvironment } from '../../../packages/test-support/home-env.mjs'
 import { fork } from 'node:child_process'
 import { once, EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
@@ -79,7 +80,7 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
   async function boot() {
     const child = fork(fileURLToPath(new URL('./preview-child.cjs', import.meta.url)), [root, `ws://127.0.0.1:${http.address().port}`], {
       cwd: tmp, execArgv: sampleMemory ? ['--expose-gc'] : [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      env: { PATH: process.env.PATH, USER: 'fixture user', USERDOMAIN: 'test domain', HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
+      env: { PATH: process.env.PATH, USER: 'fixture user', USERDOMAIN: 'test domain', ...homeEnvironment(home), TMPDIR: tmp, TEMP: tmp, TMP: tmp,
         ...(httpProxy ? { HTTP_PROXY: httpProxy, NODE_USE_ENV_PROXY: '1', NO_PROXY: '127.0.0.1' } : {}),
         TEST_PERSISTENT_AUTH: persistentAuth ? '1' : '',
         TEST_MCP_REGISTRY: registry ? '1' : '',

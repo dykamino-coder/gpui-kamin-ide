@@ -1,4 +1,4 @@
-import { utf8Length } from './mcp-results.js'
+import { utf8Length } from '../session/mcp-results.js'
 
 // Where a tab keeps its transcript copy and its downloads: the host's storage.
 // The mirror, its readers and the download write through this port; the Node

@@ -1,6 +1,10 @@
 // Retain serialized MCP outcomes until the owning server session acknowledges
 // settlement. Retry responses, never tools; bound memory and disconnected lifetime.
-import type { McpOutcome } from './mcp-types.js'
+
+/** The result of a call, sent back as `mcp:response` or `mcp:denied`. */
+export type McpOutcome =
+  | { type: 'mcp:response'; requestId: string; result: unknown; taskOwner?: string; executorId?: string | undefined }
+  | { type: 'mcp:denied'; requestId: string; reason: string; taskOwner?: string; executorId?: string | undefined }
 
 /** Shared by admission, durable storage and the WebSocket outbox. */
 export const MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 120_000, retryMs: 1000 }
@@ -52,7 +56,7 @@ function rebind<O>(slot: Slot<O>, sessionId: string): string {
 
 export class McpResultOutbox<O extends McpOutcome = McpOutcome> {
   private blocked = false
-  private drainTimer?: ReturnType<typeof setTimeout>
+  private drainTimer: ReturnType<typeof setTimeout> | undefined
   private drainDelay = 20
   private retryScheduled = false
   private slots = new Map<string, Slot<O>>()

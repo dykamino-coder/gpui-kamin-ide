@@ -17,10 +17,9 @@ export interface McpCall {
   finishTaskHook?: (allowed: boolean, reason?: string) => void
 }
 
-/** The result of a call, sent back as `mcp:response` or `mcp:denied`. */
-export type McpOutcome =
-  | { type: 'mcp:response'; requestId: string; result: unknown; taskOwner?: string; executorId?: string | undefined }
-  | { type: 'mcp:denied'; requestId: string; reason: string; taskOwner?: string; executorId?: string | undefined }
+import type { McpOutcome } from '../session/mcp-results.js'
+/** The result of a call (session/mcp-results.ts). */
+export type { McpOutcome }
 
 /** How a call ended, for the host's activity view. */
 export type McpEnding<O> = O | { status: 'denied' | 'failed'; result: string }
