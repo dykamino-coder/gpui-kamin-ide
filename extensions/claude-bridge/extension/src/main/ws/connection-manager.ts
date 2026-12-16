@@ -761,11 +761,7 @@ export class ConnectionManager {
     // the last resync already re-established the subs.
     if (isReconnect && sinceLastOpen > RECONNECT_RELOAD_GRACE_MS && now - this.lastReloadAt > RECONNECT_RELOAD_DEBOUNCE_MS) {
       this.lastReloadAt = now
-      try {
-        this.window.webContents.send('bridge:reconnected')
-      } catch {
-        /* window gone */
-      }
+      try { this.window.webContents.send('bridge:reconnected') } catch { /* window gone */ }
     }
     // Defer session:create/resume until the external MCP servers have settled
     // so the CLI's initial tool set is complete (see whenExternalToolsReady).
@@ -783,11 +779,7 @@ export class ConnectionManager {
   private async startSession(sock: WebSocket): Promise<void> {
     const catalog = ConnectionManager.hostTools
     const discovery = catalog?.prepare()
-    try {
-      await ConnectionManager.whenExternalToolsReady?.()
-    } catch {
-      /* proceed with whatever connected */
-    }
+    try { await ConnectionManager.whenExternalToolsReady?.() } catch { /* proceed with whatever connected */ }
     if (discovery) await discovery
     if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
     // A reopened chat does not wait for the hook upload: the server shows its
@@ -799,7 +791,7 @@ export class ConnectionManager {
     else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false)
       if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
-      this.hookSyncFailed = !ready
+      this.noteSync(ready)
     }
     const host = catalog?.current
     // The chat paints its mirror independently. A delta alone cannot seed the Agents panel.
@@ -850,7 +842,7 @@ export class ConnectionManager {
         this.unsentPick = null
       }
       const model = this.chosenModel ?? this.pendingModel
-      this.sendRaw(sessionStartFrame({ token, cwd, fields: {
+      this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.authenticatedSessionId, fields: {
         workspacePermission: this.permissionMode,
         ...(model ? { model } : {}),
         ...(effort && engine === this.engine ? { effort } : {}),
@@ -877,10 +869,23 @@ export class ConnectionManager {
       .catch(() => false)
       .then((ready) => {
         if (this.configWait !== wait) return
-        this.hookSyncFailed = !ready
+        this.noteSync(ready)
         wait.result = { hookSyncFailed: !ready, codexHookProtocol: 1 }
         this.sendConfigReady()
       })
+  }
+
+  /** The status shows a failed upload until a later one (server retries) succeeds; sending never waits. */
+  private noteSync(ready: boolean): void {
+    if (this.hookSyncFailed === !ready) return
+    this.hookSyncFailed = !ready
+    this.stateRevision++
+    this.publishState()
+  }
+
+  private publishState(state = this.getState()): void {
+    this.window.webContents.send('connection-state-changed', this.tabId, state)
+    ConnectionManager.onStatus?.(this.tabId, state.status)
   }
 
   private sendConfigReady(): void {
@@ -1260,13 +1265,8 @@ export class ConnectionManager {
   /** Returns current connection state. Maps ExtendedConnectionState to
    *  ConnectionState for IPC compatibility. */
   getState(): ConnectionState {
-    return toRendererConnectionState(
-      this.state,
-      this.stateAuthority,
-      this.stateAuthorityGeneration,
-      this.stateAuthoritySequence,
-      this.stateRevision,
-    )
+    return toRendererConnectionState(this.state, this.stateAuthority, this.stateAuthorityGeneration,
+      this.stateAuthoritySequence, this.stateRevision, this.hookSyncFailed)
   }
 
   /** Returns internal extended state (includes 'authenticated'). */
@@ -2553,9 +2553,7 @@ export class ConnectionManager {
       }
       for (const resolve of this.pendingPermissions.values()) resolve('disconnected')
     }
-    const rendererState = this.getState()
-    this.window.webContents.send('connection-state-changed', this.tabId, rendererState)
-    ConnectionManager.onStatus?.(this.tabId, rendererState.status)
+    this.publishState()
   }
 
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as

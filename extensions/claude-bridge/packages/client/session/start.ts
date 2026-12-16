@@ -15,6 +15,10 @@ export interface SessionStart {
   cwd?: string
   /** Resume this conversation; absent or null creates a new chat. */
   conversationId?: string | null
+  /** The session this client had before its socket dropped. A create names it
+   *  so the server keeps one session per client: it continues that session or
+   *  ends it before starting another. Older servers ignore it. */
+  previousSessionId?: string
   /** Further fields of the start frame (engine, model, permissions, host tools, history cursor). */
   fields?: Record<string, unknown>
 }
@@ -45,5 +49,10 @@ export function sessionStartFrame(start: SessionStart): SessionStartFrame {
         conversationId: start.conversationId,
         ...start.fields,
       }
-    : { type: 'session:create', ...common, ...start.fields }
+    : {
+        type: 'session:create',
+        ...common,
+        ...(start.previousSessionId ? { previousSessionId: start.previousSessionId } : {}),
+        ...start.fields,
+      }
 }
