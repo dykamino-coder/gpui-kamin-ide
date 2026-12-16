@@ -9,6 +9,17 @@ export const CLIENT_API_VERSION = 1
 // A chat on a Bridge server, for any shell.
 export { BridgeSession } from './session/bridge-session.js'
 export { SessionHistory, type HistoryAnswer } from './session/session-history.js'
+export { SessionConversation } from './session/session-conversation.js'
+export {
+  ConversationIdentity,
+  MAX_RESUME_FAILURES_BEFORE_FRESH,
+  RESUME_LOOP_ALIVE_MS,
+  type Announcement,
+  type IdentityAction,
+  type IdentityReason,
+  type IdentityRecord,
+  type IdentityStamp,
+} from './session/identity.js'
 export type { BridgeSessionOptions, SessionState, SessionStatus } from './session/session-types.js'
 export type { Unsubscribe } from './session/util.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'

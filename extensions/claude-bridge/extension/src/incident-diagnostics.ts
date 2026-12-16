@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
+import type { IdentityAction, IdentityReason } from '@kamin/bridge-client'
 import { RollingLogWriter } from "../../../../src/kamin-host/rolling-log.js"
 import type { SafeInvokeBoundary } from './invoke-diagnostics'
 import { conversationRef } from './main/ws/conversation-ref'
@@ -37,20 +38,8 @@ export interface SafeRecordDropped {
 /** INC-2026-0070: every transition of a tab's conversation identity. Raw ids
  *  never enter the log — only `conversationRef` pseudonyms, which match the
  *  Bridge lifecycle journal's refs for the same conversation. */
-export type IdentityAction =
-  | "bind"              // connection created for a tab; storedRef = id it holds
-  | "send-resume"       // session:resume sent with storedRef
-  | "send-create"       // session:create sent (tab holds no id)
-  | "adopt"             // tab id set to nextRef (reason says why)
-  | "hold"              // server reported nextRef but the tab keeps storedRef
-  | "resume-not-found"  // server could not find storedRef and started fresh
-  | "establish-timeout" // socket open, session never confirmed (count)
-  | "rapid-exit"        // resumed session authenticated then exited fast (count)
-  | "resume-parked"     // auto-reconnect paused; the user must choose
-  | "notice"            // the user was offered a choice
-  | "user-new"          // the user chose to start a new conversation
-  | "user-retry"        // the user chose to retry the stored conversation
-type IdentityReason = "none" | "restored" | "discovered" | "confirmed" | "changed" | "establish" | "rapid-exit" | "not-found"
+// The actions and reasons are those of the client's identity state machine
+// (@kamin/bridge-client ConversationIdentity).
 
 export interface SafeConversationIdentity {
   event: "conversation-identity"
