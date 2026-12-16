@@ -17,6 +17,14 @@ export function agentActivity(
   return { level: kind === 'interrupted' ? 'warning' : 'info', message: `Subagent ${who} ${kind}`, activity }
 }
 
+/** A spawn's receipt names the one thread it started, as Claude's background
+ *  Agent receipt does: the child runs on, and a task notification ends it. */
+export function spawnedAgent(event: Extract<AgentEvent, { kind: 'tool.completed' }>): { asyncAgentId?: string } {
+  const agents = (event.input as { agents?: unknown } | null)?.agents
+  if (event.tool.source !== 'builtin' || event.tool.name !== 'agent:spawnAgent' || !Array.isArray(agents)) return {}
+  return agents.length === 1 && typeof agents[0] === 'string' && agents[0] ? { asyncAgentId: agents[0] } : {}
+}
+
 export function projectActivity(
   projector: CodexTranscriptProjector,
   event: Notice,
@@ -25,7 +33,7 @@ export function projectActivity(
   const child = event.activity
   if (!child || !event.turnId) return [system()]
   if (child.kind === 'started') {
-    const entries = projector.project({
+    return projector.project({
       kind: 'tool.completed',
       at: event.at,
       threadId: event.threadId,
@@ -36,9 +44,6 @@ export function projectActivity(
       status: 'completed',
       output: [{ type: 'text', text: event.message }],
     })
-    const content = entries[1]?.message?.content
-    if (Array.isArray(content) && content[0]?.type === 'tool_result') content[0].asyncAgentId = child.thread
-    return entries
   }
   const row = system()
   if (['completed', 'interrupted', 'failed'].includes(child.kind))

@@ -19,6 +19,8 @@ const PAGE = 200
 interface ChildThread {
   id: string
   agentRole?: string | null
+  /** The thread's model as codex last recorded it. */
+  model?: string | null
   updatedAt?: number
   createdAt?: number
 }
@@ -51,7 +53,10 @@ async function restore(host: CodexHost, child: ChildThread, transcripts: CodexSu
   const normalizer = new CodexEventNormalizer()
   const seconds = child.updatedAt ?? child.createdAt
   const at = typeof seconds === 'number' ? seconds * 1000 : Date.now()
-  const events: AgentEvent[] = []
+  const model = typeof child.model === 'string' && child.model ? child.model : null
+  const events: AgentEvent[] = model
+    ? [{ kind: 'session.started', threadId: child.id, at, engine: 'codex', model, resumed: true }]
+    : []
   let cursor: string | null | undefined
   let read = 0
   do {

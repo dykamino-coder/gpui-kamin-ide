@@ -211,7 +211,7 @@ jobs:
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@$version"
           export BRIDGE_CODEX_BIN="$RUNNER_TEMP/codex/node_modules/@openai/codex/bin/codex.js"
           node "$BRIDGE_CODEX_BIN" --version | grep -F "$version"
-          BRIDGE_CODEX_GATE=1 npx vitest run src/core/codex/tool-gate.codex.test.ts src/core/codex/astra-child.codex.test.ts src/core/codex/tool-list-change.codex.test.ts
+          BRIDGE_CODEX_GATE=1 npx vitest run src/core/codex/tool-gate.codex.test.ts src/core/codex/subagents.codex.test.ts src/core/codex/tool-list-change.codex.test.ts
       - name: Antigravity journal writer against the image-pinned CLI schema
         shell: bash
         run: |

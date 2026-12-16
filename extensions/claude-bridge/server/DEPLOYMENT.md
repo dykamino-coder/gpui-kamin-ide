@@ -403,5 +403,5 @@ credential-подобные строки заменяются на `[REDACTED:<k
 
 ### New ChatGPT sessions
 
-Astra subagents are off by default. To pilot on one Bridge identity, set `BRIDGE_CODEX_SUBAGENTS_TOKEN_ID` to its token **ID** (never the bearer value), restart Bridge and create a new Astra chat. All clients using that ID share this setting. Remove it and restart to disable. Existing threads created without collaboration can retain that restriction on resume.
+ChatGPT subagents are available for every model, with the runtime the model's catalog entry declares (Codex decides it; Bridge does not name models). Children run under the same tool lockdown and Bridge endpoint as their chat and appear in the Agents panel. `BRIDGE_CODEX_SUBAGENTS_TOKEN_ID` is no longer read. A thread created while subagents were off keeps that restriction when resumed; start a new chat to use them.
 Set `BRIDGE_CODEX_DEFAULT_EFFORT=xhigh` in the Bridge service environment to use Extra high across new Codex chats on that deployment. Bridge checks the selected model's advertised reasoning levels. A model that omits the configured level uses its native default. An existing chat keeps its selected level when resumed. An explicit choice for a chat takes precedence.

@@ -158,7 +158,6 @@ export class CodexRuntime {
   private readonly env: NodeJS.ProcessEnv
   private readonly registry: CodexHostRegistry
   private catalog: Promise<ModelCatalog> | undefined
-  subagents?: ReturnType<typeof prepareCodexHome>['subagents']
   private account: { value: CodexAccountStatus; at: number } | undefined
   private limits: EngineRateLimits | undefined
   private readingLimits: Promise<EngineRateLimits> | undefined
@@ -205,8 +204,7 @@ export class CodexRuntime {
       this.catalog = undefined
       throw error
     })
-    const prepared = prepareCodexHome(home, await this.catalog, this.env.BRIDGE_CODEX_SUBAGENTS_TOKEN_ID)
-    this.subagents = prepared.subagents
+    const prepared = prepareCodexHome(home, await this.catalog)
     const lock = this.holdHomeLock(home)
     infoLog('codex app-server starting', { home })
     try {

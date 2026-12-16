@@ -4,7 +4,15 @@ import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from '../../shared/jso
 // A bounded lifecycle projection for the Agents panel. No prompt, output,
 // image, thinking or parent transcript is retained by the background scan.
 type Row = { type: string; timestamp?: string; [key: string]: unknown }
-type Run = { spawn: Row; receipt?: Row; child?: string; end?: Row }
+type Run = { spawn: Row; receipt?: Row; child?: string; end?: Row; endedAt?: string }
+type Ended = 'completed' | 'failed' | 'stopped'
+/** One spawn of this transcript: its call, the child it started and how it ended. */
+export interface AgentLink {
+  call: string
+  child?: string
+  status?: Ended
+  endedAt?: string
+}
 const MAX_RUNS = 128
 const field = (v: unknown, max = 128) => (typeof v === 'string' ? v.slice(0, max) : undefined)
 const key = (v: unknown) => (typeof v === 'string' && v.length <= 256 ? v : undefined)
@@ -71,8 +79,24 @@ export class AgentHistoryIndex {
         }
     } else if (this.children.size && entry.type === 'system') {
       const row = entry as unknown as Row
-      if (row.subtype === 'task_notification') this.finish(key(row.task_id), row.status)
+      if (row.subtype === 'task_notification') this.finish(key(row.task_id), row.status, entry.timestamp)
     }
+  }
+
+  links(): AgentLink[] {
+    const links: AgentLink[] = []
+    for (const [call, run] of this.runs) {
+      const result = run.receipt?.toolUseResult as { agentId?: string; status?: string } | undefined
+      const block = (run.receipt?.message as { content?: Array<{ is_error?: boolean }> } | undefined)?.content?.[0]
+      // A blocking call ends with its receipt; a launch ends with its notification.
+      const returned = result?.status
+      let status = run.end?.status as Ended | undefined
+      if (!status && run.receipt && !run.child && block?.is_error) status = 'failed'
+      else if (!status && run.receipt && !run.child && isAgentTerminal(returned)) status = returned
+      const endedAt = status ? (run.endedAt ?? (run.end ? undefined : run.receipt?.timestamp)) : undefined
+      links.push({ call, child: run.child ?? result?.agentId, status, endedAt })
+    }
+    return links
   }
 
   // Keep team events next to the last launch seen. A later launch can reuse
@@ -170,15 +194,15 @@ export class AgentHistoryIndex {
     if (typeof text !== 'string') return
     if (text.includes('<teammate-message')) this.teamNotice(text, timestamp)
     if (!this.children.size || !text.includes('<task-notification>')) return
-    for (const { child, status } of agentNotices(text)) this.finish(child, status)
+    for (const { child, status } of agentNotices(text)) this.finish(child, status, timestamp)
   }
 
-  private finish(child: string | undefined, status: unknown): void {
+  private finish(child: string | undefined, status: unknown, at?: string): void {
     const id = child && this.children.get(child)
     const run = id && this.runs.get(id)
     if (!id || !run || run.end || !isAgentTerminal(status)) return
     const end = { type: 'system', subtype: 'task_notification', task_id: child, status }
-    this.runs.set(id, { ...run, end })
+    this.runs.set(id, { ...run, end, endedAt: field(at, 40) })
     this.dirty = true
   }
 

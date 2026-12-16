@@ -27,7 +27,9 @@ import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
 import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
 import { readHistoryPage } from './jsonl-page'
-import { SegmentIndexBuilder, type SegmentIndex } from './segment-index'
+import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
+import { ChildAgentIndex } from './child-agent-index'
+import { OwedRun } from './owed-run'
 import { readJsonlLines, readRange } from './jsonl-lines'
 import { TranscriptTail } from './jsonl-tail'
 import {
@@ -143,10 +145,10 @@ export class JsonlWatcher {
 
   /** The slug directory where this session's JSONL files live */
   private slugDir: string | null
-  /** Where sub-agent transcripts are, when not next to the tailed file: a
-   *  multi-engine conversation tails its unified log, while the running
-   *  engine writes sub-agents under its own native session. */
+  /** A multi-engine chat tails its unified log; each engine writes sub-agents under its own native
+   *  session: the running one's (the reader), every segment's (the child index). */
   subagentsDirOf?: () => string | null
+  childDirsOf?: () => readonly string[]
   /** Every record on its way to the client (live tail, the first read of a new
    *  file, history pages), before it waits for a writable socket: server-side
    *  consumers (read receipts) do not stall while no client is attached. A
@@ -201,7 +203,7 @@ export class JsonlWatcher {
   /** Active subagent JSONL watchers (keyed by file path) */
   private subagentWatchers = new Map<string, SubagentJsonlWatcher>()
   private retiredSubagents = new Map<string, RetiredSubagent>()
-  private scanningSubagents = false
+  private readonly subagentScans = new OwedRun(() => this.scanSubagentsOnce())
   // A file switch invalidates discoveries as well as already running readers.
   private subagentGeneration = 0
   private subagentScanTimer: ReturnType<typeof setInterval> | null = null
@@ -281,26 +283,26 @@ export class JsonlWatcher {
     debugLog(`[jsonl-timing] +${String(ms)}ms ${step}${extra ? ' ' + extra : ''}`)
   }
 
-  /** Watch by transcript path. Parallel agents can share the same display name. */
-  async scanSubagents(): Promise<void> {
-    if (this.stopped || !this.sendSubagentEntries || this.scanningSubagents) return
+  /** Watch by transcript path. Parallel agents can share the same display name.
+   *  Settles after a scan that started after this request (one scan at a time). */
+  scanSubagents(): Promise<void> {
+    return this.stopped || !this.sendSubagentEntries ? Promise.resolve() : this.subagentScans.request()
+  }
+
+  private async scanSubagentsOnce(): Promise<boolean> {
+    if (this.stopped || !this.sendSubagentEntries) return false
     const generation = this.subagentGeneration
     const live = () => !this.stopped && generation === this.subagentGeneration
     // Capture the owner's sender BEFORE discovery performs its first await.
     const send = this.captureSubagentSender?.() ?? this.sendSubagentEntries
-    this.scanningSubagents = true
-    try {
-      await this.scanSubagentFiles(live, send)
-    } finally {
-      this.scanningSubagents = false
-      // A switch/selection during an awaited discovery owes the new owner a scan.
-      if (!this.stopped && !live()) void this.scanSubagents()
-    }
+    await this.scanSubagentFiles(live, send)
+    // A switch/selection during an awaited discovery owes the new owner a scan.
+    return !this.stopped && !live()
   }
 
   private async scanSubagentFiles(live: () => boolean, send: SubagentSender): Promise<void> {
-    // Paged clients explicitly subscribe to the reader they opened. Directory
-    // discovery must not replay hundreds of unrelated transcripts in the background.
+    const dirs = this.childDirsOf?.() ?? [this.childDir()] // paged readers learn of every child here
+    if (this.history?.mode === 'paged' && (await this.children.scan(dirs, live))) this.announceIndexSoon()
     if (this.history?.mode === 'paged' && !this.activeSubagentId) return
     // Retire watchers for subagents that finished (JSONL is append-only +
     // terminal, so no growth for SUBAGENT_RETIRE_MS means done). Without this
@@ -338,16 +340,8 @@ export class JsonlWatcher {
     }
 
     if (!live()) return
-    if (!this.filePath || !this.slugDir) {
-      if (!this.loggedScanSkip) {
-        this.loggedScanSkip = true
-        console.log(`[subagent] scan skip: filePath=${!!this.filePath} slugDir=${!!this.slugDir}`)
-      }
-      return
-    }
-
-    const conversationId = path.basename(this.filePath, '.jsonl')
-    const subagentsDir = this.subagentsDirOf?.() ?? path.join(this.slugDir, conversationId, 'subagents')
+    const subagentsDir = this.childDir()
+    if (!subagentsDir) return this.logScanOnce(`scan skip: filePath=${!!this.filePath} slugDir=${!!this.slugDir}`)
 
     const target =
       this.history?.mode === 'paged' && this.activeSubagentId
@@ -371,17 +365,10 @@ export class JsonlWatcher {
     try {
       files = this.history?.mode === 'paged' ? [`${target}.jsonl`] : await fsp.readdir(subagentsDir)
     } catch {
-      if (!this.loggedScanSkip) {
-        this.loggedScanSkip = true
-        console.log(`[subagent] scan: no dir ${subagentsDir}`)
-      }
-      return
+      return this.logScanOnce(`scan: no dir ${subagentsDir}`)
     }
     if (!live()) return
-    if (!this.loggedScanSkip) {
-      this.loggedScanSkip = true
-      console.log(`[subagent] scan: ${files.length} files in ${subagentsDir}`)
-    }
+    this.logScanOnce(`scan: ${files.length} files in ${subagentsDir}`)
     try {
       for (const file of files) {
         if (!live()) return
@@ -459,8 +446,21 @@ export class JsonlWatcher {
     }, 4000)
   }
 
+  /** `subagents/` beside the transcript, where every engine's child journals live. */
+  private childDir(): string | null {
+    if (!this.filePath || !this.slugDir) return null
+    return this.subagentsDirOf?.() ?? path.join(this.slugDir, path.basename(this.filePath, '.jsonl'), 'subagents')
+  }
+
+  private logScanOnce(text: string): void {
+    if (this.loggedScanSkip) return
+    this.loggedScanSkip = true
+    console.log(`[subagent] ${text}`)
+  }
+
   private activeSubagentId: string | null = null
   private readonly subagentFiles = new SubagentFiles()
+  private readonly children = new ChildAgentIndex()
 
   private stopSubagentWatchers(): void {
     this.subagentGeneration++
@@ -910,7 +910,7 @@ export class JsonlWatcher {
         const gen = this.replayGen
         const signal = this.replayAbort?.signal
         const live = () => !this.stopped && this.filePath === filePath && this.replayGen === gen
-        const builder = this.indexBuilder?.clone() ?? new SegmentIndexBuilder()
+        const builder = this.indexBuilder?.clone() ?? new SegmentIndexBuilder(this.children)
         const start = this.indexBuilder ? this.indexOffset : 0
         let end = start
         try {
@@ -1189,7 +1189,7 @@ export class JsonlWatcher {
       // stats hooks (which need file order) and the segment index, and only
       // its byte range is kept.
       const idx = new RecordIndex()
-      const builder = new SegmentIndexBuilder()
+      const builder = new SegmentIndexBuilder(this.children)
       const bounds: number[] = []
       let endPos = 0
       for await (const line of readJsonlLines(filePath, { signal, end: stat.size })) {
