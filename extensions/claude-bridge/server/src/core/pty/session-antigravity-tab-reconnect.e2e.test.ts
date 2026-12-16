@@ -1,4 +1,4 @@
-import { Client, port, chat } from './session-antigravity-fixture'
+import { Client, port, chat } from './session-antigravity-fixture.test-support'
 import { describe, expect, it } from 'vitest'
 
 describe('an Antigravity tab that reconnects without a conversation', () => {

@@ -29,7 +29,7 @@ import {
   checkProtoMessage,
   derivedProtoRequiredFields,
   derivedStepPayloadMap,
-} from './writer-audit.js'
+} from './writer-audit.test-support.js'
 import { engines, type Engine, type Snapshot } from './model.js'
 import { claudeRecords } from '../pty/claude-journal.js'
 import { codexItems } from '../pty/codex-continuation.js'

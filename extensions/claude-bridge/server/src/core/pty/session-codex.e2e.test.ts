@@ -1,4 +1,4 @@
-import { state, port, createChat, say } from './session-codex-fixture'
+import { state, port, createChat, say } from './session-codex-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
 import fs from 'node:fs'
 import path from 'node:path'

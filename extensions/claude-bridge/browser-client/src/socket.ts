@@ -8,6 +8,8 @@ import { ReconnectSchedule } from '@kamin/bridge-client/transport/schedule'
 import { SOCKET_OPEN_TIMEOUT_MS } from '@kamin/bridge-client/transport/policy'
 import { joinParts } from './parts'
 import { MAX_BUFFER, MAX_FRAME } from './socket-limits'
+import type { HostPort } from './host-port'
+export type { HostPort } from './host-port'
 
 // Cookie-authenticated /bridge WebSocket of a workspace host. Shared by the
 // bundled browser UI and @kaminide/bridge-browser-client.
@@ -17,15 +19,6 @@ import { MAX_BUFFER, MAX_FRAME } from './socket-limits'
 export type ConnectionState = 'connecting' | 'connected' | 'offline' | 'authentication-required' | 'closed'
 /** The subset of the DOM WebSocket the transport uses; tests and other runtimes may supply their own. */
 export type BridgeSocketLike = Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'close' | 'onopen' | 'onclose' | 'onmessage' | 'onerror'>
-/** Frame port between a transport and its host (VS Code webview API shape). */
-export interface HostPort {
-  postMessage: (msg: unknown) => void
-  getState: () => unknown
-  setState: (state: unknown) => void
-  /** Sockets deliver through a private subscription, never window messages. */
-  onHostMessage?: (receive: (frame: unknown) => void) => () => void
-  onDisconnect?: (receive: () => void) => () => void
-}
 export interface BridgeSocketOptions {
   /** Absolute ws:/wss: URL whose path is exactly /bridge. */
   url: string

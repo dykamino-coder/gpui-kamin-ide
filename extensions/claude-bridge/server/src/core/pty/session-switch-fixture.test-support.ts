@@ -1,4 +1,4 @@
-import { state, claudeMonitor } from './session-codex-fixture'
+import { state, claudeMonitor } from './session-codex-fixture.test-support'
 import { text, type Client } from '../../../test-support/session-client'
 import { beforeEach, afterEach, vi } from 'vitest'
 

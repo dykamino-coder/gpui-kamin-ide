@@ -1,4 +1,4 @@
-import { port, createChat, say, rpcCalls, after } from './session-codex-fixture'
+import { port, createChat, say, rpcCalls, after } from './session-codex-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
 import { describe, expect, it, vi } from 'vitest'
 

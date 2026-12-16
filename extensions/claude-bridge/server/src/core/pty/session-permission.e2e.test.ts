@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { createChat, port } from './session-codex-fixture'
+import { createChat, port } from './session-codex-fixture.test-support'
 import { Client, type Frame } from '../../../test-support/session-client'
 
 class AskingClient extends Client {
