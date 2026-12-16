@@ -2,7 +2,7 @@
 
 use crate::colors::rgba;
 use gpui::prelude::*;
-use gpui::{AnyElement, Div, Stateful, div, px};
+use gpui::{AnyElement, Div, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -18,7 +18,12 @@ pub enum DsBtn {
 /// Primary — accent-action + 600; Secondary — рамка bg-overlay, hover bg-surface;
 /// Danger — accent-red/bg-primary + 600, hover accent-maroon; Ghost —
 /// прозрачная рамка (иначе кнопка на 2px уже соседей), hover bg-surface.
-pub fn ds_btn(kind: DsBtn, id: &'static str, label: &'static str, p: &Palette) -> Stateful<Div> {
+pub fn ds_btn(
+    kind: DsBtn,
+    id: &'static str,
+    label: &'static str,
+    p: &Palette,
+) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
     let (bg, fg, border, hover_bg, hover_fg, bold) = match kind {
         DsBtn::Primary => (
             Some(rgba(p.accent_action)),
