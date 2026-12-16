@@ -7,7 +7,7 @@
 import type { PtySession } from '../types/pty'
 import type { ElicitationResult, McpElicitation, McpElicitationAnswer } from '../types/elicitation'
 import { engineDescriptor, engineOrLegacy } from '../engine/engines'
-import { elicitationHook, elicitationResultHook, WITHDRAWN } from '../hooks/elicitation-hooks'
+import { elicitationHook, elicitationResultHook, WITHDRAWN, type ElicitationSource } from '../hooks/elicitation-hooks'
 import { askInChat } from './chat-elicitation'
 
 const CANCEL: McpElicitationAnswer = { action: 'cancel' }
@@ -31,8 +31,9 @@ export async function elicitInChat(
   session: PtySession,
   request: McpElicitation,
   signal: AbortSignal,
+  source: ElicitationSource = 'engine',
 ): Promise<McpElicitationAnswer> {
-  const hooked = await elicitationHook(session, request, signal)
+  const hooked = await elicitationHook(session, request, signal, source)
   if (hooked === WITHDRAWN) return CANCEL
   if (hooked) return hooked
   const message = cardMessage(request)
@@ -48,7 +49,7 @@ export async function elicitInChat(
   } catch {
     return CANCEL
   }
-  const answer = await elicitationResultHook(session, request, fromCard(result, request.mode), signal)
+  const answer = await elicitationResultHook(session, request, fromCard(result, request.mode), signal, source)
   return answer === WITHDRAWN ? CANCEL : answer
 }
 

@@ -3,6 +3,7 @@ import { SyncTree } from './SyncTree'
 import { SyncPathRow } from './SyncPathRow'
 import { SyncFileViewer } from './SyncFileViewer'
 import { useSyncedData } from './useSyncedData'
+import { HomeSyncSettings } from './HomeSyncSettings'
 
 export function SyncedDataPanel(): JSX.Element {
   const {
@@ -36,6 +37,8 @@ export function SyncedDataPanel(): JSX.Element {
           Reload
         </button>
       </div>
+
+      <HomeSyncSettings onChanged={load} />
 
       {error && (
         <div style="padding:10px 14px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border-strong);border-radius:var(--radius-sm);color:var(--accent-red);font-size:var(--fs-sm)">

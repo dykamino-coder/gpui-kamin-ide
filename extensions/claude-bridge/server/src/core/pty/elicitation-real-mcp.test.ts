@@ -23,6 +23,7 @@ import { clearSession } from '../hooks/registry'
 import type { HookSettings } from '../hooks/types'
 import { elicitInChat } from './mcp-elicitation'
 import { handleMcpRequest } from './mcp-http-handler'
+import { handleClientWsMessage } from './client-elicitation'
 import { chatSession, loggedHooks, McpServerProcess, registerHooks, until } from './elicitation-real-mcp.test-support'
 
 type Params = Record<string, unknown>
@@ -97,9 +98,31 @@ function gatewayAdapter(session: PtySession): Adapter {
   }
 }
 
+/** An MCP server the Bridge client runs: the client relays its question over
+ *  the chat's session socket (client-elicitation.ts) and reads the answer frame. */
+function clientAdapter(session: PtySession): Adapter {
+  let id = 0
+  const socket = session.ws as unknown as { frames: Array<Record<string, unknown>> }
+  return {
+    serverName: 'deploy',
+    async forward(params) {
+      const request = { ...params, type: 'client-elicitation:request', v: 1, id: `relay-${++id}`, serverName: 'deploy' }
+      handleClientWsMessage(session.ws, request, session)
+      const answer = await until(
+        () => socket.frames.find((frame) => frame.type === 'client-elicitation:answer' && frame.id === request.id),
+        'the relayed answer',
+      )
+      return answer.content ? { action: answer.action, content: answer.content } : { action: answer.action }
+    },
+    withdraw: () =>
+      handleClientWsMessage(session.ws, { type: 'client-elicitation:cancel', v: 1, id: `relay-${id}` }, session),
+  }
+}
+
 // appServer is codex's real source. The gateway route is the same mechanism
 // behind HTTP; nothing in the repository posts to it (HOOK-CAPABILITIES.md).
-const adapters = { appServer: codexAdapter, gateway: gatewayAdapter } as const
+// client is the relay of an MCP server the Bridge client runs, for every engine.
+const adapters = { appServer: codexAdapter, gateway: gatewayAdapter, client: clientAdapter } as const
 const schema = { type: 'object', properties: { env: { type: 'string' } } }
 const form = { mode: 'form', message: 'Which environment?', requestedSchema: schema }
 const link = { mode: 'url', message: 'Sign in', url: 'https://auth.example.test/login', elicitationId: 'e-7' }
@@ -139,159 +162,174 @@ const both = (name: string, behaviour: string) => (logs: ReturnType<typeof logge
   hooks: [logs.hook(name, behaviour)],
 })
 
-describe.each(['appServer', 'gateway'] as const)('codex chat, %s: an MCP server process asks the person', (via) => {
-  it('form: each hook runs once with the request and the answer, and the server gets what the person answered', async () => {
-    const s = await stage(via, (logs, server) => ({
-      Elicitation: [{ matcher: server, ...both('before', 'observe')(logs) }],
-      ElicitationResult: [{ matcher: server, ...both('after', 'observe')(logs) }],
-    }))
-    const answer = s.server.ask(form)
-    ;(await s.card()).resolve({ action: 'accept', content: { env: 'staging' } })
-    expect(await answer).toEqual({ action: 'accept', content: { env: 'staging' } })
-    expect(s.socket.cards()).toHaveLength(1)
-    expect(s.socket.cards()[0]).toMatchObject({ requestedSchema: schema })
-    expect(s.logs.runs('before')).toEqual([
-      expect.objectContaining({
-        hook_event_name: 'Elicitation',
-        session_id: s.session.id,
-        cwd: '/work',
-        mcp_server_name: s.adapter.serverName,
-        message: 'Which environment?',
-        mode: 'form',
-        requested_schema: schema,
-      }),
-    ])
-    expect(s.logs.runs('after')).toEqual([
-      expect.objectContaining({
-        hook_event_name: 'ElicitationResult',
-        mcp_server_name: s.adapter.serverName,
-        mode: 'form',
-        action: 'accept',
-        content: { env: 'staging' },
-      }),
-    ])
-  })
+describe.each(['appServer', 'gateway', 'client'] as const)(
+  'codex chat, %s: an MCP server process asks the person',
+  (via) => {
+    it('form: each hook runs once with the request and the answer, and the server gets what the person answered', async () => {
+      const s = await stage(via, (logs, server) => ({
+        Elicitation: [{ matcher: server, ...both('before', 'observe')(logs) }],
+        ElicitationResult: [{ matcher: server, ...both('after', 'observe')(logs) }],
+      }))
+      const answer = s.server.ask(form)
+      ;(await s.card()).resolve({ action: 'accept', content: { env: 'staging' } })
+      expect(await answer).toEqual({ action: 'accept', content: { env: 'staging' } })
+      expect(s.socket.cards()).toHaveLength(1)
+      expect(s.socket.cards()[0]).toMatchObject({ requestedSchema: schema })
+      expect(s.logs.runs('before')).toEqual([
+        expect.objectContaining({
+          hook_event_name: 'Elicitation',
+          session_id: s.session.id,
+          cwd: '/work',
+          mcp_server_name: s.adapter.serverName,
+          message: 'Which environment?',
+          mode: 'form',
+          requested_schema: schema,
+        }),
+      ])
+      expect(s.logs.runs('after')).toEqual([
+        expect.objectContaining({
+          hook_event_name: 'ElicitationResult',
+          mcp_server_name: s.adapter.serverName,
+          mode: 'form',
+          action: 'accept',
+          content: { env: 'staging' },
+        }),
+      ])
+    })
 
-  it('auto-answer: the hook answers, no card opens and ElicitationResult does not run', async () => {
-    const s = await stage(via, (logs) => ({
-      Elicitation: [both('before', 'answer')(logs)],
-      ElicitationResult: [both('after', 'observe')(logs)],
-    }))
-    expect(await s.server.ask(form)).toEqual({ action: 'accept', content: { env: 'from-hook' } })
-    expect(s.socket.cards()).toEqual([])
-    expect(s.session.pendingElicitations.size).toBe(0)
-    expect(s.logs.runs('before')).toHaveLength(1)
-    expect(s.logs.runs('after')).toEqual([])
-  })
+    it('auto-answer: the hook answers, no card opens and ElicitationResult does not run', async () => {
+      const s = await stage(via, (logs) => ({
+        Elicitation: [both('before', 'answer')(logs)],
+        ElicitationResult: [both('after', 'observe')(logs)],
+      }))
+      expect(await s.server.ask(form)).toEqual({ action: 'accept', content: { env: 'from-hook' } })
+      expect(s.socket.cards()).toEqual([])
+      expect(s.session.pendingElicitations.size).toBe(0)
+      expect(s.logs.runs('before')).toHaveLength(1)
+      expect(s.logs.runs('after')).toEqual([])
+    })
 
-  it.each(['decline', 'block'])('decline (%s): the request is declined before any card', async (behaviour) => {
-    const s = await stage(via, (logs) => ({
-      Elicitation: [both('before', behaviour)(logs), both('never', 'answer')(logs)],
-      ElicitationResult: [both('after', 'observe')(logs)],
-    }))
-    expect(await s.server.ask(form)).toEqual({ action: 'decline' })
-    expect(s.socket.cards()).toEqual([])
-    expect(s.logs.runs('before')).toHaveLength(1)
-    // The first decision stands: later declarations and the result hook do not run.
-    expect(s.logs.runs('never')).toEqual([])
-    expect(s.logs.runs('after')).toEqual([])
-  })
+    it.each(['decline', 'block'])('decline (%s): the request is declined before any card', async (behaviour) => {
+      const s = await stage(via, (logs) => ({
+        Elicitation: [both('before', behaviour)(logs), both('never', 'answer')(logs)],
+        ElicitationResult: [both('after', 'observe')(logs)],
+      }))
+      expect(await s.server.ask(form)).toEqual({ action: 'decline' })
+      expect(s.socket.cards()).toEqual([])
+      expect(s.logs.runs('before')).toHaveLength(1)
+      // The first decision stands: later declarations and the result hook do not run.
+      expect(s.logs.runs('never')).toEqual([])
+      expect(s.logs.runs('after')).toEqual([])
+    })
 
-  it('the result hook changes the submitted values, or blocks them', async () => {
-    const rewriting = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
-    const rewritten = rewriting.server.ask(form)
-    ;(await rewriting.card()).resolve({ action: 'accept', content: { env: 'staging', region: 'eu' } })
-    expect(await rewritten).toEqual({ action: 'accept', content: { env: 'rewritten', region: 'eu' } })
+    it('the result hook changes the submitted values, or blocks them', async () => {
+      const rewriting = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
+      const rewritten = rewriting.server.ask(form)
+      ;(await rewriting.card()).resolve({ action: 'accept', content: { env: 'staging', region: 'eu' } })
+      expect(await rewritten).toEqual({ action: 'accept', content: { env: 'rewritten', region: 'eu' } })
 
-    const blocking = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'decline')(logs)] }))
-    const blocked = blocking.server.ask(form)
-    ;(await blocking.card()).resolve({ action: 'accept', content: { env: 'prod' } })
-    expect(await blocked).toEqual({ action: 'decline' })
-    expect(blocking.logs.runs('after')).toHaveLength(1)
-  })
+      const blocking = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'decline')(logs)] }))
+      const blocked = blocking.server.ask(form)
+      ;(await blocking.card()).resolve({ action: 'accept', content: { env: 'prod' } })
+      expect(await blocked).toEqual({ action: 'decline' })
+      expect(blocking.logs.runs('after')).toHaveLength(1)
+    })
 
-  it('a refusal reaches the result hook, which leaves it as it is', async () => {
-    const s = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
-    const answer = s.server.ask(form)
-    ;(await s.card()).resolve({ action: 'deny' })
-    expect(await answer).toEqual({ action: 'decline' })
-    expect(s.logs.runs('after')).toEqual([expect.objectContaining({ action: 'decline' })])
-  })
+    it('a refusal reaches the result hook, which leaves it as it is', async () => {
+      const s = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
+      const answer = s.server.ask(form)
+      ;(await s.card()).resolve({ action: 'deny' })
+      expect(await answer).toEqual({ action: 'decline' })
+      expect(s.logs.runs('after')).toEqual([expect.objectContaining({ action: 'decline' })])
+    })
 
-  it('a hook for another MCP server does not run', async () => {
-    const s = await stage(via, (logs) => ({
-      Elicitation: [{ matcher: 'another-server', ...both('before', 'answer')(logs) }],
-    }))
-    const answer = s.server.ask(form)
-    ;(await s.card()).resolve({ action: 'dismiss' })
-    expect(await answer).toEqual({ action: 'cancel' })
-    expect(s.logs.runs('before')).toEqual([])
-  })
+    it('a hook for another MCP server does not run', async () => {
+      const s = await stage(via, (logs) => ({
+        Elicitation: [{ matcher: 'another-server', ...both('before', 'answer')(logs) }],
+      }))
+      const answer = s.server.ask(form)
+      ;(await s.card()).resolve({ action: 'dismiss' })
+      expect(await answer).toEqual({ action: 'cancel' })
+      expect(s.logs.runs('before')).toEqual([])
+    })
 
-  it('URL: the card shows the link, the hooks get the mode and the link, accepting carries no values', async () => {
-    const s = await stage(via, (logs) => ({
-      Elicitation: [both('before', 'observe')(logs)],
-      ElicitationResult: [both('after', 'observe')(logs)],
-    }))
-    const answer = s.server.ask(link)
-    ;(await s.card()).resolve({ action: 'accept', content: { response: '' } })
-    expect(await answer).toEqual({ action: 'accept' })
-    expect(String(s.socket.cards()[0]!.message)).toContain('Sign in\nhttps://auth.example.test/login')
-    expect(s.logs.runs('before')).toEqual([
-      expect.objectContaining({ mode: 'url', url: link.url, elicitation_id: 'e-7', message: 'Sign in' }),
-    ])
-    expect(s.logs.runs('before')[0]).not.toHaveProperty('requested_schema')
-    expect(s.logs.runs('after')).toEqual([expect.objectContaining({ mode: 'url', action: 'accept' })])
-    expect(s.logs.runs('after')[0]).not.toHaveProperty('content')
-  })
+    it('URL: the card shows the link, the hooks get the mode and the link, accepting carries no values', async () => {
+      const s = await stage(via, (logs) => ({
+        Elicitation: [both('before', 'observe')(logs)],
+        ElicitationResult: [both('after', 'observe')(logs)],
+      }))
+      const answer = s.server.ask(link)
+      ;(await s.card()).resolve({ action: 'accept', content: { response: '' } })
+      expect(await answer).toEqual({ action: 'accept' })
+      expect(String(s.socket.cards()[0]!.message)).toContain('Sign in\nhttps://auth.example.test/login')
+      expect(s.logs.runs('before')).toEqual([
+        expect.objectContaining({ mode: 'url', url: link.url, elicitation_id: 'e-7', message: 'Sign in' }),
+      ])
+      expect(s.logs.runs('before')[0]).not.toHaveProperty('requested_schema')
+      expect(s.logs.runs('after')).toEqual([expect.objectContaining({ mode: 'url', action: 'accept' })])
+      expect(s.logs.runs('after')[0]).not.toHaveProperty('content')
+    })
 
-  it('disconnect while the card waits: the card is withdrawn, nothing hangs and no hook runs for it again', async () => {
-    const s = await stage(via, (logs) => ({
-      Elicitation: [both('before', 'observe')(logs)],
-      ElicitationResult: [both('after', 'observe')(logs)],
-    }))
-    const answer = s.server.ask(form)
-    await s.card()
-    const requestId = s.socket.cards()[0]!.requestId
-    s.adapter.withdraw()
-    expect(await answer).toEqual({ action: 'cancel' })
-    expect(s.session.pendingElicitations.size).toBe(0)
-    expect(s.socket.frames).toContainEqual({ type: 'elicitation:resolved', requestId })
-    expect(s.logs.runs('before')).toHaveLength(1)
-    expect(s.logs.runs('after')).toEqual([])
-  })
+    it('disconnect while the card waits: the card is withdrawn, nothing hangs and no hook runs for it again', async () => {
+      const s = await stage(via, (logs) => ({
+        Elicitation: [both('before', 'observe')(logs)],
+        ElicitationResult: [both('after', 'observe')(logs)],
+      }))
+      const answer = s.server.ask(form)
+      await s.card()
+      const requestId = s.socket.cards()[0]!.requestId
+      s.adapter.withdraw()
+      expect(await answer).toEqual({ action: 'cancel' })
+      expect(s.session.pendingElicitations.size).toBe(0)
+      expect(s.socket.frames).toContainEqual({ type: 'elicitation:resolved', requestId })
+      expect(s.logs.runs('before')).toHaveLength(1)
+      expect(s.logs.runs('after')).toEqual([])
+    })
 
-  it('disconnect while the hook runs: no card opens afterwards and the hook ran once', async () => {
-    const s = await stage(via, (logs) => ({
-      Elicitation: [both('before', 'slow')(logs), both('never', 'answer')(logs)],
-      ElicitationResult: [both('after', 'observe')(logs)],
-    }))
-    const answer = s.server.ask(form)
-    await until(() => s.logs.runs('before').length, 'the hook to start')
-    s.adapter.withdraw()
-    expect(await answer).toEqual({ action: 'cancel' })
-    await Promise.all(s.socket.hookRuns)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(s.socket.cards()).toEqual([])
-    expect(s.session.pendingElicitations.size).toBe(0)
-    expect(s.socket.hookRuns).toHaveLength(1)
-    expect(s.logs.runs('never')).toEqual([])
-    expect(s.logs.runs('after')).toEqual([])
-  })
-})
+    it('disconnect while the hook runs: no card opens afterwards and the hook ran once', async () => {
+      const s = await stage(via, (logs) => ({
+        Elicitation: [both('before', 'slow')(logs), both('never', 'answer')(logs)],
+        ElicitationResult: [both('after', 'observe')(logs)],
+      }))
+      const answer = s.server.ask(form)
+      await until(() => s.logs.runs('before').length, 'the hook to start')
+      s.adapter.withdraw()
+      expect(await answer).toEqual({ action: 'cancel' })
+      await Promise.all(s.socket.hookRuns)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(s.socket.cards()).toEqual([])
+      expect(s.session.pendingElicitations.size).toBe(0)
+      expect(s.socket.hookRuns).toHaveLength(1)
+      expect(s.logs.runs('never')).toEqual([])
+      expect(s.logs.runs('after')).toEqual([])
+    })
+  },
+)
 
 const declared = (logs: ReturnType<typeof loggedHooks>) => ({
   Elicitation: [both('before', 'answer')(logs)],
   ElicitationResult: [both('after', 'decline')(logs)],
 })
 
-it('Antigravity: nothing delivers such a request, so both declarations are refused and none runs', async () => {
-  const s = await stage('gateway', declared, 'antigravity', 2)
-  const answer = s.server.ask(form)
-  ;(await s.card()).resolve({ action: 'accept', content: { env: 'staging' } })
-  expect(await answer).toEqual({ action: 'accept', content: { env: 'staging' } })
-  expect(s.socket.hookRuns).toEqual([])
-  expect(s.logs.runs('before')).toEqual([])
+it.each(['antigravity', 'claude'] as const)(
+  "%s: a client-run server's question runs the declarations once, the hook's answer goes back and no card opens",
+  async (engine) => {
+    const s = await stage('client', declared, engine)
+    expect(await s.server.ask(form)).toEqual({ action: 'accept', content: { env: 'from-hook' } })
+    expect(s.socket.cards()).toEqual([])
+    expect(s.logs.runs('before')).toEqual([expect.objectContaining({ mcp_server_name: 'deploy', mode: 'form' })])
+    expect(s.logs.runs('after')).toEqual([])
+  },
+)
+
+it('Antigravity: the person answers a relayed URL question on the card, and ElicitationResult may decline it', async () => {
+  const s = await stage('client', (logs) => ({ ElicitationResult: [both('after', 'decline')(logs)] }), 'antigravity')
+  const answer = s.server.ask(link)
+  const card = await s.card()
+  expect(card.message).toContain('https://auth.example.test/login')
+  card.resolve({ action: 'accept' })
+  expect(await answer).toEqual({ action: 'decline' })
+  expect(s.logs.runs('after')).toEqual([expect.objectContaining({ mode: 'url', action: 'accept' })])
 })
 
 it('Claude: the CLI runs these hooks itself, so Bridge runs none of them and only shows the card', async () => {

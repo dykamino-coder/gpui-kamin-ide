@@ -5,6 +5,13 @@ import { createServer } from 'node:http'
 import { vi } from 'vitest'
 import { Client } from '../../../test-support/session-client'
 import { removeSessionHome } from '../../../test-support/session-home'
+import { config } from '../config'
+import { Hono } from 'hono'
+import { getRequestListener } from '@hono/node-server'
+import { handleMcpRequest, handleMcpGet, handleMcpDelete } from './mcp-http-handler'
+import { attachSessionWebSocket } from './session-ws'
+import { installUpgradeHandler } from '../server/ws'
+import { createHooksRoutes } from '../hooks/routes'
 
 const state = vi.hoisted(() => {
   const nodeOs = require('node:os') as typeof import('node:os')
@@ -54,18 +61,12 @@ vi.mock('../stats/database/write-lock', () => ({ withStatsWrite: async (fn: () =
 export { state }
 
 export async function listen(configure: (app: import('hono').Hono) => void | Promise<void>) {
-  const { config } = await import('../config')
-  const { Hono } = await import('hono')
-  const { getRequestListener } = await import('@hono/node-server')
-  const { handleMcpRequest, handleMcpGet, handleMcpDelete } = await import('./mcp-http-handler')
-  const { attachSessionWebSocket } = await import('./session-ws')
-  const { installUpgradeHandler } = await import('../server/ws')
   const app = new Hono()
   app.post('/mcp/:sessionId', handleMcpRequest)
   app.get('/mcp/:sessionId', handleMcpGet)
   app.delete('/mcp/:sessionId', handleMcpDelete)
   await configure(app)
-  app.route('/', (await import('../hooks/routes')).createHooksRoutes())
+  app.route('/', createHooksRoutes())
   const server = createServer(getRequestListener(app.fetch))
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)

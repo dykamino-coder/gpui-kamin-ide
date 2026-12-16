@@ -1,4 +1,4 @@
-import { h, root, sessions, servers } from './antigravity-test-env'
+import { h, root, sessions, exits, servers } from './antigravity-test-env'
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
@@ -18,6 +18,7 @@ interface StartOptions {
   prompt?: boolean
   /** More of the chat's launch config (permission mode, extra flags). */
   config?: Partial<EngineLaunch['config']>
+  registered?: (session: PtySession) => void
 }
 
 /** The test server is Bridge on config.port: the real MCP gateway
@@ -103,8 +104,14 @@ async function start(options: StartOptions = {}) {
     host: {
       register: (s) => {
         session = s
+        sessions.push(s)
+        s.pty.onData((data) => {
+          output += data
+        })
+        exits.set(s, new Promise<void>((resolve) => s.pty.onExit(() => resolve())))
         s.engine = 'antigravity'
         core.sessions.set(s.id, s)
+        options.registered?.(s)
       },
       // The core's own finalizer: the exited session leaves the registry (the
       // gateway looks a live one up by endpoint) and SessionEnd settles with
@@ -116,10 +123,6 @@ async function start(options: StartOptions = {}) {
     },
   }
   session = await antigravityDriver.launch(launch)
-  sessions.push(session)
-  session.pty.onData((data) => {
-    output += data
-  })
   if (options.prompt !== false) {
     await expect.poll(() => output, { timeout: 15000 }).toContain('? for shortcuts')
     // Bridge's own /mcp at agy's first prompt (loadBridgeTools) ends before a test types into agy.
@@ -133,7 +136,7 @@ async function start(options: StartOptions = {}) {
   return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }
 }
 
-const exited = (session: PtySession) => new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
+const exited = (session: PtySession) => exits.get(session)!
 
 /** The shared account signed in: agy's token file in the shared home (invented content). */
 const signIn = () => {

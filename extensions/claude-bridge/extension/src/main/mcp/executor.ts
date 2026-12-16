@@ -6,6 +6,7 @@ import type { ToolCallContext } from './tool-context'
 export type { ToolCallContext } from './tool-context'
 import type { McpServerManager } from './manager'
 import { errorResult } from './tool-result'
+import { trackToolCall } from './elicitation-callers'
 
 // External MCP server manager (set by main process after creation)
 let externalManager: Pick<McpServerManager, 'hasExternalTool' | 'callTool' | 'readCatalogResource' | 'getCatalogPrompt'> | null = null
@@ -52,8 +53,15 @@ export async function executeTool(
     }
 
     // 2. Check external MCP servers
+    // The chat's call is recorded while it runs: a question its server asks
+    // meanwhile is that chat's (elicitation-callers.ts).
     if (externalManager?.hasExternalTool(toolName)) {
-      return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress)
+      const end = trackToolCall(toolName, context?.tabId)
+      try {
+        return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress)
+      } finally {
+        end()
+      }
     }
 
     // 3. Unknown tool

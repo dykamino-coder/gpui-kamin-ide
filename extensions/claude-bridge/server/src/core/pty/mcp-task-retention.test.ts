@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
 import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
+import { writeTaskHistory } from '../../../test-support/task-history'
 
 let directory: string
 let clock: number
@@ -229,27 +230,50 @@ it('retries expired settled-reservation deletion without requiring restart', asy
   expect(await fs.readdir(directory)).toEqual([])
 })
 
-it.each(['owner-count', 'global-count', 'bytes'] as const)(
-  'reclaims only issued results through long conversations, restart and %s pressure',
-  async (pressure) => {
+it.each(
+  (['owner-count', 'global-count', 'bytes'] as const).flatMap((pressure) =>
+    [false, true].map((durable) => ({ pressure, durable })),
+  ),
+)(
+  'reclaims only issued results through 301 commands under $pressure pressure (durable=$durable)',
+  async ({ pressure, durable }) => {
     if (pressure === 'global-count') TASK_LIMITS.retained = 8
     if (pressure === 'bytes') TASK_LIMITS.bytes = 2 * (TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192)
     const unread = await store.create('owner', 'Bash', {})
     await store.settle('owner', unread.taskId, 'must remain readable')
     const issued: string[] = []
-    for (let i = 0; i < 301; i++) {
+    const issueCommand = async () => {
       clock++
-      const task = await store.create('owner', 'Bash', {})
+      const task = await store.create('owner', 'Bash', {}, { durable })
       issued.push(task.taskId)
       await store.settle('owner', task.taskId, pressure === 'bytes' ? 'x'.repeat(TASK_LIMITS.resultBytes / 2) : 'done')
       await store.issue('owner', task.taskId)
-      if (i % 71 === 0) store = new McpTaskStore(directory, () => clock)
+    }
+    if (durable) {
+      await issueCommand()
+      const sample = (await store.get('owner', issued[0]!))!
+      // Historical state uses the actual issued record format. Hundreds of
+      // serial fsyncs benchmark the host disk rather than retention policy.
+      const history = Array.from({ length: 299 }, () => ({
+        ...sample,
+        taskId: randomUUID(),
+        createdAt: new Date(++clock).toISOString(),
+        resultIssuedAt: new Date(clock).toISOString(),
+      }))
+      issued.push(...history.map((task) => task.taskId))
+      await writeTaskHistory(directory, history)
+      store = new McpTaskStore(directory, () => clock)
+      await issueCommand()
+    } else {
+      // Exercise every admission/settlement/issuance transition too, without
+      // fixture disk latency. Durable recovery is exercised above.
+      for (let i = 0; i < 301; i++) await issueCommand()
     }
     expect((await store.get('owner', unread.taskId))?.result?.content).toEqual([
       { type: 'text', text: 'must remain readable' },
     ])
     expect(await store.get('owner', issued[0]!)).toBeUndefined()
-    store = new McpTaskStore(directory, () => clock)
+    if (durable) store = new McpTaskStore(directory, () => clock)
     await expect(store.create('owner', 'Bash', {})).resolves.toHaveProperty('status', 'working')
     expect((await store.get('owner', issued.at(-1)!))?.status).toBe('completed')
   },
@@ -270,11 +294,17 @@ it.each(['completed', 'failed', 'cancel-requested'] as const)(
       'unread original output',
       status === 'failed' ? 'original denial' : undefined,
     )
-    for (let i = 1; i < TASK_LIMITS.perOwner; i++) {
-      clock++
-      const task = await store.create('owner', 'Bash', {})
-      await store.settle('owner', task.taskId, 'later output')
-    }
+    const later = await store.create('owner', 'Bash', {})
+    const settled = (await store.settle('owner', later.taskId, 'later output'))!
+    await writeTaskHistory(
+      directory,
+      Array.from({ length: TASK_LIMITS.perOwner - 2 }, () => ({
+        ...settled,
+        taskId: randomUUID(),
+        createdAt: new Date(++clock).toISOString(),
+      })),
+    )
+    store = new McpTaskStore(directory, () => clock)
     await expect(store.create('owner', 'Bash', {})).resolves.toHaveProperty('taskId')
     store = new McpTaskStore(directory, () => clock)
     const before = await store.get('owner', first.taskId)
@@ -304,13 +334,7 @@ it('preserves the first unread result at the actual global retained limit', asyn
     taskId: randomUUID(),
     owner: 'owner-' + ((index + 1) % 20),
   }))
-  for (let offset = 0; offset < history.length; offset += 32) {
-    await Promise.all(
-      history
-        .slice(offset, offset + 32)
-        .map((record) => fs.writeFile(path.join(directory, record.taskId + '.json'), JSON.stringify(record))),
-    )
-  }
+  await writeTaskHistory(directory, history)
   expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json'))).toHaveLength(TASK_LIMITS.retained - 1)
   store = new McpTaskStore(directory, () => clock)
   const lastOwner = 'owner-' + ((TASK_LIMITS.retained - 1) % 20)

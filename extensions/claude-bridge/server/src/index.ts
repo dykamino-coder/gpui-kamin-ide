@@ -315,7 +315,7 @@ async function shutdown(): Promise<void> {
   } catch {}
 
   // Clean up standalone terminal
-  cleanupTerminal()
+  await cleanupTerminal()
 
   // Close the DuckDB connection pool
   try {

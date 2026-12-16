@@ -1,3 +1,5 @@
+import { controlStartupDeadlines, expireStartupDeadlines, pendingStartupDeadlines } from './antigravity-test-clock'
+import { failMcpPanel } from './antigravity-test-panel'
 import { rows, chat } from './antigravity-test-env'
 import { start, exited, signIn } from './antigravity-test-driver'
 import fs from 'node:fs'
@@ -18,6 +20,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     }
     const withLimit = async (ms: number, body: () => Promise<void>) => {
       const launch = await import('./antigravity-launch')
+      controlStartupDeadlines()
       launch.setAntigravityMcpLoadLimitForTests(ms)
       try {
         await body()
@@ -26,19 +29,23 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       }
     }
     it('keeps the gateway row visible during /mcp and then restores the latest compact size', async () => {
-      const { session } = await start({ prompt: false })
-      const pty = session.pty
-      pty.resize(111, 8)
-      const write = pty.write.bind(pty)
       const heights: number[] = []
-      pty.write = (data) => {
-        if (String(data).includes('/mcp')) {
-          heights.push(pty.rows)
-          pty.resize(107, 7)
-          heights.push(pty.rows)
-        }
-        write(data)
-      }
+      const { session } = await start({
+        prompt: false,
+        registered: ({ pty }) => {
+          pty.resize(111, 8)
+          const write = pty.write.bind(pty)
+          pty.write = (data) => {
+            if (String(data).includes('/mcp')) {
+              heights.push(pty.rows)
+              pty.resize(107, 7)
+              heights.push(pty.rows)
+            }
+            write(data)
+          }
+        },
+      })
+      const pty = session.pty
       await expect.poll(() => heights.length, { timeout: 15000 }).toBe(2)
       expect(Math.min(...heights)).toBeGreaterThan(8)
       await expect.poll(() => [pty.cols, pty.rows], { timeout: 5000 }).toEqual([107, 7])
@@ -53,6 +60,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
           const seen = writes(cli.session)
           const exit = exited(cli.session)
           for (const id of ['first', 'second']) submitTextToSession(cli.session, 'draft-' + id, id)
+          await failMcpPanel(cli, mode)
           await exit
           const fatal = cli.messages.findIndex((m) => m.type === 'session:error')
           expect(fatal).toBeGreaterThan(0)
@@ -79,6 +87,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
           const seen = writes(cli.session)
           const exit = exited(cli.session)
           submitTextToSession(cli.session, 'first text')
+          await failMcpPanel(cli, mode)
           await exit
           expect(seen.join('')).not.toContain('first text')
           expect(cli.output()).not.toContain('turn-end')
@@ -108,6 +117,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         const seen = writes(cli.session)
         const exit = exited(cli.session)
         submitTextToSession(cli.session, 'first text')
+        await failMcpPanel(cli, 'stuck')
         await exit
         expect(cli.messages).toContainEqual(
           expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_PANEL_STUCK }),
@@ -133,6 +143,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         const cli = await start({ prompt: false })
         const seen = writes(cli.session)
         submitTextToSession(cli.session, 'tool allow', 'delayed-tools')
+        await failMcpPanel(cli, 'silent')
         await expect.poll(() => cli.output(), { timeout: 9000 }).toContain('turn-end tool allow')
         expect(seen.filter((text) => text.endsWith('/mcp\r'))).toHaveLength(2)
         expect(seen.filter((text) => text.includes('tool allow'))).toHaveLength(1)
@@ -182,7 +193,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         // The chat's teardown (session-core) while agy still runs: a write would
         // still reach agy here, and the gateway's limit passes meanwhile.
         clearSessionInputState(cli.session)
-        await new Promise((resolve) => setTimeout(resolve, 3000))
+        expect(pendingStartupDeadlines()).toBe(0)
+        expireStartupDeadlines()
         expect(seen.slice(opened() + 1)).toEqual([])
         expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
         const exit = exited(cli.session)

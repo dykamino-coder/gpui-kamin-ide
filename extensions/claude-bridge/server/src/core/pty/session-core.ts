@@ -98,17 +98,13 @@ import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
 import type { CarriedSubmission } from './cli-submissions'
 import { continueConversationIdentity, conversationIdentityStamp } from './session-conversation-identity'
+import { holdConversationIdentity } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
 import { holdSessionPublication } from './session-publication'
-import {
-  abandonHookSummary,
-  clearHookNotices,
-  continueHookNotices,
-  flushHookNotices,
-  holdHookSummary,
-  releaseHookSummary,
-} from '../hooks/hook-notices'
+import { settleSwitchNotices } from './switch-notices'
+import { abandonHookSummary, clearHookNotices, continueHookNotices, flushHookNotices } from '../hooks/hook-notices'
+import { holdHookSummary } from '../hooks/hook-notices'
 import {
   startBridgeSessionEnd,
   sessionClosing,
@@ -1103,7 +1099,7 @@ async function retireSwitchedSession(old: PtySession, options?: { immediate?: bo
     await killPtyAndWait(old, options)
     finishRetiredSessionHooks(old, 'engine_switch')
   } catch (error) {
-    settleSwitchNotices(old)
+    settleSwitchNotices(old.id, sessions.get(old.id) ?? old)
     throw error
   } finally {
     old.segmentPump?.stop()
@@ -1121,7 +1117,7 @@ function finishRetiredSessionHooks(session: PtySession, reason: string): void {
     forgetSessionHooks(session)
     // One summary for the switch: the joining engine's set and the leaving
     // engine's SessionEnd outcome, after the switch marker.
-    settleSwitchNotices(session)
+    settleSwitchNotices(session.id, sessions.get(session.id) ?? session)
     // A replacement registered under the same ID owns that registry now.
     const current = sessions.get(session.id)
     if (current && current !== session) return
@@ -1186,6 +1182,8 @@ export async function switchSessionEngine(
 
   const folderSuffix = old.cwd ? '-' + sanitizeDirName(old.cwd) : ''
   const sessionsDir = path.join(SESSIONS_BASE, tokenId + folderSuffix)
+  // First hold, before any await: no engine's identity is published; a concurrent switch stops here.
+  const identity = holdConversationIdentity(old)
   // Until the switch commits, the session it starts is not the running
   // segment: the background sync stays off this conversation meanwhile.
   const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
@@ -1231,8 +1229,10 @@ export async function switchSessionEngine(
       tokenId,
       t0,
       settle,
+      identity,
     })
   } finally {
+    identity.finish(null)
     if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
     releaseSync()
     if (!retiring.has(old)) {
@@ -1247,17 +1247,9 @@ export async function switchSessionEngine(
 /** Instances an engine switch is stopping; they release the held summary. */
 const retiring = new WeakSet<PtySession>()
 
-function settleSwitchNotices(old: PtySession): void {
-  releaseHookSummary(old.id)
-  const current = sessions.get(old.id) ?? old
-  try {
-    flushHookNotices(current)
-  } catch (error) {
-    warnLog('Engine switch: hook summary could not be delivered', { sessionId: old.id, error: String(error) })
-  }
-}
-
 interface EngineSwitchStep {
+  /** The chat's identity is published by the switch's outcome only. */
+  identity: ReturnType<typeof holdConversationIdentity>
   settle(interrupt: boolean): Promise<{ file: string; nativeEnd: number } | undefined>
   old: PtySession
   sessionId: string
@@ -1600,6 +1592,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       ...(plan.continuation.reason ? { fallback: plan.continuation.reason } : {}),
       bytes: contextBytes,
     })
+  step.identity.finish(session)
   return { session, timings, contextBytes, carried, ...(engineNotice ? { engineNotice } : {}) }
 }
 /**

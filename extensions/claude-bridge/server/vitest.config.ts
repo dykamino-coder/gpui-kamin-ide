@@ -1,10 +1,16 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { availableParallelism } from 'node:os'
+import './test-support/test-prerequisites.mjs'
 
 export default defineConfig({
   resolve: {
     alias: {
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+      '@kamin/bridge-elicitation/fixtures': fileURLToPath(
+        new URL('../packages/elicitation-contract/fixtures.ts', import.meta.url),
+      ),
+      '@kamin/bridge-elicitation': fileURLToPath(new URL('../packages/elicitation-contract/index.ts', import.meta.url)),
       '@kamin/bridge-submissions/fixtures': fileURLToPath(
         new URL('../packages/submission-contract/fixtures.ts', import.meta.url),
       ),
@@ -13,6 +19,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Each integration worker can also run four DuckDB threads and PTY children.
+    // Budget the whole worker, rather than starting one database per CPU core.
+    maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),
     // The large Windows fixture creates and removes 20,480 package directories.
     // Set libuv's pool before the test worker starts. The workspace child has
     // its own explicit environment, so its measured Grep stays at the default.

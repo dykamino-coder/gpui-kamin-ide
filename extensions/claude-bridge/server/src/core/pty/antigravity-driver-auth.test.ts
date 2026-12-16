@@ -1,3 +1,9 @@
+import {
+  controlStartupDeadlines,
+  expireStartupDeadlines,
+  pendingStartupDeadlines,
+  waitForStartupDeadline,
+} from './antigravity-test-clock'
 import { h, rows, chat } from './antigravity-test-env'
 import { start, exited, signIn } from './antigravity-test-driver'
 import fs from 'node:fs'
@@ -13,7 +19,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(h.watches).toHaveLength(1)
     cli.session.pty.write('/child\r')
     const pidFile = path.join(cli.session.settingsDir, 'fake-child.pid')
-    await expect.poll(() => fs.existsSync(pidFile)).toBe(true)
+    await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-child-started')
     const pid = Number(fs.readFileSync(pidFile, 'utf8'))
     expect(cli.session.nativeHooks).toBeTypeOf('function')
     const exit = exited(cli.session)
@@ -66,10 +72,14 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     const launch = await import('./antigravity-launch')
     signIn()
     vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    controlStartupDeadlines()
     launch.setAntigravitySignInGraceForTests(300)
     try {
       const cli = await start({ prompt: false })
       const exit = exited(cli.session)
+      await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-auth-stuck')
+      await waitForStartupDeadline()
+      expireStartupDeadlines()
       await exit
       expect(cli.messages).toContainEqual(
         expect.objectContaining({
@@ -119,14 +129,15 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
   it('keeps a started chat that stays quiet, also when a late authenticating status arrives', async () => {
     const launch = await import('./antigravity-launch')
     signIn()
-    // Long enough for a loaded machine to relay agy's start states (each
-    // status is its own relay process); the late state below waits longer.
+    controlStartupDeadlines()
     launch.setAntigravitySignInGraceForTests(1500)
     try {
       const cli = await start()
       // A token refresh or a stale status run after the start; then nothing more.
       cli.session.pty.write('/auth-stuck\r')
-      await new Promise((resolve) => setTimeout(resolve, 3000))
+      await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-auth-stuck')
+      expect(pendingStartupDeadlines()).toBe(0)
+      expireStartupDeadlines()
       expect(cli.session.state).toBe('running')
       expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
       // Only the status line's shapes are recorded, no refusal.

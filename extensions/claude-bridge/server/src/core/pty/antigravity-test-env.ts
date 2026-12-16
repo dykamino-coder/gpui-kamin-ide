@@ -1,12 +1,12 @@
 import 'reflect-metadata'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { afterAll, afterEach, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { stopRecordedRelays } from '../../../test-support/fake-relays'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -65,6 +65,7 @@ vi.mock('./session-jsonl-wiring', () => ({
 
 let root = ''
 const sessions: PtySession[] = []
+const exits = new WeakMap<PtySession, Promise<void>>()
 const servers: http.Server[] = []
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
@@ -82,17 +83,16 @@ afterEach(async () => {
   // Pure transcript/quota tests have no runtime sessions to remove. Avoid
   // importing the entire server in their teardown (and charging its cold
   // transform time to the cleanup hook).
-  if (sessions.length) usedRoots.push(root)
   const core = sessions.length ? await import('./session-core') : null
   for (const session of sessions.splice(0)) {
     session.outputDebounce?.dispose()
-    core!.sessions.delete(session.id)
     if (session.state !== 'exited') {
-      const exit = new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
       session.pty.kill()
-      await exit
+      await exits.get(session)
     }
+    core!.sessions.delete(session.id)
   }
+  await stopRecordedRelays(root)
   await closeServers()
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
   ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
@@ -100,46 +100,8 @@ afterEach(async () => {
   ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
-  removeRoot()
+  fs.rmSync(root, { recursive: true, force: true })
 }, 60_000)
-
-// Windows: the fake runs its hooks with `exec(..., { windowsHide: true })`, so
-// each relay gets its own hidden console. Killing the fake's pseudo console
-// does not reach them, and a relay cut off mid-hook stays with the session
-// folder as its working directory, which then cannot be removed. On Linux the
-// pty's process group ends them. The teardown therefore ends the processes
-// started from this test's own folder (their command line names it): at once
-// when they hold the folder, otherwise after the file.
-// A relay that is not in the way of the removal is ended once, after the file.
-const usedRoots: string[] = []
-
-function removeRoot() {
-  const remove = (maxRetries: number) => fs.rmSync(root, { recursive: true, force: true, maxRetries, retryDelay: 100 })
-  try {
-    remove(10)
-    return
-  } catch (error) {
-    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EBUSY') throw error
-  }
-  endProcessesStartedFrom([root])
-  remove(20)
-}
-
-function endProcessesStartedFrom(roots: readonly string[]) {
-  if (process.platform !== 'win32' || !roots.length) return
-  const list = roots.map((r) => `'${r.replace(/'/g, "''")}'`).join(',')
-  execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-Command',
-      `$roots = @(${list}); Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $_.ProcessId -ne $PID -and $c -and ($roots | Where-Object { $c.Contains($_) }) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
-    ],
-    { windowsHide: true, timeout: 30_000 },
-  )
-}
-
-afterAll(() => endProcessesStartedFrom(usedRoots.splice(0)), 60_000)
 
 async function closeServers() {
   for (const server of servers.splice(0)) {
@@ -191,4 +153,4 @@ const project = (lines: string) => {
   return { rows: rows(output), diagnostic }
 }
 
-export { h, root, sessions, servers, files, rows, chat, stepLine, project, closeServers }
+export { h, root, sessions, exits, servers, files, rows, chat, stepLine, project, closeServers }
