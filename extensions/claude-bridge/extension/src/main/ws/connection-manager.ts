@@ -11,6 +11,10 @@ import {
   SessionLink,
   SubmissionDesk,
   type SubmissionAction,
+  historyStart,
+  olderPageRequest,
+  segmentRequest,
+  type HistoryCursor,
   sessionEndpoint,
   sessionStartFrame,
   stickyRefusal,
@@ -828,12 +832,11 @@ export class ConnectionManager {
     }
     const { token, cwd } = this.config
     if (this.conversationId && !this.pendingNewConversation) {
-      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, fields: {
+      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, history: historyStart(cursor, !!needsPage), fields: {
         workspacePermission: this.permissionMode,
         ...(effort ? { effort } : {}),
         ...(configPending ? { configPending: true as const, configOnAttach: true as const }
           : this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
-        history: { mode: 'paged', ...(!cursor ? {} : needsPage ? { pageProof: cursor } : { cursor }) },
         ...shared,
         // Hint only: the server resumes a chat on the engine of its transcript.
         ...(this.engine ? { engine: this.engine } : {}),
@@ -1869,12 +1872,7 @@ export class ConnectionManager {
 
   /** What our local copy can prove it holds — the resume point handed to the
    *  server. `null` means "send me everything". */
-  async getMirrorCursor(): Promise<{
-    head: string
-    pos: number
-    lastPos?: number
-    lastUuid?: string
-  } | null> {
+  async getMirrorCursor(): Promise<HistoryCursor | null> {
     this.ensureMirror()
     const cursor = await this.mirror?.readCursor()
     return cursor ?? null
@@ -1896,7 +1894,7 @@ export class ConnectionManager {
   async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> {
     const fromTs = range?.fromTs ?? '', toTs = range?.toTs ?? ''
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.sendRaw({ type: 'jsonl:segment-request', fromTs, toTs, beforePos, paged: true })
+      this.sendRaw(olderPageRequest(beforePos, range))
       return
     }
     if (!range) this.ensureMirror()
@@ -1936,7 +1934,7 @@ export class ConnectionManager {
    *  and is forwarded to the renderer. Empty fromTs = from the start; empty
    *  toTs = to the newest. */
   loadSegment(fromTs: string, toTs: string): void {
-    this.sendRaw({ type: 'jsonl:segment-request', fromTs, toTs, paged: true })
+    this.sendRaw(segmentRequest(fromTs, toTs))
   }
 
   /** The subagent the Agents reader has open. A dormant chat has no socket when

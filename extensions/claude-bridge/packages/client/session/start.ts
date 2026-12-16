@@ -1,4 +1,5 @@
 // The first frame of every session socket: create a chat or resume one.
+import { historyStart } from './history.js'
 
 /** Streaming protocol this client speaks. >=1 tells the server to send
  *  incremental `streaming:delta` frames between boundary snapshots instead of a
@@ -15,6 +16,11 @@ export interface SessionStart {
   cwd?: string
   /** Resume this conversation; absent or null creates a new chat. */
   conversationId?: string | null
+  /** Paged history from the client's copy (historyStart); default: everything, paged. */
+  history?: ReturnType<typeof historyStart>
+  /** A new chat replacing this server session of the same tab: the server may
+   *  reuse what it still holds of it. Sent with `session:create` only. */
+  previousSessionId?: string
   /** Further fields of the start frame (engine, model, permissions, host tools, history cursor). */
   fields?: Record<string, unknown>
 }
@@ -35,7 +41,7 @@ export function sessionStartFrame(start: SessionStart): SessionStartFrame {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
-    history: { mode: 'paged' },
+    history: start.history ?? historyStart(),
   }
   return start.conversationId
     ? {
@@ -45,5 +51,10 @@ export function sessionStartFrame(start: SessionStart): SessionStartFrame {
         conversationId: start.conversationId,
         ...start.fields,
       }
-    : { type: 'session:create', ...common, ...start.fields }
+    : {
+        type: 'session:create',
+        ...common,
+        ...(start.previousSessionId ? { previousSessionId: start.previousSessionId } : {}),
+        ...start.fields,
+      }
 }

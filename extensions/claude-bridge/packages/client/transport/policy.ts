@@ -20,6 +20,10 @@ export const SESSION_ESTABLISH_TIMEOUT_MS = 25_000
 export const HEARTBEAT_INTERVAL_MS = 15_000
 export const HEARTBEAT_DEAD_MS = 30_000
 
+/** A socket that has not opened within this window is abandoned and retried
+ *  (a stalled handshake may never report close). */
+export const SOCKET_OPEN_TIMEOUT_MS = 10_000
+
 /** Delay before reconnect attempt number `attempt` (0-based). */
 export function reconnectDelay(attempt: number): number {
   return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt), RECONNECT_MAX_MS)

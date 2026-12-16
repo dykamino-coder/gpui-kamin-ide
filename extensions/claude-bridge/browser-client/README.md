@@ -94,7 +94,8 @@ Connection semantics are those of the KaminIDE browser UI:
 - Close code 4001 means the session ended (`authentication-required`), 4002 or
   4008 a protocol or size violation (`closed`). Both reject pending `connect()`
   calls; call `connect()` again after a new sign-in. Other losses reconnect with
-  backoff (`offline` → `connecting` → `connected`).
+  the Bridge clients' shared backoff (1 s doubling to 30 s, reset after a
+  connection stays up 10 s; `offline` → `connecting` → `connected`).
 - A host without a live session for the cookie (never signed in, signed out,
   or restarted with in-memory sessions) accepts the `/bridge` upgrade and
   closes it at once with 4001; it sends no frame and runs no command. A close
