@@ -10875,16 +10875,16 @@ function filterApprovedHooks(pluginId, hooks) {
   const out = {};
   for (const [event, rawMatchers] of Object.entries(hooks)) {
     if (!Array.isArray(rawMatchers)) continue;
-    const kept = [];
+    const kept2 = [];
     for (const rawMatcher of rawMatchers) {
       if (!rawMatcher || typeof rawMatcher !== "object") continue;
       const matcher = rawMatcher;
       const handlers = (matcher.hooks ?? []).filter(
         (handler2) => approved.has(hashPluginHook(event, matcher.matcher, handler2))
       );
-      if (handlers.length > 0) kept.push({ ...matcher, hooks: handlers });
+      if (handlers.length > 0) kept2.push({ ...matcher, hooks: handlers });
     }
-    if (kept.length > 0) out[event] = kept;
+    if (kept2.length > 0) out[event] = kept2;
   }
   return out;
 }
@@ -15038,7 +15038,7 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
     return 0;
   }
   let removed = 0;
-  const kept = [];
+  const kept2 = [];
   for (const name of names) {
     const file = import_node_path17.default.join(directory, name);
     if (activeFiles.has(file)) continue;
@@ -15049,14 +15049,14 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
         import_node_fs17.default.unlinkSync(file);
         removed++;
       } else {
-        kept.push({ file, size: stat2.size, mtime: stat2.mtimeMs });
+        kept2.push({ file, size: stat2.size, mtime: stat2.mtimeMs });
       }
     } catch {
     }
   }
-  let total = kept.reduce((sum, entry) => sum + entry.size, 0);
-  kept.sort((a, b) => a.mtime - b.mtime);
-  for (const entry of kept) {
+  let total = kept2.reduce((sum, entry) => sum + entry.size, 0);
+  kept2.sort((a, b) => a.mtime - b.mtime);
+  for (const entry of kept2) {
     if (total <= capBytes) break;
     try {
       import_node_fs17.default.unlinkSync(entry.file);
@@ -16231,13 +16231,13 @@ function shellWords(segment3, dialect) {
   return words;
 }
 function splitRedirections(words) {
-  const kept = [];
+  const kept2 = [];
   const redirections = [];
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     const match = REDIRECTION.exec(word.raw);
     if (!match || match[2].startsWith("(")) {
-      kept.push(word);
+      kept2.push(word);
       continue;
     }
     const hereDoc = match[1] === "<" && match[2].startsWith("<");
@@ -16247,7 +16247,7 @@ function splitRedirections(words) {
     if (!target || target.startsWith("&") || NULL_TARGETS.has(target.toLowerCase())) continue;
     redirections.push({ op: match[1], target });
   }
-  return { words: kept, redirections };
+  return { words: kept2, redirections };
 }
 function expandBraces(word) {
   if (/['"]/.test(word.raw) || word.value.includes("${")) return [word];
@@ -49257,7 +49257,6 @@ function publishSync(target, request) {
   if (previous && (!force || queued.has(key2))) return previous;
   const upload = async () => {
     queued.delete(key2);
-    if (!homeSyncSettings().enabled) return { ok: true, skipped: true };
     const now = performance.now();
     if (now >= sweepAt) {
       for (const [id, time] of published) if (now - time >= DEBOUNCE_MS) published.delete(id);
@@ -49265,12 +49264,13 @@ function publishSync(target, request) {
     }
     const last = published.get(key2);
     if (!force && last !== void 0 && now - last < DEBOUNCE_MS) return { ok: true, skipped: true };
+    if (!homeSyncSettings().enabled) return kept(target, user2, key2, now);
     published.delete(key2);
     const budget = new PublicationBudget();
     explainHomeSyncOnce(target.base);
     const collected = await collect(budget);
     const { enabled, off } = homeSyncSettings();
-    if (!enabled) return { ok: true, skipped: true };
+    if (!enabled) return kept(target, user2, key2, now);
     const data = withoutDisabled(collected, off);
     const scope = user2 ? "User" : "Project";
     try {
@@ -49293,6 +49293,25 @@ function publishSync(target, request) {
   return pending5.finally(() => {
     if (inFlight.get(key2) === pending5) inFlight.delete(key2);
   });
+}
+async function kept(target, user2, key2, now) {
+  if (!user2) return { ok: true, skipped: true };
+  const error = await removeSnapshots(target);
+  if (error) return failure(target, error);
+  published.set(key2, now);
+  return { ok: true, skipped: true };
+}
+async function removeSnapshots(target) {
+  try {
+    const response = await fetch(target.base, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${target.token}` },
+      signal: AbortSignal.timeout(1e4)
+    });
+    return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
+  } catch (error) {
+    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 async function uploadsSettled() {
   await Promise.allSettled([...inFlight.values()]);
@@ -52388,22 +52407,22 @@ function assistant(entry, content, agentsOnly = false) {
 function user(entry, content) {
   if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
   if (!Array.isArray(content)) return void 0;
-  const kept = [];
+  const kept2 = [];
   for (const b of content) {
     if (b?.type === "tool_result") {
       const { content: result2, ...rest } = b;
-      if (!hasMarker(result2)) kept.push(rest);
+      if (!hasMarker(result2)) kept2.push(rest);
       else if (Array.isArray(result2)) {
         const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
-        kept.push({ ...rest, content: content2 });
-      } else kept.push(b);
-    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept.push(b);
+        kept2.push({ ...rest, content: content2 });
+      } else kept2.push(b);
+    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
   }
-  if (!kept.length) return void 0;
+  if (!kept2.length) return void 0;
   const result = entry.toolUseResult;
   const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
   const { toolUseResult: _drop, ...base } = entry;
-  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept } };
+  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
 }
 function hasAgentCalls(records2) {
   return records2.some((raw) => {
@@ -52417,8 +52436,8 @@ function projectForTools(entries2) {
   for (const raw of entries2) {
     const entry = raw;
     const content = entry?.message?.content;
-    const kept = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
-    if (kept) out.push(kept);
+    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
+    if (kept2) out.push(kept2);
   }
   return out;
 }
@@ -52429,7 +52448,7 @@ function draftOf(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
   const { text: text3, attachments } = value2;
   if (typeof text3 !== "string") return void 0;
-  const kept = [];
+  const kept2 = [];
   const paths2 = /* @__PURE__ */ new Set();
   const unrestored = [];
   for (const item of Array.isArray(attachments) ? attachments : []) {
@@ -52440,9 +52459,9 @@ function draftOf(value2) {
     const { path: path95, name, ext, dataUri } = item;
     if (paths2.has(path95)) continue;
     paths2.add(path95);
-    kept.push({ path: path95, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+    kept2.push({ path: path95, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
   }
-  return { draft: { text: text3, attachments: kept }, unrestored };
+  return { draft: { text: text3, attachments: kept2 }, unrestored };
 }
 function validAttachment(item) {
   const { path: path95, name, ext, dataUri } = item && typeof item === "object" ? item : {};
@@ -53482,12 +53501,12 @@ var ChatReplayWindow = class {
       rows.push(row);
     }
     if (replaced) {
-      let kept = 0;
+      let kept2 = 0;
       for (const row of rows) {
         const key2 = keyOf(row);
-        if (key2 === void 0 || this.index.get(key2) === row) rows[kept++] = row;
+        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
       }
-      rows.length = kept;
+      rows.length = kept2;
     }
     if (rows.length > REPLAY_TAIL_MAX) {
       this.order();
@@ -53656,9 +53675,9 @@ function trimJsonlCache(cached3) {
   }
   const drop = new Uint8Array(cached3.length);
   for (let i = 0; i < over; i++) drop[order[i]] = 1;
-  let kept = 0;
-  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept++] = cached3[i];
-  cached3.length = kept;
+  let kept2 = 0;
+  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept2++] = cached3[i];
+  cached3.length = kept2;
 }
 function handleServerMessage(msg, ctx) {
   switch (msg.type) {
@@ -54063,8 +54082,8 @@ function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(ent
     const row = entries2[order?.[i] ?? i];
     const content = row.message?.content;
     if (!Array.isArray(content)) continue;
-    const kept = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
-    if (kept.length) out.push(kept.length === content.length ? row : { ...row, message: { ...row.message, content: kept } });
+    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
+    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
   }
   return out;
 }
@@ -57778,8 +57797,8 @@ function loadTabsState(token) {
       throw new UnreadableStateError(file, new Error("unexpected content"));
     }
   } catch (error) {
-    const kept = keepUnreadable(file);
-    console.warn(`[bridge] Saved tabs could not be read${kept ? `; kept as ${kept}` : ""}:`, error instanceof Error ? error.message : error);
+    const kept2 = keepUnreadable(file);
+    console.warn(`[bridge] Saved tabs could not be read${kept2 ? `; kept as ${kept2}` : ""}:`, error instanceof Error ? error.message : error);
     throw error;
   }
   if (!parsed || parsed.version !== 1 || parsed.tokenHash !== hashToken(token)) return null;
@@ -58954,13 +58973,13 @@ function confirmedReceiptIds(entries2, receipts, consumed) {
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce, notice = () => {
-  }, kept, returning = () => {
+  }, kept2, returning = () => {
   }) {
     this.drafts = drafts;
     this.claim = claim;
     this.announce = announce;
     this.notice = notice;
-    this.kept = kept;
+    this.kept = kept2;
     this.returning = returning;
   }
   drafts;
@@ -59892,8 +59911,8 @@ var WorkspacePresentation = class {
   /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId, id) {
     const held = this.submissions.get(tabId, id);
-    const kept = held?.receipt.kept;
-    return kept ? this.submissionDraft(tabId, id) : kept;
+    const kept2 = held?.receipt.kept;
+    return kept2 ? this.submissionDraft(tabId, id) : kept2;
   }
   openQuestions() {
     return this.questions.open();
@@ -59997,8 +60016,8 @@ var WorkspaceSubmissionState = class {
       bytes += item.bytes + (source ? Buffer.byteLength(source.text) : 0);
       if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
       ids.add(key2);
-      const kept = receipt.kept;
-      if (kept !== void 0 && (receipt.state !== "cancelled" || kept !== null && (!Number.isSafeInteger(kept?.bytes) || kept.bytes < 0 || kept.bytes > MAX_TEXT))) throw new Error("Invalid kept refusal");
+      const kept2 = receipt.kept;
+      if (kept2 !== void 0 && (receipt.state !== "cancelled" || kept2 !== null && (!Number.isSafeInteger(kept2?.bytes) || kept2.bytes < 0 || kept2.bytes > MAX_TEXT))) throw new Error("Invalid kept refusal");
       const queue = receipt.fallbackQueue;
       if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error("Invalid queue receipt");
       return {
@@ -60015,7 +60034,7 @@ var WorkspaceSubmissionState = class {
           text: receipt.text,
           state: receipt.state,
           uuid: receipt.uuid,
-          ...kept !== void 0 ? { rejected: true, kept: kept && { bytes: kept.bytes } } : {},
+          ...kept2 !== void 0 ? { rejected: true, kept: kept2 && { bytes: kept2.bytes } } : {},
           committed: receipt.committed,
           cancelable: receipt.cancelable,
           warning: receipt.warning,
@@ -60071,12 +60090,12 @@ var ChatFiledStorage = class {
       try {
         this.dormant = file.load();
       } catch (error) {
-        const kept = `${import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
+        const kept2 = `${import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
         try {
-          import_node_fs44.default.renameSync(import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE), kept);
+          import_node_fs44.default.renameSync(import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE), kept2);
         } catch {
         }
-        console.warn("[bridge] Could not read the message delivery state; kept aside as", kept, error);
+        console.warn("[bridge] Could not read the message delivery state; kept aside as", kept2, error);
         this.dormant = empty3();
       }
     }
@@ -67824,17 +67843,7 @@ function homeSyncView(error) {
 }
 async function removeServerCopy(config) {
   if (!config?.serverUrl || !config.token) return void 0;
-  try {
-    const response = await fetch(syncTarget(config.serverUrl, config.token).base, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${config.token}` },
-      signal: AbortSignal.timeout(1e4)
-    });
-    if (response.ok) return void 0;
-    return `the server did not remove its copy: ${response.status}`;
-  } catch (error) {
-    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
-  }
+  return removeSnapshots(syncTarget(config.serverUrl, config.token));
 }
 async function setHomeSync(patch) {
   const before = homeSyncSettings();
