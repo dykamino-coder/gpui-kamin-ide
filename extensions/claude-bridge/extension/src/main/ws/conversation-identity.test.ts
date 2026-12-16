@@ -146,6 +146,22 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     expect(m.getConversationId()).toBe(B)
   })
 
+  it('a repeated announcement is acknowledged again and changes nothing; a late old identity never moves the tab', () => {
+    const { m, internal, frames } = manager(A)
+    internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: B, revision: 2 })
+    const cache = internal.cachedJsonlEntries
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: B, revision: 2 })
+    expect(adopted).toEqual([['tab', B]])
+    expect(internal.cachedJsonlEntries).toBe(cache)
+    expect(frames.filter((f) => f.type === 'session:conversation-id-ack')).toHaveLength(2)
+    // An engine switch that publishes the old conversation while preparing the target.
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: A, revision: 2 })
+    expect(m.getConversationId()).toBe(B)
+    expect(adopted).toEqual([['tab', B]])
+    expect(frames.filter((f) => f.type === 'session:conversation-id-ack')).toHaveLength(2)
+  })
+
   it('repeated establish timeouts keep resuming the stored id and only offer a new conversation', async () => {
     vi.useFakeTimers()
     const { m, internal, frames, socket } = manager(A)
@@ -189,14 +205,14 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
       internal.dispatchMessage({ type: 'session:exit', code: 1, sessionId: `s${i}` })
     }
     expect(m.getConversationId()).toBe(A)
-    expect(internal.resumeParked).toBe(true)
+    expect(internal.identity.parked).toBe(true)
     expect(m.getState().status).toBe('error')
     expect(h.warnings).toHaveLength(1)
     expect(h.warnings[0]!.items).toEqual(['Start new conversation', 'Retry'])
     const scheduled = internal.link.reconnectTimer
     h.warnings[0]!.answer('Retry')
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(internal.resumeParked).toBe(false)
+    expect(internal.identity.parked).toBe(false)
     expect(m.getConversationId()).toBe(A)
     expect(scheduled).toBeNull()
     expect(socket.terminate).toHaveBeenCalled()
@@ -249,7 +265,7 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     expect(m.getState()).toMatchObject({ status: 'error', resumeNotFound: true })
     expect(m.getState().sessionId).toBeUndefined()
     expect(internal.link.establishTimer).toBeNull()
-    expect(internal.resumeParked).toBe(true)
+    expect(internal.identity.parked).toBe(true)
     expect(m.getConversationId()).toBe(A)
     frames.length = 0
     m.sendInput('blocked')

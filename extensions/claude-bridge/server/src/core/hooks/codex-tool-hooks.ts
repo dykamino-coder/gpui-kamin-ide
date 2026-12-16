@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import { withSyncSnapshotLock } from '../sync/lock'
-import { getProjectSyncDir, getUserSyncDir } from '../sync/storage'
+import { getProjectSyncDir, getUserSyncDir, syncTurnedOff } from '../sync/storage'
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
@@ -37,7 +37,8 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
   let merged
   try {
     if (incomingProtocol === 1 || session.launchConfig?.codexHookProtocol === 1) scopedSessions.add(session)
-    const missingScopedSnapshot = scopedSessions.has(session) && !fs.existsSync(scopedPlugins)
+    const missingScopedSnapshot =
+      scopedSessions.has(session) && !fs.existsSync(scopedPlugins) && !syncTurnedOff(session.bearerHash)
     merged = mergeClientHooks(
       session.cwd,
       settings,

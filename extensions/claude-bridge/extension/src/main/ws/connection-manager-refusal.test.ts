@@ -55,7 +55,7 @@ it('clears the refusal once the tab connects', () => {
 it('carries a failed handshake through abnormal close and drops it on the next connection', () => {
   const { manager, internal } = fixture()
   internal.setState({ status: 'error', transportFailure: 'refused' })
-  internal.closedByPeer(1006, '')
+  internal.core.closedByPeer(1006, '')
   expect(manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1, transportFailure: 'refused' })
   internal.setState({ status: 'connected' })
   expect(manager.getState().transportFailure).toBeUndefined()
@@ -64,7 +64,7 @@ it('carries a failed handshake through abnormal close and drops it on the next c
 it('keeps the WebSocket close code without publishing the peer message to the UI', () => {
   const { internal } = fixture()
   const publish = internal.window.webContents.send
-  internal.closedByPeer(1011, 'private upstream diagnostic')
+  internal.core.closedByPeer(1011, 'private upstream diagnostic')
   expect(publish).toHaveBeenCalledWith('connection-state-changed', 'tab', expect.objectContaining({ closeCode: 1011 }))
   expect(JSON.stringify(publish.mock.calls)).not.toContain('private upstream diagnostic')
 })
@@ -125,7 +125,7 @@ it('does not take a chat back from the window that opened it later; Retry does',
   // Two workspaces on one conversation evicted each other without end: each
   // reconnect made the server close the other one's socket.
   const { manager, internal } = fixture()
-  internal.closedByPeer(SESSION_TAKEN_CLOSE_CODE, 'Session reattached from another client')
+  internal.core.closedByPeer(SESSION_TAKEN_CLOSE_CODE, 'Session reattached from another client')
   expect(manager.getState()).toMatchObject({ status: 'error', error: SESSION_TAKEN_NOTICE })
   vi.advanceTimersByTime(600_000)
   expect(manager.connect).not.toHaveBeenCalled()
@@ -135,7 +135,7 @@ it('does not take a chat back from the window that opened it later; Retry does',
 
 it('reconnects by itself after any other close from the server side', () => {
   const { manager, internal } = fixture()
-  internal.closedByPeer(1006, '')
+  internal.core.closedByPeer(1006, '')
   expect(manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1 })
   vi.advanceTimersByTime(1000)
   expect(manager.connect).toHaveBeenCalledOnce()

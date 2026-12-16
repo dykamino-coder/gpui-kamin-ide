@@ -48,14 +48,18 @@ Everything exported from `index.ts` is public. Any deeper path
 | Export | What it is |
 | --- | --- |
 | `CLIENT_API_VERSION` | Version of this contract (see below). |
-| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus` | One chat: `connect`, `ready`, `submit`, `settled`, `action`, `interrupt`, `send`, `drop`, `close`, `onState`, `onReceipt`, `onMessage`, `state`, `sessionId`, `conversationId`. |
+| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `submit`, `settled`, `action`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`. A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`. |
+| `INVALID_TOKEN_NOTICE`, `NOT_FOUND_NOTICE` | The errors of those held states. |
 | `SubmissionUpdate`, `Unsubscribe` | A message row as receipts report it; a listener's remover. |
 | `SessionSocket`, `SocketListener`, `SocketFactory`, `webSocketFactory`, `webSocketPort`, `WebSocketLike`, `WebSocketConstructor`, `SOCKET_OPEN`, `SOCKET_CONNECTING` | The transport port and the standard WebSocket adapter (`webSocketPort` over sockets the caller makes). |
 | `ReconnectSchedule`, `reconnectStep`, `RECONNECT_FIRST_MS`, `RECONNECT_BASE_MS`, `RECONNECT_MAX_MS`, `RECONNECT_JITTER`, `SOCKET_OPEN_TIMEOUT_MS` | The one reconnect policy of every client. The first retry comes after 250 ms, then 1 s doubling to 30 s. Each delay is jittered within [half, whole] of its step. The count resets only after `STABLE_RESET_MS` up. |
 | `BridgeSession.history` (`SessionHistory`, `HistoryAnswer`) | Paged history of a session: `older(beforePos)`, `segment(fromTs, toTs)`, `onPage`, `onStatus`, `segmentIndex`, `replayComplete`. Pages go to listeners once; no records are kept. |
+| `BridgeSession.conversation` (`SessionConversation`) | The conversation the session is bound to: `id`, `startNew()`, `retry()`. It runs the same identity rules as a KaminIDE tab. |
+| `ConversationIdentity`, `Announcement`, `IdentityAction`, `IdentityReason`, `IdentityRecord`, `IdentityStamp`, `MAX_RESUME_FAILURES_BEFORE_FRESH`, `RESUME_LOOP_ALIVE_MS` | The identity state machine (INC-2026-0070). Resume, hold after not-found, park after fast resumed exits, the user's choice. Announcements are ordered by server session and revision: a stale one changes nothing, a repeat is only acknowledged again, so a tab never moves back to an older conversation. |
 | `historyStart`, `olderPageRequest`, `segmentRequest`, `historyPage`, `historyStatus`, `HistoryCursor`, `HistoryPage`, `HistoryStatus`, `SegmentIndex` | History paging building blocks for hosts with their own store. |
 | `sessionEndpoint`, `ServerFrame` | The session URL of a server; a server frame. |
 | `SessionLink`, `LinkHost`, `RetryPlan` | Host building block: socket lifecycle, liveness and establish watchdogs, stability-gated backoff. |
+| `HEARTBEAT_INTERVAL_MS`, `HEARTBEAT_DEAD_MS`, `PING_FRAME`, `PONG_TYPE` | Liveness, the same on every transport: a quiet link is asked with `session:ping` (the server answers `session:pong`), and a link silent for `HEARTBEAT_DEAD_MS` is dropped and resumed, re-sending what was in flight. Browsers hide protocol pings; only against a server without the probe does the link fall back to them where the transport has them. `BridgeSessionOptions.heartbeat` changes the two windows. |
 | `SubmissionDesk`, `DeskHost`, `SubmitFrame`, `ReceiptFrame`, `SubmissionAction` | Host building block: send, hold, re-send or return each message; receipts. |
 | `SubmissionHandoff`, `ReconnectOutbox`, `HeldMessage` | The desk's two queues (sent-but-unconfirmed, held-while-reconnecting). |
 | `sessionStartFrame`, `SessionStart`, `SessionStartFrame`, `CLIENT_STREAM_PROTOCOL` | The first frame of every session socket (`history`, and `previousSessionId` for a new chat replacing a session). |
@@ -64,6 +68,9 @@ Everything exported from `index.ts` is public. Any deeper path
 
 `BridgeSession` is the simple policy: it resumes the known conversation after
 every reconnect and denies client tool calls unless `toolCall` answers them.
+A listener that throws never stops the session: the error goes to
+`onListenerError` listeners (else `console.error`) and the other listeners and
+the session's own work (confirming the session, sending held messages) go on.
 Hosts with their own policy (conversation identity choices, permissions, views)
 compose `SessionLink` and `SubmissionDesk` as the KaminIDE connection manager does.
 

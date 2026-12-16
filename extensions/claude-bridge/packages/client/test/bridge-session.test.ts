@@ -104,7 +104,7 @@ it('holds a message while its conversation reconnects and sends it once the sess
   expect(receipts.at(-1)).toMatchObject({ id, state: 'queued' })
   await vi.advanceTimersByTimeAsync(1000)
   net.latest().open()
-  expect(net.latest().sent.map((frame) => frame.type)).toEqual(['session:resume'])
+  expect(net.latest().sent.map((frame) => frame.type)).toEqual(['session:resume', 'session:ping'])
   net.latest().frame({ type: 'session:created', sessionId: 's1' })
   expect(net.latest().last('session:submitText')).toEqual({ type: 'session:submitText', data: 'while away', submissionId: id })
   chat.close({ endSession: false })
