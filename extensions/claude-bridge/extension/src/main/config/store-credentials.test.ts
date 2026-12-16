@@ -27,7 +27,7 @@ test('memory credential survives every store mutation but never enters atomic di
   store.setTerminalPrefs({ useConptyDll: true })
   store.setBasePrompt('standing instruction')
   store.addSavedSession({ conversationId: 'fixture', cwd: root, label: 'Fixture', folderName: 'test',
-    model: 'fixture-model', lastActivity: '2026-11-09', messageCount: 1 })
+    model: 'fixture-model', lastActivity: '2026-11-09' })
   expect(store.getSavedSessions()).toHaveLength(1)
   store.removeSavedSession('fixture')
   expect(store.get().token).toBe(credential)
@@ -73,6 +73,17 @@ test('desktop default retains existing persisted credential behavior', () => {
   const store = new ConfigStore(root)
   store.set({ serverUrl: 'ws://fixture.invalid', token: 'synthetic-desktop-token' })
   expect(new ConfigStore(root).get().token).toBe('synthetic-desktop-token')
+})
+
+test('saved chats claim no message count that nothing counted, also from older stored entries', () => {
+  const { root, file } = fixture()
+  const stored = { conversationId: 'older', cwd: root, label: 'Older', folderName: 'test', model: 'm', lastActivity: '2026-12-01' }
+  fs.writeFileSync(file, JSON.stringify({ config: { serverUrl: 'ws://fixture.invalid', token: '' },
+    savedSessionsByToken: { 'no-token': [{ ...stored, messageCount: 0 }] } }))
+  const store = new ConfigStore(root)
+  expect(store.getSavedSessions()).toEqual([stored])
+  store.addSavedSession({ ...stored, conversationId: 'newer' })
+  expect(store.getSavedSessions().map(s => 'messageCount' in s)).toEqual([false, false])
 })
 
 test('notification preferences accept only booleans and persist no unrelated fields', () => {

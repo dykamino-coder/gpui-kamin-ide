@@ -81,6 +81,26 @@ it('streams a running subagent selected by its Agent call, once the CLI has writ
   expect(deliveries.flatMap((d) => d.rows)).toHaveLength(2)
 })
 
+// CI failed the test above at random: the selection starts a scan, and a scan
+// asked for while it still ran was dropped, so files written meanwhile waited
+// for the next periodic pass. A request during a scan is owed a full pass.
+it('a scan asked for while one runs is owed a full pass that starts after it', async () => {
+  const { w } = await pagedWatcher()
+  const gates: Array<() => void> = []
+  const scan = w as unknown as { scanSubagentFiles: () => Promise<void> }
+  scan.scanSubagentFiles = () => new Promise<void>((resolve) => gates.push(resolve))
+  w.selectSubagent('toolu_018uVDRPargEPowFavWeoK4c')
+  await expect.poll(() => gates.length).toBe(1)
+  let settled = false
+  const asked = w.scanSubagents().then(() => (settled = true))
+  gates[0]!()
+  await expect.poll(() => gates.length).toBe(2)
+  expect(settled).toBe(false)
+  gates[1]!()
+  await asked
+  expect(gates).toHaveLength(2)
+})
+
 it('does not reuse the previous directory binding for an identical call', async () => {
   const { w, deliveries, agent } = await pagedWatcher()
   await agent('first', 'toolu_shared')

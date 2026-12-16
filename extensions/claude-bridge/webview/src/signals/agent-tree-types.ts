@@ -24,6 +24,22 @@ export interface AgentInfo {
   parentId?: string
 }
 
+/** One child of the session as the server's child index reports it (server
+ *  core/pty/child-agent-index.ts): sent with the segment index, whichever
+ *  transcript is open, parents before their children. */
+export interface ChildAgentRecord {
+  id: string
+  parent: string | null
+  call?: string
+  type?: string
+  model?: string
+  state: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown'
+  startedAt?: string
+  endedAt?: string
+  /** Lifecycle rows of the agents this child spawned. */
+  rows?: unknown[]
+}
+
 export interface TeamInfo {
   name: string
   description: string

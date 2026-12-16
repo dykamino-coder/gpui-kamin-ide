@@ -47,7 +47,7 @@ export class BridgeSession {
       established: () => this.current.status === 'authenticated',
       holds: () => this.holds(),
       retrying: ({ delay, attempt, at }) => {
-        const error = `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1000)}s)`
+        const error = `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1000)}s)`
         this.setState({ status: 'connecting', error, nextRetryAt: at, retryAttempt: attempt })
       },
       redial: () => this.connect(),
@@ -167,7 +167,7 @@ export class BridgeSession {
 
   private opened(): void {
     this.setState({ status: 'connected' })
-    this.link.send(this.conversation.startFrame(this.options))
+    this.link.send(this.conversation.startFrame(this.options, this.lastSessionId))
     this.link.armEstablish()
   }
 

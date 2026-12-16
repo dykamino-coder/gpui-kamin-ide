@@ -34,8 +34,9 @@ export class SessionConversation {
   }
 
   /** The first frame of a session socket: resume the bound conversation, or
-   *  create one (then with the shell's model). */
-  startFrame(options: BridgeSessionOptions): SessionStartFrame {
+   *  create one (then with the shell's model). A create names `previousSessionId`,
+   *  the session this client had, so the server keeps one session per client. */
+  startFrame(options: BridgeSessionOptions, previousSessionId?: string): SessionStartFrame {
     const conversationId = this.identity.resumeTarget()
     const fields = {
       ...(options.engine ? { engine: options.engine } : {}),
@@ -43,7 +44,7 @@ export class SessionConversation {
       ...options.start?.(),
     }
     this.identity.starting()
-    return sessionStartFrame({ token: options.token, cwd: options.cwd, conversationId, fields })
+    return sessionStartFrame({ token: options.token, cwd: options.cwd, conversationId, previousSessionId, fields })
   }
 
   /** The hint after `failures` establish timeouts in a row, once per episode. */

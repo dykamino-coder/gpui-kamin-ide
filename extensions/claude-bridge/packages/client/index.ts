@@ -47,6 +47,9 @@ export type { LinkHost, RetryPlan } from './transport/link-host.js'
 export { readFrame, describeLostFrame, LostFrames, LOST_FRAME_RESYNC_MS, type FrameOutcome } from './transport/frames.js'
 export {
   reconnectDelay,
+  reconnectStep,
+  RECONNECT_FIRST_MS,
+  RECONNECT_JITTER,
   stickyRefusal,
   INVALID_TOKEN_CLOSE_CODE,
   SESSION_LIMIT_CLOSE_CODE,
