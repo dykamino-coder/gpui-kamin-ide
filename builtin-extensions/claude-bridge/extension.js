@@ -49357,15 +49357,22 @@ var LostFrames = class {
 };
 
 // ../packages/client/transport/policy.ts
+var RECONNECT_FIRST_MS = 250;
 var RECONNECT_BASE_MS = 1e3;
 var RECONNECT_MAX_MS = 3e4;
 var RECONNECT_MULTIPLIER = 2;
+var RECONNECT_JITTER = 0.5;
 var STABLE_RESET_MS = 1e4;
 var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
 var HEARTBEAT_INTERVAL_MS = 15e3;
 var HEARTBEAT_DEAD_MS = 3e4;
-function reconnectDelay(attempt) {
-  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt), RECONNECT_MAX_MS);
+function reconnectStep(attempt) {
+  if (attempt <= 0) return RECONNECT_FIRST_MS;
+  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS);
+}
+function reconnectDelay(attempt, random = () => Math.random()) {
+  const step = reconnectStep(attempt);
+  return Math.round(step * (1 - RECONNECT_JITTER * random()));
 }
 var INVALID_TOKEN_CLOSE_CODE = 4001;
 var SESSION_LIMIT_CLOSE_CODE = 4002;
@@ -49379,6 +49386,11 @@ function stickyRefusal(previous, next, intentional) {
 
 // ../packages/client/transport/schedule.ts
 var ReconnectSchedule = class {
+  /** `random`: the jitter source in [0, 1); tests pin it. */
+  constructor(random = () => Math.random()) {
+    this.random = random;
+  }
+  random;
   /** Attempts since the connection last proved stable. */
   attempt = 0;
   /** The pending retry, if any. */
@@ -49388,7 +49400,7 @@ var ReconnectSchedule = class {
    *  `due` when it is due. Null, and nothing changes, while one is pending. */
   schedule(due, announce) {
     if (this.timer) return null;
-    const delay = reconnectDelay(this.attempt);
+    const delay = reconnectDelay(this.attempt, this.random);
     this.attempt++;
     const plan = { delay, attempt: this.attempt, at: Date.now() + delay };
     announce?.(plan);
@@ -54808,7 +54820,7 @@ var ConnectionManager = class _ConnectionManager {
       holds: () => this.reconnectHeld(),
       retrying: ({ delay, attempt, at }) => this.setState({
         status: "connecting",
-        error: `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1e3)}s)`,
+        error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
         // The UI counts down to this instead of reprinting the delay: the text
         // above is already stale by the time anyone reads it, so a long backoff
         // was indistinguishable from a stalled one.
