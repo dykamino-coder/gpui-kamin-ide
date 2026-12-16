@@ -53809,6 +53809,10 @@ function toRendererConnectionState(state, authority, authorityGeneration, author
     ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
   };
 }
+var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
+function terminalClose(code) {
+  return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0;
+}
 
 // src/incident-diagnostics.ts
 var import_node_crypto12 = require("node:crypto");
@@ -55324,7 +55328,6 @@ var TerminalDrawnRelay = class {
 };
 
 // src/main/ws/connection-manager.ts
-var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_FRAME_ENTRIES = 150;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
@@ -55778,8 +55781,7 @@ var ConnectionManager = class _ConnectionManager {
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState2(plan, this.state)),
       mayRedial: () => !!this.config.token,
-      // Every retry would be refused the same way: the tab says why and waits.
-      terminal: (code) => code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0,
+      terminal: terminalClose,
       tick: () => this.announceExecutor(),
       showHeld: (error) => this.setState({ status: "error", error }),
       showParked: (identityHeld) => this.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
@@ -59463,14 +59465,21 @@ var WorkspaceRefusalRestores = class {
     this.sentAt.delete(sentKey);
     this.returning(tabId);
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
-    if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored));
+    const told = [
+      typeof update.warning === "string" ? update.warning : "",
+      checked.unrestored.length ? unrestoredNotice(checked.unrestored) : ""
+    ].filter(Boolean).join(" ");
+    if (checked.unrestored.length) this.notice(tabId, told);
     const value2 = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments };
     if (!value2.text && !value2.attachments.length) return;
     const batch = { kind: "refusal", ids: [update.id] };
     let reason;
     try {
       const put = this.put(tabId, value2, batch, false, sentAt);
-      if (put === "put" || put === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") return;
+      if (put === "put" || put === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") {
+        if (told && !checked.unrestored.length) this.notice(tabId, told);
+        return;
+      }
       reason = put === "keep" ? NEWER_INPUT : "the input changed meanwhile";
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
