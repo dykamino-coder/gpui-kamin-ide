@@ -43,6 +43,9 @@ export type { ServerFrame } from './transport/frames.js'
 // Host building blocks: the pieces BridgeSession composes, for hosts with their
 // own session policy (the KaminIDE and browser workspace hosts).
 export { SessionLink } from './transport/link.js'
+export { SessionCore } from './session/core.js'
+export { ConfigHandshake, type ConfigHost, type ConfigResult } from './session/config-handshake.js'
+export type { CoreHost, IdentityChoice } from './session/core-host.js'
 export { ReconnectSchedule } from './transport/schedule.js'
 export type { LinkHost, RetryPlan } from './transport/link-host.js'
 export { readFrame, describeLostFrame, LostFrames, LOST_FRAME_RESYNC_MS, type FrameOutcome } from './transport/frames.js'
