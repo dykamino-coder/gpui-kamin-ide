@@ -19,7 +19,6 @@ import {
   type HistoryCursor,
   sessionEndpoint,
   sessionStartFrame,
-  stickyRefusal,
 } from '@kamin/bridge-client'
 import { socketError } from './transport-error'
 import { relayQuestions, sessionSocket } from './session-socket'
@@ -30,6 +29,7 @@ import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilitie
 import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { closeResumeChoice, offerResumeChoice } from './resume-notice'
 import { ReconnectResync } from './reconnect-resync'
+import { hostStartFields } from './session-start-fields'
 import { randomUUID } from 'node:crypto'
 import { LiveStreamCache } from './live-stream-cache'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
@@ -57,7 +57,7 @@ import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { TranscriptMirror } from './transcript-mirror'
-import { peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
+import { nextState, peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 
 /** How much of the local copy is painted before the network answers. The chat
@@ -720,23 +720,10 @@ export class ConnectionManager {
     // A reconnect may have swapped the socket during the reads.
     if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
     this.sessionHost = host
-    const externalTools = ConnectionManager.getExternalToolSchemas?.() ?? []
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
-    // Where THIS machine mirrors the full transcript (uncapped, append-only). The
-    // server embeds it in the CLI's system prompt so Claude — whose file tools run
-    // on the user's machine (user-tools MCP), the same machine — can read back its
-    // own history (incl. turns a /compact dropped from context). Absolute so it
-    // resolves regardless of the tool shell's cwd/env.
-    const cacheDir = process.env.KAMIN_CACHE_DIR
-    const transcriptMirrorDir = cacheDir ? path.join(cacheDir, 'transcripts') : undefined
+    const shared = hostStartFields(basePrompt, ConnectionManager.getExternalToolSchemas?.() ?? [], host)
     const effort = this.unsentEffort || this.lastEffort || this.config.effort
     this.identity.starting()
-    const shared = {
-      ...(basePrompt ? { basePrompt } : {}),
-      ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),
-      ...(externalTools.length > 0 ? { externalTools } : {}),
-      ...(host ? { host } : {}),
-    }
     const { token, cwd } = this.config
     const resumeId = this.identity.resumeTarget()
     if (resumeId) {
@@ -2083,10 +2070,7 @@ export class ConnectionManager {
 
   /** Update internal state and notify renderer via IPC. */
   private setState(state: ExtendedConnectionState): void {
-    if (this.identityHold && state.status !== 'authenticated') state = { ...state, resumeNotFound: true }
-    const refusal = stickyRefusal(this.state.refusal, state, this.link.intentional)
-    if (refusal !== state.refusal) state = { ...state, refusal }
-    if (state.inputBytes === undefined && this.state.inputBytes !== undefined) state = { ...state, inputBytes: this.state.inputBytes }
+    state = nextState(this.state, state, this.identityHold !== null, this.link.intentional)
     if (state.status !== 'authenticated' || state.sessionId !== this.state.sessionId) this.stopImageProgress()
     this.state = state
     this.stateRevision++

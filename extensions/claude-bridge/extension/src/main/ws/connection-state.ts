@@ -1,5 +1,5 @@
 import type { ConnectionRefusal, ConnectionState } from '../../shared/types'
-import type { RetryPlan } from '@kamin/bridge-client'
+import { stickyRefusal, type RetryPlan } from '@kamin/bridge-client'
 
 /**
  * Connection states:
@@ -27,6 +27,21 @@ export interface ExtendedConnectionState {
   /** The server's input budget for this chat (session:created), kept across
    *  reconnects: the largest message it can take. */
   inputBytes?: number
+}
+
+/** The state a tab publishes: a held identity shows as not found, a refusal
+ *  sticks until the user acts, the input budget survives reconnects. */
+export function nextState(
+  prev: ExtendedConnectionState,
+  state: ExtendedConnectionState,
+  identityHeld: boolean,
+  intentional: boolean,
+): ExtendedConnectionState {
+  if (identityHeld && state.status !== 'authenticated') state = { ...state, resumeNotFound: true }
+  const refusal = stickyRefusal(prev.refusal, state, intentional)
+  if (refusal !== state.refusal) state = { ...state, refusal }
+  if (state.inputBytes === undefined && prev.inputBytes !== undefined) state = { ...state, inputBytes: prev.inputBytes }
+  return state
 }
 
 /** The peer or the network closed the socket; a 1006 keeps the transport cause. */
