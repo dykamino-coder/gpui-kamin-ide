@@ -10,23 +10,6 @@ const dir = path.dirname(fileURLToPath(import.meta.url))
 const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
 const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/extension.js")
 
-// Shared Bridge packages (extensions/claude-bridge/packages) are imported by
-// name from files of several applications: resolve the name to the one real
-// file, whatever application the importing file belongs to.
-const bridgePackages = {
-  name: "bridge-packages",
-  setup(builder) {
-    const folders = { submissions: "submission-contract", elicitation: "elicitation-contract" }
-    builder.onResolve({ filter: /^@kamin\/bridge-(submissions|elicitation)(?:\/fixtures)?$/ }, (args) => ({
-      path: path.resolve(dir, "../packages", folders[args.path.split("/")[1].slice("bridge-".length)],
-        args.path.endsWith("/fixtures") ? "fixtures.ts" : "index.ts"),
-    }))
-    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/host|\/(?:session|host)\/[^/]+)?$/ }, (args) => ({
-      path: path.resolve(dir, "../packages/client", args.path === "@kamin/bridge-client" ? "index.ts" : args.path.slice("@kamin/bridge-client/".length) + ".ts"),
-    }))
-  },
-}
-
 await esbuild.build({
   // Keep module paths relative to this package, including shared node_modules.
   absWorkingDir: dir,
@@ -38,8 +21,14 @@ await esbuild.build({
   target: "node18",
   outfile,
   external: ["vscode", "kaminide", "bufferutil", "utf-8-validate"],
-  alias: { "@kaminide/host-compat": hostCompat },
-  plugins: [bridgePackages],
+  // Use native resolution so package.json type metadata is always read.
+  // Returning absolute files from onResolve bypasses that package-scope lookup.
+  alias: {
+    "@kaminide/host-compat": hostCompat,
+    "@kamin/bridge-submissions": path.resolve(dir, "../packages/submission-contract"),
+    "@kamin/bridge-elicitation": path.resolve(dir, "../packages/elicitation-contract"),
+    "@kamin/bridge-client": path.resolve(dir, "../packages/client"),
+  },
   logLevel: "info",
 })
 
