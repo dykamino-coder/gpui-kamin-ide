@@ -7,3 +7,11 @@ export { TabElicitations, type ElicitationAction, type ElicitationPort } from '.
 export { TabCommands, sameData, type CommandRow, type CommandSnapshotOf, type LocalShells } from './host/commands.js'
 export { ConversationDeletion, DELETION_TIMEOUT_MS, type DeletionResult } from './host/deletion.js'
 export { McpResultOutbox, MCP_RESULT_LIMITS, utf8Length, type McpResultDiagnostic, type McpResultOptions } from './host/mcp-results.js'
+// Small per-tab state both clients run.
+export * from './host/session-idle-tracker.js'
+export * from './host/terminal-drawn-relay.js'
+export * from './host/frame-identity.js'
+export * from './host/segment-index-cache.js'
+export * from './host/reconnect-resync.js'
+export * from './host/entry-key-index.js'
+export * from './host/session-activity.js'

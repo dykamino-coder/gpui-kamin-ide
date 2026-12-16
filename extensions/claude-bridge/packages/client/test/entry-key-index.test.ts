@@ -2,7 +2,7 @@
 // cache: the key set is kept between batches and rebuilt only when the cache
 // changed outside it (trimmed, replaced).
 import { expect, it } from 'vitest'
-import { EntryKeyIndex } from './entry-key-index'
+import { EntryKeyIndex } from '../host/entry-key-index.js'
 
 const row = (pos: number) => ({ uuid: `u${pos}`, _pos: pos })
 

@@ -1,5 +1,5 @@
 import { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from '../../../../server/src/shared/agent-retention'
-import { EntryKeyIndex } from './entry-key-index'
+import { EntryKeyIndex } from '@kamin/bridge-client/host'
 
 // Subagent transcripts the host keeps for a renderer reload. Every resync
 // replays them, and a long session runs many subagents, so the cache holds each

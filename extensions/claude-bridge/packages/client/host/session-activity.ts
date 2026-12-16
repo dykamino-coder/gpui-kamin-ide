@@ -1,3 +1,15 @@
+/** A session:activity frame (incremental: a waiting notification carries no turn boundary). */
+export interface SessionActivityFrame {
+  sessionId: string
+  rawTitle?: string
+  isWorking?: boolean
+  hookDriven?: boolean
+  promptReady?: boolean
+  waiting?: boolean
+  lastMessage?: string
+  hibernation?: string
+}
+
 /** Hook notifications patch a turn. Keep only its flags for replay, never the
  * last assistant message or terminal title. One instance per connection. */
 export class SessionActivity {
@@ -5,7 +17,7 @@ export class SessionActivity {
   private working?: boolean
   private ready?: boolean
 
-  read(frame: import('../../../../webview/shared/session-activity').SessionActivityFrame) {
+  read(frame: SessionActivityFrame) {
     const hookDriven = frame.hookDriven === true
     const hibernation = typeof frame.hibernation === 'string' ? frame.hibernation : undefined
     const working = typeof frame.isWorking === 'boolean' ? frame.isWorking : undefined
