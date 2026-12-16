@@ -20,7 +20,8 @@ export {
   type IdentityRecord,
   type IdentityStamp,
 } from './session/identity.js'
-export type { BridgeSessionOptions, SessionState, SessionStatus } from './session/session-types.js'
+export type { BridgeSessionOptions, SessionRefusal, SessionState, SessionStatus } from './session/session-types.js'
+export { INVALID_TOKEN_NOTICE, NOT_FOUND_NOTICE } from './session/session-gate.js'
 export type { Unsubscribe } from './session/util.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
@@ -42,6 +43,9 @@ export type { ServerFrame } from './transport/frames.js'
 // Host building blocks: the pieces BridgeSession composes, for hosts with their
 // own session policy (the KaminIDE and browser workspace hosts).
 export { SessionLink } from './transport/link.js'
+export { SessionCore } from './session/core.js'
+export { ConfigHandshake, type ConfigHost, type ConfigResult } from './session/config-handshake.js'
+export type { CoreHost, IdentityChoice } from './session/core-host.js'
 export { ReconnectSchedule } from './transport/schedule.js'
 export type { LinkHost, RetryPlan } from './transport/link-host.js'
 export { readFrame, describeLostFrame, LostFrames, LOST_FRAME_RESYNC_MS, type FrameOutcome } from './transport/frames.js'
@@ -56,6 +60,10 @@ export {
   SESSION_TAKEN_CLOSE_CODE,
   SESSION_TAKEN_NOTICE,
   SESSION_ESTABLISH_TIMEOUT_MS,
+  HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_DEAD_MS,
+  PING_FRAME,
+  PONG_TYPE,
   SOCKET_OPEN_TIMEOUT_MS,
   STABLE_RESET_MS,
   RECONNECT_BASE_MS,

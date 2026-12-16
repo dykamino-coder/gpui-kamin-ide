@@ -119,7 +119,6 @@
     ["type-only","extension/src/main/ws/chat-history-store.ts","webview/shared/history-range.ts"],
     ["test","extension/src/main/ws/connection-manager-permission-reset.test.ts","server/src/shared/permission-policy.ts"],
     ["runtime","extension/src/main/ws/connection-manager.ts","webview/shared/resume-not-found.ts"],
-    ["type-only","extension/src/main/ws/connection-manager.ts","webview/shared/session-commands.ts"],
     ["runtime","extension/src/main/ws/connection-manager.ts","webview/shared/tools-projection.ts"],
     ["runtime","extension/src/main/ws/connection-manager.ts","webview/shared/workspace-draft.ts"],
     ["runtime","extension/src/main/ws/connection-permission-sync.ts","server/src/shared/collaboration.ts"],

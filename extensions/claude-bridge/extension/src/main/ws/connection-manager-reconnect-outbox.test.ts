@@ -143,7 +143,7 @@ it('still refuses during identity recovery, a chosen new conversation or a parke
   for (const setup of [
     (i: any) => { i.identityHold = { pendingId: null } },
     (i: any) => { i.pendingNewConversation = true },
-    (i: any) => { i.resumeParked = true },
+    (i: any) => { i.identity.parked = true },
     (i: any) => { i.conversationId = null },
   ]) {
     const f = fixture()
@@ -153,7 +153,7 @@ it('still refuses during identity recovery, a chosen new conversation or a parke
     expect(f.rows().at(-1)).toMatchObject({ id: 'n', rejected: true })
     f.internal.identityHold = null
     f.internal.pendingNewConversation = false
-    f.internal.resumeParked = false
+    f.internal.identity.parked = false
     f.back()
     expect(f.sent()).toEqual([])
   }
