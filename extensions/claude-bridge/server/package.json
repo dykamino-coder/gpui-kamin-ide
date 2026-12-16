@@ -31,8 +31,9 @@
     "knip": "node --test ../../../scripts/ci/bridge-knip.integration.mjs && node ../../../scripts/ci/bridge-knip.mjs server",
     "knip:all": "knip",
     "knip:production": "node ../../../scripts/ci/bridge-knip.mjs server",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "node --test test-support/lint-ratchet.test.mjs && node test-support/lint-ratchet.mjs && eslint .",
+    "lint:fix": "node test-support/lint-ratchet.mjs && eslint . --fix",
+    "lint:prune": "eslint . --prune-suppressions && prettier --write eslint-suppressions.json",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
