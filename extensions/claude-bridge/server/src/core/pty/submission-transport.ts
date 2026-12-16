@@ -1,0 +1,30 @@
+import type { InputSurface } from './terminal-input-screen'
+
+/** How a submission reaches the CLI: its mod (cli-mod-transport.ts), or the
+ *  terminal for a CLI without one (terminal-delivery.ts). */
+export interface SubmissionTransport {
+  healthy(): boolean
+  /** `dropped`: the text never reached the CLI (a transport that knows it). */
+  submit(
+    text: string,
+    fallback: () => void,
+    submissionId?: string,
+    accepted?: (boundary?: InputSurface) => void,
+    dropped?: () => void,
+    userText?: string,
+    deferred?: () => void,
+  ): boolean
+  arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
+  withdrawSubmission(submissionId: string): boolean
+  /** The CLI's own queue cannot be addressed by id: a message stays with
+   *  Bridge, queued, while a turn runs and goes when the CLI is idle again. */
+  readonly holdsWhileBusy?: boolean
+  /** Why the CLI's prompt does not take a line now (a picker or panel is
+   *  open), or has not shown again since the hand-off at `since`. */
+  readonly promptWait?: (since: number) => string | undefined
+  /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
+  readonly steer?: (text: string, accepted: () => void, dropped: () => void) => boolean
+  readonly steerWait?: () => string | undefined
+  /** Last confirmed progress of this particular delivery, not a heartbeat. */
+  progressAt?(submissionId: string): number | undefined
+}
