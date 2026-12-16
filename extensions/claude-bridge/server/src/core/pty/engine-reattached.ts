@@ -13,5 +13,6 @@ export const codexReattached: EngineDriver['reattached'] = (session, phase) => {
 }
 
 export const antigravityReattached: EngineDriver['reattached'] = (session, phase) => {
-  if (phase === 'ready') publishClaudePermissions(session)
+  if (phase === 'bound') sessionUsagePublisher(session).resend()
+  else publishClaudePermissions(session)
 }
