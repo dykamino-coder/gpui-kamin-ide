@@ -46,6 +46,7 @@ import { ClientCommands } from './client-commands'
 import { toRendererConnectionState } from './connection-state'
 import { FrameIdentity } from './frame-identity'
 import { handleServerMessage } from './handle-server-message'
+import { createHandlerCtx, type HandlerCtxHost } from './handler-ctx'
 import { LiveStreamCache } from './live-stream-cache'
 import {
   cancelMcpCall, outcomeActivity, handleHookExecute as runHookExecute,
@@ -1273,7 +1274,7 @@ export class ConnectionManager {
   updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
   get switchUndo(): TabEngine['switchUndo'] { return this.tabEngine.switchUndo }
   set switchUndo(value: TabEngine['switchUndo']) { this.tabEngine.switchUndo = value }
-  private settleEngineSwitch(ok: boolean): void { return this.tabEngine.settleEngineSwitch(ok) }
+  settleEngineSwitch(ok: boolean): void { return this.tabEngine.settleEngineSwitch(ok) }
   getEngine(): AgentEngine { return this.tabEngine.getEngine() }
 
   /** The registered engines as the server last described them (agent:preferences). */
@@ -1285,7 +1286,7 @@ export class ConnectionManager {
   get heldModelLists(): TabEngine['heldModelLists'] { return this.tabEngine.heldModelLists }
   set heldModelLists(value: TabEngine['heldModelLists']) { this.tabEngine.heldModelLists = value }
   setDefaultEngine(engine: AgentEngine): void { return this.tabEngine.setDefaultEngine(engine) }
-  private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void { return this.tabEngine.noteSessionEngine(engine, model) }
+  noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void { return this.tabEngine.noteSessionEngine(engine, model) }
 
   /** Resume a previous session by conversationId. */
   resume(conversationId: string): void {
@@ -1529,162 +1530,145 @@ export class ConnectionManager {
       } else this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
       return
     }
-    handleServerMessage(msg, {
-      window: this.window,
-      tabId: this.tabId,
-      batcher: this.batcher, activity: this.activity,
-      markConsoleFrame: (total) =>
-        typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
-      setState: (s) => this.setState(s),
-      terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
-      holdRefusal: (error) => {
-        this.heldRefusal = error
-      },
-      rejectConfiguration: (error) => {
-        this.link.clearEstablish()
-        // Refused because this machine's own snapshot upload failed (the
-        // server was restarting, the network dropped): a transient cause on
-        // our side, not the user's configuration. Reconnecting uploads the
-        // snapshot again and starts with the result, as Retry does, so a
-        // sleeping chat does not stay on "Sending" until someone clicks it.
-        if (this.hookSyncFailed) {
-          this.link.scheduleReconnect()
-          return
-        }
-        this.link.cancelReconnect()
-        this.setState({
-          ...this.state,
-          status: 'error',
-          error,
-          nextRetryAt: undefined,
-          retryAttempt: undefined,
-        })
-      },
-      setSettingsDir: (d) => {
-        this.settingsDir = d
-      },
-      setConversationId: (id, revision, sessionId) => this.adoptConversationId(id, revision, sessionId),
-      scheduleReconnect: () => this.link.scheduleReconnect(),
-      resetReconnectAttempt: () => {
-        this.link.armStability()
-      },
-      noteSessionCreated: () => {
-        this.identity.created()
-      },
-      noteSessionExit: () => {
-        this.noteSessionExit()
-      },
-      noteIdentityConfirmed: () => {
-        this.noteIdentityConfirmed()
-      },
-      clearJsonlCache: () => this.clearJsonlCache(),
-      noteTranscriptFingerprint: (head) => this.history.noteTranscriptFingerprint(head),
-      resetTranscriptMirror: () => {
-        this.mirrorHead = null
-        void this.mirror?.reset()
-      },
-      resolveDownload: (frame) => this.download.response(frame),
-      beginDownload: (frame) => this.download.begin(frame),
-      appendDownloadChunk: (frame) => this.download.chunk(frame),
-      endDownload: (frame) => this.download.end(frame),
-      pushJsonlCache: (entries, replay) => this.history.pushJsonlCache(entries, replay),
-      getCachedJsonl: () => this.cachedJsonlEntries,
-      streams: this.streams,
-      pushSubagentCache: (key, agentName, agentId, entries) => {
-        this.cachedSubagentEntries.push(key, agentName, agentId, entries)
-      },
-      setCachedJsonlStatus: (s) => {
-        this.cachedJsonlStatus = s
-      },
-      isRendererMuted: () => this.rendererMuted,
-      setSegmentIndex: (index) => this.history.setSegmentIndex(index),
-      isIntentionallyDisconnected: () => this.link.intentional,
-      notifyAuthenticated: () => {
-        this.permissions.onSessionStarted()
-        const sessionId = this.state.sessionId
-        const sameSession = sessionId !== undefined && sessionId === this.authenticatedSessionId
-        // Only the session that asked a question can take its answer: a new
-        // one (a replaced server, an ended session) withdraws the old cards.
-        // A reattach keeps them; the server offers its open ones again.
-        if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId)
-        this.desk.reattach(sameSession)
-        this.authenticatedSessionId = sessionId
-        if (this.selectedSubagent) this.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
-        // The chat is back: what waited goes out, in order, into the same conversation only.
-        this.desk.flush(this.identityHold ? null : this.conversationId)
-        ConnectionManager.onAuthenticated?.(this)
-      },
-      noteUsage: (usage) => {
-        this.lastUsage = usage
-      },
-      notifyElicitationRequest: (p) => {
-        this.pendingElicitations.add(p.requestId)
-        ConnectionManager.onElicitationRequest?.(this.tabId, p)
-      },
-      settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
-      notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
-      notifyConversationId: (id, continues) => ConnectionManager.onConversationId?.(this.tabId, id, continues),
-      noteClaudePermissions: (value, id) => this.permissions.noteClaudePermissions(value, id),
-      noteCollaboration: (value) => this.permissions.noteCollaboration(value),
-      noteEngines: (engines) => {
-        if (engines.length) ConnectionManager.engines = engines
-      },
-      settleDeletion: (id, ok, error) => {
-        const settle = this.pendingDeletions.get(id)
-        this.pendingDeletions.delete(id)
-        settle?.(
-          ok
-            ? { ok }
-            : {
-                ok,
-                error: error ?? 'The server could not delete this conversation.',
-              },
-        )
-      },
-      noteSessionEngine: (engine, model) => {
-        // A reconnect can replace a lost switch receipt. The old CLI's
-        // session:started during startup cannot confirm or reject a switch.
-        if (msg.type === 'session:created' && engine) this.settleEngineSwitch(engine === this.config.engine)
-        this.noteSessionEngine(engine, model)
-      },
-      settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
-      notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
-      notifySessionInfo: (effort, model) => this.tabEngine.noteSessionInfo(effort, model, msg),
-      notifyTreeUpdate: (tree) => {
-        ConnectionManager.lastTree = tree
-        this.window.webContents.send('tree-update', ConnectionManager.currentTree())
-      },
-      trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
-        this.idleTracker.track(rawTitle, isWorking, hookDriven),
-      noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
-      notifyActivity: (working, hookDriven) => {
-        if (hookDriven && !working) this.stopImageProgress()
-        ConnectionManager.onActivity?.(this.tabId, working, hookDriven)
-      },
-      handleMcpCall: (m) => {
-        if (m.toolName !== 'ListWorkspaceSkills') return void runMcpCall(this.mcpCallCtx(), m)
-        const config = this.config
-        const conversation = this.conversationId
-        const session = this.mcpSessionId
-        void runMcpCall(this.mcpCallCtx(), m, async () => {
-          // An initial conversation id may arrive during publication.
-          const changed = () => this.disposed || this.config !== config || this.mcpSessionId !== session ||
-            (conversation !== null && this.conversationId !== conversation)
-          if (changed()) throw new Error('Conversation changed before publishing components')
-          // Freshness is best effort: a failed publication lists the current snapshot.
-          await refreshComponents(config.serverUrl, config.token, config.cwd)
-            .catch((error) => console.warn('[sync] Component publication failed before listing skills', String(error)))
-          if (changed()) throw new Error('Conversation changed while publishing components')
-        })
-      },
-      handleHookExecute: (m) => {
-        void runHookExecute(this.mcpCallCtx(), m)
-      },
-    })
+    handleServerMessage(msg, createHandlerCtx(this.ctxHost(msg)))
     if (msg.type === 'session:conversation-id') {
       const deferred = this.deferredHistory
       this.deferredHistory = []
       for (const frame of deferred) this.dispatchMessage(frame)
+    }
+  }
+
+  private ctxHost(msg: ServerMessage): HandlerCtxHost {
+    return {
+      port: {
+        send: (value) => this.trySend(value),
+        sessionId: () => this.state.sessionId,
+        engine: () => this.getEngine(),
+        window: () => this.window,
+        tabId: () => this.tabId,
+        publishState: () => this.publishState(),
+      },
+      permissions: this.permissions,
+      engine: this.tabEngine,
+      history: this.history,
+      frame: msg,
+      core: {
+        setState: (s) => this.setState(s),
+        terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
+        holdRefusal: (error) => {
+          this.heldRefusal = error
+        },
+        rejectConfiguration: (error) => {
+          this.link.clearEstablish()
+          // Refused because this machine's own snapshot upload failed (the
+          // server was restarting, the network dropped): a transient cause on
+          // our side, not the user's configuration. Reconnecting uploads the
+          // snapshot again and starts with the result, as Retry does, so a
+          // sleeping chat does not stay on "Sending" until someone clicks it.
+          if (this.hookSyncFailed) {
+            this.link.scheduleReconnect()
+            return
+          }
+          this.link.cancelReconnect()
+          this.setState({
+            ...this.state,
+            status: 'error',
+            error,
+            nextRetryAt: undefined,
+            retryAttempt: undefined,
+          })
+        },
+        adoptConversationId: (id, revision, sessionId) => this.adoptConversationId(id, revision, sessionId),
+        scheduleReconnect: () => this.link.scheduleReconnect(),
+        resetReconnectAttempt: () => {
+          this.link.armStability()
+        },
+        identityCreated: () => {
+          this.identity.created()
+        },
+        noteSessionExit: () => {
+          this.noteSessionExit()
+        },
+        noteIdentityConfirmed: () => {
+          this.noteIdentityConfirmed()
+        },
+        isIntentionallyDisconnected: () => this.link.intentional,
+        notifyAuthenticated: (historyStarted) => {
+          const sessionId = this.state.sessionId
+          const sameSession = sessionId !== undefined && sessionId === this.authenticatedSessionId
+          // Only the session that asked a question can take its answer: a new
+          // one (a replaced server, an ended session) withdraws the old cards.
+          // A reattach keeps them; the server offers its open ones again.
+          if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId)
+          this.desk.reattach(sameSession)
+          this.authenticatedSessionId = sessionId
+          historyStarted()
+          // The chat is back: what waited goes out, in order, into the same conversation only.
+          this.desk.flush(this.identityHold ? null : this.conversationId)
+          ConnectionManager.onAuthenticated?.(this)
+        },
+      },
+      events: {
+        activity: this.activity,
+        markConsoleFrame: (total) =>
+          typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
+        setSettingsDir: (d) => {
+          this.settingsDir = d
+        },
+        isRendererMuted: () => this.rendererMuted,
+        notifyElicitationRequest: (p) => {
+          this.pendingElicitations.add(p.requestId)
+          ConnectionManager.onElicitationRequest?.(this.tabId, p)
+        },
+        settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
+        notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
+        notifyConversationId: (id, continues) => ConnectionManager.onConversationId?.(this.tabId, id, continues),
+        settleDeletion: (id, ok, error) => {
+          const settle = this.pendingDeletions.get(id)
+          this.pendingDeletions.delete(id)
+          settle?.(
+            ok
+              ? { ok }
+              : {
+                  ok,
+                  error: error ?? 'The server could not delete this conversation.',
+                },
+          )
+        },
+        notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
+        noteEngines: (engines) => {
+          if (engines.length) ConnectionManager.engines = engines
+        },
+        notifyTreeUpdate: (tree) => {
+          ConnectionManager.lastTree = tree
+          this.window.webContents.send('tree-update', ConnectionManager.currentTree())
+        },
+        trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
+          this.idleTracker.track(rawTitle, isWorking, hookDriven),
+        noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
+        notifyActivity: (working, hookDriven) => {
+          ConnectionManager.onActivity?.(this.tabId, working, hookDriven)
+        },
+        handleMcpCall: (m) => {
+          if (m.toolName !== 'ListWorkspaceSkills') return void runMcpCall(this.mcpCallCtx(), m)
+          const config = this.config
+          const conversation = this.conversationId
+          const session = this.mcpSessionId
+          void runMcpCall(this.mcpCallCtx(), m, async () => {
+            // An initial conversation id may arrive during publication.
+            const changed = () => this.disposed || this.config !== config || this.mcpSessionId !== session ||
+              (conversation !== null && this.conversationId !== conversation)
+            if (changed()) throw new Error('Conversation changed before publishing components')
+            // Freshness is best effort: a failed publication lists the current snapshot.
+            await refreshComponents(config.serverUrl, config.token, config.cwd)
+              .catch((error) => console.warn('[sync] Component publication failed before listing skills', String(error)))
+            if (changed()) throw new Error('Conversation changed while publishing components')
+          })
+        },
+        handleHookExecute: (m) => {
+          void runHookExecute(this.mcpCallCtx(), m)
+        },
+      },
     }
   }
 
