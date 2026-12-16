@@ -5,6 +5,10 @@ import { text } from '../../server/test-support/session-client'
 import { initBridgeState } from '../src/main/bridge-state'
 import { ConnectionManager } from '../src/main/ws/connection-manager'
 
+// This acceptance test imports server code, whose lifecycle journal uses cwd.
+// Move before those imports, as the server runner's setup does.
+vi.hoisted(() => process.chdir(process.env.HOME!))
+
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../src/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../src/main/mcp/executor', () => ({ executeTool: vi.fn() }))
@@ -27,7 +31,10 @@ it.each(['claude', 'codex'] as const)('uses the effective %s settings at startup
     client.changeModel(fallback ? 'opus' : model, engine)
     expect(client.changeEffort('low')).toBe(true)
     client.connect()
-    await expect.poll(() => client.getExtendedState().status, { timeout: 5000 }).toBe('authenticated')
+    await expect.poll(() => {
+      const state = client.getExtendedState()
+      return state.error || state.status
+    }, { timeout: 5000 }).toBe('authenticated')
     expect(client.submitText('first turn', 'first')).toBe(true)
     const replies = () => client.getChatEntries().filter(entry => entry.type === 'assistant').map(text)
     await expect.poll(replies, { timeout: 10000 }).toContain(`echo: first turn [model=${model} effort=${effort}]`)

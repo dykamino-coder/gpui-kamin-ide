@@ -73,7 +73,7 @@ test('preload isolates import-time paths, overrides and child environments, then
   expect(report.child).toBe(report.home)
   expect(report.workerHome).not.toBe(report.home)
   expect(report.workerExists).toBe(false)
-  expect(report.entries).toEqual(['.run', '.tmp'])
+  expect(report.entries).toEqual(['.run'])
   for (const [key, value] of Object.entries(homeEnvironment(report.home))) expect(report.env[key]).toBe(value)
   for (const key of providerHomeKeys) expect(report.env[key]).toBeUndefined()
   expect(fs.existsSync(report.home)).toBe(false)

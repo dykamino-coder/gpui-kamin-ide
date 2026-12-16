@@ -45,7 +45,6 @@ if (!process[key]) {
     syncBuiltinESMExports()
   }
   fs.mkdirSync(process.env.XDG_RUNTIME_DIR, { mode: 0o700 })
-  fs.mkdirSync(process.env.TMPDIR, { mode: 0o700 })
   const realHome = os.userInfo().homedir
   let violation
   // Runner caches are shared with workers, but stay inside this run's private

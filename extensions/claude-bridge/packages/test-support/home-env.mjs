@@ -24,8 +24,10 @@ export function homeEnvironment(home) {
     HOMEPATH: home.slice(path.parse(home).root.length - 1),
     APPDATA: path.join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
-    TEMP: path.join(home, '.tmp'),
-    TMPDIR: path.join(home, '.tmp'),
+    // Session fixtures include their cwd again in a session-directory slug.
+    // Reuse this process-owned directory instead of deepening Windows paths.
+    TEMP: home,
+    TMPDIR: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     XDG_STATE_HOME: path.join(home, '.local', 'state'),
