@@ -22,6 +22,23 @@ export type ChildIdleListener = (info: {
   teamName: string
 }) => void
 
+/** The threads a spawn names, with the model each runs: a v1 spawn call
+ *  (collabAgentToolCall) or a v2 start notice (subAgentActivity). codex 0.177
+ *  sends no thread/started for a subagent, so these are how any thread, the
+ *  session's or a subagent's, learns its children. */
+export function spawnedThreads(method: string, params: unknown): Array<{ id: string; model?: string }> {
+  if (method !== 'item/started' && method !== 'item/completed') return []
+  const item = (params as { item?: Record<string, unknown> } | undefined)?.item
+  const model = typeof item?.model === 'string' && item.model ? item.model : undefined
+  if (item?.type === 'collabAgentToolCall' && item.tool === 'spawnAgent' && item.status === 'completed')
+    return (Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : [])
+      .filter((id): id is string => typeof id === 'string')
+      .map((id) => ({ id, model }))
+  if (item?.type === 'subAgentActivity' && typeof item.agentThreadId === 'string' && item.kind === 'started')
+    return [{ id: item.agentThreadId, model }]
+  return []
+}
+
 interface Child {
   readonly parent: string
   nickname?: string
@@ -54,10 +71,15 @@ export class CodexSubagents {
     return [...this.children.keys()]
   }
 
+  /** The thread that spawned a subagent this session holds. */
+  parentOf(agentId: string): string | undefined {
+    return this.children.get(agentId)?.parent
+  }
+
   /** Claims a thread the session's thread spawned: from the child's own start
    *  or from the parent's spawn call naming it, whichever comes first. A thread
    *  another Bridge session owns stays with it. */
-  adopt(threadId: string, parent: string | null): void {
+  adopt(threadId: string, parent: string | null, model?: string): void {
     if (typeof threadId !== 'string' || !threadId || this.closed || this.children.has(threadId)) return
     if (!parent || !this.host.canAdoptChild(threadId, parent)) return
     if (this.children.size >= MAX_SUBAGENTS) {
@@ -66,6 +88,9 @@ export class CodexSubagents {
     }
     const child: Child = { normalizer: new CodexEventNormalizer(), activeTurnId: null, parent }
     this.children.set(threadId, child)
+    // First, so the child's journal names the model it runs, as a Claude child's does.
+    if (model)
+      this.emit(threadId, { kind: 'session.started', threadId, at: Date.now(), engine: 'codex', model, resumed: false })
     const sink: ThreadSink = {
       onNotification: (method, params, at) => {
         if (this.children.get(threadId) === child) this.onChild(threadId, child, method, params, at)
@@ -97,6 +122,8 @@ export class CodexSubagents {
       if (typeof thread?.agentRole === 'string' && thread.agentRole) child.role = thread.agentRole
       if (typeof thread?.agentNickname === 'string' && thread.agentNickname) child.nickname = thread.agentNickname
     }
+    // A subagent's own subagents belong to the same session, at any depth.
+    for (const spawned of spawnedThreads(method, params)) this.adopt(spawned.id, threadId, spawned.model)
     // Status belongs to the live thread, not the transcript. An initial idle
     // snapshot, a repeated idle or a turn completion alone is not a transition.
     if (method === 'thread/status/changed') {

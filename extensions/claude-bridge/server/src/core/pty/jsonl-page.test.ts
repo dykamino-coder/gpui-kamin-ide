@@ -3,7 +3,7 @@ import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HISTORY_PAGE_BYTES, HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
-import { SegmentIndexBuilder } from './segment-index'
+import { SegmentIndexBuilder } from './segment-index-builder'
 
 const dirs: string[] = []
 afterEach(async () => {

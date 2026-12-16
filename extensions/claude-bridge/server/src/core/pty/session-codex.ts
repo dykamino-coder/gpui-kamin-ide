@@ -472,7 +472,6 @@ export async function createCodexSession(
       url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
       token: mcpEndpoint.token,
     }),
-    deps.runtime.subagents?.(tokenId) ?? {},
     codexAgentRoles({ bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir }, (source, error) =>
       queueConfigurationNotice({ id: sessionId }, source, error),
     ),

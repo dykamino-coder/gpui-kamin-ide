@@ -45,4 +45,9 @@ export interface WsMsgSessionCreate {
   /** Agent engine for a NEW chat (absent → Claude). Ignored on a live reattach;
    *  a cold resume trusts the transcript's own engine over this hint. */
   engine?: 'claude' | 'codex'
+  /** The session this tab had before its socket dropped (a tab without a
+   *  conversation to resume). The server reuses it when it can serve this
+   *  create, otherwise ends it first: one session per tab. Older servers
+   *  ignore the field; older clients send none. */
+  previousSessionId?: string
 }

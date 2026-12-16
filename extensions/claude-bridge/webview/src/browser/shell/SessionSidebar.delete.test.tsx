@@ -34,7 +34,6 @@ describe('SessionSidebar saved conversation deletion', () => {
         folderName: 'project',
         label: `Saved ${engine} chat`,
         model: 'default',
-        messageCount: 1,
         lastActivity: '2026-12-06T10:00:00Z',
         engine,
       }

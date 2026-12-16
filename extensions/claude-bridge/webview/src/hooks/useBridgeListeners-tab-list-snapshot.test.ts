@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
+// A real save is a 200 ms debounce that reads `window` (none here) and would fire after the test.
+vi.mock('../lib/tabs-persist', async original => ({ ...await original<object>(), scheduleSaveTabsState: vi.fn() }))
 import { useBridgeListeners } from './useBridgeListeners'
 import { tabs } from '../signals/tabs'
 import { isClosedTab, resetConnectionReconciliation } from '../signals/tab-connection-reconcile'

@@ -69,7 +69,8 @@ export interface SavedSession {
   folderName: string
   model: string
   lastActivity: string
-  messageCount: number
+  // No message count: nothing counts a saved chat's messages, and the 0 older
+  // clients stored was never a count (ConfigStore drops it on read).
 }
 
 // External MCP server configuration

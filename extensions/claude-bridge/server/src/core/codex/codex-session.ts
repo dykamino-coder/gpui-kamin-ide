@@ -11,7 +11,7 @@ import type { CodexSessionOptions } from './session-options'
 export type { CodexSessionOptions } from './session-options'
 import type { CodexHost, RetireReason, ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
-import { CodexSubagents } from './codex-subagents'
+import { CodexSubagents, spawnedThreads } from './codex-subagents'
 import { CodexElicitations } from './codex-elicitation'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
@@ -233,12 +233,8 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   /** The parent's spawn call or a subagent's activity names the child threads. */
   private claimSubagents(method: string, params: unknown): void {
-    if (this.stopped || (method !== 'item/started' && method !== 'item/completed')) return
-    const item = (params as { item?: Record<string, unknown> } | undefined)?.item
-    if (item?.type === 'collabAgentToolCall' && item.tool === 'spawnAgent' && item.status === 'completed')
-      for (const id of Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : []) this.onChildThread(id)
-    if (item?.type === 'subAgentActivity' && typeof item.agentThreadId === 'string' && item.kind === 'started')
-      this.onChildThread(item.agentThreadId)
+    if (this.stopped) return
+    for (const child of spawnedThreads(method, params)) this.subagents.adopt(child.id, this.threadId, child.model)
   }
 
   onGap(droppedEvents: number): void {

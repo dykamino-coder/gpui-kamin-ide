@@ -92,6 +92,9 @@ export interface ConnectionState {
   closeCode?: number
   /** The server's input budget for this chat: the largest message it takes. */
   inputBytes?: number
+  /** This tab's last workspace upload (hooks, skills, commands) failed; the
+   *  next successful one clears it. Sending is not blocked by it. */
+  workspaceSyncFailed?: boolean
 }
 
 /** A refusal the client can name without trusting server text. `session-limit`:

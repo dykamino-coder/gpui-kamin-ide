@@ -47,6 +47,7 @@ export interface TabInfo {
   retryAttempt?: number
   transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
+  workspaceSyncFailed?: boolean
   effort?: string // current effort level (high, low, medium, default)
   model?: string // current model (opus, sonnet, haiku)
   /** The chat's agent (absent from older hosts → Claude). */

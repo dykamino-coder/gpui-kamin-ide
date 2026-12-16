@@ -66,6 +66,34 @@ describe('ChatGPT subagents belong to the session that spawned them', () => {
     await host.close()
   })
 
+  // codex 0.177.3 (subagents.codex.test.ts trace): no thread/started for a
+  // subagent; the spawn item names the child and its model, in the stream of
+  // whichever thread spawned it.
+  it('follows children named only by spawn items, at any depth, with the model each runs', async () => {
+    const { proc, host, session, seen, said, texts } = await started()
+    const spawn = (threadId: string, item: Record<string, unknown>) =>
+      proc.notify('item/completed', { threadId, turnId: 'u1', item: { id: 's-' + threadId, ...item } })
+    spawn('t1', {
+      type: 'collabAgentToolCall',
+      tool: 'spawnAgent',
+      status: 'completed',
+      receiverThreadIds: ['c1'],
+      model: 'gpt-5.6-luna',
+    })
+    spawn('c1', { type: 'subAgentActivity', kind: 'started', agentThreadId: 'g1', model: 'gpt-6.3-astra' })
+    said('g1', 'grandchild')
+    await flush()
+    expect(session.subagents.ids).toEqual(['c1', 'g1'])
+    expect(session.subagents.parentOf('g1')).toBe('c1')
+    expect(texts('g1')).toEqual(['grandchild'])
+    for (const [agent, model] of [
+      ['c1', 'gpt-5.6-luna'],
+      ['g1', 'gpt-6.3-astra'],
+    ])
+      expect(seen.find((s) => s.agent === agent)?.event).toMatchObject({ kind: 'session.started', model })
+    await host.close()
+  })
+
   it('reports owned active to idle transitions once and keeps status frames out of transcripts', async () => {
     const { proc, host, session, seen, childStarted } = await started()
     const idle: unknown[] = []

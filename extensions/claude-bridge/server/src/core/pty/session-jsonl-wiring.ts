@@ -10,7 +10,8 @@ import { debugLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sessionCliControl } from './session-cli-control'
-import { segmentSubagentsDir, startSegmentPump } from '../conversation/conversation'
+import { startSegmentPump } from '../conversation/conversation'
+import { conversationSubagentsDirs, segmentSubagentsDir } from '../conversation/segment-subagents'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
@@ -207,8 +208,11 @@ function startJsonlWatcher(
     config.history,
     captureSubagentSender,
   )
-  // Sub-agents of the running engine live under its native session.
-  if (conversation) jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
+  // Sub-agents live under each engine's native session: the reader follows the running one, the index all.
+  if (conversation) {
+    jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
+    jsonlWatcher.childDirsOf = () => conversationSubagentsDirs(conversation)
+  }
   // Read receipts: the server finds the stored prompt row itself.
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
   session.jsonlWatcher = jsonlWatcher

@@ -11,6 +11,8 @@ import { tokenHash } from "../../../../server/src/shared/sync-namespace"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
+/** Older clients stored `messageCount: 0` in every entry; it never was a count. */
+const withoutCount = ({ messageCount: _, ...entry }: SavedSession & { messageCount?: unknown }): SavedSession => entry
 
 export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
@@ -164,13 +166,13 @@ export class ConfigStore {
   getSavedSessions(): SavedSession[] {
     const map = this.data.savedSessionsByToken ?? {}
     const key = this.currentKey()
-    if (map[key] && map[key].length > 0) return map[key]
+    if (map[key] && map[key].length > 0) return map[key].map(withoutCount)
     const legacy = this.data.savedSessions ?? []
     if (legacy.length > 0) {
       this.data.savedSessionsByToken = { ...map, [key]: legacy }
       this.data.savedSessions = []
       this.persist()
-      return legacy
+      return legacy.map(withoutCount)
     }
     return []
   }

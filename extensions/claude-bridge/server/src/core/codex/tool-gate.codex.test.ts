@@ -46,6 +46,15 @@ const ALLOWED = new Set([
   // code mode: the JS runner and its yield helper; nested tools are checked separately
   'exec',
   'wait',
+  // Subagents (the model's catalog runtime); their children are held to this
+  // gate too (subagents.codex.test.ts).
+  'list_agent_models',
+  'spawn_agent',
+  'send_message',
+  'followup_task',
+  'wait_agent',
+  'interrupt_agent',
+  'list_agents',
 ])
 const ALLOWED_NAMESPACES = {
   direct: { mcp__bridge_interactive: ['AskUserQuestion'] },
@@ -59,7 +68,7 @@ const NESTED_IN_EXEC = [
   'message_user__request_user_input',
   'read_mcp_resource',
 ]
-const FORBIDDEN = /exec_command|write_stdin|^shell$|apply_patch|view_image|image_gen|spawn_agent|update_plan/
+const FORBIDDEN = /exec_command|write_stdin|^shell$|apply_patch|view_image|image_gen|update_plan/
 
 // This file is also run explicitly by CI with the image-pinned Codex binary.
 describe.runIf(enabled)('Codex terminal CLI compatibility', () => {
