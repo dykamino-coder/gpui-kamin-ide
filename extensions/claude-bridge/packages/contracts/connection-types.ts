@@ -84,7 +84,7 @@ export interface ConnectionState {
   /** Which attempt the pending retry will be. Retries never stop, so this is
    *  what shows the loop is alive. */
   retryAttempt?: number
-  transportFailure?: import('@kamin/bridge-contracts/transport-failure').TransportFailure
+  transportFailure?: import('./transport-failure.js').TransportFailure
   /** Why the server keeps refusing this tab, from an allowlisted close code
    *  (BR-05B). Stays set across retries until the tab connects. */
   refusal?: ConnectionRefusal

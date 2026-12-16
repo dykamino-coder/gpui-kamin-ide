@@ -1,4 +1,4 @@
-import { isSafeModelId } from '@kamin/bridge-contracts/model-id'
+import { isSafeModelId } from './model-id.js'
 
 /** Engine ids are short lowercase tokens (the server registry's keys). */
 const ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/

@@ -1,13 +1,73 @@
-import type { BridgeApi1 } from './api-1.js'
-import type { BridgeApi2 } from './api-2.js'
-import type { BridgeApi3 } from './api-3.js'
-import type { BridgeApi4 } from './api-4.js'
-export * from './engine-types.js'
-export * from './connection-types.js'
-export * from './tab-types.js'
-export * from './mcp-types.js'
-export type { PluginContentCounts, PluginContents } from '@kamin/bridge-contracts/plugin-contents'
+// The renderer API of the Bridge host (`window.kaminBridge`) and the types it
+// carries. Each part of the API is one domain file (api-<domain>.ts); every
+// name is listed here so the entry exports exactly what it names.
+import type { AppApi } from './api-app.js'
+import type { ChatApi } from './api-chat.js'
+import type { FilePanelApi } from './api-file-panel.js'
+import type { HistoryApi } from './api-history.js'
+import type { HooksApi } from './api-hooks.js'
+import type { McpServersApi } from './api-mcp-servers.js'
+import type { PluginsApi } from './api-plugins.js'
+import type { PromptsApi } from './api-prompts.js'
+import type { SessionApi } from './api-session.js'
+import type { TabsApi } from './api-tabs.js'
+
+export type { AppApi, ChatApi, FilePanelApi, HistoryApi, HooksApi, McpServersApi, PluginsApi, PromptsApi, SessionApi, TabsApi }
+export { AGENT_ENGINES, KNOWN_ENGINES, LEGACY_ENGINE, LEGACY_MODEL_REQUESTS, undescribedEngine } from './engine-types.js'
+export type {
+  AgentEngine,
+  AgentEngineInfo,
+  CodexModelInfo,
+  DescribedEngineInfo,
+  KnownAgentEngine,
+  SessionUsage,
+  SessionUsageWindow,
+} from './engine-types.js'
+export type {
+  AgentPreferencesPayload,
+  CodexAccountInfo,
+  CodexModelsPayload,
+  ConnectionConfig,
+  ConnectionRefusal,
+  ConnectionState,
+  EngineAuth,
+  EngineAuthState,
+  EngineModelsPayload,
+} from './connection-types.js'
+export type { LayoutState, PersistedTabState, StartState, TabInfo, WorkspacePermissionMode } from './tab-types.js'
+export type {
+  ElicitationRequest,
+  ElicitationResponse,
+  ExternalMcpServerConfig,
+  ExternalMcpServerInfo,
+  MarketplaceInfo,
+  MarketplacePlugin,
+  McpActivity,
+  McpPromptInfo,
+  McpRegistryEntry,
+  McpResourceInfo,
+  McpResourceTemplateInfo,
+  McpToolCall,
+  McpToolInfo,
+  McpToolResult,
+  PermissionRequest,
+  SavedSession,
+  TreeNode,
+} from './mcp-types.js'
+export type { PluginContentCounts, PluginContents } from './plugin-contents.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'
-export { isAgentEngine } from '@kamin/bridge-contracts/agent-preferences'
+export { isAgentEngine } from './agent-preferences.js'
 export type { PermissionDecision } from './permission-policy.js'
-export interface KaminBridgeApi extends BridgeApi1, BridgeApi2, BridgeApi3, BridgeApi4 {}
+
+/** The whole renderer API: the union of its domains. */
+export interface KaminBridgeApi
+  extends TabsApi,
+    AppApi,
+    ChatApi,
+    PromptsApi,
+    HistoryApi,
+    SessionApi,
+    HooksApi,
+    McpServersApi,
+    PluginsApi,
+    FilePanelApi {}

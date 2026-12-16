@@ -6,13 +6,17 @@ import { readFile } from 'node:fs/promises'
 
 // The shared Bridge packages (extensions/claude-bridge/packages) are source,
 // not runtime dependencies: bundle them (by name, from files of any
-// application) instead of leaving them to `packages: 'external'`.
+// application) instead of leaving them to `packages: 'external'`. A contracts
+// name resolves only through an entry that package exports.
+const contracts = JSON.parse(fs.readFileSync('../packages/contracts/package.json', 'utf8')).exports
 const bridgePackages = {
   name: 'bridge-packages',
   setup(builder) {
-    builder.onResolve({ filter: /^@kamin\/bridge-contracts\/([a-z0-9-]+)$/ }, (args) => ({
-      path: path.resolve("../packages/contracts", args.path.split("/").pop() + ".ts"),
-    }))
+    builder.onResolve({ filter: /^@kamin\/bridge-contracts\// }, (args) => {
+      const entry = contracts['.' + args.path.slice('@kamin/bridge-contracts'.length)]
+      if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-contracts` }] }
+      return { path: path.resolve('../packages/contracts', entry) }
+    })
     builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
       path: path.resolve("../packages/submission-contract/navigation.ts"),
     }))

@@ -1,7 +1,7 @@
-import { ENGINE_ICONS } from '@kamin/bridge-contracts/engine-icons'
-import { SLASH_COMMANDS } from '@kamin/bridge-contracts/claude-chat-commands'
-import { CODEX_CHAT_COMMANDS } from '@kamin/bridge-contracts/codex-chat-commands'
-import { ANTIGRAVITY_CHAT_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
+import { ENGINE_ICONS } from './engine-icons.js'
+import { SLASH_COMMANDS } from './claude-chat-commands.js'
+import { CODEX_CHAT_COMMANDS } from './codex-chat-commands.js'
+import { ANTIGRAVITY_CHAT_COMMANDS } from './antigravity-chat-commands.js'
 
 // Server URL and connection state
 export interface SessionUsageWindow {
@@ -70,7 +70,7 @@ export interface CodexModelInfo {
  *  menus from these instead of naming engines. */
 export interface AgentEngineInfo {
   /** Dashboard product mark; missing on older servers. */
-  brandIcon?: import('@kamin/bridge-contracts/engine-icons').EngineBrandIcon
+  brandIcon?: import('./engine-icons.js').EngineBrandIcon
   id: AgentEngine
   name: string
   /** Font Awesome icon (`fa-…`). */

@@ -3,6 +3,7 @@
 // explicit `@kaminide/host-compat` facade; `vscode` and ws's optional native
 // addons stay external (resolved by the extension host / ws's own try/catch).
 import esbuild from "esbuild"
+import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -12,13 +13,17 @@ const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/ext
 
 // Shared Bridge packages (extensions/claude-bridge/packages) are imported by
 // name from files of several applications: resolve the name to the one real
-// file, whatever application the importing file belongs to.
+// file, whatever application the importing file belongs to. A contracts name
+// resolves only through an entry that package exports.
+const contracts = JSON.parse(fs.readFileSync(path.resolve(dir, "../packages/contracts/package.json"), "utf8")).exports
 const bridgePackages = {
   name: "bridge-packages",
   setup(builder) {
-    builder.onResolve({ filter: /^@kamin\/bridge-contracts\/([a-z0-9-]+)$/ }, (args) => ({
-      path: path.resolve(dir, "../packages/contracts", args.path.split("/").pop() + ".ts"),
-    }))
+    builder.onResolve({ filter: /^@kamin\/bridge-contracts\// }, (args) => {
+      const entry = contracts["." + args.path.slice("@kamin/bridge-contracts".length)]
+      if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-contracts` }] }
+      return { path: path.resolve(dir, "../packages/contracts", entry) }
+    })
     builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
       path: path.resolve(dir, "../packages/submission-contract/navigation.ts"),
     }))

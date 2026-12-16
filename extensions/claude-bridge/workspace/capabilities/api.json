@@ -7,7 +7,7 @@
       "invoke:plugins:add-marketplace"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -18,7 +18,7 @@
       "invoke:mcp:add-server"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -29,7 +29,7 @@
       "invoke:plugins:browse-marketplace"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -40,7 +40,7 @@
       "invoke:plugins:browse-nested-marketplace"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -51,7 +51,7 @@
       "send:claude:change-permission-mode"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -62,7 +62,7 @@
       "send:codex:change-collaboration"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -73,7 +73,7 @@
       "send:change-effort"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -84,7 +84,7 @@
       "send:change-model"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -95,7 +95,7 @@
       "send:change-permission-mode"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -107,7 +107,7 @@
       "invoke:mic:check-access"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -118,7 +118,7 @@
       "send:session:choose-new"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -129,7 +129,7 @@
       "invoke:logs:clear"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -140,7 +140,7 @@
       "invoke:mcp:clear-test-log"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -151,7 +151,7 @@
       "send:tab:close"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -162,7 +162,7 @@
       "send:commands:action"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -173,7 +173,7 @@
       "send:connect"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -184,7 +184,7 @@
       "invoke:skills:create"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -195,7 +195,7 @@
       "invoke:tab:create"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -217,7 +217,7 @@
       "invoke:session:delete-data"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -228,7 +228,7 @@
       "invoke:skills:delete"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -239,7 +239,7 @@
       "send:disconnect"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -250,7 +250,7 @@
       "send:tab:disconnect"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -261,7 +261,7 @@
       "invoke:jsonl:download-all"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -272,7 +272,7 @@
       "invoke:jsonl:download"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -283,7 +283,7 @@
       "invoke:file-tree:list-dir"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -294,7 +294,7 @@
       "invoke:file-tree:rename"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -305,7 +305,7 @@
       "send:file-tree:unwatch"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -316,7 +316,7 @@
       "send:file-tree:watch"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -327,7 +327,7 @@
       "invoke:file-viewer:read"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -338,7 +338,7 @@
       "invoke:file-viewer:read-binary"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -349,7 +349,7 @@
       "send:file-viewer:unwatch"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -360,7 +360,7 @@
       "send:file-viewer:watch"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -371,7 +371,7 @@
       "invoke:file-viewer:write"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -382,7 +382,7 @@
       "invoke:sync:force"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -393,7 +393,7 @@
       "invoke:tab:get-active"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -404,7 +404,7 @@
       "invoke:view:start"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -415,7 +415,7 @@
       "invoke:base-prompt:get"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -426,7 +426,7 @@
       "invoke:get-config"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -437,7 +437,7 @@
       "invoke:get-connection-state"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -448,7 +448,7 @@
       "invoke:get-cwd"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -460,7 +460,7 @@
       "invoke:get-editor-selection"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -471,7 +471,7 @@
       "invoke:layout:get"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -482,7 +482,7 @@
       "invoke:get-machine-id"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -493,7 +493,7 @@
       "invoke:mcp:get-prompt"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -504,7 +504,7 @@
       "invoke:mcp:get-prompts"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -515,7 +515,7 @@
       "invoke:mcp:get-resources"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -526,7 +526,7 @@
       "invoke:mcp:get-servers"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -537,7 +537,7 @@
       "invoke:mcp:status"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -548,7 +548,7 @@
       "invoke:mcp:get-test-log"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -559,7 +559,7 @@
       "invoke:monitors:get-log"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -570,7 +570,7 @@
       "invoke:notifications:get"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -581,7 +581,7 @@
       "invoke:plugins:get-contents"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -592,7 +592,7 @@
       "invoke:plugins:get-options-schema"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -603,7 +603,7 @@
       "invoke:plugins:get-source-path"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -614,7 +614,7 @@
       "invoke:session:get-saved"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -625,7 +625,7 @@
       "invoke:get-tab-model"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -637,7 +637,7 @@
       "invoke:terminal:get-prefs"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -648,7 +648,7 @@
       "invoke:toolusage:entries"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -659,7 +659,7 @@
       "invoke:get-version"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -670,7 +670,7 @@
       "invoke:hooks:active"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -681,7 +681,7 @@
       "invoke:hooks:clear-log"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -692,7 +692,7 @@
       "invoke:hooks:delete"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -703,7 +703,7 @@
       "invoke:hooks:get-library"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -714,7 +714,7 @@
       "invoke:hooks:get-log"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -725,7 +725,7 @@
       "invoke:hooks:get-plugin-approval"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -736,7 +736,7 @@
       "invoke:hooks:install-template"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -747,7 +747,7 @@
       "invoke:hooks:list"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -758,7 +758,7 @@
       "invoke:hooks:list-all"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -769,7 +769,7 @@
       "invoke:hooks:list-pending-plugin-approvals"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -780,7 +780,7 @@
       "invoke:hooks:save"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -791,7 +791,7 @@
       "invoke:hooks:set-plugin-approval"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -802,7 +802,7 @@
       "invoke:hooks:test"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -813,7 +813,7 @@
       "invoke:plugins:install-local"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -824,7 +824,7 @@
       "invoke:plugins:install"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -835,7 +835,7 @@
       "send:session:interrupt"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -846,7 +846,7 @@
       "invoke:submission:claim-restores"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -857,7 +857,7 @@
       "invoke:submission:resolve-kept"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -868,7 +868,7 @@
       "invoke:submission:draft"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -879,7 +879,7 @@
       "send:session:escape"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -890,7 +890,7 @@
       "send:bridge:open-console"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -901,7 +901,7 @@
       "send:session:warm"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -912,7 +912,7 @@
       "invoke:*"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -923,7 +923,7 @@
       "invoke:vscode:is-available"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -934,7 +934,7 @@
       "invoke:agents:list"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -945,7 +945,7 @@
       "invoke:plugins:list-installed"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -956,7 +956,7 @@
       "invoke:logs:list"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -967,7 +967,7 @@
       "invoke:lsp:list"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -978,7 +978,7 @@
       "invoke:plugins:list-marketplaces"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -989,7 +989,7 @@
       "invoke:mcp:registry-list"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1000,7 +1000,7 @@
       "invoke:monitors:list"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1011,7 +1011,7 @@
       "invoke:output-styles:list"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1022,7 +1022,7 @@
       "invoke:skills:list"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1033,7 +1033,7 @@
       "invoke:tab:list"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -1044,7 +1044,7 @@
       "invoke:tab:list-snapshot"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -1055,7 +1055,7 @@
       "send:jsonl:load-older"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1066,7 +1066,7 @@
       "send:jsonl:load-segment"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1078,7 +1078,7 @@
       "invoke:native-mic:start"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1090,7 +1090,7 @@
       "invoke:native-mic:stop"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1102,7 +1102,7 @@
       "send:agent:new-session"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1113,7 +1113,7 @@
       "invoke:mcp:oauth-connect"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1124,7 +1124,7 @@
       "invoke:mcp:oauth-disconnect"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1135,7 +1135,7 @@
       "invoke:mcp:oauth-status"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1146,7 +1146,7 @@
       "event:agent-preferences"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1157,7 +1157,7 @@
       "event:agent-spawned"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1168,7 +1168,7 @@
       "event:ask-user-question"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -1179,7 +1179,7 @@
       "event:question-undelivered"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -1190,7 +1190,7 @@
       "event:ask-user-resolved"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -1201,7 +1201,7 @@
       "event:jsonl:boundaries-result"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1212,7 +1212,7 @@
       "event:codex-auth"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1223,7 +1223,7 @@
       "event:codex-models"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1234,7 +1234,7 @@
       "event:commands:output"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1245,7 +1245,7 @@
       "event:commands:snapshot"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1257,7 +1257,7 @@
       "event:config-ready"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1268,7 +1268,7 @@
       "event:connection-state-changed"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -1279,7 +1279,7 @@
       "event:bridge:console-reset"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1291,7 +1291,7 @@
       "event:cwd-changed"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1303,7 +1303,7 @@
       "event:editor-selection"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1315,7 +1315,7 @@
       "event:workspace:folder-changed"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1326,7 +1326,7 @@
       "event:elicitation-request"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -1337,7 +1337,7 @@
       "event:elicitation-resolved"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -1348,7 +1348,7 @@
       "event:engine-models"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1359,7 +1359,7 @@
       "event:pty-exit"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1370,7 +1370,7 @@
       "event:file-tree:change"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -1381,7 +1381,7 @@
       "event:file-viewer:external-change"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -1392,7 +1392,7 @@
       "event:jsonl:download-all-progress"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1403,7 +1403,7 @@
       "event:jsonl:download-progress"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1414,7 +1414,7 @@
       "event:jsonl-entries"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1425,7 +1425,7 @@
       "event:jsonl-status"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1436,7 +1436,7 @@
       "event:jsonl-subagent-entries"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1447,7 +1447,7 @@
       "event:logs:entry"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1458,7 +1458,7 @@
       "event:logs:cleared"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1469,7 +1469,7 @@
       "event:marketplaces:updated"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1480,7 +1480,7 @@
       "event:mcp-activity"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1491,7 +1491,7 @@
       "event:mcp-elicitation-request"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1502,7 +1502,7 @@
       "event:mcp-elicitation-resolved"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1514,7 +1514,7 @@
       "event:mcp:loading"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1525,7 +1525,7 @@
       "event:mcp-progress"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1537,7 +1537,7 @@
       "event:mcp:ready"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1548,7 +1548,7 @@
       "event:mcp-servers-changed"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1559,7 +1559,7 @@
       "event:mcp:test-log"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1570,7 +1570,7 @@
       "event:mcp:test-log-cleared"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -1581,7 +1581,7 @@
       "event:monitor:error"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1592,7 +1592,7 @@
       "event:monitor:output"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1603,7 +1603,7 @@
       "event:monitor:started"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1614,7 +1614,7 @@
       "event:monitor:status"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1625,7 +1625,7 @@
       "event:monitor:stopped"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1636,7 +1636,7 @@
       "event:jsonl:older-page"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1647,7 +1647,7 @@
       "event:pty-output"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1658,7 +1658,7 @@
       "event:permission-request"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -1669,7 +1669,7 @@
       "event:permission-resolved"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -1680,7 +1680,7 @@
       "event:plugin-hooks:awaiting-approval"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-hooks.ts": 1
     }
   },
   {
@@ -1691,7 +1691,7 @@
       "event:plugins:browse-progress"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1705,7 +1705,7 @@
       "event:pty:data"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -1719,7 +1719,7 @@
       "event:pty:exit"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -1742,7 +1742,7 @@
       "event:jsonl:segment-page"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1753,7 +1753,7 @@
       "event:session:activity"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1764,7 +1764,7 @@
       "event:session-restarted"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1775,7 +1775,7 @@
       "event:session:title"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1786,7 +1786,7 @@
       "event:session:usage"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1797,7 +1797,7 @@
       "event:streaming-delta"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1808,7 +1808,7 @@
       "event:streaming-entry"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1819,7 +1819,7 @@
       "event:streaming-status"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1830,7 +1830,7 @@
       "event:session:submission"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1841,7 +1841,7 @@
       "event:tab:closed"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -1852,7 +1852,7 @@
       "event:tab:created"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -1863,7 +1863,7 @@
       "event:tab:list-changed"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -1874,7 +1874,7 @@
       "event:tab:switched"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -1885,7 +1885,7 @@
       "event:toast:route"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1896,7 +1896,7 @@
       "event:toolusage-open"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1907,7 +1907,7 @@
       "event:tree-update"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1930,7 +1930,7 @@
       "invoke:open-external"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1941,7 +1941,7 @@
       "invoke:open-file-dialog"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1953,7 +1953,7 @@
       "send:open-folder"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1964,7 +1964,7 @@
       "invoke:open-image-dialog"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1974,7 +1974,7 @@
     "evidence": "extension/src/core-ipc.ts",
     "routes": [],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1986,7 +1986,7 @@
       "invoke:skills:open"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1997,7 +1997,7 @@
       "send:toolusage:open"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2008,7 +2008,7 @@
       "invoke:fs:path-exists"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2022,7 +2022,7 @@
       "send:pty:kill"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -2036,7 +2036,7 @@
       "send:pty:resize"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -2050,7 +2050,7 @@
       "invoke:pty:spawn"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -2064,7 +2064,7 @@
       "send:pty:write"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -2075,7 +2075,7 @@
       "invoke:read-clipboard"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2086,7 +2086,7 @@
       "invoke:fs:read-base64"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2097,7 +2097,7 @@
       "invoke:mcp:read-resource"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -2108,7 +2108,7 @@
       "invoke:skills:read"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2119,7 +2119,7 @@
       "invoke:attachment:folder"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2130,7 +2130,7 @@
       "invoke:attachment:image"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2141,7 +2141,7 @@
       "send:tab:reconnect"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -2152,7 +2152,7 @@
       "invoke:plugins:refresh-all-marketplaces"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2163,7 +2163,7 @@
       "invoke:plugins:refresh-plugin-source"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2177,7 +2177,7 @@
       "send:bridge:regenerate-title"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -2188,7 +2188,7 @@
       "invoke:plugins:remove-marketplace"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2199,7 +2199,7 @@
       "invoke:mcp:remove-server"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -2210,7 +2210,7 @@
       "invoke:session:remove-saved"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2221,7 +2221,7 @@
       "send:chat:bound"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -2232,7 +2232,7 @@
       "send:pty-drawn"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -2243,7 +2243,7 @@
       "send:jsonl:boundaries"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -2254,7 +2254,7 @@
       "send:codex:models"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2265,7 +2265,7 @@
       "send:engine:models"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2276,7 +2276,7 @@
       "send:jsonl:request-replay"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -2287,7 +2287,7 @@
       "send:tree:request"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2298,7 +2298,7 @@
       "send:pty-resize"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -2309,7 +2309,7 @@
       "send:ask-user-response"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -2320,7 +2320,7 @@
       "send:elicitation-response"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -2331,7 +2331,7 @@
       "send:mcp-elicitation-response:*"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -2342,7 +2342,7 @@
       "send:permission-response"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-prompts.ts": 1
     }
   },
   {
@@ -2353,7 +2353,7 @@
       "invoke:lsp:restart"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2364,7 +2364,7 @@
       "invoke:tabs:restore-state"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -2375,7 +2375,7 @@
       "invoke:session:resume"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2386,7 +2386,7 @@
       "invoke:plugins:retry-plugin-source"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2397,7 +2397,7 @@
       "send:session:retry-stored"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -2409,7 +2409,7 @@
       "send:reveal-in-explorer"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2420,7 +2420,7 @@
       "invoke:save-clipboard-image"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2431,7 +2431,7 @@
       "invoke:save-dropped-file"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2442,7 +2442,7 @@
       "invoke:plugins:save-options"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2453,7 +2453,7 @@
       "invoke:diag:save"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -2464,7 +2464,7 @@
       "invoke:tabs:save-state"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -2475,7 +2475,7 @@
       "invoke:save-text-as"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2486,7 +2486,7 @@
       "invoke:select-folder"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2497,7 +2497,7 @@
       "send:jsonl:subagent-select"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -2508,7 +2508,7 @@
       "send:pty-input"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -2520,7 +2520,7 @@
       "invoke:send-team-message"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2553,7 +2553,7 @@
       "invoke:base-prompt:set"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2564,7 +2564,7 @@
       "send:set-config"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2575,7 +2575,7 @@
       "send:agent:set-default-engine"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2586,7 +2586,7 @@
       "send:layout:set"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2597,7 +2597,7 @@
       "invoke:plugins:set-marketplace-auth"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2608,7 +2608,7 @@
       "invoke:plugins:set-marketplace-autoupdate"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2619,7 +2619,7 @@
       "send:notifications:set"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2630,7 +2630,7 @@
       "invoke:plugins:set-enabled"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2642,7 +2642,7 @@
       "invoke:terminal:set-prefs"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2653,7 +2653,7 @@
       "send:theme:set"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2667,7 +2667,7 @@
       "invoke:shells:list"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-file-panel.ts": 1
     }
   },
   {
@@ -2690,7 +2690,7 @@
       "invoke:skills:show-in-folder"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2701,7 +2701,7 @@
       "send:submission-action"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -2712,7 +2712,7 @@
       "send:pty-submit-text"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -2723,7 +2723,7 @@
       "send:tab:switch"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -2734,7 +2734,7 @@
       "invoke:plugins:sync-cache"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2745,7 +2745,7 @@
       "invoke:mcp:test-server"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -2759,7 +2759,7 @@
       "invoke:notifications:test"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2770,7 +2770,7 @@
       "invoke:mcp:toggle-server"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -2781,7 +2781,7 @@
       "invoke:plugins:uninstall"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2792,7 +2792,7 @@
       "invoke:plugins:update-marketplace"
     ],
     "sources": {
-      "packages/contracts/api-4.ts": 1
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -2803,7 +2803,7 @@
       "invoke:mcp:update-server"
     ],
     "sources": {
-      "packages/contracts/api-3.ts": 1
+      "packages/contracts/api-mcp-servers.ts": 1
     }
   },
   {
@@ -2814,7 +2814,7 @@
       "invoke:whisper:transcribe"
     ],
     "sources": {
-      "packages/contracts/api-2.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2825,7 +2825,7 @@
       "invoke:write-clipboard"
     ],
     "sources": {
-      "packages/contracts/api-1.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   }
 ]

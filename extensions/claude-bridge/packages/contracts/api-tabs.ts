@@ -1,0 +1,34 @@
+import type { ConnectionConfig, ConnectionState } from './connection-types.js'
+import type { PersistedTabState, StartState, TabInfo } from './tab-types.js'
+
+/** Tabs and the connection of each tab to its Bridge session. */
+export interface TabsApi {
+  // ─── Tabs ──────────────────────────────────────────────
+  createTab(config: ConnectionConfig): Promise<string>
+  closeTab(tabId: string): void
+  disconnectTab(tabId: string): void
+  reconnectTab(tabId: string): void
+  chooseNewConversation(tabId: string): void
+  retryStoredConversation(tabId: string): void
+  /** VSIX-only: ask the CLI to regenerate this session's AI title from chat. */
+  regenerateTitle(tabId: string): void
+  switchTab(tabId: string): void
+  listTabs(): Promise<TabInfo[]>
+  /** The host's whole tab list with its revision (absent on an older host). */
+  listTabSnapshot?(): Promise<{ revision: number; tabs: TabInfo[] }>
+  getActiveTab(): Promise<string | null>
+  onTabCreated(callback: (tab: TabInfo) => void): () => void
+  onTabClosed(callback: (tabId: string) => void): () => void
+  onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
+  /** `revision`: the host's list revision (tab:list-snapshot numbers the same list). */
+  onTabListChanged(callback: (tabs: TabInfo[], revision?: number) => void): () => void
+  saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
+  restoreTabsState(): Promise<PersistedTabState[]>
+  /** What a page needs to draw its first screen, in one reply (absent on an older host). */
+  getStartState?(): Promise<StartState>
+  // ─── Connection (legacy, for settings panel) ──────────
+  connect(config: ConnectionConfig): void
+  disconnect(): void
+  getConnectionState(): Promise<ConnectionState>
+  onConnectionStateChange(callback: (tabId: string, state: ConnectionState) => void): () => void
+}

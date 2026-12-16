@@ -26,7 +26,7 @@ export interface TabInfo {
     requested?: string
     reason?: string
   }
-  codexCollaboration?: import('@kamin/bridge-contracts/collaboration').CollaborationState
+  codexCollaboration?: import('./collaboration.js').CollaborationState
   id: string
   cwd: string
   label: string // "#1", "#2", etc.
