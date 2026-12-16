@@ -1079,14 +1079,10 @@ export function handleMcpGet(c: Context): Response {
   if (session.teardown) {
     return c.json(jsonRpcError(undefined, -32000, `Session ${sessionId} is shutting down`), 409)
   }
-  return openToolNotificationStream(
-    session.id,
-    () => {
-      const current = getSession(session.id)
-      return current === session && !current.teardown
-    },
-    c.req.raw.signal,
-  )
+  // Which MCP client of the session listens: each has its own stream (mcp-tool-notify.ts).
+  const client = /^[a-z]{1,32}$/.exec(c.req.query('client') ?? '')?.[0] ?? ''
+  const live = () => getSession(session.id) === session && !session.teardown
+  return openToolNotificationStream(session.id, live, c.req.raw.signal, undefined, client)
 }
 
 /**
