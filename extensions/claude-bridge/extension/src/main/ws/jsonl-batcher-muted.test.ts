@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { JsonlBatcher } from './jsonl-batcher'
+import { JsonlBatcher } from '@kamin/bridge-client/host'
 
 // A tab that is not shown keeps its transcript in the cache only; the batcher
 // remembers that it withheld entries so a return to the tab can catch the view up.

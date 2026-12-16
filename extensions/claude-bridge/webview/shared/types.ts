@@ -1,8 +1,9 @@
+import type { PermissionState } from '@kamin/bridge-client/session/tab-types'
 import type { PluginContents } from '../../extension/src/shared/plugin-contents'
 export type { PluginContentCounts, PluginContents } from '../../extension/src/shared/plugin-contents'
 import type { PermissionDecision } from '../../server/src/shared/permission-policy'
 import type { MonitorLine, MonitorError } from '../../extension/src/shared/monitor-log'
-import type { StreamingTextDelta } from '../../extension/src/shared/streaming-delta'
+import type { StreamingTextDelta } from '@kamin/bridge-client'
 import type { HistoryRange } from './history-range'
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../server/src/shared/antigravity-chat-commands'
 import { SLASH_COMMANDS } from '../../server/src/shared/claude-chat-commands'
@@ -48,12 +49,9 @@ export interface SessionUsage {
  *  Antigravity CLI — the server's registered engines (engine/engines.ts). */
 /** The engines this client knew before servers described them (KNOWN_ENGINES,
  *  the stand-in registry for an older server). */
-export const AGENT_ENGINES = ['claude', 'codex', 'antigravity'] as const
-export type KnownAgentEngine = (typeof AGENT_ENGINES)[number]
-/** An engine id as the server's registry names it. Opaque to the client: an
- *  engine the server describes is a full engine here without a client release;
- *  what it can do comes from its description, never from its name. */
-export type AgentEngine = KnownAgentEngine | (string & {})
+import type { AgentEngine, AgentEngineInfo } from '@kamin/bridge-client/session/engine-description'
+export { AGENT_ENGINES } from '@kamin/bridge-client/session/engine-description'
+export type { AgentEngine, AgentEngineInfo, KnownAgentEngine } from '@kamin/bridge-client/session/engine-description'
 
 export { isAgentEngine } from './agent-preferences'
 
@@ -70,39 +68,6 @@ export interface CodexModelInfo {
   icon?: string
   /** The model id of each level, for an entry whose levels are variants of its id. */
   efforts?: Record<string, string>
-}
-
-/** An engine as the server's registry describes it to the chat (agent:preferences
- *  `engines`, server session-ws-agent.ts agentEngineInfos): the chat builds its
- *  menus from these instead of naming engines. */
-export interface AgentEngineInfo {
-  /** Dashboard product mark; missing on older servers. */
-  brandIcon?: import('../../server/src/shared/engine-icons').EngineBrandIcon
-  id: AgentEngine
-  name: string
-  /** Font Awesome icon (`fa-…`). */
-  icon: string
-  /** The main-agent menu's line. */
-  newChats: string
-  /** The CLI's own name, heading its permission modes. */
-  cliName: string
-  /** Session permission modes (session:claude-permissions) or the engine's collaboration modes. */
-  modes: 'session' | 'collaboration'
-  /** The chat shows the level the engine reports, not the user's last pick. */
-  reportsEffort: boolean
-  /** Whether a conversation exposes a terminal console. */
-  hasConsole?: boolean
-  supportsUserCommands?: boolean
-  consoleModeHint: string | null
-  consoleWaitsForOutput: boolean
-  saysNoPlanLimits: boolean
-  /** The native CLI delegates permission enforcement to the client gateway. */
-  workspacePermissionsFollowMode?: boolean
-  immediateClarification?: boolean
-  /** Native interactive commands; absent on legacy servers. */
-  slashCommands?: readonly { name: string; description: string }[]
-  /** Price table of the engine's usage lines (server shared/engine-pricing.ts); absent from older servers. */
-  pricing?: 'anthropic' | 'openai' | 'google' | 'unpriced'
 }
 
 /** What the client says of an engine it has no description of (the registry
@@ -246,20 +211,8 @@ export interface AgentPreferencesPayload {
   error?: string
 }
 
-export interface ConnectionConfig {
-  serverUrl: string
-  token: string
-  /** Caller-minted id of the tab to create (tab:create only). */
-  tabId?: string
-  cwd?: string
-  whisperUrl?: string
-  whisperToken?: string
-  whisperModel?: string
-  /** Engine of a NEW chat in this tab (absent → Claude). */
-  engine?: AgentEngine
-  /** Model the new chat should start on (a GPT id for a codex chat). */
-  model?: string
-}
+import type { ConnectionConfig } from '@kamin/bridge-client/session/tab-types'
+export type { ConnectionConfig } from '@kamin/bridge-client/session/tab-types'
 
 export interface ConnectionState {
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
@@ -301,7 +254,7 @@ export type ConnectionRefusal = 'session-limit'
 // Tab info for sidebar rendering
 export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dontAsk' | 'bypassPermissions'
 
-export interface TabInfo {
+export interface TabInfo extends PermissionState {
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
@@ -314,13 +267,6 @@ export interface TabInfo {
   }
   /** A Console choice the engine has not run yet: neither layer has changed. */
   permissionPending?: boolean
-  claudePermissions?: {
-    available: string[]
-    selected?: string
-    requested?: string
-    reason?: string
-  }
-  codexCollaboration?: import('../../server/src/shared/collaboration').CollaborationState
   id: string
   cwd: string
   label: string // "#1", "#2", etc.

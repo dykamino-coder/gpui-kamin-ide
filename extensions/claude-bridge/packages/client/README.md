@@ -2,9 +2,15 @@
 
 The client core of a Bridge chat: the session socket and its reconnects, the
 session start, sending a message and following it to its final receipt, and the
-messages that wait while the chat reconnects. It has no dependency on KaminIDE,
-the DOM or Node: it runs in a browser page, Node 22+, Deno and Bun, and on any
+messages that wait while the chat reconnects. Its root API and `session/` have
+no dependency on KaminIDE, the DOM or Node: they run in a browser page,
+Node 22+, Deno and Bun, and on any
 socket through a small transport port.
+
+`session/` also holds the tab's permission and engine policies. `host/` holds
+the Node history store, transcript files and handler context assembly shared by
+the IDE and workspace hosts. Windows and renderer events enter through
+`WindowPort` and `TabPort`; the package never imports an application.
 
 Every Bridge client uses it: the KaminIDE extension (`extension/src/main/ws/connection-manager.ts`),
 the browser workspace host (`workspace/src/runtime.ts`, through the same
@@ -43,7 +49,7 @@ Working examples, run by the CI against a real Bridge server
 ## Public API
 
 Everything exported from `index.ts` is public. Any deeper path
-(`transport/*`, `session/*`) is internal and may change without notice.
+(`transport/*`, `session/*`, `host/*`) is internal and may change without notice.
 
 | Export | What it is |
 | --- | --- |
@@ -86,8 +92,9 @@ while it is private; the Bridge release version is not tied to it.
 
 - No import of an app (`server`, `extension`, `webview`, `workspace`,
   `browser-client`); the import gate (`scripts/ci/bridge-app-imports.mjs`) forbids it.
-- No runtime global beyond `runtime.d.ts`, no Node built-in, no DOM: the package
-  type-check and the browser bundle test (`test/portability.test.ts`) fail otherwise.
+- The root API and `session/` use no runtime global beyond `runtime.d.ts`,
+  Node built-in or DOM. The portable type check and browser bundle test
+  (`test/portability.test.ts`) enforce this; `host/` is checked by the Node hosts.
 - No dependency besides `@kamin/bridge-submissions`.
 
 Tests: `test/*.test.ts`, run by the extension suite (`npm test` in `extension/`).

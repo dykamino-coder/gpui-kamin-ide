@@ -15,6 +15,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
+      '@kamin/bridge-client': resolve(__dirname, '../../../packages/client'),
     },
   },
   server: {
