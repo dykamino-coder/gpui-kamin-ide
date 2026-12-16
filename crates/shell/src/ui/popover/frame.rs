@@ -34,7 +34,7 @@ pub fn anchor_below(trigger: &'static str, popover: &'static str, vw: f32, vh: f
     } else {
         below
     };
-    let left = (ax + aw / 2.0 - pop_w / 2.0).clamp(GUTTER, (vw - pop_w - GUTTER).max(GUTTER));
+    let left = crate::ui::popover::placement::axis(ax + aw / 2.0 - pop_w / 2.0, pop_w, vw, GUTTER);
     (left, top)
 }
 pub fn popover_frame(

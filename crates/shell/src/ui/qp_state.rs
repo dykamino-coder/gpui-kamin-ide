@@ -38,17 +38,18 @@ impl QuickPickState {
     /// Один источник правды для списка и для Enter — раньше Enter
     /// резолвил `[0]` мимо фильтра и мимо чекбоксов.
     pub fn filtered(&self, query: &str) -> Vec<usize> {
-        let q = query.trim().to_lowercase();
+        let q = crate::text_filter::Query::new(query.trim());
         self.items
             .iter()
             .enumerate()
             .filter(|(_, it)| {
-                if it.separator || it.always_show || q.is_empty() {
-                    return true;
-                }
-                it.label.to_lowercase().contains(&q)
-                    || (self.match_on_description && it.description.to_lowercase().contains(&q))
-                    || (self.match_on_detail && it.detail.to_lowercase().contains(&q))
+                it.separator
+                    || it.always_show
+                    || q.matches(
+                        std::iter::once(it.label.as_str())
+                            .chain(self.match_on_description.then_some(it.description.as_str()))
+                            .chain(self.match_on_detail.then_some(it.detail.as_str())),
+                    )
             })
             .map(|(i, _)| i)
             .collect()

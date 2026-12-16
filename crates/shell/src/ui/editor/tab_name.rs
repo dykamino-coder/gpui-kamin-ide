@@ -1,12 +1,6 @@
 //! Имя и ширина таба редактора.
 
-pub fn base_name(path: &str) -> String {
-    path.replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-        .to_string()
-}
+pub use crate::file_names::base_name;
 /// Ширина таба по ИЗМЕРЕННОМУ тексту. Состав (`FileViewerTabs.module.css`):
 /// pl 10 + [pin 11 + gap 6] + иконка 14 + gap 6 + текст **кеглем 11** +
 /// [gap 6 + точка ●] + gap 6 + close 16 + pr 6. Прежняя формула мерила текст

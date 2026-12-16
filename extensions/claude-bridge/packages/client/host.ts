@@ -32,6 +32,9 @@ export type { ServerFrame } from './transport/frames.js'
 
 export { SessionLink } from './transport/link.js'
 export { SessionCore } from './session/core.js'
+export { admits, isStreamFrame, malformedField, HISTORY_FRAMES, STREAM_FRAMES, type AdmissionGate } from './session/admission.js'
+export { SessionToolCalls } from './session/tool-calls.js'
+export { SessionReceipts, SETTLED_LIMIT } from './session/receipts.js'
 export { ConfigHandshake, type ConfigHost, type ConfigResult } from './session/config-handshake.js'
 export type { CoreHost, IdentityChoice } from './session/core-host.js'
 export { ReconnectSchedule } from './transport/schedule.js'
@@ -100,7 +103,7 @@ export type { McpCall, McpCallsPort, McpEnding, McpExecutor, McpOutcome, McpResu
 export { TabElicitations, type ElicitationAction, type ElicitationPort } from './host/elicitations.js'
 export { TabCommands, sameData, type CommandRow, type CommandSnapshotOf, type LocalShells } from './host/commands.js'
 export { ConversationDeletion, DELETION_TIMEOUT_MS, type DeletionResult } from './host/deletion.js'
-export { McpResultOutbox, MCP_RESULT_LIMITS, utf8Length, type McpResultDiagnostic, type McpResultOptions } from './host/mcp-results.js'
+export { McpResultOutbox, MCP_RESULT_LIMITS, utf8Length, type McpResultDiagnostic, type McpResultOptions } from './session/mcp-results.js'
 // Small per-tab state both clients run.
 export * from './host/session-idle-tracker.js'
 export * from './host/terminal-drawn-relay.js'

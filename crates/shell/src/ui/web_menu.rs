@@ -38,7 +38,7 @@ pub fn web_menu(
     let est_h = ROW_H * rows as f32 + 9.0 * seps as f32 + m::SPACE_1 * 2.0 + 2.0;
     // Якорь — как у Chromium: левый верх меню в курсоре, с клэмпом в окно и
     // флипом вверх, когда снизу не помещается.
-    let x = menu.x.clamp(8.0, (vw - MENU_W - 8.0).max(8.0));
+    let x = crate::ui::popover::placement::axis(menu.x, MENU_W, vw, 8.0);
     let y = if menu.y + est_h > vh - 8.0 && menu.y - est_h >= 8.0 {
         menu.y - est_h
     } else {

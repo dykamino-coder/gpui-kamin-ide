@@ -67,11 +67,7 @@ impl RootView {
             let norm = crate::contrib_keys::normalize_keystroke(&ev.keystroke);
             if let Some(cmd) = this.contrib_keys.get(&norm).cloned() {
                 cx.stop_propagation();
-                std::thread::spawn(move || {
-                    if let Some(c) = crate::host_link::client() {
-                        let _ = c.request("kamin:command:execute", vec![serde_json::json!(cmd)]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
             }
         }))
         .on_action(
