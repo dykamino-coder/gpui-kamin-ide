@@ -5,6 +5,7 @@ interface AgentMetadata {
   agentType?: string
   description?: string
   toolUseId?: string
+  pickedEffortModel?: string
 }
 
 export interface AgentBinding {
@@ -50,6 +51,7 @@ async function readChecked(file: string, size: number): Promise<AgentMetadata | 
       agentType: typeof value.agentType === 'string' ? value.agentType : undefined,
       description: typeof value.description === 'string' ? value.description : undefined,
       toolUseId: typeof value.toolUseId === 'string' ? value.toolUseId : undefined,
+      pickedEffortModel: typeof value.pickedEffortModel === 'string' ? value.pickedEffortModel : undefined,
     }
   } finally {
     await fh.close()
