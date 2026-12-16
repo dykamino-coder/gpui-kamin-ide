@@ -13,7 +13,7 @@ import {
   sessionEndpoint,
   sessionStartFrame,
   type HistoryCursor,
-} from '@kamin/bridge-client'
+} from '@kamin/bridge-client/host'
 import {
   ConversationDeletion,
   DELETION_TIMEOUT_MS,
@@ -25,15 +25,17 @@ import {
 } from '@kamin/bridge-client/host'
 import { closeResumeChoice, offerResumeChoice } from './resume-notice'
 import { ReconnectResync } from '@kamin/bridge-client/host'
-import { hostStartFields } from './session-start-fields'
+import { hostStartFields } from '@kamin/bridge-client/host'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
+// The local-disk storage of this host's transcript copies and downloads.
+import '@kamin/bridge-client/node'
 import { randomUUID } from 'node:crypto'
 import WebSocket from 'ws'
 import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { recordConversationIdentity } from '../../incident-diagnostics'
-import { isChatStoredEntry } from '@kamin/bridge-client'
+import { isChatStoredEntry } from '@kamin/bridge-client/host'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { SessionTodos } from '../../shared/session-todos'
 import type {
@@ -50,13 +52,13 @@ import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellFo
 import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { publishQuestionUndelivered } from '../question-undelivered'
 import { refreshComponents } from '../sync/sync-client'
-import type { HistoryRange } from './chat-history-store'
-import { ChatHistoryStore } from './chat-history-store'
+import type { HistoryRange } from '@kamin/bridge-client/host/chat-history-store'
+import { ChatHistoryStore } from '@kamin/bridge-client/host/chat-history-store'
 import { ClientCommands } from './client-commands'
 import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from '@kamin/bridge-client/host'
 import { FrameIdentity } from '@kamin/bridge-client/host'
 import { handleServerMessage } from './handle-server-message'
-import { createHandlerCtx, type HandlerCtxHost } from './handler-ctx'
+import { createHandlerCtx, type HandlerCtxHost } from '@kamin/bridge-client/host/handler-ctx'
 import { LiveStreamCache } from '@kamin/bridge-client/host'
 import {
   outcomeActivity, handleHookExecute as runHookExecute,
@@ -66,18 +68,18 @@ import {
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { MCP_RESULT_LIMITS, McpResultOutbox, type McpOutcome } from './mcp-result-outbox'
 import { McpTaskExecutor } from '@kamin/bridge-client/host'
-import { RefusalRestores, type RefusalRestore } from './refusal-restores'
+import { RefusalRestores, type RefusalRestore } from '@kamin/bridge-client/host'
 import { SessionActivity } from '@kamin/bridge-client/host'
-import { waitForSessionClosed } from './session-close'
+import { waitForSessionClosed } from '@kamin/bridge-client/host'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { SessionIdleTracker } from '@kamin/bridge-client/host'
 import { relayQuestions, sessionSocket } from './session-socket'
-import { TabEngine } from './tab-engine'
-import type { PermissionSelection } from './tab-permissions'
-import { TabPermissions } from './tab-permissions'
+import { TabEngine } from '@kamin/bridge-client/session/tab-engine'
+import type { PermissionSelection } from '@kamin/bridge-client/session/tab-permissions'
+import { TabPermissions } from '@kamin/bridge-client/session/tab-permissions'
 import { TerminalDrawnRelay } from '@kamin/bridge-client/host'
-import { type DownloadResult } from './transcript-download'
-import { socketError } from './transport-error'
+import { type DownloadResult } from '@kamin/bridge-client/host/transcript-download'
+import { socketError } from '@kamin/bridge-client/session/transport-failure'
 
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
@@ -495,23 +497,19 @@ export class ConnectionManager {
       conversationReset: (kind) => {
         // The new session's records must not land in the stored conversation's
         // mirror file. close(), not reset(): the stored local copy stays intact.
-        reset()
-        if (kind === 'not-found') return
+        if (kind === 'not-found') return reset()
         this.todos = this.todos.nextSession()
+        // The old transcript goes at once, before any early return (O4). An
+        // initially empty transcript may never emit a compacted status:
+        // the reset itself is the boundary, before deferred records.
+        this.history.resetForNewConversation()
         if (kind === 'started-new') {
           ConnectionManager.onConversationId?.(this.tabId, null)
-          this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
           this.window.webContents.send('bridge:console-reset', this.tabId)
           return
         }
         this.unsentEffort = undefined
         this.unsentPick = null
-        this.clearJsonlCache()
-        this.lastSegmentIndex = null
-        this.batcher.clear()
-        // An initially empty transcript may never emit a compacted status.
-        // Identity adoption is itself the boundary, before deferred records.
-        this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
       },
       adopted: () => this.ensureMirror(),
       detached: (id) => ConnectionManager.onDetachedConversation?.(this.tabId, id),

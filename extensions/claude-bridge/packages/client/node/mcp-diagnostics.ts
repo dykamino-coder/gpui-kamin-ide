@@ -1,4 +1,4 @@
-// The call timing lives in @kamin/bridge-client/host; this host's opt-in diagnostics read its environment.
+// Opt-in MCP call diagnostics of a Node host (KAMIN_BRIDGE_MCP_DIAGNOSTICS=1).
 // Opt-in correlation metadata only: never accept tool arguments or output.
 type Metadata = {
   requestId?: string; sessionId?: string; toolName?: string

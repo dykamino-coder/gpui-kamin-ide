@@ -1,25 +1,25 @@
 import {
   segmentRequest,
   type HistoryCursor
-} from '../index'
-import { SOCKET_OPEN } from '../transport/socket'
-import type { HistoryRange } from '../session/history-range'
-import { cacheReorderIfNeeded } from '../session/jsonl-cache-order'
-import { recentToolUsage } from '../session/recent-tool-usage'
+} from '../session/history.js'
+import { SOCKET_OPEN } from '../transport/socket.js'
+import type { HistoryRange } from '../session/history-range.js'
+import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
+import { recentToolUsage } from '../session/recent-tool-usage.js'
 interface HistoryTodos { historyChanged(reset?: boolean): void; restoreMirror(records: any[]): void }
 interface HistorySocket { readyState: number; pause(): void; resume(): void }
-import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror'
-import { getViewSnapshot, replayJsonlToRenderer } from './chat-history-replay'
-import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window'
-import { EntryKeyIndex } from '../session/entry-key-index'
-import { JsonlBatcher } from './jsonl-batcher'
-import { LiveStreamCache } from './live-stream-cache'
-import { mergeSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache'
-import { SubagentCache } from './subagent-cache'
-import { TabPermissions } from '../session/tab-permissions'
-import type { TabPort } from '../session/tab-ports'
-import { TranscriptDownload, type DownloadResult } from './transcript-download'
-import { TranscriptMirror } from './transcript-mirror'
+import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror.js'
+import { getViewSnapshot, replayJsonlToRenderer } from './chat-history-replay.js'
+import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
+import { EntryKeyIndex } from '../session/entry-key-index.js'
+import { JsonlBatcher } from './jsonl-batcher.js'
+import { LiveStreamCache } from './live-stream-cache.js'
+import { mergeSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
+import { SubagentCache } from './subagent-cache.js'
+import { TabPermissions } from '../session/tab-permissions.js'
+import type { TabPort } from '../session/tab-ports.js'
+import { TranscriptDownload, type DownloadResult } from './transcript-download.js'
+import { TranscriptMirror } from './transcript-mirror.js'
 
 export interface HistoryHost {
   port: TabPort
@@ -53,7 +53,7 @@ export class ChatHistoryStore {
   cachedSubagentEntries = new SubagentCache()
   readonly jsonlKeys = new EntryKeyIndex()
   readonly chatWindow = new ChatReplayWindow()
-  toolOrder?: number[] | null
+  toolOrder?: number[] | null | undefined
   cachedJsonlStatus: any = null
   lastSegmentIndex: CachedSegmentIndex | null = null
   readonly streams = new LiveStreamCache()
@@ -201,11 +201,19 @@ export class ChatHistoryStore {
   onSessionStarted(_frame?: unknown): void {
     if (this.selectedSubagent) this.host.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
   }
+  /** The tab left its conversation for another (a new one, or a changed id):
+   *  drop the old transcript at once. The mirror is closed, not reset (the
+   *  stored copy stays on disk); the records, pages, pending batch and segment
+   *  index go, and attached views hear the boundary before any new record. */
   resetForNewConversation(): void {
-    this.mirror?.close()
+    void this.mirror?.close()
     this.mirror = null
     this.mirrorHead = null
     this.clearJsonlCache()
+    this.lastSegmentIndex = null
+    this.batcher.clear()
+    if (!this.disposed && !this.window.isDestroyed())
+      this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
   }
 }
-export type { HistoryRange } from '../session/history-range'
+export type { HistoryRange } from '../session/history-range.js'

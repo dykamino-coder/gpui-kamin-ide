@@ -1,9 +1,9 @@
-import type { ChatHistoryStore } from './chat-history-store'
-import type { ExtendedConnectionState } from '../session/tab-state'
-import type { HandlerCtx } from './handler-types'
-import type { TabEngine } from '../session/tab-engine'
-import type { TabPermissions } from '../session/tab-permissions'
-import type { TabPort } from '../session/tab-ports'
+import type { ChatHistoryStore } from './chat-history-store.js'
+import type { ExtendedConnectionState } from '../session/tab-state.js'
+import type { HandlerCtx } from './handler-types.js'
+import type { TabEngine } from '../session/tab-engine.js'
+import type { TabPermissions } from '../session/tab-permissions.js'
+import type { TabPort } from '../session/tab-ports.js'
 
 export interface CoreCtx {
   setState(state: ExtendedConnectionState): void

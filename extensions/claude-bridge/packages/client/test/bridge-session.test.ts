@@ -1,7 +1,7 @@
 // The public session API end to end against a scripted server: connect, start,
 // send, receipt, reconnect with resume, held messages, close.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { BridgeSession, CLOSED_WARNING, RECONNECTING_REFUSAL, RECONNECT_FIRST_MS, type SubmissionUpdate } from '../index.js'
+import { BridgeSession, CLOSED_WARNING, RECONNECTING_REFUSAL, RECONNECT_FIRST_MS, type SubmissionUpdate } from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())

@@ -1,11 +1,11 @@
 import {
-  ReconnectSchedule,
-  SOCKET_OPEN_TIMEOUT_MS,
   webSocketPort,
   type SessionSocket,
   type SocketListener,
   type WebSocketLike,
 } from '@kamin/bridge-client'
+import { ReconnectSchedule } from '@kamin/bridge-client/transport/schedule'
+import { SOCKET_OPEN_TIMEOUT_MS } from '@kamin/bridge-client/transport/policy'
 import { joinParts } from './parts'
 import { MAX_BUFFER, MAX_FRAME } from './socket-limits'
 import type { HostPort } from './host-port'
