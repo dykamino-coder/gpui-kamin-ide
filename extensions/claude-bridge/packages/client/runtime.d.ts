@@ -7,6 +7,15 @@ declare function clearTimeout(handle: unknown): void
 declare function setInterval(callback: () => void, ms?: number): unknown
 declare function clearInterval(handle: unknown): void
 declare function queueMicrotask(callback: () => void): void
+declare const performance: { now(): number }
+declare class AbortController {
+  readonly signal: {
+    readonly aborted: boolean
+    addEventListener(type: 'abort', listener: () => void, options?: { once?: boolean }): void
+    removeEventListener(type: 'abort', listener: () => void): void
+  }
+  abort(): void
+}
 declare const console: {
   error(...data: unknown[]): void
   warn(...data: unknown[]): void

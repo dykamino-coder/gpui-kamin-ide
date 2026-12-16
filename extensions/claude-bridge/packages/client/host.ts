@@ -17,3 +17,7 @@ export * from './host/entry-key-index.js'
 export * from './host/session-activity.js'
 export * from './host/connection-state.js'
 export * from './host/elicitation-relay.js'
+// One MCP tool call: permission, execution through the host's tools, delivery.
+export * from './host/mcp-pipeline-types.js'
+export * from './host/mcp-permission.js'
+export * from './host/mcp-pipeline.js'

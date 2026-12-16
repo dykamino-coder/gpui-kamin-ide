@@ -1,12 +1,12 @@
-import type { McpCallCtx, PendingPermissionDecision } from './mcp-call-pipeline'
-import { isCatalogRelay, unavailableClientTool } from '../../../../server/src/shared/client-tools'
-import { findMatchingUserDenyRule } from '../mcp/user-deny-rules'
+// The permission gate of one MCP tool call, and the task hooks a TodoWrite
+// waits on. Policy, rules and the card live in the host (McpCallCtx).
+import type { McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
 
 export type PermissionOutcome = { allowed: true } | { allowed: false; reason: string }
 
 /** Preserve who denied a call; lifecycle cancellation is not a user response. */
-export function checkToolPermission(
-  ctx: McpCallCtx,
+export function checkToolPermission<D extends string>(
+  ctx: McpCallCtx<D>,
   requestId: string,
   toolName: string,
   input: Record<string, unknown>,
@@ -15,14 +15,14 @@ export function checkToolPermission(
   // Internal resource/prompt relays are continuations of an MCP protocol
   // request, not model-invokable shell tools. They are never advertised in
   // tools/list and must not surface a misleading permission dialog.
-  if (isCatalogRelay(toolName)) return { allowed: true }
+  if (ctx.tools.catalogRelay(toolName)) return { allowed: true }
   // User permissions.deny rules always win, even in bypassPermissions mode,
   // matching Claude CLI's deny precedence across all engines.
-  const matchedDeny = findMatchingUserDenyRule(toolName, input, ctx.workingDirectory?.())
+  const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.())
   if (matchedDeny) {
     return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` }
   }
-  const unavailable = unavailableClientTool(toolName, ctx.availableTools)
+  const unavailable = ctx.tools.unavailable(toolName, ctx.availableTools)
   if (unavailable) return { allowed: false, reason: unavailable }
   const mode = ctx.permissionMode()
   if (mode === 'bypassPermissions') return { allowed: true }
@@ -87,7 +87,7 @@ export function checkToolPermission(
       }
       return true
     }
-    const respond = (decision: PendingPermissionDecision): void => {
+    const respond = (decision: string): void => {
       const reason = decision === 'deny' ? 'User denied permission'
         : decision === 'cancelled' ? 'Permission request cancelled'
         : decision === 'disconnected' ? 'Permission request cancelled: connection disconnected'
@@ -118,4 +118,52 @@ export function withUserWait(result: unknown, waitedMs: number): unknown {
   const meta = (result as { _meta?: unknown })._meta
   const own = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}
   return { ...result, _meta: { ...own, 'bridge/userWaitMs': ms } }
+}
+
+/** The permission card has already been resolved. A task veto is a tool
+ * error, never a second permission dialog or a rule for future calls. */
+export function checkTaskChanges(
+  ctx: Pick<McpCallCtx, 'send' | 'pendingMcpCalls'>, call: PendingMcpExecution, requestId: string, ids: string[], createdIds: string[] = [],
+): Promise<string | undefined> {
+  const signal = call.controller?.signal
+  const cancelled = 'Task check cancelled'
+  if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled)
+  const started = performance.now()
+  return new Promise(resolve => {
+    const abort = () => finish(false, cancelled)
+    const timer = setTimeout(() => finish(false, 'Task hook timed out'), 15000)
+    const finish = (allowed: boolean, reason?: string) => {
+      if (call.finishTaskHook !== finish) return
+      call.taskHookMs = performance.now() - started
+      delete call.finishTaskHook
+      signal?.removeEventListener('abort', abort)
+      clearTimeout(timer)
+      resolve(allowed === true && !reason && !signal?.aborted && ctx.pendingMcpCalls.get(requestId) === call
+        ? undefined : reason || cancelled)
+    }
+    call.finishTaskHook = finish
+    signal?.addEventListener('abort', abort, { once: true })
+    try {
+      ctx.send({ type: 'mcp:todo-check', requestId, ids, ...(createdIds.length ? { createdIds } : {}) })
+    } catch {
+      abort()
+    }
+  })
+}
+
+/** Count active intervals, not results. No timer, payload or durable outbox:
+ * only a new unit of work after the interval can produce a progress frame. */
+export function progressReporter(ctx: Pick<McpCallCtx, 'send' | 'pendingMcpCalls'>, requestId: string, call: PendingMcpExecution): () => void {
+  let next = performance.now() + 10_000
+  let step = 0
+  return () => {
+    const now = performance.now()
+    if (now < next || call.controller?.signal.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return
+    next = now + 10_000
+    try {
+      ctx.send({ type: 'mcp:progress', requestId, step: ++step })
+    } catch {
+      // The connection may have closed. Only the final outcome needs delivery.
+    }
+  }
 }
