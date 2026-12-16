@@ -1,33 +1,34 @@
 // BridgeSession: one chat on a Bridge server for any shell (script, service, page).
-// It composes the link and desk both Bridge hosts use, with the simplest policy:
-// resume the known conversation after every reconnect, deny unanswered tool calls.
+// It runs the same SessionCore as a KaminIDE tab, with the simplest policy:
+// resume the known conversation after every reconnect, deny unanswered tool
+// calls, show every decision as a SessionState.
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 import { sessionEndpoint } from '../transport/endpoint.js'
 import type { ServerFrame } from '../transport/frames.js'
-import { SessionLink } from '../transport/link.js'
-import type { LinkHost } from '../transport/link-host.js'
+import { INVALID_TOKEN_CLOSE_CODE } from '../transport/policy.js'
 import { webSocketFactory, type SessionSocket } from '../transport/socket.js'
-import { SubmissionDesk, type DeskHost, type ReceiptFrame, type SubmissionAction } from './desk.js'
+import { SessionCore } from './core.js'
+import type { CoreHost } from './core-host.js'
+import type { SubmissionAction } from './desk.js'
 import { CLOSED_WARNING } from './outbox.js'
 import type { BridgeSessionOptions, SessionState } from './session-types.js'
-import { SessionConversation } from './session-conversation.js'
-import { NOT_FOUND_NOTICE, retryingState, SessionGate } from './session-gate.js'
+import { RESUME_KEEPS_FAILING, SessionConversation, STILL_RESUMING } from './session-conversation.js'
+import { closedState, heldState, INVALID_TOKEN_NOTICE, NOT_FOUND_NOTICE, refusalOf, retryingState, untilReady } from './session-gate.js'
 import { SessionHistory } from './session-history.js'
 import { answerToolCall } from './tool-call.js'
 import { Channel, describe, newId, reportListenerError, untilFinal, type Unsubscribe } from './util.js'
 
 export class BridgeSession {
-  private readonly link: SessionLink<SessionSocket>
-  private readonly desk: SubmissionDesk
+  private readonly core: SessionCore<SessionSocket, ServerFrame>
   /** Paged history: ask for older pages and archived segments, hear them. */
   readonly history: SessionHistory
   /** The conversation this session is bound to (KaminIDE's identity rules) and the way out of it. */
   readonly conversation: SessionConversation
   private current: SessionState = { status: 'disconnected' }
-  private lastSessionId: string | undefined
-  private readonly gate = new SessionGate()
   private ended = false
   private token: string
+  /** A new conversation on a new socket names no previous session: the server would continue it. */
+  private leaving = false
   // A listener that throws is reported here; the session's own work goes on.
   private readonly faults = new Channel<unknown>(() => {})
   private readonly fault = (error: unknown) => (this.faults.size ? this.faults.emit(error) : reportListenerError(error))
@@ -37,47 +38,13 @@ export class BridgeSession {
 
   constructor(private readonly options: BridgeSessionOptions) {
     this.token = options.token
-    this.conversation = new SessionConversation(options.conversationId ?? null, (fresh) => this.reopen(fresh))
-    const host: LinkHost<SessionSocket> = {
-      label: options.label ?? 'session',
-      connecting: () => this.setState({ status: 'connecting' }),
-      unreachable: (error) => this.setState({ status: 'error', error: describe(error) }),
-      opened: () => this.opened(),
-      dispatch: (frame) => this.dispatch(frame),
-      failed: (error) => this.setState({ ...this.current, status: 'error', error: describe(error) }),
-      closed: (code, reason, intentional) => {
-        const next = intentional ? { state: { status: 'disconnected' as const }, retry: false } : this.gate.closed(code, reason)
-        this.setState(next.state)
-        if (next.retry) this.link.scheduleReconnect()
-      },
-      established: () => this.current.status === 'authenticated',
-      holds: () => {
-        const held = this.gate.holding()
-        if (held) this.setState(held)
-        return held !== null
-      },
-      retrying: (plan) => this.setState(retryingState(plan)),
-      redial: () => this.connect(),
-      // Reconnect goes on resuming; the shell sees the hint and may leave the conversation.
-      establishTimedOut: (failures) => {
-        const hint = this.conversation.establishHint(failures)
-        if (hint) this.setState({ ...this.current, error: hint })
-      },
-    }
-    this.link = new SessionLink(options.socket ?? webSocketFactory(), host, options.heartbeat)
-    const desk: DeskHost = {
-      emit: (update) => this.receipts.emit(update),
-      keep: () => {}, // the returned row carries the text; this client keeps no composer
-      transmit: (frame) => this.link.transmit(frame),
-      send: (frame) => void this.link.send(frame),
-      resubmit: (text, id, original) => void this.desk.submit(text, id, original),
-      closed: () => this.ended,
-      refusing: () => this.conversation.identity.hold !== null,
-      ready: () => this.current.status === 'authenticated' && this.link.open,
-      holdFor: () => this.conversation.identity.holdFor(this.link.intentional),
-    }
-    this.desk = new SubmissionDesk(desk)
-    this.history = new SessionHistory((frame) => this.link.send(frame), this.fault)
+    const socket = options.socket ?? webSocketFactory()
+    this.core = new SessionCore(this.coreHost(), socket, options.conversationId ?? null, undefined, options.heartbeat)
+    this.conversation = new SessionConversation(this.core.identity, {
+      startNew: () => this.core.chooseNewConversation(),
+      retry: () => this.core.retryStoredConversation(),
+    })
+    this.history = new SessionHistory((frame) => this.core.link.send(frame), this.fault)
   }
 
   get state(): SessionState {
@@ -92,20 +59,13 @@ export class BridgeSession {
 
   /** Open the session socket; reconnects by itself until close(). */
   connect(): void {
-    if (this.ended) return
-    this.link.cancelReconnect()
-    if (this.link.socket) {
-      this.link.halt()
-      this.link.teardown()
-    }
-    this.gate.clear()
-    this.link.connect(sessionEndpoint(this.options.serverUrl))
+    this.core.connect()
   }
 
   /** Connect again with a new token (after the server refused the last one). */
   reauthenticate(token: string): void {
     this.token = token
-    this.link.attempt = 0
+    this.core.link.attempt = 0
     this.connect()
   }
 
@@ -113,7 +73,7 @@ export class BridgeSession {
    *  would repeat, on close() or after `timeoutMs`. */
   ready(timeoutMs = 30_000): Promise<{ sessionId: string }> {
     const session = { current: () => this.current, ended: () => this.ended, onState: this.onState.bind(this) }
-    return this.gate.ready(session, timeoutMs)
+    return untilReady(session, timeoutMs)
   }
 
   /** Send one message. Returns its id, or null when it was returned at once
@@ -121,7 +81,7 @@ export class BridgeSession {
    *  known conversation reconnects the message waits, up to a minute. */
   submit(text: string, options: { id?: string; original?: unknown } = {}): string | null {
     const id = options.id ?? newId()
-    return this.desk.submit(text, id, options.original) ? id : null
+    return this.core.desk.submit(text, id, options.original) ? id : null
   }
 
   /** The final receipt of `id` (read, cancelled, fallback or a refusal). */
@@ -130,31 +90,31 @@ export class BridgeSession {
   }
 
   action(id: string, action: SubmissionAction): void {
-    this.desk.action(id, action, this.current.status === 'authenticated')
+    this.core.desk.action(id, action, this.current.status === 'authenticated')
   }
 
   interrupt(): void {
-    this.link.send({ type: 'session:interrupt' })
+    this.core.send({ type: 'session:interrupt' })
   }
 
   /** One raw protocol frame; false when no open session socket took it. */
   send(frame: { type: string; [field: string]: unknown }): boolean {
-    return this.link.send(frame)
+    return this.core.send(frame)
   }
 
   /** Lose the transport as a network fault would; the session reconnects and resumes. */
   drop(): void {
-    this.link.terminate()
+    this.core.link.terminate()
   }
 
   /** End the client. `endSession` (default) also ends the server's CLI; held
    *  messages come back as cancelled rows. */
   close(options: { endSession?: boolean } = {}): void {
     if (this.ended) return
-    this.link.halt()
-    if (options.endSession !== false) this.link.send({ type: 'session:end' })
-    this.link.teardown()
-    this.desk.returnHeld(CLOSED_WARNING)
+    this.core.link.halt()
+    if (options.endSession !== false) this.core.link.send({ type: 'session:end' })
+    this.core.link.teardown()
+    this.core.desk.returnHeld(CLOSED_WARNING)
     this.ended = true
     this.setState({ status: 'disconnected' })
   }
@@ -175,72 +135,109 @@ export class BridgeSession {
     return this.faults.on(listener)
   }
 
-  private opened(): void {
-    this.setState({ status: 'connected' })
-    this.link.send(this.conversation.startFrame({ ...this.options, token: this.token }, this.lastSessionId))
-    this.link.armEstablish()
+  /** The session start on `socket`: resume the bound conversation, or create one. */
+  private start(fresh = false): void {
+    const previous = this.leaving && fresh ? undefined : this.core.authenticatedSessionId
+    this.core.link.send(this.conversation.startFrame({ ...this.options, token: this.token }, previous))
+    this.core.link.armEstablish()
   }
 
-  private dispatch(frame: ServerFrame): void {
-    const identity = this.conversation.identity
-    let shown = frame
-    if (frame.type === 'session:created' && frame.resumeNotFound) {
-      this.link.send({ type: 'session:end' })
-      this.notFound()
-    } else if (frame.type === 'session:resume-not-found') this.notFound()
-    else if (frame.type === 'session:created' || frame.type === 'session:started') {
-      const sessionId = String(frame.sessionId)
-      const same = sessionId === this.lastSessionId
-      this.lastSessionId = sessionId
-      this.setState({ status: 'authenticated', sessionId })
-      this.link.confirmed()
-      this.link.armStability()
+  /** The frames the core left to the shell. */
+  private dispatch(received: ServerFrame): void {
+    // Handoff, receipts and a resume the server could not find are the core's.
+    const frame = this.core.receive(received)
+    if (!frame) return this.frames.emit(received)
+    const core = this.core
+    if (frame.type === 'session:created' || frame.type === 'session:started') {
+      this.leaving = false
+      this.setState({ status: 'authenticated', sessionId: String(frame.sessionId) })
+      core.link.confirmed()
+      core.link.armStability()
       if (frame.type === 'session:created') {
-        identity.created()
-        identity.confirmed()
-        this.desk.reattach(same)
-        this.desk.flush(identity.conversationId)
+        core.identity.created()
+        core.confirmed()
+        core.reattached()
       }
     } else if (frame.type === 'session:conversation-id' && typeof frame.conversationId === 'string') {
       // Stale and repeated announcements never move the session (ConversationIdentity).
       const { revision, sessionId } = frame as { revision?: number; sessionId?: string }
-      const outcome = identity.announce(frame.conversationId, { revision, sessionId }, this.sessionId)
-      if ('ack' in outcome && outcome.ack)
-        this.link.send({ type: 'session:conversation-id-ack', conversationId: frame.conversationId, ...outcome.ack })
-    } else if (frame.type === 'session:submission') {
-      shown = this.desk.receipt(frame as unknown as ReceiptFrame) as unknown as ServerFrame
-      this.receipts.emit(shown as unknown as SubmissionUpdate)
-    } else if (frame.type === 'session:exit' && this.sessionId && (frame.sessionId ?? this.sessionId) === this.sessionId) {
+      core.adopt(frame.conversationId, revision, sessionId)
+    } else if (frame.type === 'session:submission') this.receipts.emit(frame as unknown as SubmissionUpdate)
+    else if (frame.type === 'session:exit' && this.sessionId && (frame.sessionId ?? this.sessionId) === this.sessionId) {
       // Not a session this socket replaced. One fast resumed exit too many parks until the shell chooses.
-      const parked = this.conversation.exited()
-      if (parked) this.link.cancelReconnect() // an earlier exit's retry must not slip past the park
-      this.setState(parked ? this.gate.hold(parked, 'parked') : { status: 'disconnected' })
-      if (!parked) this.link.scheduleReconnect()
+      core.exited()
+      if (core.identity.parked) this.setState(heldState(RESUME_KEEPS_FAILING, 'parked'))
+      else {
+        this.setState({ status: 'disconnected' })
+        core.link.scheduleReconnect()
+      }
     } else if (frame.type === 'session:error' && frame.fatal !== false) {
-      if (frame.retry === false) this.gate.hold(String(frame.error), 'rejected')
-      this.setState({ ...this.current, status: 'error', error: String(frame.error) })
-      this.link.socket?.close(1011, 'Session error')
-    } else if (frame.type === 'mcp:call') void answerToolCall(frame, this.options.toolCall, (reply) => this.link.send(reply))
+      if (frame.retry === false) core.heldRefusal = String(frame.error)
+      const held = frame.retry === false ? { refusal: 'rejected' as const } : {}
+      this.setState({ ...this.current, status: 'error', error: String(frame.error), ...held })
+      core.link.socket?.close(1011, 'Session error')
+    } else if (frame.type === 'mcp:call') void answerToolCall(frame, this.options.toolCall, (reply) => core.send(reply))
     else this.history.receive(frame)
-    this.frames.emit(shown)
+    this.frames.emit(frame)
   }
 
-  /** Leave (`fresh`) or retry the conversation. An open socket carries the start (the server ends its
-   *  session first); a create naming the old session would continue it, so a new conversation does not. */
-  private reopen(fresh: boolean): void {
-    this.link.establishFailures = this.link.attempt = 0
-    this.gate.clear()
-    this.link.cancelReconnect()
-    if (this.link.open) return this.opened()
-    if (fresh) this.lastSessionId = undefined
-    this.connect()
-  }
-
-  private notFound(): void {
-    this.conversation.identity.notFound()
-    this.link.cancelReconnect()
-    this.link.clearEstablish()
-    this.setState(this.gate.hold(NOT_FOUND_NOTICE, 'not-found'))
+  private coreHost(): CoreHost<SessionSocket, ServerFrame> {
+    const label = this.options.label ?? 'session'
+    return {
+      label,
+      endpoint: () => sessionEndpoint(this.options.serverUrl),
+      disposed: () => this.ended,
+      sessionId: () => this.sessionId,
+      authenticated: () => this.current.status === 'authenticated',
+      connecting: () => this.setState({ status: 'connecting' }),
+      socketError: (error) => this.setState({ ...this.current, status: 'error', error: describe(error) }),
+      opened: () => {
+        this.setState({ status: 'connected' })
+        this.start(true)
+      },
+      // A new conversation on the open socket: the server ends its session first.
+      start: () => {
+        this.setState({ status: 'connected' })
+        this.start()
+      },
+      dispatch: (frame) => this.dispatch(frame),
+      socketClosed: () => {},
+      disconnected: () => this.setState({ status: 'disconnected' }),
+      peerClosed: (code, reason) => this.setState(closedState(code, reason)),
+      retrying: (plan) => this.setState(retryingState(plan)),
+      mayRedial: () => true,
+      terminal: (code) => (code === INVALID_TOKEN_CLOSE_CODE ? INVALID_TOKEN_NOTICE : undefined),
+      showHeld: (error, closeCode) => this.setState(heldState(error, refusalOf(error), closeCode)),
+      showParked: () => this.setState(heldState(RESUME_KEEPS_FAILING, 'parked')),
+      showNotFound: () => {
+        // Resuming again would be refused the same way: wait for the shell's choice.
+        this.core.heldRefusal = NOT_FOUND_NOTICE
+        this.setState(heldState(NOT_FOUND_NOTICE, 'not-found'))
+      },
+      // Reconnect goes on resuming; the shell sees the hint and may leave the conversation.
+      offerChoice: (reason) => {
+        if (reason === 'establish') this.setState({ ...this.current, error: STILL_RESUMING })
+      },
+      closeChoice: () => {},
+      leavingConversation: () => {
+        this.leaving = true
+      },
+      conversationReset: () => {},
+      adopted: () => {},
+      detached: () => {},
+      disconnect: () => {
+        this.core.link.halt()
+        this.core.link.teardown()
+      },
+      rebinding: () => {},
+      desk: {
+        emit: (update) => this.receipts.emit(update),
+        keep: () => {}, // the returned row carries the text; this client keeps no composer
+        resubmit: (text, id, original) => void this.core.desk.submit(text, id, original),
+        closed: () => this.ended,
+        ready: () => this.current.status === 'authenticated' && this.core.link.open,
+      },
+    }
   }
 
   private setState(state: SessionState): void {

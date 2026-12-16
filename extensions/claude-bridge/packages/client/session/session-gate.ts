@@ -1,7 +1,7 @@
-// What a refused or lost connection means for a BridgeSession: which refusals
-// would only repeat (held until the shell acts) and which losses are retried.
-import { INVALID_TOKEN_CLOSE_CODE, SESSION_TAKEN_CLOSE_CODE, SESSION_TAKEN_NOTICE } from '../transport/policy.js'
+// What a refusal or a loss shows in a BridgeSession's state. The decisions
+// (what is held, what is retried) are the SessionCore's; these are its views.
 import type { RetryPlan } from '../transport/link-host.js'
+import { SESSION_TAKEN_NOTICE } from '../transport/policy.js'
 import type { SessionRefusal, SessionState } from './session-types.js'
 import { untilState, type Unsubscribe } from './util.js'
 
@@ -14,53 +14,38 @@ export function retryingState({ delay, attempt, at }: RetryPlan): SessionState {
   return { status: 'connecting', error, nextRetryAt: at, retryAttempt: attempt }
 }
 
-export class SessionGate {
-  /** A refusal that would repeat: reconnecting waits for the shell. */
-  held: string | null = null
-  private refusal: SessionRefusal | undefined
+/** A refusal held until the shell acts, as its state. */
+export function heldState(error: string, refusal: SessionRefusal, closeCode?: number): SessionState {
+  return { status: 'error', error, refusal, ...(closeCode !== undefined ? { closeCode } : {}) }
+}
 
-  /** Hold `error`; the state that shows it. */
-  hold(error: string, refusal: SessionRefusal): SessionState {
-    this.held = error
-    this.refusal = refusal
-    return this.holding()!
-  }
-  clear(): void {
-    this.held = null
-    this.refusal = undefined
-  }
-  /** The state to show instead of a retry, or null when a retry may go. */
-  holding(): SessionState | null {
-    if (this.held === null) return null
-    return { status: 'error', error: this.held, ...(this.refusal ? { refusal: this.refusal } : {}) }
-  }
-  /** Resolves when the session is confirmed; rejects on a refusal that would
-   *  repeat, when `ended()` or after `timeoutMs`. */
-  ready(
-    session: { current(): SessionState; onState(listener: (state: SessionState) => void): Unsubscribe; ended(): boolean },
-    timeoutMs: number,
-  ): Promise<{ sessionId: string }> {
-    return untilState<SessionState, { sessionId: string }>({
-      current: session.current,
-      subscribe: session.onState,
-      timeoutMs,
-      what: 'session',
-      accept: (state) => (state.status === 'authenticated' && state.sessionId ? { sessionId: state.sessionId } : undefined),
-      // A refusal that would repeat, or close(): waiting longer cannot help.
-      hopeless: (state) => session.ended() || (state.status === 'error' && this.held !== null),
-      reason: (state) => state.error,
-    })
-  }
-  /** A close nobody asked for: the state to show and whether to reconnect. An
-   *  invalid token is terminal: every retry would be refused the same way. */
-  closed(code: number, reason: string): { state: SessionState; retry: boolean } {
-    if (code === INVALID_TOKEN_CLOSE_CODE)
-      return { state: { ...this.hold(INVALID_TOKEN_NOTICE, 'invalid-token'), closeCode: code }, retry: false }
-    // The chat moved to another window: the retry shows the notice and waits.
-    if (code === SESSION_TAKEN_CLOSE_CODE) this.hold(SESSION_TAKEN_NOTICE, 'session-taken')
-    return {
-      state: { status: 'disconnected', closeCode: code, error: reason ? `Connection closed (code ${code})` : undefined },
-      retry: true,
-    }
-  }
+/** Which refusal a held notice is (the core holds the text). */
+export function refusalOf(error: string): SessionRefusal {
+  if (error === SESSION_TAKEN_NOTICE) return 'session-taken'
+  if (error === INVALID_TOKEN_NOTICE) return 'invalid-token'
+  if (error === NOT_FOUND_NOTICE) return 'not-found'
+  return 'rejected' // the server said a retry would be refused the same way
+}
+
+/** The state after a close nobody asked for. */
+export function closedState(code: number, reason: string): SessionState {
+  return { status: 'disconnected', closeCode: code, error: reason ? `Connection closed (code ${code})` : undefined }
+}
+
+/** Resolves when the session is confirmed; rejects on a held refusal, when
+ *  `ended()` or after `timeoutMs`. */
+export function untilReady(
+  session: { current(): SessionState; onState(listener: (state: SessionState) => void): Unsubscribe; ended(): boolean },
+  timeoutMs: number,
+): Promise<{ sessionId: string }> {
+  return untilState<SessionState, { sessionId: string }>({
+    current: session.current,
+    subscribe: session.onState,
+    timeoutMs,
+    what: 'session',
+    accept: (state) => (state.status === 'authenticated' && state.sessionId ? { sessionId: state.sessionId } : undefined),
+    // A refusal that would repeat, or close(): waiting longer cannot help.
+    hopeless: (state) => session.ended() || (state.status === 'error' && state.refusal !== undefined),
+    reason: (state) => state.error,
+  })
 }

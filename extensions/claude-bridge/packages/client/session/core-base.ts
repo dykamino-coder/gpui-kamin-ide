@@ -4,6 +4,7 @@
 import { SESSION_TAKEN_CLOSE_CODE, SESSION_TAKEN_NOTICE } from '../transport/policy.js'
 import { SessionLink } from '../transport/link.js'
 import type { LinkHost } from '../transport/link-host.js'
+import type { LinkLiveness } from '../transport/liveness.js'
 import type { SessionSocket, SocketFactory } from '../transport/socket.js'
 import type { CoreHost, IdentityChoice } from './core-host.js'
 import { SubmissionDesk } from './desk.js'
@@ -29,9 +30,11 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     socket: SocketFactory<S>,
     conversationId: string | null,
     log?: (entry: IdentityRecord) => void,
+    /** Liveness probe period and dead window (HEARTBEAT_* by default). */
+    heartbeat?: LinkLiveness,
   ) {
     this.identity = new ConversationIdentity(conversationId, log)
-    this.link = new SessionLink(socket, this.linkHost())
+    this.link = new SessionLink(socket, this.linkHost(), heartbeat)
     this.desk = new SubmissionDesk({
       emit:(update) => host.desk.emit(update),
       keep: (id, text, drafts) => host.desk.keep(id, text, drafts),
@@ -198,6 +201,12 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
         host.socketClosed()
         if (this.handoffWait) return this.handoffWait.finish()
         if (intentional) return host.disconnected()
+        // A close every retry would repeat (the host's choice) waits for the shell.
+        const terminal = host.terminal?.(code)
+        if (terminal) {
+          this.heldRefusal = terminal
+          return host.showHeld(terminal, code)
+        }
         this.closedByPeer(code, reason)
       },
       established: () => host.authenticated(),
