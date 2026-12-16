@@ -21,12 +21,12 @@ import {
 import type { UserConfigRoots } from './user-config-snapshot'
 import type { PtySession } from '../types/pty'
 import type { SessionConfig } from '../types/pty'
-import { getProjectSyncDir } from '../sync/storage'
+import { projectSnapshotMissing } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
 import { antigravitySubagents } from './antigravity-steps'
 
-/** A failed upload is not permission to launch against an older user's data. */
+/** A failed upload is not permission to launch against old data; sync turned off means server defaults. */
 export function assertAntigravitySnapshot(config: SessionConfig): void {
   if (config.hookSyncFailed)
     throw new EngineConfigurationError('Configuration snapshot synchronization failed; retry synchronization')
@@ -34,7 +34,7 @@ export function assertAntigravitySnapshot(config: SessionConfig): void {
     config.bearerHash &&
     config.cwd &&
     config.codexHookProtocol === 1 &&
-    !fs.existsSync(path.join(getProjectSyncDir(config.bearerHash, config.cwd), 'plugins.json'))
+    projectSnapshotMissing(config.bearerHash, config.cwd, 'plugins.json')
   )
     throw new EngineConfigurationError(
       'Current project configuration snapshot is missing; synchronize this project before starting Antigravity',

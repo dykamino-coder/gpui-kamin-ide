@@ -9,10 +9,11 @@ import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult } from './types'
 
-const paths = vi.hoisted(() => ({ home: '' }))
+const paths = vi.hoisted(() => ({ home: '', off: new Set<string>() }))
 vi.mock('../sync/storage', () => ({
   getUserSyncDir: (owner: string) => path.join(paths.home, owner),
   getProjectSyncDir: (owner: string, project: string) => path.join(paths.home, owner, project),
+  syncTurnedOff: (owner: string | undefined) => !!owner && paths.off.has(owner),
 }))
 vi.mock('./dispatcher', () => ({ dispatchHook: vi.fn() }))
 const local = { type: 'command', command: 'reviewed-guard' }
@@ -113,6 +114,12 @@ describe('workspace tool hook policy', () => {
     expect(hookNoticeEntries(b.id)).toEqual([
       expect.objectContaining({ content: expect.stringContaining('Missing snapshot') }),
     ])
+    // The owner turned synchronisation off: no snapshot is expected, and no guard denies tools.
+    clearSession(b.id)
+    paths.off.add('owner')
+    registerCodexToolHooks(b)
+    expect(codexToolCall(b, 'Read', {})).toBeUndefined()
+    paths.off.clear()
   })
 
   it('honors a user policy when only the project disabled its hooks', async () => {
