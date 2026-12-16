@@ -82,7 +82,6 @@ pub(crate) fn menu_origin(
     vw: f32,
     vh: f32,
 ) -> (f32, f32) {
-    let max_x = (vw - menu_w - MARGIN).max(MARGIN);
     match anchor {
         Some([ax, ay, aw, ah]) => {
             let below = ay + ah + 6.0;
@@ -92,11 +91,19 @@ pub(crate) fn menu_origin(
             } else {
                 below
             };
-            ((ax + aw / 2.0 - menu_w / 2.0).clamp(MARGIN, max_x), top)
+            (
+                crate::ui::popover::placement::axis(
+                    ax + aw / 2.0 - menu_w / 2.0,
+                    menu_w,
+                    vw,
+                    MARGIN,
+                ),
+                top,
+            )
         }
         None => (
-            click.0.clamp(MARGIN, max_x),
-            (click.1 + 6.0).min(vh - menu_h - MARGIN).max(MARGIN),
+            crate::ui::popover::placement::axis(click.0, menu_w, vw, MARGIN),
+            crate::ui::popover::placement::axis(click.1 + 6.0, menu_h, vh, MARGIN),
         ),
     }
 }

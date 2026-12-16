@@ -19,13 +19,7 @@ use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 
-pub(crate) fn base_name(path: &str) -> String {
-    path.replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-        .to_string()
-}
+pub(crate) use crate::file_names::base_name;
 
 /// Панель Problems: хедер + группы + капы. Стейт (фильтр/collapse/cap) — RootView.
 pub fn problems_panel(
