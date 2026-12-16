@@ -19,6 +19,7 @@ import {
 import { socketError } from './transport-error'
 import { sessionSocket } from './session-socket'
 import { FrameIdentity } from './frame-identity'
+import { mergeSegmentIndex, type CachedSegmentIndex } from './segment-index-cache'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
@@ -350,7 +351,7 @@ export class ConnectionManager {
   // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
   // compaction. Replaces the old mirror-computed index, which was blind to
   // out-of-window segments and inflated by resume-duplicated records.
-  private lastSegmentIndex: { boundaries: { ts: string }[]; counts: number[]; agentRows?: unknown[] } | null = null
+  private lastSegmentIndex: CachedSegmentIndex | null = null
   private readonly streams = new LiveStreamCache()
 
   private batcher: JsonlBatcher
@@ -2295,8 +2296,7 @@ export class ConnectionManager {
       isRendererMuted: () => this.rendererMuted,
       setSegmentIndex: (index) => {
         // Count-only updates omit unchanged agent metadata. Keep it for a newly opened panel.
-        this.lastSegmentIndex = index && this.lastSegmentIndex?.agentRows
-          ? { agentRows: this.lastSegmentIndex.agentRows, ...index } : index
+        this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index)
       },
       isIntentionallyDisconnected: () => this.link.intentional,
       notifyAuthenticated: () => {

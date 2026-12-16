@@ -17,7 +17,7 @@ import {
   type EngineContextFact,
 } from '../../shared/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { projectActivity } from './agent-activity'
+import { projectActivity, spawnedAgent } from './agent-activity'
 import { codexImageBlock } from './codex-media'
 import { noteRowFields } from '../hooks/turn-end'
 
@@ -163,7 +163,7 @@ export class CodexTranscriptProjector {
                 type: 'tool_result',
                 tool_use_id: event.id,
                 content: resultContent(event.output, failed ? (event.error ?? event.status) : undefined),
-                ...(failed ? { is_error: true } : {}),
+                ...(failed ? { is_error: true } : spawnedAgent(event)),
               },
             ],
           }),

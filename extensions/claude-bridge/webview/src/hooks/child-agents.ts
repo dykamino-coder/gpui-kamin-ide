@@ -1,5 +1,6 @@
 import { tabAgentTrees, type AgentTreeState, type SubagentTileState } from '../signals/agents'
-import { agentOfTranscript, parseAgentEntriesInto, scheduleCleanup, touchAgentAlive } from './useAgentTree'
+import type { ChildAgentRecord } from '../signals/agent-tree-types'
+import { agentOfTranscript, createAgentTree, parseAgentEntriesInto, scheduleCleanup, touchAgentAlive } from './useAgentTree'
 
 type Row = { type?: string; message?: { model?: unknown; content?: unknown; [key: string]: unknown }; [key: string]: unknown }
 type Block = { type?: string; name?: string; id?: string; tool_use_id?: string; text?: string }
@@ -22,6 +23,8 @@ export function adoptChildTranscript(tree: AgentTreeState, child: { name: string
   const spawns = new Set(tree.pendingAgentCalls.keys())
   const rows: Row[] = []
   for (const entry of entries) {
+    // A launched child's end, as the Codex and Antigravity journals write it.
+    if (entry?.type === 'system' && entry.subtype === 'task_notification') rows.push(entry)
     const content = entry?.message?.content
     if (!Array.isArray(content)) continue
     const kept = (content as Block[]).filter((block) => {
@@ -45,6 +48,39 @@ export function adoptChildTranscript(tree: AgentTreeState, child: { name: string
     changed = true
   }
   return changed
+}
+
+const ENDED = { completed: 'done', failed: 'error', stopped: 'stopped' } as const
+
+/** Places every indexed child in `tree` as its own transcript would: its model,
+ *  the agents it spawned (at any depth) and how it ended. A running child of the
+ *  session whose spawn is outside the loaded history joins as launched. */
+export function adoptChildIndex(tree: AgentTreeState, records: readonly ChildAgentRecord[]): boolean {
+  let changed = false
+  for (const record of records) {
+    let agent = agentOfTranscript(tree, record.id, record.id, record.call)
+    if (!agent && record.parent === null && record.state === 'running') {
+      const call = record.call ?? `index-${record.id}`
+      const content = [{ type: 'tool_use', name: 'Agent', id: call, input: { description: record.type ?? record.id, subagent_type: record.type } }]
+      const receipt = [{ type: 'tool_result', tool_use_id: call, asyncAgentId: record.id, content: 'Async agent launched' }]
+      changed = parseAgentEntriesInto(tree, [{ type: 'assistant', message: { content } }, { type: 'user', message: { content: receipt } }]) || changed
+      agent = agentOfTranscript(tree, record.id, record.id, call)
+    }
+    const model = record.model ? [{ type: 'assistant', message: { model: record.model } }] : []
+    changed = adoptChildTranscript(tree, { name: record.id, fileId: record.id, call: record.call }, [...model, ...((record.rows ?? []) as Row[])]) || changed
+    const ended = record.state in ENDED ? ENDED[record.state as keyof typeof ENDED] : undefined
+    if (agent && ended && agent.status === 'running') { agent.status = ended; changed = true }
+    if (agent && record.type && !agent.agentType) { agent.agentType = record.type; changed = true }
+  }
+  return changed
+}
+
+/** The server's child index changed: the live tree adopts it. */
+export function childIndexArrived(tabId: string, records: readonly ChildAgentRecord[]): void {
+  const tree = tabAgentTrees.peek().get(tabId) ?? createAgentTree()
+  if (!adoptChildIndex(tree, records)) return
+  tabAgentTrees.value = new Map(tabAgentTrees.value).set(tabId, tree)
+  scheduleCleanup(tabId)
 }
 
 /** A batch of a child's transcript reached the client (its reader is open). */
