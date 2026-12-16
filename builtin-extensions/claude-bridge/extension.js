@@ -55161,6 +55161,300 @@ function replayJsonlToRenderer(opts = {}) {
   else tail3();
 }
 
+// ../packages/client/session/permission-policy.ts
+var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
+var PERMISSION_OPTIONS = [
+  {
+    value: "ask",
+    icon: "fa-shield-halved",
+    name: "Manual",
+    description: "Use approval rules. Ask before tools that need approval."
+  },
+  {
+    value: "readOnly",
+    icon: "fa-book-open",
+    name: "Plan",
+    description: "Read and plan only. Block edits and commands."
+  },
+  {
+    value: "acceptEdits",
+    icon: "fa-code",
+    name: "Accept edits",
+    description: "Allow file edits. Ask before commands that need approval."
+  },
+  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
+  {
+    value: "bypassPermissions",
+    icon: "fa-shield-halved",
+    name: "Bypass permissions",
+    description: "Run tools without engine or Bridge approval questions."
+  }
+];
+var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
+function permissionSelection(value2) {
+  const legacy = workspacePermission(value2);
+  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
+  if (!value2 || typeof value2 !== "object") return;
+  const record2 = value2;
+  const workspace3 = workspacePermission(record2.workspace);
+  if (!workspace3 || record2.origin !== "manual" && record2.origin !== "default") return;
+  return {
+    workspace: workspace3,
+    engine: workspacePermission(record2.engine),
+    origin: record2.origin,
+    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
+      beforePlan: {
+        workspace: workspacePermission(record2.beforePlan.workspace),
+        engine: workspacePermission(record2.beforePlan.engine)
+      }
+    } : {}
+  };
+}
+function workspacePermission(value2) {
+  if (value2 === "default" || value2 === "auto") return "ask";
+  if (value2 === "plan") return "readOnly";
+  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
+}
+function nativePermission(policy, gateway) {
+  if (policy === "ask") return "default";
+  if (policy === "readOnly") return "plan";
+  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
+  return policy;
+}
+
+// ../packages/client/session/collaboration.ts
+var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
+function isCollaborationState(value2) {
+  if (!value2 || typeof value2 !== "object") return false;
+  const { selected, available: available2 } = value2;
+  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
+}
+function canChooseCollaboration(state, mode) {
+  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
+}
+
+// ../packages/client/session/connection-permission-sync.ts
+function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
+  if (sessionId && sessionId === activeSessionId && canChooseCollaboration(collaboration, mode)) {
+    send({ type: "session:codex-collaboration", mode, sessionId });
+  }
+}
+function syncWorkspacePermission(sessionId, mode, send) {
+  if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
+}
+
+// ../packages/client/session/tab-permission-events.ts
+function noteClaudePermissions(permissions, value2, id) {
+  if (id === void 0 || id === permissions.host.port.sessionId() && permissions.host.engineModes() === "session") {
+    const previousMode = permissions.claudePermissions?.selected;
+    const target = permissions.targetNativeMode();
+    if (value2?.reason && target && value2.selected !== target) {
+      permissions.permissionRetryReason = value2.reason;
+      permissions.appliedPermissionChoice = void 0;
+    } else if (!target || value2?.selected === target) permissions.permissionRetryReason = void 0;
+    permissions.claudePermissions = value2 && !value2.reason && permissions.permissionRetryReason ? { ...value2, reason: permissions.permissionRetryReason } : value2;
+    const info = permissions.host.engines().find((info2) => info2.id === permissions.host.port.engine());
+    if (info?.workspacePermissionsFollowMode && value2?.selected === "plan" && previousMode !== "plan") permissions.enterPlanMode();
+    else if (previousMode === "plan" && value2?.selected && value2.selected !== "plan") permissions.finishPlanMode(true);
+    else if (info?.workspacePermissionsFollowMode && permissions.permissionChoice?.origin !== "manual" && !permissions.permissionChoice?.beforePlan && value2?.selected && value2.selected !== "plan" && previousMode !== value2.selected) {
+      const followed = value2.selected === "default" ? DEFAULT_WORKSPACE_PERMISSION : workspacePermission(value2.selected);
+      if (followed && permissions.permissionChoice) permissions.permissionChoice = {
+        ...permissions.permissionChoice,
+        workspace: followed,
+        engine: nativePermission(followed, true) === value2.selected ? followed : void 0
+      };
+      if (followed && (permissions.permissionChoice || !permissions.restoredWorkspacePermission)) permissions.setPermissionMode(followed);
+    }
+    if (!value2) permissions.appliedPermissionChoice = void 0;
+    permissions.settlePendingWorkspace();
+    if (!value2?.reason) permissions.applyPermissionChoice();
+  }
+}
+function noteCollaboration(permissions, value2) {
+  if (!value2 || permissions.host.engineModes() === "collaboration") {
+    const previous = permissions.codexCollaboration?.selected;
+    permissions.codexCollaboration = value2;
+    permissions.settlePendingWorkspace();
+    if (value2?.selected === "plan" && previous !== "plan") permissions.enterPlanMode();
+    else if (previous === "plan" && value2?.selected === "default") permissions.finishPlanMode(true);
+  }
+}
+
+// ../packages/client/session/tab-permissions.ts
+var TabPermissions = class {
+  constructor(host2, config, restoredPermission, restoredSelection) {
+    this.host = host2;
+    if (restoredPermission !== void 0) {
+      this.restoredWorkspacePermission = true;
+      this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
+    }
+    this.permissionChoice = permissionSelection(restoredSelection);
+    if (!this.permissionChoice && host2.autoAskStoredWithoutOrigin(config.engine) && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
+      const effectiveBeforeReset = this.permissionMode;
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
+    }
+    if (!this.permissionChoice && restoredPermission === void 0)
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
+  }
+  host;
+  permissionMode = DEFAULT_WORKSPACE_PERMISSION;
+  permissionChoice;
+  permissionResetNotice = false;
+  restoredWorkspacePermission = false;
+  appliedPermissionChoice;
+  permissionRetryReason;
+  workspaceAwaitsEngine = false;
+  claudePermissions;
+  codexCollaboration;
+  changeClaudePermissionMode(mode, sessionId) {
+    if (!this.host.authenticated() || !sessionId || sessionId !== this.host.port.sessionId()) return;
+    if (this.claudePermissions?.available.includes(mode))
+      this.host.port.send({
+        type: "session:change-claude-permission-mode",
+        sessionId,
+        mode
+      });
+  }
+  changeCodexCollaboration(mode, sessionId) {
+    if (!this.host.authenticated()) return;
+    changeCodexCollaboration(mode, sessionId, this.host.port.sessionId(), this.codexCollaboration, (msg) => this.host.port.send(msg));
+  }
+  getWorkspacePermission() {
+    return this.permissionMode;
+  }
+  setPermissionMode(value2) {
+    const mode = workspacePermission(value2);
+    if (!mode) return false;
+    if (mode !== this.permissionMode) {
+      this.permissionMode = mode;
+      if (this.host.authenticated())
+        syncWorkspacePermission(this.host.port.sessionId(), mode, (msg) => this.host.sendRaw(msg));
+      for (const call of this.host.pendingMcpCalls.values()) {
+        call.finishPermissionHook?.(false, "Permission mode changed");
+        call.finishTaskHook?.(false, "Permission mode changed");
+      }
+      for (const respond of [...this.host.pendingPermissions.values()]) respond("cancelled");
+      this.host.workspaceChanged(mode);
+      this.host.infoChanged();
+    }
+    return true;
+  }
+  selectPermissionMode(value2, workspaceOnly = false) {
+    const mode = workspacePermission(value2);
+    if (!mode) return false;
+    const previous = this.permissionChoice;
+    const beforePlan = mode === "readOnly" ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine } : void 0;
+    this.permissionChoice = {
+      workspace: mode,
+      engine: workspaceOnly ? previous?.engine ?? this.permissionMode : mode,
+      origin: "manual",
+      ...beforePlan ? { beforePlan } : {}
+    };
+    this.permissionResetNotice = false;
+    if (!workspaceOnly) {
+      this.appliedPermissionChoice = void 0;
+      this.permissionRetryReason = void 0;
+    }
+    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
+    if (this.workspaceAwaitsEngine) this.host.infoChanged();
+    else {
+      const changed2 = mode !== this.permissionMode;
+      this.setPermissionMode(mode);
+      if (!changed2) this.host.workspaceChanged(mode);
+    }
+    if (!workspaceOnly) this.applyPermissionChoice();
+    return true;
+  }
+  engineMustConfirm() {
+    if (this.host.engineModes() !== "session") return false;
+    const target = this.targetNativeMode();
+    const engine = this.claudePermissions;
+    return !!target && !!engine?.available.includes(target) && engine.selected !== target;
+  }
+  settlePendingWorkspace() {
+    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
+    this.workspaceAwaitsEngine = false;
+    const mode = this.permissionChoice?.workspace;
+    if (!mode) return;
+    const changed2 = mode !== this.permissionMode;
+    this.setPermissionMode(mode);
+    if (!changed2) this.host.workspaceChanged(mode);
+  }
+  permissionPending() {
+    return this.workspaceAwaitsEngine;
+  }
+  targetNativeMode() {
+    if (!this.permissionChoice?.engine) return;
+    const info = this.host.engines().find((info2) => info2.id === this.host.port.engine());
+    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode);
+  }
+  retryPermissionChoice() {
+    if (!this.permissionRetryReason) return;
+    this.appliedPermissionChoice = void 0;
+    this.applyPermissionChoice();
+  }
+  enterPlanMode() {
+    const choice = this.permissionChoice;
+    if (choice?.beforePlan) return;
+    this.permissionChoice = {
+      workspace: "readOnly",
+      engine: "readOnly",
+      origin: choice?.origin ?? "manual",
+      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
+    };
+    this.appliedPermissionChoice = void 0;
+    if (this.permissionMode === "readOnly") this.host.workspaceChanged("readOnly");
+    else this.setPermissionMode("readOnly");
+  }
+  applyPermissionChoice() {
+    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== "session") return;
+    const sessionId = this.host.port.sessionId();
+    const mode = this.targetNativeMode();
+    const key2 = JSON.stringify([this.host.port.engine(), sessionId, mode]);
+    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
+    this.appliedPermissionChoice = key2;
+    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
+  }
+  getPermissionSelection() {
+    return this.permissionChoice;
+  }
+  finishPlanMode(nativeExit = false) {
+    const before = this.permissionChoice?.beforePlan;
+    if (!before) return;
+    const { beforePlan: _done, ...rest } = this.permissionChoice;
+    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine };
+    this.setPermissionMode(before.workspace);
+    this.host.workspaceChanged(this.permissionMode);
+    this.appliedPermissionChoice = void 0;
+    if (!nativeExit) this.applyPermissionChoice();
+    this.host.infoChanged();
+  }
+  permissionNotice() {
+    return this.permissionResetNotice ? [{
+      type: "system",
+      subtype: "permissions_reset",
+      uuid: `permissions-reset:${this.host.conversationId() ?? this.host.port.tabId()}`,
+      content: PERMISSION_RESET_NOTICE
+    }] : [];
+  }
+  startFields() {
+    return { workspacePermission: this.permissionMode };
+  }
+  onSessionStarted(_frame) {
+    syncWorkspacePermission(this.host.port.sessionId(), this.permissionMode, (msg) => this.host.sendRaw(msg));
+    if (this.permissionChoice) this.host.workspaceChanged(this.permissionMode);
+    this.applyPermissionChoice();
+  }
+  noteClaudePermissions(value2, id) {
+    noteClaudePermissions(this, value2, id);
+  }
+  noteCollaboration(value2) {
+    noteCollaboration(this, value2);
+  }
+};
+
 // ../packages/client/host/transcript-download.ts
 var import_node_crypto8 = require("node:crypto");
 
@@ -55510,17 +55804,6 @@ var ClientCommands = class extends TabCommands {
     );
   }
 };
-
-// ../packages/client/session/collaboration.ts
-var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
-function isCollaborationState(value2) {
-  if (!value2 || typeof value2 !== "object") return false;
-  const { selected, available: available2 } = value2;
-  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
-}
-function canChooseCollaboration(state, mode) {
-  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
-}
 
 // src/shared/engine-switch-timing.ts
 function switchTimingFields(value2) {
@@ -56251,289 +56534,6 @@ var TabEngine = class {
       ...model ? { model } : {},
       ...effort && engine === this.engine ? { effort } : {}
     };
-  }
-};
-
-// ../packages/client/session/permission-policy.ts
-var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
-var PERMISSION_OPTIONS = [
-  {
-    value: "ask",
-    icon: "fa-shield-halved",
-    name: "Manual",
-    description: "Use approval rules. Ask before tools that need approval."
-  },
-  {
-    value: "readOnly",
-    icon: "fa-book-open",
-    name: "Plan",
-    description: "Read and plan only. Block edits and commands."
-  },
-  {
-    value: "acceptEdits",
-    icon: "fa-code",
-    name: "Accept edits",
-    description: "Allow file edits. Ask before commands that need approval."
-  },
-  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
-  {
-    value: "bypassPermissions",
-    icon: "fa-shield-halved",
-    name: "Bypass permissions",
-    description: "Run tools without engine or Bridge approval questions."
-  }
-];
-var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
-function permissionSelection(value2) {
-  const legacy = workspacePermission(value2);
-  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
-  if (!value2 || typeof value2 !== "object") return;
-  const record2 = value2;
-  const workspace3 = workspacePermission(record2.workspace);
-  if (!workspace3 || record2.origin !== "manual" && record2.origin !== "default") return;
-  return {
-    workspace: workspace3,
-    engine: workspacePermission(record2.engine),
-    origin: record2.origin,
-    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
-      beforePlan: {
-        workspace: workspacePermission(record2.beforePlan.workspace),
-        engine: workspacePermission(record2.beforePlan.engine)
-      }
-    } : {}
-  };
-}
-function workspacePermission(value2) {
-  if (value2 === "default" || value2 === "auto") return "ask";
-  if (value2 === "plan") return "readOnly";
-  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
-}
-function nativePermission(policy, gateway) {
-  if (policy === "ask") return "default";
-  if (policy === "readOnly") return "plan";
-  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
-  return policy;
-}
-
-// ../packages/client/session/connection-permission-sync.ts
-function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
-  if (sessionId && sessionId === activeSessionId && canChooseCollaboration(collaboration, mode)) {
-    send({ type: "session:codex-collaboration", mode, sessionId });
-  }
-}
-function syncWorkspacePermission(sessionId, mode, send) {
-  if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
-}
-
-// ../packages/client/session/tab-permission-events.ts
-function noteClaudePermissions(permissions, value2, id) {
-  if (id === void 0 || id === permissions.host.port.sessionId() && permissions.host.engineModes() === "session") {
-    const previousMode = permissions.claudePermissions?.selected;
-    const target = permissions.targetNativeMode();
-    if (value2?.reason && target && value2.selected !== target) {
-      permissions.permissionRetryReason = value2.reason;
-      permissions.appliedPermissionChoice = void 0;
-    } else if (!target || value2?.selected === target) permissions.permissionRetryReason = void 0;
-    permissions.claudePermissions = value2 && !value2.reason && permissions.permissionRetryReason ? { ...value2, reason: permissions.permissionRetryReason } : value2;
-    const info = permissions.host.engines().find((info2) => info2.id === permissions.host.port.engine());
-    if (info?.workspacePermissionsFollowMode && value2?.selected === "plan" && previousMode !== "plan") permissions.enterPlanMode();
-    else if (previousMode === "plan" && value2?.selected && value2.selected !== "plan") permissions.finishPlanMode(true);
-    else if (info?.workspacePermissionsFollowMode && permissions.permissionChoice?.origin !== "manual" && !permissions.permissionChoice?.beforePlan && value2?.selected && value2.selected !== "plan" && previousMode !== value2.selected) {
-      const followed = value2.selected === "default" ? DEFAULT_WORKSPACE_PERMISSION : workspacePermission(value2.selected);
-      if (followed && permissions.permissionChoice) permissions.permissionChoice = {
-        ...permissions.permissionChoice,
-        workspace: followed,
-        engine: nativePermission(followed, true) === value2.selected ? followed : void 0
-      };
-      if (followed && (permissions.permissionChoice || !permissions.restoredWorkspacePermission)) permissions.setPermissionMode(followed);
-    }
-    if (!value2) permissions.appliedPermissionChoice = void 0;
-    permissions.settlePendingWorkspace();
-    if (!value2?.reason) permissions.applyPermissionChoice();
-  }
-}
-function noteCollaboration(permissions, value2) {
-  if (!value2 || permissions.host.engineModes() === "collaboration") {
-    const previous = permissions.codexCollaboration?.selected;
-    permissions.codexCollaboration = value2;
-    permissions.settlePendingWorkspace();
-    if (value2?.selected === "plan" && previous !== "plan") permissions.enterPlanMode();
-    else if (previous === "plan" && value2?.selected === "default") permissions.finishPlanMode(true);
-  }
-}
-
-// ../packages/client/session/tab-permissions.ts
-var TabPermissions = class {
-  constructor(host2, config, restoredPermission, restoredSelection) {
-    this.host = host2;
-    if (restoredPermission !== void 0) {
-      this.restoredWorkspacePermission = true;
-      this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
-    }
-    this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && host2.autoAskStoredWithoutOrigin(config.engine) && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
-      const effectiveBeforeReset = this.permissionMode;
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
-      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
-    }
-    if (!this.permissionChoice && restoredPermission === void 0)
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
-    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
-  }
-  host;
-  permissionMode = DEFAULT_WORKSPACE_PERMISSION;
-  permissionChoice;
-  permissionResetNotice = false;
-  restoredWorkspacePermission = false;
-  appliedPermissionChoice;
-  permissionRetryReason;
-  workspaceAwaitsEngine = false;
-  claudePermissions;
-  codexCollaboration;
-  changeClaudePermissionMode(mode, sessionId) {
-    if (!this.host.authenticated() || !sessionId || sessionId !== this.host.port.sessionId()) return;
-    if (this.claudePermissions?.available.includes(mode))
-      this.host.port.send({
-        type: "session:change-claude-permission-mode",
-        sessionId,
-        mode
-      });
-  }
-  changeCodexCollaboration(mode, sessionId) {
-    if (!this.host.authenticated()) return;
-    changeCodexCollaboration(mode, sessionId, this.host.port.sessionId(), this.codexCollaboration, (msg) => this.host.port.send(msg));
-  }
-  getWorkspacePermission() {
-    return this.permissionMode;
-  }
-  setPermissionMode(value2) {
-    const mode = workspacePermission(value2);
-    if (!mode) return false;
-    if (mode !== this.permissionMode) {
-      this.permissionMode = mode;
-      if (this.host.authenticated())
-        syncWorkspacePermission(this.host.port.sessionId(), mode, (msg) => this.host.sendRaw(msg));
-      for (const call of this.host.pendingMcpCalls.values()) {
-        call.finishPermissionHook?.(false, "Permission mode changed");
-        call.finishTaskHook?.(false, "Permission mode changed");
-      }
-      for (const respond of [...this.host.pendingPermissions.values()]) respond("cancelled");
-      this.host.workspaceChanged(mode);
-      this.host.infoChanged();
-    }
-    return true;
-  }
-  selectPermissionMode(value2, workspaceOnly = false) {
-    const mode = workspacePermission(value2);
-    if (!mode) return false;
-    const previous = this.permissionChoice;
-    const beforePlan = mode === "readOnly" ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine } : void 0;
-    this.permissionChoice = {
-      workspace: mode,
-      engine: workspaceOnly ? previous?.engine ?? this.permissionMode : mode,
-      origin: "manual",
-      ...beforePlan ? { beforePlan } : {}
-    };
-    this.permissionResetNotice = false;
-    if (!workspaceOnly) {
-      this.appliedPermissionChoice = void 0;
-      this.permissionRetryReason = void 0;
-    }
-    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
-    if (this.workspaceAwaitsEngine) this.host.infoChanged();
-    else {
-      const changed2 = mode !== this.permissionMode;
-      this.setPermissionMode(mode);
-      if (!changed2) this.host.workspaceChanged(mode);
-    }
-    if (!workspaceOnly) this.applyPermissionChoice();
-    return true;
-  }
-  engineMustConfirm() {
-    if (this.host.engineModes() !== "session") return false;
-    const target = this.targetNativeMode();
-    const engine = this.claudePermissions;
-    return !!target && !!engine?.available.includes(target) && engine.selected !== target;
-  }
-  settlePendingWorkspace() {
-    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
-    this.workspaceAwaitsEngine = false;
-    const mode = this.permissionChoice?.workspace;
-    if (!mode) return;
-    const changed2 = mode !== this.permissionMode;
-    this.setPermissionMode(mode);
-    if (!changed2) this.host.workspaceChanged(mode);
-  }
-  permissionPending() {
-    return this.workspaceAwaitsEngine;
-  }
-  targetNativeMode() {
-    if (!this.permissionChoice?.engine) return;
-    const info = this.host.engines().find((info2) => info2.id === this.host.port.engine());
-    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode);
-  }
-  retryPermissionChoice() {
-    if (!this.permissionRetryReason) return;
-    this.appliedPermissionChoice = void 0;
-    this.applyPermissionChoice();
-  }
-  enterPlanMode() {
-    const choice = this.permissionChoice;
-    if (choice?.beforePlan) return;
-    this.permissionChoice = {
-      workspace: "readOnly",
-      engine: "readOnly",
-      origin: choice?.origin ?? "manual",
-      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
-    };
-    this.appliedPermissionChoice = void 0;
-    if (this.permissionMode === "readOnly") this.host.workspaceChanged("readOnly");
-    else this.setPermissionMode("readOnly");
-  }
-  applyPermissionChoice() {
-    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== "session") return;
-    const sessionId = this.host.port.sessionId();
-    const mode = this.targetNativeMode();
-    const key2 = JSON.stringify([this.host.port.engine(), sessionId, mode]);
-    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
-    this.appliedPermissionChoice = key2;
-    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
-  }
-  getPermissionSelection() {
-    return this.permissionChoice;
-  }
-  finishPlanMode(nativeExit = false) {
-    const before = this.permissionChoice?.beforePlan;
-    if (!before) return;
-    const { beforePlan: _done, ...rest } = this.permissionChoice;
-    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine };
-    this.setPermissionMode(before.workspace);
-    this.host.workspaceChanged(this.permissionMode);
-    this.appliedPermissionChoice = void 0;
-    if (!nativeExit) this.applyPermissionChoice();
-    this.host.infoChanged();
-  }
-  permissionNotice() {
-    return this.permissionResetNotice ? [{
-      type: "system",
-      subtype: "permissions_reset",
-      uuid: `permissions-reset:${this.host.conversationId() ?? this.host.port.tabId()}`,
-      content: PERMISSION_RESET_NOTICE
-    }] : [];
-  }
-  startFields() {
-    return { workspacePermission: this.permissionMode };
-  }
-  onSessionStarted(_frame) {
-    syncWorkspacePermission(this.host.port.sessionId(), this.permissionMode, (msg) => this.host.sendRaw(msg));
-    if (this.permissionChoice) this.host.workspaceChanged(this.permissionMode);
-    this.applyPermissionChoice();
-  }
-  noteClaudePermissions(value2, id) {
-    noteClaudePermissions(this, value2, id);
-  }
-  noteCollaboration(value2) {
-    noteCollaboration(this, value2);
   }
 };
 
