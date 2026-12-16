@@ -6,6 +6,7 @@ const { setTimeout, clearTimeout } = registeredTimers('input.ready-deadline')
 
 /** Activity can change readiness; elapsed time only bounds a pending wait. */
 export function untilInputReady(session: PtySession, limitMs: number, ready: () => boolean): Promise<void> {
+  if (session.state !== 'running' || ready()) return Promise.resolve()
   return new Promise((resolve) => {
     let finished = false
     let unsubscribe = () => {}
@@ -25,6 +26,5 @@ export function untilInputReady(session: PtySession, limitMs: number, ready: () 
     unsubscribe = onInputActivity(session, check)
     exit = session.pty.onExit(finish)
     timer = setTimeout(finish, limitMs)
-    check()
   })
 }

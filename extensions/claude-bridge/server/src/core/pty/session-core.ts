@@ -3,7 +3,6 @@ import { replaySubmissionReceipts } from './submission-receipts'
 // Session manager core — places, registers and tears down agent sessions.
 // Each engine's driver starts its own (engine-driver.ts, engine-drivers.ts).
 // ============================================================================
-
 import { startMcpTaskDelivery } from './mcp-tasks'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
@@ -801,6 +800,7 @@ function finalizeTeardownFor(
     cleanupSession(sessionId)
     eventBus.emit('session:destroyed', {
       sessionId,
+      parentSessionId: session.parentSessionId,
       tokenId: session.tokenId,
       userName: session.userName,
       exitCode,

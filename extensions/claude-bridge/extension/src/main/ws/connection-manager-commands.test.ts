@@ -101,7 +101,7 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
       command: 'legacy',
       startedAt: 1,
       running: true,
-      output: 'Привет',
+      output: 'РџСЂРёРІРµС‚',
     },
   ])
   fixture.report.mockReturnValue([])
@@ -117,12 +117,11 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
   manager.commandAction('output', 'shell:1')
   expect(publish).toHaveBeenLastCalledWith('commands:output', 'tab', {
     id: 'shell:1',
-    output: 'Привет',
+    output: 'РџСЂРёРІРµС‚',
   })
   manager.commandAction('stop', 'shell:1')
   expect(fixture.stop).toHaveBeenCalledWith('tab', 'shell:1')
   expect(frames).toEqual([
-    { type: 'commands:report', report: { calls: [], shells: [] } },
     { type: 'session:workspace-permission', sessionId: 's', mode: 'bypassPermissions' },
     { type: 'commands:list' },
   ])
@@ -173,4 +172,24 @@ it('reuses Tools order until the cache changes and releases the previous transcr
   expect(positions()).toEqual([])
   append(20)
   expect(positions()).toEqual([20])
+})
+
+it('reports command additions and the final empty transition without repeated empty frames', () => {
+  const { manager, frames } = connected()
+  const internal = manager as any
+  internal.state = { status: 'authenticated', sessionId: 's' }
+  fixture.report.mockReturnValue([])
+  internal.reportCommands()
+  expect(frames).toEqual([])
+  internal.pendingMcpCalls.set('call', { toolName: 'Read', input: {} })
+  internal.reportCommands()
+  expect(frames.at(-1)).toMatchObject({ type: 'commands:report', report: { calls: [{ id: 'call' }] } })
+  internal.pendingMcpCalls.clear()
+  internal.reportCommands()
+  expect(frames.at(-1)).toMatchObject({ type: 'commands:report', report: { calls: [], shells: [] } })
+  expect(frames).toHaveLength(2)
+  internal.reportCommands()
+  expect(frames).toHaveLength(2)
+  internal.dispatchMessage({ type: 'commands:request' })
+  expect(frames).toHaveLength(3)
 })

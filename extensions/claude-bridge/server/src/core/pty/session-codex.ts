@@ -1,3 +1,4 @@
+import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
 import { CodexSubmissionRows } from './codex-submission-rows'
@@ -10,7 +11,6 @@ import { CodexNavigationProjection } from './codex-navigation-projection'
 // VirtualPty maps kill and Ctrl+C to stop and interrupt. The input binding
 // forwards text and client images. JsonlWatcher follows the projected journal
 // while Codex resumes from its own rollout.
-
 import { createHash, randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
@@ -78,7 +78,6 @@ import { withLeadingContextBlock } from '../engine/handoff'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
-
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-codex')
 export interface CodexSessionDeps {
   runtime: CodexRuntime
@@ -1720,6 +1719,7 @@ export class CodexSessionBinding {
   }
 
   private activity(working: boolean): void {
+    sessionPolicyChanged(this.session.id)
     sendToClient(this.session.ws, {
       type: 'session:activity',
       sessionId: this.session.id,

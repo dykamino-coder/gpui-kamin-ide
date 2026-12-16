@@ -45,8 +45,8 @@ import { acceptSessionTitle, parseOscSessionTitle, type TitleSource } from './se
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
+import { sessionPolicyChanged } from './session-policy'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
-
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-io')
 /** Re-send the session's current title to the attached client (e.g. on reattach or after session:created). */
 export function resendSessionTitle(session: PtySession): void {
@@ -91,7 +91,6 @@ export function publishSessionTitle(session: PtySession, rawTitle: string, sourc
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
 import {
   OUTPUT_DEBOUNCE_MS,
   OUTPUT_MAX_WAIT_MS,
@@ -580,6 +579,7 @@ export function resizeSessionTerminal(session: PtySession, cols: number, rows: n
   // full-repaints at the restored size on the SIGWINCH this resize just fired.
   session.lastResizeAt = Date.now()
   session.consoleShrunk = false
+  sessionPolicyChanged(session.id)
 }
 
 // ---------------------------------------------------------------------------

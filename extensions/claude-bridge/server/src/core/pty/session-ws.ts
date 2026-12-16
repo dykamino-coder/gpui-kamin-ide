@@ -11,7 +11,6 @@ import { attachLiveSession, claimPreviousSession } from './session-ws-live'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
 // ============================================================================
-
 import {
   bypassBeforePlan,
   flushedPristineTranscript,
@@ -50,7 +49,6 @@ import { engineDriver } from './engine-drivers'
 import { settlePreparationAttachment } from './conversation-media'
 import type { SessionConfig } from '../types/pty'
 import { workspacePermission } from '../../shared/permission-policy'
-
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
   return value === 'summarized' || value === 'updates' ? { thinkingDisplay: value } : {}
@@ -105,7 +103,6 @@ import { isTerminalResponseInput, notifyAfterPreparation } from './session-input
 import { INPUT_BUDGET, inputBudget } from './session-input-budget'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 import { untilInputReady as waitForInput } from './until-input-ready'
-
 /** A queued message the leaving CLI had taken but not confirmed when the chat
  *  moved to the other engine: it is not sent on, the user decides. */
 export const SWITCH_RETURNED_WARNING =
@@ -128,7 +125,6 @@ import { recordInPlaceModelSwitch } from './model-switch-record'
 import { settlePlanApproval } from './plan-approval'
 import { periodic } from '../utils/periodic-timers'
 import { registeredTimers } from '../utils/registered-timers'
-
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws')
 /**
  * Map: sessionId → WS client.
@@ -146,7 +142,6 @@ const DOWNLOAD_DRAIN = { limit: 4 * 1024 * 1024, pollMs: 25, timeoutMs: 60_000 }
  *  protocol and must stay well under the 16 MiB per-connection send cap. */
 const SEGMENT_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 const sessionWsMap = new Map<string, WS>()
-
 /**
  * Map: tokenId → Set of WS clients (for broadcasting tree updates).
  */
@@ -156,7 +151,6 @@ const tokenWsMap = new Map<string, Set<WS>>()
 const resumeLocks = new Map<string, Promise<void>>()
 // Страховка от повисшего лока, если владелец упал вне внутреннего try.
 const RESUME_LOCK_SAFETY_MS = 30_000
-
 // Model selectors follow sign-in and sign-out of either engine live.
 let agentAuthBroadcast: Promise<void> = Promise.resolve()
 const pushAgentAuth = (): void => {
@@ -166,7 +160,6 @@ const pushAgentAuth = (): void => {
 }
 eventBus.on('claude:account-updated', pushAgentAuth)
 eventBus.on('codex:account-updated', pushAgentAuth)
-
 /**
  * Get the WS client for a session (used by mcp-http-handler).
  */
@@ -195,7 +188,6 @@ type SleepingChat = Pick<
   | 'registeredResourceTemplates'
   | 'registeredPrompts'
 >
-
 function sleepingChat(s: PtySession): SleepingChat {
   return {
     id: s.id,
@@ -219,7 +211,6 @@ function sleepingChat(s: PtySession): SleepingChat {
 // Twenty CLIs booting at once on a small server can take well over ten seconds;
 // waiting is better than falling back to terminal typing with a warning.
 const WAKE_INPUT_READY_MS = 30_000
-
 /** Resolves once the CLI accepts input (or after `limitMs`: delivery then
  *  takes the ordinary fallback path rather than waiting forever). */
 function untilInputReady(session: PtySession, limitMs: number): Promise<void> {
@@ -228,7 +219,6 @@ function untilInputReady(session: PtySession, limitMs: number): Promise<void> {
     return !control || control.inputReady()
   })
 }
-
 // Preparation can read attachments through the source's workspace executor.
 // Its outcomes must settle before the switch can commit; only new commands wait.
 /** Messages that begin or end a session binding themselves. */
@@ -334,6 +324,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         if (reason === 'ended') startup.destroyReason ??= 'explicit_end'
       }
       startup = undefined
+      unregisterHibernation.refresh()
     }
     const dropTokenIndex = () => {
       if (!authenticatedTokenId) return
@@ -436,6 +427,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       const { cols, rows } = session.pty
       const pendingEnd = captureSleepingSessionEnd(session, () => ws)
       asleep = { session: sleepingChat(session), done: hibernateSession(id), cols, rows, pendingEnd }
+      unregisterHibernation.refresh()
       sendHibernationState(id, 'asleep')
       return true
     }
@@ -584,12 +576,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         } finally {
           release()
           if (startup === operation) startup = undefined
+          unregisterHibernation.refresh()
         }
       })()
       engineSwitch = run
       waking = { ticket, run }
       void run.finally(() => {
         if (engineSwitch === run) engineSwitch = null
+        unregisterHibernation.refresh()
         if (waking?.run === run) waking = null
       })
       return run
@@ -1001,6 +995,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (ownsStartup(operation)) sendError(ws, 'Session authentication failed')
           } finally {
             if (startup === operation) startup = undefined
+            unregisterHibernation.refresh()
           }
           break
         }
@@ -1333,9 +1328,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                         const gate = new Promise<void>((resolve) => (openGate = resolve))
                         engineSwitch = gate
                         openingAgent.begin(placement, (frame) => engineSwitch === gate && sendToClient(ws, frame))
+                        unregisterHibernation.refresh()
                         void gate.then(() => {
                           openingAgent.stop()
                           if (engineSwitch === gate) engineSwitch = null
+                          unregisterHibernation.refresh()
                           if (cliPending === placement.sessionId) cliPending = null
                           heldForStart.clear()
                         })
@@ -1472,6 +1469,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           } finally {
             releaseResumeLock()
             if (startup === operation) startup = undefined
+            unregisterHibernation.refresh()
             lifecycleLog('session_request_end', { requestKind: 'resume', requestEnd: resumeEnd })
           }
           break
@@ -1757,6 +1755,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             } finally {
               if (startup === operation) startup = undefined
               if (engineSwitch === gate) engineSwitch = previousOpen ? previousGate : null
+              unregisterHibernation.refresh()
               restarted()
             }
           }
@@ -1911,6 +1910,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (operation && startup === operation) startup = undefined
             // Only this switch's own gate: a restart that began meanwhile keeps its.
             if (engineSwitch === switchGate) engineSwitch = null
+            unregisterHibernation.refresh()
             switched()
           }
           break

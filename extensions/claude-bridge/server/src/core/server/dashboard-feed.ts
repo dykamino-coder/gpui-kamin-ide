@@ -9,11 +9,9 @@
 // it sees a gap (a slow socket skips broadcasts).
 
 import type { PtySession } from '../types/pty'
-import type { CommandSnapshot } from '../../shared/commands'
 import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
-import { registeredTimers } from '../utils/registered-timers'
+import { sendFeed, watchFeedWritable } from './feed-writes'
 
-const { clearInterval, setInterval } = registeredTimers('core.server.dashboard-feed')
 let revision = 0
 /** The seq of the newest broadcast event. */
 export function dashboardRevision(): number {
@@ -84,83 +82,12 @@ export async function buildDashboardInit(deps: InitDeps, send: (snapshot: Dashbo
 export interface FeedSocket {
   readonly readyState: number
   readonly bufferedAmount: number
-  send(json: string): void
+  send(json: string, completed?: (error?: Error) => void): void
 }
 
 const OPEN = 1
-const COMMANDS_MAX_BUFFERED = 1024 * 1024
-
-export interface CommandFeedDeps {
-  sessions: () => readonly PtySession[]
-  snapshot: (session: PtySession) => Promise<CommandSnapshot>
-  allowed: (token?: string) => Promise<boolean>
-  intervalMs?: number
-}
-
-/** One pass over the sessions per tick, sent to every subscribed tab. */
-export class CommandFeed {
-  private readonly subscribers = new Map<FeedSocket, string | undefined>()
-  private timer: ReturnType<typeof setInterval> | undefined
-  private running: Promise<void> | undefined
-
-  constructor(private readonly deps: CommandFeedDeps) {}
-
-  get size(): number {
-    return this.subscribers.size
-  }
-
-  subscribe(ws: FeedSocket, token: string | undefined): void {
-    this.subscribers.set(ws, token)
-    if (!this.timer) {
-      this.timer = setInterval(() => void this.tick(), this.deps.intervalMs ?? 1000)
-      this.timer.unref?.()
-    }
-  }
-
-  unsubscribe(ws: FeedSocket): void {
-    this.subscribers.delete(ws)
-    if (this.subscribers.size === 0) this.dispose()
-  }
-
-  dispose(): void {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = undefined
-  }
-
-  /** Overlapping calls share the pass in progress. */
-  tick(): Promise<void> {
-    this.running ??= this.pass().finally(() => {
-      this.running = undefined
-    })
-    return this.running
-  }
-
-  private async pass(): Promise<void> {
-    const entries = [...this.subscribers]
-    const verdicts = await Promise.all(entries.map(([, token]) => this.deps.allowed(token).catch(() => false)))
-    const targets: FeedSocket[] = []
-    entries.forEach(([ws, token], i) => {
-      if (ws.readyState !== OPEN || !verdicts[i]) {
-        // A tab whose session expired stops receiving until it subscribes again.
-        if (this.subscribers.get(ws) === token) this.unsubscribe(ws)
-        return
-      }
-      if (ws.bufferedAmount <= COMMANDS_MAX_BUFFERED) targets.push(ws)
-    })
-    if (targets.length === 0) return
-    const snapshots = await Promise.all(
-      this.deps.sessions().map((session) =>
-        this.deps.snapshot(session).catch((error: unknown): CommandSnapshot => ({
-          sessionId: session.id,
-          commands: [],
-          error: error instanceof Error ? error.message : String(error),
-        })),
-      ),
-    )
-    const json = JSON.stringify({ type: 'commands:snapshots', data: snapshots, timestamp: Date.now() })
-    for (const ws of targets) if (ws.readyState === OPEN) ws.send(json)
-  }
-}
+export { CommandFeed } from './command-feed'
+export type { CommandFeedDeps } from './command-feed'
 
 export interface FanoutDeps {
   /** A tab this far behind (bufferedAmount) stops receiving events. */
@@ -169,22 +96,21 @@ export interface FanoutDeps {
   resync: (ws: FeedSocket) => void
   /** A tab fell behind (once per episode). */
   lagged?: (ws: FeedSocket, bufferedAmount: number) => void
-  checkMs?: number
+  writable?: typeof watchFeedWritable
 }
 
 /** Broadcast to every dashboard tab. A tab that falls behind is marked: it
  *  gets no events until it caught up, then a snapshot instead of the ones it
  *  missed, even when no later event would reveal the gap. */
 export class DashboardFanout {
-  private readonly lagging = new Set<FeedSocket>()
-  private timer: ReturnType<typeof setInterval> | undefined
+  private readonly lagging = new Map<FeedSocket, () => void>()
 
   constructor(private readonly deps: FanoutDeps) {}
 
   send(clients: Iterable<FeedSocket>, json: string): void {
     for (const ws of clients) {
       if (ws.readyState !== OPEN) {
-        this.lagging.delete(ws)
+        this.forget(ws)
         continue
       }
       if (this.lagging.has(ws)) continue
@@ -193,7 +119,7 @@ export class DashboardFanout {
         continue
       }
       try {
-        ws.send(json)
+        sendFeed(ws, json)
       } catch {
         // Closing mid-iteration: its close handler forgets it.
       }
@@ -201,24 +127,24 @@ export class DashboardFanout {
   }
 
   private lag(ws: FeedSocket): void {
-    this.lagging.add(ws)
+    this.lagging.set(
+      ws,
+      (this.deps.writable ?? watchFeedWritable)(ws, () => this.check(ws)),
+    )
     this.deps.lagged?.(ws, ws.bufferedAmount)
-    if (this.timer) return
-    this.timer = setInterval(() => this.check(), this.deps.checkMs ?? 1000)
-    this.timer.unref?.()
   }
 
-  private check(): void {
-    for (const ws of [...this.lagging]) {
-      if (ws.readyState !== OPEN) this.lagging.delete(ws)
-      else if (ws.bufferedAmount <= this.deps.maxBuffered / 2) {
-        this.lagging.delete(ws)
-        this.deps.resync(ws)
-      }
-    }
-    if (this.lagging.size === 0 && this.timer) {
-      clearInterval(this.timer)
-      this.timer = undefined
+  private forget(ws: FeedSocket): void {
+    this.lagging.get(ws)?.()
+    this.lagging.delete(ws)
+  }
+
+  private check(ws: FeedSocket): void {
+    if (!this.lagging.has(ws)) return
+    if (ws.readyState !== OPEN) this.forget(ws)
+    else if (ws.bufferedAmount <= this.deps.maxBuffered / 2) {
+      this.forget(ws)
+      this.deps.resync(ws)
     }
   }
 }

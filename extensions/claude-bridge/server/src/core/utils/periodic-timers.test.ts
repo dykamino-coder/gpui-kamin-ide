@@ -10,15 +10,11 @@ const SRC = path.resolve(__dirname, '../..')
  *  A per-session timer goes through periodic(), which shares one interval per
  *  kind and shows in the runtime diagnostics. */
 const PROCESS_WIDE: Record<string, string> = {
-  'core/utils/registered-timers.ts': 'the attributed native timer factory',
+  '../../packages/runtime/registered-timers.ts': 'the attributed native timer factory',
   'core/utils/periodic-timers.ts': 'the shared interval of each kind',
   'core/dashboard/background-jobs.ts': 'account, health and usage refresh for the whole server',
   'core/dashboard/system-stats.ts': 'one machine sampler',
-  'core/pty/console-shrink.ts': 'one opt-in sweep for all sessions',
   'core/pty/history-lock.ts': 'lives only while one history rewrite holds the lock',
-  'core/pty/session-hibernation.ts': 'one idle sweep for all sessions',
-  'core/pty/session-reaper.ts': 'one reaper for all sessions',
-  'core/server/dashboard-feed.ts': 'one tick per feed, shared by its subscribers',
   'core/stats/database/maintenance.ts': 'one database maintenance tick',
   'core/stats/database/write-lock.ts': 'one writer queue watch',
   'core/stats/jsonl-sweeper.ts': 'one statistics sweep',
@@ -63,7 +59,7 @@ function timerViolations(files: readonly string[], fixtures: Record<string, stri
     return (
       ts.isImportDeclaration(statement) &&
       ts.isStringLiteral(statement.moduleSpecifier) &&
-      statement.moduleSpecifier.text.endsWith('/registered-timers')
+      statement.moduleSpecifier.text.replace(/\.js$/, '').endsWith('/registered-timers')
     )
   }
   const factory = (node?: ts.Expression): boolean =>
@@ -145,16 +141,16 @@ describe('periodic timers', () => {
   })
 
   it('all native timers are attributed, including recursive deadlines', () => {
-    const files = sources(SRC).filter((file) => {
+    const files = [...sources(SRC), ...sources(path.resolve(SRC, '../../packages/runtime'))].filter((file) => {
       const relative = path.relative(SRC, file).split(path.sep).join('/')
       // The factory owns native creation; dev-cli imports a startup promise delay.
-      return relative !== 'core/utils/registered-timers.ts' && relative !== 'core/pty/dev-cli.ts'
+      return relative !== '../../packages/runtime/registered-timers.ts' && relative !== 'core/pty/dev-cli.ts'
     })
     expect(timerViolations(files)).toEqual([])
   }, 30_000)
 
   it('every raw setInterval in the server is a listed process-wide one', () => {
-    const raw = sources(SRC)
+    const raw = [...sources(SRC), ...sources(path.resolve(SRC, '../../packages/runtime'))]
       .filter((file) => /\bsetInterval\s*\(/.test(fs.readFileSync(file, 'utf8')))
       .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
       .sort()

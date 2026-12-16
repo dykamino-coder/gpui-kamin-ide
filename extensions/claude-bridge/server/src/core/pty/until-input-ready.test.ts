@@ -5,6 +5,15 @@ import { untilInputReady } from './until-input-ready'
 
 afterEach(() => vi.useRealTimers())
 
+it('does not register a listener or deadline for an already ready session', async () => {
+  vi.useFakeTimers()
+  const onExit = vi.fn()
+  const session = { state: 'running', pty: { onExit } } as unknown as PtySession
+  await untilInputReady(session, 30_000, () => true)
+  expect(onExit).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 it('checks only on input activity and removes the deadline and listeners on success', async () => {
   vi.useFakeTimers()
   const dispose = vi.fn()

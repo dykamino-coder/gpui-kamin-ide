@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto'
 import { replayLocalCommands } from './local-command-responses'
 import { registeredTimers } from '../utils/registered-timers'
 import { inputActivity } from './input-activity'
-
+import { sessionPolicyChanged } from './session-policy'
 const { setTimeout, clearTimeout } = registeredTimers('core.pty.session-cli-control')
 import { controls } from './cli-control-registry'
 export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
@@ -56,7 +56,6 @@ export class SessionCliControl {
   private disposeScreen?: () => void
   private inputScreen?: TerminalInputScreen
   private fallbackTimer?: ReturnType<typeof setTimeout>
-
   constructor(
     private readonly session: PtySession,
     private readonly mod?: CliModTransport,
@@ -356,6 +355,7 @@ export class SessionCliControl {
 
   snapshot(): void {
     inputActivity(this.session)
+    sessionPolicyChanged(this.session.id)
     const hasMod = !!this.mod?.healthy() && this.modReady
     const receipts = this.mod ? hasMod : !!this.submissions
     sendToClient(this.session.ws, {

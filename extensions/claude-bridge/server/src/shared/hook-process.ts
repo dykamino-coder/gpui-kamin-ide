@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { endProcessTree } from './process-tree'
-import { registeredTimers } from '../core/utils/registered-timers'
+import { registeredTimers } from '../../../packages/runtime/registered-timers.js'
 
 const { clearTimeout, setTimeout } = registeredTimers('shared.hook-process')
 

@@ -5,21 +5,18 @@
 import { eventBus } from '../events/bus'
 import { lifecycleLog } from '../logging/lifecycle'
 import { debugLog, warnLog } from '../logging'
-import { sessions, destroySession } from './session-core'
+import { destroySession } from './session-core'
 import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionCliControl } from './session-cli-control'
 import type { PtySession, SessionAgentInput } from '../types/pty'
-import { registeredTimers } from '../utils/registered-timers'
-
-const { clearInterval, setInterval } = registeredTimers('core.pty.session-reaper')
+import { followSessionPolicies, sessionDeadline } from './session-policy'
 
 // ---------------------------------------------------------------------------
 // Constants (exported so unit tests can assert against them without
 // duplicating magic numbers).
 // ---------------------------------------------------------------------------
 
-export const REAPER_INTERVAL_MS = 60_000 // check every 60s
 export const STARTUP_TIMEOUT_MS = 60_000 // kill if stuck starting for 60s
 export const DEFAULT_IDLE_TIMEOUT_MIN = 30 // 30 min default idle timeout
 export const DEFAULT_MAX_LIFETIME_MIN = 1440 // 24h max lifetime
@@ -35,27 +32,28 @@ export const SUB_AGENT_IDLE_TIMEOUT_MS = 10 * 60_000 // 10 min
 // Reaper state
 // ---------------------------------------------------------------------------
 
-let reaperTimer: ReturnType<typeof setInterval> | null = null
+let stopPolicies: (() => void) | undefined
 
 /**
  * Start the session reaper (call once at server startup).
- * Checks every 60s for sessions that should be cleaned up.
+ * Each session has an expiry; protected work waits for its state change.
  */
 export function startSessionReaper(): void {
-  if (reaperTimer) return
+  if (stopPolicies) return
   lifecycleLog('server_start')
-  reaperTimer = setInterval(reapSessions, REAPER_INTERVAL_MS)
-  debugLog('Session reaper started', { intervalMs: REAPER_INTERVAL_MS })
+  stopPolicies = followSessionPolicies((session) =>
+    sessionDeadline(session.id, 'core.pty.session-reaper', (now) => reapSession(session, now)),
+  )
 }
 
 /**
  * Stop the session reaper (call on shutdown).
  */
 export function stopSessionReaper(): void {
-  if (reaperTimer) {
+  if (stopPolicies) {
     lifecycleLog('server_shutdown', { reason: 'shutdown' })
-    clearInterval(reaperTimer)
-    reaperTimer = null
+    stopPolicies()
+    stopPolicies = undefined
   }
 }
 
@@ -110,31 +108,40 @@ export function decideReap(
   return null
 }
 
-function reapSessions(): void {
-  const now = Date.now()
-
-  for (const [, session] of sessions) {
-    // Per-session isolation: destroySession() runs a cleanup chain that could
-    // throw for ONE session (a bad watcher/hook teardown). Without this, the throw
-    // would abort the whole sweep (every remaining session skipped that tick) — so
-    // catch + continue so one bad session can't stall reaping the rest.
-    try {
-      const reason = decideReap(session, now)
-      if (!reason) continue
-      debugLog('Reaping session', {
-        sessionId: session.id,
-        reason,
-        ageMs: now - session.createdAt.getTime(),
-        idleMs: now - session.lastActivityAt.getTime(),
-        isSubAgent: session.isSubAgent,
-      })
-      eventBus.emit('session:reaped', { sessionId: session.id, reason })
-      destroySession(session.id, reason)
-    } catch (err) {
-      warnLog('Reap failed for session', {
-        sessionId: session.id,
-        error: err instanceof Error ? err.message : String(err),
-      })
+function reapSession(session: PtySession, now: number): number | undefined {
+  // Per-session isolation: destroySession() runs a cleanup chain that could
+  // throw for ONE session (a bad watcher/hook teardown). Without this, the throw
+  // would abort the whole sweep (every remaining session skipped that tick) — so
+  // catch + continue so one bad session can't stall reaping the rest.
+  try {
+    const reason = decideReap(session, now)
+    if (!reason) {
+      if (session.state === 'exited' || session.state === 'exiting') return
+      const due =
+        session.state === 'starting'
+          ? session.createdAt.getTime() + STARTUP_TIMEOUT_MS + 1
+          : Math.min(
+              session.createdAt.getTime() + DEFAULT_MAX_LIFETIME_MIN * 60_000 + 1,
+              session.lastActivityAt.getTime() +
+                (session.isSubAgent ? SUB_AGENT_IDLE_TIMEOUT_MS : DEFAULT_IDLE_TIMEOUT_MIN * 60_000) +
+                1,
+            )
+      // An expired but protected session waits for turn/tool completion.
+      return due > now ? due : undefined
     }
+    debugLog('Reaping session', {
+      sessionId: session.id,
+      reason,
+      ageMs: now - session.createdAt.getTime(),
+      idleMs: now - session.lastActivityAt.getTime(),
+      isSubAgent: session.isSubAgent,
+    })
+    eventBus.emit('session:reaped', { sessionId: session.id, reason })
+    destroySession(session.id, reason)
+  } catch (err) {
+    warnLog('Reap failed for session', {
+      sessionId: session.id,
+      error: err instanceof Error ? err.message : String(err),
+    })
   }
 }

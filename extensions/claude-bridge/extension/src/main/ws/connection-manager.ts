@@ -59,7 +59,6 @@ import { changeCodexCollaboration, syncWorkspacePermission } from './connection-
 import { TranscriptMirror } from './transcript-mirror'
 import { nextState, peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
 import { recordConversationIdentity } from '../../incident-diagnostics'
-
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
@@ -89,12 +88,9 @@ import { TranscriptDownload, type DownloadResult } from './transcript-download'
 import { EntryKeyIndex } from './entry-key-index'
 import { SubagentCache } from './subagent-cache'
 import { TerminalDrawnRelay } from './terminal-drawn-relay'
-
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
-
 export type { ExtendedConnectionState, ExtendedStatus } from './connection-state'
-
 // The supervising kamin-host owns the cross-respawn generation and injects it
 // into every child. A local sequence orders replacement managers created inside
 // one healthy child without depending on wall-clock time.
@@ -102,14 +98,12 @@ const parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATIO
 const CONNECTION_AUTHORITY_GENERATION =
   Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0
 let lastConnectionAuthoritySequence = 0
-
 /** The server's outcome of a conversation deletion. */
 export interface DeletionResult {
   ok: boolean
   error?: string
 }
 const DELETION_TIMEOUT_MS = 60_000
-
 export class ConnectionManager {
   private readonly frameIdentity = new FrameIdentity()
   private disposed = false
@@ -190,7 +184,6 @@ export class ConnectionManager {
   // KaminIDE session's metadata (status dot) by SessionsBridge.
   static onStatus: ((tabId: string, status: ConnectionState['status']) => void) | null = null
   static onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
-
   /** The link's socket; assigning adopts an already open socket (handover, tests). */
   private get ws(): WebSocket | null {
     return this.link.socket
@@ -218,7 +211,6 @@ export class ConnectionManager {
   })
   private config: ConnectionConfig
   private window: BrowserWindow
-
   private executorAnnouncement: Promise<void> | undefined
   // The identity state lives in `identity`; these accessors keep the names the
   // rest of this class and its tests use.
@@ -241,7 +233,6 @@ export class ConnectionManager {
     this.identity.hold = value
   }
   private readonly resync = new ReconnectResync()
-
   private readonly recentMcpCalls = new Map<string, number>()
   private todos = new SessionTodos()
   private mcpSessionId: string | null = null
@@ -254,7 +245,6 @@ export class ConnectionManager {
     this.ws.send(frame)
     return true
   })
-
   // Pending MCP calls (requestId → { toolName, input })
   private pendingMcpCalls = new Map<string, PendingMcpExecution>()
 
@@ -783,15 +773,25 @@ export class ConnectionManager {
     this.core.retryStoredConversation()
   }
 
-  private reportCommands(): void {
+  private commandReportSession = ''
+  private commandsReported = false
+  private reportCommands(force = false): void {
     if (this.state.status !== 'authenticated' || !this.state.sessionId) return
-    this.send({ type: 'commands:report', report: {
+    if (this.commandReportSession !== this.state.sessionId) {
+      this.commandReportSession = this.state.sessionId
+      this.commandsReported = false
+    }
+    const report = {
       calls: [...this.pendingMcpCalls]
         .filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner)
         .slice(0, 128)
         .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
       shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner),
-    } })
+    }
+    const populated = !!(report.calls.length || report.shells.length)
+    if (!force && !populated && !this.commandsReported) return
+    this.commandsReported = populated
+    this.send({ type: 'commands:report', report })
   }
 
   private announceExecutor(): void {
@@ -1651,7 +1651,7 @@ export class ConnectionManager {
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
     if (msg.type === 'commands:request') {
-      this.reportCommands()
+      this.reportCommands(true)
       return
     }
     if (msg.type === 'commands:stop-shell') {
