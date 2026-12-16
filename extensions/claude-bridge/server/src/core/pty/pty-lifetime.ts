@@ -17,6 +17,7 @@ import { fork } from 'node:child_process'
 import { createRequire } from 'node:module'
 import type { IPty } from 'node-pty'
 import { endProcessTree, TREE_KILL_DEADLINE_MS } from '../../shared/process-tree'
+import { errorLog, warnLog } from '../logging'
 
 /** node-pty's system-ConPTY agent (lib/windowsPtyAgent.js), the members used. */
 interface ConptyAgent {
@@ -25,14 +26,44 @@ interface ConptyAgent {
   _pty: number
   _ptyNative: { kill(id: number, useConptyDll: boolean): void }
   _inSocket: { destroy(): void }
-  _conoutSocketWorker: { dispose(): void; _worker?: { once(event: 'exit', listener: () => void): void } }
+  _conoutSocketWorker: { dispose(): void; _worker: { once(event: 'exit', listener: () => void): void } }
   onError(listener: () => void): unknown
 }
 interface NativeTerminal {
-  _agent?: ConptyAgent
-  _close?: () => void
+  _agent: ConptyAgent
+  _close: () => void
   /** The output socket; `ready_datapipe` once the CLI process is connected. */
-  _socket?: { once(event: 'ready_datapipe', listener: () => void): void }
+  _socket: { once(event: 'ready_datapipe', listener: () => void): void }
+}
+
+/** Every private member of node-pty's WindowsTerminal the owner relies on, with
+ *  its type. Checked as a whole before the owner takes a terminal over. */
+export const CONPTY_MEMBERS = {
+  _close: 'function',
+  '_socket.once': 'function',
+  '_agent._useConptyDll': 'boolean',
+  '_agent._innerPid': 'number',
+  '_agent._pty': 'number',
+  '_agent._ptyNative.kill': 'function',
+  '_agent._inSocket.destroy': 'function',
+  '_agent._conoutSocketWorker.dispose': 'function',
+  '_agent._conoutSocketWorker._worker.once': 'function',
+  '_agent.onError': 'function',
+} as const
+const CONSOLE_LIST_AGENT = 'node-pty/lib/conpty_console_list_agent'
+
+/** The members of `CONPTY_MEMBERS` (and node-pty's console-list helper) that
+ *  this node-pty does not have; empty when the owner can take the terminal. */
+export function missingConptyMembers(pty: object): string[] {
+  const missing = Object.entries(CONPTY_MEMBERS)
+    .filter(([path, type]) => typeof path.split('.').reduce<unknown>((at, key) => (at as never)?.[key], pty) !== type)
+    .map(([path]) => path)
+  try {
+    consoleListAgent()
+  } catch {
+    missing.push(CONSOLE_LIST_AGENT)
+  }
+  return missing
 }
 
 let nodePtyModule: Promise<typeof import('node-pty')> | undefined
@@ -48,16 +79,42 @@ export function ptyEnded(pty: IPty): Promise<void> {
   return ended.get(pty) ?? Promise.resolve()
 }
 
+/** The bound on the owner's end after the exit: the console list or group
+ *  sweep, plus node-pty's 1 s output drain. */
+export const PTY_END_BOUND_MS = TREE_KILL_DEADLINE_MS + 2_000
+
+/** What every stop waits for: the owner's end, at most `bound`. A missed bound
+ *  is logged with what was stopped; the stop then goes on. */
+export function awaitPtyEnd(pty: Pick<IPty, 'pid'>, what: string, bound = PTY_END_BOUND_MS): Promise<void> {
+  const end = ended.get(pty as IPty)
+  if (!end) return Promise.resolve()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const missed = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      warnLog('PTY lifetime: process tree not confirmed ended within the bound', { what, pid: pty.pid, bound })
+      resolve()
+    }, bound)
+    timer.unref?.()
+  })
+  return Promise.race([end, missed]).finally(() => clearTimeout(timer))
+}
+
 /** Take over kill and exit of a PTY node-pty just spawned. Test doubles of
  *  node-pty are left as they are: only its own terminals have this state. */
 export function ownPty<T extends IPty>(pty: T): T {
   if (ended.has(pty)) return pty
-  const native = pty as T & NativeTerminal
   const kind = (pty as { constructor?: { name?: string } }).constructor?.name
-  const agent = native._agent
-  if (kind === 'WindowsTerminal' && agent && !agent._useConptyDll && typeof agent._ptyNative?.kill === 'function')
-    ended.set(pty, ownConpty(pty, agent, native))
-  else if (kind === 'UnixTerminal' && Number.isSafeInteger(pty.pid) && pty.pid > 1) ended.set(pty, ownGroup(pty))
+  if (kind === 'WindowsTerminal') {
+    const missing = missingConptyMembers(pty)
+    if (missing.length === 0) {
+      const native = pty as T & NativeTerminal
+      if (!native._agent._useConptyDll) ended.set(pty, ownConpty(pty, native._agent, native))
+    } else {
+      // A node-pty update moved what the owner relies on: node-pty's own kill
+      // stays, and with it the leaks the owner closes (see the header).
+      errorLog('PTY lifetime: node-pty internals changed; using its plain kill', { missing })
+    }
+  } else if (kind === 'UnixTerminal' && Number.isSafeInteger(pty.pid) && pty.pid > 1) ended.set(pty, ownGroup(pty))
   return pty
 }
 
@@ -81,11 +138,7 @@ function ownGroup(pty: IPty): Promise<void> {
 }
 
 function ownConpty(pty: IPty, agent: ConptyAgent, native: NativeTerminal): Promise<void> {
-  const workerGone = new Promise<void>((resolve) => {
-    const worker = agent._conoutSocketWorker._worker
-    if (worker) worker.once('exit', resolve)
-    else resolve()
-  })
+  const workerGone = new Promise<void>((resolve) => agent._conoutSocketWorker._worker.once('exit', resolve))
   const exited = new Promise<void>((resolve) => pty.onExit(() => resolve()))
   let released = false
   // Closing conin and the conout pipe ends the console's remaining clients.
@@ -115,10 +168,10 @@ async function stopConpty(agent: ConptyAgent, native: NativeTerminal, release: (
   // (or the launch fails, which node-pty reports as the exit). Then stop it.
   if (agent._innerPid <= 0)
     await new Promise<void>((resolve) => {
-      native._socket?.once('ready_datapipe', () => resolve())
+      native._socket.once('ready_datapipe', () => resolve())
       agent.onError(() => resolve())
     })
-  native._close?.()
+  native._close()
   const shell = agent._innerPid
   if (shell <= 0) {
     release()
@@ -142,7 +195,9 @@ async function stopConpty(agent: ConptyAgent, native: NativeTerminal, release: (
   release()
 }
 
-const consoleListAgent = () => createRequire(import.meta.url).resolve('node-pty/lib/conpty_console_list_agent')
+function consoleListAgent(): string {
+  return createRequire(import.meta.url).resolve(CONSOLE_LIST_AGENT)
+}
 
 /** Every process attached to the shell's console, listed by node-pty's own
  *  helper (one console per process, so it runs in a child process). */

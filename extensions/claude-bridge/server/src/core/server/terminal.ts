@@ -10,11 +10,11 @@ import { warnLog } from '../logging'
 import { typeWhenReady } from './terminal-type-when-ready'
 import { OutputFlow } from './terminal-output-flow'
 import { terminalStop } from './terminal-stop'
-import { loadNodePty, ownPty } from '../pty/pty-lifetime'
+import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
 
 // A disconnected terminal still counts until its process exits.
-const sessions = new Set<() => void>()
+const sessions = new Set<() => Promise<void>>()
 let shutdownGeneration = 0
 
 function broadcastSessionCount(): void {
@@ -229,6 +229,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       } catch {
         /* socket already closed */
       }
+      return awaitPtyEnd(pty, 'admin terminal')
     }
 
     sessions.add(shutdown)
@@ -240,8 +241,10 @@ export function getTerminalSessionCount(): number {
   return sessions.size
 }
 
-export function cleanupTerminal(): void {
+/** Stop every terminal; resolves once their PTYs' owners have ended (bounded). */
+export async function cleanupTerminal(): Promise<void> {
   shutdownGeneration++
-  for (const shutdown of sessions) shutdown()
+  const ends = [...sessions].map((shutdown) => shutdown())
   sessions.clear()
+  await Promise.all(ends)
 }

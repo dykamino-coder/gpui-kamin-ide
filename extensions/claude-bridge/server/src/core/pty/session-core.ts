@@ -1182,14 +1182,14 @@ export async function switchSessionEngine(
 
   const folderSuffix = old.cwd ? '-' + sanitizeDirName(old.cwd) : ''
   const sessionsDir = path.join(SESSIONS_BASE, tokenId + folderSuffix)
+  // First hold, before any await: no engine's identity is published; a concurrent switch stops here.
+  const identity = holdConversationIdentity(old)
   // Until the switch commits, the session it starts is not the running
   // segment: the background sync stays off this conversation meanwhile.
   const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
   let stagedDir: string | undefined
   // The leaving instance's declarations, before the joining engine registers
   // under the same ID; the switch's hook summary waits for its SessionEnd.
-  // Before the first await: no identity of either engine reaches the client meanwhile.
-  const identity = holdConversationIdentity(old)
   rememberSessionHooks(old)
   holdHookSummary(sessionId)
   try {

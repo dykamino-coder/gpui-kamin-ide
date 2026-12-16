@@ -2,9 +2,21 @@
  * generating: a rejected switch releases its frames in order, without Esc. */
 const held = new Map<string, { bytes: number; overflow: boolean; sealed: boolean; frames: Array<() => void> }>()
 const LIMIT = 16 * 1024 * 1024
-/** Transport receipts answer the client's own request on this socket, not the
- *  chat's history: the host's durable outbox waits for them during a switch too. */
-const RECEIPTS: ReadonlySet<unknown> = new Set(['mcp:result-ack'])
+const CHAT_IDENTITY = ['conversationId', 'cliConversationId', 'continues'] as const
+
+/** What may pass a hold: a receipt. It acknowledges a message the client sent
+ *  (an `…-ack` frame naming that message's `requestId`) and carries no chat
+ *  identity. It is not the chat's history, so no switch outcome can change it,
+ *  and the client's durable outbox waits on it. Every other frame of a held
+ *  session waits for the outcome. */
+export function passesPublicationHold(frame: Record<string, unknown>): boolean {
+  return (
+    typeof frame.type === 'string' &&
+    frame.type.endsWith('-ack') &&
+    typeof frame.requestId === 'string' &&
+    !CHAT_IDENTITY.some((key) => frame[key] !== undefined)
+  )
+}
 
 export function holdSessionPublication(sessionId: string) {
   if (held.has(sessionId)) throw new Error('A switch is already publishing this session')
@@ -32,11 +44,11 @@ export function holdSessionPublication(sessionId: string) {
 }
 
 export function deferSessionPublication(
-  frame: { type?: unknown; sessionId?: unknown },
+  frame: Record<string, unknown>,
   bytes: number,
   send: () => void,
 ): 'held' | undefined {
-  if (RECEIPTS.has(frame.type)) return
+  if (passesPublicationHold(frame)) return
   const sessionId = frame.sessionId
   const state = typeof sessionId === 'string' ? held.get(sessionId) : undefined
   if (!state) return

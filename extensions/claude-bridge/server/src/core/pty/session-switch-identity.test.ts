@@ -79,10 +79,26 @@ describe('conversation identity during an engine switch', () => {
 })
 
 describe('publication hold', () => {
-  it('lets transport receipts through and replays the held cut once', () => {
+  it.each([
+    [{ type: 'mcp:result-ack', requestId: 'r', accepted: true }, true],
+    [{ type: 'mcp:receipt-ack', requestId: 'r', taskOwner: 'o', executorId: 'e' }, true],
+    // Not a receipt: names no client message, or carries the chat's identity.
+    [{ type: 'mcp:result-ack', accepted: true }, false],
+    [{ type: 'session:conversation-id-ack', requestId: 'r', conversationId: 'c' }, false],
+    [{ type: 'mcp:receipt-ack', requestId: 'r', continues: 'native-claude' }, false],
+    // A request or chat content is history, whatever correlation it carries.
+    [{ type: 'mcp:request', requestId: 'r' }, false],
+    [{ type: 'session:output', data: 'x' }, false],
+  ])('only receipts without chat identity pass a hold: %j', (frame, passes) => {
+    const publication = holdSessionPublication('held-chat')
+    const sent = deferSessionPublication({ ...frame, sessionId: 'held-chat' }, 10, vi.fn())
+    expect(sent).toBe(passes ? undefined : 'held')
+    publication.finish(true)
+  })
+
+  it('replays the held cut once', () => {
     const publication = holdSessionPublication('held-chat')
     const replay = vi.fn()
-    expect(deferSessionPublication({ type: 'mcp:result-ack', sessionId: 'held-chat' }, 10, replay)).toBeUndefined()
     expect(deferSessionPublication({ type: 'session:output', sessionId: 'held-chat' }, 10, replay)).toBe('held')
     publication.finish(false)
     publication.finish(false)

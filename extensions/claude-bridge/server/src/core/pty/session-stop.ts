@@ -1,6 +1,7 @@
 import type { IDisposable } from 'node-pty'
 import type { PtySession } from '../types/pty'
 import { VirtualPty } from '../codex/virtual-pty'
+import { awaitPtyEnd } from './pty-lifetime'
 
 export const KILL_ESCALATE_MS = 3000
 const EXIT_GRACE_MS = 1000
@@ -22,12 +23,14 @@ export function killPtyAndWait(
   const { pty } = session
   const pending = stops.get(pty)
   if (pending) return pending
-  if (session.state === 'exited') return Promise.resolve()
+  // Every stop ends when the PTY's owner has ended its process tree (bounded).
+  if (session.state === 'exited') return awaitPtyEnd(pty, 'exited session')
 
   let resolve!: () => void
-  const promise = new Promise<void>((done) => {
+  const exited = new Promise<void>((done) => {
     resolve = done
   })
+  const promise = exited.then(() => awaitPtyEnd(pty, `session ${session.id}`))
   stops.set(pty, promise)
   const hard = hardKillSignal(session)
   const immediate = options?.immediate
