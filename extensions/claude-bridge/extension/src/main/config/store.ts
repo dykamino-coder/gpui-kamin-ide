@@ -101,8 +101,7 @@ export class ConfigStore {
     this.persist()
   }
 
-  /** A preference its own module owns (sync/home-sync.ts), stored as given. */
-  section(key: string): unknown { return (this.data as unknown as Record<string, unknown>)[key] }
+  section(key: string): unknown { return (this.data as unknown as Record<string, unknown>)[key] } // sync/home-sync.ts
   setSection(key: string, value: unknown): void { (this.data as unknown as Record<string, unknown>)[key] = value; this.persist() }
   getNotifications(): NotificationsConfig {
     return { backgroundToasts: this.data.notifications?.backgroundToasts !== false }
