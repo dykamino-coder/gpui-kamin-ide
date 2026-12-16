@@ -31,7 +31,7 @@ function chat(store: ConfigStore) {
   internal.ws = { readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() }
   ConnectionManager.onConversationId = (_tab, conversationId, continues) => {
     if (conversationId) store.addSavedSession({ conversationId, cwd: '/w', label: 'First request', folderName: 'w',
-      model: '', lastActivity: '', messageCount: 0 }, continues)
+      model: '', lastActivity: '' }, continues)
   }
   internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
   return (frame: object) => internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', ...frame })
@@ -45,7 +45,7 @@ function store(): ConfigStore {
 
 it('an engine switch keeps the chat as one history entry and leaves other chats alone', () => {
   const saved = store()
-  saved.addSavedSession({ conversationId: 'other-chat', cwd: '/w', label: 'Other', folderName: 'w', model: '', lastActivity: '', messageCount: 0 })
+  saved.addSavedSession({ conversationId: 'other-chat', cwd: '/w', label: 'Other', folderName: 'w', model: '', lastActivity: '' })
   const announce = chat(saved)
   announce({ conversationId: 'claude-native', revision: 1 })
   announce({ conversationId: 'shared-chat', revision: 2, continues: 'claude-native' })

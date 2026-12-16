@@ -36,7 +36,7 @@ describe('codex lockdown', () => {
         'mcp_tool_list_changed = true',
         '',
         '[agents]',
-        'enabled = false',
+        'enabled = true',
         '',
       ].join('\n'),
     )
@@ -63,7 +63,7 @@ describe('codex lockdown', () => {
       'features.skill_search=false',
       'features.image_generation=true',
       'features.mcp_tool_list_changed=true',
-      'agents.enabled=false',
+      'agents.enabled=true',
     ])
   })
 })

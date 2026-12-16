@@ -12,4 +12,7 @@ export type SessionCreateMessage = {
   rows?: number
   protocolVersion?: number
   engine?: AgentEngine
+  /** The session this tab had before its socket dropped; see the server's
+   *  WsMsgSessionCreate. Older servers ignore it. */
+  previousSessionId?: string
 }

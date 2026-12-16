@@ -25,13 +25,13 @@ import {
   refreshSwitchContext,
   retryNativeDelivery,
   restartSegmentFresh,
-  segmentSubagentsDir,
   slugDirOf,
   startSegmentPump,
   takeTurnContext,
   unifiedLogPath,
 } from './conversation'
 import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest } from './manifest'
+import { conversationSubagentsDirs, segmentSubagentsDir } from './segment-subagents'
 import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
 import { foreignTo } from './continuation'
 import { UnknownEngineError } from '../engine/engines'
@@ -905,6 +905,17 @@ describe('engine switch: segment files', () => {
     expect(segmentSubagentsDir(plan.ref)).toBeNull() // the new segment has no native id yet
     activeSegment(manifest).nativeId = 'native-b'
     expect(segmentSubagentsDir(plan.ref)).toBe(path.join(slugDirOf(plan.segment.settingsDir), 'native-b', 'subagents'))
+  })
+
+  it('the child index follows the sub-agents of every segment, not only the running one (K5)', async () => {
+    const { plan } = await planFirst()
+    const manifest = commitSwitch(plan)
+    const [first] = manifest.segments
+    activeSegment(manifest).nativeId = 'native-b'
+    expect(conversationSubagentsDirs(plan.ref)).toEqual([
+      path.join(slugDirOf(first!.settingsDir), first!.nativeId!, 'subagents'),
+      path.join(slugDirOf(plan.segment.settingsDir), 'native-b', 'subagents'),
+    ])
   })
 
   it('deletion removes every segment directory, native transcript, archive and the cache (S7)', async () => {

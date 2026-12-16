@@ -50045,7 +50045,12 @@ function sessionStartFrame(start) {
     noSpawnOnNotFound: true,
     conversationId: start.conversationId,
     ...start.fields
-  } : { type: "session:create", ...common, ...start.fields };
+  } : {
+    type: "session:create",
+    ...common,
+    ...start.previousSessionId ? { previousSessionId: start.previousSessionId } : {},
+    ...start.fields
+  };
 }
 
 // ../webview/shared/transport-failure.ts
@@ -50328,6 +50333,16 @@ var FrameIdentity = class {
     return false;
   }
 };
+
+// src/main/ws/segment-index-cache.ts
+function mergeSegmentIndex(prev, index) {
+  if (!index || !prev) return index;
+  return {
+    ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.childAgents && { childAgents: prev.childAgents },
+    ...index
+  };
+}
 
 // ../server/src/shared/permission-policy.ts
 var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
@@ -52991,7 +53006,7 @@ var TranscriptMirror = class {
 };
 
 // src/main/ws/connection-state.ts
-function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision2) {
+function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision2, workspaceSyncFailed = false) {
   return {
     status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
     authority,
@@ -53009,7 +53024,8 @@ function toRendererConnectionState(state, authority, authorityGeneration, author
     // without a reason text — dropping it here turned every such close into an
     // unknown cause downstream (INC-2026-0027).
     closeCode: state.closeCode,
-    inputBytes: state.inputBytes
+    inputBytes: state.inputBytes,
+    ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
   };
 }
 
@@ -55085,7 +55101,7 @@ var ConnectionManager = class _ConnectionManager {
     else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false);
       if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
-      this.hookSyncFailed = !ready;
+      this.noteSync(ready);
     }
     const host = catalog?.current;
     const cold = this.cachedJsonlEntries.length === 0;
@@ -55126,7 +55142,7 @@ var ConnectionManager = class _ConnectionManager {
         this.unsentPick = null;
       }
       const model = this.chosenModel ?? this.pendingModel;
-      this.sendRaw(sessionStartFrame({ token, cwd, fields: {
+      this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.authenticatedSessionId, fields: {
         workspacePermission: this.permissionMode,
         ...model ? { model } : {},
         ...effort && engine === this.engine ? { effort } : {},
@@ -55144,10 +55160,21 @@ var ConnectionManager = class _ConnectionManager {
     this.configWait = wait2;
     void this.prepareHookSnapshot().catch(() => false).then((ready) => {
       if (this.configWait !== wait2) return;
-      this.hookSyncFailed = !ready;
+      this.noteSync(ready);
       wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
       this.sendConfigReady();
     });
+  }
+  /** The status shows a failed upload until a later one (server retries) succeeds; sending never waits. */
+  noteSync(ready) {
+    if (this.hookSyncFailed === !ready) return;
+    this.hookSyncFailed = !ready;
+    this.stateRevision++;
+    this.publishState();
+  }
+  publishState(state = this.getState()) {
+    this.window.webContents.send("connection-state-changed", this.tabId, state);
+    _ConnectionManager.onStatus?.(this.tabId, state.status);
   }
   sendConfigReady() {
     const wait2 = this.configWait;
@@ -55477,7 +55504,8 @@ var ConnectionManager = class _ConnectionManager {
       this.stateAuthority,
       this.stateAuthorityGeneration,
       this.stateAuthoritySequence,
-      this.stateRevision
+      this.stateRevision,
+      this.hookSyncFailed
     );
   }
   /** Returns internal extended state (includes 'authenticated'). */
@@ -56294,7 +56322,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       isRendererMuted: () => this.rendererMuted,
       setSegmentIndex: (index) => {
-        this.lastSegmentIndex = index && this.lastSegmentIndex?.agentRows ? { agentRows: this.lastSegmentIndex.agentRows, ...index } : index;
+        this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index);
       },
       isIntentionallyDisconnected: () => this.link.intentional,
       notifyAuthenticated: () => {
@@ -56516,9 +56544,7 @@ var ConnectionManager = class _ConnectionManager {
       }
       for (const resolve2 of this.pendingPermissions.values()) resolve2("disconnected");
     }
-    const rendererState = this.getState();
-    this.window.webContents.send("connection-state-changed", this.tabId, rendererState);
-    _ConnectionManager.onStatus?.(this.tabId, rendererState.status);
+    this.publishState();
   }
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
@@ -57165,6 +57191,7 @@ var TabManager = class {
       retryAttempt: connection.retryAttempt,
       refusal: connection.refusal,
       transportFailure: connection.transportFailure,
+      workspaceSyncFailed: connection.workspaceSyncFailed,
       effort: tab.effort,
       model: tab.model,
       dormant: this.dormant.has(tab.id) || void 0,
@@ -57196,6 +57223,7 @@ var TabManager = class {
 var import_fs8 = __toESM(require("fs"), 1);
 var import_path10 = __toESM(require("path"), 1);
 var defaults = { serverUrl: "ws://localhost:3456", token: "" };
+var withoutCount = ({ messageCount: _, ...entry }) => entry;
 var notificationsDefaults = { backgroundToasts: true };
 var terminalPrefsDefaults = { useConptyDll: false };
 function tokenKey(token) {
@@ -57306,13 +57334,13 @@ var ConfigStore = class {
   getSavedSessions() {
     const map = this.data.savedSessionsByToken ?? {};
     const key2 = this.currentKey();
-    if (map[key2] && map[key2].length > 0) return map[key2];
+    if (map[key2] && map[key2].length > 0) return map[key2].map(withoutCount);
     const legacy = this.data.savedSessions ?? [];
     if (legacy.length > 0) {
       this.data.savedSessionsByToken = { ...map, [key2]: legacy };
       this.data.savedSessions = [];
       this.persist();
-      return legacy;
+      return legacy.map(withoutCount);
     }
     return [];
   }
@@ -67693,8 +67721,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
         folderName: tab.folderName,
         engine: tab.connection.getEngine(),
         model: tab.model || "",
-        lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
-        messageCount: 0
+        lastActivity: (/* @__PURE__ */ new Date()).toISOString()
       });
     }
   };
@@ -67714,8 +67741,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
       folderName: tab.folderName,
       engine: tab.connection.getEngine(),
       model: tab.model || "",
-      lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
-      messageCount: 0
+      lastActivity: (/* @__PURE__ */ new Date()).toISOString()
     }, continues);
     tabManager.notifyTabListChangedPublic();
   };
@@ -67729,8 +67755,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
       folderName: tab.folderName,
       engine: tab.connection.getEngine(),
       model: tab.model || "",
-      lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
-      messageCount: 0
+      lastActivity: (/* @__PURE__ */ new Date()).toISOString()
     });
   };
   ConnectionManager.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
