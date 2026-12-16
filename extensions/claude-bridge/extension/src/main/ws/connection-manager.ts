@@ -3,6 +3,19 @@ import type { HistoryRange } from '../../../../webview/shared/history-range'
 import { refreshComponents } from '../sync/sync-client'
 import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
+import {
+  CLOSED_WARNING,
+  RETURNED_BY_ESCAPE,
+  SESSION_TAKEN_CLOSE_CODE,
+  SESSION_TAKEN_NOTICE,
+  SessionLink,
+  SubmissionDesk,
+  type SubmissionAction,
+  sessionEndpoint,
+  sessionStartFrame,
+  stickyRefusal,
+  type LinkHost,
+} from '@kamin/bridge-client'
 import { socketError } from './transport-error'
 import { sessionSocket } from './session-socket'
 import { FrameIdentity } from './frame-identity'
@@ -19,7 +32,6 @@ import type {
   ConnectionRefusal,
   ConnectionState,
   PermissionDecision,
-  SubmissionUpdate,
 } from '../../shared/types'
 import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
@@ -32,15 +44,11 @@ import { MCP_RESULT_LIMITS, McpResultOutbox } from './mcp-result-outbox'
 import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
-import { SubmissionHandoff } from './submission-handoff'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
-import { CHANGED_WARNING, CLOSED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
-
-const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 import { TranscriptMirror } from './transcript-mirror'
 import { toRendererConnectionState } from './connection-state'
 import { recordConversationIdentity, type IdentityAction } from '../../incident-diagnostics'
@@ -73,16 +81,10 @@ import { waitForSessionClosed } from './session-close'
 import { TranscriptDownload, type DownloadResult } from './transcript-download'
 import { EntryKeyIndex } from './entry-key-index'
 import { SubagentCache } from './subagent-cache'
-import { describeLostFrame, LostFrames, readFrame } from './inbound-frames'
 import { TerminalDrawnRelay } from './terminal-drawn-relay'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
-
-/** Streaming protocol this client speaks. >=1 tells the server to send
- *  incremental `streaming:delta` frames between boundary snapshots instead of a
- *  full snapshot every tick — O(n) bytes over a turn instead of O(n²). */
-const CLIENT_STREAM_PROTOCOL = 1
 
 /**
  * Connection states:
@@ -112,38 +114,6 @@ export interface ExtendedConnectionState {
   inputBytes?: number
 }
 
-/** Server close code for "this token already has the maximum number of
- *  sessions" (`session-ws.ts`, SessionAdmissionError kind `token`). */
-export const SESSION_LIMIT_CLOSE_CODE = 4002
-const INVALID_TOKEN_CLOSE_CODE = 4001
-/** The server gave this chat's session to a connection that resumed it later
- *  (session-ws.ts closes the earlier socket with this code). */
-export const SESSION_TAKEN_CLOSE_CODE = 4003
-export const SESSION_TAKEN_NOTICE =
-  'This chat was opened in another window, which now holds it. Choose Retry to continue it here.'
-
-/** The refusal that stays on the tab: set by a session-limit close, kept
- *  through the reconnect states that follow, cleared once the tab connects or
- *  is disconnected on purpose (BR-05B). */
-export function stickyRefusal(
-  previous: ConnectionRefusal | undefined,
-  next: Pick<ExtendedConnectionState, 'status' | 'closeCode'>,
-  intentional: boolean,
-): ConnectionRefusal | undefined {
-  // A new admission decision supersedes the previous refusal. Losing the
-  // transport alone provides no such decision.
-  if (next.status === 'authenticated' || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return undefined
-  if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return 'session-limit'
-  return previous
-}
-
-// Reconnect backoff constants
-const RECONNECT_BASE_MS = 1000
-const RECONNECT_MAX_MS = 30000
-const RECONNECT_MULTIPLIER = 2
-// The connection must stay authenticated this long before the backoff counter
-// resets — dampens a close-right-after-auth flap into a graceful backoff.
-const STABLE_RESET_MS = 10_000
 // A reconnect only reloads the webview if the socket had been open at least this
 // long before dropping. Below this, a re-open is treated as startup churn (would
 // otherwise reload onto the user's first turn and kill its live streaming).
@@ -156,13 +126,6 @@ const RECONNECT_RELOAD_GRACE_MS = 30000
 // rest so a flapping link degrades to at most one reload per window, keeping the
 // app responsive between blips instead of wedged.
 const RECONNECT_RELOAD_DEBOUNCE_MS = 60000
-// The socket can be OPEN + healthy (pings/pongs flow, heartbeat happy) yet never
-// get a `session:created`/`session:restarted` back — e.g. the server restarted
-// and the `session:resume` response was lost, or the CLI is slow to spawn under a
-// reconnect storm. The external status maps this to "connecting" forever ("stuck
-// Reconnecting to bridge"). If the session isn't ESTABLISHED within this window,
-// tear the socket down so `close` fires and scheduleReconnect retries.
-const SESSION_ESTABLISH_TIMEOUT_MS = 25000
 // After this many consecutive establish-timeouts or fast resumed exits the user
 // is OFFERED a fresh conversation. The stored id is never dropped on its own
 // (INC-2026-0070): a server restart, a reconnect storm or a slow cold resume of a
@@ -196,17 +159,30 @@ export class ConnectionManager {
   private readonly frameIdentity = new FrameIdentity()
   private disposed = false
   private helpSnapshots = new SessionHelpSnapshots()
-  private submissions = new SubmissionHandoff((update) =>
-    this.window.webContents.send('session:submission', this.tabId, update),
-  )
-  private outbox = new ReconnectOutbox(
-    (update) => this.window.webContents.send('session:submission', this.tabId, update),
-    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original),
-  )
   private restores = new RefusalRestores()
+  /** The session socket, its watchdogs and its reconnect (@kamin/bridge-client). */
+  private readonly link: SessionLink<WebSocket, ServerMessage> = new SessionLink(sessionSocket, this.linkHost())
+  /** One user message from send to its final receipt (@kamin/bridge-client). */
+  private readonly desk = new SubmissionDesk({
+    emit: (update) => this.window.webContents.send('session:submission', this.tabId, update),
+    keep: (id, text, drafts) =>
+      this.restores.note(
+        id,
+        drafts.map((draft) => draftOf(draft)).find(Boolean) ?? { draft: { text, attachments: [] }, unrestored: [] },
+      ),
+    transmit: (frame) => this.link.transmit(frame),
+    send: (frame) => this.send(frame as ClientMessage),
+    resubmit: (text, id, original) => void this.submitText(text, id, original),
+    closed: () => this.disposed,
+    refusing: () => !!this.identityHold || !!this.handoffWait,
+    ready: () => this.state.status === 'authenticated' && this.ws?.readyState === WebSocket.OPEN,
+    holdFor: () =>
+      this.conversationId && !this.pendingNewConversation && !this.resumeParked && !this.link.intentional
+        ? this.conversationId
+        : null,
+  })
   /** The server session the last authenticated socket belonged to. */
   private authenticatedSessionId: string | undefined
-  private lostFrames = new LostFrames()
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
   private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
@@ -274,7 +250,13 @@ export class ConnectionManager {
   static onStatus: ((tabId: string, status: ConnectionState['status']) => void) | null = null
   static onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
 
-  private ws: WebSocket | null = null
+  /** The link's socket; assigning adopts an already open socket (handover, tests). */
+  private get ws(): WebSocket | null {
+    return this.link.socket
+  }
+  private set ws(socket: WebSocket | null) {
+    this.link.adopt(socket)
+  }
   private state: ExtendedConnectionState = { status: 'disconnected' }
   private readonly stateAuthority = randomUUID()
   private readonly stateAuthorityGeneration = CONNECTION_AUTHORITY_GENERATION
@@ -286,20 +268,7 @@ export class ConnectionManager {
   private config: ConnectionConfig
   private window: BrowserWindow
 
-  // Reconnect
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  // Heartbeat watchdog. Server sends ping every 15s; we listen for the implicit
-  // pong responses through ws.on('pong') AND for any inbound traffic. If 30s
-  // pass with neither, we tear the socket down ourselves — half-open
-  // connections (laptop suspend, VPN drop, NAT timeout) never surface a
-  // 'close' event from the OS otherwise.
   private executorAnnouncement: Promise<void> | undefined
-  private heartbeatTimer: ReturnType<typeof setInterval> | null = null
-  private lastHeartbeatAt: number = 0
-  // Session-establishment watchdog: armed after session:create/resume is sent,
-  // cleared when the server confirms (state → authenticated). See close-storm note.
-  private establishTimer: ReturnType<typeof setTimeout> | null = null
-  private establishFailures = 0
   // Ghost-resume loop breaker (see RESUME_LOOP_ALIVE_MS). Tracks when the last
   // session:created landed and how many resumes authenticated-then-died fast.
   private lastSessionCreatedAt = 0
@@ -322,18 +291,6 @@ export class ConnectionManager {
    *  explicit connect or retry. */
   private heldRefusal: string | null = null
   private identityNoticeShown = false
-  private reconnectAttempt = 0
-  // Stability gate for the backoff reset. The server confirming the session
-  // (authenticated) does NOT immediately zero reconnectAttempt — a socket that
-  // authenticates then drops seconds later (flaky prod link, a server that
-  // closes right after resume) would otherwise reset the backoff on every cycle
-  // and reconnect every base-delay (~1s), showing as a fast "Reconnecting…"
-  // blink. We only reset once the connection has STAYED authenticated for
-  // STABLE_RESET_MS; a close before then keeps the backoff escalating so a
-  // flapping link settles instead of hammering. A genuine one-off blip still
-  // recovers fast (its prior stable period already reset the counter).
-  private stabilityTimer: ReturnType<typeof setTimeout> | null = null
-  private intentionalDisconnect = false
   // True once the socket has opened at least once. A SECOND+ open is a
   // reconnect (server/container restart, network blip): we send `bridge:reconnected`
   // so the webview cleanly RE-SUBSCRIBES its event handlers (bridge-shim bumps a
@@ -719,113 +676,100 @@ export class ConnectionManager {
     if (this.disposed) return
     // A manual retry can race the backoff after close already cleared ws.
     // Retire that timer before opening a replacement, even if construction fails.
-    this.cancelReconnect()
+    this.link.cancelReconnect()
     if (this.ws) this.disconnect()
+    this.link.connect(sessionEndpoint(this.config.serverUrl))
+  }
 
-    this.intentionalDisconnect = false
-    // An explicit connect is the user's retry of a held refusal.
-    this.heldRefusal = null
-    this.setState({ status: 'connecting', transportFailure: this.state.transportFailure })
-
-    // Ensure WS protocol + idempotent `/ws/session` suffix. Stored config can
-    // already include the path (older gate modal used to write it), and
-    // appending a second copy made the socket hang in "Connecting" forever.
-    // Force `localhost` → `127.0.0.1`: on Windows `localhost` resolves to IPv6
-    // `::1` first, but a WSL/podman port-forward (wslrelay) listens on IPv4 only,
-    // so every connect wastes a dead `::1` attempt before falling back — which
-    // showed as slow connects / reconnect churn. IPv4 is direct and stable.
-    const base = this.config.serverUrl
-      .replace(/^http/, 'ws')
-      .replace(/\/+$/, '')
-      .replace(/\/ws\/session$/, '')
-      .replace(/\/\/localhost(?=[:/]|$)/i, '//127.0.0.1')
-    const wsUrl = `${base}/ws/session`
-
-    try {
-      this.ws = sessionSocket(wsUrl)
-    } catch (err) {
-      this.setState(socketError(err))
-      this.scheduleReconnect()
-      return
-    }
-
-    this.ws.on('open', () => {
-      // The server counts console output per connection.
-      this.drawnRelay.reset()
-      this.setState({ status: 'connected' })
-      this.startHeartbeat()
-      // Suppress the "Session finished" toast for the attach-replay window: the
-      // server resends cached status (possibly a stale isWorking:true) right after
-      // open, whose working→idle would otherwise fire a bogus toast on session open.
-      this.idleTracker.armSettle()
-      // A reconnect (not the first open): the server is resuming this session,
-      // but the webview's event subs may have gone stale during the drop. Send
-      // `bridge:reconnected` so it re-subscribes in place (bridge-shim's module-
-      // level handler survives the wedge; NO iframe reload). Guard on uptime:
-      // only a socket that had been open a while (a real mid-session reconnect)
-      // triggers it — a quick startup re-open is churn that would resync onto the
-      // first turn needlessly.
-      const now = Date.now()
-      const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity
-      this.lastOpenAt = now
-      const isReconnect = this.hasOpenedBefore
-      this.hasOpenedBefore = true
-      // Resync only a genuine mid-session reconnect (uptime past the grace), and
-      // at most once per debounce window so a flapping link can't storm re-subs.
-      // A suppressed resync is safe: the socket is back and streaming resumes;
-      // the last resync already re-established the subs.
-      if (
-        isReconnect &&
-        sinceLastOpen > RECONNECT_RELOAD_GRACE_MS &&
-        now - this.lastReloadAt > RECONNECT_RELOAD_DEBOUNCE_MS
-      ) {
-        this.lastReloadAt = now
-        try {
-          this.window.webContents.send('bridge:reconnected')
-        } catch {
-          /* window gone */
+  /** This tab's side of the session link. */
+  private linkHost(): LinkHost<WebSocket, ServerMessage> {
+    // The tab id is assigned after field initialisers: read it when logging.
+    const manager = this
+    return {
+      get label() {
+        return `tab ${manager.tabId}`
+      },
+      connecting: () => {
+        // An explicit connect is the user's retry of a held refusal.
+        this.heldRefusal = null
+        this.setState({ status: 'connecting', transportFailure: this.state.transportFailure })
+      },
+      unreachable: (error) => this.setState(socketError(error)),
+      opened: (sock) => this.socketOpened(sock),
+      dispatch: (msg) => this.dispatchMessage(msg),
+      // The close that follows an error owns the reconnect.
+      failed: (error) => this.setState(socketError(error)),
+      closed: (code, reason, intentional) => {
+        this.download.dispose()
+        if (this.handoffWait) {
+          this.handoffWait.finish()
+          return
         }
-      }
-      // Defer session:create/resume until the external MCP servers have settled
-      // so the CLI's initial tool set is complete (see whenExternalToolsReady).
-      // The gate is bounded and resolves instantly on a warm start / reconnect,
-      // so this never actually waits except on the first cold-launch session.
-      const sock = this.ws
-      if (sock) void this.startSession(sock)
-      if (sock) void import('../mcp/tools/shell-prewarm').then(m => {
-        if (this.ws === sock) return m.prewarmShellTools()
-      }).catch(() => {})
-    })
+        if (!intentional) this.closedByPeer(code, reason)
+        else this.setState({ status: 'disconnected' })
+      },
+      established: () => this.state.status === 'authenticated',
+      holds: () => this.reconnectHeld(),
+      retrying: ({ delay, attempt, at }) =>
+        this.setState({
+          status: 'connecting',
+          error: `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1000)}s)`,
+          // The UI counts down to this instead of reprinting the delay: the text
+          // above is already stale by the time anyone reads it, so a long backoff
+          // was indistinguishable from a stalled one.
+          nextRetryAt: at,
+          retryAttempt: attempt,
+          transportFailure: this.state.transportFailure,
+        }),
+      redial: () => {
+        if (this.config.token) this.connect()
+      },
+      // Repeated failures while RESUMING keep the stored id — the next attempt
+      // resumes it again — and only offer a fresh conversation (INC-2026-0070).
+      establishTimedOut: (failures) => {
+        this.logIdentity('establish-timeout', { count: failures })
+        if (this.conversationId && failures >= MAX_RESUME_FAILURES_BEFORE_FRESH) this.offerIdentityChoice('establish')
+      },
+      tick: () => this.announceExecutor(),
+    }
+  }
 
-    this.ws.on('message', (raw) => this.receiveFrame(raw))
-
-    this.ws.on('pong', () => {
-      this.lastHeartbeatAt = Date.now()
-    })
-    this.ws.on('ping', () => {
-      this.lastHeartbeatAt = Date.now()
-    })
-
-    this.ws.on('close', (code, reason) => {
-      this.download.dispose()
-      this.stopHeartbeat()
-      this.clearEstablishTimer() // socket gone; the next open re-arms it
-      // Dropped before proving stable → keep the escalating backoff (don't let a
-      // pending stability reset fire and restart the blink at the base delay).
-      this.clearStabilityTimer()
-      this.ws = null
-      if (this.handoffWait) { this.handoffWait.finish(); return }
-      if (!this.intentionalDisconnect) {
-        this.closedByPeer(code, reason?.toString() || '')
-      } else {
-        this.setState({ status: 'disconnected' })
-      }
-    })
-
-    this.ws.on('error', (err) => {
-      this.setState(socketError(err))
-      // The 'close' event will fire after 'error', which handles reconnect
-    })
+  private socketOpened(sock: WebSocket): void {
+    // The server counts console output per connection.
+    this.drawnRelay.reset()
+    this.setState({ status: 'connected' })
+    // Suppress the "Session finished" toast for the attach-replay window: the
+    // server resends cached status (possibly a stale isWorking:true) right after
+    // open, whose working→idle would otherwise fire a bogus toast on session open.
+    this.idleTracker.armSettle()
+    // A reconnect (not the first open): the server is resuming this session,
+    // but the webview's event subs may have gone stale during the drop. Send
+    // `bridge:reconnected` so it re-subscribes in place (bridge-shim's module-
+    // level handler survives the wedge; NO iframe reload). Guard on uptime:
+    // only a socket that had been open a while (a real mid-session reconnect)
+    // triggers it — a quick startup re-open is churn that would resync onto the
+    // first turn needlessly.
+    const now = Date.now()
+    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity
+    this.lastOpenAt = now
+    const isReconnect = this.hasOpenedBefore
+    this.hasOpenedBefore = true
+    // Resync only a genuine mid-session reconnect (uptime past the grace), and
+    // at most once per debounce window so a flapping link can't storm re-subs.
+    // A suppressed resync is safe: the socket is back and streaming resumes;
+    // the last resync already re-established the subs.
+    if (isReconnect && sinceLastOpen > RECONNECT_RELOAD_GRACE_MS && now - this.lastReloadAt > RECONNECT_RELOAD_DEBOUNCE_MS) {
+      this.lastReloadAt = now
+      try { this.window.webContents.send('bridge:reconnected') } catch { /* window gone */ }
+    }
+    // Defer session:create/resume until the external MCP servers have settled
+    // so the CLI's initial tool set is complete (see whenExternalToolsReady).
+    // The gate is bounded and resolves instantly on a warm start / reconnect,
+    // so this never actually waits except on the first cold-launch session.
+    void this.startSession(sock)
+    void import('../mcp/tools/shell-prewarm').then(m => {
+      if (this.ws === sock) return m.prewarmShellTools()
+    }).catch(() => {})
   }
 
   /** Send the initial session:create/resume once external MCP tools are ready,
@@ -834,11 +778,7 @@ export class ConnectionManager {
   private async startSession(sock: WebSocket): Promise<void> {
     const catalog = ConnectionManager.hostTools
     const discovery = catalog?.prepare()
-    try {
-      await ConnectionManager.whenExternalToolsReady?.()
-    } catch {
-      /* proceed with whatever connected */
-    }
+    try { await ConnectionManager.whenExternalToolsReady?.() } catch { /* proceed with whatever connected */ }
     if (discovery) await discovery
     if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
     // A reopened chat does not wait for the hook upload: the server shows its
@@ -872,27 +812,24 @@ export class ConnectionManager {
     const transcriptMirrorDir = cacheDir ? path.join(cacheDir, 'transcripts') : undefined
     const effort = this.unsentEffort || this.lastEffort || this.config.effort
     this.logIdentity(this.conversationId && !this.pendingNewConversation ? 'send-resume' : 'send-create')
+    const shared = {
+      ...(basePrompt ? { basePrompt } : {}),
+      ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),
+      ...(externalTools.length > 0 ? { externalTools } : {}),
+      ...(host ? { host } : {}),
+    }
+    const { token, cwd } = this.config
     if (this.conversationId && !this.pendingNewConversation) {
-      this.sendRaw({
-        type: 'session:resume',
+      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, fields: {
         workspacePermission: this.permissionMode,
         ...(effort ? { effort } : {}),
         ...(configPending ? { configPending: true as const, configOnAttach: true as const }
           : this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
-        noSpawnOnNotFound: true,
-        token: this.config.token,
-        conversationId: this.conversationId,
-        cwd: this.config.cwd,
-        cols: 120, rows: 40,
-        protocolVersion: CLIENT_STREAM_PROTOCOL,
         history: { mode: 'paged', ...(!cursor ? {} : needsPage ? { pageProof: cursor } : { cursor }) },
-        ...(basePrompt ? { basePrompt } : {}),
-        ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),
-        ...(externalTools.length > 0 ? { externalTools } : {}),
-        ...(host ? { host } : {}),
+        ...shared,
         // Hint only: the server resumes a chat on the engine of its transcript.
         ...(this.engine ? { engine: this.engine } : {}),
-      })
+      } }))
     } else {
       // Launch an empty chat on the offline selection. Sending /model later
       // would also change the CLI's default for future chats.
@@ -904,27 +841,16 @@ export class ConnectionManager {
         this.unsentPick = null
       }
       const model = this.chosenModel ?? this.pendingModel
-      this.sendRaw({
-        type: 'session:create',
+      this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.authenticatedSessionId, fields: {
         workspacePermission: this.permissionMode,
         ...(model ? { model } : {}),
         ...(effort && engine === this.engine ? { effort } : {}),
         ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
-        // One server session per tab: the server continues or ends the one this tab had.
-        ...(this.authenticatedSessionId ? { previousSessionId: this.authenticatedSessionId } : {}),
-        token: this.config.token,
-        cwd: this.config.cwd,
-        cols: 120, rows: 40,
-        protocolVersion: CLIENT_STREAM_PROTOCOL,
-        history: { mode: 'paged' },
-        ...(basePrompt ? { basePrompt } : {}),
-        ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),
-        ...(externalTools.length > 0 ? { externalTools } : {}),
-        ...(host ? { host } : {}),
+        ...shared,
         ...(engine ? { engine } : {}),
-      })
+      } }))
     }
-    this.armEstablishTimer()
+    this.link.armEstablish()
   }
 
   /** A cold start holds the CLI. A live attach requests the same upload by ID. */
@@ -969,35 +895,6 @@ export class ConnectionManager {
     this.sendRaw({ type: 'session:config-ready', attachId: wait.attachId, ...wait.result })
   }
 
-  /** Watchdog for a socket that opened but never got its session confirmed.
-   *  Tears the socket down (→ close → scheduleReconnect). Repeated failures
-   *  while RESUMING keep the stored id — the next attempt resumes it again — and
-   *  only offer the user a fresh conversation (INC-2026-0070). */
-  private armEstablishTimer(): void {
-    this.clearEstablishTimer()
-    this.establishTimer = setTimeout(() => {
-      this.establishTimer = null
-      if (this.state.status === 'authenticated') return // already established
-      this.establishFailures += 1
-      this.logIdentity('establish-timeout', { count: this.establishFailures })
-      if (this.conversationId && this.establishFailures >= MAX_RESUME_FAILURES_BEFORE_FRESH) {
-        this.offerIdentityChoice('establish')
-      }
-      try {
-        this.ws?.terminate()
-      } catch {
-        /* already gone */
-      }
-    }, SESSION_ESTABLISH_TIMEOUT_MS)
-  }
-
-  private clearEstablishTimer(): void {
-    if (this.establishTimer) {
-      clearTimeout(this.establishTimer)
-      this.establishTimer = null
-    }
-  }
-
   /** session:created arrived — mark the moment so a fast following session:exit is
    *  recognisable as a ghost-resume blink. */
   private noteSessionCreated(): void {
@@ -1019,7 +916,7 @@ export class ConnectionManager {
         this.rapidResumeExits = 0
         this.resumeParked = true
         this.logIdentity('resume-parked', { reason: 'rapid-exit' })
-        this.cancelReconnect() // an earlier exit's pending retry must not slip past the park
+        this.link.cancelReconnect() // an earlier exit's pending retry must not slip past the park
         this.offerIdentityChoice('rapid-exit')
       }
     } else {
@@ -1040,8 +937,8 @@ export class ConnectionManager {
     if (this.mirror) void this.mirror.close()
     this.mirror = null
     this.mirrorHead = null
-    this.clearEstablishTimer()
-    this.cancelReconnect()
+    this.link.clearEstablish()
+    this.link.cancelReconnect()
     this.resumeParked = true
     this.setState({
       status: 'error',
@@ -1170,10 +1067,10 @@ export class ConnectionManager {
     this.resumeParked = false
     this.heldRefusal = null
     this.endIdentityEpisode()
-    this.establishFailures = 0
+    this.link.establishFailures = 0
     this.rapidResumeExits = 0
-    this.reconnectAttempt = 0
-    this.cancelReconnect()
+    this.link.attempt = 0
+    this.link.cancelReconnect()
     if (this.ws?.readyState === WebSocket.OPEN) void this.startSession(this.ws)
     else this.reconnectNow()
   }
@@ -1184,44 +1081,19 @@ export class ConnectionManager {
     this.pendingNewConversation = false
     this.resumeParked = false
     this.endIdentityEpisode()
-    this.establishFailures = 0
+    this.link.establishFailures = 0
     this.rapidResumeExits = 0
-    this.reconnectAttempt = 0
+    this.link.attempt = 0
     this.reconnectNow()
   }
 
   private reconnectNow(): void {
-    if (this.intentionalDisconnect) return
+    if (this.link.intentional) return
     this.heldRefusal = null
-    this.cancelReconnect()
-    if (this.ws) {
-      // close → scheduleReconnect → startSession with the current identity.
-      try {
-        this.ws.terminate()
-      } catch {
-        /* already gone */
-      }
-      return
-    }
-    this.connect()
-  }
-
-  /** Arm the stability-gated backoff reset: only zero reconnectAttempt after the
-   *  connection has stayed up STABLE_RESET_MS. Cleared on close, so a socket that
-   *  drops before then keeps the escalating backoff (no fast reconnect blink). */
-  private armStabilityReset(): void {
-    this.clearStabilityTimer()
-    this.stabilityTimer = setTimeout(() => {
-      this.stabilityTimer = null
-      this.reconnectAttempt = 0
-    }, STABLE_RESET_MS)
-  }
-
-  private clearStabilityTimer(): void {
-    if (this.stabilityTimer) {
-      clearTimeout(this.stabilityTimer)
-      this.stabilityTimer = null
-    }
+    this.link.cancelReconnect()
+    // close → scheduleReconnect → startSession with the current identity.
+    if (this.ws) this.link.terminate()
+    else this.connect()
   }
 
   private announceExecutor(): void {
@@ -1257,42 +1129,6 @@ export class ConnectionManager {
       })
   }
 
-  private startHeartbeat(): void {
-    this.stopHeartbeat()
-    this.lastHeartbeatAt = Date.now()
-    this.heartbeatTimer = setInterval(() => {
-      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return
-      this.announceExecutor()
-      const elapsed = Date.now() - this.lastHeartbeatAt
-      if (elapsed > 30_000) {
-        // Two server-side ping cycles missed — socket is dead. Pull the plug
-        // ourselves so 'close' fires and the existing reconnect logic kicks
-        // in (otherwise we'd sit in OPEN-state purgatory).
-        try {
-          this.ws.terminate()
-        } catch {
-          /* ignore */
-        }
-        return
-      }
-      // Spontaneous ping from the client side too — server may have suspended
-      // its ping timer (idle path) but the OS still routes pings/pongs that
-      // prove liveness. Cheap insurance.
-      try {
-        this.ws.ping()
-      } catch {
-        /* ignore */
-      }
-    }, 15_000)
-  }
-
-  private stopHeartbeat(): void {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer)
-      this.heartbeatTimer = null
-    }
-  }
-
   /**
    * Manual Reconnect: if a live session is still open, hand off its queued
    * submissions cleanly before opening the replacement session so queued
@@ -1323,18 +1159,18 @@ export class ConnectionManager {
    */
   disconnectForRebind(): void {
     if (this.handoffWait) return
-    this.intentionalDisconnect = true
+    this.link.intentional = true
     this.hibernating = false
-    this.cancelReconnect()
+    this.link.cancelReconnect()
     if (this.ws?.readyState !== WebSocket.OPEN) {
-      this.submissions.end([], false)
+      this.desk.handoff.end([], false)
       this.disconnect({ endSession: true })
       return
     }
     const finish = (transferable?: string[], acknowledged = false) => {
       if (!this.handoffWait) return
       this.handoffWait = undefined
-      this.submissions.end(transferable ?? [], transferable !== undefined)
+      this.desk.handoff.end(transferable ?? [], transferable !== undefined)
       // An acknowledged handoff needs local cleanup only. Never send a second end.
       this.disconnect({ endSession: true, linger: false, acknowledged })
       const reconnect = this.reconnectAfterHandoff
@@ -1353,12 +1189,8 @@ export class ConnectionManager {
     this.download.dispose()
     const terminal = opts.endSession || this.disposed
     let waitingForClose = false
-    this.intentionalDisconnect = true
+    this.link.halt()
     this.hibernating = false
-    this.cancelReconnect()
-    this.stopHeartbeat()
-    this.clearEstablishTimer()
-    this.clearStabilityTimer()
 
     if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === WebSocket.OPEN) {
       let sent = true
@@ -1373,29 +1205,18 @@ export class ConnectionManager {
         const mirror = this.mirror
         const mirrorHead = this.mirrorHead
         waitingForClose = true
-        waitForSessionClosed(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg),
+        waitForSessionClosed(this.link.release()!, (msg, send) => runHookExecute({ ...ctx, send }, msg),
           (msg) => {
             const entry = msg as { type?: string; entries?: { _pos?: number; uuid?: string }[] }
             if (entry.type === 'jsonl:entries' && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead)
           }, () => { void mirror?.close() }, this.handoffWait?.sessionId)
-        this.ws = null
       }
     }
-    if (this.ws) {
-      // Remove listeners to avoid triggering reconnect on close
-      this.ws.removeAllListeners()
-      // close() на CONNECTING-сокете эмитит 'error' («WebSocket was closed
-      // before the connection was established»); после removeAllListeners его
-      // некому ловить — uncaughtException и тост «Extension crashed» на
-      // старте приложения (гонка тёплого пула). Глушим осознанно.
-      this.ws.on('error', () => {
-        /* teardown: сокет и так закрываем */
-      })
-      if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
-        this.ws.close()
-      }
-      this.ws = null
-    }
+    // The link stops hearing the socket before closing it, so its close does not
+    // reconnect. The transport keeps its own error listener: close() of a
+    // CONNECTING socket emits 'error', which must never reach the process
+    // (uncaughtException, "Extension crashed" on the warm-pool start race).
+    this.link.teardown()
 
     // A temporary disconnect still owes the renderer its final entries.
     if (this.disposed && opts.endSession) this.batcher.clear()
@@ -1419,12 +1240,12 @@ export class ConnectionManager {
       this.recentMcpCalls.clear()
       for (const id of this.pendingMcpCalls.keys()) this.abandonMcpCall(id)
     }
-    // reconnectAttempt здесь НЕ сбрасывается: connect() при живом сокете
+    // Счётчик попыток здесь НЕ сбрасывается: connect() при живом сокете
     // зовёт disconnect(), и сброс превращал backoff в вечный 1-секундный
     // цикл при «CLI умирает сразу после спавна». Сброс делают stability-
-    // таймер (armStabilityReset) и явный пользовательский disconnect
+    // таймер звена (armStability) и явный пользовательский disconnect
     // (endSession).
-    if (opts.endSession) this.reconnectAttempt = 0
+    if (opts.endSession) this.link.attempt = 0
     this.setState({ status: 'disconnected' })
   }
 
@@ -1432,8 +1253,8 @@ export class ConnectionManager {
   dispose(opts: { endSession?: boolean } = {}): void {
     if (this.disposed) return
     this.disposed = true
-    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original)
-    if (this.handoffWait) this.submissions.end([], false)
+    this.desk.returnHeld(CLOSED_WARNING)
+    if (this.handoffWait) this.desk.handoff.end([], false)
     this.commands.dispose()
     this.disconnect(opts)
     this.handoffWait = undefined
@@ -1477,7 +1298,7 @@ export class ConnectionManager {
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession(): void {
-    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE, held.original)
+    this.desk.returnHeld(RETURNED_BY_ESCAPE)
     this.send({ type: 'session:interrupt', returnQueue: true })
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
@@ -1493,7 +1314,7 @@ export class ConnectionManager {
     // contract for every engine). Expansion uses the server's current snapshot;
     // a slash message only refreshes it in the background for later commands.
     if (/^\s*\//.test(text)) this.refreshComponentsInBackground()
-    return this.submitTextNow(text, submissionId, original)
+    return this.desk.submit(text, submissionId, original)
   }
 
   private refreshComponentsInBackground(): void {
@@ -1503,112 +1324,8 @@ export class ConnectionManager {
     )
   }
 
-  private submitTextNow(text: string, submissionId?: string, original?: unknown): boolean {
-    if (this.disposed) return false
-    const reject = (): void =>
-      this.returnToComposer(
-        submissionId ?? randomUUID(),
-        text,
-        'Message not sent: the chat is reconnecting. Your text was returned to the composer.',
-        original,
-      )
-    if (this.identityHold || this.handoffWait) {
-      reject()
-      return false
-    }
-    if (this.state.status !== 'authenticated' || this.ws?.readyState !== WebSocket.OPEN) {
-      // The chat's own conversation is reconnecting (server restart, network):
-      // the message waits for it, visibly, and goes out once it is back.
-      const conversationId = this.conversationId
-      if (
-        submissionId &&
-        conversationId &&
-        !this.pendingNewConversation &&
-        !this.resumeParked &&
-        !this.intentionalDisconnect
-      ) {
-        this.outbox.hold({ id: submissionId, text, conversationId, original })
-        return true
-      }
-      reject()
-      return false
-    }
-    try {
-      this.ws.send(
-        JSON.stringify({
-          type: 'session:submitText',
-          data: text,
-          submissionId,
-          ...(original === undefined ? {} : { submissionContext: { original } }),
-        }),
-      )
-    } catch {
-      reject()
-      return false
-    }
-    if (submissionId) this.submissions.remember(submissionId, text, original)
-    return true
-  }
-
-  /** Refuse a prompt: its draft waits for a composer to claim it, and the
-   *  webview says why. */
-  private returnToComposer(id: string, text: string, warning: string, original?: unknown): void {
-    this.restores.note(id, draftOf(original) ?? { draft: { text, attachments: [] }, unrestored: [] })
-    const update: SubmissionUpdate = {
-      id,
-      text,
-      state: 'cancelled',
-      rejected: true,
-      cancelable: false,
-      retryable: false,
-      warning,
-    }
-    this.submissions.receive(update)
-    this.window.webContents.send('session:submission', this.tabId, update)
-  }
-
-  /** The chat is back: send what waited for it, in order, into the same conversation only. */
-  private flushOutbox(): void {
-    for (const held of this.outbox.take()) {
-      if (!this.identityHold && this.conversationId === held.conversationId) {
-        this.submitText(held.text, held.id, held.original)
-        if (held.action) this.submissionAction(held.id, held.action)
-      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING, held.original)
-    }
-  }
-
-  submissionAction(
-    id: string,
-    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
-    dialogEpoch?: string,
-  ): void {
-    if (this.outbox.has(id)) {
-      if (action === 'steer') this.outbox.steer(id)
-      // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
-      const held = action === 'cancel' ? this.outbox.cancel(id) : undefined
-      if (held)
-        this.window.webContents.send('session:submission', this.tabId, {
-          id,
-          text: held.text,
-          state: 'cancelled',
-          cancelable: false,
-        })
-      return
-    }
-    if (
-      action !== 'close-dialog' &&
-      action !== 'dismiss' &&
-      this.submissions.action(id, action, this.state.status === 'authenticated', (text, id, original) =>
-        this.submitText(text, id, original),
-      )
-    )
-      return
-    this.send({
-      type: 'session:submission-action',
-      id,
-      action,
-      ...(dialogEpoch ? { dialogEpoch } : {}),
-    })
+  submissionAction(id: string, action: SubmissionAction, dialogEpoch?: string): void {
+    this.desk.action(id, action, this.state.status === 'authenticated', dialogEpoch)
   }
 
   resize(cols: number, rows: number): void {
@@ -1819,7 +1536,7 @@ export class ConnectionManager {
     // `to`: one view catching up after it was hidden (BridgeHost.catchUp);
     // without it the replay goes to every view.
     const send = opts.to ?? ((channel: string, ...args: unknown[]) => this.window.webContents.send(channel, ...args))
-    this.submissions.replay()
+    this.desk.handoff.replay()
     // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
     // stale cache first and a 50ms-later batch with overlapping entries
     // second, which confuses dedup + scroll-pinning.
@@ -2125,20 +1842,13 @@ export class ConnectionManager {
   resume(conversationId: string): void {
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
     const host = this.sessionHost ??= ConnectionManager.hostTools?.current
-    this.send({
-      type: 'session:resume',
+    const { token, cwd } = this.config
+    this.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...(this.config.engine ? { engine: this.config.engine } : {}),
       ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
-      noSpawnOnNotFound: true,
-      token: this.config.token,
-      conversationId,
-      cwd: this.config.cwd,
-      cols: 120, rows: 40,
-      protocolVersion: CLIENT_STREAM_PROTOCOL,
-      history: { mode: 'paged' },
       ...(basePrompt ? { basePrompt } : {}),
       ...(host ? { host } : {}),
-    })
+    } }))
   }
 
   /** Point the mirror at this conversation's file. Cheap and idempotent — the
@@ -2301,26 +2011,9 @@ export class ConnectionManager {
       return
     }
     if (msg.type === 'session:closing') return
-    if (msg.type === 'session:submission') {
-      // A live refusal keeps its draft here before anything else forgets it:
-      // the view that sent it may no longer exist.
-      if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
-        this.restores.note(
-          msg.id,
-          draftOf(msg.restore) ??
-            draftOf(this.submissions.original(msg.id)) ?? {
-              draft: { text: String(msg.text ?? ''), attachments: [] },
-              unrestored: [],
-            },
-        )
-      if (!msg.actionRejected) this.submissions.receive(msg)
-      msg = { ...msg, retryable: false }
-      if (msg.known)
-        msg = {
-          ...msg,
-          known: [...new Set([...msg.known, ...this.submissions.tracked()])],
-        }
-    }
+    // A live refusal keeps its draft here before anything else forgets it: the
+    // view that sent it may no longer exist.
+    if (msg.type === 'session:submission') msg = this.desk.receipt(msg)
     if (msg.type === 'session:resume-not-found' || (msg.type === 'session:created' && msg.resumeNotFound)) {
       // Old servers ignored the opt-in and already spawned: end the temporary
       // CLI before exposing any authenticated state, output, or identity.
@@ -2492,17 +2185,17 @@ export class ConnectionManager {
         this.heldRefusal = error
       },
       rejectConfiguration: (error) => {
-        this.clearEstablishTimer()
+        this.link.clearEstablish()
         // Refused because this machine's own snapshot upload failed (the
         // server was restarting, the network dropped): a transient cause on
         // our side, not the user's configuration. Reconnecting uploads the
         // snapshot again and starts with the result, as Retry does, so a
         // sleeping chat does not stay on "Sending" until someone clicks it.
         if (this.hookSyncFailed) {
-          this.scheduleReconnect()
+          this.link.scheduleReconnect()
           return
         }
-        this.cancelReconnect()
+        this.link.cancelReconnect()
         this.setState({
           ...this.state,
           status: 'error',
@@ -2534,9 +2227,9 @@ export class ConnectionManager {
         }
         return this.adoptConversationId(id)
       },
-      scheduleReconnect: () => this.scheduleReconnect(),
+      scheduleReconnect: () => this.link.scheduleReconnect(),
       resetReconnectAttempt: () => {
-        this.armStabilityReset()
+        this.link.armStability()
       },
       noteSessionCreated: () => {
         this.noteSessionCreated()
@@ -2605,7 +2298,7 @@ export class ConnectionManager {
         this.lastSegmentIndex = index && this.lastSegmentIndex?.agentRows
           ? { agentRows: this.lastSegmentIndex.agentRows, ...index } : index
       },
-      isIntentionallyDisconnected: () => this.intentionalDisconnect,
+      isIntentionallyDisconnected: () => this.link.intentional,
       notifyAuthenticated: () => {
         syncWorkspacePermission(this.getSessionId(), this.permissionMode, msg => this.sendRaw(msg))
         if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
@@ -2616,11 +2309,11 @@ export class ConnectionManager {
         // one (a replaced server, an ended session) withdraws the old cards.
         // A reattach keeps them; the server offers its open ones again.
         if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId)
-        this.submissions.reattached(sameSession, (text, id, original) => this.submitText(text, id, original))
+        this.desk.reattach(sameSession)
         this.authenticatedSessionId = sessionId
-        this.submissions.resume((text, id, original) => this.submitText(text, id, original))
         if (this.selectedSubagent) this.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
-        this.flushOutbox()
+        // The chat is back: what waited goes out, in order, into the same conversation only.
+        this.desk.flush(this.identityHold ? null : this.conversationId)
         ConnectionManager.onAuthenticated?.(this)
       },
       noteUsage: (usage) => {
@@ -2780,13 +2473,7 @@ export class ConnectionManager {
   /** Whether the message was handed to an open socket of this session. */
   private trySend(msg: ClientMessage): boolean {
     if (this.identityHold && msg.type !== 'session:resume') return false
-    if (this.ws?.readyState !== WebSocket.OPEN) return false
-    try {
-      this.ws.send(JSON.stringify(msg))
-      return true
-    } catch {
-      return false
-    }
+    return this.link.send(msg)
   }
 
   private pendingDeletions = new Map<string, (result: DeletionResult) => void>()
@@ -2833,15 +2520,14 @@ export class ConnectionManager {
   /** Update internal state and notify renderer via IPC. */
   private setState(state: ExtendedConnectionState): void {
     if (this.identityHold && state.status !== 'authenticated') state = { ...state, resumeNotFound: true }
-    const refusal = stickyRefusal(this.state.refusal, state, this.intentionalDisconnect)
+    const refusal = stickyRefusal(this.state.refusal, state, this.link.intentional)
     if (refusal !== state.refusal) state = { ...state, refusal }
     if (state.inputBytes === undefined && this.state.inputBytes !== undefined) state = { ...state, inputBytes: this.state.inputBytes }
     if (state.status !== 'authenticated' || state.sessionId !== this.state.sessionId) this.stopImageProgress()
     this.state = state
     this.stateRevision++
     if (state.status === 'authenticated') {
-      this.clearEstablishTimer()
-      this.establishFailures = 0
+      this.link.confirmed()
       if (state.sessionId) {
         if (this.mcpSessionId && this.mcpSessionId !== state.sessionId) {
           for (const [id, call] of this.pendingMcpCalls) {
@@ -2870,23 +2556,6 @@ export class ConnectionManager {
     this.publishState()
   }
 
-  /** One frame of the session socket. Any message the server sent counts as
-   *  proof of life (a busy stream must not look dead between pings); a frame
-   *  that cannot be read does not. A lost event leaves this chat on a state
-   *  the server already left: it is reported without its content and the
-   *  socket is closed, so the reattach restores the session from the server. */
-  private receiveFrame(raw: { toString(): string }): void {
-    const outcome = readFrame(raw, (msg) => this.dispatchMessage(msg))
-    if (outcome.kind !== 'malformed') this.lastHeartbeatAt = Date.now()
-    if (outcome.kind === 'ok') return
-    const lost = describeLostFrame(outcome)
-    const resync = this.lostFrames.shouldResync(Date.now())
-    console.error(`[Bridge] tab ${this.tabId}: lost ${lost}${resync ? '; reattaching to restore the session' : ''}`)
-    if (!resync || this.ws?.readyState !== WebSocket.OPEN) return
-    const what = outcome.kind === 'failed' ? outcome.type : 'unreadable frame'
-    this.ws.close(1011, `Lost server event: ${what}`.slice(0, 120))
-  }
-
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
    * frame but forgot to close; the normal close path schedules reattach. */
@@ -2897,16 +2566,15 @@ export class ConnectionManager {
     // protocol promises that message; any other keeps the immediate close.
     if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === WebSocket.OPEN) {
       const ctx = this.mcpCallCtx()
-      waitForSessionClosed(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg), () => {},
-        () => this.scheduleReconnect())
-      this.ws = null
+      waitForSessionClosed(this.link.release()!, (msg, send) => runHookExecute({ ...ctx, send }, msg), () => {},
+        () => this.link.scheduleReconnect())
       return
     }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       this.ws.close(1011, 'Session error')
       return
     }
-    this.scheduleReconnect()
+    this.link.scheduleReconnect()
   }
 
   /** The socket closed without this side asking. A chat taken by another
@@ -2921,16 +2589,14 @@ export class ConnectionManager {
       closeCode: code,
       transportFailure: code === 1006 ? this.state.transportFailure : undefined,
     })
-    this.scheduleReconnect()
+    this.link.scheduleReconnect()
   }
 
-  /** Schedule reconnect with exponential backoff. 1s, 2s, 4s, 8s, 16s, 30s. */
-  private scheduleReconnect(): void {
-    if (this.intentionalDisconnect) return
-    if (this.reconnectTimer) return
+  /** Whether the next reconnect waits for the user instead of being scheduled. */
+  private reconnectHeld(): boolean {
     if (this.heldRefusal !== null) {
       this.setState({ status: 'error', error: this.heldRefusal })
-      return
+      return true
     }
     if (this.resumeParked) {
       // INC-2026-0070: repeated fast exits of the resumed CLI. Re-resuming would
@@ -2940,35 +2606,8 @@ export class ConnectionManager {
         resumeNotFound: this.identityHold !== null,
         error: 'Resume keeps failing — choose Retry or Start new conversation',
       })
-      return
+      return true
     }
-
-    const delay = Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, this.reconnectAttempt), RECONNECT_MAX_MS)
-    this.reconnectAttempt++
-
-    this.setState({
-      status: 'connecting',
-      error: `Reconnecting... (attempt ${this.reconnectAttempt}, ${Math.round(delay / 1000)}s)`,
-      // The UI counts down to this instead of reprinting the delay: the text
-      // above is already stale by the time anyone reads it, so a long backoff
-      // was indistinguishable from a stalled one.
-      nextRetryAt: Date.now() + delay,
-      retryAttempt: this.reconnectAttempt,
-      transportFailure: this.state.transportFailure,
-    })
-
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null
-      if (!this.intentionalDisconnect && this.config.token) {
-        this.connect()
-      }
-    }, delay)
-  }
-
-  private cancelReconnect(): void {
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer)
-      this.reconnectTimer = null
-    }
+    return false
   }
 }

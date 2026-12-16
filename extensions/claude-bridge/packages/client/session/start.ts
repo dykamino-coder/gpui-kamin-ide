@@ -1,0 +1,58 @@
+// The first frame of every session socket: create a chat or resume one.
+
+/** Streaming protocol this client speaks. >=1 tells the server to send
+ *  incremental `streaming:delta` frames between boundary snapshots instead of a
+ *  full snapshot every tick: O(n) bytes over a turn instead of O(n^2). */
+export const CLIENT_STREAM_PROTOCOL = 1
+
+/** Terminal size the CLI starts with; views resize it after. */
+export const START_COLUMNS = 120
+export const START_ROWS = 40
+
+export interface SessionStart {
+  token: string
+  /** Working folder of the chat; absent lets the server choose its default. */
+  cwd?: string
+  /** Resume this conversation; absent or null creates a new chat. */
+  conversationId?: string | null
+  /** The session this client had before its socket dropped. A create names it
+   *  so the server keeps one session per client: it continues that session or
+   *  ends it before starting another. Older servers ignore it. */
+  previousSessionId?: string
+  /** Further fields of the start frame (engine, model, permissions, host tools, history cursor). */
+  fields?: Record<string, unknown>
+}
+
+export type SessionStartFrame = Record<string, unknown> & {
+  type: 'session:create' | 'session:resume'
+  token: string
+  cwd?: string
+}
+
+/** `session:resume` asks the server not to start a new CLI when the stored
+ *  conversation is missing (`session:resume-not-found` instead): a silent new
+ *  chat would rebind the client to an empty conversation (INC-2026-0070). */
+export function sessionStartFrame(start: SessionStart): SessionStartFrame {
+  const common = {
+    token: start.token,
+    cwd: start.cwd,
+    cols: START_COLUMNS,
+    rows: START_ROWS,
+    protocolVersion: CLIENT_STREAM_PROTOCOL,
+    history: { mode: 'paged' },
+  }
+  return start.conversationId
+    ? {
+        type: 'session:resume',
+        ...common,
+        noSpawnOnNotFound: true,
+        conversationId: start.conversationId,
+        ...start.fields,
+      }
+    : {
+        type: 'session:create',
+        ...common,
+        ...(start.previousSessionId ? { previousSessionId: start.previousSessionId } : {}),
+        ...start.fields,
+      }
+}

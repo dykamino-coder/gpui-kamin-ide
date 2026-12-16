@@ -54483,7 +54483,6 @@ var ConnectionManager = class _ConnectionManager {
     this.stateRevision++;
     this.publishState();
   }
-  /** The one place that tells the renderer about this tab's connection state. */
   publishState(state = this.getState()) {
     this.window.webContents.send("connection-state-changed", this.tabId, state);
     _ConnectionManager.onStatus?.(this.tabId, state.status);
