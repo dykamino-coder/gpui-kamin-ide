@@ -54481,7 +54481,12 @@ var ConnectionManager = class _ConnectionManager {
     if (this.hookSyncFailed === !ready) return;
     this.hookSyncFailed = !ready;
     this.stateRevision++;
-    this.window.webContents.send("connection-state-changed", this.tabId, this.getState());
+    this.publishState();
+  }
+  /** The one place that tells the renderer about this tab's connection state. */
+  publishState(state = this.getState()) {
+    this.window.webContents.send("connection-state-changed", this.tabId, state);
+    _ConnectionManager.onStatus?.(this.tabId, state.status);
   }
   sendConfigReady() {
     const wait2 = this.configWait;
@@ -56056,9 +56061,7 @@ var ConnectionManager = class _ConnectionManager {
       }
       for (const resolve2 of this.pendingPermissions.values()) resolve2("disconnected");
     }
-    const rendererState = this.getState();
-    this.window.webContents.send("connection-state-changed", this.tabId, rendererState);
-    _ConnectionManager.onStatus?.(this.tabId, rendererState.status);
+    this.publishState();
   }
   /** One frame of the session socket. Any message the server sent counts as
    *  proof of life (a busy stream must not look dead between pings); a frame
