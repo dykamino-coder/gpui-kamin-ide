@@ -66,7 +66,7 @@ import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { TranscriptMirror } from './transcript-mirror'
-import { nextState, peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
+import { nextState, peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from '@kamin/bridge-client/host'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 
 /** How much of the local copy is painted before the network answers. The chat
@@ -102,7 +102,9 @@ import { TerminalDrawnRelay } from '@kamin/bridge-client/host'
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
 
-export type { ExtendedConnectionState, ExtendedStatus } from './connection-state'
+export type { ExtendedStatus } from '@kamin/bridge-client/host'
+/** This tab's connection state; the transport failure is an allowlisted label. */
+export type ExtendedConnectionState = HostConnectionState<NonNullable<ConnectionState['transportFailure']>>
 
 // The supervising kamin-host owns the cross-respawn generation and injects it
 // into every child. A local sequence orders replacement managers created inside

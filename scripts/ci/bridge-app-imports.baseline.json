@@ -130,7 +130,6 @@
     ["runtime","extension/src/main/ws/mcp-call-permission.ts","server/src/shared/client-tools.ts"],
     ["type-only","extension/src/main/ws/mcp-diagnostics.ts","server/src/shared/mcp-timing.ts"],
     ["type-only","extension/src/main/ws/refusal-restores.ts","webview/shared/workspace-draft.ts"],
-    ["type-only","extension/src/main/ws/session-activity.ts","webview/shared/session-activity.ts"],
     ["runtime","extension/src/main/ws/session-help-snapshots.ts","webview/shared/session-commands.ts"],
     ["test","extension/src/main/ws/streaming-cache.test.ts","workspace/src/view-outbox.ts"],
     ["runtime","extension/src/main/ws/subagent-cache.ts","server/src/shared/agent-retention.ts"],
