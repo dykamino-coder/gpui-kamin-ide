@@ -19,32 +19,10 @@ import {
   type ClaudeMode,
 } from './claude-permissions'
 import { modeChangeIdle } from './permission-modes'
+import { claudeScreenMode } from './claude-mode-indicator'
+import { warnLog } from '../logging'
 
-/** Claude Code 2.1.336 names the running mode under its editor, e.g.
- *  "⏸ manual mode on · ? for shortcuts", "⏵⏵ accept edits on (shift+tab to cycle)"
- *  (its mode table: indicator + " on"). */
-const INDICATORS: Readonly<Record<string, string>> = {
-  'manual mode': 'default',
-  'accept edits': 'acceptEdits',
-  'plan mode': 'plan',
-  'bypass permissions': 'bypassPermissions',
-  'auto mode': 'auto',
-  "don't ask": 'dontAsk',
-}
-const INDICATOR = /^\s*(?:⏸|⏵⏵)\s+(manual mode|accept edits|plan mode|bypass permissions|auto mode|don't ask) on\b/
-
-/** The mode in the service area below the editor's lower rule; nothing above
- *  it (conversation text can quote any footer). */
-export function claudeScreenMode(lines: readonly string[]): string | undefined {
-  let rule = lines.length - 1
-  while (rule >= 0 && !/^\s*─{4,}\s*$/.test(lines[rule]!)) rule--
-  if (rule < 0) return undefined
-  for (const line of lines.slice(rule + 1)) {
-    const match = INDICATOR.exec(line)
-    if (match) return INDICATORS[match[1]!]
-  }
-  return undefined
-}
+export { claudeScreenMode }
 
 /** Steps a Claude mode cycle has at most: its five modes and the step out of Don't Ask. */
 const CYCLE_PRESSES = 6
@@ -80,9 +58,13 @@ export function attachClaudeModeControl(
 function claudeModeInPlace(session: PtySession, mode: string): boolean {
   const facts = capabilitiesOf(session.engine)?.modeSwitchInPlace
   const control = controls.get(session)
-  if (!facts || !control?.current) return false
+  if (!facts || !control) return false
   const reachable = facts.always.includes(mode) || (facts.bypassLaunch.includes(mode) && claudeBypassLaunched(session))
-  return reachable && modeChangeIdle(session, true)
+  if (!reachable || !modeChangeIdle(session, true)) return false
+  // Reachable and idle, yet the screen never named a mode: say why it restarts.
+  if (!control.current)
+    warnLog('Claude mode change restarts the CLI', { session: session.id, target: mode, reason: 'no mode on screen' })
+  return !!control.current
 }
 
 /** The chat's pick, applied in the running CLI and kept for its later launches
@@ -118,10 +100,19 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
   const control = controls.get(session)
   if (!control) return false
   switching.add(session)
+  const from = control.current
   try {
     await control.change(mode, AbortSignal.timeout(8_000), CYCLE_PRESSES)
     return true
-  } catch {
+  } catch (error) {
+    // The one restart that follows is the fallback; its cause stays in the log.
+    warnLog('Claude mode change restarts the CLI', {
+      session: session.id,
+      target: mode,
+      from,
+      shown: control.current,
+      reason: error instanceof Error ? error.message : String(error),
+    })
     return false
   } finally {
     switching.delete(session)
