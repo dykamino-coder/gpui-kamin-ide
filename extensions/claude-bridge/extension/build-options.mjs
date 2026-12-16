@@ -1,7 +1,7 @@
 // Bundle the extension host for the native GPUI shell.
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { bridgeClientAlias } from "./build-packages.mjs"
+import { bridgePackageAliases } from "./build-packages.mjs"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
@@ -22,9 +22,7 @@ export const extensionBuildOptions = {
   // route reaches the shared module first. Directory aliases also cover subpaths.
   alias: {
     "@kaminide/host-compat": hostCompat,
-    "@kamin/bridge-submissions": path.resolve(dir, "../packages/submission-contract"),
-    "@kamin/bridge-elicitation": path.resolve(dir, "../packages/elicitation-contract"),
-    ...bridgeClientAlias(dir),
+    ...bridgePackageAliases(dir),
   },
   logLevel: "info",
 }

@@ -1,4 +1,5 @@
 import { fixtureTemp } from './temp-env.js'
+import { homeEnvironment } from '../../../packages/test-support/home-env.mjs'
 import { endProcessTreeSync } from '../../../server/src/shared/process-tree.js'
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
@@ -14,7 +15,7 @@ export async function startRuntimeProcess(root: string, tmp: string, home: strin
     cwd: tmp, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: { PATH: mode === 'slow-search' ? tmp : process.env.PATH, PATHEXT: process.env.PATHEXT, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec,
       ProgramFiles: process.env.ProgramFiles, CLAUDE_CODE_GIT_BASH_PATH: process.env.CLAUDE_CODE_GIT_BASH_PATH,
-      HOME: home, USERPROFILE: home, ...fixtureTemp(tmp),
+      ...homeEnvironment(home), ...fixtureTemp(tmp),
       KAMIN_SEARCH_PATH: searchPath, KAMIN_JOBRUN_EXE: jobRunner,
       KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' },
   })

@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 export async function removeSessionHome(home: string): Promise<void> {
   if (
     path.dirname(home) !== path.resolve(tmpdir()) ||
-    !/^(?:codex|switch|agy)-e2e-[a-zA-Z0-9]{6}$/.test(path.basename(home))
+    !/^(?:(?:codex|switch|agy)-e2e-|s-)[a-zA-Z0-9]{6}$/.test(path.basename(home))
   )
     throw new Error('Unexpected session fixture directory')
   const deadline = performance.now() + 4000
