@@ -7,7 +7,7 @@ vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
 import { ConnectionManager } from './connection-manager'
-import { DRAWN_REPORT_STEP } from './terminal-drawn-relay'
+import { DRAWN_REPORT_STEP } from '@kamin/bridge-client/host'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 

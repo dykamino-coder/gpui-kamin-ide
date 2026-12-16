@@ -6,10 +6,27 @@ declare function setTimeout(callback: () => void, ms?: number): unknown
 declare function clearTimeout(handle: unknown): void
 declare function setInterval(callback: () => void, ms?: number): unknown
 declare function clearInterval(handle: unknown): void
+declare function queueMicrotask(callback: () => void): void
+declare const performance: { now(): number }
+declare class AbortController {
+  readonly signal: {
+    readonly aborted: boolean
+    addEventListener(type: 'abort', listener: () => void, options?: { once?: boolean }): void
+    removeEventListener(type: 'abort', listener: () => void): void
+  }
+  abort(): void
+}
 declare const console: {
   error(...data: unknown[]): void
   warn(...data: unknown[]): void
   log(...data: unknown[]): void
+}
+declare class URL {
+  constructor(url: string, base?: string)
+  readonly protocol: string
+}
+declare class TextEncoder {
+  encode(input?: string): Uint8Array
 }
 declare class TextDecoder {
   decode(input?: ArrayBuffer | ArrayBufferView): string

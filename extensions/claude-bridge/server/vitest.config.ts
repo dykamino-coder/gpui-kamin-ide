@@ -15,6 +15,8 @@ export default defineConfig({
         new URL('../packages/submission-contract/fixtures.ts', import.meta.url),
       ),
       '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
+      '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
+      '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
       '@kamin/bridge-client': fileURLToPath(new URL('../packages/client/index.ts', import.meta.url)),
     },
   },

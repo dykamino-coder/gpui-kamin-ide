@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { SessionIdleTracker } from './session-idle-tracker'
+import { SessionIdleTracker } from '@kamin/bridge-client/host'
 
 /**
  * BR-23: «Session finished» повторялся несколько раз за один виток.
