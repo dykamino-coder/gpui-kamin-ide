@@ -238,7 +238,6 @@ const deletingConversations = new Set<string>()
 /** Conversations a createSession is opening (until it returns), with a count. */
 const openingConversations = new Map<string, number>()
 /** Whether a createSession is opening this conversation right now. */
-/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function isConversationOpening(tokenId: string, conversationId: string): boolean {
   return openingConversations.has(conversationKey(tokenId, conversationId))
 }
@@ -916,7 +915,6 @@ const RESTORE_ATTEMPTS = 3
 const RESTORE_RETRY_MS = 250
 
 /** Restart a session with a new effort level, resuming its conversation. */
-/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export async function restartWithEffort(
   sessionId: string,
   effort: string,

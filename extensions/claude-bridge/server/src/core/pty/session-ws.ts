@@ -54,7 +54,7 @@ function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDis
 
 /** A queued message the leaving CLI had taken but not confirmed when the chat
  *  moved to the other engine: it is not sent on, the user decides. */
-export const SWITCH_RETURNED_WARNING =
+const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
 
