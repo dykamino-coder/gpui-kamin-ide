@@ -49364,8 +49364,10 @@ var RECONNECT_MULTIPLIER = 2;
 var RECONNECT_JITTER = 0.5;
 var STABLE_RESET_MS = 1e4;
 var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
-var HEARTBEAT_INTERVAL_MS = 15e3;
-var HEARTBEAT_DEAD_MS = 3e4;
+var HEARTBEAT_INTERVAL_MS = 1e4;
+var HEARTBEAT_DEAD_MS = 25e3;
+var PING_FRAME = { type: "session:ping" };
+var PONG_TYPE = "session:pong";
 function reconnectStep(attempt) {
   if (attempt <= 0) return RECONNECT_FIRST_MS;
   return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS);
@@ -49383,6 +49385,62 @@ function stickyRefusal(previous, next, intentional) {
   if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
   return previous;
 }
+
+// ../packages/client/transport/socket.ts
+var SOCKET_CONNECTING = 0;
+var SOCKET_OPEN = 1;
+
+// ../packages/client/transport/liveness.ts
+var Liveness = class {
+  constructor(timing = { intervalMs: HEARTBEAT_INTERVAL_MS, deadMs: HEARTBEAT_DEAD_MS }) {
+    this.timing = timing;
+  }
+  timing;
+  /** Last proof of life: a readable frame, a pong, a protocol ping or pong. */
+  lastHeardAt = 0;
+  timer = null;
+  /** The server of this socket answers `session:ping`: it sent a pong. */
+  answersPing = false;
+  /** A socket opened: watch it, and ask once whether its server answers pings. */
+  start(watch) {
+    this.stop();
+    this.answersPing = false;
+    this.heard();
+    this.timer = setInterval(() => this.check(watch), this.timing.intervalMs);
+    watch.send(PING_FRAME);
+  }
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+  heard() {
+    this.lastHeardAt = Date.now();
+  }
+  /** True when `type` is the pong this watch asked for (not the owner's business). */
+  pong(type) {
+    if (type !== PONG_TYPE) return false;
+    this.answersPing = true;
+    return true;
+  }
+  check(watch) {
+    const socket = watch.socket();
+    if (!socket || socket.readyState !== SOCKET_OPEN) return;
+    watch.tick?.();
+    if (!this.answersPing && !socket.ping) return;
+    const quiet = Date.now() - this.lastHeardAt;
+    if (quiet > this.timing.deadMs) {
+      watch.dead();
+      return;
+    }
+    if (quiet < this.timing.intervalMs / 2) return;
+    if (this.answersPing) watch.send(PING_FRAME);
+    else
+      try {
+        socket.ping();
+      } catch {
+      }
+  }
+};
 
 // ../packages/client/transport/schedule.ts
 var ReconnectSchedule = class {
@@ -49435,15 +49493,12 @@ var ReconnectSchedule = class {
   }
 };
 
-// ../packages/client/transport/socket.ts
-var SOCKET_CONNECTING = 0;
-var SOCKET_OPEN = 1;
-
 // ../packages/client/transport/link.ts
 var SessionLink = class {
-  constructor(factory, host) {
+  constructor(factory, host, timing) {
     this.factory = factory;
     this.host = host;
+    this.liveness = new Liveness(timing);
   }
   factory;
   host;
@@ -49453,15 +49508,21 @@ var SessionLink = class {
   intentional = false;
   /** Consecutive sessions not confirmed in time. */
   establishFailures = 0;
-  /** Last proof of life: a protocol ping/pong or any readable frame. */
-  lastHeartbeatAt = 0;
   establishTimer = null;
   /** The shared reconnect policy (backoff, stability reset). */
   retry = new ReconnectSchedule();
-  heartbeatTimer = null;
+  /** Liveness of the owned socket (application ping, protocol ping fallback). */
+  liveness;
   /** Events of the owned socket go to `to`; a released socket is no longer heard. */
   route = null;
   lostFrames = new LostFrames();
+  /** Last proof of life of the owned socket. */
+  get lastHeartbeatAt() {
+    return this.liveness.lastHeardAt;
+  }
+  set lastHeartbeatAt(at) {
+    this.liveness.lastHeardAt = at;
+  }
   get open() {
     return this.socket?.readyState === SOCKET_OPEN;
   }
@@ -49500,13 +49561,16 @@ var SessionLink = class {
     this.route = route2;
     route2.to = {
       open: () => {
-        this.startHeartbeat();
         this.host.opened(socket);
+        this.liveness.start({
+          socket: () => this.socket,
+          send: (frame) => this.send(frame),
+          tick: () => this.host.tick?.(),
+          dead: () => this.terminate()
+        });
       },
       message: (raw) => this.receive(raw),
-      alive: () => {
-        this.lastHeartbeatAt = Date.now();
-      },
+      alive: () => this.liveness.heard(),
       close: (code, reason) => this.closed(code, reason),
       error: (error) => this.host.failed(error)
     };
@@ -49527,7 +49591,7 @@ var SessionLink = class {
   halt() {
     this.intentional = true;
     this.cancelReconnect();
-    this.stopHeartbeat();
+    this.liveness.stop();
     this.clearEstablish();
     this.retry.clearStability();
   }
@@ -49566,8 +49630,8 @@ var SessionLink = class {
    *  session on a state the server already left: it is reported without its
    *  content and the socket is closed, so the reattach restores the session. */
   receive(raw) {
-    const outcome = readFrame(raw, (msg) => this.host.dispatch(msg));
-    if (outcome.kind !== "malformed") this.lastHeartbeatAt = Date.now();
+    const outcome = readFrame(raw, (msg) => this.deliver(msg));
+    if (outcome.kind !== "malformed") this.liveness.heard();
     if (outcome.kind === "ok") return;
     const lost = describeLostFrame(outcome);
     const resync = this.lostFrames.shouldResync(Date.now());
@@ -49575,6 +49639,10 @@ var SessionLink = class {
     if (!resync || this.socket?.readyState !== SOCKET_OPEN) return;
     const what = outcome.kind === "failed" ? outcome.type : "unreadable frame";
     this.socket.close(1011, `Lost server event: ${what}`.slice(0, 120));
+  }
+  /** A pong is the link's own business; everything else goes to the owner. */
+  deliver(msg) {
+    if (!this.liveness.pong(msg.type)) this.host.dispatch(msg);
   }
   /** Watchdog for a socket that opened but never got its session confirmed. */
   armEstablish() {
@@ -49615,34 +49683,12 @@ var SessionLink = class {
     this.retry.cancel();
   }
   closed(code, reason) {
-    this.stopHeartbeat();
+    this.liveness.stop();
     this.clearEstablish();
     this.retry.clearStability();
     this.socket = null;
     this.route = null;
     this.host.closed(code, reason, this.intentional);
-  }
-  startHeartbeat() {
-    this.stopHeartbeat();
-    this.lastHeartbeatAt = Date.now();
-    this.heartbeatTimer = setInterval(() => {
-      const socket = this.socket;
-      if (!socket || socket.readyState !== SOCKET_OPEN) return;
-      this.host.tick?.();
-      if (!socket.ping) return;
-      if (Date.now() - this.lastHeartbeatAt > HEARTBEAT_DEAD_MS) {
-        this.terminate();
-        return;
-      }
-      try {
-        socket.ping();
-      } catch {
-      }
-    }, HEARTBEAT_INTERVAL_MS);
-  }
-  stopHeartbeat() {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    this.heartbeatTimer = null;
   }
 };
 
@@ -53322,7 +53368,7 @@ function recordRendererSample(raw, now = Date.now()) {
   }
   emit(record2);
 }
-function installIncidentDiagnostics(logDir, subscribe2) {
+function installIncidentDiagnostics(logDir, subscribe) {
   if (installed) return;
   installed = true;
   dropMarked = false;
@@ -53335,7 +53381,7 @@ function installIncidentDiagnostics(logDir, subscribe2) {
     });
   } catch {
   }
-  subscribe2((sample) => recordRendererSample(sample));
+  subscribe((sample) => recordRendererSample(sample));
 }
 
 // src/shared/chat-stored-entries.ts
