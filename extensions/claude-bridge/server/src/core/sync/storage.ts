@@ -203,3 +203,21 @@ export function getProjectSyncDir(hash: string, projectPath: string): string {
   if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
   return recoverSnapshot(path.join(resolveSyncBase(), 'projects', hash, projectHash(projectPath)))
 }
+
+// The owner's choice not to upload a home folder. Turning synchronisation off
+// removes the token's snapshots (snapshot-removal.ts) and records the choice,
+// so a missing snapshot reads as "start from the server's defaults" rather
+// than as a failed or lost upload. The next user upload (synchronisation on
+// again) recreates the user snapshot, which ends the choice.
+const syncOffMarker = (hash: string) => path.join(resolveSyncBase(), 'sync-off', hash)
+
+export function recordSyncOff(hash: string): void {
+  if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
+  fs.mkdirSync(path.dirname(syncOffMarker(hash)), { recursive: true })
+  fs.writeFileSync(syncOffMarker(hash), '')
+}
+
+/** True while the owner keeps synchronisation off: no snapshot is expected. */
+export function syncTurnedOff(hash: string | undefined): boolean {
+  return !!hash && fs.existsSync(syncOffMarker(hash)) && !fs.existsSync(getUserSyncDir(hash))
+}

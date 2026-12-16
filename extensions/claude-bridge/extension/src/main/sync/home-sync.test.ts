@@ -99,7 +99,7 @@ it('leaves the categories that are off out of user and project uploads, replacin
   }
 })
 
-it('turned off: removes the server copy once and no upload path sends anything', async () => {
+it('turned off: no files are sent, and the user scope keeps the server without a copy', async () => {
   const view = await setHomeSync({ enabled: false })
   expect(view).toMatchObject({ enabled: false, server: 'bridge.example:8443' })
   expect(requests).toEqual([{ url: base, method: 'DELETE' }])
@@ -107,12 +107,15 @@ it('turned off: removes the server copy once and no upload path sends anything',
   const project = await syncProjectData('wss://bridge.example:8443', 'secret', path.join(root, 'project'), { force: true })
   expect(user).toEqual({ ok: true, skipped: true })
   expect(project).toEqual({ ok: true, skipped: true })
+  expect(requests).toEqual([{ url: base, method: 'DELETE' }, { url: base, method: 'DELETE' }])
+  // A chat connecting within the minute does not repeat it.
+  expect(await syncUserData('wss://bridge.example:8443', 'secret')).toEqual({ ok: true, skipped: true })
   await setHomeSync({ enabled: false })
-  expect(requests).toHaveLength(1)
+  expect(requests).toHaveLength(2)
   expect(notices.showInformationMessage).not.toHaveBeenCalled()
 
   await setHomeSync({ enabled: true })
-  expect(requests.slice(1).map(request => request.method)).toEqual(['POST', 'POST'])
+  expect(requests.slice(2).map(request => request.method)).toEqual(['POST', 'POST'])
 })
 
 it('no upload under way when sync is turned off lands after the removal', async () => {
@@ -121,7 +124,7 @@ it('no upload under way when sync is turned off lands after the removal', async 
   await uploading
   expect(homeSyncView().enabled).toBe(false)
   expect(requests.at(-1)?.method).toBe('DELETE')
-  expect(requests.filter(request => request.method === 'DELETE')).toHaveLength(1)
+  expect(requests.some(request => request.method === 'POST')).toBe(false)
 })
 
 it('keeps the choice in the client storage across restarts', async () => {
@@ -139,7 +142,11 @@ it('a workspace container uploading to its own server tells nobody, and the choi
   status = 500
   await syncUserData('wss://bridge.example:8443', 'secret', { force: true })
   await setHomeSync({ enabled: false })
-  expect(await syncUserData('wss://bridge.example:8443', 'secret', { force: true })).toEqual({ ok: true, skipped: true })
+  // The removal failed: a chat start sees a failed synchronisation, not a silent copy.
+  expect(await syncUserData('wss://bridge.example:8443', 'secret', { force: true })).toMatchObject({ ok: false })
+  status = 200
+  expect(await syncUserData('wss://bridge.example:8443', 'secret')).toEqual({ ok: true, skipped: true })
+  expect(requests.at(-1)).toEqual({ url: base, method: 'DELETE' })
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(notices.showInformationMessage).not.toHaveBeenCalled()
   expect(notices.showWarningMessage).not.toHaveBeenCalled()
