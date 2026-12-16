@@ -14,7 +14,8 @@ export class SessionConversation {
 
   constructor(
     id: string | null,
-    private readonly reopen: () => void,
+    /** Start again: `fresh` for a new conversation, else resume this one. */
+    private readonly reopen: (fresh: boolean) => void,
   ) {
     this.identity = new ConversationIdentity(id)
   }
@@ -25,12 +26,12 @@ export class SessionConversation {
   }
   /** Leave the stored conversation for a new one (after a refusal to resume or a park). */
   startNew(): void {
-    if (this.identity.startNew()) this.reopen()
+    if (this.identity.startNew()) this.reopen(true)
   }
   /** Resume the stored conversation again (after the session parked). */
   retry(): void {
     this.identity.retry()
-    this.reopen()
+    this.reopen(false)
   }
 
   /** The first frame of a session socket: resume the bound conversation, or

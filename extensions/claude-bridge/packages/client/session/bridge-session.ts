@@ -6,15 +6,15 @@ import { sessionEndpoint } from '../transport/endpoint.js'
 import type { ServerFrame } from '../transport/frames.js'
 import { SessionLink } from '../transport/link.js'
 import type { LinkHost } from '../transport/link-host.js'
-import { SESSION_TAKEN_CLOSE_CODE, SESSION_TAKEN_NOTICE } from '../transport/policy.js'
 import { webSocketFactory, type SessionSocket } from '../transport/socket.js'
 import { SubmissionDesk, type DeskHost, type ReceiptFrame, type SubmissionAction } from './desk.js'
 import { CLOSED_WARNING } from './outbox.js'
 import type { BridgeSessionOptions, SessionState } from './session-types.js'
 import { SessionConversation } from './session-conversation.js'
+import { NOT_FOUND_NOTICE, retryingState, SessionGate } from './session-gate.js'
 import { SessionHistory } from './session-history.js'
 import { answerToolCall } from './tool-call.js'
-import { Channel, describe, newId, untilFinal, untilState, type Unsubscribe } from './util.js'
+import { Channel, describe, newId, reportListenerError, untilFinal, type Unsubscribe } from './util.js'
 
 export class BridgeSession {
   private readonly link: SessionLink<SessionSocket>
@@ -25,17 +25,19 @@ export class BridgeSession {
   readonly conversation: SessionConversation
   private current: SessionState = { status: 'disconnected' }
   private lastSessionId: string | undefined
-  private heldError: string | null = null
+  private readonly gate = new SessionGate()
   private ended = false
-  private readonly states = new Channel<SessionState>()
-  private readonly receipts = new Channel<SubmissionUpdate>()
-  private readonly frames = new Channel<ServerFrame>()
+  private token: string
+  // A listener that throws is reported here; the session's own work goes on.
+  private readonly faults = new Channel<unknown>(() => {})
+  private readonly fault = (error: unknown) => (this.faults.size ? this.faults.emit(error) : reportListenerError(error))
+  private readonly states = new Channel<SessionState>(this.fault)
+  private readonly receipts = new Channel<SubmissionUpdate>(this.fault)
+  private readonly frames = new Channel<ServerFrame>(this.fault)
 
   constructor(private readonly options: BridgeSessionOptions) {
-    this.conversation = new SessionConversation(options.conversationId ?? null, () => {
-      this.link.establishFailures = this.link.attempt = 0
-      this.connect()
-    })
+    this.token = options.token
+    this.conversation = new SessionConversation(options.conversationId ?? null, (fresh) => this.reopen(fresh))
     const host: LinkHost<SessionSocket> = {
       label: options.label ?? 'session',
       connecting: () => this.setState({ status: 'connecting' }),
@@ -43,13 +45,18 @@ export class BridgeSession {
       opened: () => this.opened(),
       dispatch: (frame) => this.dispatch(frame),
       failed: (error) => this.setState({ ...this.current, status: 'error', error: describe(error) }),
-      closed: (code, reason, intentional) => this.closed(code, reason, intentional),
-      established: () => this.current.status === 'authenticated',
-      holds: () => this.holds(),
-      retrying: ({ delay, attempt, at }) => {
-        const error = `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1000)}s)`
-        this.setState({ status: 'connecting', error, nextRetryAt: at, retryAttempt: attempt })
+      closed: (code, reason, intentional) => {
+        const next = intentional ? { state: { status: 'disconnected' as const }, retry: false } : this.gate.closed(code, reason)
+        this.setState(next.state)
+        if (next.retry) this.link.scheduleReconnect()
       },
+      established: () => this.current.status === 'authenticated',
+      holds: () => {
+        const held = this.gate.holding()
+        if (held) this.setState(held)
+        return held !== null
+      },
+      retrying: (plan) => this.setState(retryingState(plan)),
       redial: () => this.connect(),
       // Reconnect goes on resuming; the shell sees the hint and may leave the conversation.
       establishTimedOut: (failures) => {
@@ -57,7 +64,7 @@ export class BridgeSession {
         if (hint) this.setState({ ...this.current, error: hint })
       },
     }
-    this.link = new SessionLink(options.socket ?? webSocketFactory(), host)
+    this.link = new SessionLink(options.socket ?? webSocketFactory(), host, options.heartbeat)
     const desk: DeskHost = {
       emit: (update) => this.receipts.emit(update),
       keep: () => {}, // the returned row carries the text; this client keeps no composer
@@ -70,7 +77,7 @@ export class BridgeSession {
       holdFor: () => this.conversation.identity.holdFor(this.link.intentional),
     }
     this.desk = new SubmissionDesk(desk)
-    this.history = new SessionHistory((frame) => this.link.send(frame))
+    this.history = new SessionHistory((frame) => this.link.send(frame), this.fault)
   }
 
   get state(): SessionState {
@@ -91,23 +98,22 @@ export class BridgeSession {
       this.link.halt()
       this.link.teardown()
     }
-    this.heldError = null
+    this.gate.clear()
     this.link.connect(sessionEndpoint(this.options.serverUrl))
+  }
+
+  /** Connect again with a new token (after the server refused the last one). */
+  reauthenticate(token: string): void {
+    this.token = token
+    this.link.attempt = 0
+    this.connect()
   }
 
   /** Resolves when the server confirmed the session; rejects on a refusal that
    *  would repeat, on close() or after `timeoutMs`. */
   ready(timeoutMs = 30_000): Promise<{ sessionId: string }> {
-    return untilState<SessionState, { sessionId: string }>({
-      current: () => this.current,
-      subscribe: (listener) => this.onState(listener),
-      timeoutMs,
-      what: 'session',
-      accept: (state) => (state.status === 'authenticated' && state.sessionId ? { sessionId: state.sessionId } : undefined),
-      // A refusal that would repeat, or close(): waiting longer cannot help.
-      hopeless: (state) => this.ended || (state.status === 'error' && this.heldError !== null),
-      reason: (state) => state.error,
-    })
+    const session = { current: () => this.current, ended: () => this.ended, onState: this.onState.bind(this) }
+    return this.gate.ready(session, timeoutMs)
   }
 
   /** Send one message. Returns its id, or null when it was returned at once
@@ -164,10 +170,14 @@ export class BridgeSession {
   onMessage(listener: (frame: ServerFrame) => void): Unsubscribe {
     return this.frames.on(listener)
   }
+  /** Errors thrown by this session's listeners (else they go to console.error). */
+  onListenerError(listener: (error: unknown) => void): Unsubscribe {
+    return this.faults.on(listener)
+  }
 
   private opened(): void {
     this.setState({ status: 'connected' })
-    this.link.send(this.conversation.startFrame(this.options, this.lastSessionId))
+    this.link.send(this.conversation.startFrame({ ...this.options, token: this.token }, this.lastSessionId))
     this.link.armEstablish()
   }
 
@@ -200,15 +210,14 @@ export class BridgeSession {
     } else if (frame.type === 'session:submission') {
       shown = this.desk.receipt(frame as unknown as ReceiptFrame) as unknown as ServerFrame
       this.receipts.emit(shown as unknown as SubmissionUpdate)
-    } else if (frame.type === 'session:exit') {
-      // One fast resumed exit too many parks the session until the shell chooses.
+    } else if (frame.type === 'session:exit' && this.sessionId && (frame.sessionId ?? this.sessionId) === this.sessionId) {
+      // Not a session this socket replaced. One fast resumed exit too many parks until the shell chooses.
       const parked = this.conversation.exited()
       if (parked) this.link.cancelReconnect() // an earlier exit's retry must not slip past the park
-      this.heldError = parked ?? this.heldError
-      this.setState(parked ? { status: 'error', error: parked } : { status: 'disconnected' })
+      this.setState(parked ? this.gate.hold(parked, 'parked') : { status: 'disconnected' })
       if (!parked) this.link.scheduleReconnect()
     } else if (frame.type === 'session:error' && frame.fatal !== false) {
-      if (frame.retry === false) this.heldError = String(frame.error)
+      if (frame.retry === false) this.gate.hold(String(frame.error), 'rejected')
       this.setState({ ...this.current, status: 'error', error: String(frame.error) })
       this.link.socket?.close(1011, 'Session error')
     } else if (frame.type === 'mcp:call') void answerToolCall(frame, this.options.toolCall, (reply) => this.link.send(reply))
@@ -216,28 +225,22 @@ export class BridgeSession {
     this.frames.emit(shown)
   }
 
+  /** Leave (`fresh`) or retry the conversation. An open socket carries the start (the server ends its
+   *  session first); a create naming the old session would continue it, so a new conversation does not. */
+  private reopen(fresh: boolean): void {
+    this.link.establishFailures = this.link.attempt = 0
+    this.gate.clear()
+    this.link.cancelReconnect()
+    if (this.link.open) return this.opened()
+    if (fresh) this.lastSessionId = undefined
+    this.connect()
+  }
+
   private notFound(): void {
     this.conversation.identity.notFound()
-    this.heldError = 'The conversation to resume was not found on the server'
     this.link.cancelReconnect()
     this.link.clearEstablish()
-    this.setState({ status: 'error', error: this.heldError })
-  }
-
-  private closed(code: number, reason: string, intentional: boolean): void {
-    if (intentional) {
-      this.setState({ status: 'disconnected' })
-      return
-    }
-    if (code === SESSION_TAKEN_CLOSE_CODE) this.heldError = SESSION_TAKEN_NOTICE
-    this.setState({ status: 'disconnected', closeCode: code, error: reason ? `Connection closed (code ${code})` : undefined })
-    this.link.scheduleReconnect()
-  }
-
-  private holds(): boolean {
-    if (this.heldError === null) return false
-    this.setState({ status: 'error', error: this.heldError })
-    return true
+    this.setState(this.gate.hold(NOT_FOUND_NOTICE, 'not-found'))
   }
 
   private setState(state: SessionState): void {

@@ -33,6 +33,7 @@ describe('@kamin/bridge-client examples', () => {
     expect(run.sessions[1]).toBe(run.sessions[0])
     expect(run.sessions[2]).not.toBe(run.sessions[0])
     expect(run.afterStartNew).not.toBe(run.conversationId)
+    expect(run.listenerErrors).toEqual([])
     expect(run.statuses).toEqual([
       'connecting',
       'connected',
@@ -41,8 +42,8 @@ describe('@kamin/bridge-client examples', () => {
       'connecting',
       'connected',
       'authenticated',
-      // startNew() replaces the socket on purpose: straight to connecting.
-      'connecting',
+      // startNew() starts the new conversation on the open socket; the server
+      // ends the session it had there (its exit is not this client's loss).
       'connected',
       'authenticated',
       'disconnected',

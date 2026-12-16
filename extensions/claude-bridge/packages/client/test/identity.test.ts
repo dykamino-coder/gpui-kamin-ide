@@ -104,10 +104,30 @@ it('BridgeSession runs the same rules: acks, ignores a stale id, parks and start
   }
   vi.advanceTimersByTime(60_000)
   expect(chat.state).toMatchObject({ status: 'error', error: expect.stringContaining('keeps failing') })
+  // The open socket carries the create: the server ends the session it had there.
+  const sockets = net.sockets.length
   chat.conversation.startNew()
-  net.latest().open()
-  expect(net.latest().last('session:create')).toBeDefined()
+  expect(net.sockets).toHaveLength(sockets)
+  expect(net.latest().last('session:create')).toMatchObject({ previousSessionId: `s${MAX_RESUME_FAILURES_BEFORE_FRESH + 1}` })
+  // That ended session's exit is not this client's loss.
+  net.latest().frame({ type: 'session:exit', code: 0, sessionId: `s${MAX_RESUME_FAILURES_BEFORE_FRESH + 1}` })
+  expect(chat.state.status).toBe('connected')
   net.latest().frame({ type: 'session:created', sessionId: 's9' })
   expect(chat.conversationId).toBeNull()
+  expect(chat.state).toEqual({ status: 'authenticated', sessionId: 's9' })
+  chat.close()
+})
+
+it('a new conversation on a new socket does not name the old session (the server would continue it)', () => {
+  const net = fakeSockets()
+  const chat = new BridgeSession({ serverUrl: 'http://h', token: 't', conversationId: 'A', socket: net.factory })
+  chat.connect()
+  net.latest().open()
+  net.latest().frame({ type: 'session:created', sessionId: 's1', resumeNotFound: true })
+  net.latest().drop()
+  chat.conversation.startNew()
+  net.latest().open()
+  expect(net.latest().sent[0]).toMatchObject({ type: 'session:create' })
+  expect(net.latest().sent[0]).not.toHaveProperty('previousSessionId')
   chat.close()
 })

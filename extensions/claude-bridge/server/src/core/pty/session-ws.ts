@@ -631,6 +631,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         )
         return
       }
+      // The client's liveness probe: answered at once, never behind a start,
+      // a wake or a switch, and it never wakes a sleeping chat.
+      if (msg.type === 'session:ping') {
+        ws.send(JSON.stringify({ type: 'session:pong' }))
+        return
+      }
       // In arrival order: an answer meant for an earlier resume is void, one
       // that comes while this resume awaits its token is kept.
       if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()

@@ -20,7 +20,8 @@ export {
   type IdentityRecord,
   type IdentityStamp,
 } from './session/identity.js'
-export type { BridgeSessionOptions, SessionState, SessionStatus } from './session/session-types.js'
+export type { BridgeSessionOptions, SessionRefusal, SessionState, SessionStatus } from './session/session-types.js'
+export { INVALID_TOKEN_NOTICE, NOT_FOUND_NOTICE } from './session/session-gate.js'
 export type { Unsubscribe } from './session/util.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
@@ -56,6 +57,10 @@ export {
   SESSION_TAKEN_CLOSE_CODE,
   SESSION_TAKEN_NOTICE,
   SESSION_ESTABLISH_TIMEOUT_MS,
+  HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_DEAD_MS,
+  PING_FRAME,
+  PONG_TYPE,
   SOCKET_OPEN_TIMEOUT_MS,
   STABLE_RESET_MS,
   RECONNECT_BASE_MS,

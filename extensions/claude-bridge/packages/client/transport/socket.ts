@@ -14,7 +14,8 @@ export interface SessionSocket {
   /** Drop the connection without the closing handshake (a half-open link never answers it). */
   terminate?(): void
   /** Protocol ping. Only a transport that also reports pings and pongs through
-   *  `SocketListener.alive` has it; the link's liveness watchdog runs only then. */
+   *  `SocketListener.alive` has it; the link uses it only against a server that
+   *  does not answer the application ping. */
   ping?(): void
   /** Stop reporting events (the socket may still be closing): a socket that
    *  outlives its owner retains nothing of it. */
@@ -68,8 +69,8 @@ function text(data: unknown): string | null {
 }
 
 /** Sockets from the standard WebSocket (the global one unless `Ctor` is given).
- *  It cannot see protocol pings, so a half-open link is noticed by the operating
- *  system or the server's close, not by the link's watchdog. */
+ *  It cannot see protocol pings; the link's application ping (`session:ping`)
+ *  proves it alive or dead instead. */
 export function webSocketFactory(Ctor?: WebSocketConstructor): SocketFactory {
   return webSocketPort((url) => {
     const Impl = Ctor ?? (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket
@@ -109,7 +110,19 @@ export function webSocketPort(create: (url: string) => WebSocketLike): SocketFac
           ws.close()
         }
       },
-      terminate: () => ws.close(),
+      // A dead link never answers the closing handshake, and the standard
+      // WebSocket would report the close only when it gives up on it: report
+      // the loss now and stop hearing the socket.
+      terminate() {
+        if (ws.readyState === 3) return
+        try {
+          ws.close()
+        } catch {
+          /* already closing */
+        }
+        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
+        listener.close(1006, '')
+      },
     }
   }
 }
