@@ -13417,7 +13417,7 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
     return 0;
   }
   let removed = 0;
-  const kept = [];
+  const kept2 = [];
   for (const name of names) {
     const file = import_node_path14.default.join(directory, name);
     if (activeFiles.has(file)) continue;
@@ -13428,14 +13428,14 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
         import_node_fs14.default.unlinkSync(file);
         removed++;
       } else {
-        kept.push({ file, size: stat2.size, mtime: stat2.mtimeMs });
+        kept2.push({ file, size: stat2.size, mtime: stat2.mtimeMs });
       }
     } catch {
     }
   }
-  let total = kept.reduce((sum, entry) => sum + entry.size, 0);
-  kept.sort((a, b) => a.mtime - b.mtime);
-  for (const entry of kept) {
+  let total = kept2.reduce((sum, entry) => sum + entry.size, 0);
+  kept2.sort((a, b) => a.mtime - b.mtime);
+  for (const entry of kept2) {
     if (total <= capBytes) break;
     try {
       import_node_fs14.default.unlinkSync(entry.file);
@@ -15708,16 +15708,16 @@ function filterApprovedHooks(pluginId, hooks) {
   const out = {};
   for (const [event, rawMatchers] of Object.entries(hooks)) {
     if (!Array.isArray(rawMatchers)) continue;
-    const kept = [];
+    const kept2 = [];
     for (const rawMatcher of rawMatchers) {
       if (!rawMatcher || typeof rawMatcher !== "object") continue;
       const matcher = rawMatcher;
       const handlers = (matcher.hooks ?? []).filter(
         (handler2) => approved.has(hashPluginHook(event, matcher.matcher, handler2))
       );
-      if (handlers.length > 0) kept.push({ ...matcher, hooks: handlers });
+      if (handlers.length > 0) kept2.push({ ...matcher, hooks: handlers });
     }
-    if (kept.length > 0) out[event] = kept;
+    if (kept2.length > 0) out[event] = kept2;
   }
   return out;
 }
@@ -16275,13 +16275,13 @@ function shellWords(segment3, dialect) {
   return words;
 }
 function splitRedirections(words) {
-  const kept = [];
+  const kept2 = [];
   const redirections = [];
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     const match = REDIRECTION.exec(word.raw);
     if (!match || match[2].startsWith("(")) {
-      kept.push(word);
+      kept2.push(word);
       continue;
     }
     const hereDoc = match[1] === "<" && match[2].startsWith("<");
@@ -16291,7 +16291,7 @@ function splitRedirections(words) {
     if (!target || target.startsWith("&") || NULL_TARGETS.has(target.toLowerCase())) continue;
     redirections.push({ op: match[1], target });
   }
-  return { words: kept, redirections };
+  return { words: kept2, redirections };
 }
 function expandBraces(word) {
   if (/['"]/.test(word.raw) || word.value.includes("${")) return [word];
@@ -16982,7 +16982,7 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   const settingsPath = import_node_path23.default.join(import_node_os9.default.homedir(), ".claude", "settings.json");
   let settings2;
   try {
-    settings2 = JSON.parse(await import_promises7.default.readFile(settingsPath, "utf-8"));
+    settings2 = JSON.parse(await import_promises9.default.readFile(settingsPath, "utf-8"));
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Cannot verify the current hook settings");
   }
@@ -17010,11 +17010,11 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   }
   return verifiedPluginRoot;
 }
-var import_promises7, import_node_path23, import_node_os9, import_node_util2;
+var import_promises9, import_node_path23, import_node_os9, import_node_util2;
 var init_verify_codex_tool_hook = __esm({
   "src/main/hooks/verify-codex-tool-hook.ts"() {
     "use strict";
-    import_promises7 = __toESM(require("node:fs/promises"), 1);
+    import_promises9 = __toESM(require("node:fs/promises"), 1);
     import_node_path23 = __toESM(require("node:path"), 1);
     import_node_os9 = __toESM(require("node:os"), 1);
     import_node_util2 = require("node:util");
@@ -17650,7 +17650,7 @@ function literalEdit(raw, start, before, after, all) {
   return { bytes, offset: index, size };
 }
 async function commitFileChange(file, handle, stat2, change, signal) {
-  if (!sameRevision(stat2, await import_promises8.default.stat(file))) throw changed();
+  if (!sameRevision(stat2, await import_promises10.default.stat(file))) throw changed();
   signal?.throwIfAborted();
   try {
     await writeRange(handle, stat2.size, change);
@@ -17659,10 +17659,10 @@ async function commitFileChange(file, handle, stat2, change, signal) {
   }
 }
 async function createFile2(file, text3, signal) {
-  await import_promises8.default.mkdir(import_node_path26.default.dirname(file), { recursive: true });
+  await import_promises10.default.mkdir(import_node_path26.default.dirname(file), { recursive: true });
   signal?.throwIfAborted();
   try {
-    await import_promises8.default.writeFile(file, text3, { flag: "wx" });
+    await import_promises10.default.writeFile(file, text3, { flag: "wx" });
   } finally {
     invalidateFileCache(file);
   }
@@ -17670,7 +17670,7 @@ async function createFile2(file, text3, signal) {
 async function writeContents(file, text3, signal) {
   let handle;
   try {
-    handle = await import_promises8.default.open(file, "r+");
+    handle = await import_promises10.default.open(file, "r+");
   } catch (err) {
     if (err?.code !== "ENOENT") throw err;
     await createFile2(file, text3, signal);
@@ -17691,7 +17691,7 @@ async function writeContents(file, text3, signal) {
 async function editExistingFile(file, stat2, before, after, all, signal) {
   if (!stat2.isFile()) return errorResult("Not a file: " + file);
   signal?.throwIfAborted();
-  const handle = await import_promises8.default.open(file, "r+");
+  const handle = await import_promises10.default.open(file, "r+");
   try {
     if (!sameRevision(stat2, await handle.stat())) throw changed();
     const raw = await readVersion(handle, stat2.size, signal);
@@ -17717,14 +17717,14 @@ async function editExistingFile(file, stat2, before, after, all, signal) {
     await handle.close();
   }
 }
-var import_node_path26, import_node_buffer, import_promises8, changed;
+var import_node_path26, import_node_buffer, import_promises10, changed;
 var init_file_mutation = __esm({
   "src/main/mcp/tools/file-mutation.ts"() {
     "use strict";
     init_bounded_file();
     import_node_path26 = __toESM(require("node:path"), 1);
     import_node_buffer = require("node:buffer");
-    import_promises8 = __toESM(require("node:fs/promises"), 1);
+    import_promises10 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_edit_text();
@@ -17736,7 +17736,7 @@ var init_file_mutation = __esm({
 
 // src/main/mcp/tools/notebook.ts
 async function notebookStat(file) {
-  const stat2 = await import_promises9.default.stat(file);
+  const stat2 = await import_promises11.default.stat(file);
   if (!stat2.isFile()) throw new Error("Not a file: " + file);
   if (stat2.size > MAX_READ_BYTES) throw new Error("Notebook too large (50 MB cap)");
   return stat2;
@@ -17754,7 +17754,7 @@ async function parseNotebook(handle, stat2, signal) {
 async function mutateNotebook(file, signal, visit) {
   const stat2 = await notebookStat(file);
   signal?.throwIfAborted();
-  const handle = await import_promises9.default.open(file, "r+");
+  const handle = await import_promises11.default.open(file, "r+");
   try {
     const { notebook, raw, encoding } = await parseNotebook(handle, stat2, signal);
     const result = visit(notebook);
@@ -17784,7 +17784,7 @@ async function notebookRead(input, signal) {
     const stat2 = await notebookStat(notebookPath);
     signal?.throwIfAborted();
     const text3 = await readNotebookCached(notebookPath, stat2, async () => {
-      const handle = await import_promises9.default.open(notebookPath, "r");
+      const handle = await import_promises11.default.open(notebookPath, "r");
       try {
         const { notebook } = await parseNotebook(handle, stat2);
         return renderNotebook(notebookPath, notebook);
@@ -17890,11 +17890,11 @@ async function notebookEdit(input, context2) {
     return textResult(message);
   })).catch((err) => failure2(err, file));
 }
-var import_promises9, import_node_buffer2, import_node_crypto9;
+var import_promises11, import_node_buffer2, import_node_crypto9;
 var init_notebook = __esm({
   "src/main/mcp/tools/notebook.ts"() {
     "use strict";
-    import_promises9 = __toESM(require("node:fs/promises"), 1);
+    import_promises11 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
     import_node_crypto9 = require("node:crypto");
@@ -18013,7 +18013,7 @@ function skipLines(bytes, pos, wanted, width) {
 }
 async function readLineWindow(filePath, offset, limit, countAll, signal, expected) {
   signal?.throwIfAborted();
-  const file = await import_promises10.default.open(filePath, READ_FLAGS);
+  const file = await import_promises12.default.open(filePath, READ_FLAGS);
   try {
     const stat2 = await file.stat();
     if (!stat2.isFile()) throw new Error("Not a file: " + filePath);
@@ -18106,13 +18106,13 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     await file.close();
   }
 }
-var import_promises10, ReadLines, CHUNK, PREFIX_BYTES;
+var import_promises12, ReadLines, CHUNK, PREFIX_BYTES;
 var init_read_range = __esm({
   "src/main/mcp/tools/read-range.ts"() {
     "use strict";
     init_bounded_file();
     init_read_seek();
-    import_promises10 = __toESM(require("node:fs/promises"), 1);
+    import_promises12 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_text_codec();
@@ -18299,7 +18299,7 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
   for (const file of rest()) {
     if (denied?.(file)) {
       if (++skipped % 256 === 0) {
-        await (0, import_promises11.setImmediate)();
+        await (0, import_promises13.setImmediate)();
         signal?.throwIfAborted();
       }
       continue;
@@ -18319,7 +18319,7 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
     const elapsed = performance.now() - start;
     if (elapsed < 2) continue;
     onProgress?.();
-    await (0, import_promises11.setImmediate)();
+    await (0, import_promises13.setImmediate)();
     signal?.throwIfAborted();
     if (elapsed >= 8) asyncIO = true;
     start = performance.now();
@@ -18328,12 +18328,12 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
   signal?.throwIfAborted();
   return newest.paths();
 }
-var import_node_fs25, import_promises11, NewestFiles;
+var import_node_fs25, import_promises13, NewestFiles;
 var init_file_order = __esm({
   "src/main/mcp/tools/file-order.ts"() {
     "use strict";
     import_node_fs25 = __toESM(require("node:fs"), 1);
-    import_promises11 = require("node:timers/promises");
+    import_promises13 = require("node:timers/promises");
     init_fs_shared();
     NewestFiles = class {
       constructor(limit) {
@@ -18381,7 +18381,7 @@ var init_file_order = __esm({
 // src/main/mcp/tools/search-read-counter.ts
 async function searchBytesRead(pid, signal) {
   if (process.platform === "linux") {
-    const data = await (0, import_promises12.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
+    const data = await (0, import_promises14.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
     return Number(/^rchar:\s*(\d+)/m.exec(data)?.[1]);
   }
   const root = process.env.SystemRoot;
@@ -18397,12 +18397,12 @@ async function searchBytesRead(pid, signal) {
     );
   });
 }
-var import_node_child_process8, import_promises12, import_node_path28;
+var import_node_child_process8, import_promises14, import_node_path28;
 var init_search_read_counter = __esm({
   "src/main/mcp/tools/search-read-counter.ts"() {
     "use strict";
     import_node_child_process8 = require("node:child_process");
-    import_promises12 = require("node:fs/promises");
+    import_promises14 = require("node:fs/promises");
     import_node_path28 = __toESM(require("node:path"), 1);
   }
 });
@@ -25034,10 +25034,10 @@ async function brokenSearchLinks(root, stderr, signal) {
     const file = /^(?:rg: )?(.+): .+ \(os error (?:2|3)\)$/.exec(line)?.[1];
     if (!file || !import_node_path34.default.isAbsolute(file) || !inside(root, file)) return 0;
     try {
-      const target = import_node_path34.default.resolve(import_node_path34.default.dirname(file), await import_promises13.default.readlink(file));
+      const target = import_node_path34.default.resolve(import_node_path34.default.dirname(file), await import_promises15.default.readlink(file));
       if (!inside(root, target)) return 0;
       try {
-        await import_promises13.default.lstat(target);
+        await import_promises15.default.lstat(target);
         return 0;
       } catch (err) {
         if (err.code !== "ENOENT") return 0;
@@ -25049,11 +25049,11 @@ async function brokenSearchLinks(root, stderr, signal) {
   signal?.throwIfAborted();
   return lines.length;
 }
-var import_promises13, import_node_path34;
+var import_promises15, import_node_path34;
 var init_grep_links = __esm({
   "src/main/mcp/tools/grep-links.ts"() {
     "use strict";
-    import_promises13 = __toESM(require("node:fs/promises"), 1);
+    import_promises15 = __toESM(require("node:fs/promises"), 1);
     import_node_path34 = __toESM(require("node:path"), 1);
   }
 });
@@ -25209,7 +25209,7 @@ async function grepPage(stdout, partial, options, signal) {
   let inspected = 0;
   for (const line of lines) {
     if (++inspected % (deniedLine ? 256 : 8192) === 0) {
-      await (0, import_promises14.setImmediate)();
+      await (0, import_promises16.setImmediate)();
       signal?.throwIfAborted();
     }
     if (deniedLine?.(line)) continue;
@@ -25218,11 +25218,11 @@ async function grepPage(stdout, partial, options, signal) {
   }
   return { page, available: available2 };
 }
-var import_promises14;
+var import_promises16;
 var init_grep_records = __esm({
   "src/main/mcp/tools/grep-records.ts"() {
     "use strict";
-    import_promises14 = require("node:timers/promises");
+    import_promises16 = require("node:timers/promises");
     init_file_order();
   }
 });
@@ -25659,7 +25659,7 @@ function literalSlices(regex, newest, expired, probeMs) {
     if (slow) return false;
     let start = performance.now();
     if (start >= nextYield) {
-      await (0, import_promises15.setImmediate)();
+      await (0, import_promises17.setImmediate)();
       start = performance.now();
       nextYield = start + 1;
     }
@@ -25674,11 +25674,11 @@ function literalSlices(regex, newest, expired, probeMs) {
     }
   };
 }
-var import_promises15, import_node_path37, SLICE_BYTES;
+var import_promises17, import_node_path37, SLICE_BYTES;
 var init_grep_fallback_small = __esm({
   "src/main/mcp/tools/grep-fallback-small.ts"() {
     "use strict";
-    import_promises15 = require("node:timers/promises");
+    import_promises17 = require("node:timers/promises");
     import_node_path37 = __toESM(require("node:path"), 1);
     init_fs_shared();
     init_grep_globs();
@@ -25800,7 +25800,7 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
   let handle;
   try {
     signal?.throwIfAborted();
-    handle = await import_promises16.default.open(file, READ_FLAGS);
+    handle = await import_promises18.default.open(file, READ_FLAGS);
     const stat2 = await handle.stat();
     if (!stat2.isFile() || stat2.size > MAX_READ_BYTES) return null;
     const lines = [];
@@ -25837,12 +25837,12 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
     await handle?.close();
   }
 }
-var import_promises16, import_node_string_decoder4;
+var import_promises18, import_node_string_decoder4;
 var init_grep_fallback_file = __esm({
   "src/main/mcp/tools/grep-fallback-file.ts"() {
     "use strict";
     init_bounded_file();
-    import_promises16 = __toESM(require("node:fs/promises"), 1);
+    import_promises18 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder4 = require("node:string_decoder");
     init_fs_shared();
     init_rg_regex();
@@ -26132,7 +26132,7 @@ async function grepFallback(o, denied, signal) {
   }
   let isFile2 = false;
   try {
-    isFile2 = (await import_promises17.default.stat(o.searchPath)).isFile();
+    isFile2 = (await import_promises19.default.stat(o.searchPath)).isFile();
   } catch {
     return errorResult(`Path does not exist: ${o.searchPath}`);
   }
@@ -26199,7 +26199,7 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
   return textResult((output || "No matches found.") + suffix + notice);
 }
-var import_node_fs33, import_promises17, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
+var import_node_fs33, import_promises19, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
 var init_grep_tool = __esm({
   "src/main/mcp/tools/grep-tool.ts"() {
     "use strict";
@@ -26207,7 +26207,7 @@ var init_grep_tool = __esm({
     import_node_fs33 = __toESM(require("node:fs"), 1);
     init_file_input();
     init_grep_links();
-    import_promises17 = __toESM(require("node:fs/promises"), 1);
+    import_promises19 = __toESM(require("node:fs/promises"), 1);
     init_search_paths();
     init_grep_ripgrep();
     init_grep_records();
@@ -26233,7 +26233,7 @@ function readStat(file) {
   if (existing) return existing;
   const stat2 = Promise.resolve().then(() => {
     queuedStats.delete(file);
-    return import_promises18.default.stat(file);
+    return import_promises20.default.stat(file);
   });
   queuedStats.set(file, stat2);
   return stat2;
@@ -26344,7 +26344,7 @@ async function editFile(input, context2) {
   return withFileAccess(filePath, "write", context2?.signal, async () => {
     let stat2;
     try {
-      stat2 = await import_promises18.default.stat(filePath);
+      stat2 = await import_promises20.default.stat(filePath);
     } catch (err) {
       if (err?.code === "ENOENT" && oldString === "") {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
@@ -26375,7 +26375,7 @@ async function globSearch(input, context2) {
     return errorResult("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
   }
   try {
-    if (!(await import_promises18.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
+    if (!(await import_promises20.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
   } catch (err) {
     return fsError(err, query.base);
   }
@@ -26393,12 +26393,12 @@ async function globSearch(input, context2) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
 }
-var import_promises18, import_node_path40, queuedStats, GLOB_SHOWN;
+var import_promises20, import_node_path40, queuedStats, GLOB_SHOWN;
 var init_file_system = __esm({
   "src/main/mcp/tools/file-system.ts"() {
     "use strict";
     init_file_tool_contract();
-    import_promises18 = __toESM(require("node:fs/promises"), 1);
+    import_promises20 = __toESM(require("node:fs/promises"), 1);
     import_node_path40 = __toESM(require("node:path"), 1);
     init_notebook();
     init_file_read_cache();
@@ -43794,7 +43794,7 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   let bytes = 0;
   let first = true;
   for (const { value: value2, dense } of blocks(article(source))) {
-    if (!first) await (0, import_promises19.setImmediate)();
+    if (!first) await (0, import_promises21.setImmediate)();
     first = false;
     signal?.throwIfAborted();
     let text3;
@@ -43824,11 +43824,11 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   }
   return result;
 }
-var import_promises19, entities, grouped, breaks, empty;
+var import_promises21, entities, grouped, breaks, empty;
 var init_web_html = __esm({
   "src/main/mcp/tools/web-html.ts"() {
     "use strict";
-    import_promises19 = require("node:timers/promises");
+    import_promises21 = require("node:timers/promises");
     entities = {
       amp: "&",
       lt: "<",
@@ -43901,7 +43901,7 @@ async function resolvesToPrivate(hostname, signal) {
     signal.addEventListener("abort", stop, { once: true });
   });
   try {
-    const addrs = await Promise.race([(0, import_promises20.lookup)(host, { all: true }), aborted]);
+    const addrs = await Promise.race([(0, import_promises22.lookup)(host, { all: true }), aborted]);
     return !addrs.length || addrs.some((a) => a.family === 4 ? ipv4IsPrivate(a.address) : ipv6IsPrivate(a.address));
   } finally {
     signal.removeEventListener("abort", stop);
@@ -43918,11 +43918,11 @@ function isLikelyIntranetHost(hostname) {
   if (!hostname.includes(".")) return true;
   return /\.(local|internal|lan|corp|home|intranet)$/.test(hostname);
 }
-var import_promises20, import_node_net;
+var import_promises22, import_node_net;
 var init_web_address = __esm({
   "src/main/mcp/tools/web-address.ts"() {
     "use strict";
-    import_promises20 = require("node:dns/promises");
+    import_promises22 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
   }
 });
@@ -44114,12 +44114,12 @@ async function getGitRoot(cwd) {
 async function checkDirectory(dir, create = false) {
   if (create) {
     try {
-      await import_promises21.default.mkdir(dir);
+      await import_promises23.default.mkdir(dir);
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
     }
   }
-  const stat2 = await import_promises21.default.lstat(dir);
+  const stat2 = await import_promises23.default.lstat(dir);
   if (stat2.isSymbolicLink() || !stat2.isDirectory()) throw new Error("Expected an ordinary worktree directory");
 }
 async function worktreesDirectory(root, create) {
@@ -44181,7 +44181,7 @@ async function enterWorktree(input, context2) {
     const worktreesDir = await worktreesDirectory(gitRoot, true);
     const worktreePath = import_node_path41.default.join(worktreesDir, name);
     try {
-      await import_promises21.default.lstat(worktreePath);
+      await import_promises23.default.lstat(worktreePath);
       return errorResult("Worktree already exists at " + worktreePath);
     } catch (err) {
       if (err.code !== "ENOENT") throw err;
@@ -44200,14 +44200,14 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util3, import_node_child_process11, import_node_path41, import_promises21, import_node_crypto10, git, validName;
+var import_node_util3, import_node_child_process11, import_node_path41, import_promises23, import_node_crypto10, git, validName;
 var init_git = __esm({
   "src/main/mcp/tools/git.ts"() {
     "use strict";
     import_node_util3 = require("node:util");
     import_node_child_process11 = require("node:child_process");
     import_node_path41 = __toESM(require("node:path"), 1);
-    import_promises21 = __toESM(require("node:fs/promises"), 1);
+    import_promises23 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto10 = __toESM(require("node:crypto"), 1);
     init_tool_result();
     git = (0, import_node_util3.promisify)(import_node_child_process11.execFile);
@@ -44510,30 +44510,30 @@ var init_preview = __esm({
 });
 
 // ../server/src/shared/local-metadata.ts
-var import_node_fs34, import_promises22, import_promises23, localTypes, LocalMetadata;
+var import_node_fs34, import_promises24, import_promises25, localTypes, LocalMetadata;
 var init_local_metadata = __esm({
   "../server/src/shared/local-metadata.ts"() {
     "use strict";
     import_node_fs34 = require("node:fs");
-    import_promises22 = __toESM(require("node:fs/promises"), 1);
-    import_promises23 = require("node:timers/promises");
+    import_promises24 = __toESM(require("node:fs/promises"), 1);
+    import_promises25 = require("node:timers/promises");
     localTypes = /* @__PURE__ */ new Set([61267, 1481003842, 2435016766, 16914836, 2035054128]);
     LocalMetadata = class {
       local = false;
       until = 0;
       async enableLocal(root) {
         if (process.platform !== "linux") return;
-        const info = await import_promises22.default.statfs(root, { bigint: true }).catch(() => null);
+        const info = await import_promises24.default.statfs(root, { bigint: true }).catch(() => null);
         this.local = !!info && localTypes.has(Number(info.type));
       }
       async beginBatch() {
         if (!this.local) return;
-        await (0, import_promises23.setImmediate)();
+        await (0, import_promises25.setImmediate)();
         this.until = performance.now() + 1;
       }
       async stat(file, bigint) {
         const start = performance.now();
-        if (!this.local || start >= this.until) return import_promises22.default.lstat(file, { bigint });
+        if (!this.local || start >= this.until) return import_promises24.default.lstat(file, { bigint });
         try {
           return (0, import_node_fs34.lstatSync)(file, { bigint });
         } finally {
@@ -44614,7 +44614,7 @@ function contained(root, target) {
 }
 async function skillFiles(root, refs, recursive, metadata, budget, context2) {
   context2?.signal?.throwIfAborted();
-  const realRoot2 = await import_promises24.default.realpath(root).catch(() => null);
+  const realRoot2 = await import_promises26.default.realpath(root).catch(() => null);
   if (!realRoot2) return [];
   const files2 = /* @__PURE__ */ new Set();
   const visited = /* @__PURE__ */ new Set();
@@ -44648,7 +44648,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context2) {
         return;
       }
     }
-    const dir = await import_promises24.default.opendir(location).catch(() => null);
+    const dir = await import_promises26.default.opendir(location).catch(() => null);
     if (!dir) return;
     const leaves = [];
     async function flush() {
@@ -44683,9 +44683,9 @@ async function skillFiles(root, refs, recursive, metadata, budget, context2) {
     }
     const location = import_node_path42.default.resolve(root, ref2);
     if (!contained(root, location)) continue;
-    const real = await import_promises24.default.realpath(location).catch(() => null);
+    const real = await import_promises26.default.realpath(location).catch(() => null);
     if (!real || !contained(realRoot2, real)) continue;
-    const stat2 = await import_promises24.default.lstat(location).catch(() => null);
+    const stat2 = await import_promises26.default.lstat(location).catch(() => null);
     if (stat2?.isFile() && import_node_path42.default.basename(location).toLowerCase() === "skill.md") files2.add(location);
     if (stat2?.isDirectory()) {
       if (!recursive) await metadata.enableLocal(location);
@@ -44771,11 +44771,11 @@ async function listWorkspaceSkills(input, context2) {
   signal?.throwIfAborted();
   return textResult(JSON.stringify({ skills: [...skills.values()], incomplete: budget.incomplete }));
 }
-var import_promises24, import_node_path42, import_node_os12, import_yaml2, MAX_DEPTH3, MAX_ENTRIES, summaries;
+var import_promises26, import_node_path42, import_node_os12, import_yaml2, MAX_DEPTH3, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
   "src/main/mcp/tools/workspace-skills.ts"() {
     "use strict";
-    import_promises24 = __toESM(require("node:fs/promises"), 1);
+    import_promises26 = __toESM(require("node:fs/promises"), 1);
     import_node_path42 = __toESM(require("node:path"), 1);
     import_node_os12 = __toESM(require("node:os"), 1);
     import_yaml2 = __toESM(require_dist(), 1);
@@ -44817,11 +44817,11 @@ var init_search_tools = __esm({
 });
 
 // src/main/plugin-lsp-documents.ts
-var import_promises25, import_node_crypto11, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
+var import_promises27, import_node_crypto11, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "src/main/plugin-lsp-documents.ts"() {
     "use strict";
-    import_promises25 = __toESM(require("node:fs/promises"), 1);
+    import_promises27 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto11 = require("node:crypto");
     init_bounded_file();
     LARGE_DOCUMENT = 32 * 1024;
@@ -44876,7 +44876,7 @@ var init_plugin_lsp_documents = __esm({
       }
       async readFile(file, uri, signal, reuse = true) {
         signal?.throwIfAborted();
-        const handle = await import_promises25.default.open(file, READ_FLAGS);
+        const handle = await import_promises27.default.open(file, READ_FLAGS);
         let stamp;
         try {
           const stat2 = await handle.stat({ bigint: true });
@@ -49107,6 +49107,89 @@ init_host_compat();
 var import_path10 = __toESM(require("path"), 1);
 var import_crypto3 = require("crypto");
 
+// ../server/src/shared/engine-capabilities.ts
+var CLAUDE = {
+  usageLines: "assistant",
+  transcript: "native",
+  transcriptSuccessors: true,
+  switchMarkers: "sidecar",
+  hookMark: null,
+  bareRenameRejected: false,
+  planDecisionsInTranscript: true,
+  autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: false,
+  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
+  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
+  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
+  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
+  // set_permission_mode is a control request of `claude -p` only.
+  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
+  network: {
+    trust: "node",
+    caEnv: ["NODE_EXTRA_CA_CERTS"],
+    proxyEnv: ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
+    loopbackNoProxy: false,
+    interception: true
+  }
+};
+var CODEX = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  transcriptSuccessors: "unverified",
+  switchMarkers: "transcript",
+  hookMark: "codexToolHook",
+  bareRenameRejected: "unverified",
+  planDecisionsInTranscript: "unverified",
+  autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: true,
+  guardPickerFocus: false,
+  // Its modes (collaboration, workspace permission) are turn settings of the
+  // live thread, not this chat mode selector (session-ws.ts).
+  modeSwitchInPlace: false,
+  network: {
+    trust: "native",
+    caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
+    proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
+    loopbackNoProxy: true,
+    interception: false
+  }
+};
+var ANTIGRAVITY = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  // agy `/clear` starts an independent chat in the same settings directory.
+  transcriptSuccessors: false,
+  switchMarkers: "transcript",
+  hookMark: "antigravityHook",
+  // "Please provide a new name for the conversation."
+  bareRenameRejected: true,
+  planDecisionsInTranscript: "unverified",
+  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
+  autoAskStoredWithoutOrigin: true,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: true,
+  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
+  // serves only gateway plan approval so far.
+  modeSwitchInPlace: false,
+  network: {
+    trust: "native",
+    caEnv: ["AGY_CA_CERT"],
+    proxyEnv: ["HTTPS_PROXY", "https_proxy"],
+    loopbackNoProxy: false,
+    interception: false
+  }
+};
+var ENGINE_CAPABILITIES = {
+  claude: CLAUDE,
+  codex: CODEX,
+  antigravity: ANTIGRAVITY
+};
+function capabilitiesOf(engine) {
+  if (engine === void 0 || engine === null) return CLAUDE;
+  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
+}
+
 // ../packages/client/transport/endpoint.ts
 function sessionEndpoint(serverUrl) {
   const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
@@ -50439,7 +50522,7 @@ var wrapper_default = import_websocket.default;
 // ../webview/shared/resume-not-found.ts
 var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
 
-// ../webview/shared/mcp-tool-name.ts
+// ../packages/client/session/mcp-tool-name.ts
 function stripMcpPrefix(raw) {
   const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
   return m ? m[1] : raw;
@@ -50470,22 +50553,22 @@ function assistant(entry, content, agentsOnly = false) {
 function user(entry, content) {
   if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
   if (!Array.isArray(content)) return void 0;
-  const kept = [];
+  const kept2 = [];
   for (const b of content) {
     if (b?.type === "tool_result") {
       const { content: result2, ...rest } = b;
-      if (!hasMarker(result2)) kept.push(rest);
+      if (!hasMarker(result2)) kept2.push(rest);
       else if (Array.isArray(result2)) {
         const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
-        kept.push({ ...rest, content: content2 });
-      } else kept.push(b);
-    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept.push(b);
+        kept2.push({ ...rest, content: content2 });
+      } else kept2.push(b);
+    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
   }
-  if (!kept.length) return void 0;
+  if (!kept2.length) return void 0;
   const result = entry.toolUseResult;
   const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
   const { toolUseResult: _drop, ...base } = entry;
-  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept } };
+  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
 }
 function hasAgentCalls(records2) {
   return records2.some((raw) => {
@@ -50499,8 +50582,8 @@ function projectForTools(entries2) {
   for (const raw of entries2) {
     const entry = raw;
     const content = entry?.message?.content;
-    const kept = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
-    if (kept) out.push(kept);
+    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
+    if (kept2) out.push(kept2);
   }
   return out;
 }
@@ -50511,7 +50594,7 @@ function draftOf(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
   const { text: text3, attachments } = value2;
   if (typeof text3 !== "string") return void 0;
-  const kept = [];
+  const kept2 = [];
   const paths2 = /* @__PURE__ */ new Set();
   const unrestored = [];
   for (const item of Array.isArray(attachments) ? attachments : []) {
@@ -50522,9 +50605,9 @@ function draftOf(value2) {
     const { path: path96, name, ext, dataUri } = item;
     if (paths2.has(path96)) continue;
     paths2.add(path96);
-    kept.push({ path: path96, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+    kept2.push({ path: path96, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
   }
-  return { draft: { text: text3, attachments: kept }, unrestored };
+  return { draft: { text: text3, attachments: kept2 }, unrestored };
 }
 function validAttachment(item) {
   const { path: path96, name, ext, dataUri } = item && typeof item === "object" ? item : {};
@@ -50713,7 +50796,7 @@ function conversationRef(id) {
   return (0, import_node_crypto3.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
 }
 
-// ../webview/shared/transport-failure.ts
+// ../packages/client/session/transport-failure.ts
 var labels = {
   refused: "Connection refused. Check the Bridge address and port.",
   reset: "The connection to Bridge was reset.",
@@ -50918,7 +51001,7 @@ function installIncidentDiagnostics(logDir, subscribe) {
   subscribe((sample) => recordRendererSample(sample));
 }
 
-// src/shared/chat-stored-entries.ts
+// ../packages/client/session/chat-stored-entries.ts
 var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
   "user",
   "assistant",
@@ -50935,7 +51018,7 @@ function isChatStoredEntry(entry) {
 // src/shared/session-todos.ts
 init_todos2();
 
-// src/shared/jsonl-cache-order.ts
+// ../packages/client/session/jsonl-cache-order.ts
 function cachePosition(e) {
   if (typeof e._pos === "number") return e._pos;
   if (typeof e._ord === "number") return e._ord;
@@ -51274,7 +51357,7 @@ var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
 ]);
 
-// ../server/src/shared/engine-icons.ts
+// ../packages/client/session/engine-icons.ts
 var ENGINE_ICONS = {
   // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
   // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
@@ -51695,7 +51778,6 @@ function publishSync(target, request) {
   if (previous && (!force || queued.has(key2))) return previous;
   const upload = async () => {
     queued.delete(key2);
-    if (!homeSyncSettings().enabled) return { ok: true, skipped: true };
     const now = performance.now();
     if (now >= sweepAt) {
       for (const [id, time] of published) if (now - time >= DEBOUNCE_MS) published.delete(id);
@@ -51703,12 +51785,13 @@ function publishSync(target, request) {
     }
     const last = published.get(key2);
     if (!force && last !== void 0 && now - last < DEBOUNCE_MS) return { ok: true, skipped: true };
+    if (!homeSyncSettings().enabled) return kept(target, user2, key2, now);
     published.delete(key2);
     const budget = new PublicationBudget();
     explainHomeSyncOnce(target.base);
     const collected = await collect(budget);
     const { enabled, off } = homeSyncSettings();
-    if (!enabled) return { ok: true, skipped: true };
+    if (!enabled) return kept(target, user2, key2, now);
     const data = withoutDisabled(collected, off);
     const scope = user2 ? "User" : "Project";
     try {
@@ -51731,6 +51814,25 @@ function publishSync(target, request) {
   return pending5.finally(() => {
     if (inFlight.get(key2) === pending5) inFlight.delete(key2);
   });
+}
+async function kept(target, user2, key2, now) {
+  if (!user2) return { ok: true, skipped: true };
+  const error = await removeSnapshots(target);
+  if (error) return failure(target, error);
+  published.set(key2, now);
+  return { ok: true, skipped: true };
+}
+async function removeSnapshots(target) {
+  try {
+    const response = await fetch(target.base, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${target.token}` },
+      signal: AbortSignal.timeout(1e4)
+    });
+    return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
+  } catch (error) {
+    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 async function uploadsSettled() {
   await Promise.allSettled([...inFlight.values()]);
@@ -51902,7 +52004,7 @@ async function refreshComponents(serverUrl, token, cwd) {
   }
 }
 
-// src/shared/recent-tool-usage.ts
+// ../packages/client/session/recent-tool-usage.ts
 function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(entries2) ?? null) {
   if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
   const selected = /* @__PURE__ */ new Set();
@@ -51927,22 +52029,46 @@ function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(ent
     const row = entries2[order?.[i] ?? i];
     const content = row.message?.content;
     if (!Array.isArray(content)) continue;
-    const kept = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
-    if (kept.length) out.push(kept.length === content.length ? row : { ...row, message: { ...row.message, content: kept } });
+    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
+    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
   }
   return out;
 }
 
-// src/main/ws/chat-history-mirror.ts
+// ../packages/client/host/chat-history-mirror.ts
 var import_fs7 = __toESM(require("fs"), 1);
 var import_path8 = __toESM(require("path"), 1);
 
-// src/main/ws/transcript-mirror.ts
+// ../packages/client/host/transcript-mirror.ts
+var import_promises8 = __toESM(require("fs/promises"), 1);
+
+// ../packages/client/host/mirror-records.ts
+var MAX_APPEND_GAP_BYTES = 256 * 1024;
+function uuidProof(records2, previous) {
+  for (let i = records2.length - 1; i >= 0; i--) {
+    const r = records2[i];
+    if (r.uuid && typeof r._pos === "number") return { lastUuid: r.uuid, lastPos: r._pos };
+  }
+  return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos };
+}
+function contiguous(sorted, from) {
+  const out = [];
+  let end = from;
+  for (const r of sorted) {
+    if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
+    out.push(r);
+    end = r._posEnd ?? r._pos + Buffer.byteLength(JSON.stringify(r)) + 1;
+  }
+  return out;
+}
+var MAX_PENDING_BYTES = 32 * 1024 * 1024;
+
+// ../packages/client/host/transcript-mirror-io.ts
 var import_fs6 = require("fs");
-var import_promises6 = __toESM(require("fs/promises"), 1);
+var import_promises7 = __toESM(require("fs/promises"), 1);
 var import_path7 = __toESM(require("path"), 1);
 
-// src/main/ws/mirror-tail.ts
+// ../packages/client/host/mirror-tail.ts
 var import_promises5 = __toESM(require("fs/promises"), 1);
 var pending3 = /* @__PURE__ */ new Map();
 function invalidateTail(file) {
@@ -51994,28 +52120,106 @@ async function scan(file, maxRecords, keep) {
   return recs.reverse();
 }
 
-// src/main/ws/transcript-mirror.ts
-var MAX_APPEND_GAP_BYTES = 256 * 1024;
-function uuidProof(records2, previous) {
-  for (let i = records2.length - 1; i >= 0; i--) {
-    const r = records2[i];
-    if (r.uuid && typeof r._pos === "number") return { lastUuid: r.uuid, lastPos: r._pos };
+// ../packages/client/host/mirror-range.ts
+var import_promises6 = __toESM(require("fs/promises"), 1);
+var MirrorRange = class {
+  constructor(file) {
+    this.file = file;
   }
-  return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos };
-}
-function contiguous(sorted, from) {
-  const out = [];
-  let end = from;
-  for (const r of sorted) {
-    if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
-    out.push(r);
-    end = r._posEnd ?? r._pos + Buffer.byteLength(JSON.stringify(r)) + 1;
+  file;
+  async readRange(beforePos, count) {
+    if (beforePos <= 0 || count <= 0) return [];
+    const localEnd = await this.localPosition(beforePos);
+    if (localEnd === 0) return [];
+    let window8 = Math.max(256 * 1024, count * 4096);
+    for (; ; ) {
+      const out = await this.readRangeWindow(beforePos, count, window8, localEnd);
+      if (out.length > 0 || localEnd <= window8) return out;
+      window8 *= 4;
+    }
   }
-  return out;
-}
-var MAX_PENDING_BYTES = 32 * 1024 * 1024;
+  async readRangeWindow(beforePos, count, windowSize, localEnd) {
+    const window8 = Math.min(localEnd, windowSize);
+    const start = localEnd - window8;
+    let text3;
+    const fh = await import_promises6.default.open(this.file, "r");
+    try {
+      const buf = Buffer.alloc(window8);
+      const { bytesRead } = await fh.read(buf, 0, window8, start);
+      text3 = buf.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await fh.close();
+    }
+    const lines = text3.split("\n");
+    if (start > 0 && lines.length) lines.shift();
+    const out = [];
+    for (const line of lines) {
+      if (!line) continue;
+      try {
+        const r = JSON.parse(line);
+        if (typeof r._pos !== "number" || r._pos >= beforePos) continue;
+        out.push(r);
+      } catch {
+      }
+    }
+    return out.slice(-count);
+  }
+  async localPosition(beforePos) {
+    const fh = await import_promises6.default.open(this.file, "r").catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!fh) return 0;
+    let size = 0;
+    try {
+      const stat2 = await fh.stat();
+      if (!stat2.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`);
+      let low = 0;
+      let high = size = stat2.size;
+      const buf = Buffer.alloc(64 * 1024);
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        let rowStart = mid;
+        while (rowStart > low) {
+          const from = Math.max(low, rowStart - buf.length);
+          const read3 = await fh.read(buf, 0, rowStart - from, from);
+          const nl = buf.subarray(0, read3.bytesRead).lastIndexOf(10);
+          rowStart = nl >= 0 ? from + nl + 1 : from;
+          if (nl >= 0) break;
+        }
+        let at = rowStart;
+        let text3 = "";
+        let found = false;
+        for (let n = 0; n < 256; n++) {
+          const { bytesRead } = await fh.read(buf, 0, buf.length, at);
+          if (!bytesRead) break;
+          const a = 0;
+          const nl = buf.subarray(0, bytesRead).indexOf(10, a);
+          text3 += buf.toString("utf8", a, nl < 0 ? bytesRead : nl);
+          if (nl >= 0) {
+            const row = JSON.parse(text3);
+            if (typeof row._pos === "number" && row._pos < beforePos) low = at + nl + 1;
+            else high = rowStart;
+            found = true;
+            break;
+          }
+          at += bytesRead;
+        }
+        if (!found) high = mid;
+      }
+      return low;
+    } catch (error) {
+      if (error instanceof SyntaxError) return size;
+      throw error;
+    } finally {
+      await fh.close();
+    }
+  }
+};
+
+// ../packages/client/host/transcript-mirror-io.ts
 var fileQueues = /* @__PURE__ */ new Map();
-var TranscriptMirror = class {
+var TranscriptMirrorIO = class {
   file;
   sidecar;
   stream = null;
@@ -52084,10 +52288,10 @@ var TranscriptMirror = class {
   resetting = false;
   async loadCursor(epoch) {
     try {
-      const raw = await import_promises6.default.readFile(this.sidecar, "utf8");
+      const raw = await import_promises7.default.readFile(this.sidecar, "utf8");
       const parsed = JSON.parse(raw);
       if (parsed.v !== 3 || typeof parsed.pos !== "number" || !parsed.head) return null;
-      const stat2 = await import_promises6.default.stat(this.file);
+      const stat2 = await import_promises7.default.stat(this.file);
       if (stat2.size === 0) return null;
       if (typeof parsed.size === "number" && stat2.size < parsed.size) return null;
       if (epoch !== this.resetEpoch || this.cursor) return this.cursor;
@@ -52105,42 +52309,8 @@ var TranscriptMirror = class {
    *  Server offsets refer to the source JSONL, not this serialized mirror.
    *  Locate the preceding local row by its stored source offset, then read a
    *  bounded byte window in the host process. */
-  async readRange(beforePos, count) {
-    if (beforePos <= 0 || count <= 0) return [];
-    const localEnd = await this.localPosition(beforePos);
-    if (localEnd === 0) return [];
-    let window8 = Math.max(256 * 1024, count * 4096);
-    for (; ; ) {
-      const out = await this.readRangeWindow(beforePos, count, window8, localEnd);
-      if (out.length > 0 || localEnd <= window8) return out;
-      window8 *= 4;
-    }
-  }
-  async readRangeWindow(beforePos, count, windowSize, localEnd) {
-    const window8 = Math.min(localEnd, windowSize);
-    const start = localEnd - window8;
-    let text3;
-    const fh = await import_promises6.default.open(this.file, "r");
-    try {
-      const buf = Buffer.alloc(window8);
-      const { bytesRead } = await fh.read(buf, 0, window8, start);
-      text3 = buf.subarray(0, bytesRead).toString("utf8");
-    } finally {
-      await fh.close();
-    }
-    const lines = text3.split("\n");
-    if (start > 0 && lines.length) lines.shift();
-    const out = [];
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const r = JSON.parse(line);
-        if (typeof r._pos !== "number" || r._pos >= beforePos) continue;
-        out.push(r);
-      } catch {
-      }
-    }
-    return out.slice(-count);
+  readRange(beforePos, count) {
+    return new MirrorRange(this.file).readRange(beforePos, count);
   }
   async readTail(maxRecords, keep) {
     if (this.resetting) return [];
@@ -52148,6 +52318,71 @@ var TranscriptMirror = class {
     const rows = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
     return epoch === this.resetEpoch ? rows : [];
   }
+  /** The server says its file is a different one (compaction rewrote it). Start
+   *  over rather than extend something that is no longer a prefix. */
+  async reset() {
+    if (this.closed) return this.queue;
+    return this.enqueue(async () => {
+      this.resetEpoch++;
+      this.resetting = true;
+      this.readingCursor = void 0;
+      try {
+        await this.closeStream();
+        this.cursor = null;
+        await import_promises7.default.rm(this.file, { force: true });
+        await import_promises7.default.rm(this.sidecar, { force: true });
+      } finally {
+        this.resetting = false;
+      }
+      this.state = "ok";
+      this.error = void 0;
+    });
+  }
+  /** Final: after the writes accepted before it, flush the cursor and end the
+   *  stream. Nothing is written by this instance afterwards. */
+  close() {
+    if (this.closed) return this.queue;
+    this.closed = true;
+    return this.enqueue(() => this.closeStream());
+  }
+  async closeStream() {
+    if (this.sidecarTimer) {
+      clearTimeout(this.sidecarTimer);
+      this.sidecarTimer = null;
+      await this.writeSidecar().catch(() => {
+      });
+    }
+    const s = this.stream;
+    this.stream = null;
+    if (!s) return;
+    await new Promise((resolve2) => {
+      s.end(() => {
+        resolve2();
+      });
+    });
+  }
+  sidecarTimer = null;
+  /** Дебаунс-запись sidecar (~1с): курсор двигается часто, диск — редко. */
+  scheduleSidecar() {
+    if (this.sidecarTimer) return;
+    this.sidecarTimer = setTimeout(() => {
+      this.sidecarTimer = null;
+      void this.writeSidecar().catch(() => {
+      });
+    }, 1e3);
+  }
+  async writeSidecar() {
+    if (!this.cursor) return;
+    const st = await import_promises7.default.stat(this.file).catch(() => null);
+    const body = { v: 3, ...this.cursor, ...st ? { size: st.size } : {} };
+    const tmp = `${this.sidecar}.tmp`;
+    await import_promises7.default.writeFile(tmp, JSON.stringify(body), "utf8");
+    await import_promises7.default.rename(tmp, this.sidecar);
+  }
+};
+
+// ../packages/client/host/transcript-mirror.ts
+var TranscriptMirror = class extends TranscriptMirrorIO {
   /** Append records as they arrive. Never rewrites the file: an append-only
    *  mirror can be resumed after a crash, a rewritten one cannot. */
   append(records2, head2) {
@@ -52229,7 +52464,7 @@ var TranscriptMirror = class {
         const fresh = contiguous(ordered.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
         if (fresh.length === 0) return;
         await this.closeStream();
-        await import_promises6.default.appendFile(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+        await import_promises8.default.appendFile(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
         const last2 = fresh.at(-1);
         this.cursor = { head: head2, pos: last2._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
         await this.writeSidecar();
@@ -52237,129 +52472,15 @@ var TranscriptMirror = class {
       }
       await this.closeStream();
       const payload = ordered.map((r) => JSON.stringify(r)).join("\n") + "\n";
-      await import_promises6.default.writeFile(this.file, payload, "utf8");
+      await import_promises8.default.writeFile(this.file, payload, "utf8");
       const last = ordered[ordered.length - 1];
       this.cursor = { head: head2, pos: last._posEnd ?? 0, ...uuidProof(ordered) };
       await this.writeSidecar();
     });
   }
-  /** The server says its file is a different one (compaction rewrote it). Start
-   *  over rather than extend something that is no longer a prefix. */
-  async reset() {
-    if (this.closed) return this.queue;
-    return this.enqueue(async () => {
-      this.resetEpoch++;
-      this.resetting = true;
-      this.readingCursor = void 0;
-      try {
-        await this.closeStream();
-        this.cursor = null;
-        await import_promises6.default.rm(this.file, { force: true });
-        await import_promises6.default.rm(this.sidecar, { force: true });
-      } finally {
-        this.resetting = false;
-      }
-      this.state = "ok";
-      this.error = void 0;
-    });
-  }
-  /** Final: after the writes accepted before it, flush the cursor and end the
-   *  stream. Nothing is written by this instance afterwards. */
-  close() {
-    if (this.closed) return this.queue;
-    this.closed = true;
-    return this.enqueue(() => this.closeStream());
-  }
-  async closeStream() {
-    if (this.sidecarTimer) {
-      clearTimeout(this.sidecarTimer);
-      this.sidecarTimer = null;
-      await this.writeSidecar().catch(() => {
-      });
-    }
-    const s = this.stream;
-    this.stream = null;
-    if (!s) return;
-    await new Promise((resolve2) => {
-      s.end(() => {
-        resolve2();
-      });
-    });
-  }
-  sidecarTimer = null;
-  /** Server offsets address the original JSONL, not JSON.stringify's mirror.
-   * Locate their local byte position without parsing the entire disk cache. */
-  async localPosition(beforePos) {
-    const fh = await import_promises6.default.open(this.file, "r").catch((error) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    if (!fh) return 0;
-    let size = 0;
-    try {
-      const stat2 = await fh.stat();
-      if (!stat2.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`);
-      let low = 0;
-      let high = size = stat2.size;
-      const buf = Buffer.alloc(64 * 1024);
-      while (low < high) {
-        const mid = Math.floor((low + high) / 2);
-        let rowStart = mid;
-        while (rowStart > low) {
-          const from = Math.max(low, rowStart - buf.length);
-          const read3 = await fh.read(buf, 0, rowStart - from, from);
-          const nl = buf.subarray(0, read3.bytesRead).lastIndexOf(10);
-          rowStart = nl >= 0 ? from + nl + 1 : from;
-          if (nl >= 0) break;
-        }
-        let at = rowStart;
-        let text3 = "";
-        let found = false;
-        for (let n = 0; n < 256; n++) {
-          const { bytesRead } = await fh.read(buf, 0, buf.length, at);
-          if (!bytesRead) break;
-          const a = 0;
-          const nl = buf.subarray(0, bytesRead).indexOf(10, a);
-          text3 += buf.toString("utf8", a, nl < 0 ? bytesRead : nl);
-          if (nl >= 0) {
-            const row = JSON.parse(text3);
-            if (typeof row._pos === "number" && row._pos < beforePos) low = at + nl + 1;
-            else high = rowStart;
-            found = true;
-            break;
-          }
-          at += bytesRead;
-        }
-        if (!found) high = mid;
-      }
-      return low;
-    } catch (error) {
-      if (error instanceof SyntaxError) return size;
-      throw error;
-    } finally {
-      await fh.close();
-    }
-  }
-  /** Дебаунс-запись sidecar (~1с): курсор двигается часто, диск — редко. */
-  scheduleSidecar() {
-    if (this.sidecarTimer) return;
-    this.sidecarTimer = setTimeout(() => {
-      this.sidecarTimer = null;
-      void this.writeSidecar().catch(() => {
-      });
-    }, 1e3);
-  }
-  async writeSidecar() {
-    if (!this.cursor) return;
-    const st = await import_promises6.default.stat(this.file).catch(() => null);
-    const body = { v: 3, ...this.cursor, ...st ? { size: st.size } : {} };
-    const tmp = `${this.sidecar}.tmp`;
-    await import_promises6.default.writeFile(tmp, JSON.stringify(body), "utf8");
-    await import_promises6.default.rename(tmp, this.sidecar);
-  }
 };
 
-// src/main/ws/chat-history-mirror.ts
+// ../packages/client/host/chat-history-mirror.ts
 var MIRROR_PAINT_RECORDS = 200;
 async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
   this.ensureMirror();
@@ -52403,7 +52524,7 @@ async function readMirrorTail2(maxRecords) {
 }
 async function loadOlderPage(beforePos, count, range) {
   const fromTs = range?.fromTs ?? "", toTs = range?.toTs ?? "";
-  if (this.ws?.readyState === wrapper_default.OPEN) {
+  if (this.ws?.readyState === SOCKET_OPEN) {
     this.host.sendRaw(olderPageRequest(beforePos, range));
     return;
   }
@@ -52425,7 +52546,7 @@ async function loadOlderPage(beforePos, count, range) {
   });
 }
 
-// src/main/ws/chat-replay-window.ts
+// ../packages/client/session/chat-replay-window.ts
 var REPLAY_TAIL_MAX = 4500;
 var position = (row) => cachePosition(row) ?? Infinity;
 var keyOf = (row) => row.uuid || row._pos;
@@ -52453,12 +52574,12 @@ var ChatReplayWindow = class {
       rows.push(row);
     }
     if (replaced) {
-      let kept = 0;
+      let kept2 = 0;
       for (const row of rows) {
         const key2 = keyOf(row);
-        if (key2 === void 0 || this.index.get(key2) === row) rows[kept++] = row;
+        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
       }
-      rows.length = kept;
+      rows.length = kept2;
     }
     if (rows.length > REPLAY_TAIL_MAX) {
       this.order();
@@ -52484,8 +52605,7 @@ var ChatReplayWindow = class {
   }
 };
 
-// src/main/ws/jsonl-batcher.ts
-var BATCH_MS = 50;
+// ../packages/client/host/jsonl-entry-queue.ts
 var MAX_ENTRIES_PER_IPC = 150;
 var EntryQueue = class {
   rows = [];
@@ -52508,6 +52628,9 @@ var EntryQueue = class {
     return chunk;
   }
 };
+
+// ../packages/client/host/jsonl-batcher.ts
+var BATCH_MS = 50;
 var JsonlBatcher = class {
   constructor(window8, tabId) {
     this.window = window8;
@@ -52690,128 +52813,7 @@ var JsonlBatcher = class {
   }
 };
 
-// src/main/ws/chat-history-replay.ts
-var REPLAY_FRAME_ENTRIES = 150;
-function getViewSnapshot(maxRecords = 200) {
-  const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
-  const streams = this.streams.snapshot();
-  return {
-    entries: this.getChatEntries(count),
-    streams,
-    subagents: [...this.cachedSubagentEntries].map(([key2, slot]) => ({
-      ...slot,
-      agentId: slot.agentId ?? key2,
-      entries: slot.entries.slice(-count)
-    })),
-    boundaries: this.lastSegmentIndex,
-    status: this.cachedJsonlStatus ?? {
-      status: "watching",
-      replayComplete: this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(streams.length)
-    }
-  };
-}
-function replayJsonlToRenderer(opts = {}) {
-  const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
-  this.host.replayHandoff();
-  this.batcher.flushMain();
-  this.batcher.flushSubagent();
-  const replayStreams = () => {
-    for (const entry of this.streams.snapshot()) send("streaming-entry", this.tabId, entry);
-  };
-  if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
-    if (!this.conversationId && (this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
-      send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
-    } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
-      send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
-    }
-    if (this.state.status === "authenticated") replayStreams();
-    return;
-  }
-  send("jsonl-status", this.tabId, {
-    status: "watching",
-    replayComplete: false
-  });
-  const tail3 = () => {
-    for (const [cacheKey, slot] of this.cachedSubagentEntries) {
-      for (let i = 0; i < slot.entries.length; i += MAX_ENTRIES_PER_IPC) {
-        send(
-          "jsonl-subagent-entries",
-          this.tabId,
-          slot.agentName,
-          slot.entries.slice(i, i + MAX_ENTRIES_PER_IPC),
-          slot.agentId ?? cacheKey
-        );
-      }
-    }
-    if (this.cachedJsonlStatus) {
-      send("jsonl-status", this.tabId, this.cachedJsonlStatus);
-    } else if (this.state.status !== "authenticated") {
-      send("jsonl-status", this.tabId, {
-        status: "watching",
-        replayComplete: true
-      });
-    }
-    const tree = this.host.currentTree();
-    if (tree) send("tree-update", tree);
-    replayStreams();
-  };
-  const toReplay = this.getChatEntries(REPLAY_TAIL_MAX);
-  if (opts.to) {
-    for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES));
-    tail3();
-  } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail3);
-  else tail3();
-}
-
-// src/main/ws/entry-key-index.ts
-function entryKey(entry) {
-  const row = entry;
-  return row?._pos ?? row?.uuid;
-}
-var EntryKeyIndex = class {
-  of = null;
-  length = 0;
-  keys = /* @__PURE__ */ new Set();
-  /** How many times the key set was rebuilt from a cache (for tests). */
-  rebuilds = 0;
-  appendNew(cache2, entries2, limit = Infinity, accept) {
-    if (this.of !== cache2 || this.length !== cache2.length) {
-      this.keys = /* @__PURE__ */ new Set();
-      for (const row of cache2) {
-        const key2 = entryKey(row);
-        if (key2 !== void 0) this.keys.add(key2);
-      }
-      this.of = cache2;
-      this.rebuilds++;
-    }
-    const added = [];
-    for (const row of entries2) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0 && this.keys.has(key2)) continue;
-      if (accept && !accept(row)) continue;
-      if (key2 !== void 0) this.keys.add(key2);
-      added.push(row);
-    }
-    for (const row of added) cache2.push(row);
-    this.length = cache2.length;
-    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
-    return added;
-  }
-  dropPrefix(cache2, count) {
-    for (const row of cache2.splice(0, count)) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0) this.keys.delete(key2);
-    }
-    this.length = cache2.length;
-  }
-  reset() {
-    this.of = null;
-    this.length = 0;
-    this.keys = /* @__PURE__ */ new Set();
-  }
-};
-
-// src/shared/streaming-delta.ts
+// ../packages/client/session/streaming-delta.ts
 var STREAM_STUB_TTL_MS = 2e4;
 function appendStreamingText(entry, delta) {
   if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
@@ -52824,7 +52826,7 @@ function appendStreamingText(entry, delta) {
   return true;
 }
 
-// src/main/ws/live-stream-cache.ts
+// ../packages/client/host/live-stream-cache.ts
 function writableStream(entry) {
   const content = entry.message?.content;
   if (!Array.isArray(content)) return entry;
@@ -52931,7 +52933,128 @@ var LiveStreamCache = class {
   }
 };
 
-// src/main/ws/segment-index-cache.ts
+// ../packages/client/host/chat-history-replay.ts
+var REPLAY_FRAME_ENTRIES = 150;
+function getViewSnapshot(maxRecords = 200) {
+  const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
+  const streams = this.streams.snapshot();
+  return {
+    entries: this.getChatEntries(count),
+    streams,
+    subagents: [...this.cachedSubagentEntries].map(([key2, slot]) => ({
+      ...slot,
+      agentId: slot.agentId ?? key2,
+      entries: slot.entries.slice(-count)
+    })),
+    boundaries: this.lastSegmentIndex,
+    status: this.cachedJsonlStatus ?? {
+      status: "watching",
+      replayComplete: this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(streams.length)
+    }
+  };
+}
+function replayJsonlToRenderer(opts = {}) {
+  const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
+  this.host.replayHandoff();
+  this.batcher.flushMain();
+  this.batcher.flushSubagent();
+  const replayStreams = () => {
+    for (const entry of this.streams.snapshot()) send("streaming-entry", this.tabId, entry);
+  };
+  if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
+    if (!this.conversationId && (this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
+      send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
+    } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
+      send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
+    }
+    if (this.state.status === "authenticated") replayStreams();
+    return;
+  }
+  send("jsonl-status", this.tabId, {
+    status: "watching",
+    replayComplete: false
+  });
+  const tail3 = () => {
+    for (const [cacheKey, slot] of this.cachedSubagentEntries) {
+      for (let i = 0; i < slot.entries.length; i += MAX_ENTRIES_PER_IPC) {
+        send(
+          "jsonl-subagent-entries",
+          this.tabId,
+          slot.agentName,
+          slot.entries.slice(i, i + MAX_ENTRIES_PER_IPC),
+          slot.agentId ?? cacheKey
+        );
+      }
+    }
+    if (this.cachedJsonlStatus) {
+      send("jsonl-status", this.tabId, this.cachedJsonlStatus);
+    } else if (this.state.status !== "authenticated") {
+      send("jsonl-status", this.tabId, {
+        status: "watching",
+        replayComplete: true
+      });
+    }
+    const tree = this.host.currentTree();
+    if (tree) send("tree-update", tree);
+    replayStreams();
+  };
+  const toReplay = this.getChatEntries(REPLAY_TAIL_MAX);
+  if (opts.to) {
+    for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES));
+    tail3();
+  } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail3);
+  else tail3();
+}
+
+// ../packages/client/session/entry-key-index.ts
+function entryKey(entry) {
+  const row = entry;
+  return row?._pos ?? row?.uuid;
+}
+var EntryKeyIndex = class {
+  of = null;
+  length = 0;
+  keys = /* @__PURE__ */ new Set();
+  /** How many times the key set was rebuilt from a cache (for tests). */
+  rebuilds = 0;
+  appendNew(cache2, entries2, limit = Infinity, accept) {
+    if (this.of !== cache2 || this.length !== cache2.length) {
+      this.keys = /* @__PURE__ */ new Set();
+      for (const row of cache2) {
+        const key2 = entryKey(row);
+        if (key2 !== void 0) this.keys.add(key2);
+      }
+      this.of = cache2;
+      this.rebuilds++;
+    }
+    const added = [];
+    for (const row of entries2) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0 && this.keys.has(key2)) continue;
+      if (accept && !accept(row)) continue;
+      if (key2 !== void 0) this.keys.add(key2);
+      added.push(row);
+    }
+    for (const row of added) cache2.push(row);
+    this.length = cache2.length;
+    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
+    return added;
+  }
+  dropPrefix(cache2, count) {
+    for (const row of cache2.splice(0, count)) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0) this.keys.delete(key2);
+    }
+    this.length = cache2.length;
+  }
+  reset() {
+    this.of = null;
+    this.length = 0;
+    this.keys = /* @__PURE__ */ new Set();
+  }
+};
+
+// ../packages/client/session/segment-index-cache.ts
 function mergeSegmentIndex(prev, index) {
   if (!index || !prev) return index;
   return {
@@ -52941,7 +53064,7 @@ function mergeSegmentIndex(prev, index) {
   };
 }
 
-// ../server/src/shared/agent-retention.ts
+// ../packages/client/session/agent-retention.ts
 function compareAgentRows(a, b) {
   if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
   if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
@@ -52952,7 +53075,7 @@ function agentReplayFloor(rows, limit) {
 }
 var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
 
-// src/main/ws/subagent-cache.ts
+// ../packages/client/host/subagent-cache.ts
 var SUBAGENT_CACHE_LIMITS = {
   maxSlots: AGENT_RETENTION.slots,
   maxPerSlot: AGENT_RETENTION.entries,
@@ -53044,13 +53167,13 @@ var SubagentCache = class {
   }
 };
 
-// src/main/ws/transcript-download.ts
+// ../packages/client/host/transcript-download.ts
 var import_node_crypto8 = require("node:crypto");
 
-// src/main/transcript-file.ts
+// ../packages/client/host/transcript-file.ts
 var import_node_crypto7 = require("node:crypto");
 var import_node_fs20 = require("node:fs");
-var import_node_path20 = __toESM(require("node:path"), 1);
+var import_node_path20 = __toESM(require("node:path"));
 var TranscriptFile = class {
   constructor(target) {
     this.target = target;
@@ -53091,7 +53214,7 @@ var TranscriptFile = class {
   }
 };
 
-// src/main/ws/transcript-download.ts
+// ../packages/client/host/transcript-download.ts
 var DOWNLOAD_TIMEOUT_MS = 3e4;
 var TranscriptDownload = class {
   constructor(send, progress, options = {}) {
@@ -53204,7 +53327,7 @@ var TranscriptDownload = class {
   }
 };
 
-// src/main/ws/chat-history-store.ts
+// ../packages/client/host/chat-history-store.ts
 var ChatHistoryStore = class {
   constructor(host) {
     this.host = host;
@@ -53334,7 +53457,7 @@ var ChatHistoryStore = class {
     this.host.sendRaw({ type: "jsonl:subagent-select", agentId });
   }
   requestJsonlDownload(target, agentId) {
-    if (this.identityHold || this.ws?.readyState !== wrapper_default.OPEN)
+    if (this.identityHold || this.ws?.readyState !== SOCKET_OPEN)
       return Promise.resolve({ error: "Connect to the session before downloading its transcript" });
     return this.download.request(target, agentId, this.ws);
   }
@@ -53534,7 +53657,7 @@ var FrameIdentity = class {
   }
 };
 
-// ../server/src/shared/collaboration.ts
+// ../packages/client/session/collaboration.ts
 var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
 function isCollaborationState(value2) {
   if (!value2 || typeof value2 !== "object") return false;
@@ -53556,7 +53679,7 @@ function switchTimingFields(value2) {
   return { engineSwitch: timing };
 }
 
-// src/main/ws/session-activity.ts
+// ../packages/client/session/session-activity.ts
 var SessionActivity = class {
   sessionId;
   working;
@@ -53602,9 +53725,9 @@ function trimJsonlCache(cached3) {
   }
   const drop = new Uint8Array(cached3.length);
   for (let i = 0; i < over; i++) drop[order[i]] = 1;
-  let kept = 0;
-  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept++] = cached3[i];
-  cached3.length = kept;
+  let kept2 = 0;
+  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept2++] = cached3[i];
+  cached3.length = kept2;
 }
 function handleServerMessage(msg, ctx) {
   switch (msg.type) {
@@ -53953,7 +54076,7 @@ function handleServerMessage(msg, ctx) {
   }
 }
 
-// src/main/ws/handler-ctx.ts
+// ../packages/client/host/handler-ctx.ts
 function createHandlerCtx(host) {
   const { port, permissions, engine, history, core, events, frame } = host;
   return {
@@ -55410,7 +55533,7 @@ var sessionSocket = (url, listener) => {
   return socket;
 };
 
-// ../server/src/shared/model-label.ts
+// ../packages/client/session/model-label.ts
 function historyModel(entries2, engine, position2) {
   if (!entries2) return void 0;
   let newest = -Infinity;
@@ -55433,7 +55556,7 @@ function historyModel(entries2, engine, position2) {
   return result;
 }
 
-// src/main/ws/tab-engine.ts
+// ../packages/client/session/tab-engine.ts
 var TabEngine = class {
   constructor(host, config) {
     this.host = host;
@@ -55487,15 +55610,15 @@ var TabEngine = class {
     this.chosenModel = undo.chosenModel;
   }
   getEngine() {
-    return this.engine ?? LEGACY_ENGINE;
+    return this.engine ?? this.host.legacyEngine;
   }
   hasConsole() {
     const id = this.getEngine();
-    return (this.host.engines().find((info) => info.id === id)?.hasConsole ?? KNOWN_ENGINES.find((info) => info.id === id)?.hasConsole) === true;
+    return (this.host.engines().find((info) => info.id === id)?.hasConsole ?? this.host.knownEngines.find((info) => info.id === id)?.hasConsole) === true;
   }
   engineModes() {
     const id = this.getEngine();
-    return this.host.engines().find((info) => info.id === id)?.modes ?? KNOWN_ENGINES.find((info) => info.id === id)?.modes ?? "session";
+    return this.host.engines().find((info) => info.id === id)?.modes ?? this.host.knownEngines.find((info) => info.id === id)?.modes ?? "session";
   }
   requestCodexModels() {
     this.host.port.send({ type: "codex:models" });
@@ -55575,90 +55698,7 @@ var TabEngine = class {
   }
 };
 
-// ../server/src/shared/engine-capabilities.ts
-var CLAUDE = {
-  usageLines: "assistant",
-  transcript: "native",
-  transcriptSuccessors: true,
-  switchMarkers: "sidecar",
-  hookMark: null,
-  bareRenameRejected: false,
-  planDecisionsInTranscript: true,
-  autoAskStoredWithoutOrigin: false,
-  reconcileEarlyEcho: false,
-  guardPickerFocus: false,
-  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
-  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
-  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
-  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
-  // set_permission_mode is a control request of `claude -p` only.
-  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
-  network: {
-    trust: "node",
-    caEnv: ["NODE_EXTRA_CA_CERTS"],
-    proxyEnv: ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
-    loopbackNoProxy: false,
-    interception: true
-  }
-};
-var CODEX = {
-  usageLines: "api-usage",
-  transcript: "projection",
-  transcriptSuccessors: "unverified",
-  switchMarkers: "transcript",
-  hookMark: "codexToolHook",
-  bareRenameRejected: "unverified",
-  planDecisionsInTranscript: "unverified",
-  autoAskStoredWithoutOrigin: false,
-  reconcileEarlyEcho: true,
-  guardPickerFocus: false,
-  // Its modes (collaboration, workspace permission) are turn settings of the
-  // live thread, not this chat mode selector (session-ws.ts).
-  modeSwitchInPlace: false,
-  network: {
-    trust: "native",
-    caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
-    proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
-    loopbackNoProxy: true,
-    interception: false
-  }
-};
-var ANTIGRAVITY = {
-  usageLines: "api-usage",
-  transcript: "projection",
-  // agy `/clear` starts an independent chat in the same settings directory.
-  transcriptSuccessors: false,
-  switchMarkers: "transcript",
-  hookMark: "antigravityHook",
-  // "Please provide a new name for the conversation."
-  bareRenameRejected: true,
-  planDecisionsInTranscript: "unverified",
-  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
-  autoAskStoredWithoutOrigin: true,
-  reconcileEarlyEcho: false,
-  guardPickerFocus: true,
-  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
-  // serves only gateway plan approval so far.
-  modeSwitchInPlace: false,
-  network: {
-    trust: "native",
-    caEnv: ["AGY_CA_CERT"],
-    proxyEnv: ["HTTPS_PROXY", "https_proxy"],
-    loopbackNoProxy: false,
-    interception: false
-  }
-};
-var ENGINE_CAPABILITIES = {
-  claude: CLAUDE,
-  codex: CODEX,
-  antigravity: ANTIGRAVITY
-};
-function capabilitiesOf(engine) {
-  if (engine === void 0 || engine === null) return CLAUDE;
-  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
-}
-
-// ../server/src/shared/permission-policy.ts
+// ../packages/client/session/permission-policy.ts
 var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
 var PERMISSION_OPTIONS = [
   {
@@ -55719,7 +55759,7 @@ function nativePermission(policy, gateway) {
   return policy;
 }
 
-// src/main/ws/connection-permission-sync.ts
+// ../packages/client/session/connection-permission-sync.ts
 function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
   if (sessionId && sessionId === activeSessionId && canChooseCollaboration(collaboration, mode)) {
     send({ type: "session:codex-collaboration", mode, sessionId });
@@ -55729,7 +55769,7 @@ function syncWorkspacePermission(sessionId, mode, send) {
   if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
 }
 
-// src/main/ws/tab-permission-events.ts
+// ../packages/client/session/tab-permission-events.ts
 function noteClaudePermissions(permissions, value2, id) {
   if (id === void 0 || id === permissions.host.port.sessionId() && permissions.host.engineModes() === "session") {
     const previousMode = permissions.claudePermissions?.selected;
@@ -55766,7 +55806,7 @@ function noteCollaboration(permissions, value2) {
   }
 }
 
-// src/main/ws/tab-permissions.ts
+// ../packages/client/session/tab-permissions.ts
 var TabPermissions = class {
   constructor(host, config, restoredPermission, restoredSelection) {
     this.host = host;
@@ -55775,7 +55815,7 @@ var TabPermissions = class {
       this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
     }
     this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && capabilitiesOf(config.engine)?.autoAskStoredWithoutOrigin === true && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
+    if (!this.permissionChoice && host.autoAskStoredWithoutOrigin(config.engine) && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
       const effectiveBeforeReset = this.permissionMode;
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
       this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
@@ -56304,6 +56344,7 @@ var ConnectionManager = class _ConnectionManager {
     this.window = window8;
     this.tabId = tabId;
     this.permissions = new TabPermissions({
+      autoAskStoredWithoutOrigin: (engine) => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
       port: {
         send: (msg) => this.trySend(msg),
         sessionId: () => this.getSessionId(),
@@ -56324,6 +56365,8 @@ var ConnectionManager = class _ConnectionManager {
     }, config, restoredPermission, restoredSelection);
     const manager = this;
     this.tabEngine = new TabEngine({
+      legacyEngine: LEGACY_ENGINE,
+      knownEngines: KNOWN_ENGINES,
       port: this.permissions.host.port,
       permissions: this.permissions,
       get config() {
@@ -58229,7 +58272,7 @@ var import_fs10 = __toESM(require("fs"), 1);
 
 // src/main/export-transcripts.ts
 var import_node_path49 = __toESM(require("node:path"), 1);
-var import_promises26 = require("node:stream/promises");
+var import_promises28 = require("node:stream/promises");
 
 // src/response-text.ts
 async function responseText(response, maxBytes) {
@@ -58366,7 +58409,7 @@ async function save(target, state, get, report) {
     } while (state.bytes < state.size);
   }
   try {
-    await (0, import_promises26.pipeline)(ranges(), file.stream);
+    await (0, import_promises28.pipeline)(ranges(), file.stream);
     return file.finish(state.size);
   } catch (error) {
     return file.finish(state.size, error instanceof Error ? error.message : String(error));
@@ -58580,8 +58623,8 @@ function loadTabsState(token) {
       throw new UnreadableStateError(file, new Error("unexpected content"));
     }
   } catch (error) {
-    const kept = keepUnreadable(file);
-    console.warn(`[bridge] Saved tabs could not be read${kept ? `; kept as ${kept}` : ""}:`, error instanceof Error ? error.message : error);
+    const kept2 = keepUnreadable(file);
+    console.warn(`[bridge] Saved tabs could not be read${kept2 ? `; kept as ${kept2}` : ""}:`, error instanceof Error ? error.message : error);
     throw error;
   }
   if (!parsed || parsed.version !== 1 || parsed.tokenHash !== hashToken(token)) return null;
@@ -59756,13 +59799,13 @@ function confirmedReceiptIds(entries2, receipts, consumed) {
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce, notice = () => {
-  }, kept, returning = () => {
+  }, kept2, returning = () => {
   }) {
     this.drafts = drafts;
     this.claim = claim;
     this.announce = announce;
     this.notice = notice;
-    this.kept = kept;
+    this.kept = kept2;
     this.returning = returning;
   }
   drafts;
@@ -60694,8 +60737,8 @@ var WorkspacePresentation = class {
   /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId, id) {
     const held = this.submissions.get(tabId, id);
-    const kept = held?.receipt.kept;
-    return kept ? this.submissionDraft(tabId, id) : kept;
+    const kept2 = held?.receipt.kept;
+    return kept2 ? this.submissionDraft(tabId, id) : kept2;
   }
   openQuestions() {
     return this.questions.open();
@@ -60799,8 +60842,8 @@ var WorkspaceSubmissionState = class {
       bytes += item.bytes + (source ? Buffer.byteLength(source.text) : 0);
       if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
       ids.add(key2);
-      const kept = receipt.kept;
-      if (kept !== void 0 && (receipt.state !== "cancelled" || kept !== null && (!Number.isSafeInteger(kept?.bytes) || kept.bytes < 0 || kept.bytes > MAX_TEXT))) throw new Error("Invalid kept refusal");
+      const kept2 = receipt.kept;
+      if (kept2 !== void 0 && (receipt.state !== "cancelled" || kept2 !== null && (!Number.isSafeInteger(kept2?.bytes) || kept2.bytes < 0 || kept2.bytes > MAX_TEXT))) throw new Error("Invalid kept refusal");
       const queue = receipt.fallbackQueue;
       if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error("Invalid queue receipt");
       return {
@@ -60817,7 +60860,7 @@ var WorkspaceSubmissionState = class {
           text: receipt.text,
           state: receipt.state,
           uuid: receipt.uuid,
-          ...kept !== void 0 ? { rejected: true, kept: kept && { bytes: kept.bytes } } : {},
+          ...kept2 !== void 0 ? { rejected: true, kept: kept2 && { bytes: kept2.bytes } } : {},
           committed: receipt.committed,
           cancelable: receipt.cancelable,
           warning: receipt.warning,
@@ -60873,12 +60916,12 @@ var ChatFiledStorage = class {
       try {
         this.dormant = file.load();
       } catch (error) {
-        const kept = `${import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
+        const kept2 = `${import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
         try {
-          import_node_fs44.default.renameSync(import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE), kept);
+          import_node_fs44.default.renameSync(import_node_path53.default.join(this.ctx.storageDir(), STATE_FILE), kept2);
         } catch {
         }
-        console.warn("[bridge] Could not read the message delivery state; kept aside as", kept, error);
+        console.warn("[bridge] Could not read the message delivery state; kept aside as", kept2, error);
         this.dormant = empty3();
       }
     }
@@ -67967,7 +68010,7 @@ var import_fs35 = __toESM(require("fs"), 1);
 var import_path39 = __toESM(require("path"), 1);
 
 // src/folder-receiver.ts
-var import_promises27 = __toESM(require("node:fs/promises"), 1);
+var import_promises29 = __toESM(require("node:fs/promises"), 1);
 var import_node_path56 = __toESM(require("node:path"), 1);
 var import_node_crypto24 = require("node:crypto");
 
@@ -67992,7 +68035,7 @@ function folderReceiver(storage) {
   async function discard2(id, upload) {
     pending5.delete(id);
     clearTimeout(upload.timer);
-    await import_promises27.default.rm(upload.staging, { recursive: true, force: true });
+    await import_promises29.default.rm(upload.staging, { recursive: true, force: true });
   }
   function idle(id, upload) {
     upload.busy = false;
@@ -68006,12 +68049,12 @@ function folderReceiver(storage) {
     if (request.op === "begin") {
       const name = segment2(request.name);
       const id2 = (0, import_node_crypto24.randomUUID)();
-      await import_promises27.default.mkdir(base, { recursive: true, mode: 448 });
-      const staging = await import_promises27.default.mkdtemp(import_node_path56.default.join(base, ".pending-"));
+      await import_promises29.default.mkdir(base, { recursive: true, mode: 448 });
+      const staging = await import_promises29.default.mkdtemp(import_node_path56.default.join(base, ".pending-"));
       const root = import_node_path56.default.join(staging, name);
       const upload2 = { staging, root, directory: root, busy: true };
       try {
-        await import_promises27.default.mkdir(upload2.root);
+        await import_promises29.default.mkdir(upload2.root);
       } catch (error) {
         await discard2(id2, upload2);
         throw error;
@@ -68032,14 +68075,14 @@ function folderReceiver(storage) {
       }
       if (request.op === "finish") {
         const target = import_node_path56.default.join(base, id);
-        await import_promises27.default.rename(upload.staging, target);
+        await import_promises29.default.rename(upload.staging, target);
         pending5.delete(id);
         return import_node_path56.default.join(target, import_node_path56.default.basename(upload.root));
       }
       if (request.op !== "write" || !Array.isArray(request.items) || request.items.length > FOLDER_BATCH)
         throw new Error("Invalid folder batch");
       const ensureDirectory = async (directory) => {
-        await import_promises27.default.mkdir(directory, { recursive: true });
+        await import_promises29.default.mkdir(directory, { recursive: true });
         upload.directory = directory;
       };
       let remaining = FOLDER_CHUNK_BYTES;
@@ -68058,11 +68101,11 @@ function folderReceiver(storage) {
         const offset = item.offset ?? 0;
         if (offset !== 0) {
           if (upload.last?.file !== file || upload.last.size !== offset) throw new Error("Unexpected folder chunk");
-          await import_promises27.default.appendFile(file, bytes);
+          await import_promises29.default.appendFile(file, bytes);
         } else {
           const directory = import_node_path56.default.dirname(file);
           if (directory !== upload.directory) await ensureDirectory(directory);
-          await import_promises27.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
+          await import_promises29.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
         }
         upload.last = { file, size: offset + bytes.length };
       }
@@ -68112,7 +68155,7 @@ function clipboardImageName(mime) {
 
 // src/upload-image.ts
 var import_node_crypto25 = require("node:crypto");
-var import_promises28 = __toESM(require("node:fs/promises"), 1);
+var import_promises30 = __toESM(require("node:fs/promises"), 1);
 var import_node_os16 = __toESM(require("node:os"), 1);
 var import_node_path57 = __toESM(require("node:path"), 1);
 function imageRoot(storage, name) {
@@ -68135,15 +68178,15 @@ async function readCommittedUpload(file, storage, workspace3) {
   try {
     const meta = import_node_path57.default.join(dir, "result.json");
     for (const location of [root, dir, import_node_path57.default.dirname(file)]) {
-      if (!(await import_promises28.default.lstat(location)).isDirectory()) return null;
+      if (!(await import_promises30.default.lstat(location)).isDirectory()) return null;
     }
-    const record2 = await import_promises28.default.lstat(meta);
+    const record2 = await import_promises30.default.lstat(meta);
     if (!record2.isFile() || record2.size > 2048) return null;
-    const manifest = JSON.parse(await import_promises28.default.readFile(meta, "utf8"));
+    const manifest = JSON.parse(await import_promises30.default.readFile(meta, "utf8"));
     if (manifest.name !== name) return null;
-    const info = await import_promises28.default.lstat(file);
+    const info = await import_promises30.default.lstat(file);
     if (!info.isFile() || info.size > MAX_REOPEN_IMAGE_BYTES) return null;
-    const bytes = await import_promises28.default.readFile(file);
+    const bytes = await import_promises30.default.readFile(file);
     if ((0, import_node_crypto25.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
     return bytes;
   } catch {
@@ -68152,7 +68195,7 @@ async function readCommittedUpload(file, storage, workspace3) {
 }
 
 // src/attachments.ts
-var import_promises29 = __toESM(require("node:fs/promises"), 1);
+var import_promises31 = __toESM(require("node:fs/promises"), 1);
 var import_node_fs49 = require("node:fs");
 var import_node_os17 = __toESM(require("node:os"), 1);
 var import_node_path58 = __toESM(require("node:path"), 1);
@@ -68172,7 +68215,7 @@ async function saveAttachment(base64, name, root = import_node_os17.default.tmpd
 }
 function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
   return publish(root, attachmentName(import_node_path58.default.basename(source)), (0, import_node_crypto26.randomUUID)(), async (output) => {
-    const input = await import_promises29.default.open(source, "r");
+    const input = await import_promises31.default.open(source, "r");
     try {
       const before = await input.stat();
       if (!before.isFile()) throw new Error("Expected a regular file");
@@ -68203,10 +68246,10 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
     await handle.writeFile(bytes);
     return digest2;
   }, async (committed) => {
-    const record2 = JSON.parse(await import_promises29.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
+    const record2 = JSON.parse(await import_promises31.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
     if (record2.name !== filename || record2.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
     const file = import_node_path58.default.join(committed, "payload", filename);
-    const info = await import_promises29.default.lstat(file);
+    const info = await import_promises31.default.lstat(file);
     if (!info.isFile() || info.size !== bytes.length) throw new Error("Saved attachment has changed");
     let offset = 0;
     for await (const part of (0, import_node_fs49.createReadStream)(file)) {
@@ -68218,7 +68261,7 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
   });
 }
 async function publish(root, filename, operationId, write, existing) {
-  await import_promises29.default.mkdir(root, { recursive: true });
+  await import_promises31.default.mkdir(root, { recursive: true });
   const committed = operationId === void 0 ? void 0 : import_node_path58.default.join(root, "bridge-upload-" + (0, import_node_crypto26.createHash)("sha256").update(operationId).digest("hex"));
   if (committed && existing) {
     try {
@@ -68227,12 +68270,12 @@ async function publish(root, filename, operationId, write, existing) {
       if (error.code !== "ENOENT") throw error;
     }
   }
-  const directory = await import_promises29.default.mkdtemp(import_node_path58.default.join(root, "bridge-upload-"));
+  const directory = await import_promises31.default.mkdtemp(import_node_path58.default.join(root, "bridge-upload-"));
   const file = import_node_path58.default.join(directory, "payload", filename);
   let retained = false;
   try {
-    await import_promises29.default.mkdir(import_node_path58.default.join(directory, "payload"));
-    const handle = await import_promises29.default.open(file, "wx", 384);
+    await import_promises31.default.mkdir(import_node_path58.default.join(directory, "payload"));
+    const handle = await import_promises31.default.open(file, "wx", 384);
     let digest2;
     try {
       digest2 = await write(handle);
@@ -68244,7 +68287,7 @@ async function publish(root, filename, operationId, write, existing) {
       retained = true;
       return file;
     }
-    const metadata = await import_promises29.default.open(import_node_path58.default.join(directory, "result.json"), "wx", 384);
+    const metadata = await import_promises31.default.open(import_node_path58.default.join(directory, "result.json"), "wx", 384);
     try {
       await metadata.writeFile(JSON.stringify({ name: filename, digest: digest2 }));
       await metadata.sync();
@@ -68252,14 +68295,14 @@ async function publish(root, filename, operationId, write, existing) {
       await metadata.close();
     }
     try {
-      await import_promises29.default.rename(directory, committed);
+      await import_promises31.default.rename(directory, committed);
     } catch (error) {
       if (!existing || !["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code ?? "")) throw error;
       return await existing(committed);
     }
     return import_node_path58.default.join(committed, "payload", filename);
   } finally {
-    if (!retained) await import_promises29.default.rm(directory, { recursive: true, force: true });
+    if (!retained) await import_promises31.default.rm(directory, { recursive: true, force: true });
   }
 }
 
@@ -68307,7 +68350,7 @@ async function transcribeAudio(config, base64, mimeType) {
 init_host_compat();
 
 // src/workspace-location.ts
-var import_promises30 = require("node:fs/promises");
+var import_promises32 = require("node:fs/promises");
 var import_node_path59 = __toESM(require("node:path"), 1);
 function parseWorkspaceLocation(destination) {
   if (typeof destination !== "string" || destination.length > 4096 || /[\r\n]/.test(destination)) return null;
@@ -68338,8 +68381,8 @@ function contained2(root, target) {
 async function projectTextFile(root, file) {
   if (!import_node_path59.default.isAbsolute(root) || !import_node_path59.default.isAbsolute(file) || !contained2(root, file)) return null;
   try {
-    const [project, target] = await Promise.all([(0, import_promises30.realpath)(root), (0, import_promises30.realpath)(file)]);
-    return contained2(project, target) && (await (0, import_promises30.stat)(target)).isFile() ? target : null;
+    const [project, target] = await Promise.all([(0, import_promises32.realpath)(root), (0, import_promises32.realpath)(file)]);
+    return contained2(project, target) && (await (0, import_promises32.stat)(target)).isFile() ? target : null;
   } catch {
     return null;
   }
@@ -68626,17 +68669,7 @@ function homeSyncView(error) {
 }
 async function removeServerCopy(config) {
   if (!config?.serverUrl || !config.token) return void 0;
-  try {
-    const response = await fetch(syncTarget(config.serverUrl, config.token).base, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${config.token}` },
-      signal: AbortSignal.timeout(1e4)
-    });
-    if (response.ok) return void 0;
-    return `the server did not remove its copy: ${response.status}`;
-  } catch (error) {
-    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
-  }
+  return removeSnapshots(syncTarget(config.serverUrl, config.token));
 }
 async function setHomeSync(patch) {
   const before = homeSyncSettings();
