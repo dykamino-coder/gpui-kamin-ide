@@ -1,4 +1,4 @@
-import fsp from 'fs/promises'
+import { transcriptStorage, utf8Text } from './transcript-storage.js'
 
 export class MirrorRange {
   constructor(private readonly file: string) {}
@@ -23,11 +23,11 @@ export class MirrorRange {
     const window = Math.min(localEnd, windowSize)
     const start = localEnd - window
     let text: string
-    const fh = await fsp.open(this.file, 'r')
+    const fh = await transcriptStorage().open(this.file)
     try {
-      const buf = Buffer.alloc(window)
+      const buf = new Uint8Array(window)
       const { bytesRead } = await fh.read(buf, 0, window, start)
-      text = buf.subarray(0, bytesRead).toString('utf8')
+      text = utf8Text(buf, 0, bytesRead)
     } finally { await fh.close() }
     const lines = text.split('\n')
     if (start > 0 && lines.length) lines.shift() // partial leading line
@@ -50,7 +50,7 @@ export class MirrorRange {
   private async localPosition(beforePos: number): Promise<number> {
     // No mirror file holds nothing; any other failure to read it is an error,
     // not an empty history.
-    const fh = await fsp.open(this.file, 'r').catch((error: NodeJS.ErrnoException) => {
+    const fh = await transcriptStorage().open(this.file).catch((error: { code?: string }) => {
       if (error.code === 'ENOENT') return null
       throw error
     })
@@ -62,7 +62,7 @@ export class MirrorRange {
       if (!stat.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`)
       let low = 0
       let high = size = stat.size
-      const buf = Buffer.alloc(64 * 1024)
+      const buf = new Uint8Array(64 * 1024)
       while (low < high) {
         const mid = Math.floor((low + high) / 2)
         let rowStart = mid
@@ -82,7 +82,7 @@ export class MirrorRange {
           if (!bytesRead) break
           const a = 0
           const nl = buf.subarray(0, bytesRead).indexOf(10, a)
-          text += buf.toString('utf8', a, nl < 0 ? bytesRead : nl)
+          text += utf8Text(buf, a, nl < 0 ? bytesRead : nl)
           if (nl >= 0) {
             const row = JSON.parse(text) as { _pos?: number }
             if (typeof row._pos === 'number' && row._pos < beforePos) low = at + nl + 1

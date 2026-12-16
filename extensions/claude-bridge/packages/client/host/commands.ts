@@ -36,8 +36,8 @@ const SERVER_ASK_AFTER_MS = 12_000
 const KEPT_ON_CLEAR = ['running', 'stopping', 'disconnected', 'indeterminate']
 
 export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFromCommands?: boolean }> {
-  private remote?: { snapshot: CommandSnapshotOf<R>; at: number }
-  private published?: CommandSnapshotOf<R>
+  private remote?: { snapshot: CommandSnapshotOf<R>; at: number } | undefined
+  private published?: CommandSnapshotOf<R> | undefined
   private sessionId = ''
   private stale?: ReturnType<typeof setTimeout>
   private readonly offShells: () => void

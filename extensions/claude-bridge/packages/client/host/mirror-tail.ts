@@ -1,4 +1,4 @@
-import fsp from 'fs/promises'
+import { transcriptStorage, utf8Text } from './transcript-storage.js'
 
 type Filter = (row: { type?: unknown }) => boolean
 type Scan = { limit: number; keep: Filter; rows: Promise<unknown[]> }
@@ -30,15 +30,15 @@ async function scan(file: string, maxRecords: number, keep?: Filter): Promise<un
   let start: number
   let text: string
   try {
-    const fh = await fsp.open(file, 'r')
+    const fh = await transcriptStorage().open(file)
     try {
       const { size } = await fh.stat()
       if (!size) return []
       const window = Math.min(size, Math.max(256 * 1024, maxRecords * 4096))
       start = size - window
-      const buf = Buffer.alloc(window)
+      const buf = new Uint8Array(window)
       const { bytesRead } = await fh.read(buf, 0, window, start)
-      text = buf.subarray(0, bytesRead).toString('utf8')
+      text = utf8Text(buf, 0, bytesRead)
     } finally { await fh.close() }
   } catch {
     return []

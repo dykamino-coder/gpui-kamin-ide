@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { handleServerMessage, type HandlerCtx } from './handle-server-message'
 import { LiveStreamCache } from '@kamin/bridge-client/host'
 import { SEND_WINDOW, ViewOutbox } from '../../../../workspace/src/view-outbox'
-import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client'
+import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client/host'
 
 it('accumulates streaming text and thinking in the host while every renderer is muted', () => {
   const streams = new LiveStreamCache()

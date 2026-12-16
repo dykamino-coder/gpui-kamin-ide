@@ -12,7 +12,7 @@ export interface HeadlessOptions {
   serverUrl: string
   token: string
   cwd: string
-  engine?: string
+  engine?: string | undefined
   /** Each message gets its final receipt; the transport is dropped once between them. */
   messages: string[]
   timeoutMs?: number

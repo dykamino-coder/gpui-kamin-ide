@@ -21,7 +21,7 @@ export interface SessionStart {
   /** The session this client had before its socket dropped. A create names it
    *  so the server keeps one session per client: it continues that session or
    *  ends it before starting another. Older servers ignore it. */
-  previousSessionId?: string
+  previousSessionId?: string | undefined
   /** Further fields of the start frame (engine, model, permissions, host tools, history cursor). */
   fields?: Record<string, unknown>
 }
@@ -29,7 +29,7 @@ export interface SessionStart {
 export type SessionStartFrame = Record<string, unknown> & {
   type: 'session:create' | 'session:resume'
   token: string
-  cwd?: string
+  cwd?: string | undefined
 }
 
 /** `session:resume` asks the server not to start a new CLI when the stored
