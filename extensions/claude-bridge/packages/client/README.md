@@ -20,9 +20,20 @@ and used by the bundled browser UI), which reconnects with the same
 `ReconnectSchedule` over the same socket port. Shells without a host policy of
 their own use `BridgeSession`.
 
-The package is private to this repository and is resolved by name
-(`@kamin/bridge-client`) through tsconfig `paths`, Vite/Vitest aliases and
-esbuild plugins; it is never installed with a `file:` dependency.
+Inside this repository the package is resolved by name (`@kamin/bridge-client`)
+through tsconfig `paths`, Vite/Vitest aliases and esbuild plugins, from source;
+it is never installed with a `file:` dependency.
+
+## Packing
+
+`node scripts/pack.mjs [out dir]` builds `dist/` (ESM and declarations of the
+public entry only, `tsconfig.build.json`) for this package and
+`@kamin/bridge-submissions`, its only dependency, packs both with `npm pack`,
+installs the two tarballs offline into a clean project, type-checks and
+compiles `examples/headless.ts` there against the public entry, and checks that
+an internal name does not type-check. The server suite runs that project's
+example as its own process against a real Bridge server
+(`server/src/core/pty/client-library-packed.e2e.test.ts`).
 
 ## Quick start
 

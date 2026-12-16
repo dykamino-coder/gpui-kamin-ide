@@ -1,5 +1,5 @@
-import { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from '../session/agent-retention'
-import { EntryKeyIndex } from '../session/entry-key-index'
+import { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from '../session/agent-retention.js'
+import { EntryKeyIndex } from '../session/entry-key-index.js'
 import { utf8Length } from './mcp-results.js'
 
 // Subagent transcripts the host keeps for a renderer reload. Every resync

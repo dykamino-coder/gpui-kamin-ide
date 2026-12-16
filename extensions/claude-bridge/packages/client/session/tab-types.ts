@@ -1,5 +1,5 @@
-import type { AgentEngine } from './engine-description'
-import type { ChatPermissionPolicy } from './permission-policy'
+import type { AgentEngine } from './engine-description.js'
+import type { ChatPermissionPolicy } from './permission-policy.js'
 export interface ConnectionConfig {
   serverUrl: string
   token: string
@@ -23,5 +23,5 @@ export interface PermissionState {
     requested?: string
     reason?: string
   }
-  codexCollaboration?: import('./collaboration').CollaborationState
+  codexCollaboration?: import('./collaboration.js').CollaborationState
 }

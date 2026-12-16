@@ -1,10 +1,10 @@
-import { historyModel } from './model-label'
-import { cachePosition } from './jsonl-cache-order'
+import { historyModel } from './model-label.js'
+import { cachePosition } from './jsonl-cache-order.js'
 
-import type { AgentEngine, AgentEngineInfo } from './engine-description'
-import type { ConnectionConfig } from './tab-types'
-import type { TabPermissions } from './tab-permissions'
-import type { StartFields, TabPort } from './tab-ports'
+import type { AgentEngine, AgentEngineInfo } from './engine-description.js'
+import type { ConnectionConfig } from './tab-types.js'
+import type { TabPermissions } from './tab-permissions.js'
+import type { StartFields, TabPort } from './tab-ports.js'
 
 export interface EngineHost {
   legacyEngine: AgentEngine

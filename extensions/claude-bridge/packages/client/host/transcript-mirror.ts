@@ -1,8 +1,8 @@
 import { transcriptStorage } from './transcript-storage.js'
 import { utf8Length } from './mcp-results.js'
-import { MAX_APPEND_GAP_BYTES, contiguous, uuidProof } from './mirror-records'
-import { TranscriptMirrorIO } from './transcript-mirror-io'
-export type { MirrorCursor, MirrorState } from './mirror-records'
+import { MAX_APPEND_GAP_BYTES, contiguous, uuidProof } from './mirror-records.js'
+import { TranscriptMirrorIO } from './transcript-mirror-io.js'
+export type { MirrorCursor, MirrorState } from './mirror-records.js'
 
 export class TranscriptMirror extends TranscriptMirrorIO {
   /** Append records as they arrive. Never rewrites the file: an append-only

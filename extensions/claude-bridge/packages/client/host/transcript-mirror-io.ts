@@ -16,10 +16,10 @@
 // stale ones and fabricate a conversation that never happened, so that case
 // throws the mirror away instead.
 import { transcriptStorage, type FileSink } from './transcript-storage.js'
-import { invalidateTail, readMirrorTail } from './mirror-tail'
+import { invalidateTail, readMirrorTail } from './mirror-tail.js'
 
-import { MAX_PENDING_BYTES, type MirrorCursor, type MirrorState, type Sidecar } from './mirror-records'
-import { MirrorRange } from './mirror-range'
+import { MAX_PENDING_BYTES, type MirrorCursor, type MirrorState, type Sidecar } from './mirror-records.js'
+import { MirrorRange } from './mirror-range.js'
 
 /** Every writer of one mirror file, across the instances a session creates
  *  over reconnects, writes in one order: a new instance waits for the old one. */

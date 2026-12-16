@@ -5,7 +5,7 @@ export class SessionActivity {
   private working?: boolean
   private ready?: boolean
 
-  read(frame: import('./session-activity-frame').SessionActivityFrame) {
+  read(frame: import('./session-activity-frame.js').SessionActivityFrame) {
     const hookDriven = frame.hookDriven === true
     const hibernation = typeof frame.hibernation === 'string' ? frame.hibernation : undefined
     const working = typeof frame.isWorking === 'boolean' ? frame.isWorking : undefined

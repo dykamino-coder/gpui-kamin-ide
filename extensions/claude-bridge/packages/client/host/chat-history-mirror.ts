@@ -3,10 +3,10 @@ import {
   type HistoryCursor
 } from '../session/history.js'
 import { transcriptStorage } from './transcript-storage.js'
-import { SOCKET_OPEN } from '../transport/socket'
-import { isChatStoredEntry } from '../session/chat-stored-entries'
-import type { ChatHistoryStore, HistoryRange } from './chat-history-store'
-import { TranscriptMirror } from './transcript-mirror'
+import { SOCKET_OPEN } from '../transport/socket.js'
+import { isChatStoredEntry } from '../session/chat-stored-entries.js'
+import type { ChatHistoryStore, HistoryRange } from './chat-history-store.js'
+import { TranscriptMirror } from './transcript-mirror.js'
 export const MIRROR_PAINT_RECORDS = 200
 
 export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRROR_PAINT_RECORDS, to?: (channel: string, ...args: unknown[]) => void): Promise<number> {

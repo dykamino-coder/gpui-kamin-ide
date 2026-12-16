@@ -1,5 +1,5 @@
-import type { AgentEngine } from './engine-description'
-import type { ChatPermissionPolicy } from './permission-policy'
+import type { AgentEngine } from './engine-description.js'
+import type { ChatPermissionPolicy } from './permission-policy.js'
 
 /** Renderer delivery supplied by either host application. */
 export interface WindowPort {

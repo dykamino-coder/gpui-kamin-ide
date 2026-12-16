@@ -6,12 +6,12 @@
 // per tab with a single IPC. Subagent entries keyed by agentId/name are
 // batched in their own queues so they stay separated.
 
-import type { WindowPort } from '../session/tab-ports'
+import type { WindowPort } from '../session/tab-ports.js'
 
 const BATCH_MS = 50
 
-import { EntryQueue } from './jsonl-entry-queue'
-export { MAX_ENTRIES_PER_IPC } from './jsonl-entry-queue'
+import { EntryQueue } from './jsonl-entry-queue.js'
+export { MAX_ENTRIES_PER_IPC } from './jsonl-entry-queue.js'
 
 interface SubagentSlot {
   agentName: string

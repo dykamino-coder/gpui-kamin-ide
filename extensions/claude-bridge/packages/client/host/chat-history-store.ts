@@ -2,24 +2,24 @@ import {
   segmentRequest,
   type HistoryCursor
 } from '../session/history.js'
-import { SOCKET_OPEN } from '../transport/socket'
-import type { HistoryRange } from '../session/history-range'
-import { cacheReorderIfNeeded } from '../session/jsonl-cache-order'
-import { recentToolUsage } from '../session/recent-tool-usage'
+import { SOCKET_OPEN } from '../transport/socket.js'
+import type { HistoryRange } from '../session/history-range.js'
+import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
+import { recentToolUsage } from '../session/recent-tool-usage.js'
 interface HistoryTodos { historyChanged(reset?: boolean): void; restoreMirror(records: any[]): void }
 interface HistorySocket { readyState: number; pause(): void; resume(): void }
-import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror'
-import { getViewSnapshot, replayJsonlToRenderer } from './chat-history-replay'
-import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window'
-import { EntryKeyIndex } from '../session/entry-key-index'
-import { JsonlBatcher } from './jsonl-batcher'
-import { LiveStreamCache } from './live-stream-cache'
-import { mergeSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache'
-import { SubagentCache } from './subagent-cache'
-import { TabPermissions } from '../session/tab-permissions'
-import type { TabPort } from '../session/tab-ports'
-import { TranscriptDownload, type DownloadResult } from './transcript-download'
-import { TranscriptMirror } from './transcript-mirror'
+import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror.js'
+import { getViewSnapshot, replayJsonlToRenderer } from './chat-history-replay.js'
+import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
+import { EntryKeyIndex } from '../session/entry-key-index.js'
+import { JsonlBatcher } from './jsonl-batcher.js'
+import { LiveStreamCache } from './live-stream-cache.js'
+import { mergeSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
+import { SubagentCache } from './subagent-cache.js'
+import { TabPermissions } from '../session/tab-permissions.js'
+import type { TabPort } from '../session/tab-ports.js'
+import { TranscriptDownload, type DownloadResult } from './transcript-download.js'
+import { TranscriptMirror } from './transcript-mirror.js'
 
 export interface HistoryHost {
   port: TabPort
@@ -216,4 +216,4 @@ export class ChatHistoryStore {
       this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
   }
 }
-export type { HistoryRange } from '../session/history-range'
+export type { HistoryRange } from '../session/history-range.js'

@@ -19,7 +19,7 @@ export interface ExtendedConnectionState {
   nextRetryAt?: number
   retryAttempt?: number
   refusal?: 'session-limit'
-  transportFailure?: import('./transport-failure').TransportFailure
+  transportFailure?: import('./transport-failure.js').TransportFailure
   closeCode?: number
   /** The server's input budget for this chat (session:created), kept across
    *  reconnects: the largest message it can take. */
