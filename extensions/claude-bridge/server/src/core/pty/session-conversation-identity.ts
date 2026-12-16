@@ -7,10 +7,23 @@ interface ConversationIdentity {
   conversationId: string
   revision: number
   acknowledged: boolean
+  /** The identity of the same chat this one takes over from (a successor
+   *  journal, the chat's shared id after its first engine switch): the client
+   *  replaces that history entry instead of listing the chat twice. */
+  continues?: string
   retry?: ReturnType<typeof setTimeout>
 }
 
 const identities = new WeakMap<PtySession, ConversationIdentity>()
+/** The identity of the session an engine switch replaces, until its successor
+ *  declares its own. */
+const predecessors = new WeakMap<PtySession, string>()
+
+/** `next` continues the chat `previous` held (an engine switch). */
+export function continueConversationIdentity(next: PtySession, previous: PtySession): void {
+  const id = identities.get(previous)?.conversationId ?? previous.cliConversationId
+  if (id) predecessors.set(next, id)
+}
 /** The session that last declared an identity on each client socket. An
  *  engine switch or restart hands the socket to a new session while the
  *  retired one keeps `state: 'running'` (its exit handler is suppressed, and
@@ -41,6 +54,7 @@ function announce(session: PtySession, identity: ConversationIdentity): void {
     sessionId: session.id,
     conversationId: identity.conversationId,
     revision: identity.revision,
+    ...(identity.continues ? { continues: identity.continues } : {}),
   })
   if (identity.retry) clearTimeout(identity.retry)
   if (!identity.acknowledged && canAnnounce(session)) {
@@ -65,16 +79,27 @@ export function declareConversationIdentity(
   if (conversationId !== session.conversation?.id) rememberSubmissionIdentity(session, conversationId)
   conversationId = session.conversation?.id ?? conversationId
   const previous = session.cliConversationId
+  let continues: string | undefined
   if (successor && previous && previous !== conversationId) {
     ;(session.conversationAliases ??= []).push(previous)
     recordSuccessor?.(previous, conversationId)
+    continues = previous
   }
+  // The switched-away session's identity is the one the client lists.
+  const replaced = predecessors.get(session)
+  predecessors.delete(session)
+  if (replaced && replaced !== conversationId) continues = replaced
   const current = identities.get(session)
   if (current?.retry) clearTimeout(current.retry)
   const identity =
     current?.conversationId === conversationId
       ? current
-      : { conversationId, revision: (current?.revision ?? 0) + 1, acknowledged: false }
+      : {
+          conversationId,
+          revision: (current?.revision ?? 0) + 1,
+          acknowledged: false,
+          ...(continues ? { continues } : {}),
+        }
   identities.set(session, identity)
   session.cliConversationId = conversationId
   fileConversationTitle(session)

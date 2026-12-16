@@ -373,7 +373,7 @@ export type ServerMessage =
       type: 'session:conversation-id'
       sessionId: string
       conversationId: string
-      revision?: number
+      revision?: number; continues?: string // continues: the identity of this chat it takes over (its history entry)
     }
   | import('../../../webview/shared/session-activity').SessionActivityFrame
   | {
