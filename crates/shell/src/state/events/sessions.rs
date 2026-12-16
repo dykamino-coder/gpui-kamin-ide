@@ -4,7 +4,7 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
 use kamin_model::SessionsSnapshot;
@@ -267,11 +267,7 @@ impl RootView {
             }
             ShellEvent::NewEmptySession => {
                 self.new_session_menu = None;
-                std::thread::spawn(|| {
-                    if let Some(c) = host_link::client() {
-                        let _ = c.request("kamin:sessions:newNoFolderSession", vec![]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:sessions:newNoFolderSession", vec![]);
             }
             ShellEvent::NewSessionInFolderPrompt => {
                 self.new_session_menu = None;
@@ -286,14 +282,10 @@ impl RootView {
                         && let Some(path) = paths.first()
                     {
                         let path = path.to_string_lossy().to_string();
-                        std::thread::spawn(move || {
-                            if let Some(c) = host_link::client() {
-                                let _ = c.request(
-                                    "kamin:sessions:newSessionInFolder",
-                                    vec![serde_json::json!(path)],
-                                );
-                            }
-                        });
+                        crate::host::rpc::fire(
+                            "kamin:sessions:newSessionInFolder",
+                            vec![serde_json::json!(path)],
+                        );
                     }
                 })
                 .detach();
@@ -304,14 +296,10 @@ impl RootView {
                     let name = input.read(cx).value().trim().to_string();
                     if !name.is_empty() {
                         let id = id.clone();
-                        std::thread::spawn(move || {
-                            if let Some(client) = host_link::client() {
-                                let _ = client.request(
-                                    "kamin:sessions:rename",
-                                    vec![serde_json::json!(id), serde_json::json!(name)],
-                                );
-                            }
-                        });
+                        crate::host::rpc::fire(
+                            "kamin:sessions:rename",
+                            vec![serde_json::json!(id), serde_json::json!(name)],
+                        );
                     }
                 }
                 self.renaming_session = None;

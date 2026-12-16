@@ -2,7 +2,7 @@
 
 use crate::colors::rgba;
 use crate::colors::tint;
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::ui::icon::{ADD, codicon};
 use crate::ui::sessions::glyphs::{DISCONNECT, EDIT, FOLDER_OPENED, TRASH};
 use crate::ui::sessions::pill::{pill_btn, pill_wrap};
@@ -49,11 +49,11 @@ pub fn session_actions_pill(s: &Session, tx: &Sender<ShellEvent>, p: &Palette) -
                 move || {
                     let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
                     let id = id.clone();
-                    std::thread::spawn(move || {
-                        if let Some(c) = host_link::client() {
-                            let _ = c.request("kamin:sessions:deactivate", vec![json!(id)]);
-                        }
-                    });
+                    let _ = tx.try_send(ShellEvent::HostRpc(
+                        "kamin:sessions:deactivate",
+                        vec![json!(id)],
+                        None,
+                    ));
                 }
             },
         ));
@@ -162,11 +162,7 @@ pub fn project_actions_pill(
             let pid = pid.to_string();
             move || {
                 let pid = pid.clone();
-                std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        let _ = c.request("kamin:sessions:newSession", vec![json!(pid)]);
-                    }
-                });
+                crate::host_link::send_rpc("kamin:sessions:newSession", vec![json!(pid)]);
             }
         },
     ));

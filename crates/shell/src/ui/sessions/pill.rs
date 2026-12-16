@@ -52,12 +52,7 @@ pub(crate) fn pin_btn(
             move |_, _, cx| {
                 cx.stop_propagation();
                 let id = id.clone();
-                std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        let _ =
-                            c.request("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
-                    }
-                });
+                host_link::send_rpc("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
             }
         })
         .child(

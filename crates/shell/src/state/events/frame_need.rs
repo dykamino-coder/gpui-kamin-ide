@@ -30,6 +30,7 @@ pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
                 | ShellEvent::Term(TermEvent::WvJs { .. })
                 // Маршрут «в сторы следующих фаз» — пустой обработчик.
                 | ShellEvent::HostEvent { .. }
+                | ShellEvent::HostRpc { .. }
                 // Перечитка листингов: только исходящие запросы, мутации
                 // придут отдельными DirListing.
                 | ShellEvent::Tree(TreeEvent::RefreshTree)
