@@ -42,10 +42,10 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'session:update-base-prompt':
     case 'session:drawn':
       return 'ignore'
-    case 'hook:response':
     // A relayed MCP question never wakes a chat; its handler answers it.
     case 'client-elicitation:request':
     case 'client-elicitation:cancel':
+    case 'hook:response':
     case 'agent:set-default-engine':
     case 'codex:models':
     case 'engine:models':
