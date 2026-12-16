@@ -1,8 +1,10 @@
-import { root, chat } from './antigravity-test-env'
+import { root, chat, runFixtureCase } from './antigravity-test-env'
 import { start, exited } from './antigravity-test-driver'
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it as test, vi } from 'vitest'
+
+const it = (name: string, body: () => Promise<void>, timeout: number) => test(name, () => runFixtureCase(body), timeout)
 
 describe('Antigravity permission modes, launch flags and native data', { timeout: 30_000 }, () => {
   it('resumes a conversation in its confirmed acceptEdits mode', async () => {

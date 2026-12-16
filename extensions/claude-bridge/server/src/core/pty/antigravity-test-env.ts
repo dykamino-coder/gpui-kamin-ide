@@ -57,6 +57,10 @@ vi.mock('../stats/api-errors', async (original) => ({
   recordApiError: h.apiErrors,
 }))
 vi.mock('./session-env', () => ({ buildInteractiveEnv: () => ({ ...process.env }) }))
+vi.mock('../stats/database/lifecycle', async (original) => ({
+  ...(await original<typeof import('../stats/database/lifecycle')>()),
+  getDataDir: () => path.join(h.root, 'data'),
+}))
 // Изолируем индексирование DuckDB; реальные проекция, PTY, relay, шлюз MCP и маршрут хуков.
 vi.mock('./session-jsonl-wiring', () => ({
   attachSessionJsonlWatcher: (_s: unknown, _c: unknown, _t: unknown, hooks: { fixedTranscript: string }) =>
@@ -67,6 +71,15 @@ let root = ''
 const sessions: PtySession[] = []
 const exits = new WeakMap<PtySession, Promise<void>>()
 const servers: http.Server[] = []
+let activeCase: Promise<void> | undefined
+
+// Vitest's timeout does not cancel the callback. Finish it before replacing
+// root, watches and sessions, otherwise a late resume uses the next case's home.
+function runFixtureCase(body: () => Promise<void>) {
+  activeCase = body()
+  return activeCase
+}
+
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
   h.root = root
@@ -79,6 +92,8 @@ beforeEach(() => {
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(root, 'antigravity-home'))
 })
 afterEach(async () => {
+  await activeCase?.catch(() => {})
+  activeCase = undefined
   vi.restoreAllMocks()
   // Pure transcript/quota tests have no runtime sessions to remove. Avoid
   // importing the entire server in their teardown (and charging its cold
@@ -153,4 +168,4 @@ const project = (lines: string) => {
   return { rows: rows(output), diagnostic }
 }
 
-export { h, root, sessions, exits, servers, files, rows, chat, stepLine, project, closeServers }
+export { h, root, sessions, exits, servers, files, rows, chat, stepLine, project, closeServers, runFixtureCase }

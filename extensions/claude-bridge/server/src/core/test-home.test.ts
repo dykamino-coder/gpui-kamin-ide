@@ -68,7 +68,7 @@ test('preload isolates import-time paths, overrides and child environments, then
   expect(report.child).toBe(report.home)
   expect(report.workerHome).not.toBe(report.home)
   expect(report.workerExists).toBe(false)
-  expect(report.entries).toEqual(['.run'])
+  expect(report.entries).toEqual(['.run', '.tmp'])
   for (const [key, value] of Object.entries(homeEnvironment(report.home))) expect(report.env[key]).toBe(value)
   for (const key of providerHomeKeys) expect(report.env[key]).toBeUndefined()
   expect(fs.existsSync(report.home)).toBe(false)
@@ -89,11 +89,10 @@ test('home sentinel ignores unrelated trees and does not follow directory juncti
 test('Node test coordinator keeps one guardian alive across isolated test files', () => {
   const root = temporary()
   const fixture = path.join(root, 'fixture.test.mjs')
-  const report = path.join(root, 'report.json')
   fs.writeFileSync(
     fixture,
-    `import fs from 'node:fs'; import os from 'node:os';
-     fs.writeFileSync(${JSON.stringify(report)}, JSON.stringify({
+    `import os from 'node:os';
+     console.log('HOME_REPORT ' + JSON.stringify({
        pid:process.pid, guardian:process.env.BRIDGE_TEST_HOME_GUARD_PID, home:os.homedir()
      }));`,
   )
@@ -104,7 +103,7 @@ test('Node test coordinator keeps one guardian alive across isolated test files'
     windowsHide: true,
   })
   expect(result.status, result.stderr).toBe(0)
-  const observed = JSON.parse(fs.readFileSync(report, 'utf8'))
+  const observed = JSON.parse(result.stdout.match(/HOME_REPORT (\{.*\})/)![1]!)
   expect(observed.guardian).toBe(process.env.BRIDGE_TEST_HOME_GUARD_PID)
   expect(Number(observed.guardian)).not.toBe(observed.pid)
   expect(fs.existsSync(observed.home)).toBe(false)
