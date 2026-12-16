@@ -3,48 +3,48 @@
 //! внутрь элемента, чтобы overflow-клипы строк и вкладок не обрезали его.
 //!
 //! Клавиатурную модальность различает вендорный патч gpui
-//! (`Window::focus_visible`). Здесь — реестр фокус-хэндлов по строковому id:
+//! (`Window::focus_visible`). Здесь — фокус-хэндлы по строковому id:
 //! рисующие функции (`tool_btn` и т.п.) не получают ни `cx`, ни `window`,
-//! поэтому хэндлы чеканятся один раз в конце кадра (`flush`), а состояние
-//! фокуса снимается в начале (`begin_frame`).
+//! поэтому новые хэндлы чеканятся в начале следующего кадра (`flush`), а
+//! состояние фокуса снимается там же (`begin_frame`). Хэндл живёт, пока его
+//! элемент нарисован или в фокусе (`registry`): `begin_frame`/`end_frame`
+//! ограничивают рендер корня, кэшированный вью держит свою [`FocusScope`].
 
-use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 use gpui::prelude::*;
-use gpui::{App, FocusHandle, Window, div, px};
+use gpui::{App, Window, div, px};
 
+mod registry;
 mod reveal;
+pub use registry::FocusScope;
 pub use reveal::reveal_in;
 
 #[cfg(test)]
 mod keymap_tests;
 #[cfg(test)]
+mod leak_tests;
+#[cfg(test)]
 mod paint_tests;
 #[cfg(test)]
 mod reveal_tests;
+#[cfg(test)]
+mod scope_tests;
 
 /// Толщина кольца (`outline: 2px`).
 const RING: f32 = 2.0;
 /// Отступ внутрь элемента: кольцо остаётся внутри его overflow-клипа.
 const OFFSET: f32 = 2.0;
 
-static HANDLES: LazyLock<Mutex<HashMap<String, FocusHandle>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-/// id, которые запросили в этом кадре, но хэндла ещё нет.
-static PENDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 /// Кадровый снимок: (клавиатурная модальность, id сфокусированного элемента).
 static FRAME: LazyLock<Mutex<(bool, Option<String>)>> = LazyLock::new(|| Mutex::new((false, None)));
 
-/// Снять состояние фокуса на кадр. Вызывать в начале `RootView::render`.
-pub fn begin_frame(window: &Window) {
+/// Начать рендер корня и снять состояние фокуса на кадр. Вызывать в начале
+/// `RootView::render`.
+pub fn begin_frame(window: &Window, cx: &App) {
+    registry::begin_root();
     let visible = window.focus_visible();
-    let focused = HANDLES
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(_, h)| h.is_focused(window))
-        .map(|(k, _)| k.clone());
+    let focused = registry::focused(window, cx);
     let mut frame = FRAME.lock().unwrap();
     if frame.1 != focused {
         reveal::focus_changed(visible, focused.as_deref());
@@ -52,23 +52,17 @@ pub fn begin_frame(window: &Window) {
     *frame = (visible, focused);
 }
 
+/// Конец рендера корня: хэндлы, которые он не нарисовал, отпускаются.
+/// Без вызова то же случится в следующем `begin_frame`.
+pub fn end_frame() {
+    registry::end_root();
+}
+
 /// Отчеканить хэндлы, запрошенные за кадр. Возвращает true, если появились
-/// новые — тогда нужен ещё один кадр, чтобы элементы их подхватили.
+/// новые у корня — тогда нужен ещё один кадр, чтобы элементы их подхватили
+/// (вью со своей областью перерисовываются сами).
 pub fn flush(cx: &mut App) -> bool {
-    let pending: Vec<String> = PENDING.lock().unwrap().drain().collect();
-    if pending.is_empty() {
-        return false;
-    }
-    let mut handles = HANDLES.lock().unwrap();
-    for id in pending {
-        // `.tab_index()` элемента применяется только к автоматически
-        // созданному хэндлу (`div.rs:1584-1598`); свой помечаем сами, иначе
-        // он попадает в `tab_stops` как НЕ-остановка и Tab его пропускает
-        handles
-            .entry(id)
-            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true));
-    }
-    true
+    registry::flush(cx)
 }
 
 /// Сделать элемент фокусируемым (tab-стоп) и надеть кольцо, когда фокус
@@ -78,9 +72,7 @@ pub fn focusable<E>(el: E, id: &str, radius: f32, accent: gpui::Rgba) -> E
 where
     E: gpui::InteractiveElement + ParentElement + Styled,
 {
-    let handle = HANDLES.lock().unwrap().get(id).cloned();
-    let Some(handle) = handle else {
-        PENDING.lock().unwrap().insert(id.to_string());
+    let Some(handle) = registry::attach(id) else {
         return el;
     };
     let (visible, focused) = {
@@ -114,37 +106,40 @@ pub fn focused_id() -> Option<String> {
 
 /// Актуальный фокус на момент нажатия, включая переход Tab между кадрами.
 pub(crate) fn is_focused(id: &str, window: &Window) -> bool {
-    HANDLES
-        .lock()
-        .unwrap()
-        .get(id)
-        .is_some_and(|h| h.is_focused(window))
+    registry::lookup(id).is_some_and(|h| h.is_focused(window))
 }
 
-/// Сфокусировать элемент по id (если хэндл уже отчеканен). Нужно там, где
-/// оригинал ставит `autoFocus`/`ref.focus()` — например кнопке Confirm
-/// модалки (`ConfirmModal.tsx:46-56`).
+/// Сфокусировать элемент по id. Нужно там, где оригинал ставит
+/// `autoFocus`/`ref.focus()` — например кнопке Confirm модалки
+/// (`ConfirmModal.tsx:46-56`) — и для возврата фокуса. Элемента нет на
+/// экране — фокус ждёт его на закреплённом хэндле, элемент подхватит его,
+/// когда будет нарисован. Всегда `true`.
 pub fn focus_id(id: &str, window: &mut Window, cx: &mut App) -> bool {
-    let handle = HANDLES.lock().unwrap().get(id).cloned();
-    match handle {
-        Some(h) => {
-            window.focus(&h, cx);
-            true
-        }
-        None => {
-            // Хэндла ещё нет — попросим отчеканить на следующем кадре
-            PENDING.lock().unwrap().insert(id.to_string());
-            false
-        }
+    match registry::lookup(id) {
+        Some(h) => window.focus(&h, cx),
+        None => registry::focus_new(id, window, cx),
     }
+    true
 }
 
-/// Снимок для probe: (клавиатурная модальность, id в фокусе, все tab-стопы).
+/// Снимок для probe: (клавиатурная модальность, id в фокусе, все живые
+/// tab-стопы).
 pub fn debug_state() -> (bool, Option<String>, Vec<String>) {
     let f = FRAME.lock().unwrap();
-    let mut ids: Vec<String> = HANDLES.lock().unwrap().keys().cloned().collect();
-    ids.sort();
-    (f.0, f.1.clone(), ids)
+    (f.0, f.1.clone(), registry::ids())
+}
+
+/// Счётчики для probe и тестов: (живые хэндлы, записи, осмотренные
+/// последним `begin_frame`).
+pub fn debug_counts() -> (usize, usize) {
+    registry::counts()
+}
+
+/// Сбросить реестр между тестами (статики общие для потоков теста).
+#[cfg(test)]
+pub(crate) fn reset_for_tests() {
+    registry::reset();
+    *FRAME.lock().unwrap() = (false, None);
 }
 
 /// Тот же `focusable`, но методом — чтобы вешать кольцо ВНУТРИ цепочки

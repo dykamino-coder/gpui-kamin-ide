@@ -144,7 +144,11 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
             // {"cmd":"focus"} — состояние `:focus-visible`
             "focus" => {
                 let (visible, id, ids) = crate::ui::focus_ring::debug_state();
-                json!({"ok": true, "keyboard": visible, "focused": id, "stops": ids})
+                // retained — живые фокус-хэндлы колец (≈ видимые элементы + 1),
+                // visited — записи, осмотренные последним begin_frame.
+                let (retained, visited) = crate::ui::focus_ring::debug_counts();
+                json!({"ok": true, "keyboard": visible, "focused": id, "stops": ids,
+                       "retained": retained, "visited": visited})
             }
             // {"cmd":"treesel"} — выделение файлового дерева и якорь Shift
             "treesel" => {

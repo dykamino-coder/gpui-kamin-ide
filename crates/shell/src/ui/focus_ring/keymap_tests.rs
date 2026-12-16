@@ -18,7 +18,7 @@ struct Keys {
 
 impl Render for Keys {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        begin_frame(window);
+        begin_frame(window, cx);
         if flush(cx) {
             cx.notify();
         }
@@ -64,9 +64,7 @@ fn fixture(
     Receiver<ShellEvent>,
     &mut VisualTestContext,
 ) {
-    HANDLES.lock().unwrap().clear();
-    PENDING.lock().unwrap().clear();
-    *FRAME.lock().unwrap() = (false, None);
+    reset_for_tests();
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
     let (keys, visual) = cx.add_window_view(|window, cx| {

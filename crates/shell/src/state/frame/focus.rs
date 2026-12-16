@@ -72,7 +72,7 @@ impl RootView {
             );
             crate::probe::registry::record_shape(req.text, w);
         }
-        crate::ui::focus_ring::begin_frame(window);
+        crate::ui::focus_ring::begin_frame(window, cx);
         if crate::ui::focus_ring::flush(cx) {
             cx.notify();
         }

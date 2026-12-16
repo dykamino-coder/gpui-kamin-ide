@@ -22,7 +22,6 @@ impl Render for RootView {
         #[cfg(all(debug_assertions, windows))]
         crate::native_acceptance::device::observe(window);
         let _draw_started = std::time::Instant::now();
-
         let _ctx_started = std::time::Instant::now();
         let crate::state::frame_ctx::FrameCtx {
             p,
@@ -265,6 +264,7 @@ impl Render for RootView {
             // Весь стек оверлеев (тултипы/меню/пикеры/модалки) — слоем
             // ЭТОГО окна, второго окна больше нет.
             .child(self.overlay_stack(window, cx));
+        crate::ui::focus_ring::end_frame(); // хэндлы ненарисованного корнем уходят
         crate::web::draw_took(_draw_started.elapsed().as_micros() as u32);
         root
     }

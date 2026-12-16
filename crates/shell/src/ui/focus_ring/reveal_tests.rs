@@ -58,7 +58,7 @@ struct Sidebar {
 
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        begin_frame(window);
+        begin_frame(window, cx);
         if flush(cx) {
             cx.notify();
         }
@@ -123,9 +123,7 @@ fn keyboard_focus_scrolls_the_session_list_to_the_row(cx: &mut TestAppContext) {
     let _guard = keymap_tests::SERIAL
         .lock()
         .unwrap_or_else(|err| err.into_inner());
-    HANDLES.lock().unwrap().clear();
-    PENDING.lock().unwrap().clear();
-    *FRAME.lock().unwrap() = (false, None);
+    reset_for_tests();
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();
     let scroll = ScrollHandle::new();
