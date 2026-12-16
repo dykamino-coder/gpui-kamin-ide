@@ -11,6 +11,7 @@ import {
   SessionLink,
   SubmissionDesk,
   type SubmissionAction,
+  ConversationIdentity,
   historyStart,
   olderPageRequest,
   segmentRequest,
@@ -56,7 +57,7 @@ import { SessionHelpSnapshots } from './session-help-snapshots'
 import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { TranscriptMirror } from './transcript-mirror'
 import { toRendererConnectionState } from './connection-state'
-import { recordConversationIdentity, type IdentityAction } from '../../incident-diagnostics'
+import { recordConversationIdentity } from '../../incident-diagnostics'
 
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
@@ -131,20 +132,6 @@ const RECONNECT_RELOAD_GRACE_MS = 30000
 // rest so a flapping link degrades to at most one reload per window, keeping the
 // app responsive between blips instead of wedged.
 const RECONNECT_RELOAD_DEBOUNCE_MS = 60000
-// After this many consecutive establish-timeouts or fast resumed exits the user
-// is OFFERED a fresh conversation. The stored id is never dropped on its own
-// (INC-2026-0070): a server restart, a reconnect storm or a slow cold resume of a
-// long transcript looks exactly like this, and silently switching to session:create
-// rebound the tab to a new, empty conversation for good.
-const MAX_RESUME_FAILURES_BEFORE_FRESH = 3
-// A resume that AUTHENTICATES (session:created) and then the CLI exits within this
-// window is a "ghost resume" loop: the server passed `--resume <id>` to a CLI that
-// can't find the conversation, so it exits 1 immediately. The establish-timer only
-// counts sessions that NEVER authenticated, and `authenticated` zeroes its counter
-// — so this fast created→exit blink slips through forever ("chat dies, doesn't
-// recover"). A separate counter that authenticated does NOT reset breaks it.
-const RESUME_LOOP_ALIVE_MS = 8000
-
 // The supervising kamin-host owns the cross-respawn generation and injects it
 // into every child. A local sequence orders replacement managers created inside
 // one healthy child without depending on wall-clock time.
@@ -179,13 +166,12 @@ export class ConnectionManager {
     send: (frame) => this.send(frame as ClientMessage),
     resubmit: (text, id, original) => void this.submitText(text, id, original),
     closed: () => this.disposed,
-    refusing: () => !!this.identityHold || !!this.handoffWait,
+    refusing: () => !!this.identity.hold || !!this.handoffWait,
     ready: () => this.state.status === 'authenticated' && this.ws?.readyState === WebSocket.OPEN,
-    holdFor: () =>
-      this.conversationId && !this.pendingNewConversation && !this.resumeParked && !this.link.intentional
-        ? this.conversationId
-        : null,
+    holdFor: () => this.identity.holdFor(this.link.intentional),
   })
+  /** The conversation this tab is bound to and the rules that keep it (@kamin/bridge-client). */
+  private readonly identity: ConversationIdentity
   /** The server session the last authenticated socket belonged to. */
   private authenticatedSessionId: string | undefined
   // The server holds this chat's CLI while its console output is not drawn;
@@ -274,28 +260,37 @@ export class ConnectionManager {
   private window: BrowserWindow
 
   private executorAnnouncement: Promise<void> | undefined
-  // Ghost-resume loop breaker (see RESUME_LOOP_ALIVE_MS). Tracks when the last
-  // session:created landed and how many resumes authenticated-then-died fast.
-  private lastSessionCreatedAt = 0
-  private rapidResumeExits = 0
-  // INC-2026-0070 identity guard. `identityHold` is set when the server could
-  // not resume the stored conversation and started a fresh one: the tab keeps
-  // its id, and the server's new id is only adopted on an explicit user choice.
-  // `resumeParked` pauses auto-reconnect after repeated fast resumed exits.
-  // `identityNoticeShown` keeps one notice per episode.
-  private pendingNewConversation = false
-  private identityHold: { pendingId: string | null } | null = null
-  private conversationIdentityRevision: {
-    sessionId: string
-    revision: number
-  } | null = null
-  private resumeParked = false
+  // The identity state lives in `identity`; these accessors keep the names the
+  // rest of this class and its tests use.
+  private get conversationId(): string | null {
+    return this.identity.conversationId
+  }
+  private set conversationId(id: string | null) {
+    this.identity.conversationId = id
+  }
+  private get pendingNewConversation(): boolean {
+    return this.identity.pendingNewConversation
+  }
+  private set pendingNewConversation(value: boolean) {
+    this.identity.pendingNewConversation = value
+  }
+  private get identityHold(): { pendingId: string | null } | null {
+    return this.identity.hold
+  }
+  private set identityHold(value: { pendingId: string | null } | null) {
+    this.identity.hold = value
+  }
+  private get resumeParked(): boolean {
+    return this.identity.parked
+  }
+  private set resumeParked(value: boolean) {
+    this.identity.parked = value
+  }
   /** A refusal the server says would repeat (`session:error` retry:false):
    *  every automatic retry started one more session that was refused the
    *  same way and replaced the reason with "Reconnecting...". Held until an
    *  explicit connect or retry. */
   private heldRefusal: string | null = null
-  private identityNoticeShown = false
   // True once the socket has opened at least once. A SECOND+ open is a
   // reconnect (server/container restart, network blip): we send `bridge:reconnected`
   // so the webview cleanly RE-SUBSCRIBES its event handlers (bridge-shim bumps a
@@ -376,7 +371,6 @@ export class ConnectionManager {
   /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
   private lastModel: string | null = null
   lastEffort: string | null = null
-  private conversationId: string | null = null
   private settingsDir: string | null = null
   /** The transcript download of this connection (one at a time, by transfer id). */
   private readonly download = new TranscriptDownload(
@@ -434,11 +428,8 @@ export class ConnectionManager {
         if (this.commands.needsServerList(this.state.sessionId ?? '')) this.send({ type: 'commands:list' })
       },
     )
-    if (conversationId) {
-      this.conversationId = conversationId
-      this.todos = new SessionTodos(() => this.cachedJsonlEntries)
-    }
-    this.logIdentity('bind', { reason: conversationId ? 'restored' : 'none' })
+    if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries)
+    this.identity = new ConversationIdentity(conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry))
     this.batcher = new JsonlBatcher(window, tabId)
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice()
@@ -650,24 +641,6 @@ export class ConnectionManager {
     return this.identityHold !== null
   }
 
-  private logIdentity(
-    action: IdentityAction,
-    extra: {
-      next?: string | null
-      reason?: Parameters<typeof recordConversationIdentity>[1]['reason']
-      count?: number
-    } = {},
-  ): void {
-    try {
-      recordConversationIdentity(this.tabId, {
-        action,
-        stored: this.conversationId,
-        ...extra,
-      })
-    } catch {
-      /* diagnostics never affect the session */
-    }
-  }
 
   /**
    * Initiate WebSocket connection to server. On open, sends session:create
@@ -732,8 +705,7 @@ export class ConnectionManager {
       // Repeated failures while RESUMING keep the stored id — the next attempt
       // resumes it again — and only offer a fresh conversation (INC-2026-0070).
       establishTimedOut: (failures) => {
-        this.logIdentity('establish-timeout', { count: failures })
-        if (this.conversationId && failures >= MAX_RESUME_FAILURES_BEFORE_FRESH) this.offerIdentityChoice('establish')
+        if (this.identity.establishTimedOut(failures)) this.offerIdentityChoice('establish')
       },
       tick: () => this.announceExecutor(),
     }
@@ -816,7 +788,7 @@ export class ConnectionManager {
     const cacheDir = process.env.KAMIN_CACHE_DIR
     const transcriptMirrorDir = cacheDir ? path.join(cacheDir, 'transcripts') : undefined
     const effort = this.unsentEffort || this.lastEffort || this.config.effort
-    this.logIdentity(this.conversationId && !this.pendingNewConversation ? 'send-resume' : 'send-create')
+    this.identity.starting()
     const shared = {
       ...(basePrompt ? { basePrompt } : {}),
       ...(transcriptMirrorDir ? { transcriptMirrorDir } : {}),
@@ -824,8 +796,9 @@ export class ConnectionManager {
       ...(host ? { host } : {}),
     }
     const { token, cwd } = this.config
-    if (this.conversationId && !this.pendingNewConversation) {
-      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, history: historyStart(cursor, !!needsPage), fields: {
+    const resumeId = this.identity.resumeTarget()
+    if (resumeId) {
+      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
         workspacePermission: this.permissionMode,
         ...(effort ? { effort } : {}),
         ...(configPending ? { configPending: true as const, configOnAttach: true as const }
@@ -899,42 +872,19 @@ export class ConnectionManager {
     this.sendRaw({ type: 'session:config-ready', attachId: wait.attachId, ...wait.result })
   }
 
-  /** session:created arrived — mark the moment so a fast following session:exit is
-   *  recognisable as a ghost-resume blink. */
-  private noteSessionCreated(): void {
-    this.lastSessionCreatedAt = Date.now()
-  }
-
-  /** session:exit arrived — if this session authenticated then died within
-   *  RESUME_LOOP_ALIVE_MS while RESUMING, it's a ghost-resume loop the establish
-   *  watchdog can't see (it authenticated). Count it; after enough, PARK the
-   *  reconnect loop and let the user choose between retrying the stored
-   *  conversation and starting a new one — never drop the id silently
-   *  (INC-2026-0070). A session that lived longer resets the counter. */
+  /** session:exit: one fast resumed exit too many parks the reconnect loop and
+   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
   private noteSessionExit(): void {
-    const alive = this.lastSessionCreatedAt > 0 ? Date.now() - this.lastSessionCreatedAt : Infinity
-    if (this.conversationId && alive < RESUME_LOOP_ALIVE_MS) {
-      this.rapidResumeExits += 1
-      this.logIdentity('rapid-exit', { count: this.rapidResumeExits })
-      if (this.rapidResumeExits >= MAX_RESUME_FAILURES_BEFORE_FRESH) {
-        this.rapidResumeExits = 0
-        this.resumeParked = true
-        this.logIdentity('resume-parked', { reason: 'rapid-exit' })
-        this.link.cancelReconnect() // an earlier exit's pending retry must not slip past the park
-        this.offerIdentityChoice('rapid-exit')
-      }
-    } else {
-      this.rapidResumeExits = 0 // a session that ran a while → not a resume loop
-    }
+    if (!this.identity.exited()) return
+    this.link.cancelReconnect() // an earlier exit's pending retry must not slip past the park
+    this.offerIdentityChoice('rapid-exit')
   }
 
   /** The server could not find the stored conversation. Keep the stored id (a recreated container may simply
    *  be missing its volume, and the next resume can succeed), stop mirroring
    *  into the stored conversation's local copy, and let the user decide. */
   private noteResumeNotFound(): void {
-    this.rapidResumeExits = 0
-    this.identityHold = { pendingId: null }
-    this.logIdentity('resume-not-found', { reason: 'not-found' })
+    this.identity.notFound()
     // The new session's records must not land in the stored conversation's
     // mirror file. close(), not reset(): the local copy of the stored
     // conversation stays intact for a later successful resume.
@@ -943,7 +893,6 @@ export class ConnectionManager {
     this.mirrorHead = null
     this.link.clearEstablish()
     this.link.cancelReconnect()
-    this.resumeParked = true
     this.setState({
       status: 'error',
       resumeNotFound: true,
@@ -953,8 +902,7 @@ export class ConnectionManager {
 
   /** A session:created that resumed (or freshly created) as requested. */
   private noteIdentityConfirmed(): void {
-    if (this.pendingNewConversation) {
-      this.conversationId = null
+    if (this.identity.confirmed().startedNew) {
       this.todos = this.todos.nextSession()
       if (this.mirror) void this.mirror.close()
       this.mirror = null
@@ -965,23 +913,21 @@ export class ConnectionManager {
         compacted: true,
       })
       this.window.webContents.send('bridge:console-reset', this.tabId)
-      this.pendingNewConversation = false
     }
-    if (this.identityHold?.pendingId) {
-      // The fresh conversation that ran while held is no longer in this tab.
-      this.logIdentity('hold', { next: null, reason: 'confirmed' })
-    }
-    this.identityHold = null
-    this.resumeParked = false
-    this.endIdentityEpisode()
+    closeOwnedNotices(this.resumeNoticeOwner())
   }
 
   /** The server reported conversation `id` for this tab's live session. Returns
-   *  whether the tab adopted it (and so whether listeners should persist it). */
-  private adoptConversationId(id: string): boolean {
-    if (this.identityHold) {
-      this.identityHold.pendingId = id
-      this.logIdentity('hold', { next: id, reason: 'not-found' })
+   *  whether the tab adopted it (and so whether listeners should persist it).
+   *  Stale and repeated announcements change nothing (ConversationIdentity). */
+  private adoptConversationId(id: string, revision?: number, sessionId?: string): boolean {
+    const outcome = this.identity.announce(id, { revision, sessionId }, this.state.sessionId)
+    if (outcome.kind === 'stale') return false
+    if (outcome.kind === 'repeated') {
+      this.send({ type: 'session:conversation-id-ack', conversationId: id, ...outcome.ack })
+      return false
+    }
+    if (outcome.kind === 'held') {
       try {
         ConnectionManager.onDetachedConversation?.(this.tabId, id)
       } catch {
@@ -989,15 +935,10 @@ export class ConnectionManager {
       }
       return false
     }
-    const previous = this.conversationId
-    this.logIdentity('adopt', {
-      next: id,
-      reason: !previous ? 'discovered' : previous === id ? 'confirmed' : 'changed',
-    })
     // A DIFFERENT conversation (compact chain, explicit new conversation) must
     // not keep writing into the OLD conversation's mirror file — that corrupted
     // A.jsonl with B's transcript and left B with no mirror at all.
-    if (previous && previous !== id) {
+    if (outcome.changed) {
       this.unsentEffort = undefined
       this.unsentPick = null
       if (this.mirror) void this.mirror.close()
@@ -1014,8 +955,8 @@ export class ConnectionManager {
         compacted: true,
       })
     }
-    this.conversationId = id
     this.ensureMirror()
+    if (outcome.ack) this.send({ type: 'session:conversation-id-ack', conversationId: id, ...outcome.ack })
     return true
   }
 
@@ -1023,18 +964,10 @@ export class ConnectionManager {
     return tabConditionOwner(this.tabId, 'resume')
   }
 
-  /** The resume episode is over (resumed, or the user chose): its notice goes. */
-  private endIdentityEpisode(): void {
-    this.identityNoticeShown = false
-    closeOwnedNotices(this.resumeNoticeOwner())
-  }
-
   /** Offer the user an explicit way out instead of silently rebinding the tab.
    *  Non-blocking: auto-reconnect (unless parked) keeps resuming meanwhile. */
   private offerIdentityChoice(reason: 'establish' | 'rapid-exit'): void {
-    if (this.identityNoticeShown) return
-    this.identityNoticeShown = true
-    this.logIdentity('notice', { reason })
+    if (!this.identity.offer(reason)) return
     const NEW = 'Start new conversation'
     const RETRY = 'Retry'
     const message =
@@ -1063,16 +996,12 @@ export class ConnectionManager {
 
   /** Explicit user choice: bind this tab to a new conversation. */
   chooseNewConversation(): void {
-    if (this.pendingNewConversation) return
-    this.logIdentity('user-new')
+    if (!this.identity.startNew()) return
     this.unsentEffort = undefined
     this.unsentPick = null
-    this.pendingNewConversation = true
-    this.resumeParked = false
     this.heldRefusal = null
-    this.endIdentityEpisode()
+    closeOwnedNotices(this.resumeNoticeOwner())
     this.link.establishFailures = 0
-    this.rapidResumeExits = 0
     this.link.attempt = 0
     this.link.cancelReconnect()
     if (this.ws?.readyState === WebSocket.OPEN) void this.startSession(this.ws)
@@ -1081,12 +1010,9 @@ export class ConnectionManager {
 
   /** Explicit user choice: resume the stored conversation again. */
   retryStoredConversation(): void {
-    this.logIdentity('user-retry')
-    this.pendingNewConversation = false
-    this.resumeParked = false
-    this.endIdentityEpisode()
+    this.identity.retry()
+    closeOwnedNotices(this.resumeNoticeOwner())
     this.link.establishFailures = 0
-    this.rapidResumeExits = 0
     this.link.attempt = 0
     this.reconnectNow()
   }
@@ -2033,7 +1959,7 @@ export class ConnectionManager {
       msg.revision !== undefined
     ) {
       if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return
-      const current = this.conversationIdentityRevision
+      const current = this.identity.stamp
       if (!current || current.sessionId !== msg.sessionId || msg.revision > current.revision) {
         this.deferredHistory.push(msg)
         if (this.deferredHistory.length > 256) this.deferredHistory.shift()
@@ -2206,32 +2132,13 @@ export class ConnectionManager {
       setSettingsDir: (d) => {
         this.settingsDir = d
       },
-      setConversationId: (id, revision, sessionId) => {
-        if (revision !== undefined) {
-          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1)
-            return false
-          const current = this.conversationIdentityRevision
-          if (current && current.sessionId === sessionId && revision < current.revision) return false
-          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId)
-            return false
-          if (!this.adoptConversationId(id)) return false
-          this.conversationIdentityRevision = { sessionId, revision }
-          this.send({
-            type: 'session:conversation-id-ack',
-            sessionId,
-            conversationId: id,
-            revision,
-          })
-          return true
-        }
-        return this.adoptConversationId(id)
-      },
+      setConversationId: (id, revision, sessionId) => this.adoptConversationId(id, revision, sessionId),
       scheduleReconnect: () => this.link.scheduleReconnect(),
       resetReconnectAttempt: () => {
         this.link.armStability()
       },
       noteSessionCreated: () => {
-        this.noteSessionCreated()
+        this.identity.created()
       },
       noteSessionExit: () => {
         this.noteSessionExit()

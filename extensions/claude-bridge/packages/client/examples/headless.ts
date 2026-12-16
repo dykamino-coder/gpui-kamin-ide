@@ -27,6 +27,8 @@ export interface HeadlessRun {
   statuses: string[]
   /** The newest page of the whole conversation, read back from the server. */
   history: unknown[]
+  /** The conversation after conversation.startNew(): none until the engine names one. */
+  afterStartNew?: string | null
 }
 
 export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun> {
@@ -75,6 +77,10 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun
     })
     if (!session.history.segment('', '')) throw new Error('The session closed before its history was read')
     run.history = await page
+    // Leave the conversation for a new one, as a shell does when resuming fails.
+    session.conversation.startNew()
+    run.sessions.push((await session.ready(timeoutMs)).sessionId)
+    run.afterStartNew = session.conversationId
     return run
   } finally {
     session.close()

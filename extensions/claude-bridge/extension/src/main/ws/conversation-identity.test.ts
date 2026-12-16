@@ -146,6 +146,22 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     expect(m.getConversationId()).toBe(B)
   })
 
+  it('a repeated announcement is acknowledged again and changes nothing; a late old identity never moves the tab', () => {
+    const { m, internal, frames } = manager(A)
+    internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: B, revision: 2 })
+    const cache = internal.cachedJsonlEntries
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: B, revision: 2 })
+    expect(adopted).toEqual([['tab', B]])
+    expect(internal.cachedJsonlEntries).toBe(cache)
+    expect(frames.filter((f) => f.type === 'session:conversation-id-ack')).toHaveLength(2)
+    // An engine switch that publishes the old conversation while preparing the target.
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: A, revision: 2 })
+    expect(m.getConversationId()).toBe(B)
+    expect(adopted).toEqual([['tab', B]])
+    expect(frames.filter((f) => f.type === 'session:conversation-id-ack')).toHaveLength(2)
+  })
+
   it('repeated establish timeouts keep resuming the stored id and only offer a new conversation', async () => {
     vi.useFakeTimers()
     const { m, internal, frames, socket } = manager(A)
