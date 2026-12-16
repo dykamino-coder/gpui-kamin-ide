@@ -53,11 +53,12 @@ describe('model catalog', () => {
         apply_patch_tool_type: null,
         shell_type: 'disabled',
         experimental_supported_tools: [],
-        multi_agent_version: 'disabled',
         use_responses_lite: false,
         default_reasoning_summary: 'auto',
       })
     }
+    // The subagent runtime is the model's capability; codex resolves an absent one.
+    expect(patched.models.map((m) => m.multi_agent_version)).toEqual(['v2', null])
     expect(patched.models[0]!.tool_mode).toBe('code_mode_only')
   })
 

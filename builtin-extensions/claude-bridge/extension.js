@@ -49899,7 +49899,12 @@ function sessionStartFrame(start) {
     noSpawnOnNotFound: true,
     conversationId: start.conversationId,
     ...start.fields
-  } : { type: "session:create", ...common, ...start.fields };
+  } : {
+    type: "session:create",
+    ...common,
+    ...start.previousSessionId ? { previousSessionId: start.previousSessionId } : {},
+    ...start.fields
+  };
 }
 
 // ../webview/shared/transport-failure.ts
@@ -50014,6 +50019,16 @@ var FrameIdentity = class {
     return false;
   }
 };
+
+// src/main/ws/segment-index-cache.ts
+function mergeSegmentIndex(prev, index) {
+  if (!index || !prev) return index;
+  return {
+    ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.childAgents && { childAgents: prev.childAgents },
+    ...index
+  };
+}
 
 // ../server/src/shared/permission-policy.ts
 var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
@@ -52677,7 +52692,7 @@ var TranscriptMirror = class {
 };
 
 // src/main/ws/connection-state.ts
-function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision2) {
+function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision2, workspaceSyncFailed = false) {
   return {
     status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
     authority,
@@ -52695,7 +52710,8 @@ function toRendererConnectionState(state, authority, authorityGeneration, author
     // without a reason text — dropping it here turned every such close into an
     // unknown cause downstream (INC-2026-0027).
     closeCode: state.closeCode,
-    inputBytes: state.inputBytes
+    inputBytes: state.inputBytes,
+    ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
   };
 }
 
@@ -53583,7 +53599,7 @@ function handleServerMessage(msg, ctx) {
     case "session:conversation-id": {
       const conversationId = msg.conversationId;
       if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
-        ctx.notifyConversationId(conversationId);
+        ctx.notifyConversationId(conversationId, typeof msg.continues === "string" ? msg.continues : void 0);
       }
       break;
     }
@@ -54272,7 +54288,7 @@ var ConnectionManager = class _ConnectionManager {
   static onAgentPreferences = null;
   // Optional callback when session title arrives from server
   static onSessionTitle = null;
-  // Optional callback when conversationId is discovered (for session saving)
+  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
   static onConversationId = null;
   // A conversation the server started in this tab while the tab kept its own
   // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
@@ -54771,7 +54787,7 @@ var ConnectionManager = class _ConnectionManager {
     else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false);
       if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
-      this.hookSyncFailed = !ready;
+      this.noteSync(ready);
     }
     const host = catalog?.current;
     const cold = this.cachedJsonlEntries.length === 0;
@@ -54812,7 +54828,7 @@ var ConnectionManager = class _ConnectionManager {
         this.unsentPick = null;
       }
       const model = this.chosenModel ?? this.pendingModel;
-      this.sendRaw(sessionStartFrame({ token, cwd, fields: {
+      this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.authenticatedSessionId, fields: {
         workspacePermission: this.permissionMode,
         ...model ? { model } : {},
         ...effort && engine === this.engine ? { effort } : {},
@@ -54830,10 +54846,21 @@ var ConnectionManager = class _ConnectionManager {
     this.configWait = wait2;
     void this.prepareHookSnapshot().catch(() => false).then((ready) => {
       if (this.configWait !== wait2) return;
-      this.hookSyncFailed = !ready;
+      this.noteSync(ready);
       wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
       this.sendConfigReady();
     });
+  }
+  /** The status shows a failed upload until a later one (server retries) succeeds; sending never waits. */
+  noteSync(ready) {
+    if (this.hookSyncFailed === !ready) return;
+    this.hookSyncFailed = !ready;
+    this.stateRevision++;
+    this.publishState();
+  }
+  publishState(state = this.getState()) {
+    this.window.webContents.send("connection-state-changed", this.tabId, state);
+    _ConnectionManager.onStatus?.(this.tabId, state.status);
   }
   sendConfigReady() {
     const wait2 = this.configWait;
@@ -55163,7 +55190,8 @@ var ConnectionManager = class _ConnectionManager {
       this.stateAuthority,
       this.stateAuthorityGeneration,
       this.stateAuthoritySequence,
-      this.stateRevision
+      this.stateRevision,
+      this.hookSyncFailed
     );
   }
   /** Returns internal extended state (includes 'authenticated'). */
@@ -55980,7 +56008,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       isRendererMuted: () => this.rendererMuted,
       setSegmentIndex: (index) => {
-        this.lastSegmentIndex = index && this.lastSegmentIndex?.agentRows ? { agentRows: this.lastSegmentIndex.agentRows, ...index } : index;
+        this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index);
       },
       isIntentionallyDisconnected: () => this.link.intentional,
       notifyAuthenticated: () => {
@@ -56005,7 +56033,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
-      notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
+      notifyConversationId: (id, continues) => _ConnectionManager.onConversationId?.(this.tabId, id, continues),
       noteClaudePermissions: (value2, id) => {
         if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") {
           const previousMode = this.claudePermissions?.selected;
@@ -56202,9 +56230,7 @@ var ConnectionManager = class _ConnectionManager {
       }
       for (const resolve2 of this.pendingPermissions.values()) resolve2("disconnected");
     }
-    const rendererState = this.getState();
-    this.window.webContents.send("connection-state-changed", this.tabId, rendererState);
-    _ConnectionManager.onStatus?.(this.tabId, rendererState.status);
+    this.publishState();
   }
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
@@ -56851,6 +56877,7 @@ var TabManager = class {
       retryAttempt: connection.retryAttempt,
       refusal: connection.refusal,
       transportFailure: connection.transportFailure,
+      workspaceSyncFailed: connection.workspaceSyncFailed,
       effort: tab.effort,
       model: tab.model,
       dormant: this.dormant.has(tab.id) || void 0,
@@ -56882,6 +56909,7 @@ var TabManager = class {
 var import_fs8 = __toESM(require("fs"), 1);
 var import_path10 = __toESM(require("path"), 1);
 var defaults = { serverUrl: "ws://localhost:3456", token: "" };
+var withoutCount = ({ messageCount: _, ...entry }) => entry;
 var notificationsDefaults = { backgroundToasts: true };
 var terminalPrefsDefaults = { useConptyDll: false };
 function tokenKey(token) {
@@ -56984,21 +57012,22 @@ var ConfigStore = class {
   getSavedSessions() {
     const map = this.data.savedSessionsByToken ?? {};
     const key2 = this.currentKey();
-    if (map[key2] && map[key2].length > 0) return map[key2];
+    if (map[key2] && map[key2].length > 0) return map[key2].map(withoutCount);
     const legacy = this.data.savedSessions ?? [];
     if (legacy.length > 0) {
       this.data.savedSessionsByToken = { ...map, [key2]: legacy };
       this.data.savedSessions = [];
       this.persist();
-      return legacy;
+      return legacy.map(withoutCount);
     }
     return [];
   }
-  addSavedSession(session) {
+  /** `continues`: the identity of the same chat this entry takes over. */
+  addSavedSession(session, continues) {
     const map = this.data.savedSessionsByToken ?? {};
     const key2 = this.currentKey();
     const existing = map[key2] ?? [];
-    const filtered = existing.filter((s) => s.conversationId !== session.conversationId);
+    const filtered = existing.filter((s) => s.conversationId !== session.conversationId && s.conversationId !== continues);
     filtered.unshift(session);
     this.data.savedSessionsByToken = { ...map, [key2]: filtered.slice(0, 50) };
     this.persist();
@@ -58638,8 +58667,9 @@ var WorkspaceRefusalRestores = class {
     const result = this.drafts.update(tabId, state.revision, update, batch);
     if (!result.accepted) return "conflict";
     this.blocks.set(owner, next.block);
+    const announced = asked ? result.state : { ...result.state, returned: value2 };
     try {
-      this.announce(tabId, result.state);
+      this.announce(tabId, announced);
     } catch (error) {
       console.warn("[bridge] Could not announce restored draft", error);
     }
@@ -67337,12 +67367,11 @@ function wireConnectionCallbacks(tabManager, configStore) {
         folderName: tab.folderName,
         engine: tab.connection.getEngine(),
         model: tab.model || "",
-        lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
-        messageCount: 0
+        lastActivity: (/* @__PURE__ */ new Date()).toISOString()
       });
     }
   };
-  ConnectionManager.onConversationId = (tabId, conversationId) => {
+  ConnectionManager.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId);
     if (!tab) return;
     confirmConversation(tab, conversationId);
@@ -67358,9 +67387,8 @@ function wireConnectionCallbacks(tabManager, configStore) {
       folderName: tab.folderName,
       engine: tab.connection.getEngine(),
       model: tab.model || "",
-      lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
-      messageCount: 0
-    });
+      lastActivity: (/* @__PURE__ */ new Date()).toISOString()
+    }, continues);
     tabManager.notifyTabListChangedPublic();
   };
   ConnectionManager.onDetachedConversation = (tabId, conversationId) => {
@@ -67373,8 +67401,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
       folderName: tab.folderName,
       engine: tab.connection.getEngine(),
       model: tab.model || "",
-      lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
-      messageCount: 0
+      lastActivity: (/* @__PURE__ */ new Date()).toISOString()
     });
   };
   ConnectionManager.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
@@ -68978,8 +69005,8 @@ var SessionsBridge = class {
   }
   install() {
     const prevConv = ConnectionManager.onConversationId;
-    this.listen(ConnectionManager, "onConversationId", (tabId, conversationId) => {
-      prevConv?.(tabId, conversationId);
+    this.listen(ConnectionManager, "onConversationId", (tabId, conversationId, continues) => {
+      prevConv?.(tabId, conversationId, continues);
       const kid = this.tabToKamin.get(tabId);
       if (!kid) return;
       const tm = this.host.getTabManager();

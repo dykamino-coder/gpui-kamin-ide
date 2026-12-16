@@ -15,6 +15,20 @@ function session(extra: Partial<ConstructorParameters<typeof BridgeSession>[0]> 
   return { chat, net, receipts }
 }
 
+it('names its previous session when a chat without a conversation reconnects', async () => {
+  const { chat, net } = session({ engine: 'antigravity' })
+  chat.connect()
+  net.latest().open()
+  expect(net.latest().sent[0]).toMatchObject({ type: 'session:create' })
+  expect(net.latest().sent[0]).not.toHaveProperty('previousSessionId')
+  net.latest().frame({ type: 'session:created', sessionId: 's1' })
+  net.latest().drop()
+  await vi.advanceTimersByTimeAsync(1000)
+  net.latest().open()
+  expect(net.latest().sent[0]).toMatchObject({ type: 'session:create', previousSessionId: 's1', engine: 'antigravity' })
+  chat.close()
+})
+
 it('runs one chat: start, send, final receipt, reconnect and resume, close', async () => {
   const { chat, net, receipts } = session({ engine: 'codex', model: 'gpt-5' })
   chat.connect()

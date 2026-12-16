@@ -17,8 +17,9 @@ import {
   type EngineContextFact,
 } from '../../shared/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { projectActivity } from './agent-activity'
+import { projectActivity, spawnedAgent } from './agent-activity'
 import { codexImageBlock } from './codex-media'
+import { noteRowFields } from '../hooks/turn-end'
 
 /** System entry with one model response's token usage (no content, not drawn). */
 const CODEX_USAGE_SUBTYPE = ENGINE_USAGE_SUBTYPE
@@ -46,6 +47,7 @@ export type CodexTranscriptEntry = JsonlEntry & {
   /** System entry kind, as in Claude transcripts (`compact_boundary`, …). */
   subtype?: string
   level?: 'info' | 'warning' | 'error'
+  error?: string // an error row's kind in Claude's vocabulary (noteRowFields)
   /** CODEX_USAGE_SUBTYPE entries: the model and the response's tokens. */
   model?: string
   usage?: CodexUsage
@@ -161,7 +163,7 @@ export class CodexTranscriptProjector {
                 type: 'tool_result',
                 tool_use_id: event.id,
                 content: resultContent(event.output, failed ? (event.error ?? event.status) : undefined),
-                ...(failed ? { is_error: true } : {}),
+                ...(failed ? { is_error: true } : spawnedAgent(event)),
               },
             ],
           }),
@@ -303,8 +305,6 @@ export class CodexTranscriptProjector {
     id?: string,
   ): CodexTranscriptEntry {
     const e = this.entry(event, id ?? `${event.kind}:${event.at}:${this.parent ?? 'root'}`, 'system')
-    e.content = text
-    e.level = level
-    return e
+    return Object.assign(e, noteRowFields(level, text))
   }
 }

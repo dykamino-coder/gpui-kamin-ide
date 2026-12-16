@@ -45,8 +45,9 @@ channels), the same path in KaminIDE, the browser workspace and any embedder:
 
 - `hideSystemLines: boolean` — hide status/system lines (default `true`);
 - `turnSteps: 'folded' | 'expanded'` — a turn's intermediate steps (tool calls,
-  their results, notes between them) show as one row "N steps · worked T", or
-  as every row. Default `'folded'`. Questions, plan approvals, widgets, errors
+  their results, the model's thinking, notes between them) show as one row
+  "N steps · worked T" (live while the turn runs), or as every row. Default
+  `'folded'`. A turn with neither tool calls nor thinking has no steps. Questions, plan approvals, widgets, errors
   that ended the turn, compactions, visible attachments and the answer are
   never folded. The time comes from record timestamps, so reload and replay
   show the same value. Each row folds/unfolds on its own; the header button or

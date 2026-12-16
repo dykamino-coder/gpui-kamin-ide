@@ -82,11 +82,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   if (goal) {
     return (
       <div class="jsonl-entry jsonl-entry-user">
-        <div class="entry-role">
-          <i class="fas fa-bullseye" style="font-size:10px" />
-          {' '}Goal{' '}
-          {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
-        </div>
+        {entry.timestamp && <div class="entry-role"><JsonlTimestamp timestamp={entry.timestamp} /></div>}
         <GoalResultBlock result={goal} />
       </div>
     )

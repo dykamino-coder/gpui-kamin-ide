@@ -4,7 +4,7 @@
 // notice per hook and kind of failure. A native declaration never has
 // `bridgeHook`, so on an engine with the callback these select nothing.
 import type { PtySession } from '../types/pty'
-import { nativeConversationIdentity } from '../pty/session-conversation-identity'
+import { hookSessionId } from './hook-context'
 import { listSession, registeredBy } from './registry'
 import { dispatchHook } from './dispatcher'
 import { flushHookNotices, queueHookExecutionNotice } from './hook-notices'
@@ -19,8 +19,9 @@ export function bridgeHooks(session: PtySession, event: string, value: string): 
   )
 }
 
-export function basePayload(session: PtySession, event: string): HookInputPayload {
-  return { hook_event_name: event, session_id: nativeConversationIdentity(session) ?? session.id, cwd: session.cwd }
+/** `reported`: the session id the engine's own hook callback names. */
+export function basePayload(session: PtySession, event: string, reported?: unknown): HookInputPayload {
+  return { hook_event_name: event, session_id: hookSessionId(session, reported), cwd: session.cwd }
 }
 
 export async function runBridgeHook(

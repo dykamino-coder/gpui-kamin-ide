@@ -37,6 +37,13 @@ export function stopFailureError(message: string): StopFailureError {
   return KINDS.find(([, re]) => re.test(message))?.[0] ?? 'unknown'
 }
 
+/** A chat row's text and level; an error row also names its kind as Claude's
+ *  own error rows do (`error: 'rate_limit'` on a usage limit), so the chat shows
+ *  a spent quota the same way for every engine. */
+export function noteRowFields<L extends string>(level: L, text: string) {
+  return { content: text, level, ...(level === 'error' ? { error: stopFailureError(text) } : {}) }
+}
+
 /** The hook event a turn end runs, or null when it runs none. */
 export function turnEndHook(status: TurnStatus, message?: string): TurnEndHook | null {
   if (status === 'interrupted') return null

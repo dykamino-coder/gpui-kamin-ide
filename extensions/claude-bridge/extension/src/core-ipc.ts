@@ -194,12 +194,14 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
     if (tab?.conversationId && !tab.connection.isIdentityHeld()) {
       configStore.addSavedSession({
         conversationId: tab.conversationId, cwd: tab.config.cwd || "", label: title || tab.label,
-        folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(), messageCount: 0,
+        folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(),
       })
     }
   }
 
-  ConnectionManager.onConversationId = (tabId, conversationId) => {
+  // One chat is one history entry: an identity that continues the chat
+  // (an engine switch, a successor journal) takes over its entry.
+  ConnectionManager.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId)
     if (!tab) return
     confirmConversation(tab, conversationId)
@@ -210,8 +212,8 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
     }
     configStore.addSavedSession({
       conversationId, cwd: tab.config.cwd || "", label: tab.sessionTitle || tab.label,
-      folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(), messageCount: 0,
-    })
+      folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(),
+    }, continues)
     tabManager.notifyTabListChangedPublic()
   }
 
@@ -223,7 +225,7 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
     if (!tab) return
     configStore.addSavedSession({
       conversationId, cwd: tab.config.cwd || "", label: tab.sessionTitle || tab.label,
-      folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(), messageCount: 0,
+      folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(),
     })
   }
 

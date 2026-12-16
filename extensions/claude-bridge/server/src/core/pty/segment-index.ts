@@ -1,5 +1,7 @@
-import { AgentHistoryIndex } from './agent-history-index'
 import type { JsonlEntry, ContentBlock } from '../../shared/jsonl-types'
+import type { ChildAgentRecord } from './child-agent-index'
+// The streaming builder lives beside; existing importers keep this path.
+export { SegmentIndexBuilder } from './segment-index-builder'
 
 export interface SegmentIndex {
   /** compact_boundary timestamps, in file (chronological) order. turnStart:
@@ -7,6 +9,8 @@ export interface SegmentIndex {
    *  compaction cut is timed from its prompt in the next segment too. */
   boundaries: SegmentBoundary[]
   agentRows?: unknown[]
+  /** Every child agent of the session at any depth, independent of the open reader. */
+  childAgents?: ChildAgentRecord[]
   /** One count per segment, including the open segment. */
   counts: number[]
 }
@@ -203,48 +207,4 @@ export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): Seg
   }
   counts.push(current) // the final (newest) segment
   return { boundaries, counts }
-}
-
-/** Streaming segment counters and bounded child lifecycle metadata. */
-export class SegmentIndexBuilder {
-  private agents = new AgentHistoryIndex()
-  private boundaries: SegmentBoundary[] = []
-  private counts: number[] = []
-  private current = 0
-  private prompt: string | undefined
-
-  clone(): SegmentIndexBuilder {
-    const copy = new SegmentIndexBuilder()
-    copy.boundaries = [...this.boundaries]
-    copy.counts = [...this.counts]
-    copy.current = this.current
-    copy.prompt = this.prompt
-    copy.agents = this.agents.clone()
-    return copy
-  }
-
-  add(e: JsonlEntry, pos?: number): void {
-    if (pos !== undefined) this.agents.add(e)
-    if (e.type === 'system' && (e as { subtype?: string }).subtype === 'compact_boundary') {
-      const ts = String(e.timestamp ?? '')
-      if (ts) {
-        this.counts.push(this.current)
-        this.boundaries.push({
-          ts,
-          ...(pos === undefined ? {} : { pos }),
-          ...(this.prompt ? { turnStart: this.prompt } : {}),
-        })
-        this.current = 0
-      }
-      // ts-less divider: no split — the next segment folds into this slot.
-      return
-    }
-    if (isPromptEntry(e) && e.timestamp) this.prompt = String(e.timestamp)
-    if (isVisibleEntry(e)) this.current++
-  }
-
-  build(publish = true): SegmentIndex {
-    const agentRows = publish ? this.agents.snapshot() : undefined
-    return { boundaries: [...this.boundaries], counts: [...this.counts, this.current], ...(agentRows && { agentRows }) }
-  }
 }

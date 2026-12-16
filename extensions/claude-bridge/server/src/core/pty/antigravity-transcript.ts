@@ -18,7 +18,7 @@ import {
   type NoteLevel as Level,
   type PendingCall,
 } from './antigravity-step-entries'
-
+import { noteRowFields } from '../hooks/turn-end'
 import { validChildren, type Cursor } from './antigravity-cursor'
 
 /** Enough of the last consumed line (its timestamp and content end) that a
@@ -499,8 +499,7 @@ export class AntigravityTranscript {
       sessionId: this.nativeId,
       engine: 'antigravity',
       timestamp: timestamp ?? new Date().toISOString(),
-      content: text,
-      level,
+      ...noteRowFields(level, text),
       ...(interruptedByUser ? { interruptedByUser } : {}),
     } satisfies AntigravityEntry
   }

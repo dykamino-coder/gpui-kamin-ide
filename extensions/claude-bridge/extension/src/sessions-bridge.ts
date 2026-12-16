@@ -62,8 +62,8 @@ export class SessionsBridge {
   install(): void {
     // Bind Claude conversationId + AI title back onto the owning KaminIDE session.
     const prevConv = ConnectionManager.onConversationId
-    this.listen(ConnectionManager, 'onConversationId', (tabId, conversationId) => {
-      prevConv?.(tabId, conversationId)
+    this.listen(ConnectionManager, 'onConversationId', (tabId, conversationId, continues) => {
+      prevConv?.(tabId, conversationId, continues)
       const kid = this.tabToKamin.get(tabId)
       if (!kid) return
       const tm = this.host.getTabManager()
