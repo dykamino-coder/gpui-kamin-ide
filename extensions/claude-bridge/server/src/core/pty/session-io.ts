@@ -194,7 +194,7 @@ export function trySendToClient(ws: WS | null, msg: Record<string, unknown>): Se
   const bytes = Buffer.byteLength(frame, 'utf8')
   if (bytes > WS_SEND_MAX_BUFFER) return 'oversized'
   if ((ws.bufferedAmount ?? 0) + bytes > WS_SEND_MAX_BUFFER) return 'backpressured'
-  const deferred = deferSessionPublication(msg.sessionId, bytes, () => {
+  const deferred = deferSessionPublication(msg, bytes, () => {
     // Re-enter the normal guards after rollback; retain an immutable frame.
     trySendToClient(ws, JSON.parse(frame))
   })

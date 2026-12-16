@@ -5,9 +5,9 @@
 // CLI reads its hooks at start. Messages sent meanwhile wait in session-ws as
 // they do during a wake, as Queued, and go to the CLI once it takes input.
 import { randomUUID } from 'node:crypto'
-import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
 import type WS from 'ws'
 import { sendToClient } from './session-io'
+import { SESSION_PROTOCOLS } from './client-elicitation'
 import { INPUT_BUDGET } from './session-input-budget'
 import { previewHistory, type HistoryPreview } from './session-history-preview'
 import type { SessionOpening, SessionPlacement } from './session-core'
@@ -118,8 +118,7 @@ export function configPendingOpening(options: {
       options.onPlaced(placement)
       sendToClient(ws, {
         type: 'session:created',
-        sessionEndProtocol: 1,
-        submissionWire: SUBMISSION_WIRE,
+        ...SESSION_PROTOCOLS,
         inputBytes: INPUT_BUDGET.bytes,
         sessionId: placement.sessionId,
         engine: placement.engine,

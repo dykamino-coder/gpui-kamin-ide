@@ -7,7 +7,6 @@ import type { PtySession } from '../types/pty'
 import type { WsMsgSessionCreate } from '../types/session-create-message'
 import type { WsMsgSessionResume } from '../types/ws'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
-import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
 import { lifecycleLog } from '../logging/lifecycle'
 import { publishClaudePermissions } from './claude-permissions'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
@@ -20,6 +19,7 @@ import { INPUT_BUDGET } from './session-input-budget'
 import { destroySession, getSession, reattachSession } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { ConfigMailbox } from './session-ws-opening'
+import { SESSION_PROTOCOLS } from './client-elicitation'
 
 export interface LiveAttach {
   live: PtySession
@@ -66,8 +66,7 @@ export function attachLiveSession(o: LiveAttach): void {
   ws.send(
     JSON.stringify({
       type: 'session:created',
-      sessionEndProtocol: 1,
-      submissionWire: SUBMISSION_WIRE,
+      ...SESSION_PROTOCOLS,
       inputBytes: INPUT_BUDGET.bytes,
       sessionId: live.id,
       mcpTaskOwner: live.mcpEndpoint?.id,

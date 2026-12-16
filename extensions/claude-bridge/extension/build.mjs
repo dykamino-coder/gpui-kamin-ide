@@ -27,8 +27,10 @@ const bridgePackages = {
     builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
       path: path.resolve(dir, "../packages/submission-contract/navigation.ts"),
     }))
-    builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/fixtures)?$/ }, (args) => ({
-      path: path.resolve(dir, "../packages/submission-contract", args.path.endsWith("/fixtures") ? "fixtures.ts" : "index.ts"),
+    const folders = { submissions: "submission-contract", elicitation: "elicitation-contract" }
+    builder.onResolve({ filter: /^@kamin\/bridge-(submissions|elicitation)(?:\/fixtures)?$/ }, (args) => ({
+      path: path.resolve(dir, "../packages", folders[args.path.split("/")[1].slice("bridge-".length)],
+        args.path.endsWith("/fixtures") ? "fixtures.ts" : "index.ts"),
     }))
     builder.onResolve({ filter: /^@kamin\/bridge-client$/ }, () => ({ path: path.resolve(dir, "../packages/client/index.ts") }))
   },

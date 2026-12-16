@@ -10,10 +10,11 @@ import { warnLog } from '../logging'
 import { typeWhenReady } from './terminal-type-when-ready'
 import { OutputFlow } from './terminal-output-flow'
 import { terminalStop } from './terminal-stop'
+import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
 
 // A disconnected terminal still counts until its process exits.
-const sessions = new Set<() => void>()
+const sessions = new Set<() => Promise<void>>()
 let shutdownGeneration = 0
 
 function broadcastSessionCount(): void {
@@ -62,15 +63,11 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       pendingType = launch.typeWhenReady
       if (cancelled()) return abandonLaunch()
       // Resolve the registry pair before loading the native PTY module.
-      const nodePty = await import('node-pty')
+      const nodePty = await loadNodePty()
       if (cancelled()) return abandonLaunch()
-      pty = nodePty.spawn(launch.file, launch.args, {
-        name: 'xterm-256color',
-        cols: 80,
-        rows: 24,
-        cwd: os.homedir(),
-        env: launch.env ?? terminalEnv(),
-      })
+      const env = launch.env ?? terminalEnv()
+      const options = { name: 'xterm-256color', cols: 80, rows: 24, cwd: os.homedir(), env }
+      pty = ownPty(nodePty.spawn(launch.file, launch.args, options))
     } catch (err) {
       if (cancelled()) return abandonLaunch()
       await releaseAccount()
@@ -232,6 +229,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       } catch {
         /* socket already closed */
       }
+      return awaitPtyEnd(pty, 'admin terminal')
     }
 
     sessions.add(shutdown)
@@ -243,8 +241,10 @@ export function getTerminalSessionCount(): number {
   return sessions.size
 }
 
-export function cleanupTerminal(): void {
+/** Stop every terminal; resolves once their PTYs' owners have ended (bounded). */
+export async function cleanupTerminal(): Promise<void> {
   shutdownGeneration++
-  for (const shutdown of sessions) shutdown()
+  const ends = [...sessions].map((shutdown) => shutdown())
   sessions.clear()
+  await Promise.all(ends)
 }

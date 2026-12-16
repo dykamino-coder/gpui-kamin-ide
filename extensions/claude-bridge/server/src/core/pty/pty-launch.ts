@@ -4,8 +4,7 @@ import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
 import { eventBus } from '../events/bus'
 import { lifecycleLog } from '../logging/lifecycle'
-
-let nodePtyModule: Promise<typeof import('node-pty')> | undefined
+import { loadNodePty, ownPty } from './pty-lifetime'
 
 export async function spawnInteractivePty(
   launch: EngineLaunch,
@@ -13,15 +12,17 @@ export async function spawnInteractivePty(
   args: string[],
   env: Record<string, string>,
 ): Promise<IPty> {
-  const nodePty = await (nodePtyModule ??= import('node-pty'))
+  const nodePty = await loadNodePty()
   launch.signal?.throwIfAborted()
-  return nodePty.spawn(command, args, {
-    name: 'xterm-256color',
-    cols: launch.config.cols ?? 120,
-    rows: launch.config.rows ?? 40,
-    cwd: launch.settingsDir,
-    env,
-  })
+  return ownPty(
+    nodePty.spawn(command, args, {
+      name: 'xterm-256color',
+      cols: launch.config.cols ?? 120,
+      rows: launch.config.rows ?? 40,
+      cwd: launch.settingsDir,
+      env,
+    }),
+  )
 }
 
 export function interactiveSession(

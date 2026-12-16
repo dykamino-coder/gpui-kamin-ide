@@ -2,6 +2,8 @@ import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import WebSocket from 'ws'
 import type { SocketFactory } from '@kamin/bridge-client'
+// The tab's socket also carries its MCP question relay (elicitation-relay.ts).
+export { attachElicitationRelay as relayQuestions } from './elicitation-relay'
 
 /** Node transport of the session link: `ws` with protocol pings (the link's
  *  liveness watchdog runs on them). Upgrade work may be slow, so a relay that

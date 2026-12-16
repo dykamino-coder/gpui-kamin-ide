@@ -6,7 +6,7 @@ import type { HookCell } from './hook-cells'
 
 const TOOL = 'tool_name, tool_input, tool_use_id'
 const CLIENT_MCP =
-  "runs for MCP servers the CLI connects to; a server the Bridge client runs asks in the client's own dialog and does not reach the CLI"
+  "the CLI runs it for MCP servers it connects to; a server the Bridge client runs does not reach the CLI: the client relays its question and Bridge runs the command and http declarations itself (prompt and agent declarations do not run for it); a question is relayed only when exactly one chat of the client has a tool call to that server in flight, otherwise it is asked in the client's own dialog and runs no hook"
 
 /** [input fields, what the hook decides, what differs under Bridge]. */
 const rows: Record<CliHookEvent, readonly [string, string, string?]> = {
