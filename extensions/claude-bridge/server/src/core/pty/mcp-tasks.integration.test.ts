@@ -908,6 +908,8 @@ describe('durable admission and issued retention through the actual HTTP handler
   )
 
   it('bounds retained bytes through hundreds of actual inline foreground results and a second conversation', async () => {
+    const issued = vi.spyOn(tasks.mcpTasks, 'issue')
+    const settlements: Promise<unknown>[] = []
     const original = session
     const second = {
       ...session,
@@ -927,13 +929,15 @@ describe('durable admission and issued retention through the actual HTTP handler
       if (frame.type === 'mcp:call' && frame.input?.command?.startsWith('inline-')) {
         lastId = frame.requestId
         const target = mock.sessions.find((candidate) => candidate.ws === ws)!
-        void tasks.settleMcpTask(target, {
-          type: 'mcp:response',
-          requestId: frame.requestId,
-          taskOwner: frame.taskOwner,
-          executorId,
-          result: output,
-        })
+        settlements.push(
+          tasks.settleMcpTask(target, {
+            type: 'mcp:response',
+            requestId: frame.requestId,
+            taskOwner: frame.taskOwner,
+            executorId,
+            result: output,
+          }),
+        )
       }
       return true
     })
@@ -944,15 +948,16 @@ describe('durable admission and issued retention through the actual HTTP handler
         const response = await request('tools/call', { name, arguments: { command: 'inline-' + index } })
         expect(response.status).toBe(200)
         expect(rpcResult(await response.text())).toMatchObject({ resultType: 'complete', content: [{ text: output }] })
-        await vi.waitFor(async () => {
-          const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, lastId)
-          expect(record?.resultIssuedAt).toBeDefined()
-          expect(record?.result?.content).toBeUndefined()
-        })
+        expect(issued).toHaveBeenLastCalledWith(session.mcpEndpoint!.id, lastId, true)
+        await issued.mock.results.at(-1)!.value
+        const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, lastId)
+        expect(record?.resultIssuedAt).toBeDefined()
+        expect(record?.result?.content).toBeUndefined()
         expect(bytes()).toBeLessThan(initialBytes + 512_000)
       }
       expect((await tasks.mcpTasks.get(original.mcpEndpoint!.id, protectedId))?.result).toEqual(protectedResult)
     } finally {
+      await Promise.all(settlements)
       mock.send.mockReturnValue(true)
       session = original
       mock.sessions = [session]

@@ -314,7 +314,12 @@ async function command(cmd, data) {
   // teardown can strand its suspended child before Node even starts.
   const match = /^"([^"]+)" "([^"]+)"$/.exec(cmd)
   if (!match || match[1] !== process.execPath) throw new Error('Unexpected hook command')
-  const task = runRelay(match[1], [match[2]], { windowsHide: true, timeout: 7000 })
+  const task = runRelay(match[1], [match[2]], { windowsHide: true })
+  // Teardown owns these exact child PIDs, including a relay interrupted when
+  // its parent PTY exits. Never discover processes by command-line substring.
+  const ledger = state(`fake-relay-${task.child.pid}.pid`)
+  fs.writeFileSync(ledger, String(task.child.pid))
+  task.child.once('exit', () => fs.rmSync(ledger, { force: true }))
   task.child.stdin.end(JSON.stringify(data))
   const { stdout } = await task
   return stdout.trim() ? JSON.parse(stdout) : {}
@@ -458,7 +463,10 @@ if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') {
     )
   await status('authenticating')
 }
-if (process.env.FAKE_AGY_STUCK_AUTH === '1') await new Promise(() => setInterval(() => {}, 1000))
+if (process.env.FAKE_AGY_STUCK_AUTH === '1') {
+  process.stdout.write('fake-auth-stuck\r\n')
+  await stayStuck()
+}
 await hook('SessionStart')
 await status('initializing')
 if (process.env.FAKE_AGY_STUCK_START === 'initializing') await stayStuck()
@@ -608,6 +616,7 @@ async function turn(text) {
   if (text === '/auth-stuck') {
     // Only the state, no sign-in link: a token refresh that never ends.
     await status('authenticating')
+    process.stdout.write('fake-auth-stuck\r\n')
     return
   }
   if (text.startsWith('/login ')) {
@@ -638,6 +647,7 @@ async function turn(text) {
   if (text === '/child') {
     child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', windowsHide: true })
     fs.writeFileSync(state('fake-child.pid'), String(child.pid))
+    process.stdout.write('fake-child-started\n')
     return
   }
   // This turn's tools: those of servers already loaded when it starts; the
@@ -899,6 +909,7 @@ process.stdin.on('data', (chunk) => {
       // and the panel stays; once the server row shows, Esc exits it.
       // FAKE_AGY_MCP_PANEL: `silent` loads nothing (Esc exits), `norow` lists
       // the tools but shows no loaded row (Esc exits), `stuck` never exits.
+      fs.appendFileSync(state('fake-mcp-esc.txt'), 'escape\n')
       if (panelMode === 'stuck' || (!mcpReady && panelMode !== 'silent')) continue
       panel = false
       process.stdout.write(`\r\n${promptFrame()}`)
