@@ -10,6 +10,7 @@ import { JsonlToolIcon } from '../jsonl-viewer/JsonlToolIcon'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useBridge } from '../../hooks/useBridge'
+import { EmptyState } from '../ui/EmptyState'
 
 function lastCallLabel(ts: string): string {
   if (!ts) return ''
@@ -74,15 +75,7 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
 
   void toolUsageVersion.value
   const usage = toolUsageForTab(tabId)
-  if (usage.length === 0) {
-    return (
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:8px;color:var(--text-disabled);text-align:center;padding:24px">
-        <i class="fas fa-wrench" style="font-size:26px" />
-        <span style="font-size:var(--fs-sm);font-weight:500;color:var(--text-muted)">Tools</span>
-        <span style="font-size:var(--fs-sm)">Tools used in the active session appear here.</span>
-      </div>
-    )
-  }
+  if (usage.length === 0) return <EmptyState title="No tool calls yet." />
 
   const total = usage.reduce((s, u) => s + u.count, 0)
   const failed = usage.reduce((s, u) => s + u.failed, 0)

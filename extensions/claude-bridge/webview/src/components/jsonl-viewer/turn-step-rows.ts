@@ -54,6 +54,13 @@ export function isStep(entry: JsonlEntryData): boolean {
   return entry.type === 'system'
 }
 
+/** A row of the model's thinking only: no text for the reader, no tool call. */
+export function isThinkingOnly(entry: JsonlEntryData): boolean {
+  if (entry.type !== 'assistant') return false
+  const kinds = blocks(entry).map((b) => b.type)
+  return kinds.includes('thinking') && !kinds.some((kind) => kind === 'text' || kind === 'tool_use')
+}
+
 export function timeOf(entry: JsonlEntryData): number | undefined {
   const value = Date.parse(String(entry.timestamp ?? ''))
   return Number.isFinite(value) ? value : undefined

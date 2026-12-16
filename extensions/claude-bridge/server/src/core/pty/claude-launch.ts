@@ -66,6 +66,7 @@ import { driverSettles, refuseTerminalCommand } from './terminal-command-receipt
 import { nativeConversationIdentity } from './session-conversation-identity'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { TerminalInputScreen } from './terminal-input-screen'
+import { attachClaudeModeControl } from './claude-mode-switch'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
@@ -431,6 +432,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
 
   const inputScreen = new TerminalInputScreen(claudeInputGrammar)
   const control = new SessionCliControl(session, cliMod, () => publishClaudePermissions(session), { inputScreen })
+  attachClaudeModeControl(session, inputScreen, pty)
   pty.onData((data) => {
     inputScreen.resize(pty.cols, pty.rows)
     inputScreen.output(data)
@@ -443,9 +445,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   host.register(session)
   attachClaudeCommandReceipts(session)
 
-  // Auto-answer interactive startup prompts:
-  // 1. "Yes, I trust this folder" (Enter to confirm — option 1 is default)
-  // 2. Effort level selection (legacy startup prompt; IS_DEMO=1 skips it)
+  // Auto-answer startup prompts: folder trust (Enter) and the legacy effort pick.
   if (!config.claudePermissionMode || config.claudePermissionMode === 'bypassPermissions')
     attachStartupAutoResponder(session)
 

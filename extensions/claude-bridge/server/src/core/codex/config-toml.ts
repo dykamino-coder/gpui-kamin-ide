@@ -47,6 +47,14 @@ export const CODEX_DISABLED_FEATURES = [
   'skill_search',
 ] as const
 
+/** Features Bridge turns on. `mcp_tool_list_changed` (0.177.3: "under
+ *  development", off by default) makes a thread re-read an MCP server's tools
+ *  when the server sends `notifications/tools/list_changed` on its event
+ *  stream, as Bridge does when a session's catalog changes (mcp-tool-notify.ts);
+ *  without it the thread keeps the list it read at start
+ *  (tool-list-change.codex.test.ts). */
+export const CODEX_ENABLED_FEATURES = ['image_generation', 'mcp_tool_list_changed'] as const
+
 /** MCP server names; codex exposes their tools as `mcp__<server>` namespaces. */
 export const BRIDGE_MCP_SERVER = 'bridge'
 export const BRIDGE_INTERACTIVE_MCP_SERVER = 'bridge_interactive'
@@ -78,7 +86,10 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
   return {
     web_search: options.webSearch ?? 'live',
     model_catalog_json: options.catalogPath,
-    features: { ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])), image_generation: true },
+    features: {
+      ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
+      ...Object.fromEntries(CODEX_ENABLED_FEATURES.map((name) => [name, true])),
+    },
     agents: { enabled: false },
   }
 }
@@ -100,8 +111,11 @@ export interface BridgeMcpOptions {
 /** `config` for thread/start|resume: the session's Bridge MCP endpoint. */
 export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
   const interactive = [...(options.interactiveTools ?? INTERACTIVE_TOOLS)]
-  const server = (timeout: number): TomlTable => ({
-    url: options.url,
+  // Both servers reach the same endpoint; the second names itself so each
+  // keeps its own tools/list_changed stream (mcp-tool-notify.ts).
+  const interactiveUrl = `${options.url}${options.url.includes('?') ? '&' : '?'}client=interactive`
+  const server = (timeout: number, url = options.url): TomlTable => ({
+    url,
     http_headers: { Authorization: `Bearer ${options.token}` },
     // Bridge already asks the user on the client host; a codex approval would
     // hit approval_policy=never and fail every call.
@@ -116,7 +130,7 @@ export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
         disabled_tools: interactive,
       },
       [BRIDGE_INTERACTIVE_MCP_SERVER]: {
-        ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC),
+        ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC, interactiveUrl),
         // Questions and plan transitions must be immediately available. For
         // ordinary tools let Codex use tool_search or code mode's ALL_TOOLS.
         omit_tools_from: ['deferred'],
