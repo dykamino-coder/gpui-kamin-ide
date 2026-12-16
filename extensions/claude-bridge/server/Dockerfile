@@ -28,6 +28,8 @@ RUN npm ci --no-audit --no-fund
 RUN npm --prefix src/ui ci --no-audit --no-fund
 
 COPY . .
+# Dashboard TypeScript resolves shared client types under /packages.
+COPY --from=bridge-packages . /packages/
 
 RUN npm --prefix src/ui run build
 

@@ -1,10 +1,7 @@
-import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
-import type { HistoryRange } from '../../../../webview/shared/history-range'
-import { refreshComponents } from '../sync/sync-client'
-import { publishQuestionUndelivered } from '../question-undelivered'
-import WebSocket from 'ws'
+import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
 import {
   CLOSED_WARNING,
+  type ConversationIdentity,
   RETURNED_BY_ESCAPE,
   SessionCore,
   ConfigHandshake,
@@ -12,27 +9,33 @@ import {
   type SessionLink,
   type SubmissionDesk,
   type SubmissionAction,
-  type ConversationIdentity,
   historyStart,
-  olderPageRequest,
-  segmentRequest,
-  type HistoryCursor,
   sessionEndpoint,
   sessionStartFrame,
+  type HistoryCursor,
 } from '@kamin/bridge-client'
-import { socketError } from './transport-error'
-import { relayQuestions, sessionSocket } from './session-socket'
-import { FrameIdentity } from './frame-identity'
-import { mergeSegmentIndex, type CachedSegmentIndex } from './segment-index-cache'
-import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
-import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
-import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
+import {
+  ConversationDeletion,
+  DELETION_TIMEOUT_MS,
+  TabElicitations,
+  TabMcpCalls,
+  type DeletionResult,
+  type McpCallsPort,
+  type McpEnding,
+} from '@kamin/bridge-client/host'
 import { closeResumeChoice, offerResumeChoice } from './resume-notice'
-import { ReconnectResync } from './reconnect-resync'
+import { ReconnectResync } from '@kamin/bridge-client/host'
 import { hostStartFields } from './session-start-fields'
-import { randomUUID } from 'node:crypto'
-import { LiveStreamCache } from './live-stream-cache'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
+import { randomUUID } from 'node:crypto'
+import WebSocket from 'ws'
+import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
+import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
+import { draftOf } from '../../../../webview/shared/workspace-draft'
+import { recordConversationIdentity } from '../../incident-diagnostics'
+import { isChatStoredEntry } from '@kamin/bridge-client'
+import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
+import { SessionTodos } from '../../shared/session-todos'
 import type {
   AgentEngine,
   AgentEngineInfo,
@@ -41,59 +44,52 @@ import type {
   PermissionDecision,
 } from '../../shared/types'
 import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '../../shared/types'
-import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
-import { PermissionManager } from '../mcp/permission-manager'
 import type { HostToolCatalog } from '../mcp/host-declaration'
-import { JsonlBatcher, MAX_ENTRIES_PER_IPC } from './jsonl-batcher'
+import { PermissionManager } from '../mcp/permission-manager'
 import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell'
-import { cancelMcpCall, type PendingMcpExecution, type PendingPermissionDecision } from './mcp-call-pipeline'
-import { MCP_RESULT_LIMITS, McpResultOutbox } from './mcp-result-outbox'
-import { McpTaskExecutor } from './mcp-task-executor'
-import { mcpExecutorJournal } from './mcp-executor-journal'
+import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
+import { publishQuestionUndelivered } from '../question-undelivered'
+import { refreshComponents } from '../sync/sync-client'
+import type { HistoryRange } from './chat-history-store'
+import { ChatHistoryStore } from './chat-history-store'
 import { ClientCommands } from './client-commands'
+import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from '@kamin/bridge-client/host'
+import { FrameIdentity } from '@kamin/bridge-client/host'
+import { handleServerMessage } from './handle-server-message'
+import { createHandlerCtx, type HandlerCtxHost } from './handler-ctx'
+import { LiveStreamCache } from '@kamin/bridge-client/host'
+import {
+  outcomeActivity, handleHookExecute as runHookExecute,
+  handleMcpCall as runMcpCall, tabWorkingDirectory,
+  type McpCallCtx, type PendingMcpExecution
+} from './mcp-call-pipeline'
+import { mcpExecutorJournal } from './mcp-executor-journal'
+import { MCP_RESULT_LIMITS, McpResultOutbox, type McpOutcome } from './mcp-result-outbox'
+import { McpTaskExecutor } from '@kamin/bridge-client/host'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
-import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
-import { draftOf } from '../../../../webview/shared/workspace-draft'
+import { SessionActivity } from '@kamin/bridge-client/host'
+import { waitForSessionClosed } from './session-close'
 import { SessionHelpSnapshots } from './session-help-snapshots'
-import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
-import { TranscriptMirror } from './transcript-mirror'
-import { nextState, peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
-import { recordConversationIdentity } from '../../incident-diagnostics'
+import { SessionIdleTracker } from '@kamin/bridge-client/host'
+import { relayQuestions, sessionSocket } from './session-socket'
+import { TabEngine } from './tab-engine'
+import type { PermissionSelection } from './tab-permissions'
+import { TabPermissions } from './tab-permissions'
+import { TerminalDrawnRelay } from '@kamin/bridge-client/host'
+import { type DownloadResult } from './transcript-download'
+import { socketError } from './transport-error'
 
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
 const MIRROR_PAINT_RECORDS = 200
-import { ChatReplayWindow, REPLAY_TAIL_MAX } from './chat-replay-window'
-/** Entries per jsonl-entries frame of a catch-up replay (the batcher's chunk size). */
-const REPLAY_FRAME_ENTRIES = 150
-import fs from 'fs'
-import path from 'path'
-import { SessionActivity } from './session-activity'
-import { SessionIdleTracker } from './session-idle-tracker'
-import { handleServerMessage } from './handle-server-message'
-import { isChatStoredEntry } from '../../shared/chat-stored-entries'
-import { historyModel } from '../../../../server/src/shared/model-label'
-import { recentToolUsage } from '../../shared/recent-tool-usage'
-import { SessionTodos } from '../../shared/session-todos'
-import { cachePosition, cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
-import {
-  handleHookExecute as runHookExecute,
-  handleMcpCall as runMcpCall,
-  outcomeActivity,
-  tabWorkingDirectory,
-  type McpCallCtx,
-} from './mcp-call-pipeline'
-import { waitForSessionClosed } from './session-close'
-import { TranscriptDownload, type DownloadResult } from './transcript-download'
-import { EntryKeyIndex } from './entry-key-index'
-import { SubagentCache } from './subagent-cache'
-import { TerminalDrawnRelay } from './terminal-drawn-relay'
 
-import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
+import type { WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
 
-export type { ExtendedConnectionState, ExtendedStatus } from './connection-state'
+export type { ExtendedStatus } from '@kamin/bridge-client/host'
+/** This tab's connection state; the transport failure is an allowlisted label. */
+export type ExtendedConnectionState = HostConnectionState<NonNullable<ConnectionState['transportFailure']>>
 
 // The supervising kamin-host owns the cross-respawn generation and injects it
 // into every child. A local sequence orders replacement managers created inside
@@ -103,14 +99,12 @@ const CONNECTION_AUTHORITY_GENERATION =
   Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0
 let lastConnectionAuthoritySequence = 0
 
-/** The server's outcome of a conversation deletion. */
-export interface DeletionResult {
-  ok: boolean
-  error?: string
-}
-const DELETION_TIMEOUT_MS = 60_000
+export type { DeletionResult } from '@kamin/bridge-client/host'
 
 export class ConnectionManager {
+  private readonly history: ChatHistoryStore
+  private readonly tabEngine: TabEngine
+  private readonly permissions: TabPermissions
   private readonly frameIdentity = new FrameIdentity()
   private disposed = false
   private helpSnapshots = new SessionHelpSnapshots()
@@ -219,7 +213,6 @@ export class ConnectionManager {
   private config: ConnectionConfig
   private window: BrowserWindow
 
-  private executorAnnouncement: Promise<void> | undefined
   // The identity state lives in `identity`; these accessors keep the names the
   // rest of this class and its tests use.
   private get conversationId(): string | null {
@@ -242,84 +235,95 @@ export class ConnectionManager {
   }
   private readonly resync = new ReconnectResync()
 
-  private readonly recentMcpCalls = new Map<string, number>()
   private todos = new SessionTodos()
-  private mcpSessionId: string | null = null
-  private mcpTaskOwner: string | undefined
   private sessionEndProtocol = false
   private readonly commands: ClientCommands
+  /** The session's tool calls until each outcome is delivered (@kamin/bridge-client). */
+  private readonly mcp: TabMcpCalls<PendingMcpExecution, McpOutcome, PermissionDecision> = new TabMcpCalls(this.mcpPort())
+  private get pendingMcpCalls() {
+    return this.mcp.calls
+  }
+  private get pendingPermissions() {
+    return this.mcp.permissions
+  }
+  private get mcpSessionId(): string | null {
+    return this.mcp.sessionId
+  }
+  private set mcpSessionId(id: string | null) {
+    this.mcp.sessionId = id
+  }
+  private get mcpTaskOwner(): string | undefined {
+    return this.mcp.owner
+  }
+  private set mcpTaskOwner(owner: string | undefined) {
+    this.mcp.owner = owner
+  }
   private readonly mcpResults = new McpResultOutbox((frame, bytes) => {
     if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes)
       return false
     this.ws.send(frame)
     return true
   })
-
-  // Pending MCP calls (requestId → { toolName, input })
-  private pendingMcpCalls = new Map<string, PendingMcpExecution>()
-
-  // Permission responses waiting to be resolved
-  private pendingPermissions = new Map<string, (decision: PendingPermissionDecision) => void>()
-  /** Elicitations this session asked and the person has not answered yet. */
-  private pendingElicitations = new Set<string>()
-  /** The server's last usage snapshot: it comes only when the CLI's status
-   *  line changes, so a page that reloads gets it from here. */
-  private lastUsage: object | undefined
+  /** The questions this session asked and the person has not answered yet. */
+  private readonly elicitations = new TabElicitations({
+    send: (frame) => this.trySend(frame),
+    asked: (question) => ConnectionManager.onElicitationRequest?.(this.tabId, question),
+    resolved: (requestId) => {
+      ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+      try {
+        this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+      } catch {
+        // A detached view reconciles its cards on its next catch-up.
+      }
+    },
+    undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation'),
+  })
+  private readonly deletion = new ConversationDeletion({
+    ready: () => this.ws?.readyState === WebSocket.OPEN && this.state.status === 'authenticated',
+    request: (conversationId) => this.sendRaw({ type: 'session:delete-data', conversationId }),
+  })
+  get lastUsage(): ChatHistoryStore['lastUsage'] { return this.history.lastUsage }
+  set lastUsage(value: ChatHistoryStore['lastUsage']) { this.history.lastUsage = value }
 
   private idleTracker: SessionIdleTracker
-
-  private cachedJsonlEntries: any[] = []
-  // По cacheKey (agentId — хэш файла) храним И имя агента: реплей из кэша
-  // обязан слать НАСТОЯЩЕЕ agentName — под ключом-хэшем вид агента по имени
-  // записи не находил («No messages from this agent yet» после рестарта).
-  // Bounded and deduplicated (subagent-cache.ts): every resync replays them.
-  private cachedSubagentEntries = new SubagentCache()
-  // Keys of cachedJsonlEntries, kept between batches (entry-key-index.ts).
-  private readonly jsonlKeys = new EntryKeyIndex()
-  private readonly chatWindow = new ChatReplayWindow()
-  // Built only for Tools. Null means chronological, undefined means unchecked.
-  private toolOrder?: number[] | null
-  private cachedJsonlStatus: any = null
-  // Server's authoritative compact-segment index (delivered with replayComplete).
-  // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
-  // compaction. Replaces the old mirror-computed index, which was blind to
-  // out-of-window segments and inflated by resume-duplicated records.
-  private lastSegmentIndex: CachedSegmentIndex | null = null
-  private readonly streams = new LiveStreamCache()
-
-  private batcher: JsonlBatcher
-
-  // Permission mode (controls which tools need user approval)
-  private permissionMode: PermissionMode = DEFAULT_WORKSPACE_PERMISSION
-  private permissionChoice: PermissionSelection | undefined
-  private permissionResetNotice = false
-  private restoredWorkspacePermission = false
-  private appliedPermissionChoice: string | undefined
-  private permissionRetryReason: string | undefined
-  private workspaceAwaitsEngine = false
+  get cachedJsonlEntries(): ChatHistoryStore['cachedJsonlEntries'] { return this.history.cachedJsonlEntries }
+  set cachedJsonlEntries(value: ChatHistoryStore['cachedJsonlEntries']) { this.history.cachedJsonlEntries = value }
+  get cachedSubagentEntries(): ChatHistoryStore['cachedSubagentEntries'] { return this.history.cachedSubagentEntries }
+  set cachedSubagentEntries(value: ChatHistoryStore['cachedSubagentEntries']) { this.history.cachedSubagentEntries = value }
+  get jsonlKeys(): ChatHistoryStore['jsonlKeys'] { return this.history.jsonlKeys }
+  get chatWindow(): ChatHistoryStore['chatWindow'] { return this.history.chatWindow }
+  get toolOrder(): ChatHistoryStore['toolOrder'] { return this.history.toolOrder }
+  set toolOrder(value: ChatHistoryStore['toolOrder']) { this.history.toolOrder = value }
+  get cachedJsonlStatus(): ChatHistoryStore['cachedJsonlStatus'] { return this.history.cachedJsonlStatus }
+  set cachedJsonlStatus(value: ChatHistoryStore['cachedJsonlStatus']) { this.history.cachedJsonlStatus = value }
+  get lastSegmentIndex(): ChatHistoryStore['lastSegmentIndex'] { return this.history.lastSegmentIndex }
+  set lastSegmentIndex(value: ChatHistoryStore['lastSegmentIndex']) { this.history.lastSegmentIndex = value }
+  get streams(): ChatHistoryStore['streams'] { return this.history.streams }
+  get batcher(): ChatHistoryStore['batcher'] { return this.history.batcher }
+  set batcher(value: ChatHistoryStore['batcher']) { this.history.batcher = value }
+  private get permissionMode(): TabPermissions['permissionMode'] { return this.permissions.permissionMode }
+  private set permissionMode(value: TabPermissions['permissionMode']) { this.permissions.permissionMode = value }
+  get permissionChoice(): TabPermissions['permissionChoice'] { return this.permissions.permissionChoice }
+  set permissionChoice(value: TabPermissions['permissionChoice']) { this.permissions.permissionChoice = value }
+  get permissionResetNotice(): TabPermissions['permissionResetNotice'] { return this.permissions.permissionResetNotice }
+  set permissionResetNotice(value: TabPermissions['permissionResetNotice']) { this.permissions.permissionResetNotice = value }
+  get appliedPermissionChoice(): TabPermissions['appliedPermissionChoice'] { return this.permissions.appliedPermissionChoice }
+  set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
   private readonly activity = new SessionActivity()
   private hibernating = false
   private permissionManager = new PermissionManager()
 
   private tabId: string
-  /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
-  private lastModel: string | null = null
-  lastEffort: string | null = null
+  get lastModel(): TabEngine['lastModel'] { return this.tabEngine.lastModel }
+  set lastModel(value: TabEngine['lastModel']) { this.tabEngine.lastModel = value }
+  get lastEffort(): TabEngine['lastEffort'] { return this.tabEngine.lastEffort }
+  set lastEffort(value: TabEngine['lastEffort']) { this.tabEngine.lastEffort = value }
   private settingsDir: string | null = null
-  /** The transcript download of this connection (one at a time, by transfer id). */
-  private readonly download = new TranscriptDownload(
-    (msg) => this.sendRaw(msg),
-    (p) => this.window.webContents.send('jsonl:download-progress', this.tabId, p),
-  )
-
-  /** Local copy of this session's transcript, so a restart doesn't re-pull it
-   *  over the network. Created once the conversation id is known — that is the
-   *  file's identity. Absent (no id yet, or no cache dir) simply means no
-   *  mirroring this run; the session works exactly as before. */
-  private mirror: TranscriptMirror | null = null
-  /** Fingerprint the server last reported for the transcript file. Stored with
-   *  the mirror so a later run can prove its copy is still a prefix. */
-  private mirrorHead: string | null = null
+  get download(): ChatHistoryStore['download'] { return this.history.download }
+  get mirror(): ChatHistoryStore['mirror'] { return this.history.mirror }
+  set mirror(value: ChatHistoryStore['mirror']) { this.history.mirror = value }
+  get mirrorHead(): ChatHistoryStore['mirrorHead'] { return this.history.mirrorHead }
+  set mirrorHead(value: ChatHistoryStore['mirrorHead']) { this.history.mirrorHead = value }
 
   constructor(
     config: ConnectionConfig,
@@ -329,31 +333,37 @@ export class ConnectionManager {
     restoredPermission?: unknown,
     restoredSelection?: unknown,
   ) {
-    if (restoredPermission !== undefined) {
-      this.restoredWorkspacePermission = true
-      this.permissionMode = workspaceMode(restoredPermission) ?? 'ask'
-    }
-    this.permissionChoice = permissionSelection(restoredSelection)
-    // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
-    // Migrate legacy Antigravity metadata without a saved origin to the default
-    // policy, and emit the reset notice only when the effective mode changes.
-    if (
-      !this.permissionChoice &&
-      capabilitiesOf(config.engine)?.autoAskStoredWithoutOrigin === true &&
-      (restoredPermission === 'ask' || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)
-    ) {
-      const effectiveBeforeReset = this.permissionMode
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
-      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION
-    }
-    if (!this.permissionChoice && restoredPermission === undefined)
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
-    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace
     this.config = config
-    this.engine = config.engine
-    this.pendingModel = config.model ?? null
     this.window = window
     this.tabId = tabId
+    this.permissions = new TabPermissions({
+      autoAskStoredWithoutOrigin: engine => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
+      port: { send: msg => this.trySend(msg), sessionId: () => this.getSessionId(), engine: () => this.getEngine(),
+        window: () => this.window, tabId: () => this.tabId, publishState: () => this.publishState() },
+      authenticated: () => this.state.status === 'authenticated', engineModes: () => this.engineModes(),
+      engines: () => ConnectionManager.engines, conversationId: () => this.conversationId,
+      sendRaw: msg => this.sendRaw(msg), pendingMcpCalls: this.pendingMcpCalls, pendingPermissions: this.pendingPermissions,
+      workspaceChanged: mode => ConnectionManager.onWorkspacePermission?.(this.tabId, mode),
+      infoChanged: () => ConnectionManager.onSessionInfo?.(this.tabId),
+    }, config, restoredPermission, restoredSelection)
+    const manager = this
+    this.tabEngine = new TabEngine({
+      legacyEngine: LEGACY_ENGINE, knownEngines: KNOWN_ENGINES,
+      port: this.permissions.host.port, permissions: this.permissions,
+      get config() { return manager.config }, set config(value) { manager.config = value },
+      authenticated: () => this.state.status === 'authenticated', socketOpen: () => this.ws?.readyState === WebSocket.OPEN,
+      identityHeld: () => !!this.identityHold, pendingNewConversation: () => this.pendingNewConversation,
+      conversationId: () => this.conversationId, engines: () => ConnectionManager.engines,
+      basePrompt: () => ConnectionManager.getBasePrompt?.(this.config.cwd), entries: () => this.cachedJsonlEntries,
+      infoChanged: (effort, model) => ConnectionManager.onSessionInfo?.(this.tabId, effort, model),
+    }, config)
+    this.history = new ChatHistoryStore({
+      port: this.permissions.host.port, permissions: this.permissions,
+      state: () => this.state, conversationId: () => this.conversationId, identityHeld: () => !!this.identityHold,
+      disposed: () => this.disposed, rendererMuted: () => this.rendererMuted, socket: () => this.ws,
+      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => ConnectionManager.currentTree(),
+      replayHandoff: () => this.desk.handoff.replay(),
+    })
     this.commands = new ClientCommands(
       tabId,
       (event, value) => window.webContents.send(event, tabId, value),
@@ -365,22 +375,17 @@ export class ConnectionManager {
     if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries)
     this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) =>
       recordConversationIdentity(this.tabId, entry))
-    this.batcher = new JsonlBatcher(window, tabId)
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice()
       ConnectionManager.onSessionIdle?.(this.tabId, rawTitle)
     })
   }
-
-  /** Requested engine of a new chat, replaced by the server's answer. */
-  private engine: AgentEngine | undefined
-  /** Model the tab asked for, applied once after the first session:created. */
-  private pendingModel: string | null = null
-  /** Last model chosen in this chat. A chat without a conversation yet has
-   *  nothing on the server that remembers it: after a server restart the next
-   *  session:create came back on the default model (Sonnet picked, Opus back).
-   *  It is re-applied to every fresh session:create of this tab. */
-  private chosenModel: string | null = null
+  get engine(): TabEngine['engine'] { return this.tabEngine.engine }
+  set engine(value: TabEngine['engine']) { this.tabEngine.engine = value }
+  get pendingModel(): TabEngine['pendingModel'] { return this.tabEngine.pendingModel }
+  set pendingModel(value: TabEngine['pendingModel']) { this.tabEngine.pendingModel = value }
+  get chosenModel(): TabEngine['chosenModel'] { return this.tabEngine.chosenModel }
+  set chosenModel(value: TabEngine['chosenModel']) { this.tabEngine.chosenModel = value }
 
   private rendererMuted = false
   private rendererShown = false
@@ -397,169 +402,27 @@ export class ConnectionManager {
     if (returning && behind) this.replayJsonlToRenderer()
     else if (returning) for (const entry of withheld) this.window.webContents.send('streaming-entry', this.tabId, entry)
   }
-
-  getLastModel(): string | null {
-    return this.lastModel ?? historyModel(this.cachedJsonlEntries, this.getEngine(), cachePosition) ?? null
-  }
+  getLastModel(): string | null { return this.tabEngine.getLastModel() }
   getTabId(): string {
     return this.tabId
   }
   getSettingsDir(): string | null {
     return this.settingsDir
   }
-  claudePermissions: TabInfo['claudePermissions']
-  codexCollaboration: TabInfo['codexCollaboration']
-
-  changeClaudePermissionMode(mode: string, sessionId: string): void {
-    // Any engine whose server session publishes permission modes: only such a
-    // session has them (the engine's own are dropped on an engine change).
-    if (this.state.status !== 'authenticated' || !sessionId || sessionId !== this.getSessionId()) return
-    if (this.claudePermissions?.available.includes(mode))
-      this.send({
-        type: 'session:change-claude-permission-mode',
-        sessionId,
-        mode,
-      })
-  }
-
-  changeCodexCollaboration(mode: string, sessionId: string): void {
-    if (this.state.status !== 'authenticated') return
-    changeCodexCollaboration(mode, sessionId, this.getSessionId(), this.codexCollaboration, msg => this.send(msg))
-  }
-
-  getWorkspacePermission(): PermissionMode {
-    return this.permissionMode
-  }
-
-  setPermissionMode(value: string): boolean {
-    const mode = workspaceMode(value)
-    if (!mode) return false
-    if (mode !== this.permissionMode) {
-      this.permissionMode = mode
-      if (this.state.status === 'authenticated')
-        syncWorkspacePermission(this.getSessionId(), mode, msg => this.sendRaw(msg))
-      for (const call of this.pendingMcpCalls.values()) {
-        call.finishPermissionHook?.(false, 'Permission mode changed')
-        call.finishTaskHook?.(false, 'Permission mode changed')
-      }
-      for (const respond of [...this.pendingPermissions.values()]) respond('cancelled')
-      ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
-      ConnectionManager.onSessionInfo?.(this.tabId)
-    }
-    return true
-  }
-  selectPermissionMode(value: string, workspaceOnly = false): boolean {
-    const mode = workspaceMode(value)
-    if (!mode) return false
-    const previous = this.permissionChoice
-    const beforePlan = mode === 'readOnly'
-      ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine }
-      : undefined
-    this.permissionChoice = { workspace: mode, engine: workspaceOnly ? (previous?.engine ?? this.permissionMode) : mode, origin: 'manual',
-      ...(beforePlan ? { beforePlan } : {}) }
-    this.permissionResetNotice = false
-    if (!workspaceOnly) {
-      this.appliedPermissionChoice = undefined
-      this.permissionRetryReason = undefined
-    }
-    // A Console choice is one change of both layers: while the engine has not
-    // run the new mode (it restarts for it, or refused: busy), Bridge's tools
-    // keep theirs too. The choice stays pending and applies with the engine.
-    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm()
-    if (this.workspaceAwaitsEngine) ConnectionManager.onSessionInfo?.(this.tabId)
-    else {
-      const changed = mode !== this.permissionMode
-      this.setPermissionMode(mode)
-      if (!changed) ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
-    }
-    if (!workspaceOnly) this.applyPermissionChoice()
-    return true
-  }
-
-  /** The chat's engine runs permission modes of its own, offers the one the
-   *  saved choice asks of it, and does not run it yet. A mode it never offered
-   *  (or no report of its modes yet) will not be confirmed: nothing to wait for. */
-  private engineMustConfirm(): boolean {
-    if (this.engineModes() !== 'session') return false
-    const target = this.targetNativeMode()
-    const engine = this.claudePermissions
-    return !!target && !!engine?.available.includes(target) && engine.selected !== target
-  }
-
-  /** The engine now runs the chosen mode: the tools half follows it. */
-  private settlePendingWorkspace(): void {
-    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return
-    this.workspaceAwaitsEngine = false
-    const mode = this.permissionChoice?.workspace
-    if (!mode) return
-    const changed = mode !== this.permissionMode
-    this.setPermissionMode(mode)
-    if (!changed) ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
-  }
-
-  /** A Console choice the engine has not applied yet (see selectPermissionMode). */
-  permissionPending(): boolean {
-    return this.workspaceAwaitsEngine
-  }
-
-  /** Native mode the saved choice asks of this engine, if the choice names one. */
-  private targetNativeMode(): string | undefined {
-    if (!this.permissionChoice?.engine) return
-    const info = ConnectionManager.engines.find(info => info.id === this.getEngine())
-    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode)
-  }
-
-  /** A refused engine change is sent again once the chat settles. */
-  private retryPermissionChoice(): void {
-    if (!this.permissionRetryReason) return
-    this.appliedPermissionChoice = undefined
-    this.applyPermissionChoice()
-  }
-
-  /** Plan reported by the engine (Console, restore) records the state to return to. */
-  private enterPlanMode(): void {
-    const choice = this.permissionChoice
-    if (choice?.beforePlan) return
-    this.permissionChoice = { workspace: 'readOnly', engine: 'readOnly', origin: choice?.origin ?? 'manual',
-      beforePlan: { workspace: this.permissionMode, engine: choice?.engine } }
-    this.appliedPermissionChoice = undefined
-    if (this.permissionMode === 'readOnly') ConnectionManager.onWorkspacePermission?.(this.tabId, 'readOnly')
-    else this.setPermissionMode('readOnly')
-  }
-
-  private applyPermissionChoice(): void {
-    if (!this.permissionChoice?.engine || this.state.status !== 'authenticated' || this.engineModes() !== 'session') return
-    const sessionId = this.getSessionId()
-    const mode = this.targetNativeMode()!
-    const key = JSON.stringify([this.getEngine(), sessionId, mode])
-    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key) return
-    this.appliedPermissionChoice = key
-    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId)
-  }
-
-  getPermissionSelection(): PermissionSelection | undefined {
-    return this.permissionChoice
-  }
-
-  /** Approval restores the policy that preceded Plan, including after restart. */
-  finishPlanMode(nativeExit = false): void {
-    const before = this.permissionChoice?.beforePlan
-    if (!before) return
-    const { beforePlan: _done, ...rest } = this.permissionChoice!
-    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine }
-    this.setPermissionMode(before.workspace)
-    ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
-    // Both layers return to the pre-Plan state. A busy engine refuses the
-    // native half; that refusal is retried at the next idle point.
-    this.appliedPermissionChoice = undefined
-    if (!nativeExit) this.applyPermissionChoice()
-    ConnectionManager.onSessionInfo?.(this.tabId)
-  }
-
-  private permissionNotice(): any[] {
-    return this.permissionResetNotice ? [{ type: 'system', subtype: 'permissions_reset',
-      uuid: `permissions-reset:${this.conversationId ?? this.tabId}`, content: PERMISSION_RESET_NOTICE }] : []
-  }
+  get claudePermissions(): TabPermissions['claudePermissions'] { return this.permissions.claudePermissions }
+  set claudePermissions(value: TabPermissions['claudePermissions']) { this.permissions.claudePermissions = value }
+  get codexCollaboration(): TabPermissions['codexCollaboration'] { return this.permissions.codexCollaboration }
+  set codexCollaboration(value: TabPermissions['codexCollaboration']) { this.permissions.codexCollaboration = value }
+  changeClaudePermissionMode(mode: string, sessionId: string): void { return this.permissions.changeClaudePermissionMode(mode, sessionId) }
+  changeCodexCollaboration(mode: string, sessionId: string): void { return this.permissions.changeCodexCollaboration(mode, sessionId) }
+  getWorkspacePermission(): PermissionMode { return this.permissions.getWorkspacePermission() }
+  setPermissionMode(value: string): boolean { return this.permissions.setPermissionMode(value) }
+  selectPermissionMode(value: string, workspaceOnly = false): boolean { return this.permissions.selectPermissionMode(value, workspaceOnly) }
+  permissionPending(): boolean { return this.permissions.permissionPending() }
+  private retryPermissionChoice(): void { return this.permissions.retryPermissionChoice() }
+  getPermissionSelection(): PermissionSelection | undefined { return this.permissions.getPermissionSelection() }
+  finishPlanMode(nativeExit = false): void { return this.permissions.finishPlanMode(nativeExit) }
+  permissionNotice(): any[] { return this.permissions.permissionNotice() }
 
   getSessionId(): string | undefined {
     return this.state.sessionId
@@ -575,7 +438,6 @@ export class ConnectionManager {
   isIdentityHeld(): boolean {
     return this.identityHold !== null
   }
-
 
   /**
    * Initiate WebSocket connection to server. On open, sends session:create
@@ -613,6 +475,7 @@ export class ConnectionManager {
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
       mayRedial: () => !!this.config.token,
+      terminal: terminalClose,
       tick: () => this.announceExecutor(),
       showHeld: (error) => this.setState({ status: 'error', error }),
       showParked: (identityHeld) =>
@@ -722,38 +585,22 @@ export class ConnectionManager {
     this.sessionHost = host
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
     const shared = hostStartFields(basePrompt, ConnectionManager.getExternalToolSchemas?.() ?? [], host)
-    const effort = this.unsentEffort || this.lastEffort || this.config.effort
     this.identity.starting()
+    const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() }
     const { token, cwd } = this.config
     const resumeId = this.identity.resumeTarget()
     if (resumeId) {
       this.sendRaw(sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
-        workspacePermission: this.permissionMode,
-        ...(effort ? { effort } : {}),
+        ...policyFields,
         ...(configPending ? { configPending: true as const, configOnAttach: true as const }
           : this.prepareHookSnapshot ? this.hooks.fields() : {}),
         ...shared,
-        // Hint only: the server resumes a chat on the engine of its transcript.
-        ...(this.engine ? { engine: this.engine } : {}),
       } }))
     } else {
-      // Launch an empty chat on the offline selection. Sending /model later
-      // would also change the CLI's default for future chats.
-      const pick = this.unsentPick
-      const engine = pick?.picked ?? this.config.engine ?? this.engine
-      if (pick) {
-        this.chosenModel = pick.model
-        this.config = { ...this.config, engine }
-        this.unsentPick = null
-      }
-      const model = this.chosenModel ?? this.pendingModel
       this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.core.authenticatedSessionId, fields: {
-        workspacePermission: this.permissionMode,
-        ...(model ? { model } : {}),
-        ...(effort && engine === this.engine ? { effort } : {}),
+        ...policyFields,
         ...(this.prepareHookSnapshot ? this.hooks.fields() : {}),
         ...shared,
-        ...(engine ? { engine } : {}),
       } }))
     }
     this.link.armEstablish()
@@ -787,38 +634,49 @@ export class ConnectionManager {
   }
 
   private announceExecutor(): void {
-    if (this.hibernating || this.executorAnnouncement || this.state.status !== 'authenticated' || !this.mcpSessionId || !this.mcpTaskOwner)
-      return
-    const sessionId = this.mcpSessionId
-    const socket = this.ws
-    const owner = this.mcpTaskOwner
-    this.executorAnnouncement = Promise.resolve()
-      .then(() => this.taskExecutor.id())
-      .then(async (executorId) => {
-        if (this.ws === socket && this.mcpSessionId === sessionId && this.state.status === 'authenticated') {
-          this.send({ type: 'mcp:executor-ready', executorId })
-          await this.taskExecutor.reconcile({
-            owner,
-            sessionId,
-            current: () =>
-              this.ws === socket &&
-              this.mcpSessionId === sessionId &&
-              this.mcpTaskOwner === owner &&
-              this.state.status === 'authenticated',
-            send: (frame) => this.send(frame),
-            deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome),
-          })
-        }
-      })
-      .catch((error) => {
-        console.warn('[Bridge] MCP executor journal unavailable; heartbeat will retry', error)
-        this.reportMcpDeliveryFailure()
-      })
-      .finally(() => {
-        this.executorAnnouncement = undefined
-      })
+    this.mcp.announce()
   }
 
+  /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */
+  private mcpPort(): McpCallsPort<PendingMcpExecution, McpOutcome> {
+    const manager = this
+    const activity = (requestId: string, call: PendingMcpExecution, ending: McpEnding<McpOutcome>) =>
+      this.window.webContents.send('mcp-activity', this.tabId, {
+        requestId,
+        toolName: call.toolName,
+        input: call.input,
+        timestamp: Date.now(),
+        ...('type' in ending ? outcomeActivity(ending) : ending),
+      })
+    return {
+      send: (frame) => this.send(frame as ClientMessage),
+      sendNow: (frame) => {
+        if (!this.ws || this.ws.readyState !== 1) return false
+        this.ws.send(JSON.stringify(frame))
+        return true
+      },
+      socket: () => this.ws,
+      authenticated: () => this.state.status === 'authenticated',
+      hibernating: () => this.hibernating,
+      get results() {
+        return manager.mcpResults
+      },
+      executor: () => this.taskExecutor,
+      existingExecutor: () => this.executor,
+      announce: () => this.announceExecutor(),
+      run: (offer) => runMcpCall(this.mcpCallCtx(), offer as Parameters<typeof runMcpCall>[1]),
+      activity,
+      deliveryFailed: () => this.reportMcpDeliveryFailure(),
+      nextSession: () => {
+        this.todos = this.todos.nextSession()
+      },
+      shells: {
+        snapshot: (owner) => backgroundShellSnapshot(this.tabId, owner),
+        stop: (owner, id) => void stopBackgroundShellForOwner(this.tabId, owner, id),
+      },
+      warn: (message, error) => console.warn(message, error),
+    }
+  }
   /** Manual reconnect: a live session first hands off its queued messages. */
   reconnect(): void {
     this.core.reconnect()
@@ -875,15 +733,11 @@ export class ConnectionManager {
     // finished» стрелял для уже закрытого таба (аудит #70 C14).
     if (terminal) this.idleTracker.dispose()
 
-    this.mcpResults.detach()
     if (terminal) {
       disposeBackgroundShells(this.tabId)
-      this.mcpResults.dispose()
       this.todos = this.todos.nextSession()
-      this.mcpSessionId = null
-      this.recentMcpCalls.clear()
-      for (const id of this.pendingMcpCalls.keys()) this.abandonMcpCall(id)
     }
+    this.mcp.detached(terminal)
     // Счётчик попыток здесь НЕ сбрасывается: connect() при живом сокете
     // зовёт disconnect(), и сброс превращал backoff в вечный 1-секундный
     // цикл при «CLI умирает сразу после спавна». Сброс делают stability-
@@ -987,47 +841,16 @@ export class ConnectionManager {
   }
 
   hasPendingPermission(requestId: string): boolean { return this.pendingPermissions.has(requestId) }
-  hasPendingElicitation(requestId: string): boolean { return this.pendingElicitations.has(requestId) }
+  hasPendingElicitation(requestId: string): boolean { return this.elicitations.has(requestId) }
 
   hasPendingMcp(requestId: string): boolean { return this.pendingMcpCalls.has(requestId) }
 
-  // Legacy clients can settle an outstanding question. Once approved, only
-  // the executor may report what actually happened, including during ack wait.
-  private claimRendererReply(id: string): boolean {
-    const call = this.pendingMcpCalls.get(id)
-    const resolve = this.pendingPermissions.get(id)
-    if (!call || call.rendererSettled || call.executorId || call.taskOwner || call.preparation ||
-        (call.controller && (!resolve || call.controller.signal.aborted))) return false
-    call.rendererSettled = true
-    resolve?.('cancelled')
-    return this.pendingMcpCalls.get(id) === call
-  }
-
   respondMcp(requestId: string, result: unknown): void {
-    if (this.claimRendererReply(requestId)) void this.deliverMcpResult({ type: 'mcp:response', requestId, result })
+    if (this.mcp.claimRendererReply(requestId)) void this.mcp.deliver({ type: 'mcp:response', requestId, result })
   }
 
   denyMcp(requestId: string, reason: string): void {
-    if (this.claimRendererReply(requestId)) void this.deliverMcpResult({ type: 'mcp:denied', requestId, reason })
-  }
-
-  /** A server session that ended cannot acknowledge its pending calls. */
-  private abandonMcpCall(requestId: string): void {
-    const call = this.pendingMcpCalls.get(requestId)
-    if (!call) return
-    call.controller?.abort()
-    this.pendingPermissions.get(requestId)?.('cancelled')
-    // The executor must still save the actual outcome after its process exits.
-    if (call.executorId) return
-    this.pendingMcpCalls.delete(requestId)
-    this.window.webContents.send('mcp-activity', this.tabId, {
-      requestId,
-      toolName: call.toolName,
-      input: call.input,
-      timestamp: Date.now(),
-      status: 'denied',
-      result: 'MCP call cancelled: session ended',
-    })
+    if (this.mcp.claimRendererReply(requestId)) void this.mcp.deliver({ type: 'mcp:denied', requestId, reason })
   }
 
   private reportMcpDeliveryFailure(): void {
@@ -1038,449 +861,65 @@ export class ConnectionManager {
     )
   }
 
-  private async deliverMcpResult(
-    outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>,
-  ): Promise<void> {
-    const call = this.pendingMcpCalls.get(outcome.requestId)
-    if (!call) return
-    try {
-      outcome = await this.queueMcpResult(outcome)
-      if (this.pendingMcpCalls.get(outcome.requestId) !== call) return
-      this.window.webContents.send('mcp-activity', this.tabId, {
-        requestId: outcome.requestId,
-        toolName: call.toolName,
-        input: call.input,
-        timestamp: Date.now(),
-        ...outcomeActivity(outcome),
-      })
-    } catch (error) {
-      if (this.pendingMcpCalls.get(outcome.requestId) !== call) return
-      this.reportMcpDeliveryFailure()
-      this.window.webContents.send('mcp-activity', this.tabId, {
-        requestId: outcome.requestId,
-        toolName: call.toolName,
-        input: call.input,
-        timestamp: Date.now(),
-        status: 'failed',
-        result: `Delivery failed: ${String(error)}`,
-      })
-    } finally {
-      if (this.pendingMcpCalls.get(outcome.requestId) === call) this.pendingMcpCalls.delete(outcome.requestId)
-    }
-  }
-
   private executor?: McpTaskExecutor
   private get taskExecutor(): McpTaskExecutor {
     return (this.executor ??= new McpTaskExecutor(mcpExecutorJournal()))
   }
 
-  private async queueMcpResult(
-    outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>,
-  ): Promise<typeof outcome> {
-    const call = this.pendingMcpCalls.get(outcome.requestId)
-    // Cold native resume reads attachments before a server session exists.
-    // This request belongs to this socket, never to the task outbox.
-    if (call?.preparation && call.toolName === 'Read' && !call.executorId) {
-      if (!this.ws || this.ws.readyState !== 1) throw new Error('Workspace disconnected during resume')
-      this.ws.send(JSON.stringify(outcome))
-      return outcome
-    }
-    outcome = {
-      ...outcome,
-      taskOwner: call?.taskOwner,
-      executorId: call?.executorId,
-    }
-    if (outcome.executorId) outcome = await this.taskExecutor.complete(outcome)
-    if (outcome.executorId && (!this.mcpSessionId || outcome.taskOwner !== this.mcpTaskOwner)) return outcome
-    if (!this.mcpSessionId) throw new Error('MCP server session ended')
-    return this.mcpResults.deliver(this.mcpSessionId, outcome)
+  private queueMcpResult(outcome: McpOutcome): Promise<McpOutcome> {
+    return this.mcp.queue(outcome)
   }
-
-  /** Paint the chat from the LOCAL copy, before the network is involved at all.
-   *  Hold the same mirror through both reads, even across a session switch.
-   *
-   *  Returns how many records were served, so the caller can tell whether it
-   *  still owes the renderer a full replay. Zero means the mirror was empty,
-   *  unreadable, or belongs to a file the server has since rewritten — every
-   *  one of which falls back to the network path unchanged. */
   async replayFromMirror(
     maxRecords = MIRROR_PAINT_RECORDS,
     to?: (channel: string, ...args: unknown[]) => void,
-  ): Promise<number> {
-    this.ensureMirror()
-    const { mirror, conversationId } = this
-    if (!mirror) return 0
-    const stale = () => mirror !== this.mirror || conversationId !== this.conversationId
-    const cursor = await mirror.readCursor()
-    if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0
-    const records = await mirror.readTail(maxRecords, isChatStoredEntry)
-    if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
-    this.todos.restoreMirror(records)
-    if (to) to('jsonl-entries', this.tabId, records)
-    else this.window.webContents.send('jsonl-entries', this.tabId, records)
-    return records.length
-  }
-
-  /** Memory replaces the local copy only when it holds chat rows from inside
-   *  it (a full page: the copy adds nothing). A resume from the copy brings
-   *  only what came after it, often just bookkeeping rows a resumed CLI wrote
-   *  (another window opened the chat); taking that for the chat painted it
-   *  empty. Rows without a position are live, newer than any copy. */
-  private memoryReaches(copyEnd: number): boolean {
-    return this.cachedJsonlEntries.some((entry: { _pos?: unknown }) =>
-      isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
-  }
-
-  // Authentication alone creates no transcript. A fresh idle tab will get
-  // no server replay until its first message, even after a renderer reload.
-  private emptyBeforeFirstTurn(streams: number): boolean {
-    return !this.conversationId && !this.cachedJsonlEntries.length && !this.cachedSubagentEntries.size &&
-      !this.lastSegmentIndex && streams === 0
-  }
-
-  /** The delivery ledger only matches rows of the main conversation.
-   * Do not copy live streams or subagent histories on each submission. */
-  getChatEntries(maxRecords = 200): any[] {
-    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
-    const entries = this.chatWindow.tail(count)
-    if (this.permissionResetNotice) entries.push(...this.permissionNotice())
-    return entries
-  }
-
-  /** Read the authoritative cache without broadcasting a replay to other views.
-   * Serialization by the caller detaches the disposable renderer projection. */
+  ): Promise<number> { return this.history.replayFromMirror(maxRecords, to) }
+  memoryReaches(copyEnd: number): boolean { return this.history.memoryReaches(copyEnd) }
+  emptyBeforeFirstTurn(streams: number): boolean { return this.history.emptyBeforeFirstTurn(streams) }
+  getChatEntries(maxRecords = 200): any[] { return this.history.getChatEntries(maxRecords) }
   getViewSnapshot(maxRecords = 200): {
     entries: any[]
     streams: ReturnType<LiveStreamCache['snapshot']>
     status: any
     subagents: { agentName: string; agentId: string; entries: any[] }[]
     boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
-  } {
-    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
-    const streams = this.streams.snapshot()
-    return {
-      entries: this.getChatEntries(count),
-      streams,
-      subagents: [...this.cachedSubagentEntries].map(([key, slot]) => ({
-        ...slot,
-        agentId: slot.agentId ?? key,
-        entries: slot.entries.slice(-count),
-      })),
-      boundaries: this.lastSegmentIndex,
-      status: this.cachedJsonlStatus ?? {
-        status: 'watching',
-        replayComplete: this.state.status !== 'authenticated' || this.emptyBeforeFirstTurn(streams.length),
-      },
-    }
-  }
+  } { return this.history.getViewSnapshot(maxRecords) }
+  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return this.history.replayJsonlToRenderer(opts) }
+  private stopImageProgress(): void { return this.history.stopImageProgress() }
+  private clearJsonlCache(): void { return this.history.clearJsonlCache() }
+  toolUsageEntries(toolName: string, max = 60): unknown[] { return this.history.toolUsageEntries(toolName, max) }
+  resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { return this.history.resendUsage(to) }
 
-  /** `mirrorPainted`: the caller has just painted this tab from its local
-   *  mirror, so the renderer already shows the chat's history. */
-  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void {
-    // `to`: one view catching up after it was hidden (BridgeHost.catchUp);
-    // without it the replay goes to every view.
-    const send = opts.to ?? ((channel: string, ...args: unknown[]) => this.window.webContents.send(channel, ...args))
-    this.desk.handoff.replay()
-    // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
-    // stale cache first and a 50ms-later batch with overlapping entries
-    // second, which confuses dedup + scroll-pinning.
-    this.batcher.flushMain()
-    this.batcher.flushSubagent()
-    const replayStreams = () => {
-      for (const entry of this.streams.snapshot()) send('streaming-entry', this.tabId, entry)
-    }
-
-    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
-      if (!this.conversationId && (this.state.status !== 'authenticated' ||
-        this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
-        send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
-      } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
-        // The history exists, but only on the server, and this tab is offline
-        // on purpose (a restored chat connects when the user acts). Nothing will
-        // arrive by itself, so say so: the viewer shows that state with the act
-        // that loads it, instead of timing out into a Retry that cannot work.
-        // Not a completion: the real replay still comes when the tab connects,
-        // and a completion here would let its history read as live.
-        send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
-      }
-      // A first turn can stream before any history. Keep Agents intact by
-      // replaying only live frames, without a synthetic completion.
-      if (this.state.status === 'authenticated') replayStreams()
-      return
-    }
-
-    // Reset the renderer's live flag so it re-enters replay mode. Without
-    // this, a tab that previously saw `replayComplete` would treat the
-    // cached historical entries below as live, resurrecting dead agents/teams
-    // in the sidebar. The cached replayComplete is re-sent at the end, so
-    // the renderer transitions back to live after all replay entries are
-    // parsed.
-    send('jsonl-status', this.tabId, {
-      status: 'watching',
-      replayComplete: false,
-    })
-
-    // Everything after the entries must run as the drain's CONTINUATION, not on
-    // the next line: the transcript now leaves in bounded, yielding chunks, so a
-    // trailing send issued here would overtake the chunks still in flight and
-    // the renderer would see `replayComplete` before the history it completes.
-    const tail = (): void => {
-      for (const [cacheKey, slot] of this.cachedSubagentEntries) {
-        for (let i = 0; i < slot.entries.length; i += MAX_ENTRIES_PER_IPC) {
-          send(
-            'jsonl-subagent-entries',
-            this.tabId,
-            slot.agentName,
-            slot.entries.slice(i, i + MAX_ENTRIES_PER_IPC),
-            slot.agentId ?? cacheKey,
-          )
-        }
-      }
-      // Replay actual cached status LAST so replayComplete transition happens
-      // after all historical entries have been processed.
-      if (this.cachedJsonlStatus) {
-        send('jsonl-status', this.tabId, this.cachedJsonlStatus)
-      } else if (this.state.status !== 'authenticated') {
-        // Warm-prefill без единого серверного replayComplete (аудит #70 C12):
-        // кэша статуса нет, и рендерер застревал в replay-mode (флаг live
-        // сброшен выше и никем не возвращался). Зеркало показано целиком —
-        // закрываем реплей синтетически; активация таба прогонит настоящий
-        // цикл false→true заново. У АУТЕНТИФИЦИРОВАННОГО соединения статуса
-        // может не быть лишь при реплее В ПОЛЁТЕ — там закрывать нельзя
-        // (исторические записи прочитались бы как live).
-        send('jsonl-status', this.tabId, {
-          status: 'watching',
-          replayComplete: true,
-        })
-      }
-      const tree = ConnectionManager.currentTree()
-      if (tree) send('tree-update', tree)
-      // Live frames follow the history so canonical rows win on matching ids.
-      replayStreams()
-    }
-
-    // Live views and fresh snapshots use the same file-ordered window.
-    // Keep the 150-row frame cap here too. A single replay once sent
-    // 46 MB through IPC and stalled the renderer during JSON parsing.
-    const toReplay = this.getChatEntries(REPLAY_TAIL_MAX)
-    if (opts.to) {
-      // The catch-up sink paces its own frames; the live batch is not involved.
-      for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send('jsonl-entries', this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES))
-      tail()
-    } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail)
-    else tail()
-  }
-
-  private stopImageProgress(): void {
-    if (!this.streams.imageProgress?.__streaming) return
-    this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted)
-    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send('streaming-entry', this.tabId, this.streams.imageProgress)
-  }
-
-  private clearJsonlCache(): void {
-    if (!this.disposed) this.stopImageProgress()
-    this.jsonlKeys.reset()
-    this.chatWindow.reset()
-    this.todos.historyChanged(true)
-    this.toolOrder = undefined
-    this.cachedJsonlEntries = []
-    this.cachedSubagentEntries.clear()
-    this.cachedJsonlStatus = null
-    this.streams.clearText()
-  }
-
-  /** Tools requests call/result pairs on demand from the host cache. */
-  toolUsageEntries(toolName: string, max = 60): unknown[] {
-    if (this.toolOrder === undefined) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null
-    return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder)
-  }
-
-  /** Give the last usage snapshot to the pages again (after a reload). */
-  resendUsage(to?: (channel: string, ...args: unknown[]) => void): void {
-    if (!this.lastUsage) return
-    try {
-      if (to) to('session:usage', this.tabId, this.lastUsage)
-      else this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
-    } catch {
-      // No page to show it: the next replay brings it.
-    }
-  }
-
-  /** The question ended without an answer from this chat: its card goes. */
-  private settleHeldElicitation(requestId: string): void {
-    // An answer from this chat settled it already.
-    if (!this.pendingElicitations.delete(requestId)) return
-    ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
-    try {
-      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
-    } catch {
-      // A detached view drops the card on its next catch-up.
-    }
-  }
-
-  /** Send an elicitation response back to the server — only for a request
-   *  this session asked ('unknown' otherwise). An answer the socket cannot
-   *  carry now keeps the request open and offers its card again. */
+  /** Answer a question this session asked ('unknown' otherwise); an answer the
+   *  socket cannot carry now keeps it open and offers its card again. */
   respondElicitation(
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
   ): 'answered' | 'unknown' | 'undelivered' {
-    if (!this.pendingElicitations.has(requestId)) return 'unknown'
-    if (!this.trySend({ type: 'elicitation:response', requestId, action, content })) {
-      publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation')
-      return 'undelivered'
-    }
-    this.pendingElicitations.delete(requestId)
-    ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
-    try {
-      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
-    } catch {
-      // A detached view reconciles its cards on the next workspace snapshot.
-    }
-    return 'answered'
+    return this.elicitations.respond(requestId, action, content)
   }
-
-  // This tab's latest explicit pick until launch confirms it or a live socket accepts it.
-  private unsentEffort?: string
-
-  changeEffort(effort: string): boolean {
-    if (this.identityHold || this.pendingNewConversation || this.switchUndo) return false
-    const sent = this.state.status === 'authenticated' && this.trySend({ type: 'session:change-effort', effort })
-    this.unsentEffort = sent ? undefined : effort
-    return true
-  }
-
-  /** A different engine continues this conversation in the same tab. */
-  changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
-    const engine = picked ?? this.getEngine()
-    const switching = engine !== this.getEngine()
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    const common = { model, ...(basePrompt !== undefined ? { basePrompt } : {}) }
-    const sent = this.state.status === 'authenticated' && this.trySend(switching
-      ? { type: 'session:switch-engine', ...common, engine, ...(shownTurn === undefined ? {} : { shownTurn }) }
-      : { type: 'session:change-model', ...common })
-    if (!sent) {
-      this.unsentPick = { model, picked, shownTurn }
-      return
-    }
-    this.unsentPick = null
-    if (switching) {
-      this.unsentEffort = undefined
-      this.switchUndo ??= { engine: this.config.engine, chosenModel: this.chosenModel }
-      this.config = { ...this.config, engine }
-    }
-    this.chosenModel = model
-  }
-
-  /** An explicit pick made offline, distinct from the restored launch default. */
-  private unsentPick: { model: string; picked?: AgentEngine; shownTurn?: unknown } | null = null
-
-  /** Push updated standing instructions (Base Prompt) to a live session. */
-  updateBasePrompt(): void {
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    if (basePrompt === undefined || this.ws?.readyState !== WebSocket.OPEN) return
-    this.send({ type: 'session:update-base-prompt', basePrompt })
-  }
-
-  /** What a pending engine switch changed in the tab; a refusal restores it. */
-  private switchUndo: {
-    engine: AgentEngine | undefined
-    chosenModel: string | null
-  } | null = null
-
-  /** The server reported the switch: done, or refused (the chat stays on its engine). */
-  private settleEngineSwitch(ok: boolean): void {
-    const undo = this.switchUndo
-    this.switchUndo = null
-    if (ok || !undo) return
-    this.config = { ...this.config, engine: undo.engine }
-    this.chosenModel = undo.chosenModel
-  }
-
-  /** The chat's agent: the tab's request until the server reports the real one. */
-  getEngine(): AgentEngine {
-    return this.engine ?? LEGACY_ENGINE
-  }
+  get unsentEffort(): TabEngine['unsentEffort'] { return this.tabEngine.unsentEffort }
+  set unsentEffort(value: TabEngine['unsentEffort']) { this.tabEngine.unsentEffort = value }
+  changeEffort(effort: string): boolean { return this.tabEngine.changeEffort(effort) }
+  changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { return this.tabEngine.changeModel(model, picked, shownTurn) }
+  get unsentPick(): TabEngine['unsentPick'] { return this.tabEngine.unsentPick }
+  set unsentPick(value: TabEngine['unsentPick']) { this.tabEngine.unsentPick = value }
+  updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
+  get switchUndo(): TabEngine['switchUndo'] { return this.tabEngine.switchUndo }
+  set switchUndo(value: TabEngine['switchUndo']) { this.tabEngine.switchUndo = value }
+  settleEngineSwitch(ok: boolean): void { return this.tabEngine.settleEngineSwitch(ok) }
+  getEngine(): AgentEngine { return this.tabEngine.getEngine() }
 
   /** The registered engines as the server last described them (agent:preferences). */
   static engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
-
-  hasConsole(): boolean {
-    const id = this.getEngine()
-    return (
-      (ConnectionManager.engines.find((info) => info.id === id)?.hasConsole ??
-        KNOWN_ENGINES.find((info) => info.id === id)?.hasConsole) === true
-    )
-  }
-
-  /** Where the chat's modes come from, by its engine's description. */
-  private engineModes(): AgentEngineInfo['modes'] {
-    const id = this.getEngine()
-    return ConnectionManager.engines.find(info => info.id === id)?.modes
-      ?? KNOWN_ENGINES.find(info => info.id === id)?.modes ?? 'session'
-  }
-
-  /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
-  requestCodexModels(): void {
-    this.send({ type: 'codex:models' })
-  }
-
-  /** An engine's model list from its server driver (reply: engine:models).
-   *  False when this chat has no socket to ask on (a dormant chat); `hold`
-   *  then keeps the request for the session this chat is attaching to. */
-  requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean {
-    const sent = this.trySend({
-      type: 'engine:models',
-      engine,
-      ...(preferences ? { preferences: true } : {}),
-    })
-    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true)
-    return sent
-  }
-
-  /** Model lists asked for while this chat had no socket (engine → preferences). */
-  private heldModelLists = new Map<AgentEngine, boolean>()
-
-  /** The user's main agent for new chats; the server stores it per token. */
-  setDefaultEngine(engine: AgentEngine): void {
-    this.send({ type: 'agent:set-default-engine', engine })
-  }
-
-  /** Replay only offline picks. Replaying a stored model live changes CLI defaults. */
-  private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void {
-    const requested = this.config.engine
-    const sameEngine = !engine || !requested || engine === requested
-    if (engine && engine !== this.engine) {
-      if (this.engine) {
-        this.unsentEffort = undefined
-        this.config = { ...this.config, effort: undefined }
-      }
-      this.lastModel = this.lastEffort = null
-      this.claudePermissions = undefined
-      this.codexCollaboration = undefined
-      this.appliedPermissionChoice = undefined
-    }
-    if (engine) {
-      this.engine = engine
-      if (!this.switchUndo && engine !== requested) {
-        if (!sameEngine) this.chosenModel = null
-        this.config = { ...this.config, engine }
-      }
-    }
-    const lists = [...this.heldModelLists]
-    this.heldModelLists.clear()
-    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences)
-    // A reconnect before the first turn creates another empty session.
-    // Keep a confirmed launch pick, without overwriting a later menu choice.
-    if (sameEngine && !this.conversationId && model === this.pendingModel) this.chosenModel ??= model
-    this.pendingModel = null
-    const pick = this.unsentPick
-    this.unsentPick = null
-    if (!pick) return
-    const otherEngine = !!pick.picked && pick.picked !== this.getEngine()
-    if (otherEngine || (sameEngine && model !== pick.model)) this.changeModel(pick.model, pick.picked, pick.shownTurn)
-  }
+  hasConsole(): boolean { return this.tabEngine.hasConsole() }
+  private engineModes(): AgentEngineInfo['modes'] { return this.tabEngine.engineModes() }
+  requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
+  requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean { return this.tabEngine.requestEngineModels(engine, preferences, hold) }
+  get heldModelLists(): TabEngine['heldModelLists'] { return this.tabEngine.heldModelLists }
+  set heldModelLists(value: TabEngine['heldModelLists']) { this.tabEngine.heldModelLists = value }
+  setDefaultEngine(engine: AgentEngine): void { return this.tabEngine.setDefaultEngine(engine) }
+  noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void { return this.tabEngine.noteSessionEngine(engine, model) }
 
   /** Resume a previous session by conversationId. */
   resume(conversationId: string): void {
@@ -1494,125 +933,22 @@ export class ConnectionManager {
       ...(host ? { host } : {}),
     } }))
   }
-
-  /** Point the mirror at this conversation's file. Cheap and idempotent — the
-   *  conversation id can be learned more than once (resume, restart). */
-  private ensureMirror(): void {
-    const dir = process.env.KAMIN_CACHE_DIR
-    // While held, the live session is NOT the stored conversation: mirroring it
-    // under the stored id would corrupt that conversation's local copy.
-    if (!dir || !this.conversationId || this.mirror || this.identityHold) return
-    try {
-      const root = path.join(dir, 'transcripts')
-      fs.mkdirSync(root, { recursive: true })
-      this.mirror = new TranscriptMirror(root, this.conversationId)
-    } catch {
-      this.mirror = null // no local copy this run; the session is unaffected
-    }
-  }
-
-  /** What our local copy can prove it holds — the resume point handed to the
-   *  server. `null` means "send me everything". */
-  async getMirrorCursor(): Promise<HistoryCursor | null> {
-    this.ensureMirror()
-    const cursor = await this.mirror?.readCursor()
-    return cursor ?? null
-  }
-
-  async readMirrorTail(maxRecords: number): Promise<unknown[]> {
-    this.ensureMirror()
-    const { mirror, conversationId } = this
-    if (!mirror || !(await mirror.readCursor()) || mirror !== this.mirror) return []
-    const rows = await mirror.readTail(maxRecords)
-    return mirror === this.mirror && conversationId === this.conversationId ? rows : []
-  }
-
-  /** Serve the page of records just OLDER than `beforePos` (the webview's oldest
-   *  held byte offset) so a windowed chat can grow upward on scroll. Delivered on
-   *  a DEDICATED channel — the renderer prepends them as-is (they are already in
-   *  file order and entirely older than the window), never re-sorting the store.
-   *  The server owns byte positions; the disk mirror is a fallback while offline. */
-  async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> {
-    const fromTs = range?.fromTs ?? '', toTs = range?.toTs ?? ''
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.sendRaw(olderPageRequest(beforePos, range))
-      return
-    }
-    if (!range) this.ensureMirror()
-    const mirror = this.mirror, conversation = this.conversationId
-    // Offline, an empty page is not the start of the history: the mirror may
-    // not hold that range, or cannot be read. Say so, and the chat asks again.
-    let records: unknown[] = []
-    try {
-      // The local tail has no authoritative compact boundaries.
-      if (!range) records = (await mirror?.readRange(beforePos, count)) ?? []
-    } catch (error) {
-      console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
-    }
-    if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return
-    this.window.webContents.send('jsonl:older-page', this.tabId, {
-      beforePos,
-      records,
-      ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
-      fromTs, toTs,
-    })
-  }
-
-  /** The FULL compact-segment index — every segment with visible-message counts,
-   *  not just the ones in the renderer's resident window. Computed server-side
-   *  from the authoritative transcript and pushed with replayComplete; this
-   *  on-demand path just re-sends the cached copy (a webview reload re-requests
-   *  it). Empty until the first replay-complete lands. */
-  loadBoundaries(): void {
-    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] }
-    this.window.webContents.send('jsonl:boundaries-result', this.tabId, index)
-  }
-
-  /** The newest page of an archived compact segment, identified by its boundaries — the renderer
-   *  replaces its window with it (the "view an old conversation" path). Served by
-   *  the SERVER from the authoritative file (the local mirror is a bounded tail
-   *  and may not hold an old range); the response arrives on `jsonl:segment-response`
-   *  and is forwarded to the renderer. Empty fromTs = from the start; empty
-   *  toTs = to the newest. */
-  loadSegment(fromTs: string, toTs: string): void {
-    this.sendRaw(segmentRequest(fromTs, toTs))
-  }
-
-  /** The subagent the Agents reader has open. A dormant chat has no socket when
-   *  the reader opens; the selection is sent again once the session is up. */
-  private selectedSubagent: string | null = null
-
-  selectSubagent(agentId: string | null): void {
-    this.selectedSubagent = agentId
-    this.sendRaw({ type: 'jsonl:subagent-select', agentId })
-  }
-
-  requestJsonlDownload(target: string, agentId?: string): Promise<DownloadResult> {
-    if (this.identityHold || this.ws?.readyState !== WebSocket.OPEN)
-      return Promise.resolve({ error: 'Connect to the session before downloading its transcript' })
-    return this.download.request(target, agentId, this.ws)
-  }
+  private ensureMirror(): void { return this.history.ensureMirror() }
+  async getMirrorCursor(): Promise<HistoryCursor | null> { return this.history.getMirrorCursor() }
+  async readMirrorTail(maxRecords: number): Promise<unknown[]> { return this.history.readMirrorTail(maxRecords) }
+  async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> { return this.history.loadOlderPage(beforePos, count, range) }
+  loadBoundaries(): void { return this.history.loadBoundaries() }
+  loadSegment(fromTs: string, toTs: string): void { return this.history.loadSegment(fromTs, toTs) }
+  get selectedSubagent(): ChatHistoryStore['selectedSubagent'] { return this.history.selectedSubagent }
+  set selectedSubagent(value: ChatHistoryStore['selectedSubagent']) { this.history.selectedSubagent = value }
+  selectSubagent(agentId: string | null): void { return this.history.selectSubagent(agentId) }
+  requestJsonlDownload(target: string, agentId?: string): Promise<DownloadResult> { return this.history.requestJsonlDownload(target, agentId) }
 
   // ─── Private ────────────────────────────────────────────
 
   commandAction(action: 'list' | 'stop' | 'output' | 'clear', id = ''): void {
-    if (action === 'list') {
-      // `id === 'refresh'`: the view just mounted and needs the snapshot even
-      // when nothing changed. Otherwise only changes are published.
-      const sessionId = this.state.sessionId ?? ''
-      this.commands.list(sessionId, id === 'refresh')
-      if (this.commands.needsServerList(sessionId)) this.send({ type: 'commands:list' })
-    } else if (action === 'clear') {
-      this.commands.clear()
-      this.commands.list(this.state.sessionId ?? '')
-      this.send({ type: 'commands:clear' })
-    } else if (!this.commands.localAction(action, id))
-      this.send({
-        type: action === 'stop' ? 'commands:stop' : 'commands:output',
-        id,
-      })
+    this.commands.action(action, id, this.state.sessionId ?? '', (frame) => this.send(frame as ClientMessage))
   }
-
 
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
@@ -1642,361 +978,123 @@ export class ConnectionManager {
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
-    if (msg.type === 'commands:request') {
-      this.send({
-        type: 'commands:report',
-        report: {
-          calls: [...this.pendingMcpCalls]
-            .filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner)
-            .slice(0, 128)
-            .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
-          shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner),
-        },
-      })
-      return
-    }
-    if (msg.type === 'commands:stop-shell') {
-      if (msg.owner === this.mcpTaskOwner) void stopBackgroundShellForOwner(this.tabId, this.mcpTaskOwner, msg.id)
-      return
-    }
-    if (msg.type === 'commands:snapshot') {
-      if (msg.snapshot.sessionId === this.state.sessionId) this.commands.receive(msg.snapshot)
-      return
-    }
-    if (msg.type === 'commands:output') {
-      this.window.webContents.send(msg.type, this.tabId, {
-        id: msg.id,
-        output: msg.output,
-      })
-      return
-    }
-    if (msg.type === 'mcp:todo-result') {
-      this.pendingMcpCalls.get(msg.requestId)?.finishTaskHook?.(msg.allowed, msg.reason)
-      return
-    }
-    if (msg.type === 'mcp:permission-result') {
-      this.pendingMcpCalls.get(msg.requestId)?.finishPermissionHook?.(msg.ask, msg.reason)
-      return
-    }
-    if (msg.type === 'mcp:cancel') {
-      if (msg.taskOwner === this.mcpTaskOwner && msg.taskOwner) this.executor?.cancel(msg.taskOwner, msg.requestId)
-      cancelMcpCall(this.mcpCallCtx(), msg.requestId, msg.taskOwner)
-      return
-    }
-    if (msg.type === 'mcp:call' || msg.type === 'mcp:task-status') {
-      if (msg.executorId) {
-        const sessionId = this.mcpSessionId
-        const owner = this.mcpTaskOwner
-        const socket = this.ws
-        if (!sessionId) return
-        const transport = {
-          owner,
-          sessionId,
-          current: () =>
-            this.ws === socket &&
-            this.mcpSessionId === sessionId &&
-            this.mcpTaskOwner === owner &&
-            this.state.status === 'authenticated',
-          send: (frame: ClientMessage) => this.send(frame),
-          deliver: (outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>) =>
-            this.mcpResults.deliver(sessionId, outcome),
-        }
-        void (
-          msg.type === 'mcp:task-status'
-            ? this.taskExecutor.status(msg, transport)
-            : this.taskExecutor.offer(msg, {
-                ...transport,
-                execute: (offer) => runMcpCall(this.mcpCallCtx(), offer),
-              })
-        ).catch((error) => {
-          console.warn('[Bridge] Durable MCP offer/outcome will be retried', error)
-          this.reportMcpDeliveryFailure()
-        })
-        return
-      }
-      for (const [id, expires] of this.recentMcpCalls) {
-        if (Date.now() >= expires) this.recentMcpCalls.delete(id)
-      }
-      if (this.pendingMcpCalls.has(msg.requestId) || this.recentMcpCalls.has(msg.requestId)) return
-      this.recentMcpCalls.set(msg.requestId, Date.now() + 120_000)
-      if (this.recentMcpCalls.size > 4096) this.recentMcpCalls.delete(this.recentMcpCalls.keys().next().value!)
-    }
-    if (msg.type === 'mcp:receipt-ack') {
-      if (msg.sessionId === this.mcpSessionId)
-        void this.taskExecutor
-          .release(msg, this.mcpTaskOwner)
-          .catch((error) => console.warn('[Bridge] MCP receipt cleanup failed; announcement will retry', error))
-      return
-    }
-    if (msg.type === 'mcp:result-ack') {
-      if (msg.sessionId === this.mcpSessionId && this.pendingMcpCalls.has(msg.requestId)) {
-        this.recentMcpCalls.set(msg.requestId, Date.now() + 120_000)
-      }
-      if (msg.executorId && msg.sessionId === this.mcpSessionId) {
-        const socket = this.ws
-        const owner = this.mcpTaskOwner
-        // Keep retransmitting the outcome until its local acknowledgement is
-        // durable too. Otherwise a failed write leaves an uncollectable result.
-        void this.taskExecutor
-          .acknowledge(msg, owner)
-          .then((accepted) => {
-            if (!accepted) return
-            this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
-            if (msg.accepted && msg.taskOwner === owner && this.ws === socket && this.mcpSessionId === msg.sessionId)
-              this.send({
-                type: 'mcp:receipt',
-                sessionId: msg.sessionId,
-                requestId: msg.requestId,
-                taskOwner: msg.taskOwner!,
-                executorId: msg.executorId!,
-                state: 'acknowledged',
-              })
-          })
-          .catch((error) => console.warn('[Bridge] MCP receipt acknowledgement will be retried', error))
-      } else this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
-      return
-    }
-    handleServerMessage(msg, {
-      window: this.window,
-      tabId: this.tabId,
-      batcher: this.batcher, activity: this.activity,
-      markConsoleFrame: (total) =>
-        typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
-      setState: (s) => this.setState(s),
-      terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
-      holdRefusal: (error) => {
-        this.core.heldRefusal = error
-      },
-      rejectConfiguration: (error) => {
-        this.link.clearEstablish()
-        // Refused because this machine's own snapshot upload failed (the
-        // server was restarting, the network dropped): a transient cause on
-        // our side, not the user's configuration. Reconnecting uploads the
-        // snapshot again and starts with the result, as Retry does, so a
-        // sleeping chat does not stay on "Sending" until someone clicks it.
-        if (this.hooks.failed) {
-          this.link.scheduleReconnect()
-          return
-        }
-        this.link.cancelReconnect()
-        this.setState({
-          ...this.state,
-          status: 'error',
-          error,
-          nextRetryAt: undefined,
-          retryAttempt: undefined,
-        })
-      },
-      setSettingsDir: (d) => {
-        this.settingsDir = d
-      },
-      setConversationId: (id, revision, sessionId) => this.adoptConversationId(id, revision, sessionId),
-      scheduleReconnect: () => this.link.scheduleReconnect(),
-      resetReconnectAttempt: () => {
-        this.link.armStability()
-      },
-      noteSessionCreated: () => {
-        this.identity.created()
-      },
-      noteSessionExit: () => {
-        this.noteSessionExit()
-      },
-      noteIdentityConfirmed: () => {
-        this.noteIdentityConfirmed()
-      },
-      clearJsonlCache: () => this.clearJsonlCache(),
-      noteTranscriptFingerprint: (head) => {
-        // Records only start being mirrored once we know WHICH file they belong
-        // to — a copy with no identity could never be proven a prefix later, so
-        // writing it would be wasted disk.
-        this.mirrorHead = head
-        this.ensureMirror()
-        // The history that streamed BEFORE this point (a resumed session's whole
-        // transcript) was never mirrored — the append path was gated on this very
-        // head. Write it down now, in file order, so the windowed store can
-        // scroll it back after eviction instead of losing it. Idempotent on a
-        // lived-from-start session: its first replay-complete has an empty cache,
-        // so this no-ops and live appends build the mirror as before.
-        if (this.cachedJsonlEntries.length > 0) {
-          void this.mirror?.rewriteInOrder(
-            this.cachedJsonlEntries as {
-              _pos?: number
-              _posEnd?: number
-              uuid?: string
-            }[],
-            head,
-          )
-        }
-      },
-      resetTranscriptMirror: () => {
-        this.mirrorHead = null
-        void this.mirror?.reset()
-      },
-      resolveDownload: (frame) => this.download.response(frame),
-      beginDownload: (frame) => this.download.begin(frame),
-      appendDownloadChunk: (frame) => this.download.chunk(frame),
-      endDownload: (frame) => this.download.end(frame),
-      pushJsonlCache: (entries, replay) => {
-        const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
-        if (added.length) {
-          this.chatWindow.append(added)
-          this.toolOrder = undefined
-          this.todos.historyChanged()
-        }
-        // Append only live rows. Replay arrives tail-first, so advancing the cursor
-        // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
-        if (!replay && this.mirrorHead)
-          void this.mirror?.append(entries as { _pos?: number; uuid?: string }[], this.mirrorHead)
-      },
-      getCachedJsonl: () => this.cachedJsonlEntries,
-      streams: this.streams,
-      pushSubagentCache: (key, agentName, agentId, entries) => {
-        this.cachedSubagentEntries.push(key, agentName, agentId, entries)
-      },
-      setCachedJsonlStatus: (s) => {
-        this.cachedJsonlStatus = s
-      },
-      isRendererMuted: () => this.rendererMuted,
-      setSegmentIndex: (index) => {
-        // Count-only updates omit unchanged agent metadata. Keep it for a newly opened panel.
-        this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index)
-      },
-      isIntentionallyDisconnected: () => this.link.intentional,
-      notifyAuthenticated: () => {
-        syncWorkspacePermission(this.getSessionId(), this.permissionMode, msg => this.sendRaw(msg))
-        if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
-        this.applyPermissionChoice()
-        // Only the session that asked a question can take its answer: a new
-        // one (a replaced server, an ended session) withdraws the old cards.
-        // A reattach keeps them; the server offers its open ones again.
-        if (!this.core.sameSession()) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId)
-        this.core.reattached(() => {
-          if (this.selectedSubagent) this.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
-        })
-        ConnectionManager.onAuthenticated?.(this)
-      },
-      noteUsage: (usage) => {
-        this.lastUsage = usage
-      },
-      notifyElicitationRequest: (p) => {
-        this.pendingElicitations.add(p.requestId)
-        ConnectionManager.onElicitationRequest?.(this.tabId, p)
-      },
-      settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
-      notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
-      notifyConversationId: (id, continues) => ConnectionManager.onConversationId?.(this.tabId, id, continues),
-      noteClaudePermissions: (value, id) => {
-        // Only an engine with session permission modes has them (an engine
-        // with collaboration modes reports those through noteCollaboration).
-        if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) {
-          const previousMode = this.claudePermissions?.selected
-          const target = this.targetNativeMode()
-          // A refused change is kept, not forgotten: its reason stays visible
-          // and it is sent again at the next idle point or reason-free report.
-          if (value?.reason && target && value.selected !== target) {
-            this.permissionRetryReason = value.reason
-            this.appliedPermissionChoice = undefined
-          } else if (!target || value?.selected === target) this.permissionRetryReason = undefined
-          this.claudePermissions = value && !value.reason && this.permissionRetryReason ? { ...value, reason: this.permissionRetryReason } : value
-          const info = ConnectionManager.engines.find((info) => info.id === this.getEngine())
-          // A gateway enforces its native mode through Bridge, so Plan entered
-          // in its Console is the Bridge policy too, and leaving it returns.
-          // Other engines enforce their own Plan; effectivePermission shows it.
-          if (info?.workspacePermissionsFollowMode && value?.selected === 'plan' && previousMode !== 'plan') this.enterPlanMode()
-          else if (previousMode === 'plan' && value?.selected && value.selected !== 'plan') this.finishPlanMode(true)
-          else if (info?.workspacePermissionsFollowMode && this.permissionChoice?.origin !== 'manual' && !this.permissionChoice?.beforePlan
-            && value?.selected && value.selected !== 'plan' && previousMode !== value.selected) {
-            // Without a manual choice a gateway follows its Console. Its native
-            // 'default' delegates to Bridge: that is the default policy, not 'ask'.
-            const followed = value.selected === 'default' ? DEFAULT_WORKSPACE_PERMISSION : workspaceMode(value.selected)
-            // The engine half names the Console mode only when it maps back to it
-            // ('auto' does not), so a later apply never overrides the Console.
-            if (followed && this.permissionChoice) this.permissionChoice = { ...this.permissionChoice, workspace: followed,
-              engine: nativePermission(followed, true) === value.selected ? followed : undefined }
-            if (followed && (this.permissionChoice || !this.restoredWorkspacePermission)) this.setPermissionMode(followed)
-          }
-          if (!value) this.appliedPermissionChoice = undefined
-          this.settlePendingWorkspace()
-          if (!value?.reason) this.applyPermissionChoice()
-        }
-      },
-      noteCollaboration: (value) => {
-        if (!value || this.engineModes() === 'collaboration') {
-          const previous = this.codexCollaboration?.selected
-          this.codexCollaboration = value
-          // A chat now on an engine without session modes has nothing to wait for.
-          this.settlePendingWorkspace()
-          if (value?.selected === 'plan' && previous !== 'plan') this.enterPlanMode()
-          else if (previous === 'plan' && value?.selected === 'default') this.finishPlanMode(true)
-        }
-      },
-      noteEngines: (engines) => {
-        if (engines.length) ConnectionManager.engines = engines
-      },
-      settleDeletion: (id, ok, error) => {
-        const settle = this.pendingDeletions.get(id)
-        this.pendingDeletions.delete(id)
-        settle?.(
-          ok
-            ? { ok }
-            : {
-                ok,
-                error: error ?? 'The server could not delete this conversation.',
-              },
-        )
-      },
-      noteSessionEngine: (engine, model) => {
-        // A reconnect can replace a lost switch receipt. The old CLI's
-        // session:started during startup cannot confirm or reject a switch.
-        if (msg.type === 'session:created' && engine) this.settleEngineSwitch(engine === this.config.engine)
-        this.noteSessionEngine(engine, model)
-      },
-      settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
-      notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
-      notifySessionInfo: (effort, model) => {
-        // Снимок для claude-bridge.getSessionInfo (тест-команды).
-        if (effort) this.lastEffort = effort
-        // The server queues changes at its CLI startup gate. Send before
-        // notifyAuthenticated drains the user's first message into that gate.
-        if (this.unsentEffort && (msg.type === 'session:created' || msg.type === 'session:started')) {
-          if (this.unsentEffort === effort) this.unsentEffort = undefined
-          else this.changeEffort(this.unsentEffort)
-        }
-        if (model) this.lastModel = model
-        ConnectionManager.onSessionInfo?.(this.tabId, effort, model)
-      },
-      notifyTreeUpdate: (tree) => {
-        ConnectionManager.lastTree = tree
-        this.window.webContents.send('tree-update', ConnectionManager.currentTree())
-      },
-      trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
-        this.idleTracker.track(rawTitle, isWorking, hookDriven),
-      noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
-      notifyActivity: (working, hookDriven) => {
-        if (hookDriven && !working) this.stopImageProgress()
-        ConnectionManager.onActivity?.(this.tabId, working, hookDriven)
-      },
-      handleMcpCall: (m) => {
-        if (m.toolName !== 'ListWorkspaceSkills') return void runMcpCall(this.mcpCallCtx(), m)
-        const config = this.config
-        const conversation = this.conversationId
-        const session = this.mcpSessionId
-        void runMcpCall(this.mcpCallCtx(), m, async () => {
-          // An initial conversation id may arrive during publication.
-          const changed = () => this.disposed || this.config !== config || this.mcpSessionId !== session ||
-            (conversation !== null && this.conversationId !== conversation)
-          if (changed()) throw new Error('Conversation changed before publishing components')
-          // Freshness is best effort: a failed publication lists the current snapshot.
-          await refreshComponents(config.serverUrl, config.token, config.cwd)
-            .catch((error) => console.warn('[sync] Component publication failed before listing skills', String(error)))
-          if (changed()) throw new Error('Conversation changed while publishing components')
-        })
-      },
-      handleHookExecute: (m) => {
-        void runHookExecute(this.mcpCallCtx(), m)
-      },
-    })
+    if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
+    handleServerMessage(msg, createHandlerCtx(this.ctxHost(msg)))
     if (msg.type === 'session:conversation-id') this.core.releaseHistory((frame) => this.dispatchMessage(frame))
+  }
+
+  private ctxHost(msg: ServerMessage): HandlerCtxHost {
+    return {
+      port: {
+        send: (value) => this.trySend(value),
+        sessionId: () => this.state.sessionId,
+        engine: () => this.getEngine(),
+        window: () => this.window,
+        tabId: () => this.tabId,
+        publishState: () => this.publishState(),
+      },
+      permissions: this.permissions,
+      engine: this.tabEngine,
+      history: this.history,
+      frame: msg,
+      core: {
+        setState: (s) => this.setState(s),
+        terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
+        holdRefusal: (error) => {
+          this.core.heldRefusal = error
+        },
+        rejectConfiguration: (error) => {
+          this.link.clearEstablish()
+          // Refused because this machine's own snapshot upload failed (the
+          // server was restarting, the network dropped): a transient cause on
+          // our side, not the user's configuration. Reconnecting uploads the
+          // snapshot again and starts with the result, as Retry does, so a
+          // sleeping chat does not stay on "Sending" until someone clicks it.
+          if (this.hooks.failed) {
+            this.link.scheduleReconnect()
+            return
+          }
+          this.link.cancelReconnect()
+          this.setState({
+            ...this.state,
+            status: 'error',
+            error,
+            nextRetryAt: undefined,
+            retryAttempt: undefined,
+          })
+        },
+        adoptConversationId: (id, revision, sessionId) => this.adoptConversationId(id, revision, sessionId),
+        scheduleReconnect: () => this.link.scheduleReconnect(),
+        resetReconnectAttempt: () => {
+          this.link.armStability()
+        },
+        identityCreated: () => {
+          this.identity.created()
+        },
+        noteSessionExit: () => {
+          this.noteSessionExit()
+        },
+        noteIdentityConfirmed: () => {
+          this.noteIdentityConfirmed()
+        },
+        isIntentionallyDisconnected: () => this.link.intentional,
+        notifyAuthenticated: (historyStarted) => {
+          // Only the session that asked a question can take its answer: a new
+          // one (a replaced server, an ended session) withdraws the old cards.
+          // A reattach keeps them; the server offers its open ones again.
+          if (!this.core.sameSession()) this.elicitations.withdrawAll()
+          this.core.reattached(historyStarted)
+          ConnectionManager.onAuthenticated?.(this)
+        },
+      },
+      events: {
+        activity: this.activity,
+        markConsoleFrame: (total) =>
+          typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
+        setSettingsDir: (d) => {
+          this.settingsDir = d
+        },
+        isRendererMuted: () => this.rendererMuted,
+        notifyElicitationRequest: (p) => this.elicitations.asked(p),
+        settleElicitation: (requestId) => this.elicitations.settle(requestId),
+        notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
+        notifyConversationId: (id, continues) => ConnectionManager.onConversationId?.(this.tabId, id, continues),
+        settleDeletion: (id, ok, error) => this.deletion.settle(id, ok, error),
+        notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
+        noteEngines: (engines) => {
+          if (engines.length) ConnectionManager.engines = engines
+        },
+        notifyTreeUpdate: (tree) => {
+          ConnectionManager.lastTree = tree
+          this.window.webContents.send('tree-update', ConnectionManager.currentTree())
+        },
+        trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
+          this.idleTracker.track(rawTitle, isWorking, hookDriven),
+        noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
+        notifyActivity: (working, hookDriven) => {
+          ConnectionManager.onActivity?.(this.tabId, working, hookDriven)
+        },
+        handleMcpCall: (m) => {
+          if (m.toolName !== 'ListWorkspaceSkills') return void runMcpCall(this.mcpCallCtx(), m)
+          const config = this.config
+          const conversation = this.conversationId
+          const session = this.mcpSessionId
+          void runMcpCall(this.mcpCallCtx(), m, async () => {
+            // An initial conversation id may arrive during publication.
+            const changed = () => this.disposed || this.config !== config || this.mcpSessionId !== session ||
+              (conversation !== null && this.conversationId !== conversation)
+            if (changed()) throw new Error('Conversation changed before publishing components')
+            // Freshness is best effort: a failed publication lists the current snapshot.
+            await refreshComponents(config.serverUrl, config.token, config.cwd)
+              .catch((error) => console.warn('[sync] Component publication failed before listing skills', String(error)))
+            if (changed()) throw new Error('Conversation changed while publishing components')
+          })
+        },
+        handleHookExecute: (m) => {
+          void runHookExecute(this.mcpCallCtx(), m)
+        },
+      },
+    }
   }
 
   private mcpCallCtx(): McpCallCtx {
@@ -2015,7 +1113,7 @@ export class ConnectionManager {
       pendingPermissions: this.pendingPermissions,
       permissionMode: () => this.permissionMode,
       permissionManager: this.permissionManager,
-      denyMcp: (requestId, reason) => void this.deliverMcpResult({ type: 'mcp:denied', requestId, reason }),
+      denyMcp: (requestId, reason) => void this.mcp.deliver({ type: 'mcp:denied', requestId, reason }),
     }
   }
 
@@ -2030,37 +1128,9 @@ export class ConnectionManager {
     return this.core.send(msg)
   }
 
-  private pendingDeletions = new Map<string, (result: DeletionResult) => void>()
-
-  /** Deletes a conversation's server data and waits for the server's outcome
-   *  (session:delete-result). A server without the reply, or none at all
-   *  within the limit, is reported as unknown, never as success. */
+  /** Deletes a conversation's server data and waits for the server's outcome; unknown, never success, without one. */
   deleteConversationData(conversationId: string, timeoutMs = DELETION_TIMEOUT_MS): Promise<DeletionResult> {
-    if (this.ws?.readyState !== WebSocket.OPEN || this.state.status !== 'authenticated')
-      return Promise.resolve({
-        ok: false,
-        error: 'Bridge is not connected; the conversation was not deleted.',
-      })
-    this.pendingDeletions.get(conversationId)?.({
-      ok: false,
-      error: 'A newer deletion of this conversation replaced this one.',
-    })
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        if (this.pendingDeletions.get(conversationId) !== finish) return
-        this.pendingDeletions.delete(conversationId)
-        resolve({
-          ok: false,
-          error: 'The server did not confirm the deletion; check the conversation and try again.',
-        })
-      }, timeoutMs)
-      const finish = (result: DeletionResult) => {
-        clearTimeout(timer)
-        resolve(result)
-      }
-      this.pendingDeletions.set(conversationId, finish)
-      this.sendRaw({ type: 'session:delete-data', conversationId })
-    })
+    return this.deletion.delete(conversationId, timeoutMs)
   }
 
   /** Send a raw JSON message (for server commands like session:delete-data) */
@@ -2076,30 +1146,10 @@ export class ConnectionManager {
     this.stateRevision++
     if (state.status === 'authenticated') {
       this.link.confirmed()
-      if (state.sessionId) {
-        if (this.mcpSessionId && this.mcpSessionId !== state.sessionId) {
-          for (const [id, call] of this.pendingMcpCalls) {
-            if (!call.taskOwner || call.taskOwner !== this.mcpTaskOwner) {
-              this.abandonMcpCall(id)
-            }
-          }
-          this.todos = this.todos.nextSession()
-          this.recentMcpCalls.clear()
-        }
-        this.mcpSessionId = state.sessionId
-        this.mcpResults.attach(state.sessionId, this.mcpTaskOwner)
-        this.announceExecutor()
-      }
+      if (state.sessionId) this.mcp.confirmed(state.sessionId)
     } else {
-      this.mcpResults.detach()
       this.commands.reset()
-      // Both an explicit disconnect and transport loss cancel unanswered asks.
-      // Reattach may deliver the denial, but cannot reopen the old approval.
-      for (const call of this.pendingMcpCalls.values()) {
-        call.finishPermissionHook?.(false, 'Permission request disconnected')
-        call.finishTaskHook?.(false, 'Permission request disconnected')
-      }
-      for (const resolve of this.pendingPermissions.values()) resolve('disconnected')
+      this.mcp.lost()
     }
     this.publishState()
   }

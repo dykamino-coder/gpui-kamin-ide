@@ -3,7 +3,7 @@
 // the rules of what is sent, held, re-sent or returned to the composer.
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 import { SubmissionHandoff } from './handoff.js'
-import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './outbox.js'
+import { CHANGED_WARNING, ReconnectOutbox } from './outbox.js'
 import { newId } from './util.js'
 
 export const RECONNECTING_REFUSAL = 'Message not sent: the chat is reconnecting. Your text was returned to the composer.'
@@ -49,10 +49,7 @@ export class SubmissionDesk {
 
   constructor(private readonly host: DeskHost) {
     this.handoff = new SubmissionHandoff((update) => this.host.emit(update))
-    this.outbox = new ReconnectOutbox(
-      (update) => this.host.emit(update),
-      (held) => this.refuse(held.id, held.text, EXPIRED_WARNING, held.original),
-    )
+    this.outbox = new ReconnectOutbox((update) => this.host.emit(update))
   }
 
   /** Send one message, hold it for its reconnecting conversation, or return it.

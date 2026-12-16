@@ -1,11 +1,12 @@
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
-/** How long a message waits for its chat to reconnect before it goes back to
- *  the composer. A Bridge release restarts the server; the tab is back within
- *  seconds. Past this the user is told instead of the message landing later. */
+/** @deprecated A held message no longer goes back after a time: it stays the
+ *  tab's until its conversation is back (see ReconnectOutbox). Kept for API
+ *  compatibility; nothing reads it. */
 export const RECONNECT_HOLD_MS = 60_000
 
 export const HOLD_WARNING = 'Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.'
+/** @deprecated Never emitted: a held message does not expire (see ReconnectOutbox). */
 export const EXPIRED_WARNING =
   'Message not delivered: the chat did not reconnect within a minute. Your text was returned to the composer.'
 export const CHANGED_WARNING =
@@ -24,25 +25,23 @@ export interface HeldMessage {
 
 /**
  * Messages written while a chat with a known conversation reconnects (server
- * restart, network blip). Without it they were refused back to the composer
- * and the user had to send again once the chat was back. Each one waits for
- * the reconnect of the SAME conversation, or at most RECONNECT_HOLD_MS.
+ * restart, network blip, a long outage). Without it they were refused back to
+ * the composer and the user had to send again once the chat was back. Each one
+ * stays here, the tab's own, until the reconnect of the SAME conversation takes
+ * it (then the handoff keeps it until the server's receipt), or the user takes
+ * it back (Escape, cancel, closing the tab). No timer gives it up: a release
+ * or outage that outlasts the reconnect backoff (up to 30 s between attempts)
+ * used to return the message that had waited longest while its chat was
+ * already coming back, and with several tabs that was the first one written.
  */
 export class ReconnectOutbox {
-  private held = new Map<string, HeldMessage & { timer: ReturnType<typeof setTimeout> }>()
+  private held = new Map<string, HeldMessage>()
 
-  constructor(
-    private readonly emit: (update: SubmissionUpdate) => void,
-    private readonly expire: (message: HeldMessage) => void,
-    private readonly holdMs = RECONNECT_HOLD_MS,
-  ) {}
+  constructor(private readonly emit: (update: SubmissionUpdate) => void) {}
 
   hold(message: HeldMessage): void {
     if (this.held.has(message.id)) return
-    const timer = setTimeout(() => {
-      if (this.held.delete(message.id)) this.expire(message)
-    }, this.holdMs)
-    this.held.set(message.id, { ...message, timer })
+    this.held.set(message.id, { ...message })
     this.emit({ id: message.id, text: message.text, state: 'queued', cancelable: true, warning: HOLD_WARNING })
   }
 
@@ -59,18 +58,12 @@ export class ReconnectOutbox {
   take(): HeldMessage[] {
     const all = [...this.held.values()]
     this.held.clear()
-    return all.map(({ timer, ...message }) => {
-      clearTimeout(timer)
-      return message
-    })
+    return all
   }
 
   cancel(id: string): HeldMessage | undefined {
     const item = this.held.get(id)
-    if (!item) return undefined
-    clearTimeout(item.timer)
     this.held.delete(id)
-    const { timer: _timer, ...message } = item
-    return message
+    return item
   }
 }
