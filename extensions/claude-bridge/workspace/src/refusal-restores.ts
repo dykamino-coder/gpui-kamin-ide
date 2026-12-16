@@ -142,7 +142,11 @@ export class WorkspaceRefusalRestores {
     this.returning(tabId)
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ??
       { draft: { text: typeof update.text === 'string' ? update.text : '', attachments: [] }, unrestored: [] }
-    if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored))
+    // Why it came back, said in the tab's input: the chat only drops the row,
+    // so a message put back into a tab not in view looked lost (F9).
+    const told = [typeof update.warning === 'string' ? update.warning : '',
+      checked.unrestored.length ? unrestoredNotice(checked.unrestored) : ''].filter(Boolean).join(' ')
+    if (checked.unrestored.length) this.notice(tabId, told)
     const value = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments }
     if (!value.text && !value.attachments.length) return
     const batch: DraftReturn = { kind: 'refusal', ids: [update.id] }
@@ -150,7 +154,10 @@ export class WorkspaceRefusalRestores {
     try {
       const put = this.put(tabId, value, batch, false, sentAt)
       // No store to keep it in: it joins the draft rather than being dropped.
-      if (put === 'put' || (put === 'keep' && !this.kept && this.put(tabId, value, batch, true) === 'put')) return
+      if (put === 'put' || (put === 'keep' && !this.kept && this.put(tabId, value, batch, true) === 'put')) {
+        if (told && !checked.unrestored.length) this.notice(tabId, told)
+        return
+      }
       reason = put === 'keep' ? NEWER_INPUT : 'the input changed meanwhile'
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error)

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createBridgeClient, type AgentEngine } from '../src/index'
+import { RECONNECT_BASE_MS } from '@kamin/bridge-client/transport/policy'
 import { event, fakeHost, options } from './fake-host'
+
+// The first retry of the shared reconnect policy, and a little more.
+const firstRetry = () => new Promise((resolve) => setTimeout(resolve, RECONNECT_BASE_MS + 100))
 
 for (const engine of [undefined, 'claude', 'codex', 'antigravity'] satisfies (AgentEngine | undefined)[])
   test(`session creation and resume preserve the selected engine (${engine ?? 'default'})`, async () => {
@@ -443,7 +447,7 @@ test('preview state is pushed, replayed to late subscribers and survives reconne
   host.sockets[0].drop(1006)
   await assert.rejects(pending, /outcome may be unknown/)
   assert.equal(client.connectionState, 'offline')
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await firstRetry()
   host.sockets[1].open()
   assert.equal(host.sockets[1].sent.filter((frame) => frame.kind === 'invoke').length, 0)
   assert.deepEqual(
@@ -481,15 +485,15 @@ test('a host that accepts the upgrade and closes with 4001 ends the reconnect lo
   await first
   // Host restart: the socket drops, the retry is accepted and closed with 4001.
   host.sockets[0].drop(1006)
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  await firstRetry()
   assert.equal(host.sockets.length, 2)
   host.sockets[1].open()
   host.sockets[1].drop(4001)
   assert.equal(client.connectionState, 'authentication-required')
   assert.deepEqual(states, ['connecting', 'connected', 'offline', 'connecting', 'connected', 'authentication-required'])
   assert.throws(() => client.send('workspace:sync'), /disconnected/)
-  // Longer than the first backoff steps: no further socket is opened.
-  await new Promise((resolve) => setTimeout(resolve, 1200))
+  // Longer than the next backoff step (2 RECONNECT_BASE_MS): no further socket is opened.
+  await new Promise((resolve) => setTimeout(resolve, 2 * RECONNECT_BASE_MS + 200))
   assert.equal(host.sockets.length, 2)
   assert.equal(client.connectionState, 'authentication-required')
   const again = client.connect()

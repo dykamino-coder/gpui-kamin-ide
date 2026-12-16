@@ -1,5 +1,6 @@
 // The first frame of every session socket: create a chat or resume one.
 import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
+import { historyStart } from './history.js'
 
 /** Streaming protocol this client speaks. >=1 tells the server to send
  *  incremental `streaming:delta` frames between boundary snapshots instead of a
@@ -16,10 +17,12 @@ export interface SessionStart {
   cwd?: string
   /** Resume this conversation; absent or null creates a new chat. */
   conversationId?: string | null
+  /** Paged history from the client's copy (historyStart); default: everything, paged. */
+  history?: ReturnType<typeof historyStart>
   /** The session this client had before its socket dropped. A create names it
    *  so the server keeps one session per client: it continues that session or
    *  ends it before starting another. Older servers ignore it. */
-  previousSessionId?: string
+  previousSessionId?: string | undefined
   /** Further fields of the start frame (engine, model, permissions, host tools, history cursor). */
   fields?: Record<string, unknown>
 }
@@ -27,7 +30,7 @@ export interface SessionStart {
 export type SessionStartFrame = Record<string, unknown> & {
   type: 'session:create' | 'session:resume'
   token: string
-  cwd?: string
+  cwd?: string | undefined
 }
 
 /** `session:resume` asks the server not to start a new CLI when the stored
@@ -42,7 +45,7 @@ export function sessionStartFrame(start: SessionStart): SessionStartFrame {
     protocolVersion: CLIENT_STREAM_PROTOCOL,
     // Newest submission format this client reads; the server answers with its own.
     submissionWire: SUBMISSION_WIRE,
-    history: { mode: 'paged' },
+    history: start.history ?? historyStart(),
   }
   return start.conversationId
     ? {

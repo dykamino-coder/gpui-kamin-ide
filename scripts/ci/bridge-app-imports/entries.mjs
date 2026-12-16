@@ -1,6 +1,9 @@
 // Shared Bridge packages are reached by name only through the entries their
 // package.json `exports` lists, each one by its own key: a wildcard entry is
-// refused, and an import of a name it does not list fails the check.
+// refused, and an import of a name it does not list fails the check. A packed
+// package (its manifest lists `files`) is exempt: its `exports` name the built
+// `dist` a program installs, this repository reaches its sources by path
+// mapping, and the package's own entry test keeps its public list.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -12,6 +15,7 @@ export function packageEntries(sharedDir) {
     const file = path.join(sharedDir, name, "package.json");
     if (!existsSync(file)) continue;
     const manifest = JSON.parse(readFileSync(file, "utf8"));
+    if (manifest.files) continue;
     const keys = Object.keys(manifest.exports ?? {});
     const wildcard = keys.find((key) => key.includes("*"));
     if (wildcard) throw new Error(`${manifest.name} exports the wildcard ${wildcard}; list each entry`);

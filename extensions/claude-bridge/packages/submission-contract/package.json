@@ -5,8 +5,10 @@
   "description": "Pure submission receipt contract shared by the Bridge server, chat page and workspace host.",
   "type": "module",
   "exports": {
-    ".": "./index.ts",
-    "./fixtures": "./fixtures.ts",
-    "./navigation": "./navigation.ts"
-  }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"]
 }

@@ -4,7 +4,7 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './connection-manager'
-import { CHANGED_WARNING, EXPIRED_WARNING, HOLD_WARNING, RECONNECT_HOLD_MS } from '@kamin/bridge-client'
+import { CHANGED_WARNING, HOLD_WARNING } from '@kamin/bridge-client/host'
 
 // A message written while the chat's own conversation reconnects (Bridge server
 // restart): it waits visibly and goes out once that conversation is back,
@@ -79,14 +79,18 @@ it.each([false, true])('preserves the Bridge original with attachments, reconnec
   expect(f.sent()).toHaveLength(1)
 })
 
-it('returns the text to the composer when the chat is not back within the hold time', () => {
+it('keeps a held message however long the chat takes to come back, and sends it once', () => {
   const f = fixture()
   f.drop()
   f.manager.submitText('late', 'late')
-  vi.advanceTimersByTime(RECONNECT_HOLD_MS)
-  expect(f.rows().at(-1)).toMatchObject({ id: 'late', text: 'late', rejected: true, warning: EXPIRED_WARNING })
+  vi.advanceTimersByTime(10 * 60_000)
+  expect(f.rows().some(r => r.rejected)).toBe(false)
+  expect(f.rows().at(-1)).toMatchObject({ id: 'late', state: 'queued', warning: HOLD_WARNING })
   f.back()
-  expect(f.sent()).toEqual([])
+  expect(f.sent()).toEqual([{ type: 'session:submitText', data: 'late', submissionId: 'late' }])
+  f.confirm('late')
+  f.back()
+  expect(f.sent()).toHaveLength(1)
 })
 
 it('preserves urgent steering with its submission ID across reconnect, once', () => {
@@ -144,7 +148,7 @@ it('still refuses during identity recovery, a chosen new conversation or a parke
   for (const setup of [
     (i: any) => { i.identityHold = { pendingId: null } },
     (i: any) => { i.pendingNewConversation = true },
-    (i: any) => { i.resumeParked = true },
+    (i: any) => { i.identity.parked = true },
     (i: any) => { i.conversationId = null },
   ]) {
     const f = fixture()
@@ -154,7 +158,7 @@ it('still refuses during identity recovery, a chosen new conversation or a parke
     expect(f.rows().at(-1)).toMatchObject({ id: 'n', rejected: true })
     f.internal.identityHold = null
     f.internal.pendingNewConversation = false
-    f.internal.resumeParked = false
+    f.internal.identity.parked = false
     f.back()
     expect(f.sent()).toEqual([])
   }

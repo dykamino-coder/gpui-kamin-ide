@@ -1,6 +1,6 @@
 import { parseTodos, serializeTodos } from '../../../webview/shared/todos'
 import { stripMcpPrefix } from '../../../webview/shared/mcp-tool-name'
-import { cacheReorderIfNeeded, inCacheFileOrder } from './jsonl-cache-order'
+import { cacheReorderIfNeeded, inCacheFileOrder } from '@kamin/bridge-client/host'
 
 interface Entry {
   _pos?: number

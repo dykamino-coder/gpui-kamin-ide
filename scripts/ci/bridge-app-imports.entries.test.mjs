@@ -28,4 +28,8 @@ test("a shared package is imported only by an entry it exports, and lists each o
     [{ consumer: "extension/src/use.ts", specifier: "@bridge/contract/inner" }]);
   writeFileSync(path.join(root, BRIDGE, "packages/contract/package.json"), manifest({ "./*": "./*.ts" }));
   assert.throws(() => collectPairs({ root, files: names }), /exports the wildcard \.\/\*/);
+  // A packed package exports its dist; the repository's deep imports are not checked against it.
+  writeFileSync(path.join(root, BRIDGE, "packages/contract/package.json"),
+    `${JSON.stringify({ name: "@bridge/contract", exports: { ".": "./dist/index.js" }, files: ["dist"] })}\n`);
+  assert.deepEqual(collectPairs({ root, files: names }).unlisted, []);
 });

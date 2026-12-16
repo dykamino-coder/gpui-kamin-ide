@@ -1,3 +1,4 @@
+import type { PermissionState } from '@kamin/bridge-client/session/tab-types'
 import type { ConnectionState } from './connection-types.js'
 import type { ConnectionRefusal } from './connection-types.js'
 import type { AgentEngine } from './engine-types.js'
@@ -7,7 +8,7 @@ import type { ConnectionConfig } from './connection-types.js'
 // Tab info for sidebar rendering
 export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dontAsk' | 'bypassPermissions'
 
-export interface TabInfo {
+export interface TabInfo extends PermissionState {
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
@@ -20,13 +21,6 @@ export interface TabInfo {
   }
   /** A Console choice the engine has not run yet: neither layer has changed. */
   permissionPending?: boolean
-  claudePermissions?: {
-    available: string[]
-    selected?: string
-    requested?: string
-    reason?: string
-  }
-  codexCollaboration?: import('./collaboration.js').CollaborationState
   id: string
   cwd: string
   label: string // "#1", "#2", etc.

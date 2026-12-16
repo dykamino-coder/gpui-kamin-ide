@@ -8,7 +8,7 @@ import {
   unusableReceiptCases,
 } from '@kamin/bridge-submissions/fixtures'
 import { normalizeSubmissionFrame, serializeSubmissionFrame, SubmissionContractError } from '@kamin/bridge-submissions'
-import { readFrame } from '@kamin/bridge-client'
+import { readFrame } from '@kamin/bridge-client/host'
 
 for (const sample of wireCases) it(`wire 1.0.179/1.0.180 compatibility: ${sample.name}`, () => {
   expect(normalizeSubmissionFrame(JSON.parse(sample.json))).toEqual(sample.frame)

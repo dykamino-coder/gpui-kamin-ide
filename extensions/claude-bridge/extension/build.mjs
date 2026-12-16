@@ -32,7 +32,9 @@ const bridgePackages = {
       path: path.resolve(dir, "../packages", folders[args.path.split("/")[1].slice("bridge-".length)],
         args.path.endsWith("/fixtures") ? "fixtures.ts" : "index.ts"),
     }))
-    builder.onResolve({ filter: /^@kamin\/bridge-client$/ }, () => ({ path: path.resolve(dir, "../packages/client/index.ts") }))
+    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/host|\/node|\/(?:session|host)\/[^/]+)?$/ }, (args) => ({
+      path: path.resolve(dir, "../packages/client", args.path === "@kamin/bridge-client" ? "index.ts" : args.path.slice("@kamin/bridge-client/".length) + ".ts"),
+    }))
   },
 }
 

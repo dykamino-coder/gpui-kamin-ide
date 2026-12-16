@@ -12,7 +12,7 @@ import {
   UNREADABLE_REFUSAL,
   type DeskHost,
   type SubmissionUpdate,
-} from '../index.js'
+} from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 let warn: MockInstance<typeof console.warn>

@@ -13,8 +13,8 @@ import { mergeAssistantEntry, foldAssistantEntries, foldAssistantParts } from '.
 import { setReplayProgress } from './replay-progress'
 import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
 import { trimHeavyToolResults } from './heavy-tool-result'
-import { appendStreamingText, STREAM_STUB_TTL_MS as STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-contracts/streaming-delta'
-import { isChatStoredEntry } from '../../../extension/src/shared/chat-stored-entries'
+import { appendStreamingText, STREAM_STUB_TTL_MS as STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client/session/streaming-delta'
+import { isChatStoredEntry } from '@kamin/bridge-client/session/chat-stored-entries'
 import { stripBridgeContext } from '../utils/bridge-context'
 import { setThinkingExpanded, clearThinkingExpanded } from './thinking-display'
 

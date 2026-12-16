@@ -3,8 +3,7 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './connection-manager'
-import { RECONNECT_HOLD_MS } from '@kamin/bridge-client'
-import { MAX_REFUSAL_RESTORES } from './refusal-restores'
+import { MAX_REFUSAL_RESTORES } from '@kamin/bridge-client/host'
 
 // A refused message must come back to a composer with its attachments even when
 // the view that sent it is gone (reloaded) by the time the refusal arrives. The
@@ -32,14 +31,14 @@ const draft = (text: string, ...paths: string[]) => ({ text, attachments: paths.
 it('keeps a draft refused by the tab itself until a composer claims it, once', () => {
   const f = fixture()
   f.drop()
-  f.manager.submitText('expired text', 'expired', draft('expired text', '/w/a.png'))
-  vi.advanceTimersByTime(RECONNECT_HOLD_MS)
+  f.manager.submitText('held text', 'held', draft('held text', '/w/a.png'))
+  vi.advanceTimersByTime(5 * 60_000)
   f.manager.submitText('escaped', 'escaped', draft('escaped', '/w/b.png'))
   f.manager.escapeSession()
   f.internal.identityHold = { pendingId: null }
   f.manager.submitText('plain', 'plain')
   expect(f.manager.claimRestores()).toEqual([
-    { id: 'expired', draft: draft('expired text', '/w/a.png'), unrestored: [] },
+    { id: 'held', draft: draft('held text', '/w/a.png'), unrestored: [] },
     { id: 'escaped', draft: draft('escaped', '/w/b.png'), unrestored: [] },
     { id: 'plain', draft: draft('plain'), unrestored: [] },
   ])

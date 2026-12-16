@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { RECONNECT_BASE_MS } from '@kamin/bridge-client/transport/policy'
 import { createBrowserSocket } from './browser-socket'
+
+// Retries follow the one reconnect policy of every Bridge client (first retry after RECONNECT_BASE_MS).
 
 class FakeSocket {
   readyState: WebSocket['readyState'] = 0
@@ -52,7 +55,7 @@ it('reconnects without replaying a mutation and ignores messages from an old soc
   sockets[0].ended()
   expect(disconnected).toHaveBeenCalledTimes(1)
   expect(() => api.postMessage({ kind: 'send', channel: 'new-mutation' })).toThrow('not sent')
-  vi.advanceTimersByTime(250)
+  vi.advanceTimersByTime(RECONNECT_BASE_MS)
   sockets[1].open()
   expect(sockets[1].sent).toEqual([])
   expect(received).toEqual([{ kind: 'event', channel: 'bridge:reconnected', args: [] }])
@@ -92,7 +95,7 @@ it('owns stalled connections, bounded backoff, and all timers on disposal', () =
   const { api, sockets } = fixture()
   vi.advanceTimersByTime(10_000)
   expect(sockets[0].close).toHaveBeenCalled()
-  vi.advanceTimersByTime(250)
+  vi.advanceTimersByTime(RECONNECT_BASE_MS)
   expect(sockets).toHaveLength(2)
   api.dispose()
   sockets[1].ended()
@@ -150,7 +153,7 @@ it('settles pending invokes only through the private socket path and rejects los
   const rejection = expect(lost).rejects.toThrow('outcome may be unknown')
   sockets[0].ended()
   await rejection
-  vi.advanceTimersByTime(250)
+  vi.advanceTimersByTime(RECONNECT_BASE_MS)
   sockets[1].open()
   expect(sockets[1].sent).toEqual([])
   api.dispose()
@@ -170,7 +173,7 @@ it('retains only an opaque host file-view identity and adds it to read-only sync
   expect(JSON.parse(sockets[0].sent.at(-1)!)).toEqual({ kind: 'send', channel: 'workspace:file-panel',
     args: [{ version: 1 }], fileViewId: 'host-opaque-id' })
   api.postMessage({ kind: 'invoke', channel: 'file-viewer:write', args: ['/workspace/a', 'once'] })
-  sockets[0].ended(); vi.advanceTimersByTime(250); sockets[1].open()
+  sockets[0].ended(); vi.advanceTimersByTime(RECONNECT_BASE_MS); sockets[1].open()
   expect(sockets[1].sent).toEqual([])
   api.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
   expect(sockets[1].sent.map(text => JSON.parse(text))).toEqual([
@@ -244,7 +247,7 @@ it('drops the partial reply and isolates failing listeners across a reconnect', 
     sockets[0].receive(part(0, '{"kind":"event",'))
     sockets[0].ended()
     expect(sockets[0].onmessage).toBeNull()
-    vi.advanceTimersByTime(250)
+    vi.advanceTimersByTime(RECONNECT_BASE_MS)
     sockets[1].open()
     sockets[1].receive(part(1, '"channel":"old"}'))
     expect(listener).toHaveBeenCalledTimes(1)

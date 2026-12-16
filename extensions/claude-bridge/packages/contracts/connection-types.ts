@@ -49,20 +49,7 @@ export interface AgentPreferencesPayload {
   error?: string
 }
 
-export interface ConnectionConfig {
-  serverUrl: string
-  token: string
-  /** Caller-minted id of the tab to create (tab:create only). */
-  tabId?: string
-  cwd?: string
-  whisperUrl?: string
-  whisperToken?: string
-  whisperModel?: string
-  /** Engine of a NEW chat in this tab (absent → Claude). */
-  engine?: AgentEngine
-  /** Model the new chat should start on (a GPT id for a codex chat). */
-  model?: string
-}
+export type { ConnectionConfig } from '@kamin/bridge-client/session/tab-types'
 
 export interface ConnectionState {
   status: 'disconnected' | 'connecting' | 'connected' | 'error'

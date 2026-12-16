@@ -1,7 +1,8 @@
 import type { EngineAccountSnapshot } from './engine-account-snapshot.js'
 
 /** Administrative inventory includes engines whose execution driver is still pending. */
-export type DashboardEngineId = 'claude' | 'codex' | 'antigravity'
+import type { DashboardEngineId } from '@kamin/bridge-client/session/engine-description'
+export type { DashboardEngineId } from '@kamin/bridge-client/session/engine-description'
 export const ENGINE_OBSERVATION_GROUPS = [
   'auth',
   'quotas',

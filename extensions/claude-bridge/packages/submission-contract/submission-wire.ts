@@ -34,7 +34,7 @@ export interface SubmissionReceiptFields {
   uuid?: string
   cancelable?: boolean
   retryable?: boolean
-  warning?: string
+  warning?: string | undefined
   notice?: string
   capable?: boolean
   createdAt?: number
@@ -65,7 +65,7 @@ export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVe
 export interface SubmissionClientState {
   engine?: string
   kept?: { bytes: number } | null
-  fallbackQueue?: { afterOrd: number; enqueuedAt: number; consumed?: boolean; dismissed?: boolean }
+  fallbackQueue?: { afterOrd: number; enqueuedAt: number; consumed?: boolean; dismissed?: boolean } | undefined
 }
 
 export interface SubmissionPresentation {

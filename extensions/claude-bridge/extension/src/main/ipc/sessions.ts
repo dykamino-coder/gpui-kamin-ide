@@ -46,18 +46,13 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     },
   )
 
-  // ConfigStore.set synchronously replaces the entire settings file. Opening
-  // another chat on the same connection should not touch disk.
-  const rememberConnection = ({ serverUrl, token }: ConnectionConfig) => {
-    const current = ctx.configStore.get()
-    if (current.serverUrl !== serverUrl || current.token !== token) {
-      ctx.configStore.set({ ...current, serverUrl, token })
-    }
-  }
+  // A tab's connection is its own: opening or resuming a chat never rewrites
+  // the saved connection (only the settings do, through set-config). A tab
+  // opened with another token used to become every later tab's token, and a
+  // token the server refuses then locked every chat out.
   const prepareNew = (config: ConnectionConfig) => {
     const cwd = 'cwd' in config ? undefined : ctx.getUserCwd()
     const engine = isAgentEngine(config.engine) ? config.engine : ctx.configStore.getDefaultEngine()
-    rememberConnection(config)
     return { ...config, ...(cwd ? { cwd } : {}), engine }
   }
 
@@ -341,8 +336,6 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       const manager = requireTabs()
       const cwd = config.cwd || ctx.getUserCwd()
       if (cwd) resumeConfig.cwd = cwd
-      // Saved labels are scoped to the selected account.
-      rememberConnection(config)
       resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions()
         .find((session) => session.conversationId === config.conversationId)?.label
       return manager.resumeSession(resumeConfig, id ? { id } : {})

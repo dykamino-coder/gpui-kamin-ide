@@ -1,6 +1,6 @@
 // SessionLink on its own: the parts a host relies on beyond BridgeSession.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { SessionLink, sessionEndpoint, webSocketFactory, type LinkHost, type WebSocketLike } from '../index.js'
+import { RECONNECT_FIRST_MS, SessionLink, sessionEndpoint, webSocketFactory, type LinkHost, type WebSocketLike } from '../host.js'
 import { fakeSockets, type FakeSocket } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
@@ -96,6 +96,7 @@ it('a lost frame closes the socket once per window and is logged without its con
 })
 
 it('a socket that cannot be created is reported and retried', () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0) // no jitter: the whole first step
   const calls: string[] = []
   const l = new SessionLink(
     () => {
@@ -116,8 +117,8 @@ it('a socket that cannot be created is reported and retried', () => {
     },
   )
   l.connect('ws://x')
-  vi.advanceTimersByTime(1000)
-  expect(calls).toEqual(['unreachable', 'retry in 1000', 'redial'])
+  vi.advanceTimersByTime(RECONNECT_FIRST_MS)
+  expect(calls).toEqual(['unreachable', `retry in ${RECONNECT_FIRST_MS}`, 'redial'])
 })
 
 it('the standard WebSocket adapter decodes binary frames and keeps close codes a page may send', () => {
