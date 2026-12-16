@@ -21,7 +21,7 @@ import {
 import type { UserConfigRoots } from './user-config-snapshot'
 import type { PtySession } from '../types/pty'
 import type { SessionConfig } from '../types/pty'
-import { getProjectSyncDir, syncTurnedOff } from '../sync/storage'
+import { projectSnapshotMissing } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
 import { antigravitySubagents } from './antigravity-steps'
@@ -34,8 +34,7 @@ export function assertAntigravitySnapshot(config: SessionConfig): void {
     config.bearerHash &&
     config.cwd &&
     config.codexHookProtocol === 1 &&
-    !fs.existsSync(path.join(getProjectSyncDir(config.bearerHash, config.cwd), 'plugins.json')) &&
-    !syncTurnedOff(config.bearerHash)
+    projectSnapshotMissing(config.bearerHash, config.cwd, 'plugins.json')
   )
     throw new EngineConfigurationError(
       'Current project configuration snapshot is missing; synchronize this project before starting Antigravity',
