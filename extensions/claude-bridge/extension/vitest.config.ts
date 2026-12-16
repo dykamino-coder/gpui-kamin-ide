@@ -21,7 +21,7 @@ export default {
   },
   test: {
     // The client library's own suite runs here: this host is its first consumer.
-    include: ['src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts'],
+    include: ['build-packages.test.mjs', 'src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',
   },
