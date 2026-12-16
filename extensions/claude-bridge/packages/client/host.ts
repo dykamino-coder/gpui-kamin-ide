@@ -1,0 +1,8 @@
+// @kamin/bridge-client/host — the host-side pieces of a tab (KaminIDE's connection
+// manager): its tool calls, questions, Commands view and conversation deletion.
+// A host gives each its ports; none imports anything of an application.
+export { TabMcpCalls, RECENT_CALL_MS } from './host/mcp-calls.js'
+export type { McpCall, McpCallsPort, McpEnding, McpExecutor, McpOutcome, McpResults, McpTransport } from './host/mcp-types.js'
+export { TabElicitations, type ElicitationAction, type ElicitationPort } from './host/elicitations.js'
+export { TabCommands, sameData, type CommandRow, type CommandSnapshotOf, type LocalShells } from './host/commands.js'
+export { ConversationDeletion, DELETION_TIMEOUT_MS, type DeletionResult } from './host/deletion.js'

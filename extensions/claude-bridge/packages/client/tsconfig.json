@@ -15,8 +15,9 @@
     "skipLibCheck": true,
     "paths": {
       "@kamin/bridge-client": ["./index.ts"],
+      "@kamin/bridge-client/host": ["./host.ts"],
       "@kamin/bridge-submissions": ["../submission-contract/index.ts"]
     }
   },
-  "files": ["index.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"]
+  "files": ["index.ts", "host.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"]
 }

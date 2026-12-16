@@ -5,6 +5,7 @@
   "description": "Client core of the Kamin Bridge session protocol: transport, session start, send, receipts and reconnect. No IDE, DOM or Node built-ins.",
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./host": "./host.ts"
   }
 }

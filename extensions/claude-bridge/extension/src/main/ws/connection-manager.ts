@@ -20,6 +20,15 @@ import {
   sessionEndpoint,
   sessionStartFrame,
 } from '@kamin/bridge-client'
+import {
+  ConversationDeletion,
+  DELETION_TIMEOUT_MS,
+  TabElicitations,
+  TabMcpCalls,
+  type DeletionResult,
+  type McpCallsPort,
+  type McpEnding,
+} from '@kamin/bridge-client/host'
 import { socketError } from './transport-error'
 import { relayQuestions, sessionSocket } from './session-socket'
 import { FrameIdentity } from './frame-identity'
@@ -46,8 +55,8 @@ import { PermissionManager } from '../mcp/permission-manager'
 import type { HostToolCatalog } from '../mcp/host-declaration'
 import { JsonlBatcher, MAX_ENTRIES_PER_IPC } from './jsonl-batcher'
 import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell'
-import { cancelMcpCall, type PendingMcpExecution, type PendingPermissionDecision } from './mcp-call-pipeline'
-import { MCP_RESULT_LIMITS, McpResultOutbox } from './mcp-result-outbox'
+import type { PendingMcpExecution } from './mcp-call-pipeline'
+import { MCP_RESULT_LIMITS, McpResultOutbox, type McpOutcome } from './mcp-result-outbox'
 import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
@@ -103,12 +112,7 @@ const CONNECTION_AUTHORITY_GENERATION =
   Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0
 let lastConnectionAuthoritySequence = 0
 
-/** The server's outcome of a conversation deletion. */
-export interface DeletionResult {
-  ok: boolean
-  error?: string
-}
-const DELETION_TIMEOUT_MS = 60_000
+export type { DeletionResult } from '@kamin/bridge-client/host'
 
 export class ConnectionManager {
   private readonly frameIdentity = new FrameIdentity()
@@ -219,7 +223,6 @@ export class ConnectionManager {
   private config: ConnectionConfig
   private window: BrowserWindow
 
-  private executorAnnouncement: Promise<void> | undefined
   // The identity state lives in `identity`; these accessors keep the names the
   // rest of this class and its tests use.
   private get conversationId(): string | null {
@@ -242,26 +245,53 @@ export class ConnectionManager {
   }
   private readonly resync = new ReconnectResync()
 
-  private readonly recentMcpCalls = new Map<string, number>()
   private todos = new SessionTodos()
-  private mcpSessionId: string | null = null
-  private mcpTaskOwner: string | undefined
   private sessionEndProtocol = false
   private readonly commands: ClientCommands
+  /** The session's tool calls until each outcome is delivered (@kamin/bridge-client). */
+  private readonly mcp: TabMcpCalls<PendingMcpExecution, McpOutcome, PermissionDecision> = new TabMcpCalls(this.mcpPort())
+  private get pendingMcpCalls() {
+    return this.mcp.calls
+  }
+  private get pendingPermissions() {
+    return this.mcp.permissions
+  }
+  private get mcpSessionId(): string | null {
+    return this.mcp.sessionId
+  }
+  private set mcpSessionId(id: string | null) {
+    this.mcp.sessionId = id
+  }
+  private get mcpTaskOwner(): string | undefined {
+    return this.mcp.owner
+  }
+  private set mcpTaskOwner(owner: string | undefined) {
+    this.mcp.owner = owner
+  }
   private readonly mcpResults = new McpResultOutbox((frame, bytes) => {
     if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes)
       return false
     this.ws.send(frame)
     return true
   })
-
-  // Pending MCP calls (requestId → { toolName, input })
-  private pendingMcpCalls = new Map<string, PendingMcpExecution>()
-
-  // Permission responses waiting to be resolved
-  private pendingPermissions = new Map<string, (decision: PendingPermissionDecision) => void>()
-  /** Elicitations this session asked and the person has not answered yet. */
-  private pendingElicitations = new Set<string>()
+  /** The questions this session asked and the person has not answered yet. */
+  private readonly elicitations = new TabElicitations({
+    send: (frame) => this.trySend(frame),
+    asked: (question) => ConnectionManager.onElicitationRequest?.(this.tabId, question),
+    resolved: (requestId) => {
+      ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+      try {
+        this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+      } catch {
+        // A detached view reconciles its cards on its next catch-up.
+      }
+    },
+    undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation'),
+  })
+  private readonly deletion = new ConversationDeletion({
+    ready: () => this.ws?.readyState === WebSocket.OPEN && this.state.status === 'authenticated',
+    request: (conversationId) => this.sendRaw({ type: 'session:delete-data', conversationId }),
+  })
   /** The server's last usage snapshot: it comes only when the CLI's status
    *  line changes, so a page that reloads gets it from here. */
   private lastUsage: object | undefined
@@ -787,38 +817,49 @@ export class ConnectionManager {
   }
 
   private announceExecutor(): void {
-    if (this.hibernating || this.executorAnnouncement || this.state.status !== 'authenticated' || !this.mcpSessionId || !this.mcpTaskOwner)
-      return
-    const sessionId = this.mcpSessionId
-    const socket = this.ws
-    const owner = this.mcpTaskOwner
-    this.executorAnnouncement = Promise.resolve()
-      .then(() => this.taskExecutor.id())
-      .then(async (executorId) => {
-        if (this.ws === socket && this.mcpSessionId === sessionId && this.state.status === 'authenticated') {
-          this.send({ type: 'mcp:executor-ready', executorId })
-          await this.taskExecutor.reconcile({
-            owner,
-            sessionId,
-            current: () =>
-              this.ws === socket &&
-              this.mcpSessionId === sessionId &&
-              this.mcpTaskOwner === owner &&
-              this.state.status === 'authenticated',
-            send: (frame) => this.send(frame),
-            deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome),
-          })
-        }
-      })
-      .catch((error) => {
-        console.warn('[Bridge] MCP executor journal unavailable; heartbeat will retry', error)
-        this.reportMcpDeliveryFailure()
-      })
-      .finally(() => {
-        this.executorAnnouncement = undefined
-      })
+    this.mcp.announce()
   }
 
+  /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */
+  private mcpPort(): McpCallsPort<PendingMcpExecution, McpOutcome> {
+    const manager = this
+    const activity = (requestId: string, call: PendingMcpExecution, ending: McpEnding<McpOutcome>) =>
+      this.window.webContents.send('mcp-activity', this.tabId, {
+        requestId,
+        toolName: call.toolName,
+        input: call.input,
+        timestamp: Date.now(),
+        ...('type' in ending ? outcomeActivity(ending) : ending),
+      })
+    return {
+      send: (frame) => this.send(frame as ClientMessage),
+      sendNow: (frame) => {
+        if (!this.ws || this.ws.readyState !== 1) return false
+        this.ws.send(JSON.stringify(frame))
+        return true
+      },
+      socket: () => this.ws,
+      authenticated: () => this.state.status === 'authenticated',
+      hibernating: () => this.hibernating,
+      get results() {
+        return manager.mcpResults
+      },
+      executor: () => this.taskExecutor,
+      existingExecutor: () => this.executor,
+      announce: () => this.announceExecutor(),
+      run: (offer) => runMcpCall(this.mcpCallCtx(), offer as Parameters<typeof runMcpCall>[1]),
+      activity,
+      deliveryFailed: () => this.reportMcpDeliveryFailure(),
+      nextSession: () => {
+        this.todos = this.todos.nextSession()
+      },
+      shells: {
+        snapshot: (owner) => backgroundShellSnapshot(this.tabId, owner),
+        stop: (owner, id) => void stopBackgroundShellForOwner(this.tabId, owner, id),
+      },
+      warn: (message, error) => console.warn(message, error),
+    }
+  }
   /** Manual reconnect: a live session first hands off its queued messages. */
   reconnect(): void {
     this.core.reconnect()
@@ -875,15 +916,11 @@ export class ConnectionManager {
     // finished» стрелял для уже закрытого таба (аудит #70 C14).
     if (terminal) this.idleTracker.dispose()
 
-    this.mcpResults.detach()
     if (terminal) {
       disposeBackgroundShells(this.tabId)
-      this.mcpResults.dispose()
       this.todos = this.todos.nextSession()
-      this.mcpSessionId = null
-      this.recentMcpCalls.clear()
-      for (const id of this.pendingMcpCalls.keys()) this.abandonMcpCall(id)
     }
+    this.mcp.detached(terminal)
     // Счётчик попыток здесь НЕ сбрасывается: connect() при живом сокете
     // зовёт disconnect(), и сброс превращал backoff в вечный 1-секундный
     // цикл при «CLI умирает сразу после спавна». Сброс делают stability-
@@ -987,47 +1024,16 @@ export class ConnectionManager {
   }
 
   hasPendingPermission(requestId: string): boolean { return this.pendingPermissions.has(requestId) }
-  hasPendingElicitation(requestId: string): boolean { return this.pendingElicitations.has(requestId) }
+  hasPendingElicitation(requestId: string): boolean { return this.elicitations.has(requestId) }
 
   hasPendingMcp(requestId: string): boolean { return this.pendingMcpCalls.has(requestId) }
 
-  // Legacy clients can settle an outstanding question. Once approved, only
-  // the executor may report what actually happened, including during ack wait.
-  private claimRendererReply(id: string): boolean {
-    const call = this.pendingMcpCalls.get(id)
-    const resolve = this.pendingPermissions.get(id)
-    if (!call || call.rendererSettled || call.executorId || call.taskOwner || call.preparation ||
-        (call.controller && (!resolve || call.controller.signal.aborted))) return false
-    call.rendererSettled = true
-    resolve?.('cancelled')
-    return this.pendingMcpCalls.get(id) === call
-  }
-
   respondMcp(requestId: string, result: unknown): void {
-    if (this.claimRendererReply(requestId)) void this.deliverMcpResult({ type: 'mcp:response', requestId, result })
+    if (this.mcp.claimRendererReply(requestId)) void this.mcp.deliver({ type: 'mcp:response', requestId, result })
   }
 
   denyMcp(requestId: string, reason: string): void {
-    if (this.claimRendererReply(requestId)) void this.deliverMcpResult({ type: 'mcp:denied', requestId, reason })
-  }
-
-  /** A server session that ended cannot acknowledge its pending calls. */
-  private abandonMcpCall(requestId: string): void {
-    const call = this.pendingMcpCalls.get(requestId)
-    if (!call) return
-    call.controller?.abort()
-    this.pendingPermissions.get(requestId)?.('cancelled')
-    // The executor must still save the actual outcome after its process exits.
-    if (call.executorId) return
-    this.pendingMcpCalls.delete(requestId)
-    this.window.webContents.send('mcp-activity', this.tabId, {
-      requestId,
-      toolName: call.toolName,
-      input: call.input,
-      timestamp: Date.now(),
-      status: 'denied',
-      result: 'MCP call cancelled: session ended',
-    })
+    if (this.mcp.claimRendererReply(requestId)) void this.mcp.deliver({ type: 'mcp:denied', requestId, reason })
   }
 
   private reportMcpDeliveryFailure(): void {
@@ -1038,64 +1044,14 @@ export class ConnectionManager {
     )
   }
 
-  private async deliverMcpResult(
-    outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>,
-  ): Promise<void> {
-    const call = this.pendingMcpCalls.get(outcome.requestId)
-    if (!call) return
-    try {
-      outcome = await this.queueMcpResult(outcome)
-      if (this.pendingMcpCalls.get(outcome.requestId) !== call) return
-      this.window.webContents.send('mcp-activity', this.tabId, {
-        requestId: outcome.requestId,
-        toolName: call.toolName,
-        input: call.input,
-        timestamp: Date.now(),
-        ...outcomeActivity(outcome),
-      })
-    } catch (error) {
-      if (this.pendingMcpCalls.get(outcome.requestId) !== call) return
-      this.reportMcpDeliveryFailure()
-      this.window.webContents.send('mcp-activity', this.tabId, {
-        requestId: outcome.requestId,
-        toolName: call.toolName,
-        input: call.input,
-        timestamp: Date.now(),
-        status: 'failed',
-        result: `Delivery failed: ${String(error)}`,
-      })
-    } finally {
-      if (this.pendingMcpCalls.get(outcome.requestId) === call) this.pendingMcpCalls.delete(outcome.requestId)
-    }
-  }
-
   private executor?: McpTaskExecutor
   private get taskExecutor(): McpTaskExecutor {
     return (this.executor ??= new McpTaskExecutor(mcpExecutorJournal()))
   }
 
-  private async queueMcpResult(
-    outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>,
-  ): Promise<typeof outcome> {
-    const call = this.pendingMcpCalls.get(outcome.requestId)
-    // Cold native resume reads attachments before a server session exists.
-    // This request belongs to this socket, never to the task outbox.
-    if (call?.preparation && call.toolName === 'Read' && !call.executorId) {
-      if (!this.ws || this.ws.readyState !== 1) throw new Error('Workspace disconnected during resume')
-      this.ws.send(JSON.stringify(outcome))
-      return outcome
-    }
-    outcome = {
-      ...outcome,
-      taskOwner: call?.taskOwner,
-      executorId: call?.executorId,
-    }
-    if (outcome.executorId) outcome = await this.taskExecutor.complete(outcome)
-    if (outcome.executorId && (!this.mcpSessionId || outcome.taskOwner !== this.mcpTaskOwner)) return outcome
-    if (!this.mcpSessionId) throw new Error('MCP server session ended')
-    return this.mcpResults.deliver(this.mcpSessionId, outcome)
+  private queueMcpResult(outcome: McpOutcome): Promise<McpOutcome> {
+    return this.mcp.queue(outcome)
   }
-
   /** Paint the chat from the LOCAL copy, before the network is involved at all.
    *  Hold the same mirror through both reads, even across a session switch.
    *
@@ -1306,41 +1262,15 @@ export class ConnectionManager {
     }
   }
 
-  /** The question ended without an answer from this chat: its card goes. */
-  private settleHeldElicitation(requestId: string): void {
-    // An answer from this chat settled it already.
-    if (!this.pendingElicitations.delete(requestId)) return
-    ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
-    try {
-      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
-    } catch {
-      // A detached view drops the card on its next catch-up.
-    }
-  }
-
-  /** Send an elicitation response back to the server — only for a request
-   *  this session asked ('unknown' otherwise). An answer the socket cannot
-   *  carry now keeps the request open and offers its card again. */
+  /** Answer a question this session asked ('unknown' otherwise); an answer the
+   *  socket cannot carry now keeps it open and offers its card again. */
   respondElicitation(
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
   ): 'answered' | 'unknown' | 'undelivered' {
-    if (!this.pendingElicitations.has(requestId)) return 'unknown'
-    if (!this.trySend({ type: 'elicitation:response', requestId, action, content })) {
-      publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation')
-      return 'undelivered'
-    }
-    this.pendingElicitations.delete(requestId)
-    ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
-    try {
-      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
-    } catch {
-      // A detached view reconciles its cards on the next workspace snapshot.
-    }
-    return 'answered'
+    return this.elicitations.respond(requestId, action, content)
   }
-
   // This tab's latest explicit pick until launch confirms it or a live socket accepts it.
   private unsentEffort?: string
 
@@ -1596,21 +1526,7 @@ export class ConnectionManager {
   // ─── Private ────────────────────────────────────────────
 
   commandAction(action: 'list' | 'stop' | 'output' | 'clear', id = ''): void {
-    if (action === 'list') {
-      // `id === 'refresh'`: the view just mounted and needs the snapshot even
-      // when nothing changed. Otherwise only changes are published.
-      const sessionId = this.state.sessionId ?? ''
-      this.commands.list(sessionId, id === 'refresh')
-      if (this.commands.needsServerList(sessionId)) this.send({ type: 'commands:list' })
-    } else if (action === 'clear') {
-      this.commands.clear()
-      this.commands.list(this.state.sessionId ?? '')
-      this.send({ type: 'commands:clear' })
-    } else if (!this.commands.localAction(action, id))
-      this.send({
-        type: action === 'stop' ? 'commands:stop' : 'commands:output',
-        id,
-      })
+    this.commands.action(action, id, this.state.sessionId ?? '', (frame) => this.send(frame as ClientMessage))
   }
 
 
@@ -1642,120 +1558,7 @@ export class ConnectionManager {
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
-    if (msg.type === 'commands:request') {
-      this.send({
-        type: 'commands:report',
-        report: {
-          calls: [...this.pendingMcpCalls]
-            .filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner)
-            .slice(0, 128)
-            .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
-          shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner),
-        },
-      })
-      return
-    }
-    if (msg.type === 'commands:stop-shell') {
-      if (msg.owner === this.mcpTaskOwner) void stopBackgroundShellForOwner(this.tabId, this.mcpTaskOwner, msg.id)
-      return
-    }
-    if (msg.type === 'commands:snapshot') {
-      if (msg.snapshot.sessionId === this.state.sessionId) this.commands.receive(msg.snapshot)
-      return
-    }
-    if (msg.type === 'commands:output') {
-      this.window.webContents.send(msg.type, this.tabId, {
-        id: msg.id,
-        output: msg.output,
-      })
-      return
-    }
-    if (msg.type === 'mcp:todo-result') {
-      this.pendingMcpCalls.get(msg.requestId)?.finishTaskHook?.(msg.allowed, msg.reason)
-      return
-    }
-    if (msg.type === 'mcp:permission-result') {
-      this.pendingMcpCalls.get(msg.requestId)?.finishPermissionHook?.(msg.ask, msg.reason)
-      return
-    }
-    if (msg.type === 'mcp:cancel') {
-      if (msg.taskOwner === this.mcpTaskOwner && msg.taskOwner) this.executor?.cancel(msg.taskOwner, msg.requestId)
-      cancelMcpCall(this.mcpCallCtx(), msg.requestId, msg.taskOwner)
-      return
-    }
-    if (msg.type === 'mcp:call' || msg.type === 'mcp:task-status') {
-      if (msg.executorId) {
-        const sessionId = this.mcpSessionId
-        const owner = this.mcpTaskOwner
-        const socket = this.ws
-        if (!sessionId) return
-        const transport = {
-          owner,
-          sessionId,
-          current: () =>
-            this.ws === socket &&
-            this.mcpSessionId === sessionId &&
-            this.mcpTaskOwner === owner &&
-            this.state.status === 'authenticated',
-          send: (frame: ClientMessage) => this.send(frame),
-          deliver: (outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>) =>
-            this.mcpResults.deliver(sessionId, outcome),
-        }
-        void (
-          msg.type === 'mcp:task-status'
-            ? this.taskExecutor.status(msg, transport)
-            : this.taskExecutor.offer(msg, {
-                ...transport,
-                execute: (offer) => runMcpCall(this.mcpCallCtx(), offer),
-              })
-        ).catch((error) => {
-          console.warn('[Bridge] Durable MCP offer/outcome will be retried', error)
-          this.reportMcpDeliveryFailure()
-        })
-        return
-      }
-      for (const [id, expires] of this.recentMcpCalls) {
-        if (Date.now() >= expires) this.recentMcpCalls.delete(id)
-      }
-      if (this.pendingMcpCalls.has(msg.requestId) || this.recentMcpCalls.has(msg.requestId)) return
-      this.recentMcpCalls.set(msg.requestId, Date.now() + 120_000)
-      if (this.recentMcpCalls.size > 4096) this.recentMcpCalls.delete(this.recentMcpCalls.keys().next().value!)
-    }
-    if (msg.type === 'mcp:receipt-ack') {
-      if (msg.sessionId === this.mcpSessionId)
-        void this.taskExecutor
-          .release(msg, this.mcpTaskOwner)
-          .catch((error) => console.warn('[Bridge] MCP receipt cleanup failed; announcement will retry', error))
-      return
-    }
-    if (msg.type === 'mcp:result-ack') {
-      if (msg.sessionId === this.mcpSessionId && this.pendingMcpCalls.has(msg.requestId)) {
-        this.recentMcpCalls.set(msg.requestId, Date.now() + 120_000)
-      }
-      if (msg.executorId && msg.sessionId === this.mcpSessionId) {
-        const socket = this.ws
-        const owner = this.mcpTaskOwner
-        // Keep retransmitting the outcome until its local acknowledgement is
-        // durable too. Otherwise a failed write leaves an uncollectable result.
-        void this.taskExecutor
-          .acknowledge(msg, owner)
-          .then((accepted) => {
-            if (!accepted) return
-            this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
-            if (msg.accepted && msg.taskOwner === owner && this.ws === socket && this.mcpSessionId === msg.sessionId)
-              this.send({
-                type: 'mcp:receipt',
-                sessionId: msg.sessionId,
-                requestId: msg.requestId,
-                taskOwner: msg.taskOwner!,
-                executorId: msg.executorId!,
-                state: 'acknowledged',
-              })
-          })
-          .catch((error) => console.warn('[Bridge] MCP receipt acknowledgement will be retried', error))
-      } else this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
-      return
-    }
+    if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
     handleServerMessage(msg, {
       window: this.window,
       tabId: this.tabId,
@@ -1869,7 +1672,7 @@ export class ConnectionManager {
         // Only the session that asked a question can take its answer: a new
         // one (a replaced server, an ended session) withdraws the old cards.
         // A reattach keeps them; the server offers its open ones again.
-        if (!this.core.sameSession()) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId)
+        if (!this.core.sameSession()) this.elicitations.withdrawAll()
         this.core.reattached(() => {
           if (this.selectedSubagent) this.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
         })
@@ -1878,11 +1681,8 @@ export class ConnectionManager {
       noteUsage: (usage) => {
         this.lastUsage = usage
       },
-      notifyElicitationRequest: (p) => {
-        this.pendingElicitations.add(p.requestId)
-        ConnectionManager.onElicitationRequest?.(this.tabId, p)
-      },
-      settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
+      notifyElicitationRequest: (p) => this.elicitations.asked(p),
+      settleElicitation: (requestId) => this.elicitations.settle(requestId),
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id, continues) => ConnectionManager.onConversationId?.(this.tabId, id, continues),
       noteClaudePermissions: (value, id) => {
@@ -1933,18 +1733,7 @@ export class ConnectionManager {
       noteEngines: (engines) => {
         if (engines.length) ConnectionManager.engines = engines
       },
-      settleDeletion: (id, ok, error) => {
-        const settle = this.pendingDeletions.get(id)
-        this.pendingDeletions.delete(id)
-        settle?.(
-          ok
-            ? { ok }
-            : {
-                ok,
-                error: error ?? 'The server could not delete this conversation.',
-              },
-        )
-      },
+      settleDeletion: (id, ok, error) => this.deletion.settle(id, ok, error),
       noteSessionEngine: (engine, model) => {
         // A reconnect can replace a lost switch receipt. The old CLI's
         // session:started during startup cannot confirm or reject a switch.
@@ -2015,7 +1804,7 @@ export class ConnectionManager {
       pendingPermissions: this.pendingPermissions,
       permissionMode: () => this.permissionMode,
       permissionManager: this.permissionManager,
-      denyMcp: (requestId, reason) => void this.deliverMcpResult({ type: 'mcp:denied', requestId, reason }),
+      denyMcp: (requestId, reason) => void this.mcp.deliver({ type: 'mcp:denied', requestId, reason }),
     }
   }
 
@@ -2030,37 +1819,9 @@ export class ConnectionManager {
     return this.core.send(msg)
   }
 
-  private pendingDeletions = new Map<string, (result: DeletionResult) => void>()
-
-  /** Deletes a conversation's server data and waits for the server's outcome
-   *  (session:delete-result). A server without the reply, or none at all
-   *  within the limit, is reported as unknown, never as success. */
+  /** Deletes a conversation's server data and waits for the server's outcome; unknown, never success, without one. */
   deleteConversationData(conversationId: string, timeoutMs = DELETION_TIMEOUT_MS): Promise<DeletionResult> {
-    if (this.ws?.readyState !== WebSocket.OPEN || this.state.status !== 'authenticated')
-      return Promise.resolve({
-        ok: false,
-        error: 'Bridge is not connected; the conversation was not deleted.',
-      })
-    this.pendingDeletions.get(conversationId)?.({
-      ok: false,
-      error: 'A newer deletion of this conversation replaced this one.',
-    })
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        if (this.pendingDeletions.get(conversationId) !== finish) return
-        this.pendingDeletions.delete(conversationId)
-        resolve({
-          ok: false,
-          error: 'The server did not confirm the deletion; check the conversation and try again.',
-        })
-      }, timeoutMs)
-      const finish = (result: DeletionResult) => {
-        clearTimeout(timer)
-        resolve(result)
-      }
-      this.pendingDeletions.set(conversationId, finish)
-      this.sendRaw({ type: 'session:delete-data', conversationId })
-    })
+    return this.deletion.delete(conversationId, timeoutMs)
   }
 
   /** Send a raw JSON message (for server commands like session:delete-data) */
@@ -2076,30 +1837,10 @@ export class ConnectionManager {
     this.stateRevision++
     if (state.status === 'authenticated') {
       this.link.confirmed()
-      if (state.sessionId) {
-        if (this.mcpSessionId && this.mcpSessionId !== state.sessionId) {
-          for (const [id, call] of this.pendingMcpCalls) {
-            if (!call.taskOwner || call.taskOwner !== this.mcpTaskOwner) {
-              this.abandonMcpCall(id)
-            }
-          }
-          this.todos = this.todos.nextSession()
-          this.recentMcpCalls.clear()
-        }
-        this.mcpSessionId = state.sessionId
-        this.mcpResults.attach(state.sessionId, this.mcpTaskOwner)
-        this.announceExecutor()
-      }
+      if (state.sessionId) this.mcp.confirmed(state.sessionId)
     } else {
-      this.mcpResults.detach()
       this.commands.reset()
-      // Both an explicit disconnect and transport loss cancel unanswered asks.
-      // Reattach may deliver the denial, but cannot reopen the old approval.
-      for (const call of this.pendingMcpCalls.values()) {
-        call.finishPermissionHook?.(false, 'Permission request disconnected')
-        call.finishTaskHook?.(false, 'Permission request disconnected')
-      }
-      for (const resolve of this.pendingPermissions.values()) resolve('disconnected')
+      this.mcp.lost()
     }
     this.publishState()
   }

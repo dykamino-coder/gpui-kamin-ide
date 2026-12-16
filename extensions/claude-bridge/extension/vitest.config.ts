@@ -12,6 +12,8 @@ export default {
       '@kamin/bridge-elicitation': path.resolve(dir, '../packages/elicitation-contract/index.ts'),
       '@kamin/bridge-submissions/fixtures': fileURLToPath(new URL('../packages/submission-contract/fixtures.ts', import.meta.url)),
       '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
+      // The sub-entry first: an alias also matches its key followed by a path.
+      '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host.ts', import.meta.url)),
       '@kamin/bridge-client': fileURLToPath(new URL('../packages/client/index.ts', import.meta.url)),
     },
   },
