@@ -1,4 +1,4 @@
-// ============================================================================
+import { nativePermissionModes } from './native-permission-modes'
 // Claude engine driver: Claude Code CLI in a PTY.
 //
 // Everything that starts the CLI lives here: the resumed chat's model and
@@ -74,7 +74,7 @@ export const claudeDriver: EngineDriver = {
   id: 'claude',
   firstPrompt: null, // its hand-off is bounded by the delivery receipt (cli-submissions.ts)
   modelSwitch: claudeModelSwitch,
-  permissionModeChange: 'native',
+  permissionModes: nativePermissionModes,
   inputGrammar: claudeInputGrammar,
   terminalCommands: {
     resume: 'resume',

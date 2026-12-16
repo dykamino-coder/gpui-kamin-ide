@@ -1,3 +1,4 @@
+import { changePermissionMode } from './permission-mode-change'
 import type { SocketContext } from './session-ws-context'
 import { dispatchSocketMessage } from './session-ws-dispatch'
 import { sleepAction, URGENT_WAKE } from './session-ws-policy'
@@ -18,30 +19,18 @@ import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { registerWsRoute } from '../server/ws'
 import type { PtySession, SessionConfig } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
-import { changeClaudeModeInPlace } from './claude-mode-switch'
-import {
-  bypassBeforePlan,
-  flushedPristineTranscript,
-  isClaudeMode,
-  observedClaudeMode,
-  permissionChangeBlocker,
-  pristineClaudeChatId,
-  publishClaudePermissions,
-  retainClaudeMode,
-} from './claude-permissions'
+import { flushedPristineTranscript, publishClaudePermissions } from './claude-permissions'
 import { runningShellCount } from './commands'
 import { engineDriver } from './engine-drivers'
 import { mcpTasks } from './mcp-tasks'
 import { OpeningAgentPreview } from './opening-agent-preview'
-import { engineModeChangeBlocker, retainEngineMode, selectedEngineMode } from './permission-modes'
-import { settlePlanApproval } from './plan-approval'
 import { sessionCliControl } from './session-cli-control'
 import { codexBinding } from './session-codex'
 import { isDisposableUnattached } from './session-disposable'
 import { sendActionError, sendSessionError } from './session-error'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
 import { inputBudget } from './session-input-budget'
-import { isTerminalResponseInput, notifyAfterPreparation } from './session-input-coordinator'
+import { isTerminalResponseInput } from './session-input-coordinator'
 import { resendSessionTitle, sendToClient } from './session-io'
 import {
   createSession,
@@ -717,96 +706,22 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           })
           return
         }
-        // The driver declares how its engine changes modes; an engine without
-        // a declared change, or launch modes it never received, is answered
-        // explicitly instead of falling into another engine's rules.
-        const change = engineDriver(engineOrLegacy(session.engine)).permissionModeChange
-        if (change === 'launch' ? !session.permissionModes : change !== 'native') {
-          sendToClient(ws, {
-            type: 'session:claude-permissions',
-            sessionId: id,
-            available: [],
-            reason: 'This engine has no permission modes to change from the chat.',
-          })
-          return
-        }
-        // A mode picked while a plan waits for approval approves it, leaving
-        // Plan for that mode (plan-approval.ts): the engine is busy with the
-        // plan and could not change its mode otherwise.
-        if (
-          typeof msg.mode === 'string' &&
-          msg.mode !== 'plan' &&
-          settlePlanApproval(session, { action: 'accept', content: { mode: msg.mode } })
-        ) {
-          publishClaudePermissions(session)
-          return
-        }
-        // Launch modes: a launch setting, applied by restarting the engine on
-        // its conversation (permission-modes.ts).
-        if (change === 'launch' && session.permissionModes) {
-          const mode = typeof msg.mode === 'string' ? msg.mode : ''
-          const reason = engineModeChangeBlocker(session, mode)
-          if (reason) {
-            publishClaudePermissions(session, reason)
-            // The startup command can own an apparently idle prompt. Report the
-            // current mode once it releases input. Only the client knows whether
-            // the user still wants to change it.
-            if (session.permissionModes.includes(mode)) {
-              notifyAfterPreparation(session, () => {
-                if (session.ws !== ws || sessionWsMap.get(id) !== ws || getSession(id) !== session) return
-                if (!asleep && !startup && !engineSwitch && !engineModeChangeBlocker(session, mode))
-                  publishClaudePermissions(session)
-              })
+        await changePermissionMode(session, msg.mode, {
+          isCurrent: () =>
+            session.ws === ws &&
+            sessionWsMap.get(id) === ws &&
+            getSession(id) === session &&
+            !asleep &&
+            !startup &&
+            !engineSwitch,
+          restart: async () => {
+            if (!hibernate()) {
+              publishClaudePermissions(session, 'The chat changed before it could restart.')
+              return
             }
-            return
-          }
-          if (selectedEngineMode(session) === mode) {
-            publishClaudePermissions(session)
-            return
-          }
-          try {
-            retainEngineMode(session, mode)
-          } catch {
-            publishClaudePermissions(session, 'The mode could not be saved.')
-            return
-          }
-          session.launchConfig = { ...session.launchConfig, permissionMode: mode }
-          publishClaudePermissions(session)
-          if (!hibernate()) {
-            publishClaudePermissions(session, 'The chat changed before it could restart.')
-            return
-          }
-          await wake(true)
-          return
-        }
-        if (!isClaudeMode(msg.mode))
-          return publishClaudePermissions(session, 'Select the requested mode in the native Console.')
-        // In the running CLI when its own mode cycle reaches the pick
-        // (claude-mode-switch.ts); otherwise a restart on its conversation.
-        if (await changeClaudeModeInPlace(session, msg.mode)) return
-        const pristineId = pristineClaudeChatId(session)
-        const reason = permissionChangeBlocker(session, pristineId)
-        if (reason) return publishClaudePermissions(session, reason)
-        try {
-          retainClaudeMode(session, msg.mode)
-          session.launchConfig = {
-            ...session.launchConfig,
-            claudePermissionMode: msg.mode,
-            claudeBypassBeforePlan: bypassBeforePlan(session, msg.mode),
-            pristineClaudeId: pristineId,
-          }
-          publishClaudePermissions(session)
-          if (observedClaudeMode(session) === msg.mode) return
-          // No await between admission and stopping the idle terminal. The normal
-          // wake path owns the old process, socket, transcript and queued input.
-          if (!hibernate()) {
-            publishClaudePermissions(session, 'The chat changed before it could restart.')
-            return
-          }
-          await wake(true)
-        } catch {
-          publishClaudePermissions(session, 'The mode could not be saved. Reconnect using the native Console.')
-        }
+            await wake(true)
+          },
+        })
         return
       }
       if (asleep) {

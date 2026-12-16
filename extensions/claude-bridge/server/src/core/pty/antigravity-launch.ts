@@ -1,3 +1,4 @@
+import { launchPermissionModes } from './launch-permission-modes'
 // Интерактивный agy: https://antigravity.google/docs/cli-reference
 // Живой поток и история пока из хвоста журнала: транспорт модели/CA не установлены.
 // Дом CLI общий на сервер (antigravity-home.ts); сессионное — в каталоге сессии.
@@ -219,7 +220,7 @@ export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
   firstPrompt: antigravityFirstPrompt,
   modelSwitch: antigravityModelSwitch,
-  permissionModeChange: 'launch',
+  permissionModes: launchPermissionModes,
   inputGrammar: antigravityInputGrammar,
   async planModeGateway(session, mode, signal) {
     const control = nativeModes.get(session)
