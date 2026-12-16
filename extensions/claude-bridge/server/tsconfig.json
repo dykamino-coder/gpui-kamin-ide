@@ -16,7 +16,13 @@
     "noImplicitOverride": true,
     "noUnusedLocals": true,
     "noUnusedParameters": false,
-    "noPropertyAccessFromIndexSignature": false
+    "noPropertyAccessFromIndexSignature": false,
+    // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+    "paths": {
+      "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"],
+      "@kamin/bridge-client": ["../packages/client/index.ts"]
+    }
   },
   "include": ["src/**/*", "bin/**/*"],
   "exclude": ["node_modules", "dist", "src/ui", "src/cli-mod/tests", "src/cli-mod/.claude-plugin/types"]

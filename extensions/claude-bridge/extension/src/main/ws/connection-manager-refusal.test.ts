@@ -3,12 +3,12 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import {
-  ConnectionManager,
   SESSION_LIMIT_CLOSE_CODE,
   SESSION_TAKEN_CLOSE_CODE,
   SESSION_TAKEN_NOTICE,
   stickyRefusal,
-} from './connection-manager'
+} from '@kamin/bridge-client'
+import { ConnectionManager } from './connection-manager'
 
 // BR-05B: a tab refused at the per-token session limit kept retrying with only
 // "Reconnecting... (attempt N)": the 4002 reason was overwritten by the next state.
@@ -29,7 +29,7 @@ function fixture() {
 /** The socket `close` handler's two steps for a refused tab. */
 function refusedClose(internal: any): void {
   internal.setState({ status: 'disconnected', error: 'Connection closed: 4002 Max sessions reached', closeCode: SESSION_LIMIT_CLOSE_CODE })
-  internal.scheduleReconnect()
+  internal.link.scheduleReconnect()
 }
 
 it('keeps the session-limit refusal on the tab through the reconnect states', () => {
@@ -72,7 +72,7 @@ it('keeps the WebSocket close code without publishing the peer message to the UI
 it('names no refusal for other closes', () => {
   const { manager, internal } = fixture()
   internal.setState({ status: 'disconnected', closeCode: 1006 })
-  internal.scheduleReconnect()
+  internal.link.scheduleReconnect()
   expect(manager.getState().refusal).toBeUndefined()
 })
 
@@ -89,7 +89,7 @@ it('holds a refusal the server says would repeat: no new session per retry, the 
   const { manager, internal } = fixture()
   internal.dispatchMessage({ type: 'session:error', error: SIGNED_OUT, fatal: true, retry: false })
   internal.setState({ status: 'disconnected', closeCode: 1011 })
-  internal.scheduleReconnect()
+  internal.link.scheduleReconnect()
   expect(manager.getState()).toMatchObject({ status: 'error', error: SIGNED_OUT })
   vi.advanceTimersByTime(120_000)
   expect(manager.connect).not.toHaveBeenCalled()
@@ -110,12 +110,12 @@ it('uses the latest Bridge refusal and preserves a slot refusal through a transp
   const { manager, internal } = fixture()
   refusedClose(internal)
   internal.setState({ status: 'disconnected', closeCode: 1006 })
-  internal.scheduleReconnect()
+  internal.link.scheduleReconnect()
   expect(manager.getState().refusal).toBe('session-limit')
   internal.setState({ status: 'disconnected', closeCode: 4001, error: 'Invalid token' })
   expect(manager.getState()).toMatchObject({ closeCode: 4001, error: 'Invalid token' })
   expect(manager.getState().refusal).toBeUndefined()
-  internal.scheduleReconnect()
+  internal.link.scheduleReconnect()
   expect(manager.getState().refusal).toBeUndefined()
   refusedClose(internal)
   expect(manager.getState().refusal).toBe('session-limit')

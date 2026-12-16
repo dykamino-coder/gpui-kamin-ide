@@ -1,4 +1,4 @@
-import { endSubmission, obsoleteSubmission, reconcileReturn } from '../../webview/shared/submission-lifecycle.js'
+import { endSubmission, obsoleteSubmission, reconcileReturn } from '@kamin/bridge-submissions'
 import { TranscriptClaims } from './transcript-claims.js'
 import { PendingReturns, type Returned } from './draft-recovery.js'
 import type { ClientFrame, DeliveryScope, HostFrame } from './protocol.js'
@@ -7,9 +7,9 @@ import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, SubmissionWindow, type DraftRef, type Held, type Receipt, type SentDraft, type WindowLimits } from './submission-window.js'
 import { registrySupport } from '../../webview/shared/agent-preferences.js'
 import { QuestionLedger } from '../../webview/shared/question-ledger.js'
-import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
+import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
-import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, mergeFallbackQueue, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
+import { confirmedReceiptIds, LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, retainDeliveryProgress, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 
 function consumeCommitted(receipt: Receipt): void {
   if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
@@ -214,13 +214,13 @@ export class WorkspacePresentation {
       const pending = this.awaitingDisk.get(args[0])
       if (pending?.delete(args[1].id) && pending.size === 0) this.awaitingDisk.delete(args[0])
       const previous = held?.receipt
-      const receipt: Receipt = { ...previous, ...args[1] }
+      const engine = this.engines.get(args[0])
+      const receipt: Receipt = { ...(engine ? { engine } : {}), ...previous, ...args[1] }
       // Late server frames cannot undo a local refusal or replace the original text.
       if (previous?.kept !== undefined && args[1].kept === undefined) return false
       const identity = previous?.text
       if (typeof identity === 'string') receipt.text = identity
-      if (previous?.committed) receipt.committed = true
-      receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, args[1].fallbackQueue)
+      retainDeliveryProgress(previous, receipt)
       consumeCommitted(receipt)
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
@@ -268,21 +268,14 @@ export class WorkspacePresentation {
   private reconcileCommitted(tabId: string, entries: readonly QueueEntry[]): void {
     const waiting = this.submissions.waitingForRows(tabId)
     if (!waiting || !entries.length) return
-    const wanted = new Set<string>()
-    for (const { receipt } of waiting) if (receipt.uuid && !receipt.committed) wanted.add(receipt.uuid)
-    if (!wanted.size) return
-    // Bound scratch space by outstanding submissions, never by transcript size.
-    const found = new Set<string>()
-    for (const { uuid } of entries) {
-      if (uuid && wanted.has(uuid)) found.add(uuid)
-      if (found.size === wanted.size) break
-    }
-    if (!found.size) return
+    const confirmed = confirmedReceiptIds(entries, this.pendingFor(tabId), this.consumedQueueRows.get(tabId))
+    if (!confirmed.size) return
     // Publish in submission order. Settling an earlier item can evict a later one.
     for (const held of this.submissions.of(tabId)) {
       const receipt = held.receipt
-      if (!receipt.uuid || receipt.committed || !found.has(receipt.uuid)) continue
+      if (!confirmed.has(receipt.id)) continue
       if (this.submissions.get(tabId, held.id) !== held) continue
+      this.consumedQueueRows.rememberIdentities(tabId, [`uuid:${receipt.uuid}`])
       receipt.committed = true
       this.changed(held)
     }

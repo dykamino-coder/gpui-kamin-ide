@@ -1,4 +1,4 @@
-import { queueRowIdentity, type QueueEntry } from '../../webview/shared/submission-queue.js'
+import { queueRowIdentity, type QueueEntry } from '@kamin/bridge-submissions'
 
 export const MAX_CLAIM_TABS = 500
 export const MAX_CLAIM_ROWS = 10_000
@@ -30,11 +30,12 @@ export function boundClaims(groups: [string, string[]][]): [string, string[]][] 
 
 export class TranscriptClaims extends Map<string, Set<string>> {
   remember(tab: string, matches: readonly { entry: QueueEntry }[]): void {
+    this.rememberIdentities(tab, matches.map(({ entry }) => queueRowIdentity(entry)))
+  }
+
+  rememberIdentities(tab: string, identities: readonly (string | undefined)[]): void {
     const rows = this.get(tab) ?? new Set<string>()
-    for (const { entry } of matches) {
-      const id = queueRowIdentity(entry)
-      if (id) rows.add(id)
-    }
+    for (const id of identities) if (id) rows.add(id)
     if (rows.size) this.set(tab, rows)
   }
 

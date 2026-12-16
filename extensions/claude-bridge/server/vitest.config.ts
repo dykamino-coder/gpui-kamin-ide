@@ -1,8 +1,19 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { availableParallelism } from 'node:os'
 import './test-support/test-prerequisites.mjs'
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+      '@kamin/bridge-submissions/fixtures': fileURLToPath(
+        new URL('../packages/submission-contract/fixtures.ts', import.meta.url),
+      ),
+      '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
+      '@kamin/bridge-client': fileURLToPath(new URL('../packages/client/index.ts', import.meta.url)),
+    },
+  },
   test: {
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.

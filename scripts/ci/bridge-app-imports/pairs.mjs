@@ -12,6 +12,9 @@ import { Resolver } from "./resolve.mjs";
 
 export const BRIDGE = "extensions/claude-bridge";
 export const PACKAGES = ["server", "extension", "webview", "workspace", "browser-client"];
+// Shared modules every application may import. They import no application:
+// such an import is never a baseline pair, it fails the check outright.
+export const SHARED = "packages";
 export const KINDS = ["runtime", "type-only", "test"];
 export const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
@@ -34,19 +37,22 @@ function provider(file) {
 }
 
 /**
- * @param {{root: string, files: string[], packages?: string[], bridge?: string}} input
+ * @param {{root: string, files: string[], packages?: string[], shared?: string, bridge?: string}} input
  *   `files` are source files relative to `root`/`bridge`, with forward slashes.
+ * @returns `pairs` between applications and `forbidden`: imports of an
+ *   application's file from the shared modules.
  */
-export function collectPairs({ root, files, packages = PACKAGES, bridge = BRIDGE }) {
+export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED, bridge = BRIDGE }) {
   const base = realpathSync.native(path.join(root, bridge));
   const prefix = `${base.replaceAll("\\", "/")}/`;
-  const resolver = new Resolver(packages.map((name) => path.join(base, name)));
+  const resolver = new Resolver([...packages, shared].map((name) => path.join(base, name)));
   const found = new Map();
+  const forbidden = new Map();
   const opaque = [];
   const unresolved = [];
 
   for (const consumer of files.filter((file) => SOURCE.test(file)).sort()) {
-    const from = owner(consumer, packages);
+    const from = owner(consumer, [...packages, shared]);
     if (!from) continue;
     const absolute = path.join(base, consumer);
     const scan = moduleReferences(absolute, readFileSync(absolute, "utf8"),
@@ -63,11 +69,14 @@ export function collectPairs({ root, files, packages = PACKAGES, bridge = BRIDGE
         if (!target.exists) unresolved.push({ consumer, imported });
         const key = `${consumer}\0${imported}`;
         const kind = test ? "test" : reference.typeOnly ? "type-only" : "runtime";
-        if (found.get(key)?.kind !== "runtime") found.set(key, { consumer, imported, kind });
+        const into = from === shared ? forbidden : found;
+        if (into.get(key)?.kind !== "runtime") into.set(key, { consumer, imported, kind });
       }
     }
   }
-  return { pairs: sortPairs([...found.values()]), opaque, unresolved };
+  return {
+    pairs: sortPairs([...found.values()]), forbidden: sortPairs([...forbidden.values()]), opaque, unresolved,
+  };
 }
 
 const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);

@@ -2,7 +2,7 @@
 // (shared/bridge-context.ts): not in the user's row, and not in an answer that
 // quotes the block verbatim (a model asked to repeat its prompt does).
 import type { JsonlEntryData } from '../types/jsonl'
-import { hasBridgeContext, withoutBridgeContext, withoutBridgeContextWhileStreaming } from '../../shared/bridge-context'
+import { hasBridgeContext, withoutBridgeContext, withoutBridgeContextWhileStreaming } from '@kamin/bridge-submissions'
 import { withoutPasteWrapper } from '../../shared/pasted-content'
 
 export { withoutBridgeContext }

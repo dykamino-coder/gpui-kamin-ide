@@ -4,6 +4,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
 
+// The shared Bridge packages (extensions/claude-bridge/packages) are source,
+// not runtime dependencies: bundle them (by name, from files of any
+// application) instead of leaving them to `packages: 'external'`.
+const bridgePackages = {
+  name: 'bridge-packages',
+  setup(builder) {
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions(?:\/fixtures)?$/ }, args => ({
+      path: path.resolve('../packages/submission-contract', args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
+    }))
+    builder.onResolve({ filter: /^@kamin\/bridge-client$/ }, () => ({ path: path.resolve('../packages/client/index.ts') }))
+  },
+}
+
 await build({
   entryPoints: ['src/index.ts'],
   outfile: 'dist/index.js',
@@ -12,6 +25,7 @@ await build({
   format: 'esm',
   target: 'node22',
   packages: 'external',
+  plugins: [bridgePackages],
 })
 
 // cli.cjs requires ./headless.cjs instead of bundling a second copy: the
@@ -40,7 +54,7 @@ const result = await build({
     vscode: path.resolve('src/environment.ts'),
     '@kaminide/host-compat': path.resolve('../extension/src/shim/host-compat.ts'),
   },
-  plugins: [sharedComposition],
+  plugins: [sharedComposition, bridgePackages],
   logOverride: { 'import-is-undefined': 'error' },
   metafile: true,
 })

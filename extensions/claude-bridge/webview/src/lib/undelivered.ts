@@ -5,7 +5,7 @@
 // any other command is reported so the user checks the state before repeating.
 import { receiveSubmission, submissions, type Submission } from '../signals/submissions'
 import { showToast } from '../signals/toasts'
-import { endSubmission } from '../../shared/submission-lifecycle'
+import { endSubmission } from '@kamin/bridge-submissions'
 
 // Only the exact live receipt owns the wire text, including hidden context.
 // Replacing the receipt or closing the tab releases it without a second queue.

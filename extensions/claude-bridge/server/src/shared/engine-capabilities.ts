@@ -55,6 +55,11 @@ export interface EngineCapabilities {
   readonly reconcileEarlyEcho: boolean
   /** Recheck the input panel before submitting text to a terminal picker. */
   readonly guardPickerFocus: boolean
+  /** Permission modes the running CLI switches into in place (no restart, the
+   *  turn, queue and history untouched). `always`: from any mode; `bypassLaunch`:
+   *  only when its launch made Bypass available. Every other pick restarts the
+   *  engine on its conversation; false: every pick restarts it. */
+  readonly modeSwitchInPlace: { readonly always: readonly string[]; readonly bypassLaunch: readonly string[] } | false
   readonly network: EngineNetworkFacts
 }
 
@@ -69,6 +74,12 @@ const CLAUDE: EngineCapabilities = {
   autoAskStoredWithoutOrigin: false,
   reconcileEarlyEcho: false,
   guardPickerFocus: false,
+  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
+  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
+  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
+  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
+  // set_permission_mode is a control request of `claude -p` only.
+  modeSwitchInPlace: { always: ['default', 'acceptEdits', 'plan'], bypassLaunch: ['bypassPermissions'] },
   network: {
     trust: 'node',
     caEnv: ['NODE_EXTRA_CA_CERTS'],
@@ -89,6 +100,9 @@ const CODEX: EngineCapabilities = {
   autoAskStoredWithoutOrigin: false,
   reconcileEarlyEcho: true,
   guardPickerFocus: false,
+  // Its modes (collaboration, workspace permission) are turn settings of the
+  // live thread, not this chat mode selector (session-ws.ts).
+  modeSwitchInPlace: false,
   network: {
     trust: 'native',
     caEnv: ['CODEX_CA_CERTIFICATE', 'SSL_CERT_FILE'],
@@ -112,6 +126,9 @@ const ANTIGRAVITY: EngineCapabilities = {
   autoAskStoredWithoutOrigin: true,
   reconcileEarlyEcho: false,
   guardPickerFocus: true,
+  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
+  // serves only gateway plan approval so far.
+  modeSwitchInPlace: false,
   network: {
     trust: 'native',
     caEnv: ['AGY_CA_CERT'],
