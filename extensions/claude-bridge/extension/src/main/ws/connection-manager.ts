@@ -21,7 +21,6 @@ import {
   TabMcpCalls,
   type DeletionResult,
   type McpCallsPort,
-  type McpEnding,
 } from '@kamin/bridge-client/host'
 import { closeResumeChoice, offerResumeChoice } from './resume-notice'
 import { ReconnectResync } from '@kamin/bridge-client/host'
@@ -54,13 +53,14 @@ import type { HistoryRange } from './chat-history-store'
 import { ChatHistoryStore } from './chat-history-store'
 import { ClientCommands } from './client-commands'
 import { CommandReporter } from './command-reporter'
+import { commandSnapshot, mcpActivity } from './tab-command-events'
 import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from '@kamin/bridge-client/host'
 import { FrameIdentity } from '@kamin/bridge-client/host'
 import { handleServerMessage } from './handle-server-message'
 import { createHandlerCtx, type HandlerCtxHost } from './handler-ctx'
 import { LiveStreamCache } from '@kamin/bridge-client/host'
 import {
-  outcomeActivity, handleHookExecute as runHookExecute,
+  handleHookExecute as runHookExecute,
   handleMcpCall as runMcpCall, tabWorkingDirectory,
   type McpCallCtx, type PendingMcpExecution
 } from './mcp-call-pipeline'
@@ -473,7 +473,7 @@ export class ConnectionManager {
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
       mayRedial: () => !!this.config.token,
       terminal: terminalClose,
-      tick: () => this.announceExecutor(),
+      tick: () => this.mcp.announce(),
       showHeld: (error) => this.setState({ status: 'error', error }),
       showParked: (identityHeld) =>
         this.setState({ status: 'error', resumeNotFound: identityHeld, error: 'Resume keeps failing — choose Retry or Start new conversation' }),
@@ -632,34 +632,13 @@ export class ConnectionManager {
 
   private readonly commandReporter = new CommandReporter(
     () => !this.disposed && this.state.status === 'authenticated' ? this.state.sessionId : undefined,
-    () => {
-      const calls: { id: string; output: string }[] = []
-      for (const [id, call] of this.pendingMcpCalls) {
-        if (call.taskOwner && call.taskOwner !== this.mcpTaskOwner) continue
-        calls.push({ id, output: call.output?.last() ?? '' })
-        if (calls.length === 128) break
-      }
-      return { calls, shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner) }
-    },
+    () => commandSnapshot(this.pendingMcpCalls, this.tabId, this.mcpTaskOwner),
     report => this.send({ type: 'commands:report', report }),
   )
-  private reportCommands(force = false): void { this.commandReporter.report(force) }
-
-  private announceExecutor(): void {
-    this.mcp.announce()
-  }
 
   /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */
   private mcpPort(): McpCallsPort<PendingMcpExecution, McpOutcome> {
     const manager = this
-    const activity = (requestId: string, call: PendingMcpExecution, ending: McpEnding<McpOutcome>) =>
-      this.window.webContents.send('mcp-activity', this.tabId, {
-        requestId,
-        toolName: call.toolName,
-        input: call.input,
-        timestamp: Date.now(),
-        ...('type' in ending ? outcomeActivity(ending) : ending),
-      })
     return {
       send: (frame) => this.send(frame as ClientMessage),
       sendNow: (frame) => {
@@ -675,9 +654,9 @@ export class ConnectionManager {
       },
       executor: () => this.taskExecutor,
       existingExecutor: () => this.executor,
-      announce: () => this.announceExecutor(),
+      announce: () => this.mcp.announce(),
       run: (offer) => runMcpCall(this.mcpCallCtx(), offer as Parameters<typeof runMcpCall>[1]),
-      activity,
+      activity: (id, call, ending) => this.window.webContents.send('mcp-activity', this.tabId, mcpActivity(id, call, ending)),
       commandsChanged: () => this.commandReporter.changed(),
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
@@ -991,7 +970,7 @@ export class ConnectionManager {
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
-    if (msg.type === 'commands:request') { this.reportCommands(true); return }
+    if (msg.type === 'commands:request') { this.commandReporter.report(true); return }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
     handleServerMessage(msg, createHandlerCtx(this.ctxHost(msg)))
     if (msg.type === 'session:conversation-id') this.core.releaseHistory((frame) => this.dispatchMessage(frame))
@@ -1163,7 +1142,7 @@ export class ConnectionManager {
       this.link.confirmed()
       if (state.sessionId) {
         this.mcp.confirmed(state.sessionId)
-        this.reportCommands()
+        this.commandReporter.report()
       }
     } else {
       this.commands.reset()
