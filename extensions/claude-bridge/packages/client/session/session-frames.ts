@@ -1,0 +1,78 @@
+// What an admitted server frame does to a BridgeSession (session/admission.ts
+// decides which frames get here; the core already took its own).
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import type { ServerFrame } from '../transport/frames.js'
+import type { SessionSocket } from '../transport/socket.js'
+import type { SessionCore } from './core.js'
+import type { SessionHistory } from './session-history.js'
+import { RESUME_KEEPS_FAILING } from './session-conversation.js'
+import { heldState } from './session-gate.js'
+import type { SessionReceipts } from './receipts.js'
+import type { SessionState } from './session-types.js'
+import type { SessionToolCalls } from './tool-calls.js'
+import { admits } from './admission.js'
+
+/** The parts of a BridgeSession a frame changes. */
+export interface FrameTarget {
+  core: SessionCore<SessionSocket, ServerFrame>
+  tools: SessionToolCalls
+  history: SessionHistory
+  receipts: SessionReceipts
+  current(): SessionState
+  sessionId(): string | undefined
+  setState(state: SessionState): void
+  /** The session is confirmed: a new conversation's start is done. */
+  started(): void
+  /** The frame, handled, to the session's message listeners. */
+  emit(frame: ServerFrame): void
+}
+
+/** One server frame: the core's own first, then the admission every client
+ *  uses, then what it does; the listeners hear only what the session took. */
+export function dispatchFrame(received: ServerFrame, s: FrameTarget): void {
+  const core = s.core
+  const frame = core.receive(received)
+  if (!frame) return
+  const gate = { authenticated: s.current().status === 'authenticated', sessionId: s.sessionId(), held: !!core.identity.hold }
+  if (!admits(frame, { ...gate, holdsHistory: (held) => core.holdsHistory(held) })) return
+  handleFrame(frame, s)
+  s.emit(frame)
+  // History that waited for this identity, in order.
+  if (frame.type === 'session:conversation-id') core.releaseHistory((held) => dispatchFrame(held, s))
+}
+
+function handleFrame(frame: ServerFrame, s: FrameTarget): void {
+  const core = s.core
+  if (frame.type === 'session:created' || frame.type === 'session:started') {
+    const sessionId = frame.sessionId as string // admission checked it
+    s.started()
+    s.setState({ status: 'authenticated', sessionId })
+    s.tools.confirmed(sessionId, typeof frame.mcpTaskOwner === 'string' ? frame.mcpTaskOwner : undefined)
+    core.link.confirmed()
+    core.link.armStability()
+    if (frame.type === 'session:created') {
+      core.identity.created()
+      core.confirmed()
+      core.reattached()
+    }
+  } else if (frame.type === 'session:conversation-id') {
+    // Stale and repeated announcements never move the session (ConversationIdentity).
+    const { conversationId, revision, sessionId } = frame as unknown as { conversationId: string; revision?: number; sessionId?: string }
+    core.adopt(conversationId, revision, sessionId)
+  } else if (frame.type === 'session:submission') s.receipts.emit(frame as unknown as SubmissionUpdate)
+  else if (frame.type === 'session:exit' && s.sessionId() && (frame.sessionId ?? s.sessionId()) === s.sessionId()) {
+    // Not a session this socket replaced. One fast resumed exit too many parks until the shell chooses.
+    core.exited()
+    if (core.identity.parked) s.setState(heldState(RESUME_KEEPS_FAILING, 'parked'))
+    else {
+      s.setState({ status: 'disconnected' })
+      core.link.scheduleReconnect()
+    }
+  } else if (frame.type === 'session:error' && frame.fatal !== false) {
+    const error = typeof frame.error === 'string' ? frame.error : 'Session error'
+    if (frame.retry === false) core.heldRefusal = error
+    const held = frame.retry === false ? { refusal: 'rejected' as const } : {}
+    s.setState({ ...s.current(), status: 'error', error, ...held })
+    core.link.socket?.close(1011, 'Session error')
+  } else if (!s.tools.receive(frame)) s.history.receive(frame)
+}
