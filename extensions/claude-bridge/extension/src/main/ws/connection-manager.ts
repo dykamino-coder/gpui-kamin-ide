@@ -5,6 +5,7 @@ import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import {
   CLOSED_WARNING,
+  INVALID_TOKEN_CLOSE_CODE,
   RETURNED_BY_ESCAPE,
   SessionCore,
   ConfigHandshake,
@@ -21,6 +22,9 @@ import {
   sessionStartFrame,
 } from '@kamin/bridge-client'
 import { socketError } from './transport-error'
+
+/** A tab whose token the server refused (close 4001). */
+export const TOKEN_REFUSED = 'The Bridge server refused this token. Set a valid token in the Bridge connection settings.'
 import { relayQuestions, sessionSocket } from './session-socket'
 import { FrameIdentity } from './frame-identity'
 import { mergeSegmentIndex, type CachedSegmentIndex } from './segment-index-cache'
@@ -613,6 +617,8 @@ export class ConnectionManager {
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
       mayRedial: () => !!this.config.token,
+      // Every retry would be refused the same way: the tab says why and waits.
+      terminal: (code) => (code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : undefined),
       tick: () => this.announceExecutor(),
       showHeld: (error) => this.setState({ status: 'error', error }),
       showParked: (identityHeld) =>
