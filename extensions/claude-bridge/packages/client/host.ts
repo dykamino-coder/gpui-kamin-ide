@@ -21,3 +21,7 @@ export * from './host/elicitation-relay.js'
 export * from './host/mcp-pipeline-types.js'
 export * from './host/mcp-permission.js'
 export * from './host/mcp-pipeline.js'
+// The durable task executor and its journal (files through a JournalStore port).
+export * from './host/mcp-receipts.js'
+export * from './host/mcp-journal.js'
+export * from './host/mcp-task-executor.js'

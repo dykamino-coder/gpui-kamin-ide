@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { EXECUTOR_LIMITS, McpExecutorJournal } from './mcp-executor-journal'
-import { McpTaskExecutor } from './mcp-task-executor'
+import { McpTaskExecutor } from '@kamin/bridge-client/host'
 import type { McpOutcome } from './mcp-result-outbox'
 
 let directory: string

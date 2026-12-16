@@ -25,6 +25,9 @@ declare class URL {
   constructor(url: string, base?: string)
   readonly protocol: string
 }
+declare class TextEncoder {
+  encode(input?: string): Uint8Array
+}
 declare class TextDecoder {
   decode(input?: ArrayBuffer | ArrayBufferView): string
 }
