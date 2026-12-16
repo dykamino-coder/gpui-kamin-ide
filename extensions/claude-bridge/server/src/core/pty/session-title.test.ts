@@ -130,7 +130,8 @@ describe('session title authority and precedence', () => {
     attachSessionJsonlWatcher(session, { cwd: '/work' }, 0, { recordCompactLink: vi.fn(), fixedTranscript: file })
     try {
       await vi.waitFor(() => {
-        expect(session.sessionTitle).toBe('Initial AI Title')
+        // The user's first prompt names the chat; the engine's title does not replace it.
+        expect(session.sessionTitle).toBe('hi')
         expect(ws.frames.some((m) => m.type === 'jsonl:status' && m.replayComplete)).toBe(true)
       })
       fs.appendFileSync(

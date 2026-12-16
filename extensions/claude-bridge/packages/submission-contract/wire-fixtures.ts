@@ -75,6 +75,7 @@ export const degradedWireCases = [
  * submission boundary passes them through untouched. */
 export const otherFamilyFrames: Record<string, unknown>[] = [
   { type: 'session:create', cwd: '/w', previousSessionId: 's0', futureOptional: 1 },
+  { type: 'session:conversation-id', sessionId: 's1', conversationId: 'c2', revision: 2, continues: 'c1' },
   { type: 'client-elicitation:answer', v: 1, id: 'relay-1', action: 'accept', content: { city: 'Oslo' } },
   { type: 'jsonl:status', status: 'watching', segmentIndex: { boundaries: [], counts: [1], childAgents: [{ id: 'a', parent: null, state: 'running' }] } },
 ]

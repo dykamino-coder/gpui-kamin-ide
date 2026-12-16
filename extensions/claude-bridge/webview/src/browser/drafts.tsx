@@ -62,7 +62,24 @@ export function connectDrafts(): void {
   vscodeApi.onDisconnect?.(() => client.disconnected())
 }
 
-/** `problemsOnly`: the KaminIDE panel shows only a conflict or a failed save. */
+const PREVIEW_CHARS = 80
+
+/** A refused message came back while this page held text typed after it. It is
+ *  offered back; neither choice touches the typed text. */
+function ReturnedNotice({ id, message, files }: { id: string; message: string; files: number }) {
+  const line = message.replace(/\s+/g, ' ').trim()
+  const preview = line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line
+  const attached = files ? ` (${files} attached file${files === 1 ? '' : 's'})` : ''
+  return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
+    <span><i class="fas fa-rotate-left" aria-hidden="true" />
+      <span>Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
+    <button type="button" onClick={() => client.settleReturned(id, true)}>Put it back in front</button>
+    <button type="button" onClick={() => client.settleReturned(id, false)}>Discard it</button>
+  </div>
+}
+
+/** `problemsOnly`: the KaminIDE panel shows only what needs the person: a
+ *  returned message, a conflict or a failed save. */
 export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
   revision.value
   const id = activeTabId.value
@@ -71,10 +88,12 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   if (notice) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status"><span>{notice}</span>
     <button type="button" onClick={() => setNotice(id, undefined)}>Dismiss</button></div>
   const status = client.status(id)
+  const returned = status === 'returned' ? client.returnedMessage(id) : undefined
+  if (returned) return <ReturnedNotice id={id} message={returned.text} files={returned.attachments.length} />
   if (problemsOnly && status !== 'conflict' && status !== 'unsaved') return null
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
-    unsaved: 'Draft could not be saved. Keep this page open.' }[status]
+    unsaved: 'Draft could not be saved. Keep this page open.', returned: 'Saving draft…' }[status]
   return <div role="status" data-workspace-draft={status} class="ws-draft-status">
     <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}{text}</span>
     {status === 'conflict' && <><button type="button" onClick={() => client.resolve(id, false)}>Use workspace draft</button>

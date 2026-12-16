@@ -69,8 +69,11 @@ export class WorkspaceRefusalRestores {
     const result = this.drafts.update(tabId, state.revision, update, batch)
     if (!result.accepted) return 'conflict'
     this.blocks.set(owner, next.block)
+    // A page may hold newer text the store has not seen yet: the message it
+    // finds put in front is offered back to it, not taken as another page's draft.
+    const announced = asked ? result.state : { ...result.state, returned: value }
     // The write succeeded even if a view disconnected during notification.
-    try { this.announce(tabId, result.state) } catch (error) {
+    try { this.announce(tabId, announced) } catch (error) {
       console.warn('[bridge] Could not announce restored draft', error)
     }
     return 'put'

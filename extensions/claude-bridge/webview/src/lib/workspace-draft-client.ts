@@ -1,10 +1,12 @@
 // CAS-клиент черновиков: неподтверждённые записи не воспроизводятся после reconnect.
+import { returnInto, withReturned } from '@kamin/bridge-submissions'
 import { canRestorePreview } from './upload-reference'
 import { sentAttachment, emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
-export type DraftStatus = 'loading' | 'saved' | 'saving' | 'conflict' | 'unsaved'
+/** `returned`: a refused message came back while this page held newer unsaved text. */
+export type DraftStatus = 'loading' | 'saved' | 'saving' | 'conflict' | 'unsaved' | 'returned'
 interface Entry {
   state: WorkspaceDraftState; loaded: boolean; desired?: WorkspaceDraft; serial: number
-  flight?: { base: number; value: WorkspaceDraft }; blocked: boolean; status: DraftStatus
+  flight?: { base: number; value: WorkspaceDraft }; blocked: boolean; status: DraftStatus; returned?: WorkspaceDraft
   reading?: { promise: Promise<void> }
   listeners: Set<(value: WorkspaceDraft) => void>
 }
@@ -71,8 +73,30 @@ export class WorkspaceDraftClient {
     entry.state = state
     entry.loaded = true
     if (entry.desired === undefined) { this.emit(entry); entry.status = 'saved' }
-    else if (!own) { entry.blocked = true; entry.status = 'conflict' }
+    else if (!own) {
+      // The host put a refused message back before this page's newer text reached it (no
+      // other page wrote the draft); returns that follow each other keep their order.
+      const prior = entry.status === 'returned' ? entry.returned : undefined
+      entry.returned = !incoming.returned || entry.status === 'conflict' ? undefined : !prior ? incoming.returned
+        : withReturned(prior, incoming.returned, { text: prior.text, attachments: prior.attachments.length }).draft
+      entry.blocked = true
+      entry.status = entry.returned ? 'returned' : 'conflict'
+    }
     this.changed()
+  }
+  /** The refused message that came back while this page held newer text. */
+  returnedMessage(id: string): WorkspaceDraft | undefined { return this.entries.get(id)?.returned }
+  /** `putBack`: the message goes in front of the typed text (the shared return rule, as when
+   *  the person takes a message back), else it is dropped; the typed text stays either way. */
+  settleReturned(id: string, putBack: boolean): void {
+    const entry = this.entries.get(id)
+    if (!entry?.returned || entry.status !== 'returned' || entry.desired === undefined || entry.flight) return
+    const next = putBack ? returnInto(entry.desired, entry.returned, undefined, true) : undefined
+    const value = this.snapshot(next?.verdict === 'put' ? next.draft : entry.desired)
+    Object.assign(entry, { returned: undefined, blocked: false, desired: value, status: 'saving', serial: entry.serial + 1 })
+    for (const listener of entry.listeners) listener(structuredClone(value))
+    this.changed()
+    void this.pump(id, entry)
   }
   save(id: string, value: WorkspaceDraft): void {
     const entry = this.entry(id)
@@ -128,6 +152,7 @@ export class WorkspaceDraftClient {
     const entry = this.entry(id)
     if (!entry.loaded || entry.flight) return
     entry.blocked = false
+    entry.returned = undefined
     if (!keepLocal) { entry.desired = undefined; entry.status = 'saved'; this.emit(entry) }
     else { entry.status = 'saving'; void this.pump(id, entry) }
     this.changed()
@@ -154,7 +179,8 @@ export class WorkspaceDraftClient {
       // Refused, but the store already holds this value (the host cleared the
       // draft of an accepted message first): nothing conflicts.
       const holds = entry.state.revision >= result.state.revision && equal(entry.state.value, flight.value)
-      if (!result.accepted && !holds) { entry.blocked = true; entry.status = 'conflict' }
+      // A return announced before this reply keeps its own offer.
+      if (!result.accepted && !holds) { entry.blocked = true; if (entry.status !== 'returned') entry.status = 'conflict' }
       else if (!entry.blocked && serial === entry.serial) {
         entry.desired = undefined
         entry.status = 'saved'

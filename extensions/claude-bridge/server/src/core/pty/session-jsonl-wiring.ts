@@ -118,7 +118,7 @@ function startJsonlWatcher(
         ...frames.entries(entries, replay, jsonlWatcher.getFilePath()),
         ...identityStamp,
       })
-      if (!replay && outcome === 'sent') noteDisplayedMessages(session, entries)
+      if (outcome === 'sent') noteDisplayedMessages(session, entries, replay)
       return outcome
     },
     (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status, ...identityStamp }),
