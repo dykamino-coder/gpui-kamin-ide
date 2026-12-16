@@ -16,12 +16,30 @@ export interface SegmentIndex {
   counts: number[]
 }
 
+/** One block of a transcript message. Known kinds are typed; others keep their fields. */
+export interface ContentBlock {
+  type: 'text' | 'thinking' | 'tool_use' | 'tool_result' | 'image' | (string & {})
+  text?: string
+  thinking?: string
+  [field: string]: unknown
+}
+
+/** One record of a conversation's transcript, as history pages and live entries carry it. */
+export interface TranscriptRecord {
+  type: 'user' | 'assistant' | 'system' | (string & {})
+  uuid?: string
+  timestamp?: string
+  isSidechain?: boolean
+  message?: { id?: string; role?: string; content?: string | ContentBlock[] }
+  [field: string]: unknown
+}
+
 /** A page of records older than `beforePos` (scrolling up), or the newest page
  *  of an archived segment [fromTs, toTs) when `beforePos` is absent. */
 export interface HistoryPage {
   fromTs: string
   toTs: string
-  records: unknown[]
+  records: TranscriptRecord[]
   beforePos?: number | undefined
   nextPos?: number | undefined
 }
@@ -61,7 +79,7 @@ export function historyPage<F extends { fromTs?: unknown; toTs?: unknown; record
     page: {
       fromTs: frame.fromTs as string,
       toTs: frame.toTs as string,
-      records: Array.isArray(frame.records) ? frame.records : [],
+      records: Array.isArray(frame.records) ? (frame.records as TranscriptRecord[]) : [],
       nextPos: frame.nextPos as number | undefined,
     },
   }

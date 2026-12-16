@@ -6,8 +6,9 @@ import type { SessionSocket } from '../transport/socket.js'
 import type { SessionCore } from './core.js'
 import type { SessionHistory } from './session-history.js'
 import { RESUME_KEEPS_FAILING } from './session-conversation.js'
-import { heldState } from './session-gate.js'
+import { failedState, heldState } from './session-gate.js'
 import type { SessionReceipts } from './receipts.js'
+import type { SessionReplies } from './replies.js'
 import type { SessionState } from './session-types.js'
 import type { SessionToolCalls } from './tool-calls.js'
 import { admits } from './admission.js'
@@ -18,6 +19,7 @@ export interface FrameTarget {
   tools: SessionToolCalls
   history: SessionHistory
   receipts: SessionReceipts
+  replies: SessionReplies
   current(): SessionState
   sessionId(): string | undefined
   setState(state: SessionState): void
@@ -71,8 +73,7 @@ function handleFrame(frame: ServerFrame, s: FrameTarget): void {
   } else if (frame.type === 'session:error' && frame.fatal !== false) {
     const error = typeof frame.error === 'string' ? frame.error : 'Session error'
     if (frame.retry === false) core.heldRefusal = error
-    const held = frame.retry === false ? { refusal: 'rejected' as const } : {}
-    s.setState({ ...s.current(), status: 'error', error, ...held })
+    s.setState(failedState(s.current(), error, frame.retry === false ? { refusal: 'rejected' } : {}))
     core.link.socket?.close(1011, 'Session error')
-  } else if (!s.tools.receive(frame)) s.history.receive(frame)
+  } else if (!s.tools.receive(frame) && !s.history.receive(frame)) s.replies.receive(frame)
 }

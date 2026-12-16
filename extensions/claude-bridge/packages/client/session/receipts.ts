@@ -3,10 +3,13 @@
 // that already settled answers at once instead of timing out.
 import { isFinal, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { Channel, type Unsubscribe } from './util.js'
+import { wait, type Lifetime, type WaitOptions } from './wait.js'
 
 /** How many final outcomes are kept (the newest; one row each). A row is
  *  final by the submission contract's one rule (isFinal): its outcome never reverts. */
 export const SETTLED_LIMIT = 256
+/** How long settled() waits by default. */
+export const SETTLED_WAIT_MS = 120_000
 
 /** A refused action on a row (a dialog that changed under the click). */
 export interface ActionRefusal {
@@ -20,7 +23,6 @@ export class SessionReceipts {
   private readonly rows: Channel<SubmissionUpdate>
   private readonly refusals: Channel<ActionRefusal>
   private readonly finals = new Map<string, SubmissionUpdate>()
-  private readonly waits = new Set<(error: Error) => void>()
 
   constructor(fault: (error: unknown) => void) {
     this.rows = new Channel(fault)
@@ -46,34 +48,16 @@ export class SessionReceipts {
     return this.refusals.on(listener)
   }
 
-  /** The final row of `id`: at once when it is already known; rejects after
-   *  `timeoutMs`, or with `closed`'s reason when the session ends first. */
-  settled(id: string, timeoutMs: number, closed: string | null): Promise<SubmissionUpdate> {
+  /** The final row of `id`: at once when it is already known. Rejects with a
+   *  SessionError: `timeout`, `aborted`, or `closed` when the session ends
+   *  first (a known final row still answers after close). */
+  settled(id: string, life: Lifetime, options: WaitOptions): Promise<SubmissionUpdate> {
     const known = this.finals.get(id)
     if (known) return Promise.resolve(known)
-    if (closed !== null) return Promise.reject(new Error(closed))
-    return new Promise((resolve, reject) => {
-      const end = (): void => {
-        clearTimeout(timer)
-        off()
-        this.waits.delete(fail)
-      }
-      const fail = (error: Error): void => {
-        end()
-        reject(error)
-      }
-      const timer = setTimeout(() => fail(new Error(`No final receipt for ${id} within ${timeoutMs} ms`)), timeoutMs)
-      const off = this.rows.on((update) => {
-        if (update.id !== id || update.actionRejected || !isFinal(update)) return
-        end()
-        resolve(update)
-      })
-      this.waits.add(fail)
-    })
-  }
-
-  /** The session ended: every wait for a message that has no final row yet rejects. */
-  close(reason: string): void {
-    for (const fail of [...this.waits]) fail(new Error(reason))
+    return wait<SubmissionUpdate>(`final receipt for ${id}`, life, options, SETTLED_WAIT_MS, (resolve) =>
+      this.rows.on((update) => {
+        if (update.id === id && !update.actionRejected && isFinal(update)) resolve(update)
+      }),
+    )
   }
 }
