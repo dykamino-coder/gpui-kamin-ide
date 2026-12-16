@@ -110,6 +110,7 @@ function outputFor(step, n, index, body) {
  *   scripts?: Record<string, Array<Array<object> | { fail: { code: string, message: string } }>>,
  *   mcpToken?: string,
  *   mcpTools?: Array<object>,
+ *   holdTools?: string[],
  *   mcpStream?: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, url: URL) => void,
  *   usage?: { input: number, output: number },
  * }} options
@@ -132,6 +133,9 @@ export async function startCodexMock(options = {}) {
   const responsesRequests = []
   /** @type {Array<{ path: string, authorized: boolean, authorization?: string, query?: string, body: any }>} */
   const mcpRequests = []
+  /** @type {Array<() => void>} */
+  const held = []
+  const release = () => held.splice(0).forEach((resolve) => resolve())
   let counter = 0
 
   const server = http.createServer(async (req, res) => {
@@ -174,6 +178,8 @@ export async function startCodexMock(options = {}) {
         } else if (msg.method === 'tools/list') {
           result = { tools: mcpTools }
         } else if (msg.method === 'tools/call') {
+          // A held tool answers only on release(): a call still running when a test interrupts.
+          if (options.holdTools?.includes(msg.params?.name)) await new Promise((resolve) => held.push(resolve))
           result = { content: [{ type: 'text', text: `MCP-OK ${msg.params?.name}` }] }
         }
         const data = JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })
@@ -226,12 +232,14 @@ export async function startCodexMock(options = {}) {
     mcpUrl: (id) => `http://127.0.0.1:${port}/mcp/${id}`,
     responsesRequests,
     mcpRequests,
+    release,
     /** Replaces the tools every later `tools/list` answers with. */
     setMcpTools: (tools) => {
       mcpTools = tools
     },
     close: () =>
       new Promise((resolve) => {
+        release()
         server.closeAllConnections?.()
         server.close(() => resolve(undefined))
       }),

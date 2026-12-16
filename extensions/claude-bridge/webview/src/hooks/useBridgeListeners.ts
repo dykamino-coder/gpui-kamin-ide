@@ -43,7 +43,7 @@ import {
 import { consolesHosted, dropColdOutput, holdColdOutput, restartColdOutput } from '../signals/terminal-cold'
 
 import { parseAgentEntries, markAllAgentsExited, scheduleCleanup } from './useAgentTree'
-import { childEntriesArrived } from './child-agents'
+import { childEntriesArrived, childIndexArrived } from './child-agents'
 import { beginAgentReplay, stageAgentEntries, publishAgentReplay, abandonAgentReplay } from '../signals/agent-replay'
 
 import { removeTabValue } from '../signals/tab-value'
@@ -541,7 +541,7 @@ export function useBridgeListeners(
     // Compact index for the chat strip and archived agent rows.
     const unsubBoundaries = !agentData ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex) => {
       if (isClosedTab(tabId)) return
-      setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], agentRows: p.agentRows })
+      setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], agentRows: p.agentRows, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents)
     }) ?? (() => {})
 
     // One archived compact segment loaded from the mirror → REPLACE the window

@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { removeTabValue } from './tab-value'
+import type { ChildAgentRecord } from './agent-tree-types'
 
 // The FULL compact-segment index for a tab, read from the disk mirror (the
 // complete transcript) — every segment INCLUDING ones the renderer trimmed out
@@ -15,14 +16,21 @@ export interface SegmentIndex {
   boundaries: { ts: string; turnStart?: string }[]
   counts: number[]
   agentRows?: unknown[]
+  /** Every child agent of the session (server child index); see hooks/child-agents.ts. */
+  childAgents?: ChildAgentRecord[]
 }
 
 export const segmentIndexByTab = signal<Map<string, SegmentIndex>>(new Map())
 
+/** Agent metadata is sent only when it changed: an index without it keeps the last. */
 export function setSegmentIndex(tabId: string, index: SegmentIndex): void {
   const next = new Map(segmentIndexByTab.value)
-  const rows = next.get(tabId)?.agentRows
-  next.set(tabId, rows && !index.agentRows ? { ...index, agentRows: rows } : index)
+  const prev = next.get(tabId)
+  next.set(tabId, {
+    ...index,
+    ...(!index.agentRows && prev?.agentRows && { agentRows: prev.agentRows }),
+    ...(!index.childAgents && prev?.childAgents && { childAgents: prev.childAgents }),
+  })
   segmentIndexByTab.value = next
 }
 
