@@ -46,16 +46,7 @@ import {
 import { debugLog } from '../logging'
 import { projectsDir, slugDirOf } from '../conversation/native-paths'
 import { noteAppended } from '../engine/transcript-digest'
-
-/** Parse transcript records without confusing nested payloads with bookkeeping. */
-export function parseJsonlLine(line: string): JsonlEntry | null {
-  try {
-    const parsed: unknown = JSON.parse(line)
-    return isTranscriptRecord(parsed) ? (parsed as JsonlEntry) : null
-  } catch {
-    return null
-  }
-}
+import { bornBefore, parseJsonlLine } from './jsonl-line'
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -119,14 +110,6 @@ let globalOrdCounter = 0
 /** Why the watcher moved to another transcript: a newer file found by discovery
  *  (compaction, /clear) or the CLI's own report that it resumed a conversation. */
 export type TranscriptSwitchReason = 'discovered' | 'resume'
-
-function bornBefore(file: string, at: number): boolean {
-  try {
-    return fs.statSync(file).birthtimeMs <= at
-  } catch {
-    return false
-  }
-}
 
 // A CLI conversation id is the transcript's basename; nothing else may name a path.
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -1482,6 +1465,18 @@ export class JsonlWatcher {
     }
   }
 
+  /** Start of the latest tail pass that found nothing past the delivered end. */
+  private readThrough = 0
+  /** Whether a pass begun at or after `since` read the file to its end;
+   *  when not, one is requested. A receipt verdict waits for this evidence. */
+  readSince(since: number): boolean {
+    // Not tailing (no file yet, replaying, stopped): no pass can add evidence.
+    if (this.stopped || !this.filePath || (!this.tailTimer && !this.tailWatcher) || this.readThrough >= since)
+      return true
+    void this.checkForNewContent()
+    return false
+  }
+
   private async checkForNewContent(): Promise<void> {
     if (!this.filePath || this.stopped) return
     // Set BEFORE the first await — fs.watch debounce and the safety-net
@@ -1493,6 +1488,7 @@ export class JsonlWatcher {
     }
     this.reading = true
     this.rescanRequested = false
+    const startedAt = Date.now()
     const filePath = this.filePath
     const gen = this.replayGen
     const live = () => !this.stopped && this.filePath === filePath && this.replayGen === gen
@@ -1527,6 +1523,7 @@ export class JsonlWatcher {
         this.fileStamp = { size: stat.size, mtime: stat.mtimeMs }
         // Appended between our read and the stat: look again.
         more = stat.size > this.lastOffset
+        if (!more) this.readThrough = Math.max(this.readThrough, startedAt)
         return
       }
       const { entries, spans, endPos, truncated } = pass
