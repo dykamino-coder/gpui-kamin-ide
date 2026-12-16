@@ -2,8 +2,7 @@ import {
   olderPageRequest,
   type HistoryCursor
 } from '@kamin/bridge-client'
-import fs from 'fs'
-import path from 'path'
+import { transcriptStorage } from './transcript-storage.js'
 import { SOCKET_OPEN } from '../transport/socket'
 import { isChatStoredEntry } from '../session/chat-stored-entries'
 import type { ChatHistoryStore, HistoryRange } from './chat-history-store'
@@ -31,13 +30,13 @@ export function memoryReaches(this: ChatHistoryStore, copyEnd: number): boolean 
 }
 
 export function ensureMirror(this: ChatHistoryStore): void {
-  const dir = process.env.KAMIN_CACHE_DIR
+  const dir = transcriptStorage().cacheDirectory()
   // While held, the live session is NOT the stored conversation: mirroring it
   // under the stored id would corrupt that conversation's local copy.
   if (!dir || !this.conversationId || this.mirror || this.identityHold) return
   try {
-    const root = path.join(dir, 'transcripts')
-    fs.mkdirSync(root, { recursive: true })
+    const root = transcriptStorage().join(dir, 'transcripts')
+    transcriptStorage().makeDirectory(root)
     this.mirror = new TranscriptMirror(root, this.conversationId)
   } catch {
     this.mirror = null // no local copy this run; the session is unaffected

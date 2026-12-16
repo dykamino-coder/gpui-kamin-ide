@@ -38,7 +38,8 @@ vi.mock('../../incident-diagnostics', async (importOriginal) => {
 
 import { ConnectionManager } from './connection-manager'
 import { conversationRef } from './conversation-ref'
-import { TranscriptMirror } from './transcript-mirror'
+import '@kamin/bridge-client/node'
+import { TranscriptMirror } from '@kamin/bridge-client/host/transcript-mirror'
 import { configureOwnedNotices } from '../notifications/toast-window'
 import { formatIncidentLine, normalizeConversationIdentity } from '../../incident-diagnostics'
 import type { ConnectionConfig } from '../../shared/types'

@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import { TranscriptFile } from './transcript-file'
+import { transcriptStorage, type DownloadFile } from './transcript-storage.js'
+import { utf8Length } from './mcp-results.js'
 
 export interface DownloadResult { error?: string }
 
@@ -10,7 +10,7 @@ interface Flow { pause(): void; resume(): void }
 
 interface Transfer {
   id: string
-  file: TranscriptFile
+  file: DownloadFile
   flow?: Flow
   paused: boolean
   ended: boolean
@@ -33,13 +33,23 @@ export class TranscriptDownload {
     private readonly options: { timeoutMs?: number; mintId?: () => string } = {},
   ) {}
 
+  /** Fails a transfer that hears nothing for the timeout; every frame rearms it. */
+  private watchdog(transfer: () => Transfer): ReturnType<typeof setTimeout> {
+    return setTimeout(() => this.fail(transfer(), 'No response from the server or file writer'), this.options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS)
+  }
+
+  private rearm(t: Transfer): void {
+    clearTimeout(t.timer)
+    t.timer = this.watchdog(() => t)
+  }
+
   request(target: string, agentId?: string, flow?: Flow): Promise<DownloadResult> {
     if (this.active) return Promise.resolve({ error: 'Another transcript download is already in progress' })
-    const id = this.options.mintId?.() ?? randomUUID()
+    const id = this.options.mintId?.() ?? transcriptStorage().randomId()
     return new Promise(resolve => {
-      const file = new TranscriptFile(target)
+      const file = transcriptStorage().download(target)
       const { stream } = file
-      const timer = setTimeout(() => this.fail(t, 'No response from the server or file writer'), this.options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS)
+      const timer = this.watchdog(() => t)
       const t: Transfer = { id, file, flow, timer, resolve,
         bytes: 0, sent: 0, paused: false, ended: false }
       this.active = t
@@ -64,7 +74,7 @@ export class TranscriptDownload {
     if (frame.error || !frame.content || typeof frame.content !== 'string') return this.fail(t, frame.error || 'No content')
     if (t.total !== undefined) return this.fail(t, 'Unexpected single-frame response')
     t.ended = true
-    t.bytes = Buffer.byteLength(frame.content)
+    t.bytes = utf8Length(frame.content)
     t.file.stream.end(frame.content)
   }
 
@@ -74,7 +84,7 @@ export class TranscriptDownload {
     if (t.total !== undefined || !Number.isSafeInteger(frame.total) || frame.total! <= 0)
       return this.fail(t, 'Invalid transcript size or duplicate start')
     t.total = frame.total!
-    t.timer.refresh()
+    this.rearm(t)
     this.progress({ received: 0, total: t.total })
   }
 
@@ -83,7 +93,7 @@ export class TranscriptDownload {
     if (!t) return
     if (!t.total || typeof frame.chunk !== 'string' || (frame.total !== undefined && frame.total !== t.total))
       return this.fail(t, 'Invalid transcript chunk')
-    const bytes = Buffer.from(frame.chunk)
+    const bytes = new TextEncoder().encode(frame.chunk)
     t.bytes += bytes.length
     // sent counts source bytes. StringDecoder may still hold up to three
     // bytes of a UTF-8 character until the next frame.
@@ -91,7 +101,7 @@ export class TranscriptDownload {
     if (!Number.isSafeInteger(sent) || sent <= t.sent || sent > t.total || sent < t.bytes || sent - t.bytes > 3)
       return this.fail(t, 'Invalid transcript offset')
     t.sent = sent
-    t.timer.refresh()
+    this.rearm(t)
     if (!t.file.stream.write(bytes) && !t.paused && t.flow) {
       t.paused = true
       t.flow.pause()

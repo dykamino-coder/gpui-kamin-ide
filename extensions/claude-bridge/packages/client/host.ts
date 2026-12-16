@@ -37,3 +37,5 @@ export * from './host/server-frames.js'
 export { sessionFrame } from './host/session-frames.js'
 export { infoFrame } from './host/info-frames.js'
 export { transcriptFrame } from './host/transcript-frames.js'
+// Where transcript copies and downloads are stored (the Node storage: @kamin/bridge-client/node).
+export * from './host/transcript-storage.js'

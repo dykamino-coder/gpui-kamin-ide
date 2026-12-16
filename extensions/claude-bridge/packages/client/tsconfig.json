@@ -21,5 +21,5 @@
     }
   },
   "files": ["index.ts", "host.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"],
-  "include": ["session/**/*.ts", "transcript/**/*.ts"]
+  "include": ["session/**/*.ts", "host/**/*.ts"]
 }
