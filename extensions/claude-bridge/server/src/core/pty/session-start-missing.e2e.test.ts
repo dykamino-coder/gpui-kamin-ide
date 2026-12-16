@@ -103,8 +103,12 @@ it.each(['codex', 'claude', 'antigravity'] as const)(
         durationMs: result.durationMs,
         bothRepliesMs: Math.round(performance.now() - start),
       })
-    expect(JSON.stringify(a.frames)).not.toContain('beta-start')
-    expect(JSON.stringify(b.frames)).not.toContain('alpha-start')
+    // Nothing of one chat is routed into the other. The owner's session tree
+    // lists every chat of both clients by its title (the first prompt), so it
+    // is the one frame that names both.
+    const routed = (client: Client) => JSON.stringify(client.frames.filter((f) => f.type !== 'session:tree-update'))
+    expect(routed(a)).not.toContain('beta-start')
+    expect(routed(b)).not.toContain('alpha-start')
     expect(performance.now() - start).toBeLessThan(5000)
   },
   12000,
