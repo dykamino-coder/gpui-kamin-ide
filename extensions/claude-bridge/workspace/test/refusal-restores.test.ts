@@ -38,6 +38,18 @@ test('a reused tab ID starts a fresh return block and can reuse submission IDs',
   assert.deepEqual(f.claimed, ['one', 'one'])
 })
 
+// F9: a refused message put back into a tab that is not in view only left the
+// chat; nothing said where it went. Its reason now stays in that tab's input.
+test('a refusal put back into the draft tells the tab why', t => {
+  const f = fixture(t)
+  const warning = 'Message not sent: the chat closed while reconnecting. Your text was returned to the composer.'
+  f.restores.observe(f.refusal('one', { text: 'queued text', warning }))
+  assert.equal(f.drafts.get('tab').value.text, 'queued text')
+  assert.deepEqual(f.broadcasts.filter(args => args[0] === 'workspace:draft:notice'), [['workspace:draft:notice', 'tab', warning]])
+  // A duplicate receipt returns nothing and says nothing again.
+  f.restores.observe(f.refusal('one', { text: 'queued text', warning }))
+  assert.equal(f.broadcasts.filter(args => args[0] === 'workspace:draft:notice').length, 1)
+})
 const file = (name: string) => ({ path: `/workspace/${name}`, name, ext: 'png' })
 
 test('returning text or a duplicate file does not broadcast the current preview again', t => {
