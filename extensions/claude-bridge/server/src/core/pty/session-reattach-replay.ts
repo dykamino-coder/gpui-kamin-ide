@@ -3,7 +3,8 @@ import { drainMcpTasks } from './mcp-tasks'
 import { sessionCliControl } from './session-cli-control'
 import { replaySubmissionReceipts } from './submission-receipts'
 import { notifySessionAttachmentChanged } from './session-input-coordinator'
-import { resendSessionUsage } from './session-statusline'
+import { engineOrLegacy } from '../engine/engines'
+import { engineDriver } from './engine-drivers'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { resendImageProgress } from './image-progress'
 import { resendUndeliveredMcpCalls } from './session-mcp-call'
@@ -16,7 +17,7 @@ export function replayReattachedSession(session: PtySession): void {
   replaySubmissionReceipts(session)
   session.lastActivityAt = new Date()
   notifySessionAttachmentChanged(session)
-  resendSessionUsage(session)
+  engineDriver(engineOrLegacy(session.engine)).reattached?.(session, 'bound')
   resendSessionTitle(session)
   resendImageProgress(session)
   for (const [requestId, pe] of session.pendingElicitations) {

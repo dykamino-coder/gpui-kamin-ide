@@ -57,9 +57,8 @@ pub(crate) fn submenu(
     // мы ставили его верхом на верх строки — на пяти пунктах это ~71px
     // выше. Верх строки = рамка 1 + паддинг 4 + первый пункт + gap 1.
     let row_top = y + 1.0 + m::SPACE_1 + row_h + 1.0;
-    let sub_y = (row_top + row_h / 2.0 - sub_h / 2.0)
-        .min(vh - sub_h - 8.0)
-        .max(8.0);
+    let sub_y =
+        crate::ui::popover::placement::axis(row_top + row_h / 2.0 - sub_h / 2.0, sub_h, vh, 8.0);
     let mut sub = box_style(gpui::div().id("tool-tab-submenu"))
         .left(px(sub_x))
         .top(px(sub_y));

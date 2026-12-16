@@ -22,7 +22,7 @@ import path from 'path'
 
 import { debugLog, warnLog } from '../logging'
 import { quoteCaptureArgument } from '../server/utils/usage-statusline'
-import { sendToClient } from './session-io'
+import { sessionUsagePublisher } from './usage-publisher'
 import { currentAccountLimits, onAccountLimitsChanged, recordAccountLimits } from './account-limits'
 import type { PtySession } from '../types/pty'
 import { parseSessionStatus, type SessionUsage } from './session-statusline-snapshot'
@@ -108,19 +108,11 @@ export function writeStatusLineScript(
   return { type: 'command', command, ...(padding === undefined ? {} : { padding }) }
 }
 
-const lastUsage = new WeakMap<PtySession, SessionUsage>()
-/** Live watchers: the session's own last snapshot (before the account merge)
- *  and the dedupe key of what was last sent. */
-const watched = new Map<PtySession, { own: SessionUsage | null; key: string }>()
+const watched = new Map<PtySession, { own: SessionUsage | null }>()
 
-export function sessionUsageMessage(session: PtySession, usage: SessionUsage): Record<string, unknown> {
-  return { type: 'session:usage', sessionId: session.id, usage }
-}
-
-/** Re-send the latest snapshot to a client that (re)attached. */
+/** Re-send the latest snapshot using the freshest account limits. */
 export function resendSessionUsage(session: PtySession): void {
-  const usage = lastUsage.get(session)
-  if (usage) sendToClient(session.ws, sessionUsageMessage(session, withAccountLimits(usage)))
+  sessionUsagePublisher(session).resend()
 }
 
 /** Keep session context local, but use the freshest unexpired account limits. */
@@ -133,16 +125,8 @@ export function withAccountLimits(own: SessionUsage, now: number = Date.now()): 
   return { ...own, windows: account?.windows ?? [], limitsObservedAt: account?.observedAt ?? null }
 }
 
-function emit(session: PtySession, state: { own: SessionUsage | null; key: string }): void {
-  if (!state.own) return
-  const usage = withAccountLimits(state.own)
-  // Timestamps alone never re-send: the row would only flicker.
-  const { observedAt: _observedAt, limitsObservedAt: _limitsObservedAt, ...comparable } = usage
-  const key = JSON.stringify(comparable)
-  lastUsage.set(session, state.own)
-  if (key === state.key) return
-  state.key = key
-  sendToClient(session.ws, sessionUsageMessage(session, usage))
+function emit(session: PtySession, state: { own: SessionUsage | null }): void {
+  if (state.own) sessionUsagePublisher(session).publish(state.own, { transform: withAccountLimits })
 }
 
 onAccountLimitsChanged(() => {
@@ -150,11 +134,7 @@ onAccountLimitsChanged(() => {
 })
 
 /** Read the result file once and push it when it changed. Exported for tests. */
-export function readSessionStatus(
-  session: PtySession,
-  resultPath: string,
-  state: { own: SessionUsage | null; key: string },
-): void {
+export function readSessionStatus(session: PtySession, resultPath: string, state: { own: SessionUsage | null }): void {
   let text: string
   try {
     if (fs.statSync(resultPath).size > MAX_RESULT_BYTES) return
@@ -180,7 +160,7 @@ export function readSessionStatus(
 /** Watch the session's status-line result file. */
 export function watchSessionStatusLine(session: PtySession, claudeDir: string): { stop(): void } {
   const resultPath = path.join(claudeDir, STATUSLINE_RESULT_NAME)
-  const state: { own: SessionUsage | null; key: string } = { own: null, key: '' }
+  const state: { own: SessionUsage | null } = { own: null }
   watched.set(session, state)
   let timer: ReturnType<typeof setTimeout> | null = null
   let watcher: fs.FSWatcher | null = null

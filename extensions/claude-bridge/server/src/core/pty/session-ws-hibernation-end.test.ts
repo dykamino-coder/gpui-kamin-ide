@@ -39,7 +39,7 @@ vi.mock('../events/bus', () => ({ eventBus: { on: vi.fn(), emit: vi.fn() } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
 vi.mock('../storage/user-storage', () => ({ resolveUserProjectPath: vi.fn((_u: string, p: string) => p) }))
-vi.mock('./claude-permissions', () => ({ publishClaudePermissions: vi.fn() }))
+vi.mock('./claude-permissions', () => ({ publishClaudePermissions: vi.fn(), nativeClaudePermissions: vi.fn() }))
 vi.mock('./session-cli-control', () => ({
   sessionCliControl: () => ({ inputReady: () => true, authoritative: () => true, snapshot: vi.fn() }),
 }))

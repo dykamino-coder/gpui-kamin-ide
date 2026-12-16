@@ -61,7 +61,7 @@ pub(crate) fn hide_panel_button(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> Option<AnyElement> {
-    crate::state::layout_flags::hide_flag(slot)?;
+    crate::layout_visibility::hide_flag(slot)?;
     let id = SharedString::from(format!("tool-picker-hide-{}", slot.as_str()));
     Some(eye_button(id, shown, tx, p, move |tx| {
         let _ = tx.try_send(ShellEvent::ToggleSlotPanel(slot));

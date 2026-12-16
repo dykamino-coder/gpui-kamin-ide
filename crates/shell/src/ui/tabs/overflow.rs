@@ -26,7 +26,7 @@ pub fn tabs_overflow_menu(
     tx: &Tx,
     p: &Palette,
 ) -> gpui::AnyElement {
-    let left = (x - 210.0).clamp(8.0, viewport_w - 248.0);
+    let left = horizontal_origin(x, viewport_w);
     let mut menu = div()
         .id("tabs-overflow-menu")
         .occlude()
@@ -129,12 +129,11 @@ pub fn tabs_overflow_menu(
                 move || {
                     let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
                     let id = id.clone();
-                    std::thread::spawn(move || {
-                        if let Some(c) = crate::host_link::client() {
-                            let _ =
-                                c.request("kamin:sessions:deactivate", vec![serde_json::json!(id)]);
-                        }
-                    });
+                    let _ = tx.try_send(ShellEvent::HostRpc(
+                        "kamin:sessions:deactivate",
+                        vec![serde_json::json!(id)],
+                        None,
+                    ));
                 },
                 false,
             ));
@@ -186,4 +185,16 @@ pub fn overflow_button(
     }
     crate::ui::focus_ring::focusable(btn, "tabs-overflow", m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
+}
+
+fn horizontal_origin(x: f32, viewport_w: f32) -> f32 {
+    crate::ui::popover::placement::axis(x - 210.0, 240.0, viewport_w, 8.0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn overflow_menu_fits_a_window_narrower_than_256_pixels() {
+        assert_eq!(super::horizontal_origin(180.0, 200.0), 8.0);
+    }
 }

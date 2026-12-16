@@ -1,4 +1,4 @@
-"""English-only rule and committed-tree Bridge size ratchet regressions."""
+"""Language, layer boundaries and committed-tree size ratchet regressions."""
 
 import argparse
 from contextlib import redirect_stdout
@@ -33,7 +33,7 @@ class EnglishOnlyTests(unittest.TestCase):
             self.assertFalse(conventions.cyrillic_added(path, WORD), path)
 
 
-class BridgeSizeTests(unittest.TestCase):
+class CommittedTreeTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix="bridge-ratchet-")
         self.addCleanup(self.directory.cleanup)
@@ -66,6 +66,21 @@ class BridgeSizeTests(unittest.TestCase):
         self.assertEqual(result, expected, output.getvalue())
         self.assertIn(detail, output.getvalue())
         return output.getvalue()
+
+    def test_shell_ui_cannot_import_state_even_inside_tests(self):
+        base = self.commit()
+        path = "crates/shell/src/ui/picker.rs"
+        for prefix in ("", "#[cfg(test)]\nmod tests {\n"):
+            self.write(path, 0, "//! Picker.\n" + prefix + "use crate::state::drag_flag;\n")
+            self.check(base, self.commit(), 1, "shell UI layer: state dependency")
+
+    def test_shell_ui_accepts_neutral_helpers_and_state_in_comments(self):
+        base = self.commit()
+        self.write("crates/shell/src/ui/picker.rs", 0,
+                   "//! Picker.\n// Moved from crate::state::drag_flag.\nuse crate::drag_flag;\n")
+        self.write("crates/shell/src/state/picker.rs", 0,
+                   "//! Picker.\nuse crate::state::layout_flags;\n")
+        self.check(base, self.commit(), 0)
 
     def test_batch_reads_binary_lengths_across_mixed_changes(self):
         root = "extensions/claude-bridge/server/src/"

@@ -1,13 +1,16 @@
 //! Клавиатурный маршрут startup → RootView → rename и tab-стопы.
 
-use super::*;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
-use gpui::{Context, Entity, IntoElement, Keystroke, Render, TestAppContext, VisualTestContext};
+use crate::ui::focus_ring::TEST_SERIAL as SERIAL;
+use crate::ui::focus_ring::*;
+use gpui::{
+    Context, Entity, IntoElement, Keystroke, Render, TestAppContext, VisualTestContext, Window,
+    div, prelude::*, px,
+};
 use gpui_component::input::InputState;
 use smol::channel::Receiver;
 
-pub(super) static SERIAL: Mutex<()> = Mutex::new(());
 const FIRST: &str = "srow:keymap-first";
 const SECOND: &str = "srow:keymap-second";
 

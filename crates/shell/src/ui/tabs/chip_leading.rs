@@ -84,14 +84,11 @@ pub(crate) fn leading(
                     let _ =
                         pin_tx.try_send(ShellEvent::LocalSessionPinned(pin_id.clone(), !pinned));
                     let id = pin_id.clone();
-                    std::thread::spawn(move || {
-                        if let Some(c) = crate::host_link::client() {
-                            let _ = c.request(
-                                "kamin:sessions:setPinned",
-                                vec![serde_json::json!(id), serde_json::json!(!pinned)],
-                            );
-                        }
-                    });
+                    let _ = pin_tx.try_send(ShellEvent::HostRpc(
+                        "kamin:sessions:setPinned",
+                        vec![serde_json::json!(id), serde_json::json!(!pinned)],
+                        None,
+                    ));
                 })
                 .child(crate::ui::icon::fa(FA_THUMBTACK, 10.0)),
         )

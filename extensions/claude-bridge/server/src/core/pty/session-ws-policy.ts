@@ -16,42 +16,37 @@ export const URGENT_WAKE = new Set([
   'session:switch-engine',
 ])
 
-export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' | 'release' {
-  switch (type) {
-    case 'session:warm':
-      return 'warm'
-    case 'session:create':
-    case 'session:resume':
-    case 'session:end':
-      return 'release'
-    case 'session:resize':
-    case 'session:interrupt':
-    case 'session:submission-action':
-    case 'session:conversation-id-ack':
-    case 'mcp:executor-ready':
-    case 'mcp:receipt':
-    case 'mcp:todo-check':
-    case 'mcp:permission-check':
-    case 'mcp:progress':
-    case 'mcp:response':
-    case 'mcp:denied':
-    case 'elicitation:response':
-    case 'jsonl:subagent-select':
-    case 'mcp:register-external-tools':
-    case 'mcp:register-external-content':
-    case 'session:update-base-prompt':
-    case 'session:drawn':
-      return 'ignore'
-    // A relayed MCP question never wakes a chat; its handler answers it.
-    case 'client-elicitation:request':
-    case 'client-elicitation:cancel':
-    case 'hook:response':
-    case 'agent:set-default-engine':
-    case 'codex:models':
-    case 'engine:models':
-    case 'session:delete-data':
-      return 'pass'
-    default:
-      return type.startsWith('commands:') ? 'pass' : 'wake'
-  }
+type SleepAction = 'wake' | 'warm' | 'pass' | 'ignore' | 'release'
+const sleepActions: Readonly<Record<string, SleepAction>> = {
+  'session:warm': 'warm',
+  'session:create': 'release',
+  'session:resume': 'release',
+  'session:end': 'release',
+  'session:resize': 'ignore',
+  'session:interrupt': 'ignore',
+  'session:submission-action': 'ignore',
+  'session:conversation-id-ack': 'ignore',
+  'mcp:executor-ready': 'ignore',
+  'mcp:receipt': 'ignore',
+  'mcp:todo-check': 'ignore',
+  'mcp:permission-check': 'ignore',
+  'mcp:progress': 'ignore',
+  'mcp:response': 'ignore',
+  'mcp:denied': 'ignore',
+  'elicitation:response': 'ignore',
+  'jsonl:subagent-select': 'ignore',
+  'mcp:register-external-tools': 'ignore',
+  'mcp:register-external-content': 'ignore',
+  'session:update-base-prompt': 'ignore',
+  'session:drawn': 'ignore',
+  'client-elicitation:request': 'pass',
+  'client-elicitation:cancel': 'pass',
+  'hook:response': 'pass',
+  'agent:set-default-engine': 'pass',
+  'codex:models': 'pass',
+  'engine:models': 'pass',
+  'session:delete-data': 'pass',
+}
+export function sleepAction(type: string): SleepAction {
+  return Object.hasOwn(sleepActions, type) ? sleepActions[type]! : type.startsWith('commands:') ? 'pass' : 'wake'
 }

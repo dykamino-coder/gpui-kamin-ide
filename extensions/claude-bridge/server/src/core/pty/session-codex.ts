@@ -7,11 +7,11 @@ import { ImageProgress } from './image-progress'
 import { NavigationStore } from '../codex/navigation-store'
 import { CodexNavigation } from '../codex/navigation'
 import { CodexNavigationProjection } from './codex-navigation-projection'
-// A Codex thread shares the PTY session lifecycle and MCP permissions.
 // VirtualPty maps kill and Ctrl+C to stop and interrupt. The input binding
 // forwards text and client images. JsonlWatcher follows the projected journal
 // while Codex resumes from its own rollout.
 import { createHash, randomUUID } from 'crypto'
+import { sessionUsagePublisher } from './usage-publisher'
 import fs from 'fs'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
@@ -1280,7 +1280,7 @@ export class CodexSessionBinding {
         // Without plan data a known context count still goes to the row.
         if (this.disposed || (!limits && !this.context)) return
         const usage = codexPlanUsage(limits, this.session.model ?? null, this.session.effort ?? null, this.context)
-        sendToClient(this.session.ws, { type: 'session:usage', sessionId: this.session.id, usage })
+        sessionUsagePublisher(this.session).publish(usage, { deduplicate: false })
       })
   }
 

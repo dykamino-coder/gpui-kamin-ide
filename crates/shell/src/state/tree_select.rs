@@ -3,7 +3,7 @@
 use crate::file_names::{file_name_error, is_reserved_name};
 use crate::host::events::EdEvent;
 use crate::host::events::TreeEvent;
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use crate::ui::modal::{Modal, ModalAction};
 impl RootView {
@@ -53,7 +53,7 @@ impl RootView {
                 self.cz.legacy_removing = true;
                 std::thread::spawn(|| {
                     if let Some(c) = crate::host_link::client() {
-                        let _ = c.request("kamin:bridge:reimportSessions", vec![]);
+                        crate::host::rpc::request_on(&c, "kamin:bridge:reimportSessions", vec![]);
                     }
                     match crate::legacy_bridge::uninstall_electron_bridge() {
                         Ok(report) => eprintln!("legacy bridge removed: {report}"),
@@ -71,12 +71,7 @@ impl RootView {
                 });
             }
             ModalAction::DeleteProject(id) => {
-                std::thread::spawn(move || {
-                    if let Some(client) = host_link::client() {
-                        let _ = client
-                            .request("kamin:sessions:deleteProject", vec![serde_json::json!(id)]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:sessions:deleteProject", vec![serde_json::json!(id)]);
             }
             ModalAction::CreateEntry { dir, folder } => {
                 let Some(name) = input

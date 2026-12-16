@@ -194,11 +194,7 @@ pub fn welcome(
                             move |s| s.bg(hb)
                         })
                         .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-                            std::thread::spawn(move || {
-                                if let Some(c) = host_link::client() {
-                                    let _ = c.request("kamin:sessions:newNoFolderSession", vec![]);
-                                }
-                            });
+                            host_link::send_rpc("kamin:sessions:newNoFolderSession", vec![]);
                         })
                         .child(fa(PLUS, 13.0).font_family(FA_FAMILY))
                         .child("Empty session"),

@@ -37,8 +37,11 @@ impl RootView {
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
                     if let Some(c) = host_link::client() {
-                        let _ =
-                            c.request("kamin:extensions:uninstall", vec![serde_json::json!(id)]);
+                        crate::host::rpc::request_on(
+                            &c,
+                            "kamin:extensions:uninstall",
+                            vec![serde_json::json!(id)],
+                        );
                     }
                     request_extensions_blocking(&tx);
                 });
@@ -119,12 +122,7 @@ impl RootView {
                 self.palette_open = false;
                 self.palette_input = None;
                 self.palette_sub = None;
-                std::thread::spawn(move || {
-                    if let Some(client) = host_link::client() {
-                        let _ =
-                            client.request("kamin:command:execute", vec![serde_json::json!(id)]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(id)]);
             }
             ShellEvent::Cz(CzEvent::CheckForUpdates) => {
                 // Host request and HTTP run on a worker (update_check.rs);

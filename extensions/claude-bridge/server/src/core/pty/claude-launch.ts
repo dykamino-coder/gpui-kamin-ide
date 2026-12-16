@@ -1,7 +1,5 @@
-// ============================================================================
-// Claude engine driver: Claude Code CLI in a PTY.
-//
-// Everything that starts the CLI lives here: the resumed chat's model and
+import { claudeReattached } from './engine-reattached'
+import { nativePermissionModes } from './native-permission-modes'
 // effort, its permission mode, the per-session settings and CLAUDE.md, synced
 // user data, the environment, the live streaming proxy, the CLI mod transport,
 // the spawn itself and what watches the running CLI (JSONL, status line, exit).
@@ -75,9 +73,10 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.claude-launch')
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 export const claudeDriver: EngineDriver = {
   id: 'claude',
+  reattached: claudeReattached,
   firstPrompt: null, // its hand-off is bounded by the delivery receipt (cli-submissions.ts)
   modelSwitch: claudeModelSwitch,
-  permissionModeChange: 'native',
+  permissionModes: nativePermissionModes,
   inputGrammar: claudeInputGrammar,
   terminalCommands: {
     resume: 'resume',

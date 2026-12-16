@@ -177,6 +177,10 @@ def check(args):
         elif line.startswith("+") and not line.startswith("+++") and current:
             if cyrillic_added(current, line[1:]):
                 bad.append((ENGLISH_ONLY, current, line[1:].strip()[:110]))
+            if (current.startswith("crates/shell/src/ui/")
+                    and re.search(r"^(?!\s*//).*crate::state::", line[1:])):
+                bad.append(("shell UI layer: state dependency", current,
+                            line[1:].strip()[:110]))
             # Preserve the existing added-test exemption; shared state is still
             # checked even inside a new test module.
             if "#[cfg(test)]" in line:

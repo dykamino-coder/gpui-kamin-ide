@@ -42,6 +42,13 @@ pub fn event_tx() -> Option<Sender<ShellEvent>> {
     EVENT_TX.get().cloned()
 }
 
+/// UI передаёт запрос обработчику событий, не выполняя сетевой ввод-вывод.
+pub(crate) fn send_rpc(method: &'static str, args: Vec<serde_json::Value>) {
+    if let Some(tx) = event_tx() {
+        let _ = tx.try_send(ShellEvent::HostRpc(method, args, None));
+    }
+}
+
 /// Текущее соединение: его поколение и WS-клиент. Поколение отличает
 /// отложенные ответы разных соединений (`host::deferred`).
 pub(crate) static CLIENT: OnceLock<Mutex<Option<Link>>> = OnceLock::new();
