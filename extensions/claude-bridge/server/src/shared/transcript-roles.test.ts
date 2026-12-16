@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { isMainChatUserEntry, isPeerEnvelope, isPeerMessage, PEER_PREFIX } from './transcript-roles'
 import { deriveTitleFromEntries } from '../core/pty/session-rename'
 import type { JsonlEntry } from './jsonl-types'
+import { extractTranscriptTitle, acceptSessionTitle, carrySessionTitle } from '../core/pty/session-title'
+import type { PtySession } from '../core/types/pty'
 
 // Shapes reduced from a live Claude CLI 2.1.336 run with teammates (journal of
 // the main chat): the mailbox poller submits each delivery as an ordinary
@@ -39,6 +42,21 @@ const user = (content: unknown, extra: Record<string, unknown> = {}) =>
   ({ type: 'user', uuid: 'u', message: { role: 'user', content }, ...extra }) as JsonlEntry
 
 describe('transcript roles', () => {
+  it('keeps the first native user title when the chat moves to another engine', () => {
+    const first = JSON.parse(
+      readFileSync(new URL('../core/pty/fixtures/claude-cli-lines.jsonl', import.meta.url), 'utf8').split('\n')[0]!,
+    )
+    expect(isMainChatUserEntry(first)).toBe(true)
+    const title = extractTranscriptTitle(first)!
+    expect(title).toEqual({ title: 'Read the notes', source: 'prompt' })
+    const original = { sessionTitle: null } as PtySession
+    acceptSessionTitle(original, title.title, title.source)
+    const next = { sessionTitle: null } as PtySession
+    carrySessionTitle(original, next, (session, text, source) => acceptSessionTitle(session, text, source))
+    acceptSessionTitle(next, 'Later engine prompt', 'prompt')
+    expect(next.sessionTitle).toBe('Read the notes')
+    expect(isMainChatUserEntry(user('meta', { origin: { kind: 'user' }, isMeta: true }))).toBe(false)
+  })
   it.each(Object.entries(PEER_FORMS))('a %s is a peer message, never the user', (_form, text) => {
     expect(isPeerEnvelope(text)).toBe(true)
     for (const content of [text, [{ type: 'text', text }]]) {
