@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import { Client, type Frame } from '../../../test-support/session-client'
+import { endTestSessions } from '../../../test-support/end-sessions'
 
 const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
 
@@ -58,7 +59,10 @@ beforeAll(async () => {
   }))
 }, 30_000)
 
-afterEach(() => Client.closeAll())
+afterEach(async () => {
+  await endTestSessions()
+  await Client.closeAll()
+})
 afterAll(() => shutdown(server, () => runtimeMod.shutdownCodexRuntime()), 30_000)
 
 const rpcCalls = (method: string) =>

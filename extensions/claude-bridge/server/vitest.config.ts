@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { availableParallelism } from 'node:os'
+import './test-support/test-prerequisites.mjs'
 
 export default defineConfig({
   resolve: {
@@ -13,6 +15,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Each integration worker can also run four DuckDB threads and PTY children.
+    // Budget the whole worker, rather than starting one database per CPU core.
+    maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),
     // The large Windows fixture creates and removes 20,480 package directories.
     // Set libuv's pool before the test worker starts. The workspace child has
     // its own explicit environment, so its measured Grep stays at the default.
