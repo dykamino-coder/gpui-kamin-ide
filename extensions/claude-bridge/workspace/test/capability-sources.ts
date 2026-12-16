@@ -46,6 +46,8 @@ export function sessionListeners(call: ts.CallExpression): ts.CallExpression[] {
 export function inventoryFiles(base: string, source: (file: string) => ts.SourceFile) {
   function resolve(from: string, specifier: string) {
     const stem = specifier === '@kaminide/host-compat' ? path.join(base, 'extension/src/shim/host-compat')
+      // The client library's host entry publishes view events for the shared host.
+      : specifier === '@kamin/bridge-client/host' ? path.join(base, 'packages/client/host')
       : specifier.startsWith('.') ? path.resolve(path.dirname(from), specifier).replace(/\.(js|mjs)$/, '') : undefined
     return stem && [stem, `${stem}.ts`, `${stem}.tsx`, path.join(stem, 'index.ts')].find(file => fs.statSync(file, { throwIfNoEntry: false })?.isFile())
   }
