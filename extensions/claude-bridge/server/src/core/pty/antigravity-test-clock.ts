@@ -15,7 +15,11 @@ export function controlStartupDeadlines() {
   // Keep real PTY, relay, polling and cleanup timers running. Only the driver's
   // startup waits are advanced after the fake CLI acknowledges the tested phase.
   // The source check prevents intercepting another module's abort/gone callback.
-  const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn, ms, ...args) => {
+  const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+    fn: (...args: unknown[]) => void,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
     const source = new Error().stack ?? ''
     const startup =
       typeof fn === 'function' &&
