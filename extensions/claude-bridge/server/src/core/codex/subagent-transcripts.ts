@@ -52,6 +52,19 @@ export class CodexSubagentTranscripts {
           })
       }
       const entries = projector.project(event).map((entry) => ({ ...entry, isSidechain: true, agentId }))
+      if (event.kind === 'session.started')
+        fs.appendFileSync(
+          file,
+          JSON.stringify({
+            type: 'system',
+            subtype: 'session_started',
+            model: event.model,
+            timestamp: new Date(event.at).toISOString(),
+            isSidechain: true,
+            agentId,
+          }) + '\n',
+          { mode: 0o600 },
+        )
       if (entries.length)
         fs.appendFileSync(file, entries.map((e) => JSON.stringify(e) + '\n').join(''), { mode: 0o600 })
     } catch (error) {

@@ -23,6 +23,18 @@ const text = (row: JsonlEntryData) =>
   (Array.isArray(row.message?.content) ? row.message.content : []).some((b) => b.type === 'text')
 
 describe('a turn of every engine folds the same way', () => {
+  it.each(['claude', 'codex', 'antigravity'])('%s: thinking and answer in one message still count as work', (engine) => {
+    const rows = [
+      { type: 'user', uuid: 'prompt', timestamp: '2026-12-16T00:00:00Z', message: { role: 'user', content: 'Hi' } },
+      { type: 'assistant', uuid: 'thought', parentUuid: 'prompt', timestamp: '2026-12-16T00:00:01Z', message: { id: 'reply', role: 'assistant', content: [{ type: 'thinking', thinking: 'Consider it' }] } },
+      { type: 'assistant', uuid: 'answer', parentUuid: 'thought', timestamp: '2026-12-16T00:00:02Z', message: { id: 'reply', role: 'assistant', content: [{ type: 'text', text: 'Hello' }] } },
+    ] as JsonlEntryData[]
+    const { rows: out } = view(`${engine}-thinking-only`, rows, false)
+    expect(out).toHaveLength(3)
+    expect(isTurnSteps(out[1]!)).toBe(true)
+    expect((out[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 1, startMs: Date.parse(String(rows[0]!.timestamp)), endMs: Date.parse(String(rows[2]!.timestamp)) })
+    expect(text(out[2]!)).toBe(true)
+  })
   it.each(engines)('%s: prompt, one steps row with the worked time, answer', (engine, rows) => {
     expect(rows.length).toBeGreaterThan(3)
     const { rows: out } = view(engine, rows, false)
