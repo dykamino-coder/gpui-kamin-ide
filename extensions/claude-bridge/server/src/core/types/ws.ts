@@ -39,8 +39,7 @@ export interface WsMsgSessionResize {
   rows: number
 }
 
-/** The client's console has drawn the session's output up to `total`, the
- *  running count the server stamps on each `session:output` of this connection. */
+/** The client's console drew the output up to `total` (the server's running count of this connection). */
 export interface WsMsgSessionDrawn {
   type: 'session:drawn'
   total: number
@@ -241,6 +240,7 @@ export type CommandClientMessage =
 
 export type ClientToServerMsg =
   | CommandClientMessage
+  | { type: 'session:ping' } // liveness probe; answered with session:pong at once (browsers hide protocol pings)
   | WsMsgSessionCreate
   | WsMsgSessionEnd
   | WsMsgSessionInput

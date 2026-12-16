@@ -1,5 +1,6 @@
 import type { TerminalInputGrammar } from './terminal-input-screen'
 import { lastRow, nonemptyLine } from './line-index'
+import { claudeModeIndicator } from './claude-mode-indicator'
 
 const panelRule = (line: string) => /^\s*▔{4,}\s*$/.test(line)
 
@@ -25,7 +26,12 @@ export const claudeInputGrammar: TerminalInputGrammar = {
     const footer = lines.filter((line) => line.trim())
     if (!footer.length) return 'composer'
     // These are native controls below the editor, never conversation text.
-    return footer.every((line) => /(?:\? for shortcuts|shift\+tab\s+to\s+\S+|esc to interrupt)/i.test(line))
+    // The mode indicator is one of them even when the width left no hint
+    // beside it ("⏸ manual mode on" alone in a narrow console).
+    return footer.every(
+      (line) =>
+        /(?:\? for shortcuts|shift\+tab\s+to\s+\S+|esc to interrupt)/i.test(line) || !!claudeModeIndicator(line),
+    )
       ? footer.some((line) => /esc to interrupt/i.test(line))
         ? 'busy'
         : 'composer'

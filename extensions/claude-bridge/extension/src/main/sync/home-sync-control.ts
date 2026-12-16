@@ -10,7 +10,7 @@ import {
   type HomeSyncCategory, type HomeSyncStore,
 } from './home-sync'
 import { reportSyncFailure, serverHost, setHomeSyncBound } from './home-sync-notices'
-import { resetSyncTimers, syncTarget, uploadsSettled } from './sync-publication'
+import { removeSnapshots, resetSyncTimers, syncTarget, uploadsSettled } from './sync-publication'
 
 export interface HomeSyncContext extends ForceSyncContext {
   /** Where the choice is kept: given, or a file in the client's storage. */
@@ -52,17 +52,7 @@ export function homeSyncView(error?: string): HomeSyncView {
 /** Removes the server's copy of this token's uploads; the error text on failure. */
 export async function removeServerCopy(config: ConnectionConfig | null | undefined): Promise<string | undefined> {
   if (!config?.serverUrl || !config.token) return undefined
-  try {
-    const response = await fetch(syncTarget(config.serverUrl, config.token).base, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${config.token}` },
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (response.ok) return undefined
-    return `the server did not remove its copy: ${response.status}`
-  } catch (error) {
-    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`
-  }
+  return removeSnapshots(syncTarget(config.serverUrl, config.token))
 }
 
 export async function setHomeSync(patch: { enabled?: unknown; off?: unknown }): Promise<HomeSyncView> {

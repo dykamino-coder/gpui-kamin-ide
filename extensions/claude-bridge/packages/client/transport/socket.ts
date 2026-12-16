@@ -14,8 +14,12 @@ export interface SessionSocket {
   /** Drop the connection without the closing handshake (a half-open link never answers it). */
   terminate?(): void
   /** Protocol ping. Only a transport that also reports pings and pongs through
-   *  `SocketListener.alive` has it; the link's liveness watchdog runs only then. */
+   *  `SocketListener.alive` has it; the link uses it only against a server that
+   *  does not answer the application ping. */
   ping?(): void
+  /** Stop reporting events (the socket may still be closing): a socket that
+   *  outlives its owner retains nothing of it. */
+  release?(): void
 }
 
 /** What a transport reports. Only the socket the link currently owns is heard. */
@@ -27,6 +31,8 @@ export interface SocketListener {
   alive(): void
   close(code: number, reason: string): void
   error(error: unknown): void
+  /** A frame that is not text; without this member it is dropped. */
+  unreadable?(): void
 }
 
 /** Opens one socket to `url` and reports its events to `listener`. May throw
@@ -63,22 +69,33 @@ function text(data: unknown): string | null {
 }
 
 /** Sockets from the standard WebSocket (the global one unless `Ctor` is given).
- *  It cannot see protocol pings, so a half-open link is noticed by the operating
- *  system or the server's close, not by the link's watchdog. */
+ *  It cannot see protocol pings; the link's application ping (`session:ping`)
+ *  proves it alive or dead instead. */
 export function webSocketFactory(Ctor?: WebSocketConstructor): SocketFactory {
-  return (url, listener) => {
+  return webSocketPort((url) => {
     const Impl = Ctor ?? (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket
     if (!Impl) throw new Error('No WebSocket implementation: pass one to webSocketFactory()')
-    const ws = new Impl(url)
+    return new Impl(url)
+  })
+}
+
+/** The same adapter over sockets `create` makes (a test double, a wrapped socket). */
+export function webSocketPort(create: (url: string) => WebSocketLike): SocketFactory {
+  return (url, listener) => {
+    const ws = create(url)
     if ('binaryType' in ws) ws.binaryType = 'arraybuffer'
     ws.onopen = () => listener.open()
     ws.onmessage = (event) => {
       const frame = text(event.data)
       if (frame !== null) listener.message(frame)
+      else listener.unreadable?.()
     }
     ws.onclose = (event) => listener.close(event.code, event.reason)
     ws.onerror = (event) => listener.error(event)
     return {
+      release() {
+        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
+      },
       get readyState() {
         return ws.readyState
       },
@@ -93,7 +110,19 @@ export function webSocketFactory(Ctor?: WebSocketConstructor): SocketFactory {
           ws.close()
         }
       },
-      terminate: () => ws.close(),
+      // A dead link never answers the closing handshake, and the standard
+      // WebSocket would report the close only when it gives up on it: report
+      // the loss now and stop hearing the socket.
+      terminate() {
+        if (ws.readyState === 3) return
+        try {
+          ws.close()
+        } catch {
+          /* already closing */
+        }
+        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
+        listener.close(1006, '')
+      },
     }
   }
 }
