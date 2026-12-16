@@ -9,7 +9,11 @@
   "[\"src/main/notifications/toast-window.ts\",\"exports\",\"configureToastGate\"]",
   "[\"src/main/utils/file-read-cache.ts\",\"exports\",\"clearFileCache\"]",
   "[\"src/main/ws/connection-test-manager.ts\",\"files\"]",
+  "[\"src/main/ws/mcp-call-pipeline.ts\",\"exports\",\"cancelMcpCall\"]",
+  "[\"src/main/ws/mcp-call-pipeline.ts\",\"exports\",\"checkToolPermission\"]",
+  "[\"src/main/ws/transcript-mirror.ts\",\"files\"]",
   "[\"src/shared/monitor-log.ts\",\"types\",\"MonitorError\"]",
+  "[\"src/shared/recent-tool-usage.ts\",\"files\"]",
   "[\"src/shared/voice.ts\",\"exports\",\"VOICE_DURATION_MS\"]",
   "[\"src/shared/voice.ts\",\"exports\",\"VOICE_RATE\"]",
   "[\"src/shared/voice.ts\",\"exports\",\"WAV_HEADER_BYTES\"]"
