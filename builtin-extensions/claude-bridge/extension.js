@@ -531,14 +531,14 @@ function sweepStale(directory) {
   }
 }
 function removeScriptFile(file, deps = realRemoval) {
-  const deadline = deps.now() + REMOVE_DEADLINE_MS;
+  const deadline2 = deps.now() + REMOVE_DEADLINE_MS;
   const attempt = (pause) => {
     try {
       deps.unlink(file);
     } catch (err) {
       const code = err.code;
       if (code === "ENOENT") return;
-      if (deps.now() + pause > deadline) {
+      if (deps.now() + pause > deadline2) {
         deps.report(file, code);
         return;
       }
@@ -654,11 +654,11 @@ function endProcessTree(root, options = {}) {
   const spawn14 = options.spawn ?? import_node_child_process3.spawn;
   return new Promise((resolve2) => {
     let settled = false;
-    let deadline;
+    let deadline2;
     const settle = (end) => {
       if (settled) return;
       settled = true;
-      clearTimeout(deadline);
+      clearTimeout(deadline2);
       resolve2(end);
     };
     const fallback = (reason) => {
@@ -672,14 +672,14 @@ function endProcessTree(root, options = {}) {
       fallback(`taskkill could not start: ${String(error)}`);
       return;
     }
-    deadline = setTimeout(() => {
+    deadline2 = setTimeout(() => {
       try {
         killer.kill();
       } catch {
       }
       fallback(`taskkill did not finish in ${deadlineMs} ms`);
     }, deadlineMs);
-    deadline.unref?.();
+    deadline2.unref?.();
     killer.once("error", (error) => fallback(`taskkill could not start: ${error.message}`));
     killer.once("exit", (code) => {
       if (code === 0) settle({ tree: true, via: "tree" });
@@ -8998,7 +8998,7 @@ var init_warm_search = __esm({
         const onAbort = () => {
           stop(false);
         };
-        const deadline = setTimeout(() => {
+        const deadline2 = setTimeout(() => {
           stop(true);
         }, o.timeoutMs);
         const answer = await new Promise((resolve2) => {
@@ -9012,7 +9012,7 @@ var init_warm_search = __esm({
 `)) {
           }
         }).finally(() => {
-          clearTimeout(deadline);
+          clearTimeout(deadline2);
           o.signal?.removeEventListener("abort", onAbort);
           if (!this.pending.size && this.child === child) {
             ;
@@ -13155,11 +13155,11 @@ var require_websocket_server = __commonJS({
 });
 
 // ../server/src/shared/shell-limits.ts
-function shellTimeoutMs(timeout, deadline, now = Date.now()) {
+function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
-  if (deadline === void 0) return requested;
-  if (!Number.isFinite(deadline) || deadline <= now) return 0;
-  return Math.min(requested, deadline - now);
+  if (deadline2 === void 0) return requested;
+  if (!Number.isFinite(deadline2) || deadline2 <= now) return 0;
+  return Math.min(requested, deadline2 - now);
 }
 var SHELL_DEFAULT_MS, SHELL_MAX_MS;
 var init_shell_limits = __esm({
@@ -13171,22 +13171,22 @@ var init_shell_limits = __esm({
 });
 
 // ../server/src/shared/client-tools.ts
-function tool(category, route2, timeoutMs, requires = "always") {
-  return { category, route: route2, timeoutMs, requires };
+function tool(category, route, timeoutMs, requires = "always") {
+  return { category, route, timeoutMs, requires };
 }
 function clientTool(name) {
   return Object.hasOwn(CLIENT_TOOLS, name) ? CLIENT_TOOLS[name] : void 0;
 }
 function unavailableClientTool(name, available2) {
   if (!available2 || available2.includes(name)) return;
-  const route2 = clientTool(name)?.route;
-  if (route2 === "replacement" || route2 === "bridge") return "Tool " + name + " is not available in this session";
+  const route = clientTool(name)?.route;
+  if (route === "replacement" || route === "bridge") return "Tool " + name + " is not available in this session";
 }
 function isCatalogRelay(name) {
   return name === "__bridge_mcp_resource_read" || name === "__bridge_mcp_prompt_get";
 }
-function toolsForRoute(route2) {
-  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route2);
+function toolsForRoute(route) {
+  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route);
 }
 var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
 var init_client_tools = __esm({
@@ -14737,14 +14737,14 @@ async function terminate2(child) {
   return gone(STOP_FORCE_MS);
 }
 async function waitForGroupEmpty(pgid, ms) {
-  const deadline = Date.now() + ms;
+  const deadline2 = Date.now() + ms;
   for (; ; ) {
     try {
       process.kill(-pgid, 0);
     } catch (error) {
       if (error.code !== "EPERM") return true;
     }
-    if (Date.now() >= deadline) return false;
+    if (Date.now() >= deadline2) return false;
     await new Promise((resolve2) => setTimeout(resolve2, 20));
   }
 }
@@ -18311,8 +18311,8 @@ function rememberLimit(key2, now, error, quick) {
 function joinShown(base, name, sep = import_node_path30.default.sep) {
   return base.endsWith(sep) || base.endsWith("/") ? base + name : base + sep + name;
 }
-function checkTime(deadline) {
-  if (performance.now() > deadline) throw new WalkBudgetExceeded("time");
+function checkTime(deadline2) {
+  if (performance.now() > deadline2) throw new WalkBudgetExceeded("time");
 }
 function sortNames(list) {
   if (list.some((entry) => supplementary.test(entry.name))) {
@@ -18322,8 +18322,8 @@ function sortNames(list) {
     list.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   }
 }
-function boundedDirectory(dir, remaining, deadline) {
-  checkTime(deadline);
+function boundedDirectory(dir, remaining, deadline2) {
+  checkTime(deadline2);
   const list = [];
   const bufferSize = Math.min(DIRECTORY_BATCH, remaining + 1);
   try {
@@ -18332,7 +18332,7 @@ function boundedDirectory(dir, remaining, deadline) {
       for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
         if (list.length >= remaining) throw new WalkBudgetExceeded("entries");
         list.push(entry);
-        if (list.length % DIRECTORY_BATCH === 0) checkTime(deadline);
+        if (list.length % DIRECTORY_BATCH === 0) checkTime(deadline2);
       }
     } finally {
       handle.closeSync();
@@ -18341,7 +18341,7 @@ function boundedDirectory(dir, remaining, deadline) {
     if (error instanceof WalkAbort) throw error;
     throw new WalkAbort();
   }
-  checkTime(deadline);
+  checkTime(deadline2);
   if (process.platform !== "win32") sortNames(list);
   return list;
 }
@@ -24568,15 +24568,15 @@ async function listGlob(q, limit = GLOB_LIST_LIMIT, signal, onProgress) {
   const rg = await ripgrepPath();
   signal?.throwIfAborted();
   if (rg) return listWithRipgrep(rg, q, limit, signal, onProgress);
-  const deadline = AbortSignal.timeout(GLOB_TIMEOUT_MS);
-  const active2 = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const deadline2 = AbortSignal.timeout(GLOB_TIMEOUT_MS);
+  const active2 = signal ? AbortSignal.any([signal, deadline2]) : deadline2;
   try {
     const result = await listWithFastGlob(q, limit, active2, onProgress);
     active2.throwIfAborted();
     return result;
   } catch (error) {
     signal?.throwIfAborted();
-    if (deadline.aborted) throw new Error("Glob search timed out");
+    if (deadline2.aborted) throw new Error("Glob search timed out");
     throw error;
   }
 }
@@ -25476,8 +25476,8 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
   const batch = [];
   const newest = outputMode === "files_with_matches" ? new NewestFiles(limit) : null;
   if (timeoutMs <= 0) return { results, timedOut: true };
-  const deadline = AbortSignal.timeout(timeoutMs);
-  const search = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const deadline2 = AbortSignal.timeout(timeoutMs);
+  const search = signal ? AbortSignal.any([signal, deadline2]) : deadline2;
   const expires = performance.now() + timeoutMs;
   const expired = () => search.aborted || performance.now() >= expires;
   let slice = null;
@@ -25534,7 +25534,7 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
     if (newest && batch.length) await rankBatch2(batch, regex, newest, search);
   } catch (err) {
     signal?.throwIfAborted();
-    if (!deadline.aborted) throw err;
+    if (!deadline2.aborted) throw err;
   } finally {
     search.removeEventListener("abort", stop);
     stop();
@@ -27668,9 +27668,9 @@ var require_attributes = __commonJS({
     var utils = require_utils5();
     exports2.property = function(attr) {
       if (Array.isArray(attr.type)) {
-        var valid2 = /* @__PURE__ */ Object.create(null);
+        var valid = /* @__PURE__ */ Object.create(null);
         attr.type.forEach(function(val) {
-          valid2[val.value || val] = val.alias || val;
+          valid[val.value || val] = val.alias || val;
         });
         var missingValueDefault = attr.missing;
         if (missingValueDefault === void 0) {
@@ -27684,7 +27684,7 @@ var require_attributes = __commonJS({
           get: function() {
             var v = this._getattr(attr.name);
             if (v === null) return missingValueDefault;
-            v = valid2[v.toLowerCase()];
+            v = valid[v.toLowerCase()];
             if (v !== void 0) return v;
             if (invalidValueDefault !== null) return invalidValueDefault;
             return v;
@@ -46505,11 +46505,11 @@ var require_valid = __commonJS({
   "node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
     var parse = require_parse3();
-    var valid2 = (version, options) => {
+    var valid = (version, options) => {
       const v = parse(version, options);
       return v ? v.version : null;
     };
-    module2.exports = valid2;
+    module2.exports = valid;
   }
 });
 
@@ -48109,7 +48109,7 @@ var require_semver2 = __commonJS({
     var SemVer = require_semver();
     var identifiers = require_identifiers();
     var parse = require_parse3();
-    var valid2 = require_valid();
+    var valid = require_valid();
     var clean = require_clean();
     var inc = require_inc();
     var diff = require_diff();
@@ -48148,7 +48148,7 @@ var require_semver2 = __commonJS({
     var subset = require_subset();
     module2.exports = {
       parse,
-      valid: valid2,
+      valid,
       clean,
       inc,
       diff,
@@ -48413,7 +48413,7 @@ function startCallbackServer(port, expectedState, signal) {
       codeResolve = res;
       codeReject = rej;
     });
-    const server = (0, import_http.createServer)((req, res) => {
+    const server = (0, import_http3.createServer)((req, res) => {
       try {
         if (!req.url || !req.url.startsWith("/callback")) {
           res.writeHead(404).end("Not found");
@@ -48482,11 +48482,11 @@ function renderCallbackHtml(message) {
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
 </head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
 }
-var import_http, import_crypto7;
+var import_http3, import_crypto7;
 var init_oauth_flow = __esm({
   "src/main/mcp/oauth-flow.ts"() {
     "use strict";
-    import_http = require("http");
+    import_http3 = require("http");
     import_crypto7 = require("crypto");
   }
 });
@@ -48625,17 +48625,17 @@ function mcpStartup(initialize) {
   const admission = new Promise((resolve2) => {
     release = resolve2;
   });
-  let deadline;
+  let deadline2;
   const fallback = setTimeout(start, 3e4);
   function finish() {
-    clearTimeout(deadline);
+    clearTimeout(deadline2);
     release();
   }
   function start() {
     if (started2 || disposed) return;
     started2 = true;
     clearTimeout(fallback);
-    deadline = setTimeout(finish, 1500);
+    deadline2 = setTimeout(finish, 1500);
     void initialize().then(finish, finish);
   }
   return {
@@ -49413,13 +49413,13 @@ var SessionLink = class {
     this.cancelReconnect();
     this.intentional = false;
     this.host.connecting();
-    const route2 = { to: null };
+    const route = { to: null };
     const listener = {
-      open: () => route2.to?.open(),
-      message: (raw) => route2.to?.message(raw),
-      alive: () => route2.to?.alive(),
-      close: (code, reason) => route2.to?.close(code, reason),
-      error: (error) => route2.to?.error(error)
+      open: () => route.to?.open(),
+      message: (raw) => route.to?.message(raw),
+      alive: () => route.to?.alive(),
+      close: (code, reason) => route.to?.close(code, reason),
+      error: (error) => route.to?.error(error)
     };
     let socket;
     try {
@@ -49430,8 +49430,8 @@ var SessionLink = class {
       return;
     }
     this.socket = socket;
-    this.route = route2;
-    route2.to = {
+    this.route = route;
+    route.to = {
       open: () => {
         this.host.opened(socket);
         this.liveness.start({
@@ -53630,6 +53630,239 @@ var SessionHelpSnapshots = class {
   }
 };
 
+// ../packages/client/transport/http.ts
+function runtimeFetch() {
+  return (url, init) => {
+    const fetch2 = globalThis.fetch;
+    if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
+    return fetch2(url, init);
+  };
+}
+function bridgeHttpBase(serverUrl) {
+  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+}
+function deadline(ms, signal) {
+  const controller = new AbortController();
+  let expired = false;
+  const abort = () => controller.abort();
+  const timer = setTimeout(() => {
+    expired = true;
+    abort();
+  }, ms);
+  timer.unref?.();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    clear: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    }
+  };
+}
+async function responseText(response, maxBytes) {
+  if (!maxBytes || !response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder2 = new TextDecoder();
+  let text4 = "";
+  let size = 0;
+  try {
+    for (; ; ) {
+      const next = await reader.read();
+      if (next.done || !next.value) return text4 + decoder2.decode();
+      size += next.value.byteLength;
+      if (size > maxBytes) throw new Error("Bridge response exceeds the browser limit");
+      text4 += decoder2.decode(next.value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+  }
+}
+function withSyncAuthorization(path93, init, token) {
+  if (!path93.startsWith("/api/sync/") || !token) return init;
+  return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
+}
+var BridgeHttp = class {
+  constructor(origin, token, options = {}) {
+    this.token = token;
+    this.options = options;
+    this.base = new URL(origin);
+    if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
+    this.fetch = options.fetch ?? runtimeFetch();
+  }
+  token;
+  options;
+  base;
+  fetch;
+  /** The absolute URL of `route`. */
+  target(route) {
+    const pinned = this.options.pinned;
+    if (pinned && (!route.startsWith("/") || route.startsWith("//") || route.includes("\\"))) throw new Error("Expected a relative Bridge API path");
+    const url = new URL(`${this.base.href.replace(/\/$/, "")}${route}`);
+    if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
+    return url.href;
+  }
+  /** The response of `route`; `timeoutMs` and the caller's signal bound it
+   *  until its body is read. */
+  async fetchResponse(route, init, timeoutMs = 8e3, signal) {
+    const authenticated = withSyncAuthorization(route, init, this.token);
+    const headers = authenticated?.headers ?? (authenticated?.body ? { "Content-Type": "application/json" } : void 0);
+    const limit = deadline(timeoutMs, signal);
+    try {
+      return await this.fetch(this.target(route), {
+        method: authenticated?.method ?? "GET",
+        ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
+        ...headers ? { headers } : {},
+        signal: limit.signal,
+        ...this.options.pinned ? { redirect: "error" } : {}
+      });
+    } catch (error) {
+      limit.clear();
+      throw error;
+    }
+  }
+  /** `route` read whole: its JSON, or its text when it is not JSON. Throws on transport failure. */
+  async request(route, init, signal) {
+    const response = await this.fetchResponse(route, init, void 0, signal);
+    const text4 = await responseText(response, this.options.maxBytes);
+    let data = null;
+    try {
+      data = text4 ? JSON.parse(text4) : null;
+    } catch {
+      data = text4;
+    }
+    return { ok: response.ok, status: response.status, data };
+  }
+  async createToken(name, signal) {
+    const result = await this.request("/api/dashboard/tokens", { method: "POST", body: JSON.stringify({ name }) }, signal);
+    if (!result.ok) throw new Error(`HTTP ${result.status}`);
+    return result.data;
+  }
+  /** The server's version answer, or null (the legacy /health is asked second). */
+  async serverVersion(signal) {
+    for (const route of ["/api/bridge-version", "/health"]) {
+      if (signal?.aborted) return null;
+      try {
+        const result = await this.request(route, void 0, signal);
+        if (result.ok) return result.data;
+      } catch {
+      }
+    }
+    return null;
+  }
+  /** request() that never throws: a transport failure is `status: 0` with its reason. */
+  async serverFetch(route, init, signal) {
+    try {
+      return await this.request(route, init, signal);
+    } catch (error) {
+      const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
+      return { ok: false, status: 0, data: null, error: reason };
+    }
+  }
+};
+
+// ../packages/client/session/conversation-delete.ts
+var HTTP_DELETION_TIMEOUT_MS = 45e3;
+var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
+async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
+  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
+  const limit = deadline(HTTP_DELETION_TIMEOUT_MS);
+  let status;
+  let body = null;
+  try {
+    const response = await fetch2(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${server.token}` },
+      signal: limit.signal
+    });
+    status = response.status;
+    try {
+      body = JSON.parse(await response.text());
+    } catch {
+      body = null;
+    }
+    if (response.ok && body?.ok === true) return { ok: true };
+  } catch (error) {
+    if (limit.timedOut() || error?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
+    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
+  } finally {
+    limit.clear();
+  }
+  const answer = body && typeof body === "object" ? body : {};
+  if (status === 404 && answer.code === "not-found") return { ok: true };
+  if (typeof answer.error === "string") return { ok: false, error: answer.error };
+  if (status === 404) {
+    const conn = connection();
+    if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
+    const result = await conn.deleteConversationData(conversationId);
+    return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
+  }
+  return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
+}
+
+// ../packages/client/session/transcript-export.ts
+var TRANSCRIPTS_ROUTE = "/api/dashboard/transcripts";
+var TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024;
+function validTranscript(item) {
+  const id = item?.conversationId;
+  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
+}
+async function* transcriptRanges(state, get, report) {
+  do {
+    const offset = state.bytes;
+    const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
+    const response = await get(offset, len);
+    const reader = response.body?.getReader();
+    try {
+      if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
+      const value2 = response.headers.get("x-total-size");
+      if (value2 !== null) {
+        const size = Number(value2);
+        if (!/^\d+$/.test(value2) || !Number.isSafeInteger(size) || size < state.size) throw new Error("Transcript shrank or has an invalid size");
+        if (!offset) state.size = size;
+      }
+      const end = Math.min(state.size, offset + len);
+      while (reader) {
+        const part = await reader.read();
+        if (part.done || !part.value) break;
+        if (state.bytes + part.value.length > end) throw new Error("Oversized transcript range");
+        state.bytes += part.value.length;
+        yield part.value;
+      }
+      if (state.bytes !== end) throw new Error("Incomplete transcript range at offset " + offset);
+    } finally {
+      await reader?.cancel();
+    }
+    if (state.bytes < state.size) report({ ...state });
+  } while (state.bytes < state.size);
+}
+async function exportTranscripts(http, token, sink, report) {
+  const headers = { Authorization: "Bearer " + token };
+  const listed = await http.serverFetch(TRANSCRIPTS_ROUTE, { headers });
+  if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
+  const items = listed.data?.transcripts;
+  if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
+  const seen = /* @__PURE__ */ new Set();
+  const errors = [];
+  for (const [fileIndex, item] of items.entries()) {
+    if (!validTranscript(item) || seen.has(item.conversationId.toLowerCase())) {
+      errors.push("Invalid or duplicate transcript at index " + fileIndex);
+      continue;
+    }
+    const { conversationId, size } = item;
+    seen.add(conversationId.toLowerCase());
+    const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
+    const get = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + "/" + conversationId + "?offset=" + offset + "&len=" + len, { headers }, 3e4);
+    const result = await sink(state, transcriptRanges(state, get, report));
+    if (result.error) errors.push(conversationId + ": " + result.error);
+    report({ ...state, fileIndex: fileIndex + 1 });
+  }
+  const count = items.length - errors.length;
+  return errors.length ? { success: false, count, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count };
+}
+
 // src/main/ws/resume-notice.ts
 init_toast_window();
 var NEW = "Start new conversation";
@@ -53842,6 +54075,59 @@ var McpExecutorJournal2 = class extends McpExecutorJournal {
     super(nodeJournalStore(directory), now);
   }
 };
+
+// ../packages/client/node/session-socket.ts
+var import_node_http = require("node:http");
+var import_node_https = require("node:https");
+var SESSION_PROBE_MS = 6e3;
+function nodeSocketFactory(WebSocket2) {
+  return (url, listener) => {
+    const socket = new WebSocket2(url, { handshakeTimeout: 2e4 });
+    socket.on("open", () => listener.open());
+    socket.on("message", (raw) => listener.message(raw));
+    socket.on("pong", () => listener.alive());
+    socket.on("ping", () => listener.alive());
+    socket.on("close", (code, reason) => listener.close(code, reason?.toString() || ""));
+    socket.on("error", (error) => listener.error(error));
+    const probeUrl = new URL(url);
+    probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
+    probeUrl.pathname = "/health";
+    probeUrl.search = "";
+    const probe2 = (probeUrl.protocol === "https:" ? import_node_https.get : import_node_http.get)(probeUrl, (response) => {
+      response.resume();
+      clearTimeout(deadline2);
+    });
+    const deadline2 = setTimeout(() => {
+      probe2.destroy();
+      if (socket.readyState === WebSocket2.CONNECTING) socket.terminate();
+    }, SESSION_PROBE_MS);
+    deadline2.unref();
+    probe2.on("error", () => {
+    });
+    const cleanup = () => {
+      clearTimeout(deadline2);
+      probe2.destroy();
+    };
+    socket.once("open", cleanup);
+    socket.once("error", cleanup);
+    socket.once("close", cleanup);
+    return socket;
+  };
+}
+function head(raw) {
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  if (!first) return "";
+  const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
+  return bytes.subarray(0, 80).toString("latin1");
+}
+function relayQuestions(relays2, WebSocket2, socket, tabId) {
+  const relay = relays2.attach(
+    { open: () => socket.readyState === WebSocket2.OPEN, closed: () => socket.readyState === WebSocket2.CLOSED, send: (text4) => socket.send(text4) },
+    tabId
+  );
+  socket.on("message", (raw) => relay.frame(head(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
+  socket.once("close", () => relay.closed());
+}
 
 // ../packages/client/node.ts
 useTranscriptStorage(nodeTranscriptStorage);
@@ -56240,6 +56526,62 @@ var ClientCommands = class extends TabCommands {
   }
 };
 
+// src/main/ws/tab-hooks.ts
+var TabHooks = class {
+  /** The registered engines as the server last described them (agent:preferences). */
+  engines = KNOWN_ENGINES;
+  // Keep server ids intact across replay. Tab metadata can change between requests.
+  lastTree = null;
+  enrichTree = null;
+  currentTree() {
+    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree;
+  }
+  onWorkspacePermission = null;
+  onSessionInfo = null;
+  // The server told this tab the user's main agent (agent:preferences).
+  onAgentPreferences = null;
+  // Optional callback when session title arrives from server
+  onSessionTitle = null;
+  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
+  onConversationId = null;
+  // A conversation the server started in this tab while the tab kept its own
+  // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
+  onDetachedConversation = null;
+  // Optional callback when session is authenticated — used to send external tool schemas
+  onAuthenticated = null;
+  // Optional callback to get external MCP tool schemas for session:create
+  getExternalToolSchemas = null;
+  // The user's standing instructions for the current token. Read at session
+  // start (create AND resume — a resume respawns the CLI, so it must carry them
+  // too) and APPENDED server-side to the technical system prompt. A hook rather
+  // than a config field so an edit applies to the next session without
+  // rebuilding the connection.
+  getBasePrompt = null;
+  // Optional gate resolved once the external MCP servers have settled (connected
+  // or failed), bounded so a hung server can't stall session start. Awaited
+  // BEFORE session:create/resume so the CLI's initial context already carries the
+  // full external tool set — otherwise stdio servers finish connecting a few
+  // seconds AFTER the session prompt is built, push the tool count past the CLI's
+  // deferred-tools threshold, and the CLI yanks already-active tools out of the
+  // set mid-turn (a `deferred_tools_delta` the model reads as "Read disconnected").
+  // Resolves instantly once the initial discovery is done, so only the first
+  // session after a cold launch pays the wait.
+  whenExternalToolsReady = null;
+  // What this host can execute (built-in tools, platform, place). Sent with
+  // session:create/resume so the server serves exactly these tools and words
+  // its instructions for this host; unset → the server's legacy full set.
+  hostTools;
+  // Notification hooks — fired so main/index.ts can spawn background-toast
+  // mini-windows when the user is not looking at the main window.
+  onElicitationRequest = null;
+  onElicitationResolved = null;
+  onSessionIdle = null;
+  // VSIX: per-tab connection status + working state → mirrored onto the owning
+  // KaminIDE session's metadata (status dot) by SessionsBridge.
+  onStatus = null;
+  onActivity = null;
+};
+
 // ../packages/client/session/collaboration.ts
 var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
 function isCollaborationState(value2) {
@@ -56253,11 +56595,11 @@ function canChooseCollaboration(state, mode) {
 
 // src/shared/engine-switch-timing.ts
 function switchTimingFields(value2) {
-  const valid2 = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-  if (!value2 || !valid2(value2.prepareMs) || !valid2(value2.startMs)) return {};
+  const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
   const timing = { prepareMs: value2.prepareMs, startMs: value2.startMs };
   for (const k of ["deliveryMs", "nativePrepareMs", "nativeReadMs", "nativeIndexMs", "nativeWriteMs", "nativeDispatchMs", "nativeAckMs", "nativeRecoveryMs", "settleMs", "retireMs", "tailMs", "finishMs", "totalMs", "contextBytes"]) {
-    if (valid2(value2[k])) timing[k] = value2[k];
+    if (valid(value2[k])) timing[k] = value2[k];
   }
   return { engineSwitch: timing };
 }
@@ -56571,61 +56913,14 @@ var SessionHelpSnapshots2 = class extends SessionHelpSnapshots {
 };
 
 // src/main/ws/session-socket.ts
-var import_node_http = require("node:http");
-var import_node_https = require("node:https");
 var relays = new ElicitationRelays();
-function head(raw) {
-  const first = Array.isArray(raw) ? raw[0] : raw;
-  if (!first) return "";
-  const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
-  return bytes.subarray(0, 80).toString("latin1");
-}
-function relayQuestions(socket, tabId) {
-  const relay = relays.attach(
-    { open: () => socket.readyState === wrapper_default.OPEN, closed: () => socket.readyState === wrapper_default.CLOSED, send: (text4) => socket.send(text4) },
-    tabId
-  );
-  socket.on(
-    "message",
-    (raw) => relay.frame(head(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString())
-  );
-  socket.once("close", () => relay.closed());
+var sessionSocket = nodeSocketFactory(wrapper_default);
+function relayQuestions2(socket, tabId) {
+  relayQuestions(relays, wrapper_default, socket, tabId);
 }
 function relayToTab(tabId, question, signal) {
   return relays.relay(tabId, question, signal);
 }
-var sessionSocket = (url, listener) => {
-  const socket = new wrapper_default(url, { handshakeTimeout: 2e4 });
-  socket.on("open", () => listener.open());
-  socket.on("message", (raw) => listener.message(raw));
-  socket.on("pong", () => listener.alive());
-  socket.on("ping", () => listener.alive());
-  socket.on("close", (code, reason) => listener.close(code, reason?.toString() || ""));
-  socket.on("error", (error) => listener.error(error));
-  const probeUrl = new URL(url);
-  probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
-  probeUrl.pathname = "/health";
-  probeUrl.search = "";
-  const probe2 = (probeUrl.protocol === "https:" ? import_node_https.get : import_node_http.get)(probeUrl, (response) => {
-    response.resume();
-    clearTimeout(deadline);
-  });
-  const deadline = setTimeout(() => {
-    probe2.destroy();
-    if (socket.readyState === wrapper_default.CONNECTING) socket.terminate();
-  }, 6e3);
-  deadline.unref();
-  probe2.on("error", () => {
-  });
-  const cleanup = () => {
-    clearTimeout(deadline);
-    probe2.destroy();
-  };
-  socket.once("open", cleanup);
-  socket.once("error", cleanup);
-  socket.once("close", cleanup);
-  return socket;
-};
 
 // ../packages/client/session/model-label.ts
 function historyModel(entries2, engine, position2) {
@@ -56641,9 +56936,9 @@ function historyModel(entries2, engine, position2) {
     if (rank !== void 0 && rank <= newest) continue;
     const foreign = entry.engine && entry.engine !== engine;
     const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid2 = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid2) continue;
-    result = !foreign && valid2 ? model : void 0;
+    const valid = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid) continue;
+    result = !foreign && valid ? model : void 0;
     if (rank === void 0) break;
     newest = rank;
   }
@@ -57080,7 +57375,84 @@ var MIRROR_PAINT_RECORDS2 = 200;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
 var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0;
 var lastConnectionAuthoritySequence = 0;
-var ConnectionManager = class _ConnectionManager {
+var ConnectionManager = class {
+  constructor(config, window8, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+    this.tabHooks = tabHooks;
+    this.config = config;
+    this.window = window8;
+    this.tabId = tabId;
+    this.permissions = new TabPermissions({
+      autoAskStoredWithoutOrigin: (engine) => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
+      port: {
+        send: (msg) => this.trySend(msg),
+        sessionId: () => this.getSessionId(),
+        engine: () => this.getEngine(),
+        window: () => this.window,
+        tabId: () => this.tabId,
+        publishState: () => this.publishState()
+      },
+      authenticated: () => this.state.status === "authenticated",
+      engineModes: () => this.engineModes(),
+      engines: () => this.tabHooks.engines,
+      conversationId: () => this.conversationId,
+      sendRaw: (msg) => this.sendRaw(msg),
+      pendingMcpCalls: this.pendingMcpCalls,
+      pendingPermissions: this.pendingPermissions,
+      workspaceChanged: (mode) => this.tabHooks.onWorkspacePermission?.(this.tabId, mode),
+      infoChanged: () => this.tabHooks.onSessionInfo?.(this.tabId)
+    }, config, restoredPermission, restoredSelection);
+    const manager = this;
+    this.tabEngine = new TabEngine({
+      legacyEngine: LEGACY_ENGINE,
+      knownEngines: KNOWN_ENGINES,
+      port: this.permissions.host.port,
+      permissions: this.permissions,
+      get config() {
+        return manager.config;
+      },
+      set config(value2) {
+        manager.config = value2;
+      },
+      authenticated: () => this.state.status === "authenticated",
+      socketOpen: () => this.ws?.readyState === wrapper_default.OPEN,
+      identityHeld: () => !!this.identityHold,
+      pendingNewConversation: () => this.pendingNewConversation,
+      conversationId: () => this.conversationId,
+      engines: () => this.tabHooks.engines,
+      basePrompt: () => this.tabHooks.getBasePrompt?.(this.config.cwd),
+      entries: () => this.cachedJsonlEntries,
+      infoChanged: (effort, model) => this.tabHooks.onSessionInfo?.(this.tabId, effort, model)
+    }, config);
+    this.history = new ChatHistoryStore({
+      port: this.permissions.host.port,
+      permissions: this.permissions,
+      state: () => this.state,
+      conversationId: () => this.conversationId,
+      identityHeld: () => !!this.identityHold,
+      disposed: () => this.disposed,
+      rendererMuted: () => this.rendererMuted,
+      socket: () => this.ws,
+      todos: () => this.todos,
+      sendRaw: (msg) => this.sendRaw(msg),
+      currentTree: () => this.tabHooks.currentTree(),
+      replayHandoff: () => this.desk.handoff.replay()
+    });
+    this.commands = new ClientCommands(
+      tabId,
+      (event, value2) => window8.webContents.send(event, tabId, value2),
+      // The server's snapshot went stale without a new round: ask once.
+      () => {
+        if (this.commands.needsServerList(this.state.sessionId ?? "")) this.send({ type: "commands:list" });
+      }
+    );
+    if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
+    this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
+    this.idleTracker = new SessionIdleTracker((rawTitle) => {
+      this.retryPermissionChoice();
+      this.tabHooks.onSessionIdle?.(this.tabId, rawTitle);
+    });
+  }
+  tabHooks;
   history;
   tabEngine;
   permissions;
@@ -57105,57 +57477,7 @@ var ConnectionManager = class _ConnectionManager {
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
   drawnRelay = new TerminalDrawnRelay((total) => this.send({ type: "session:drawn", total }));
-  // Keep server ids intact across replay. Tab metadata can change between requests.
-  static lastTree = null;
-  static enrichTree = null;
-  static currentTree() {
-    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree;
-  }
-  static onWorkspacePermission = null;
-  static onSessionInfo = null;
-  // The server told this tab the user's main agent (agent:preferences).
-  static onAgentPreferences = null;
-  // Optional callback when session title arrives from server
-  static onSessionTitle = null;
-  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
-  static onConversationId = null;
-  // A conversation the server started in this tab while the tab kept its own
-  // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
-  static onDetachedConversation = null;
-  // Optional callback when session is authenticated — used to send external tool schemas
-  static onAuthenticated = null;
-  // Optional callback to get external MCP tool schemas for session:create
-  static getExternalToolSchemas = null;
-  // The user's standing instructions for the current token. Read at session
-  // start (create AND resume — a resume respawns the CLI, so it must carry them
-  // too) and APPENDED server-side to the technical system prompt. A hook rather
-  // than a config field so an edit applies to the next session without
-  // rebuilding the connection.
-  static getBasePrompt = null;
-  // Optional gate resolved once the external MCP servers have settled (connected
-  // or failed), bounded so a hung server can't stall session start. Awaited
-  // BEFORE session:create/resume so the CLI's initial context already carries the
-  // full external tool set — otherwise stdio servers finish connecting a few
-  // seconds AFTER the session prompt is built, push the tool count past the CLI's
-  // deferred-tools threshold, and the CLI yanks already-active tools out of the
-  // set mid-turn (a `deferred_tools_delta` the model reads as "Read disconnected").
-  // Resolves instantly once the initial discovery is done, so only the first
-  // session after a cold launch pays the wait.
-  static whenExternalToolsReady = null;
-  // What this host can execute (built-in tools, platform, place). Sent with
-  // session:create/resume so the server serves exactly these tools and words
-  // its instructions for this host; unset → the server's legacy full set.
-  static hostTools;
   sessionHost;
-  // Notification hooks — fired so main/index.ts can spawn background-toast
-  // mini-windows when the user is not looking at the main window.
-  static onElicitationRequest = null;
-  static onElicitationResolved = null;
-  static onSessionIdle = null;
-  // VSIX: per-tab connection status + working state → mirrored onto the owning
-  // KaminIDE session's metadata (status dot) by SessionsBridge.
-  static onStatus = null;
-  static onActivity = null;
   /** The link's socket; assigning adopts an already open socket (handover, tests). */
   get ws() {
     return this.link.socket;
@@ -57236,9 +57558,9 @@ var ConnectionManager = class _ConnectionManager {
   /** The questions this session asked and the person has not answered yet. */
   elicitations = new TabElicitations({
     send: (frame) => this.trySend(frame),
-    asked: (question) => _ConnectionManager.onElicitationRequest?.(this.tabId, question),
+    asked: (question) => this.tabHooks.onElicitationRequest?.(this.tabId, question),
     resolved: (requestId) => {
-      _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
+      this.tabHooks.onElicitationResolved?.(this.tabId, requestId);
       try {
         this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
       } catch {
@@ -57357,81 +57679,6 @@ var ConnectionManager = class _ConnectionManager {
   }
   set mirrorHead(value2) {
     this.history.mirrorHead = value2;
-  }
-  constructor(config, window8, tabId, conversationId, restoredPermission, restoredSelection) {
-    this.config = config;
-    this.window = window8;
-    this.tabId = tabId;
-    this.permissions = new TabPermissions({
-      autoAskStoredWithoutOrigin: (engine) => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
-      port: {
-        send: (msg) => this.trySend(msg),
-        sessionId: () => this.getSessionId(),
-        engine: () => this.getEngine(),
-        window: () => this.window,
-        tabId: () => this.tabId,
-        publishState: () => this.publishState()
-      },
-      authenticated: () => this.state.status === "authenticated",
-      engineModes: () => this.engineModes(),
-      engines: () => _ConnectionManager.engines,
-      conversationId: () => this.conversationId,
-      sendRaw: (msg) => this.sendRaw(msg),
-      pendingMcpCalls: this.pendingMcpCalls,
-      pendingPermissions: this.pendingPermissions,
-      workspaceChanged: (mode) => _ConnectionManager.onWorkspacePermission?.(this.tabId, mode),
-      infoChanged: () => _ConnectionManager.onSessionInfo?.(this.tabId)
-    }, config, restoredPermission, restoredSelection);
-    const manager = this;
-    this.tabEngine = new TabEngine({
-      legacyEngine: LEGACY_ENGINE,
-      knownEngines: KNOWN_ENGINES,
-      port: this.permissions.host.port,
-      permissions: this.permissions,
-      get config() {
-        return manager.config;
-      },
-      set config(value2) {
-        manager.config = value2;
-      },
-      authenticated: () => this.state.status === "authenticated",
-      socketOpen: () => this.ws?.readyState === wrapper_default.OPEN,
-      identityHeld: () => !!this.identityHold,
-      pendingNewConversation: () => this.pendingNewConversation,
-      conversationId: () => this.conversationId,
-      engines: () => _ConnectionManager.engines,
-      basePrompt: () => _ConnectionManager.getBasePrompt?.(this.config.cwd),
-      entries: () => this.cachedJsonlEntries,
-      infoChanged: (effort, model) => _ConnectionManager.onSessionInfo?.(this.tabId, effort, model)
-    }, config);
-    this.history = new ChatHistoryStore({
-      port: this.permissions.host.port,
-      permissions: this.permissions,
-      state: () => this.state,
-      conversationId: () => this.conversationId,
-      identityHeld: () => !!this.identityHold,
-      disposed: () => this.disposed,
-      rendererMuted: () => this.rendererMuted,
-      socket: () => this.ws,
-      todos: () => this.todos,
-      sendRaw: (msg) => this.sendRaw(msg),
-      currentTree: () => _ConnectionManager.currentTree(),
-      replayHandoff: () => this.desk.handoff.replay()
-    });
-    this.commands = new ClientCommands(
-      tabId,
-      (event, value2) => window8.webContents.send(event, tabId, value2),
-      // The server's snapshot went stale without a new round: ask once.
-      () => {
-        if (this.commands.needsServerList(this.state.sessionId ?? "")) this.send({ type: "commands:list" });
-      }
-    );
-    if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
-    this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
-    this.idleTracker = new SessionIdleTracker((rawTitle) => {
-      this.retryPermissionChoice();
-      _ConnectionManager.onSessionIdle?.(this.tabId, rawTitle);
-    });
   }
   get engine() {
     return this.tabEngine.engine;
@@ -57554,7 +57801,7 @@ var ConnectionManager = class _ConnectionManager {
       authenticated: () => this.state.status === "authenticated",
       connecting: () => this.setState({ status: "connecting", transportFailure: this.state.transportFailure }),
       socketError: (error) => this.setState(socketError(error)),
-      opened: (sock) => (relayQuestions(sock, this.tabId), this.socketOpened(sock)),
+      opened: (sock) => (relayQuestions2(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
       socketClosed: () => this.download.dispose(),
@@ -57582,7 +57829,7 @@ var ConnectionManager = class _ConnectionManager {
         this.todos = this.todos.nextSession();
         this.history.resetForNewConversation();
         if (kind === "started-new") {
-          _ConnectionManager.onConversationId?.(this.tabId, null);
+          this.tabHooks.onConversationId?.(this.tabId, null);
           this.window.webContents.send("bridge:console-reset", this.tabId);
           return;
         }
@@ -57590,7 +57837,7 @@ var ConnectionManager = class _ConnectionManager {
         this.unsentPick = null;
       },
       adopted: () => this.ensureMirror(),
-      detached: (id) => _ConnectionManager.onDetachedConversation?.(this.tabId, id),
+      detached: (id) => this.tabHooks.onDetachedConversation?.(this.tabId, id),
       disconnect: (opts) => this.disconnect(opts),
       rebinding: () => {
         this.hibernating = false;
@@ -57627,10 +57874,10 @@ var ConnectionManager = class _ConnectionManager {
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
   async startSession(sock) {
-    const catalog = _ConnectionManager.hostTools;
+    const catalog = this.tabHooks.hostTools;
     const discovery = catalog?.prepare();
     try {
-      await _ConnectionManager.whenExternalToolsReady?.();
+      await this.tabHooks.whenExternalToolsReady?.();
     } catch {
     }
     if (discovery) await discovery;
@@ -57649,8 +57896,8 @@ var ConnectionManager = class _ConnectionManager {
     const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
     if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
     this.sessionHost = host2;
-    const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd) ?? "";
-    const shared2 = hostStartFields(basePrompt, _ConnectionManager.getExternalToolSchemas?.() ?? [], host2);
+    const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? "";
+    const shared2 = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host2);
     this.identity.starting();
     const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() };
     const { token, cwd } = this.config;
@@ -57672,7 +57919,7 @@ var ConnectionManager = class _ConnectionManager {
   }
   publishState(state = this.getState()) {
     this.window.webContents.send("connection-state-changed", this.tabId, state);
-    _ConnectionManager.onStatus?.(this.tabId, state.status);
+    this.tabHooks.onStatus?.(this.tabId, state.status);
   }
   noteSessionExit() {
     this.core.exited();
@@ -57969,8 +58216,6 @@ var ConnectionManager = class _ConnectionManager {
   getEngine() {
     return this.tabEngine.getEngine();
   }
-  /** The registered engines as the server last described them (agent:preferences). */
-  static engines = KNOWN_ENGINES;
   hasConsole() {
     return this.tabEngine.hasConsole();
   }
@@ -57997,8 +58242,8 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
-    const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd) ?? "";
-    const host2 = this.sessionHost ??= _ConnectionManager.hostTools?.current;
+    const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? "";
+    const host2 = this.sessionHost ??= this.tabHooks.hostTools?.current;
     const { token, cwd } = this.config;
     this.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...this.config.engine ? { engine: this.config.engine } : {},
@@ -58043,7 +58288,7 @@ var ConnectionManager = class _ConnectionManager {
   }
   dispatchMessage(msg) {
     if (this.disposed) return;
-    const helpInfo = (id = this.engine ?? LEGACY_ENGINE) => _ConnectionManager.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
+    const helpInfo = (id = this.engine ?? LEGACY_ENGINE) => this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
     const skills = () => ipcMain.invokeHandler("skills:list", { sender: this.window.webContents }, this.tabId);
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
     const own = this.core.receive(msg);
@@ -58115,7 +58360,7 @@ var ConnectionManager = class _ConnectionManager {
         notifyAuthenticated: (historyStarted) => {
           if (!this.core.sameSession()) this.elicitations.withdrawAll();
           this.core.reattached(historyStarted);
-          _ConnectionManager.onAuthenticated?.(this);
+          this.tabHooks.onAuthenticated?.(this);
         }
       },
       events: {
@@ -58127,21 +58372,21 @@ var ConnectionManager = class _ConnectionManager {
         isRendererMuted: () => this.rendererMuted,
         notifyElicitationRequest: (p) => this.elicitations.asked(p),
         settleElicitation: (requestId) => this.elicitations.settle(requestId),
-        notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
-        notifyConversationId: (id, continues) => _ConnectionManager.onConversationId?.(this.tabId, id, continues),
+        notifySessionTitle: (t) => this.tabHooks.onSessionTitle?.(this.tabId, t),
+        notifyConversationId: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
         settleDeletion: (id, ok, error) => this.deletion.settle(id, ok, error),
-        notifyAgentPreferences: (engine) => _ConnectionManager.onAgentPreferences?.(this.tabId, engine),
+        notifyAgentPreferences: (engine) => this.tabHooks.onAgentPreferences?.(this.tabId, engine),
         noteEngines: (engines) => {
-          if (engines.length) _ConnectionManager.engines = engines;
+          if (engines.length) this.tabHooks.engines = engines;
         },
         notifyTreeUpdate: (tree) => {
-          _ConnectionManager.lastTree = tree;
-          this.window.webContents.send("tree-update", _ConnectionManager.currentTree());
+          this.tabHooks.lastTree = tree;
+          this.window.webContents.send("tree-update", this.tabHooks.currentTree());
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) => this.idleTracker.track(rawTitle, isWorking, hookDriven),
         noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
         notifyActivity: (working, hookDriven) => {
-          _ConnectionManager.onActivity?.(this.tabId, working, hookDriven);
+          this.tabHooks.onActivity?.(this.tabId, working, hookDriven);
         },
         handleMcpCall: (m) => {
           if (m.toolName !== "ListWorkspaceSkills") return void handleMcpCall2(this.mcpCallCtx(), m);
@@ -58278,6 +58523,8 @@ function sessionSettings(current2, report) {
 
 // src/main/tab-manager.ts
 var TabManager = class {
+  /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
+  hooks = new TabHooks();
   tabs = /* @__PURE__ */ new Map();
   // Foreground startup owns the initial connect until user/project sync settles.
   pendingConnect = /* @__PURE__ */ new Set();
@@ -58354,7 +58601,8 @@ var TabManager = class {
       tabId,
       resume?.conversationId,
       opts.workspacePermission,
-      opts.permissionSelection
+      opts.permissionSelection,
+      this.hooks
     );
     connection.prepareHookSnapshot = () => this.triggerSync(config, false);
     const tab = {
@@ -58474,7 +58722,7 @@ var TabManager = class {
     closeOwnedNotices(tabNoticeOwner(tabId));
     const closedCwd = tab.config.cwd;
     this.tabs.delete(tabId);
-    if (!this.tabs.size) ConnectionManager.lastTree = null;
+    if (!this.tabs.size) this.hooks.lastTree = null;
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys());
       this.activeTabId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
@@ -58729,7 +58977,7 @@ var TabManager = class {
     }
     this.tabs.clear();
     this.activeTabId = null;
-    ConnectionManager.lastTree = null;
+    this.hooks.lastTree = null;
     closeSessionEndTransports();
   }
   /** Number of open tabs. */
@@ -59044,173 +59292,19 @@ var import_fs8 = __toESM(require("fs"), 1);
 // src/main/export-transcripts.ts
 var import_node_path49 = __toESM(require("node:path"), 1);
 var import_promises25 = require("node:stream/promises");
-
-// src/response-text.ts
-async function responseText(response, maxBytes) {
-  if (!maxBytes || !response.body) return response.text();
-  const reader = response.body.getReader();
-  const decoder2 = new TextDecoder();
-  let text4 = "";
-  let size = 0;
-  try {
-    for (; ; ) {
-      const next = await reader.read();
-      if (next.done) return text4 + decoder2.decode();
-      size += next.value.byteLength;
-      if (size > maxBytes) throw new Error("Bridge response exceeds the browser limit");
-      text4 += decoder2.decode(next.value, { stream: true });
-    }
-  } finally {
-    await reader.cancel().catch(() => {
-    });
-  }
-}
-
-// src/main/sync/request-auth.ts
-function withSyncAuthorization(path93, init, token) {
-  if (!path93.startsWith("/api/sync/") || !token) return init;
-  return {
-    ...init,
-    headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` }
-  };
-}
-
-// src/server-http.ts
-function createServerHttp(httpBase, token, options = {}) {
-  const base = new URL(httpBase);
-  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) throw new Error("Invalid Bridge HTTP origin");
-  function target(route2) {
-    if (options.pinned && (!route2.startsWith("/") || route2.startsWith("//") || route2.includes("\\"))) throw new Error("Expected a relative Bridge API path");
-    const url = new URL(`${base.href.replace(/\/$/, "")}${route2}`);
-    if (options.pinned && url.origin !== base.origin) throw new Error("Bridge HTTP origin is pinned");
-    return url.href;
-  }
-  function fetchResponse(route2, init, timeoutMs = 8e3, signal) {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const authenticated = withSyncAuthorization(route2, init, token);
-    return fetch(target(route2), {
-      method: authenticated?.method ?? "GET",
-      body: authenticated?.body,
-      headers: authenticated?.headers ?? (authenticated?.body ? { "Content-Type": "application/json" } : void 0),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      ...options.pinned ? { redirect: "error" } : {}
-    });
-  }
-  async function request(route2, init, signal) {
-    const response = await fetchResponse(route2, init, void 0, signal);
-    const text4 = await responseText(response, options.maxBytes);
-    let data = null;
-    try {
-      data = text4 ? JSON.parse(text4) : null;
-    } catch {
-      data = text4;
-    }
-    return { ok: response.ok, status: response.status, data };
-  }
-  return {
-    fetchResponse,
-    async createToken(name, signal) {
-      const result = await request("/api/dashboard/tokens", { method: "POST", body: JSON.stringify({ name }) }, signal);
-      if (!result.ok) throw new Error(`HTTP ${result.status}`);
-      return result.data;
-    },
-    async serverVersion(signal) {
-      for (const route2 of ["/api/bridge-version", "/health"]) {
-        if (signal?.aborted) return null;
-        try {
-          const result = await request(route2, void 0, signal);
-          if (result.ok) return result.data;
-        } catch {
-        }
-      }
-      return null;
-    },
-    async serverFetch(route2, init, signal) {
-      try {
-        return await request(route2, init, signal);
-      } catch (error) {
-        return {
-          ok: false,
-          status: 0,
-          data: null,
-          error: options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error)
-        };
-      }
-    }
-  };
-}
-
-// src/main/export-transcripts.ts
-var route = "/api/dashboard/transcripts";
-var rangeSize = 4 * 1024 * 1024;
-function valid(item) {
-  const id = item?.conversationId;
-  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
-}
-async function save(target, state, get, report) {
-  const file = new TranscriptFile(target);
-  async function* ranges() {
-    do {
-      const offset = state.bytes;
-      const len = offset === 0 ? rangeSize : Math.min(rangeSize, state.size - offset);
-      const response = await get(offset, len);
-      const reader = response.body?.getReader();
-      try {
-        if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
-        const value2 = response.headers.get("x-total-size");
-        if (value2 !== null) {
-          const size = Number(value2);
-          if (!/^\d+$/.test(value2) || !Number.isSafeInteger(size) || size < state.size)
-            throw new Error("Transcript shrank or has an invalid size");
-          if (!offset) state.size = size;
-        }
-        const end = Math.min(state.size, offset + len);
-        while (reader) {
-          const part = await reader.read();
-          if (part.done) break;
-          if (state.bytes + part.value.length > end) throw new Error("Oversized transcript range");
-          state.bytes += part.value.length;
-          yield part.value;
-        }
-        if (state.bytes !== end) throw new Error("Incomplete transcript range at offset " + offset);
-      } finally {
-        await reader?.cancel();
-      }
-      if (state.bytes < state.size) report({ ...state });
-    } while (state.bytes < state.size);
-  }
-  try {
-    await (0, import_promises25.pipeline)(ranges(), file.stream);
-    return file.finish(state.size);
-  } catch (error) {
-    return file.finish(state.size, error instanceof Error ? error.message : String(error));
-  }
-}
-async function exportTranscripts(serverUrl, token, dir, report) {
+async function exportTranscripts2(serverUrl, token, dir, report) {
   const base = serverUrl.replace(/^ws(s?):\/\//i, "http$1://").replace(/\/+$/, "");
-  const http = createServerHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
-  const headers = { Authorization: "Bearer " + token };
-  const listed = await http.serverFetch(route, { headers });
-  if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
-  const items = listed.data?.transcripts;
-  if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
-  const seen = /* @__PURE__ */ new Set();
-  const errors = [];
-  for (const [fileIndex, item] of items.entries()) {
-    if (!valid(item) || seen.has(item.conversationId.toLowerCase())) {
-      errors.push("Invalid or duplicate transcript at index " + fileIndex);
-      continue;
+  const http = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
+  const result = await exportTranscripts(http, token, async (state, ranges) => {
+    const file = new TranscriptFile(import_node_path49.default.join(dir, state.conversationId + ".jsonl"));
+    try {
+      await (0, import_promises25.pipeline)(ranges, file.stream);
+      return file.finish(state.size);
+    } catch (error) {
+      return file.finish(state.size, error instanceof Error ? error.message : String(error));
     }
-    const { conversationId, size } = item;
-    seen.add(conversationId.toLowerCase());
-    const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
-    const get = (offset, len) => http.fetchResponse(route + "/" + conversationId + "?offset=" + offset + "&len=" + len, { headers }, 3e4);
-    const result = await save(import_node_path49.default.join(dir, conversationId + ".jsonl"), state, get, report);
-    if (result.error) errors.push(conversationId + ": " + result.error);
-    report({ ...state, fileIndex: fileIndex + 1 });
-  }
-  const count = items.length - errors.length;
-  return errors.length ? { success: false, dir, count, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, dir, count };
+  }, report);
+  return result.count === void 0 ? result : { ...result, dir };
 }
 
 // src/main/tab-id.ts
@@ -59221,8 +59315,6 @@ function requestedTabId(id) {
 }
 
 // src/main/conversation-delete.ts
-var DELETION_TIMEOUT_MS2 = 45e3;
-var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
 async function deleteConversationWithTabs(server, conversationId, tabs, ownerId) {
   if (!conversationId) return { ok: false, error: "Missing conversation id." };
   if (!tabs || !server.token || !server.serverUrl) return deleteConversationOnServer(server, conversationId);
@@ -59239,41 +59331,6 @@ async function deleteConversationWithTabs(server, conversationId, tabs, ownerId)
     }
   }
   return result;
-}
-function bridgeHttpBase(serverUrl) {
-  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-}
-async function deleteConversationOnServer(server, conversationId, connection = () => null, fetchImpl = fetch) {
-  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
-  let response;
-  try {
-    response = await fetchImpl(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${server.token}` },
-      signal: AbortSignal.timeout(DELETION_TIMEOUT_MS2)
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === "TimeoutError")
-      return { ok: false, error: "The server did not confirm the deletion in time; try again." };
-    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
-  }
-  let body = null;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-  const answer = body && typeof body === "object" ? body : {};
-  if (response.ok && answer.ok === true) return { ok: true };
-  if (response.status === 404 && answer.code === "not-found") return { ok: true };
-  if (typeof answer.error === "string") return { ok: false, error: answer.error };
-  if (response.status === 404) {
-    const conn = connection();
-    if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
-    const result = await conn.deleteConversationData(conversationId);
-    return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
-  }
-  return { ok: false, error: `The server refused the deletion (HTTP ${String(response.status)}); the conversation was not deleted.` };
 }
 
 // src/main/ipc/sessions.ts
@@ -59597,8 +59654,9 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
     if (isAgentEngine(engine)) tm()?.requestEngineModels(tabId, engine, preferences === true);
   });
-  const prevAgentPreferences = ConnectionManager.onAgentPreferences;
-  ConnectionManager.onAgentPreferences = (tabId, engine) => {
+  const tabHooks = tm()?.hooks;
+  const prevAgentPreferences = tabHooks?.onAgentPreferences;
+  if (tabHooks) tabHooks.onAgentPreferences = (tabId, engine) => {
     prevAgentPreferences?.(tabId, engine);
     ctx.configStore.setDefaultEngine(engine);
   };
@@ -59641,7 +59699,7 @@ function registerSessionsIPC(ctx) {
     return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm());
   });
   ipcMain.on("tree:request", (event) => {
-    const tree = ConnectionManager.currentTree();
+    const tree = tm()?.hooks.currentTree();
     if (tree) event.sender.send("tree-update", tree);
   });
   ipcMain.on("jsonl:request-replay", (event, tabId) => {
@@ -59720,7 +59778,7 @@ function registerSessionsIPC(ctx) {
       properties: ["openDirectory", "createDirectory"]
     });
     if (picked.canceled || !picked.filePaths[0]) return { success: false, error: "Cancelled" };
-    return exportTranscripts(
+    return exportTranscripts2(
       cfg.serverUrl,
       cfg.token,
       picked.filePaths[0],
@@ -66479,7 +66537,7 @@ function fetchDeadline(method) {
   return { headersMs: maxMs, bodyMs: idleMs };
 }
 var composed = /* @__PURE__ */ new WeakMap();
-async function fetchDispatcher(deadline) {
+async function fetchDispatcher(deadline2) {
   let base = globalDispatcher();
   if (!base) {
     await fetch("data:,").catch(() => {
@@ -66487,12 +66545,12 @@ async function fetchDispatcher(deadline) {
     base = globalDispatcher();
   }
   if (!base) return void 0;
-  const key2 = `${deadline.headersMs}:${deadline.bodyMs}`;
+  const key2 = `${deadline2.headersMs}:${deadline2.bodyMs}`;
   let byDeadline = composed.get(base);
   if (!byDeadline) composed.set(base, byDeadline = /* @__PURE__ */ new Map());
   let dispatcher = byDeadline.get(key2);
   if (!dispatcher) {
-    dispatcher = base.compose((dispatch) => (options, handler2) => dispatch({ ...options, headersTimeout: deadline.headersMs, bodyTimeout: deadline.bodyMs }, handler2));
+    dispatcher = base.compose((dispatch) => (options, handler2) => dispatch({ ...options, headersTimeout: deadline2.headersMs, bodyTimeout: deadline2.bodyMs }, handler2));
     byDeadline.set(key2, dispatcher);
   }
   return dispatcher;
@@ -66573,8 +66631,8 @@ async function httpJsonRpcAuth(ctx, id, body) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
   const method = String(body.method);
-  const deadline = fetchDeadline(method);
-  const dispatcher = await fetchDispatcher(deadline);
+  const deadline2 = fetchDeadline(method);
+  const dispatcher = await fetchDispatcher(deadline2);
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs);
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total;
   let headers = await ctx.buildHttpHeaders(id);
@@ -67015,11 +67073,11 @@ function teardownServer(state) {
     state.process = void 0;
     peer.stdin?.end();
     if (peer.kill() && peer.exitCode === null && peer.signalCode === null) {
-      const deadline = setTimeout(() => {
+      const deadline2 = setTimeout(() => {
         if (peer.exitCode === null && peer.signalCode === null) peer.kill("SIGKILL");
       }, 1e3);
-      deadline.unref();
-      peer.once("exit", () => clearTimeout(deadline));
+      deadline2.unref();
+      peer.once("exit", () => clearTimeout(deadline2));
     }
   }
   if (state.ws) {
@@ -68884,13 +68942,13 @@ function registerCoreIpc(context2, configStore, tabs) {
     }
   });
   ipcMain.handle("bridge:create-token", async (_e, httpBase, name) => {
-    return createServerHttp(httpBase).createToken(name);
+    return new BridgeHttp(httpBase).createToken(name);
   });
   ipcMain.handle("bridge:server-version", async (_e, httpBase) => {
-    return createServerHttp(httpBase).serverVersion();
+    return new BridgeHttp(httpBase).serverVersion();
   });
   ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path93, init) => {
-    return createServerHttp(httpBase, configStore.get().token).serverFetch(path93, init);
+    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path93, init);
   });
   ipcMain.handle("save-text-as", async (_e, opts) => {
     try {
@@ -68906,12 +68964,12 @@ function registerCoreIpc(context2, configStore, tabs) {
   });
 }
 function wireConnectionCallbacks(tabManager, configStore) {
-  ConnectionManager.lastTree = null;
-  ConnectionManager.enrichTree = (tree) => enrichTreeWithTabs(tree, tabManager);
-  ConnectionManager.onSessionInfo = (tabId, effort, model) => {
+  tabManager.hooks.lastTree = null;
+  tabManager.hooks.enrichTree = (tree) => enrichTreeWithTabs(tree, tabManager);
+  tabManager.hooks.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model);
   };
-  ConnectionManager.onSessionTitle = (tabId, title) => {
+  tabManager.hooks.onSessionTitle = (tabId, title) => {
     tabManager.updateTabSessionTitle(tabId, title);
     const tab = tabManager.getTab(tabId);
     if (tab?.conversationId && !tab.connection.isIdentityHeld()) {
@@ -68926,7 +68984,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
       });
     }
   };
-  ConnectionManager.onConversationId = (tabId, conversationId, continues) => {
+  tabManager.hooks.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId);
     if (!tab) return;
     confirmConversation(tab, conversationId);
@@ -68946,7 +69004,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
     }, continues);
     tabManager.notifyTabListChangedPublic();
   };
-  ConnectionManager.onDetachedConversation = (tabId, conversationId) => {
+  tabManager.hooks.onDetachedConversation = (tabId, conversationId) => {
     const tab = tabManager.getTab(tabId);
     if (!tab) return;
     configStore.addSavedSession({
@@ -68959,13 +69017,13 @@ function wireConnectionCallbacks(tabManager, configStore) {
       lastActivity: (/* @__PURE__ */ new Date()).toISOString()
     });
   };
-  ConnectionManager.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
+  tabManager.hooks.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
     spawnToast({ kind: "question", tabId, requestId, title: `${toolName} needs your answer`, message: (message || "").slice(0, 240), sticky: true });
   };
-  ConnectionManager.onElicitationResolved = (tabId, requestId) => {
+  tabManager.hooks.onElicitationResolved = (tabId, requestId) => {
     closeToastsMatching((o) => o.kind === "question" && o.requestId === requestId && o.tabId === tabId);
   };
-  ConnectionManager.onSessionIdle = (tabId, rawTitle) => {
+  tabManager.hooks.onSessionIdle = (tabId, rawTitle) => {
     if (tabManager.getActiveTabId() === tabId && getDisplayedTab() === tabId) return;
     const tab = tabManager.getTab(tabId);
     const label = tab?.sessionTitle || tab?.label || rawTitle || "Session";
@@ -69397,7 +69455,7 @@ var BridgeHost = class {
     this.mcpStartup = mcpStartup(async () => {
       if (process.env.KAMIN_DISABLE_EXTERNAL_MCP !== "1") await this.mcpManager.initAll();
     });
-    ConnectionManager.whenExternalToolsReady = this.mcpStartup.beforeAdmission;
+    this.tabManager.hooks.whenExternalToolsReady = this.mcpStartup.beforeAdmission;
     registerSessionsIPC(ctx);
     registerConfigIPC(ctx);
     registerTabsIPC({ configStore: this.configStore });
@@ -69507,14 +69565,14 @@ var BridgeHost = class {
       const catalog = this.mcpManager.getExternalContentCatalog();
       connection.sendRaw({ type: "mcp:register-external-content", ...catalog });
     };
-    ConnectionManager.getExternalToolSchemas = buildPayload;
-    ConnectionManager.hostTools = new HostToolCatalog(async () => {
+    this.tabManager.hooks.getExternalToolSchemas = buildPayload;
+    this.tabManager.hooks.hostTools = new HostToolCatalog(async () => {
       const { getRegisteredTools: getRegisteredTools2 } = await Promise.resolve().then(() => (init_tool_registry(), tool_registry_exports));
       return probeHostDeclaration(getRegisteredTools2(), opts?.hostTraits ?? USER_MACHINE_TRAITS);
     });
-    ConnectionManager.getBasePrompt = (cwd) => [this.configStore.getBasePrompt(), opts?.sessionInstructions?.(cwd)].filter(Boolean).join("\n\n");
-    const prevOnAuth = ConnectionManager.onAuthenticated;
-    ConnectionManager.onAuthenticated = (connection) => {
+    this.tabManager.hooks.getBasePrompt = (cwd) => [this.configStore.getBasePrompt(), opts?.sessionInstructions?.(cwd)].filter(Boolean).join("\n\n");
+    const prevOnAuth = this.tabManager.hooks.onAuthenticated;
+    this.tabManager.hooks.onAuthenticated = (connection) => {
       if (this.disposed) return;
       prevOnAuth?.(connection);
       for (const info of this.tabManager.listTabs()) {
@@ -70607,8 +70665,8 @@ var SessionsBridge = class {
     this.subs.push({ dispose: () => ipcMain.removeListener(channel, listener) });
   }
   install() {
-    const prevConv = ConnectionManager.onConversationId;
-    this.listen(ConnectionManager, "onConversationId", (tabId, conversationId, continues) => {
+    const prevConv = this.host.getTabManager().hooks.onConversationId;
+    this.listen(this.host.getTabManager().hooks, "onConversationId", (tabId, conversationId, continues) => {
       prevConv?.(tabId, conversationId, continues);
       const kid = this.tabToKamin.get(tabId);
       if (!kid) return;
@@ -70620,7 +70678,7 @@ var SessionsBridge = class {
         ...conversationId === null ? { name: "New conversation" } : {}
       });
     });
-    this.listen(ConnectionManager, "onWorkspacePermission", (tabId, mode) => {
+    this.listen(this.host.getTabManager().hooks, "onWorkspacePermission", (tabId, mode) => {
       const kid = this.tabToKamin.get(tabId);
       if (kid)
         void kaminide5.sessions.updateSession(kid, {
@@ -70631,20 +70689,20 @@ var SessionsBridge = class {
         });
       this.recovery?.save();
     });
-    const prevInfo = ConnectionManager.onSessionInfo;
-    this.listen(ConnectionManager, "onSessionInfo", (tabId, effort, model) => {
+    const prevInfo = this.host.getTabManager().hooks.onSessionInfo;
+    this.listen(this.host.getTabManager().hooks, "onSessionInfo", (tabId, effort, model) => {
       prevInfo?.(tabId, effort, model);
       this.rememberChoice(tabId);
     });
-    const prevTitle = ConnectionManager.onSessionTitle;
-    this.listen(ConnectionManager, "onSessionTitle", (tabId, title) => {
+    const prevTitle = this.host.getTabManager().hooks.onSessionTitle;
+    this.listen(this.host.getTabManager().hooks, "onSessionTitle", (tabId, title) => {
       prevTitle?.(tabId, title);
       const kid = this.tabToKamin.get(tabId);
       if (kid && title) void kaminide5.sessions.updateSession(kid, { name: title });
     });
     this.subs.push(this.indicators);
-    this.listen(ConnectionManager, "onStatus", (id, status) => this.indicators.status(id, status));
-    this.listen(ConnectionManager, "onActivity", (id, working, hooks) => this.indicators.activity(id, working, hooks));
+    this.listen(this.host.getTabManager().hooks, "onStatus", (id, status) => this.indicators.status(id, status));
+    this.listen(this.host.getTabManager().hooks, "onActivity", (id, working, hooks) => this.indicators.activity(id, working, hooks));
     this.subs.push(setSessionActivateHandler((tabId) => {
       const kid = this.tabToKamin.get(tabId);
       if (kid) kaminide5.sessions.setActiveSession(kid);
@@ -71009,7 +71067,7 @@ var SessionsBridge = class {
    *  session before its metadata is written. */
   pendingChoice = null;
   async openAgentChat(engine, model) {
-    if (!isAgentEngine(engine) || !ConnectionManager.engines.some((info) => info.id === engine)) return;
+    if (!isAgentEngine(engine) || !this.host.getTabManager().hooks.engines.some((info) => info.id === engine)) return;
     const choice = { engine, ...typeof model === "string" && model ? { model } : {} };
     this.pendingChoice = choice;
     const projectId = kaminide5.sessions.active?.projectId;
