@@ -25,6 +25,8 @@ export interface HeadlessRun {
   receipts: SubmissionUpdate[]
   /** Every connection status the session went through, in order. */
   statuses: string[]
+  /** The newest page of the whole conversation, read back from the server. */
+  history: unknown[]
 }
 
 export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun> {
@@ -36,7 +38,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun
     engine: options.engine,
     label: 'headless example',
   })
-  const run: HeadlessRun = { conversationId: null, sessions: [], receipts: [], statuses: [] }
+  const run: HeadlessRun = { conversationId: null, sessions: [], receipts: [], statuses: [], history: [] }
   session.onState((state) => {
     if (run.statuses.at(-1) !== state.status) run.statuses.push(state.status)
   })
@@ -63,6 +65,16 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun
       run.receipts.push(await session.settled(id, timeoutMs))
     }
     run.conversationId = session.conversationId
+    // Read the conversation back page by page: the newest page of the whole range.
+    const page = new Promise<unknown[]>((resolve) => {
+      const off = session.history.onPage(({ kind, page }) => {
+        if (kind !== 'segment') return
+        off()
+        resolve(page.records)
+      })
+    })
+    if (!session.history.segment('', '')) throw new Error('The session closed before its history was read')
+    run.history = await page
     return run
   } finally {
     session.close()

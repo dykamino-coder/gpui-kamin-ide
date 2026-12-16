@@ -1,9 +1,16 @@
 // Timings and close codes of the session link, one place for every client.
 
-/** Reconnect backoff: 1 s, 2 s, 4 s ... capped at 30 s. */
+/** Reconnect backoff, one policy for every client. The first retry is fast
+ *  (a dropped Wi-Fi frame, a page reload, a proxy blip comes back in a
+ *  fraction of a second), then 1 s, 2 s, 4 s ... capped at 30 s for an outage. */
+export const RECONNECT_FIRST_MS = 250
 export const RECONNECT_BASE_MS = 1000
 export const RECONNECT_MAX_MS = 30_000
 const RECONNECT_MULTIPLIER = 2
+/** Every delay is drawn from [step * (1 - JITTER), step]: clients that lost the
+ *  same server at the same moment (a restart) spread their reconnects instead
+ *  of arriving in step, and none waits longer than its step. */
+export const RECONNECT_JITTER = 0.5
 
 /** The connection must stay authenticated this long before the backoff resets:
  *  a socket that authenticates and drops seconds later (flaky link, a server
@@ -20,9 +27,21 @@ export const SESSION_ESTABLISH_TIMEOUT_MS = 25_000
 export const HEARTBEAT_INTERVAL_MS = 15_000
 export const HEARTBEAT_DEAD_MS = 30_000
 
-/** Delay before reconnect attempt number `attempt` (0-based). */
-export function reconnectDelay(attempt: number): number {
-  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt), RECONNECT_MAX_MS)
+/** A socket that has not opened within this window is abandoned and retried
+ *  (a stalled handshake may never report close). */
+export const SOCKET_OPEN_TIMEOUT_MS = 10_000
+
+/** The longest delay before reconnect attempt number `attempt` (0-based). */
+export function reconnectStep(attempt: number): number {
+  if (attempt <= 0) return RECONNECT_FIRST_MS
+  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS)
+}
+
+/** Delay before reconnect attempt number `attempt` (0-based), jittered;
+ *  `random` in [0, 1) (Math.random by default). */
+export function reconnectDelay(attempt: number, random: () => number = () => Math.random()): number {
+  const step = reconnectStep(attempt)
+  return Math.round(step * (1 - RECONNECT_JITTER * random()))
 }
 
 /** The server refused the token. */
