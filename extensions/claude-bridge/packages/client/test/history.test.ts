@@ -10,7 +10,7 @@ import {
   segmentRequest,
   sessionStartFrame,
   type HistoryAnswer,
-} from '../index.js'
+} from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
@@ -93,4 +93,24 @@ it('a session hands each page to its listeners once and keeps only the segment i
   expect(chat.history.segmentIndex).toBeNull()
   chat.close()
   expect(chat.history.older(1)).toBe(false)
+})
+
+it.each(['claude', 'codex', 'antigravity'] as const)('%s: a changed conversation drops the old history at once', (engine) => {
+  const net = fakeSockets()
+  const chat = new BridgeSession({ serverUrl: 'http://h', token: 't', cwd: '/w', socket: net.factory, engine })
+  chat.connect()
+  net.latest().open()
+  net.latest().frame({ type: 'session:created', sessionId: 's' })
+  net.latest().frame({ type: 'session:conversation-id', sessionId: 's', conversationId: 'old', revision: 1 })
+  const segmentIndex = { boundaries: [{ ts: 't' }], counts: [2] }
+  net.latest().frame({ type: 'jsonl:status', status: 'watching', replayComplete: true, segmentIndex })
+  const statuses: { compacted: boolean }[] = []
+  chat.history.onStatus((status) => statuses.push(status))
+  net.latest().frame({ type: 'session:conversation-id', sessionId: 's', conversationId: 'new', revision: 2 })
+  // Before any frame of the new transcript, with no reconnect.
+  expect(statuses).toEqual([{ status: 'searching', compacted: true }])
+  expect(chat.history.segmentIndex).toBeNull()
+  expect(chat.history.replayComplete).toBe(false)
+  expect(net.sockets).toHaveLength(1)
+  chat.close()
 })

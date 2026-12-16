@@ -9,6 +9,9 @@
     "lib": ["ES2022"],
     "types": [],
     "strict": true,
+    // As strict as the repository root project, which also reaches this package.
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "verbatimModuleSyntax": true,
     "noUnusedLocals": true,
@@ -21,5 +24,5 @@
     }
   },
   "files": ["index.ts", "host.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"],
-  "include": ["session/**/*.ts", "transcript/**/*.ts"]
+  "include": ["session/**/*.ts", "host/**/*.ts"]
 }

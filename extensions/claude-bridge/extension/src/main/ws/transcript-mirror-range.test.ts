@@ -6,7 +6,8 @@ import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, it, expect, afterAll } from 'vitest'
-import { TranscriptMirror } from './transcript-mirror'
+import '@kamin/bridge-client/node'
+import { TranscriptMirror } from '@kamin/bridge-client/host/transcript-mirror'
 
 const dirs: string[] = []
 const mirrors: TranscriptMirror[] = []

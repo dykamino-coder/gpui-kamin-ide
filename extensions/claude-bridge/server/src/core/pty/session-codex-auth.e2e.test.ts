@@ -1,4 +1,4 @@
-import { port, runtimeMod, claudeMonitor, createChat, say, rpcCalls } from './session-codex-fixture'
+import { port, runtimeMod, claudeMonitor, createChat, say, rpcCalls } from './session-codex-fixture.test-support'
 import { Client, text, type Frame } from '../../../test-support/session-client'
 import { describe, expect, it } from 'vitest'
 

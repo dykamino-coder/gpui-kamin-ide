@@ -24,7 +24,7 @@ export interface ConfigHost<S extends SessionSocket> {
 export class ConfigHandshake<S extends SessionSocket> {
   /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
   failed = false
-  private wait: { sock: S; held?: boolean; attachId?: string; result?: ConfigResult } | null = null
+  private wait: { sock: S; held?: boolean; attachId?: string | undefined; result?: ConfigResult } | null = null
 
   constructor(private readonly host: ConfigHost<S>) {}
 

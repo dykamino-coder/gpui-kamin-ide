@@ -3,7 +3,7 @@
 // whole live session and the renderer replay cut out the middle of it.
 import { describe, it, expect } from "vitest"
 import { trimJsonlCache } from "../main/ws/handle-server-message"
-import { cacheFileOrder } from "@kamin/bridge-client"
+import { cacheFileOrder } from "@kamin/bridge-client/host"
 import { ChatReplayWindow } from "@kamin/bridge-client/host"
 
 type Row = { _pos?: number; _ord?: number; uuid?: string }

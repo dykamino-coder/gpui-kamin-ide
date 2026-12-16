@@ -1,7 +1,7 @@
 // The conversation identity rules every client shares (INC-2026-0070), and the
 // ordering of identity announcements: stale and repeated ones never move a tab.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { BridgeSession, ConversationIdentity, MAX_RESUME_FAILURES_BEFORE_FRESH, RESUME_LOOP_ALIVE_MS, type IdentityRecord } from '../index.js'
+import { BridgeSession, ConversationIdentity, MAX_RESUME_FAILURES_BEFORE_FRESH, RESUME_LOOP_ALIVE_MS, type IdentityRecord } from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())

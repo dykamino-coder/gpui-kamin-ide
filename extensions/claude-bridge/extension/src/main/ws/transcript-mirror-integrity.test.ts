@@ -5,7 +5,8 @@ import { mkdir, mkdtemp, readFile, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, expect, it } from 'vitest'
-import { TranscriptMirror } from './transcript-mirror'
+import '@kamin/bridge-client/node'
+import { TranscriptMirror } from '@kamin/bridge-client/host/transcript-mirror'
 
 const dirs: string[] = []
 afterAll(async () => { for (const d of dirs) await rm(d, { recursive: true, force: true }) })

@@ -7,7 +7,7 @@ vi.mock('../plugin-monitors', () => ({ handleMonitorTriggerCommand: vi.fn(async 
 const executeHook = vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, outcome: 'success', durationMs: 3 }))
 vi.mock('../hooks/executor', () => ({ executeHook }))
 import { ConnectionManager } from './connection-manager'
-import { closeSessionEndTransports } from './session-close'
+import { closeSessionEndTransports } from '@kamin/bridge-client/host'
 
 // BR-18A: on a tab close the client sent `session:end` and closed its socket in
 // the same tick, so the server's relay of the session's own local SessionEnd

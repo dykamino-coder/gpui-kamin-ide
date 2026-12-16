@@ -1,4 +1,4 @@
-import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '../session/streaming-delta'
+import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '../session/streaming-delta.js'
 
 type Stream = {
   message?: { id?: string; content?: unknown }

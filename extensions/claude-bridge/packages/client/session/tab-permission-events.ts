@@ -1,6 +1,6 @@
-import type { PermissionState as TabInfo } from './tab-types'
-import type { TabPermissions } from './tab-permissions'
-import { DEFAULT_WORKSPACE_PERMISSION, nativePermission, workspaceMode } from './tab-permissions'
+import type { PermissionState as TabInfo } from './tab-types.js'
+import type { TabPermissions } from './tab-permissions.js'
+import { DEFAULT_WORKSPACE_PERMISSION, nativePermission, workspaceMode } from './tab-permissions.js'
 
 export function noteClaudePermissions(permissions: TabPermissions, value: TabInfo['claudePermissions'], id?: string): void {
   // Only an engine with session permission modes has them (an engine

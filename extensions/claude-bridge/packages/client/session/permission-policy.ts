@@ -35,9 +35,9 @@ export type ChatPermissionPolicy = (typeof PERMISSION_OPTIONS)[number]['value']
 /** Durable intent, distinct from the engine's last applied receipt. */
 export type PermissionSelection = {
   workspace: ChatPermissionPolicy
-  engine?: ChatPermissionPolicy
+  engine?: ChatPermissionPolicy | undefined
   origin: 'manual' | 'default'
-  beforePlan?: { workspace: ChatPermissionPolicy; engine?: ChatPermissionPolicy }
+  beforePlan?: { workspace: ChatPermissionPolicy; engine?: ChatPermissionPolicy | undefined }
   resetNotice?: boolean
 }
 

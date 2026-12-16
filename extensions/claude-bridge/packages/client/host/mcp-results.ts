@@ -8,7 +8,7 @@ export const MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameByte
 /** Opt-in correlation metadata only: never tool arguments or output. */
 export type McpResultDiagnostic = (
   phase: string,
-  metadata: { requestId?: string; sessionId?: string; bytes?: number; queuedBytes?: number; queuedCount?: number },
+  metadata: { requestId?: string; sessionId?: string | undefined; bytes?: number; queuedBytes?: number; queuedCount?: number },
 ) => void
 
 export interface McpResultOptions {
@@ -18,7 +18,7 @@ export interface McpResultOptions {
 }
 
 type Outcome = McpOutcome & { sessionId?: string }
-type Slot<O> = { taskOwner?: string; sessionId: string; frame: string; bytes: number; lastSentAt?: number; expires: number; promise: Promise<O>; resolve: (outcome: O) => void; reject: (error: Error) => void }
+type Slot<O> = { taskOwner?: string | undefined; sessionId: string; frame: string; bytes: number; lastSentAt?: number | undefined; expires: number; promise: Promise<O>; resolve: (outcome: O) => void; reject: (error: Error) => void }
 
 /** UTF-8 length without encoding the string. */
 export function utf8Length(text: string): number {

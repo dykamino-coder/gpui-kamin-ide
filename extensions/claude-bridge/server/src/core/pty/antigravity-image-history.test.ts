@@ -1,4 +1,4 @@
-import { project, root, rows, stepLine } from './antigravity-test-env'
+import { project, root, rows, stepLine } from './antigravity-test-env.test-support'
 import { StepMediaReader } from './antigravity-media'
 import { AntigravityTranscript } from './antigravity-transcript'
 import fs from 'node:fs'

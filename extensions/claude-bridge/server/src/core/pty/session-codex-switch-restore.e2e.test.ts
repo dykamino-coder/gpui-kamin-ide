@@ -1,5 +1,5 @@
-import { state, port, runtimeMod, app, newRuntime, createChat, say } from './session-codex-fixture'
-import { switchTo } from './session-switch-fixture'
+import { state, port, runtimeMod, app, newRuntime, createChat, say } from './session-codex-fixture.test-support'
+import { switchTo } from './session-switch-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import fs from 'node:fs'

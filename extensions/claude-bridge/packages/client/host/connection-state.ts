@@ -15,20 +15,20 @@ export type ExtendedStatus = 'disconnected' | 'connecting' | 'connected' | 'auth
 
 export interface ExtendedConnectionState<F = string> {
   status: ExtendedStatus
-  sessionId?: string
-  error?: string
-  resumeNotFound?: boolean
+  sessionId?: string | undefined
+  error?: string | undefined
+  resumeNotFound?: boolean | undefined
   /** Epoch ms of the scheduled reconnect + which attempt it will be. Forwarded
    *  to the renderer so the status dot can count down to it instead of showing
    *  a delay that was already stale when it was written. */
-  nextRetryAt?: number
-  retryAttempt?: number
-  refusal?: ConnectionRefusal
-  transportFailure?: F
-  closeCode?: number
+  nextRetryAt?: number | undefined
+  retryAttempt?: number | undefined
+  refusal?: ConnectionRefusal | undefined
+  transportFailure?: F | undefined
+  closeCode?: number | undefined
   /** The server's input budget for this chat (session:created), kept across
    *  reconnects: the largest message it can take. */
-  inputBytes?: number
+  inputBytes?: number | undefined
 }
 
 /** What the views see: connected only once the session is confirmed. */
@@ -38,16 +38,16 @@ export interface RendererConnectionState<F = string> {
   authorityGeneration: number
   authoritySequence: number
   revision: number
-  sessionId?: string
-  error?: string
-  resumeNotFound?: boolean
-  nextRetryAt?: number
-  retryAttempt?: number
-  transportFailure?: F
-  refusal?: ConnectionRefusal
-  closeCode?: number
-  inputBytes?: number
-  workspaceSyncFailed?: boolean
+  sessionId?: string | undefined
+  error?: string | undefined
+  resumeNotFound?: boolean | undefined
+  nextRetryAt?: number | undefined
+  retryAttempt?: number | undefined
+  transportFailure?: F | undefined
+  refusal?: ConnectionRefusal | undefined
+  closeCode?: number | undefined
+  inputBytes?: number | undefined
+  workspaceSyncFailed?: boolean | undefined
 }
 
 /** The state a tab publishes: a held identity shows as not found, a refusal
