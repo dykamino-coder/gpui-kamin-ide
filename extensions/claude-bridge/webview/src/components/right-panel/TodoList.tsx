@@ -9,15 +9,7 @@ import { STATUS_STYLES } from './status-styles'
  *  snapshot — no merge logic needed. */
 export function TodoList(): JSX.Element {
   const snap = activeTodos.value
-  if (!snap) {
-    return (
-      <EmptyState
-        icon="fa-list-ul"
-        title="No todos yet."
-        hint={<>The list appears when the agent calls <code>TodoWrite</code>.</>}
-      />
-    )
-  }
+  if (!snap) return <EmptyState title="No todos yet." />
 
   return (
     <div style="display:flex;flex-direction:column;height:100%">
