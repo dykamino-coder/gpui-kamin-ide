@@ -149,6 +149,7 @@ describe('versioned conversation declaration', () => {
       sessionId: 'live',
       conversationId: 'after',
       revision: 2,
+      continues: 'before',
     })
     expect(link).toHaveBeenCalledTimes(1)
   })

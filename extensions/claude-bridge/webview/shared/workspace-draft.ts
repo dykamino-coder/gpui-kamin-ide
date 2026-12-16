@@ -3,7 +3,9 @@ import type { WorkspaceDraft } from '@kamin/bridge-submissions'
 export type { WorkspaceDraft } from '@kamin/bridge-submissions'
 export type WorkspaceDraftUpdate = { text: string; attachments?: WorkspaceDraft['attachments'] }
 export interface WorkspaceDraftState { revision: number; value: WorkspaceDraft; manifest?: string }
-export interface WorkspaceDraftWireState { revision: number; value: WorkspaceDraftUpdate; manifest?: string }
+/** `returned`: this revision put a refused message back in front of the draft
+ *  (the host's refusal return); a page with newer unsaved text offers it back. */
+export interface WorkspaceDraftWireState { revision: number; value: WorkspaceDraftUpdate; manifest?: string; returned?: WorkspaceDraft }
 export interface WorkspaceDraftReply { accepted: boolean; state: WorkspaceDraftState }
 export interface WorkspaceDraftWireReply { accepted: boolean; state: WorkspaceDraftWireState }
 export const emptyDraft = (): WorkspaceDraft => ({ text: '', attachments: [] })

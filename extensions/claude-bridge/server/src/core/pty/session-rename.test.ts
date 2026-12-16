@@ -78,14 +78,14 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
     expect(parseRenameCommand('please /rename this')).toBeNull()
   })
 
-  it('derives a concise title from conversation entries preferring the most recent user prompt', () => {
+  it('derives a concise title from conversation entries: the first user prompt, the next one when renaming', () => {
     const entries = [
       { type: 'user', uuid: 'u1', message: { role: 'user', content: 'Fix hibernation bug in bridge server' } },
       { type: 'user', uuid: 'u2', message: { role: 'user', content: 'Add SessionEnd receipt verification' } },
     ] as any[]
-    expect(deriveTitleFromEntries(entries)).toBe('Add SessionEnd receipt verification')
-    expect(deriveTitleFromEntries(entries, 'Add SessionEnd receipt verification')).toBe(
-      'Fix hibernation bug in bridge server',
+    expect(deriveTitleFromEntries(entries)).toBe('Fix hibernation bug in bridge server')
+    expect(deriveTitleFromEntries(entries, 'Fix hibernation bug in bridge server')).toBe(
+      'Add SessionEnd receipt verification',
     )
   })
 

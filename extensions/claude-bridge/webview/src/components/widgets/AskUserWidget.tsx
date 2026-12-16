@@ -47,7 +47,8 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
 
   const icon = isPlan ? 'fas fa-clipboard-list' : 'fas fa-circle-question'
   const title = questionTitle(tabId, isPlan)
-  const typeBadge = isPlan ? 'Plan' : isMulti ? `${items.length} questions` : 'Question'
+  // The title says plan or question; only a count of several adds something.
+  const typeBadge = !isPlan && isMulti ? `${items.length} questions` : undefined
 
   // Sent once; the card stays, disabled, until the host confirms the answer
   // reached its tab (ask-user-resolved).

@@ -28,5 +28,6 @@ it('closes tool details when switching tabs without fetching them for the next t
   act(() => { activeTabId.value = 'second' })
   await act(async () => { reply([]) })
   expect(bridge.getToolUsageEntries.mock.calls).toEqual([['first', 'Read']])
-  expect(root.textContent).toContain('Tools used in the active session')
+  // The empty panel is one status line; its tab already says "Tools".
+  expect(root.textContent).toBe('No tool calls yet.')
 })

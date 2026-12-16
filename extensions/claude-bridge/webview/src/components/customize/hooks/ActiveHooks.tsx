@@ -144,11 +144,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
         )}
         {!loading && !loadError && filtered.length === 0 && (
           <EmptyState
-            icon="fa-link"
-            title={!sessionId ? 'No connected chat' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
-            hint={!sessionId ? 'Connect a chat to see its active hooks.' : flatHooks.length === 0
-              ? <>Click <b>+ New hook</b>, install a template from the <b>Library</b> tab, or edit <code>~/.claude/settings.json</code> directly.</>
-              : 'Adjust the search query.'}
+            title={!sessionId ? 'No connected chat.' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
           />
         )}
         {sortedGroups.map(([gkey, g]) => (
