@@ -28,7 +28,9 @@ it.each(['codex', 'claude', 'antigravity'] as const)(
   async (engine) => {
     const { getProjectSyncDir, getUserSyncDir } = await import('../sync/storage')
     const owner = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
-    const cwd = path.join(state.home, 'startup-' + engine)
+    // The cwd is repeated in the session-directory name; leave native Windows
+    // APIs room for the staging directory beneath the isolated worker home.
+    const cwd = path.join(state.home, String(['codex', 'claude', 'antigravity'].indexOf(engine)))
     const project = getProjectSyncDir(owner, cwd)
     fs.mkdirSync(cwd, { recursive: true })
     fs.mkdirSync(project, { recursive: true })
