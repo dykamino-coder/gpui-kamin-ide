@@ -40,7 +40,7 @@ import { closeResumeChoice, offerResumeChoice } from './resume-notice'
 import { ReconnectResync } from '@kamin/bridge-client/host'
 import { hostStartFields } from './session-start-fields'
 import { randomUUID } from 'node:crypto'
-import { LiveStreamCache } from './live-stream-cache'
+import { LiveStreamCache } from '@kamin/bridge-client/host'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
 import type {
   AgentEngine,
@@ -53,7 +53,7 @@ import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '../../shared/ty
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { PermissionManager } from '../mcp/permission-manager'
 import type { HostToolCatalog } from '../mcp/host-declaration'
-import { JsonlBatcher, MAX_ENTRIES_PER_IPC } from './jsonl-batcher'
+import { JsonlBatcher, MAX_ENTRIES_PER_IPC } from '@kamin/bridge-client/host'
 import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell'
 import type { PendingMcpExecution } from './mcp-call-pipeline'
 import { MCP_RESULT_LIMITS, McpResultOutbox, type McpOutcome } from './mcp-result-outbox'
@@ -73,7 +73,7 @@ import { recordConversationIdentity } from '../../incident-diagnostics'
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
 const MIRROR_PAINT_RECORDS = 200
-import { ChatReplayWindow, REPLAY_TAIL_MAX } from './chat-replay-window'
+import { ChatReplayWindow, REPLAY_TAIL_MAX } from '@kamin/bridge-client/host'
 /** Entries per jsonl-entries frame of a catch-up replay (the batcher's chunk size). */
 const REPLAY_FRAME_ENTRIES = 150
 import fs from 'fs'
@@ -96,7 +96,7 @@ import {
 import { waitForSessionClosed } from './session-close'
 import { TranscriptDownload, type DownloadResult } from './transcript-download'
 import { EntryKeyIndex } from '@kamin/bridge-client/host'
-import { SubagentCache } from './subagent-cache'
+import { SubagentCache } from '@kamin/bridge-client/host'
 import { TerminalDrawnRelay } from '@kamin/bridge-client/host'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'

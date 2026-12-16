@@ -6,7 +6,11 @@
 // per tab with a single IPC. Subagent entries keyed by agentId/name are
 // batched in their own queues so they stay separated.
 
-import type { BrowserWindow } from '@kaminide/host-compat'
+/** The view the batches go to (an Electron window fits). */
+export interface BatchView {
+  isDestroyed(): boolean
+  webContents: { send(channel: string, ...args: unknown[]): void }
+}
 
 const BATCH_MS = 50
 
@@ -74,7 +78,7 @@ export class JsonlBatcher {
   // orphaned continuation means the replay's trailing sends never happen.
   private pendingAfter: (() => void) | null = null
 
-  constructor(private window: BrowserWindow, private tabId: string) {}
+  constructor(private window: BatchView, private tabId: string) {}
 
   /** Toggle background mode (see `muted`). Un-muting does NOT replay what was
    *  dropped — the webview's activation-time replay request serves the cache. */

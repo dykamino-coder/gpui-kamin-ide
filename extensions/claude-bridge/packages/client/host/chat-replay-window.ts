@@ -1,5 +1,5 @@
-import { isChatStoredEntry } from '@kamin/bridge-client'
-import { cachePosition } from '@kamin/bridge-client'
+import { isChatStoredEntry } from '../transcript/rows.js'
+import { cachePosition } from '../transcript/cache-order.js'
 
 // Cover the renderer window after dedup. Older pages come from the mirror.
 export const REPLAY_TAIL_MAX = 4500

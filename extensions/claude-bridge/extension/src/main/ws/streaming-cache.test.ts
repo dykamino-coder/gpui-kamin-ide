@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { handleServerMessage, type HandlerCtx } from './handle-server-message'
-import { LiveStreamCache } from './live-stream-cache'
+import { LiveStreamCache } from '@kamin/bridge-client/host'
 import { SEND_WINDOW, ViewOutbox } from '../../../../workspace/src/view-outbox'
 import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client'
 

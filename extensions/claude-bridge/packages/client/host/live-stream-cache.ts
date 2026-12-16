@@ -1,4 +1,4 @@
-import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client'
+import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '../transcript/rows.js'
 
 type Stream = {
   message?: { id?: string; content?: unknown }
@@ -43,7 +43,8 @@ export class LiveStreamCache {
       }
       if (next !== Infinity) this.scheduleSweep(next)
     }, delay)
-    this.timer.unref?.()
+    // A Node timer must not keep the host alive; other runtimes have no unref.
+    ;(this.timer as { unref?: () => void }).unref?.()
   }
 
   set(entry: Stream, muted: boolean): void {

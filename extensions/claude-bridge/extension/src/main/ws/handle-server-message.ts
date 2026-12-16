@@ -4,7 +4,7 @@ import { historyPage, historyStatus } from '@kamin/bridge-client'
 import { switchTimingFields } from '../../shared/engine-switch-timing'
 import type { ServerMessage } from '../../shared/mcp-protocol'
 import { SessionActivity } from '@kamin/bridge-client/host'
-import type { JsonlBatcher } from './jsonl-batcher'
+import type { JsonlBatcher } from '@kamin/bridge-client/host'
 import { cacheReorderIfNeeded } from '@kamin/bridge-client'
 import type { ExtendedConnectionState } from './connection-manager'
 import { isAgentEngine, type AgentEngine, type AgentEngineInfo } from '../../shared/types'
@@ -43,7 +43,7 @@ export interface HandlerCtx {
    *  недосланный промежуток навсегда отфильтруется как «дубль». */
   pushJsonlCache: (entries: any[], replay?: boolean) => void
   getCachedJsonl: () => any[]
-  streams: import('./live-stream-cache').LiveStreamCache
+  streams: import('@kamin/bridge-client/host').LiveStreamCache
   pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: any[]) => void
   setCachedJsonlStatus: (status: any) => void
   /** Server's authoritative compact-segment index (arrives with replayComplete).

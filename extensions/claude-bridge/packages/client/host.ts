@@ -25,3 +25,8 @@ export * from './host/mcp-pipeline.js'
 export * from './host/mcp-receipts.js'
 export * from './host/mcp-journal.js'
 export * from './host/mcp-task-executor.js'
+// A tab's transcript state: the replay window, live streams, agent transcripts and view batches.
+export * from './host/chat-replay-window.js'
+export * from './host/live-stream-cache.js'
+export * from './host/subagent-cache.js'
+export * from './host/jsonl-batcher.js'

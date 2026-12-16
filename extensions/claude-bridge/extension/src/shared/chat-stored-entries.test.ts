@@ -3,7 +3,7 @@
 // bookkeeping rows (cost-state, telemetry) filled the whole tail with rows the
 // chat drops, and the reloaded chat came up empty.
 import { describe, it, expect } from 'vitest'
-import { ChatReplayWindow } from '../main/ws/chat-replay-window'
+import { ChatReplayWindow } from '@kamin/bridge-client/host'
 import { isChatStoredEntry } from '@kamin/bridge-client'
 
 const row = (type: string, pos: number) => ({ type, _pos: pos })
