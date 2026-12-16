@@ -1,5 +1,4 @@
 // One Linux browser run; repository input is read-only, outputs are copied out.
-import '../../packages/test-support/setup.mjs'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -14,6 +13,9 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a released Playw
 const name = `bridgeweb-acc-browser-${randomUUID()}`
 const output = process.env.BRIDGE_BROWSER_OUTPUT ?? await fs.mkdtemp(path.join(os.tmpdir(), 'bridgeweb-acc-browser-'))
 await fs.mkdir(output, { recursive: true })
+// CI exports evidence under runner.temp, inside the runner's real home. Prepare
+// that harness-owned directory before guarding test code and its descendants.
+await import('../../packages/test-support/setup.mjs')
 const run = args => spawnSync('podman', args, { stdio: 'inherit', windowsHide: true })
 const script = `set -eu
 mkdir -p /tmp/task/extensions/claude-bridge /tmp/browser-output /workspace
