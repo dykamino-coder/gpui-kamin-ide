@@ -49542,15 +49542,22 @@ var LostFrames = class {
 };
 
 // ../packages/client/transport/policy.ts
+var RECONNECT_FIRST_MS = 250;
 var RECONNECT_BASE_MS = 1e3;
 var RECONNECT_MAX_MS = 3e4;
 var RECONNECT_MULTIPLIER = 2;
+var RECONNECT_JITTER = 0.5;
 var STABLE_RESET_MS = 1e4;
 var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
 var HEARTBEAT_INTERVAL_MS = 15e3;
 var HEARTBEAT_DEAD_MS = 3e4;
-function reconnectDelay(attempt) {
-  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt), RECONNECT_MAX_MS);
+function reconnectStep(attempt) {
+  if (attempt <= 0) return RECONNECT_FIRST_MS;
+  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS);
+}
+function reconnectDelay(attempt, random = () => Math.random()) {
+  const step = reconnectStep(attempt);
+  return Math.round(step * (1 - RECONNECT_JITTER * random()));
 }
 var INVALID_TOKEN_CLOSE_CODE = 4001;
 var SESSION_LIMIT_CLOSE_CODE = 4002;
@@ -49561,6 +49568,57 @@ function stickyRefusal(previous, next, intentional) {
   if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
   return previous;
 }
+
+// ../packages/client/transport/schedule.ts
+var ReconnectSchedule = class {
+  /** `random`: the jitter source in [0, 1); tests pin it. */
+  constructor(random = () => Math.random()) {
+    this.random = random;
+  }
+  random;
+  /** Attempts since the connection last proved stable. */
+  attempt = 0;
+  /** The pending retry, if any. */
+  timer = null;
+  stability = null;
+  /** Plan the next attempt, tell `announce` (before the timer starts) and run
+   *  `due` when it is due. Null, and nothing changes, while one is pending. */
+  schedule(due, announce) {
+    if (this.timer) return null;
+    const delay = reconnectDelay(this.attempt, this.random);
+    this.attempt++;
+    const plan = { delay, attempt: this.attempt, at: Date.now() + delay };
+    announce?.(plan);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      due();
+    }, delay);
+    return plan;
+  }
+  cancel() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+  /** The connection is up: reset the backoff once it has stayed up STABLE_RESET_MS. */
+  armStability() {
+    this.clearStability();
+    this.stability = setTimeout(() => {
+      this.stability = null;
+      this.attempt = 0;
+    }, STABLE_RESET_MS);
+  }
+  /** Dropped before proving stable: keep the escalating backoff. */
+  clearStability() {
+    if (this.stability) clearTimeout(this.stability);
+    this.stability = null;
+  }
+  /** Start over (an explicit user action, a page shown again). */
+  reset() {
+    this.cancel();
+    this.clearStability();
+    this.attempt = 0;
+  }
+};
 
 // ../packages/client/transport/socket.ts
 var SOCKET_CONNECTING = 0;
@@ -49578,21 +49636,29 @@ var SessionLink = class {
   socket = null;
   /** Set by an intentional disconnect, cleared by the next connect. */
   intentional = false;
-  /** Reconnect attempts since the connection last proved stable. */
-  attempt = 0;
   /** Consecutive sessions not confirmed in time. */
   establishFailures = 0;
   /** Last proof of life: a protocol ping/pong or any readable frame. */
   lastHeartbeatAt = 0;
-  reconnectTimer = null;
   establishTimer = null;
+  /** The shared reconnect policy (backoff, stability reset). */
+  retry = new ReconnectSchedule();
   heartbeatTimer = null;
-  stabilityTimer = null;
   /** Events of the owned socket go to `to`; a released socket is no longer heard. */
   route = null;
   lostFrames = new LostFrames();
   get open() {
     return this.socket?.readyState === SOCKET_OPEN;
+  }
+  /** Reconnect attempts since the connection last proved stable. */
+  get attempt() {
+    return this.retry.attempt;
+  }
+  set attempt(value2) {
+    this.retry.attempt = value2;
+  }
+  get reconnectTimer() {
+    return this.retry.timer;
   }
   /** Open a socket to `url`. The owner has torn down the previous one. */
   connect(url) {
@@ -49648,11 +49714,12 @@ var SessionLink = class {
     this.cancelReconnect();
     this.stopHeartbeat();
     this.clearEstablish();
-    this.clearStability();
+    this.retry.clearStability();
   }
   /** Release the socket and close it if it is still open or opening. */
   teardown() {
     const socket = this.release();
+    socket?.release?.();
     if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close();
   }
   /** Drop the socket at once; its close event drives the reconnect. */
@@ -49716,32 +49783,26 @@ var SessionLink = class {
   }
   /** Reset the backoff once the connection has stayed up STABLE_RESET_MS. */
   armStability() {
-    this.clearStability();
-    this.stabilityTimer = setTimeout(() => {
-      this.stabilityTimer = null;
-      this.attempt = 0;
-    }, STABLE_RESET_MS);
+    this.retry.armStability();
   }
-  /** Schedule the next attempt with exponential backoff. */
+  /** Schedule the next attempt with the shared backoff. */
   scheduleReconnect() {
-    if (this.intentional || this.reconnectTimer) return;
+    if (this.intentional || this.retry.timer) return;
     if (this.host.holds()) return;
-    const delay = reconnectDelay(this.attempt);
-    this.attempt++;
-    this.host.retrying({ delay, attempt: this.attempt, at: Date.now() + delay });
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      if (!this.intentional) this.host.redial();
-    }, delay);
+    this.retry.schedule(
+      () => {
+        if (!this.intentional) this.host.redial();
+      },
+      (plan) => this.host.retrying(plan)
+    );
   }
   cancelReconnect() {
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = null;
+    this.retry.cancel();
   }
   closed(code, reason) {
     this.stopHeartbeat();
     this.clearEstablish();
-    this.clearStability();
+    this.retry.clearStability();
     this.socket = null;
     this.route = null;
     this.host.closed(code, reason, this.intentional);
@@ -49767,10 +49828,6 @@ var SessionLink = class {
   stopHeartbeat() {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = null;
-  }
-  clearStability() {
-    if (this.stabilityTimer) clearTimeout(this.stabilityTimer);
-    this.stabilityTimer = null;
   }
 };
 
@@ -50065,6 +50122,49 @@ var SubmissionDesk = class {
   }
 };
 
+// ../packages/client/session/history.ts
+function historyStart(cursor, proveFirst = false) {
+  return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
+}
+function olderPageRequest(beforePos, range) {
+  return {
+    type: "jsonl:segment-request",
+    fromTs: range?.fromTs ?? "",
+    toTs: range?.toTs ?? "",
+    beforePos,
+    paged: true
+  };
+}
+function segmentRequest(fromTs, toTs) {
+  return { type: "jsonl:segment-request", fromTs, toTs, paged: true };
+}
+function historyPage(frame) {
+  if (frame.beforePos !== void 0) return { kind: "older", page: frame };
+  return {
+    kind: "segment",
+    page: {
+      fromTs: frame.fromTs,
+      toTs: frame.toTs,
+      records: Array.isArray(frame.records) ? frame.records : [],
+      nextPos: frame.nextPos
+    }
+  };
+}
+function historyStatus(frame) {
+  const status = typeof frame.status === "string" ? frame.status : "";
+  const compacted = frame.compacted === true;
+  const segmentIndex = frame.segmentIndex;
+  const startsLegacyReplay = status === "watching" && (compacted || !segmentIndex && !frame.replayProgress);
+  const replayComplete = typeof frame.replayComplete === "boolean" ? frame.replayComplete : startsLegacyReplay ? false : void 0;
+  return {
+    status,
+    compacted,
+    ...replayComplete === void 0 ? {} : { replayComplete },
+    ...segmentIndex ? { segmentIndex } : {},
+    ...typeof frame.fileHead === "string" && frame.fileHead ? { fileHead: frame.fileHead } : {}
+  };
+}
+
 // ../packages/client/session/start.ts
 var CLIENT_STREAM_PROTOCOL = 1;
 var START_COLUMNS = 120;
@@ -50076,7 +50176,7 @@ function sessionStartFrame(start) {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
-    history: { mode: "paged" }
+    history: start.history ?? historyStart()
   };
   return start.conversationId ? {
     type: "session:resume",
@@ -53827,8 +53927,8 @@ function handleServerMessage(msg, ctx) {
       break;
     }
     case "jsonl:status": {
-      const startsLegacyReplay = msg.status === "watching" && (msg.compacted || !msg.segmentIndex && !msg.replayProgress);
-      const replayComplete = msg.replayComplete ?? (startsLegacyReplay ? false : void 0);
+      const history = historyStatus(msg);
+      const replayComplete = history.replayComplete;
       const statusData = {
         status: msg.status,
         filePath: msg.filePath,
@@ -53840,8 +53940,7 @@ function handleServerMessage(msg, ctx) {
         // renderer reload would replay a frozen bar at whatever % it last saw.
         replayProgress: msg.replayProgress
       };
-      const fileHead = msg.fileHead;
-      if (fileHead) ctx.noteTranscriptFingerprint(fileHead);
+      if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead);
       if (statusData.replayComplete) ctx.noteReplayCompleteForIdle();
       if (statusData.compacted) {
         ctx.clearJsonlCache();
@@ -53849,7 +53948,7 @@ function handleServerMessage(msg, ctx) {
         ctx.resetTranscriptMirror();
         ctx.setSegmentIndex(null);
       }
-      const segmentIndex = msg.segmentIndex;
+      const segmentIndex = history.segmentIndex;
       if (segmentIndex) {
         ctx.setSegmentIndex(segmentIndex);
         ctx.window.webContents.send("jsonl:boundaries-result", ctx.tabId, segmentIndex);
@@ -53866,16 +53965,9 @@ function handleServerMessage(msg, ctx) {
       break;
     }
     case "jsonl:segment-response": {
-      if (msg.beforePos !== void 0) {
-        ctx.window.webContents.send("jsonl:older-page", ctx.tabId, msg);
-        break;
-      }
-      ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, {
-        fromTs: msg.fromTs,
-        toTs: msg.toTs,
-        records: msg.records ?? [],
-        nextPos: msg.nextPos
-      });
+      const answer = historyPage(msg);
+      if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
+      else ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, answer.page);
       break;
     }
     case "jsonl:subagent-entries": {
@@ -55081,7 +55173,7 @@ var ConnectionManager = class _ConnectionManager {
       holds: () => this.reconnectHeld(),
       retrying: ({ delay, attempt, at }) => this.setState({
         status: "connecting",
-        error: `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1e3)}s)`,
+        error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
         // The UI counts down to this instead of reprinting the delay: the text
         // above is already stale by the time anyone reads it, so a long backoff
         // was indistinguishable from a stalled one.
@@ -55163,11 +55255,10 @@ var ConnectionManager = class _ConnectionManager {
     };
     const { token, cwd } = this.config;
     if (this.conversationId && !this.pendingNewConversation) {
-      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, fields: {
+      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, history: historyStart(cursor, !!needsPage), fields: {
         workspacePermission: this.permissionMode,
         ...effort ? { effort } : {},
         ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
-        history: { mode: "paged", ...!cursor ? {} : needsPage ? { pageProof: cursor } : { cursor } },
         ...shared2,
         // Hint only: the server resumes a chat on the engine of its transcript.
         ...this.engine ? { engine: this.engine } : {}
@@ -56038,7 +56129,7 @@ var ConnectionManager = class _ConnectionManager {
   async loadOlderPage(beforePos, count, range) {
     const fromTs = range?.fromTs ?? "", toTs = range?.toTs ?? "";
     if (this.ws?.readyState === wrapper_default.OPEN) {
-      this.sendRaw({ type: "jsonl:segment-request", fromTs, toTs, beforePos, paged: true });
+      this.sendRaw(olderPageRequest(beforePos, range));
       return;
     }
     if (!range) this.ensureMirror();
@@ -56074,7 +56165,7 @@ var ConnectionManager = class _ConnectionManager {
    *  and is forwarded to the renderer. Empty fromTs = from the start; empty
    *  toTs = to the newest. */
   loadSegment(fromTs, toTs) {
-    this.sendRaw({ type: "jsonl:segment-request", fromTs, toTs, paged: true });
+    this.sendRaw(segmentRequest(fromTs, toTs));
   }
   /** The subagent the Agents reader has open. A dormant chat has no socket when
    *  the reader opens; the selection is sent again once the session is up. */

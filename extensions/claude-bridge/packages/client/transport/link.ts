@@ -4,13 +4,8 @@
 // owner, which the link calls through LinkHost.
 import { describeLostFrame, LostFrames, readFrame, type ServerFrame } from './frames.js'
 import type { LinkHost } from './link-host.js'
-import {
-  HEARTBEAT_DEAD_MS,
-  HEARTBEAT_INTERVAL_MS,
-  reconnectDelay,
-  SESSION_ESTABLISH_TIMEOUT_MS,
-  STABLE_RESET_MS,
-} from './policy.js'
+import { HEARTBEAT_DEAD_MS, HEARTBEAT_INTERVAL_MS, SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
+import { ReconnectSchedule } from './schedule.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN, type SessionSocket, type SocketFactory, type SocketListener } from './socket.js'
 
 export class SessionLink<S extends SessionSocket = SessionSocket, M extends { type: string } = ServerFrame> {
@@ -18,16 +13,14 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   socket: S | null = null
   /** Set by an intentional disconnect, cleared by the next connect. */
   intentional = false
-  /** Reconnect attempts since the connection last proved stable. */
-  attempt = 0
   /** Consecutive sessions not confirmed in time. */
   establishFailures = 0
   /** Last proof of life: a protocol ping/pong or any readable frame. */
   lastHeartbeatAt = 0
-  reconnectTimer: ReturnType<typeof setTimeout> | null = null
   establishTimer: ReturnType<typeof setTimeout> | null = null
+  /** The shared reconnect policy (backoff, stability reset). */
+  readonly retry = new ReconnectSchedule()
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
-  private stabilityTimer: ReturnType<typeof setTimeout> | null = null
   /** Events of the owned socket go to `to`; a released socket is no longer heard. */
   private route: { to: SocketListener | null } | null = null
   private readonly lostFrames = new LostFrames()
@@ -39,6 +32,16 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
 
   get open(): boolean {
     return this.socket?.readyState === SOCKET_OPEN
+  }
+  /** Reconnect attempts since the connection last proved stable. */
+  get attempt(): number {
+    return this.retry.attempt
+  }
+  set attempt(value: number) {
+    this.retry.attempt = value
+  }
+  get reconnectTimer(): ReturnType<typeof setTimeout> | null {
+    return this.retry.timer
   }
 
   /** Open a socket to `url`. The owner has torn down the previous one. */
@@ -98,12 +101,13 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     this.cancelReconnect()
     this.stopHeartbeat()
     this.clearEstablish()
-    this.clearStability()
+    this.retry.clearStability()
   }
 
   /** Release the socket and close it if it is still open or opening. */
   teardown(): void {
     const socket = this.release()
+    socket?.release?.()
     if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close()
   }
 
@@ -176,36 +180,30 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
 
   /** Reset the backoff once the connection has stayed up STABLE_RESET_MS. */
   armStability(): void {
-    this.clearStability()
-    this.stabilityTimer = setTimeout(() => {
-      this.stabilityTimer = null
-      this.attempt = 0
-    }, STABLE_RESET_MS)
+    this.retry.armStability()
   }
 
-  /** Schedule the next attempt with exponential backoff. */
+  /** Schedule the next attempt with the shared backoff. */
   scheduleReconnect(): void {
-    if (this.intentional || this.reconnectTimer) return
+    if (this.intentional || this.retry.timer) return
     if (this.host.holds()) return
-    const delay = reconnectDelay(this.attempt)
-    this.attempt++
-    this.host.retrying({ delay, attempt: this.attempt, at: Date.now() + delay })
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null
-      if (!this.intentional) this.host.redial()
-    }, delay)
+    this.retry.schedule(
+      () => {
+        if (!this.intentional) this.host.redial()
+      },
+      (plan) => this.host.retrying(plan),
+    )
   }
 
   cancelReconnect(): void {
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
-    this.reconnectTimer = null
+    this.retry.cancel()
   }
 
   private closed(code: number, reason: string): void {
     this.stopHeartbeat()
     this.clearEstablish()
     // Dropped before proving stable: keep the escalating backoff.
-    this.clearStability()
+    this.retry.clearStability()
     this.socket = null
     this.route = null
     this.host.closed(code, reason, this.intentional)
@@ -235,10 +233,5 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   private stopHeartbeat(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
     this.heartbeatTimer = null
-  }
-
-  private clearStability(): void {
-    if (this.stabilityTimer) clearTimeout(this.stabilityTimer)
-    this.stabilityTimer = null
   }
 }

@@ -1,11 +1,14 @@
 // The public session API end to end against a scripted server: connect, start,
 // send, receipt, reconnect with resume, held messages, close.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { BridgeSession, CLOSED_WARNING, RECONNECTING_REFUSAL, type SubmissionUpdate } from '../index.js'
+import { BridgeSession, CLOSED_WARNING, RECONNECTING_REFUSAL, RECONNECT_FIRST_MS, type SubmissionUpdate } from '../index.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 function session(extra: Partial<ConstructorParameters<typeof BridgeSession>[0]> = {}) {
   const net = fakeSockets()
@@ -122,10 +125,11 @@ it('returns a message at once when there is no conversation to wait for, and hel
   expect(net.sockets).toHaveLength(0)
 })
 
-it('backs off 1 s, 2 s, 4 s while the server stays away, and resets after a stable session', async () => {
+it('retries fast once, backs off 1 s, 2 s while the server stays away, and resets after a stable session', async () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0) // no jitter: the whole step
   const { chat, net } = session()
   chat.connect()
-  for (const delay of [1000, 2000, 4000]) {
+  for (const delay of [RECONNECT_FIRST_MS, 1000, 2000]) {
     net.latest().drop()
     expect(chat.state.nextRetryAt).toBe(Date.now() + delay)
     await vi.advanceTimersByTimeAsync(delay - 1)

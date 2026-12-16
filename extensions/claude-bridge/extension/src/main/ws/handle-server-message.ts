@@ -1,5 +1,6 @@
 import { isCollaborationState } from '../../../../server/src/shared/collaboration'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { historyPage, historyStatus } from '@kamin/bridge-client'
 import { switchTimingFields } from '../../shared/engine-switch-timing'
 import type { ServerMessage } from '../../shared/mcp-protocol'
 import { SessionActivity } from './session-activity'
@@ -311,11 +312,10 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
     }
 
     case 'jsonl:status': {
-      // Older servers announce replay start with bare `watching`. Index and
-      // progress updates use the same status but must not restart that replay.
-      const startsLegacyReplay = msg.status === 'watching'
-        && (msg.compacted || (!msg.segmentIndex && !msg.replayProgress))
-      const replayComplete = msg.replayComplete ?? (startsLegacyReplay ? false : undefined)
+      // What the frame says about the replay, read by the client library (it
+      // knows how older servers announce a replay start).
+      const history = historyStatus(msg)
+      const replayComplete = history.replayComplete
       const statusData = {
         status: (msg as any).status,
         filePath: (msg as any).filePath,
@@ -330,8 +330,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // The transcript's identity, handed over at replay-complete. It is what
       // lets a local mirror prove, on the next launch, that its copy is still a
       // prefix of the server's file rather than of one that has been rewritten.
-      const fileHead = (msg as any).fileHead as string | undefined
-      if (fileHead) ctx.noteTranscriptFingerprint(fileHead)
+      if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead)
       // C17: settle-окно idle-трекера держится до конца реплея — фикс. 4с не
       // хватало крупным сессиям, и stale-блип тостил «finished».
       if (statusData.replayComplete) ctx.noteReplayCompleteForIdle()
@@ -349,7 +348,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // transcript and delivered with replayComplete. Cache it (for an on-demand
       // re-request) and push it straight to the strip on its own channel — the
       // client no longer computes this from its bounded local mirror.
-      const segmentIndex = (msg as any).segmentIndex as { boundaries: { ts: string }[]; counts: number[] } | undefined
+      const segmentIndex = history.segmentIndex
       if (segmentIndex) {
         ctx.setSegmentIndex(segmentIndex)
         ctx.window.webContents.send('jsonl:boundaries-result', ctx.tabId, segmentIndex)
@@ -385,19 +384,11 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
     }
 
     case 'jsonl:segment-response': {
-      if (msg.beforePos !== undefined) {
-        ctx.window.webContents.send('jsonl:older-page', ctx.tabId, msg)
-        break
-      }
-      // One archived segment, read by the server from the authoritative file →
-      // straight to the renderer's "view an old conversation" channel. Stateless:
-      // the response carries its own range, so no pending-request bookkeeping.
-      ctx.window.webContents.send('jsonl:segment-page', ctx.tabId, {
-        fromTs: (msg as any).fromTs,
-        toTs: (msg as any).toTs,
-        records: (msg as any).records ?? [],
-        nextPos: msg.nextPos,
-      })
+      // An older page extends the window upward; an archived segment goes to the
+      // renderer's "view an old conversation" channel (@kamin/bridge-client).
+      const answer = historyPage(msg)
+      if (answer.kind === 'older') ctx.window.webContents.send('jsonl:older-page', ctx.tabId, answer.page)
+      else ctx.window.webContents.send('jsonl:segment-page', ctx.tabId, answer.page)
       break
     }
 
