@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
+import { mainPromptText, normalizePrompt } from '@kamin/bridge-submissions'
 
 const row = (content: string) =>
   ({
@@ -13,20 +13,19 @@ const row = (content: string) =>
 describe('stored prompts', () => {
   it('reads the text of a prompt the CLI stored as pasted content', () => {
     // Live 1.0.164: a message sent right after a model switch was stored this way.
-    const stored = promptRow(
+    const stored = mainPromptText(
       row('\n\n<pasted_content id="9459">\nLIVE-164 item1c: reply with one word: beta\n</pasted_content id="9459">\n'),
     )
-    expect(stored?.text).toBe('LIVE-164 item1c: reply with one word: beta')
-    expect(storesPrompt(stored!, normalizePrompt('LIVE-164 item1c: reply with one word: beta'))).toBe(true)
+    expect(normalizePrompt(stored!)).toBe('LIVE-164 item1c: reply with one word: beta')
   })
 
   it('does not settle a different message with the same long beginning or a quotation', () => {
     const text = 'repeat '.repeat(45) + 'first'
-    expect(storesPrompt(promptRow(row(text + ' change'))!, normalizePrompt(text))).toBe(false)
-    expect(storesPrompt(promptRow(row('quoted: ' + text))!, normalizePrompt(text))).toBe(false)
+    expect(normalizePrompt(mainPromptText(row(text + ' change'))!)).not.toBe(normalizePrompt(text))
+    expect(normalizePrompt(mainPromptText(row('quoted: ' + text))!)).not.toBe(normalizePrompt(text))
   })
 
   it('leaves text without the wrapper as typed', () => {
-    expect(promptRow(row('a  <pasted_content> b'))?.text).toBe('a <pasted_content> b')
+    expect(normalizePrompt(mainPromptText(row('a  <pasted_content> b'))!)).toBe('a <pasted_content> b')
   })
 })

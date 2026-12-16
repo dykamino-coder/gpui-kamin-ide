@@ -5,7 +5,7 @@
 //   sub(channel, cb)       → event subscription      (was ipcRenderer.on)
 // The host (BridgeHost) turns these back into ipcMain.handle/.on calls and
 // pushes `{kind:'event'}` frames for every webContents.send.
-import type { HostPort } from './socket'
+import type { HostPort } from './host-port'
 import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from './invoke-policy'
 
 export type Dispose = () => void

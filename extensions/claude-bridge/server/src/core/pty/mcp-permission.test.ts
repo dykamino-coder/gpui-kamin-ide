@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { clearSession, listSession } from '../hooks/registry'
-import { setup, sid } from './permission-test-client'
+import { setup, sid } from './permission-test-client.test-support'
 import { mcpTasks } from './mcp-tasks'
 import { offerTaskPermission, permissionCheck, permissionOffer } from '../hooks/permission-request'
 import { sendMcpCall, handleMcpResponse, rejectPendingForSession } from './session-mcp-call'

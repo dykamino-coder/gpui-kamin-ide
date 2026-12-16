@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect } from 'vitest'
-import { expireStartupDeadlines, waitForStartupDeadline } from './antigravity-test-clock'
-import type { start } from './antigravity-test-driver'
+import { expireStartupDeadlines, waitForStartupDeadline } from './antigravity-test-clock.test-support'
+import type { start } from './antigravity-test-driver.test-support'
 
 /** Advance only after the real PTY/relay acknowledged the requested state. */
 export async function failMcpPanel(cli: Awaited<ReturnType<typeof start>>, mode: string) {
