@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { afterEach, expect, test } from 'vitest'
@@ -84,6 +85,30 @@ test('home sentinel ignores unrelated trees and does not follow directory juncti
   fs.writeFileSync(path.join(home, 'unrelated'), 'synthetic')
   expect(unchanged).not.toThrow()
 }, 60000)
+
+test('Node test coordinator keeps one guardian alive across isolated test files', () => {
+  const root = temporary()
+  const fixture = path.join(root, 'fixture.test.mjs')
+  const report = path.join(root, 'report.json')
+  fs.writeFileSync(
+    fixture,
+    `import fs from 'node:fs'; import os from 'node:os';
+     fs.writeFileSync(${JSON.stringify(report)}, JSON.stringify({
+       pid:process.pid, guardian:process.env.BRIDGE_TEST_HOME_GUARD_PID, home:os.homedir()
+     }));`,
+  )
+  const launcher = new URL('../../../packages/test-support/run-node-tests.mjs', import.meta.url)
+  const result = spawnSync(process.execPath, [fileURLToPath(launcher), '--test', fixture], {
+    env: process.env,
+    encoding: 'utf8',
+    windowsHide: true,
+  })
+  expect(result.status, result.stderr).toBe(0)
+  const observed = JSON.parse(fs.readFileSync(report, 'utf8'))
+  expect(observed.guardian).toBe(process.env.BRIDGE_TEST_HOME_GUARD_PID)
+  expect(Number(observed.guardian)).not.toBe(observed.pid)
+  expect(fs.existsSync(observed.home)).toBe(false)
+})
 
 test('relay teardown accepts an empty ledger while its writer has not written the PID', async () => {
   const root = temporary()
