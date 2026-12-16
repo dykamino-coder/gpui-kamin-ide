@@ -215,8 +215,6 @@
     ["runtime","workspace/src/browser-environment.ts","extension/src/shared/attachment-formats.ts"],
     ["runtime","workspace/src/browser-environment.ts","webview/shared/browser-file-limits.ts"],
     ["type-only","workspace/src/browser-notices.ts","extension/src/main/notifications/owned-notices.ts"],
-    ["type-only","workspace/src/browser-server.ts","extension/src/main/sync/request-auth.ts"],
-    ["runtime","workspace/src/browser-server.ts","extension/src/server-http.ts"],
     ["runtime","workspace/src/browser-server.ts","server/src/shared/sync-namespace.ts"],
     ["runtime","workspace/src/draft-state.ts","webview/shared/workspace-draft.ts"],
     ["type-only","workspace/src/environment.ts","extension/src/main/notifications/owned-notices.ts"],

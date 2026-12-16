@@ -1,0 +1,87 @@
+// The server's HTTP API from @kamin/bridge-client/http, with a scripted fetch:
+// no Node file system and no IDE. The rules a third-party program needs as much
+// as KaminIDE: a pinned origin, the token on sync routes only, a deadline that
+// bounds the body too, two different 404s, and an export that never calls an
+// incomplete transcript done.
+import { afterEach, expect, it, vi } from 'vitest'
+import { BridgeHttp, deleteConversationOnServer, exportTranscripts, type HttpFetch, type HttpRequest, type HttpResponse } from '../http.js'
+
+afterEach(() => vi.useRealTimers())
+
+function response(body: string | Uint8Array[], init: { status?: number; headers?: Record<string, string> } = {}): HttpResponse {
+  const chunks = typeof body === 'string' ? [new TextEncoder().encode(body)] : [...body]
+  return {
+    ok: (init.status ?? 200) < 300,
+    status: init.status ?? 200,
+    headers: { get: (name) => init.headers?.[name.toLowerCase()] ?? null },
+    body: { getReader: () => ({ read: async () => (chunks.length ? { done: false, value: chunks.shift()! } : { done: true }), cancel: async () => {} }) },
+    text: async () => (typeof body === 'string' ? body : ''),
+  }
+}
+
+it('keeps every route on the pinned origin and the token on sync routes only', async () => {
+  const calls: Array<[string, HttpRequest]> = []
+  const fetch: HttpFetch = async (url, init) => {
+    calls.push([url, init])
+    return response('{"ok":true}')
+  }
+  const http = new BridgeHttp('https://bridge.example', 'secret-token', { pinned: true, fetch })
+  expect(() => http.target('//elsewhere.example/x')).toThrow('Expected a relative Bridge API path')
+  expect(() => http.target('https://elsewhere.example/x')).toThrow('Expected a relative Bridge API path')
+  await http.request('/api/sync/state')
+  await http.request('/api/dashboard/tokens')
+  expect(calls.map(([url, init]) => [url, init.headers?.Authorization, init.redirect])).toEqual([
+    ['https://bridge.example/api/sync/state', 'Bearer secret-token', 'error'],
+    ['https://bridge.example/api/dashboard/tokens', undefined, 'error'],
+  ])
+  expect(await http.serverFetch('/api/sync/state', undefined)).toMatchObject({ ok: true, data: { ok: true } })
+})
+
+it('refuses a body past its limit and bounds the body read by the deadline', async () => {
+  vi.useFakeTimers()
+  const big = new BridgeHttp('http://127.0.0.1:1', undefined, { maxBytes: 4, fetch: async () => response('12345') })
+  await expect(big.request('/health')).rejects.toThrow('exceeds the browser limit')
+  let aborted = false
+  const slow = new BridgeHttp('http://127.0.0.1:1', undefined, {
+    fetch: async (_url, init) => {
+      init.signal?.addEventListener('abort', () => (aborted = true))
+      return response('')
+    },
+  })
+  await slow.fetchResponse('/health', undefined, 1000)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(aborted).toBe(true)
+})
+
+it('deletes through a chat only on a server without the route, not on one that lost the conversation', async () => {
+  const connection = { deleteConversationData: vi.fn(async () => ({ ok: true })) }
+  const server = { serverUrl: 'wss://bridge.example/ws/session', token: 'synthetic' }
+  const gone: HttpFetch = async () => response('{"ok":false,"code":"not-found"}', { status: 404 })
+  expect(await deleteConversationOnServer(server, 'c1', () => connection, gone)).toEqual({ ok: true })
+  expect(connection.deleteConversationData).not.toHaveBeenCalled()
+  const old: HttpFetch = async () => response('Not Found', { status: 404 })
+  expect(await deleteConversationOnServer(server, 'c1', () => connection, old)).toEqual({ ok: true })
+  expect(connection.deleteConversationData).toHaveBeenCalledWith('c1')
+  expect(await deleteConversationOnServer(server, 'c1', () => null, old)).toMatchObject({ ok: false, error: expect.stringContaining('open chat') })
+})
+
+it('exports into any sink and never reports an incomplete transcript as done', async () => {
+  const bytes = (text: string) => new TextEncoder().encode(text)
+  const fetch: HttpFetch = async (url) => {
+    if (url.endsWith('/api/dashboard/transcripts')) return response(JSON.stringify({ transcripts: [{ conversationId: 'whole', size: 5 }, { conversationId: 'cut', size: 5 }] }))
+    return url.includes('/whole?') ? response([bytes('hel'), bytes('lo')], { headers: { 'x-total-size': '5' } }) : response([bytes('he')], { headers: { 'x-total-size': '5' } })
+  }
+  const saved = new Map<string, string>()
+  const result = await exportTranscripts(new BridgeHttp('https://bridge.example', 'tok', { fetch }), 'tok', async (state, ranges) => {
+    let text = ''
+    try {
+      for await (const chunk of ranges) text += new TextDecoder().decode(chunk)
+    } catch (error) {
+      return { error: (error as Error).message }
+    }
+    saved.set(state.conversationId, text)
+    return {}
+  }, () => {})
+  expect(saved).toEqual(new Map([['whole', 'hello']]))
+  expect(result).toEqual({ success: false, count: 1, error: '1/2 failed: cut: Incomplete transcript range at offset 0' })
+})

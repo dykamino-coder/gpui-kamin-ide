@@ -21,8 +21,8 @@ import { workspaceLocation } from "./workspace-location"
 import type { TabManager } from "./main/tab-manager"
 import type { ConfigStore } from "./main/config/store"
 import { enrichTreeWithTabs } from "./main/tree-enrichment"
-import type { ServerFetchInit } from "./main/sync/request-auth"
-import { createServerHttp } from './server-http'
+import type { HttpRequest as ServerFetchInit } from '@kamin/bridge-client/host'
+import { BridgeHttp } from '@kamin/bridge-client/host'
 import { spawnToast, closeToastsMatching, showTimedNotice } from "./main/notifications/toast-window"
 import { getDisplayedTab } from "./displayed-tab"
 
@@ -140,11 +140,11 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   // `connect-src 'self' https:`). The gate's token creation + the version
   // probe run here in the ext-host (Node, no CSP) instead.
   ipcMain.handle("bridge:create-token", async (_e: IpcMainInvokeEvent, httpBase: string, name: string) => {
-    return createServerHttp(httpBase).createToken(name)
+    return new BridgeHttp(httpBase).createToken(name)
   })
 
   ipcMain.handle("bridge:server-version", async (_e: IpcMainInvokeEvent, httpBase: string) => {
-    return createServerHttp(httpBase).serverVersion()
+    return new BridgeHttp(httpBase).serverVersion()
   })
 
   // Generic Bridge-server fetch proxy (same CSP reason as above): the Settings
@@ -157,7 +157,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
     path: string,
     init?: ServerFetchInit,
   ) => {
-    return createServerHttp(httpBase, configStore.get().token).serverFetch(path, init)
+    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path, init)
   })
 
   ipcMain.handle("save-text-as", async (_e: IpcMainInvokeEvent, opts: { text: string; defaultName?: string }) => {

@@ -122,15 +122,8 @@ export class TabManager {
 
     const label = this.labelFor(opts.restored?.label)
 
-    const connection = new ConnectionManager(
-      config,
-      this.window,
-      tabId,
-      resume?.conversationId,
-      opts.workspacePermission,
-      opts.permissionSelection,
-      this.hooks,
-    )
+    const connection = new ConnectionManager(config, this.window, tabId, resume?.conversationId,
+      opts.workspacePermission, opts.permissionSelection, this.hooks)
 
     connection.prepareHookSnapshot = () => this.triggerSync(config, false)
     const tab: Tab = {
