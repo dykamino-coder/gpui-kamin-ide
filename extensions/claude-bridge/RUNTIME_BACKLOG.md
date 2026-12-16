@@ -2,7 +2,7 @@
 
 ## Bridge CPU implementation awaiting acceptance — 2026-12-16
 
-[INC-2026-0157](runtime-issues/INC-2026-0157.md): shared incremental terminal
+[INC-2026-0158](runtime-issues/INC-2026-0158.md): shared incremental terminal
 screen, command-scoped refusal observation, event-driven journals and bounded
 asynchronous recovery, attributed timers and health diagnostics. Isolated
 operation-count regressions pass; exact-commit CI mirror and lead-owned live
