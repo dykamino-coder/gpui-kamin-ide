@@ -75,7 +75,6 @@ import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession } from '../hooks/registry'
 import { cancelSessionLocalExecs } from '../hooks/dispatcher'
 import { resendImageProgress } from './image-progress'
-import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
 import { forgetInstructionsUpdate } from './instruction-note'
 import { forgetUserStatusLine } from './user-statusline'
@@ -239,7 +238,6 @@ const deletingConversations = new Set<string>()
 /** Conversations a createSession is opening (until it returns), with a count. */
 const openingConversations = new Map<string, number>()
 /** Whether a createSession is opening this conversation right now. */
-/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function isConversationOpening(tokenId: string, conversationId: string): boolean {
   return openingConversations.has(conversationKey(tokenId, conversationId))
 }
@@ -528,7 +526,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   replaySubmissionReceipts(session)
   session.lastActivityAt = new Date()
   notifySessionAttachmentChanged(session)
-  resendSessionUsage(session)
+  engineDriver(engineOrLegacy(session.engine)).reattached?.(session, 'bound')
   resendSessionTitle(session)
   resendImageProgress(session)
 
@@ -917,7 +915,6 @@ const RESTORE_ATTEMPTS = 3
 const RESTORE_RETRY_MS = 250
 
 /** Restart a session with a new effort level, resuming its conversation. */
-/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export async function restartWithEffort(
   sessionId: string,
   effort: string,
