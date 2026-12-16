@@ -1,33 +1,8 @@
-import type { ConnectionRefusal, ConnectionState } from '../../shared/types'
+import type { ConnectionState } from '../../shared/types'
 import { INVALID_TOKEN_CLOSE_CODE, stickyRefusal, type RetryPlan } from '@kamin/bridge-client'
 
-/**
- * Connection states:
- * - disconnected: no active connection
- * - connecting: WebSocket opening
- * - connected: WebSocket open, session:create sent, waiting for session:created
- * - authenticated: session:created received, sessionId stored — fully operational
- * - error: connection failed or session error
- */
-export type ExtendedStatus = 'disconnected' | 'connecting' | 'connected' | 'authenticated' | 'error'
-
-export interface ExtendedConnectionState {
-  status: ExtendedStatus
-  sessionId?: string
-  error?: string
-  resumeNotFound?: boolean
-  /** Epoch ms of the scheduled reconnect + which attempt it will be. Forwarded
-   *  to the renderer so the status dot can count down to it instead of showing
-   *  a delay that was already stale when it was written. */
-  nextRetryAt?: number
-  retryAttempt?: number
-  refusal?: ConnectionRefusal
-  transportFailure?: ConnectionState['transportFailure']
-  closeCode?: number
-  /** The server's input budget for this chat (session:created), kept across
-   *  reconnects: the largest message it can take. */
-  inputBytes?: number
-}
+import type { ExtendedConnectionState } from '@kamin/bridge-client/session/tab-state'
+export type { ExtendedConnectionState, ExtendedStatus } from '@kamin/bridge-client/session/tab-state'
 
 /** The state a tab publishes: a held identity shows as not found, a refusal
  *  sticks until the user acts, the input budget survives reconnects. */

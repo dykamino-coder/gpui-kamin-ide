@@ -9305,1767 +9305,125 @@ var init_host_compat = __esm({
   }
 });
 
-// ../server/src/shared/component-limits.ts
-function isPublishableResource(relative) {
-  const segments = relative.split("/").filter(Boolean);
-  return segments.length > 0 && !segments.some((segment3) => segment3.startsWith(".") || KEY_MATERIAL.test(segment3));
+// src/session-activation.ts
+function setSessionActivateHandler(fn) {
+  handler = fn;
+  return { dispose: () => {
+    if (handler === fn) handler = null;
+  } };
 }
-function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files2 = PUBLICATION_RESOURCE_FILES) {
-  let remainingBytes = bytes;
-  let remainingFiles = files2;
-  const canFit = (need, count) => need <= remainingBytes && count <= remainingFiles;
-  return {
-    canFit,
-    reserve(need, count) {
-      if (!canFit(need, count)) return false;
-      remainingBytes -= need;
-      remainingFiles -= count;
-      return true;
-    }
-  };
-}
-var SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
-var init_component_limits = __esm({
-  "../server/src/shared/component-limits.ts"() {
-    "use strict";
-    SYNC_MAX_BODY_BYTES = 10 * 1024 * 1024;
-    SYNC_MAX_NODES = 25e3;
-    COMPONENT_MAX_ENTRIES = 2048;
-    COMPONENT_MAX_FILE_BYTES = 1024 * 1024;
-    COMPONENT_MAX_BYTES = 4 * 1024 * 1024;
-    PUBLICATION_RESOURCE_BYTES = 6 * 1024 * 1024;
-    PUBLICATION_RESOURCE_FILES = 16e3;
-    CATALOG_MAX_BYTES = 2 * SYNC_MAX_BODY_BYTES;
-    KEY_MATERIAL = /(?:^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$|\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$)/i;
-  }
-});
-
-// src/main/sync/publication-budget.ts
-function nodes(value2) {
-  if (!value2 || typeof value2 !== "object") return 1;
-  let count = 1;
-  for (const child of Object.values(value2)) {
-    if (child !== void 0 || Array.isArray(value2)) count += nodes(child);
-  }
-  return count;
-}
-function propertyBytes(key2, value2) {
-  return Buffer.byteLength(JSON.stringify(key2)) + Buffer.byteLength(JSON.stringify(value2)) + 2;
-}
-var PublicationBudget;
-var init_publication_budget = __esm({
-  "src/main/sync/publication-budget.ts"() {
-    "use strict";
-    init_component_limits();
-    PublicationBudget = class {
-      limits = createResourceBudget();
-      reserve = this.limits.reserve;
-      canFit = this.limits.canFit;
-      groups = /* @__PURE__ */ new Map();
-      record(files2, keys) {
-        const groups = this.groups.get(files2) ?? [];
-        groups.push(keys);
-        this.groups.set(files2, groups);
-      }
-      // Usually a single serialization suffices. Only oversized uploads need
-      // per-group wire accounting for escaping, path lengths and node overhead.
-      serialize(data) {
-        const body = JSON.stringify(data);
-        let bytes = Buffer.byteLength(body);
-        let count = bytes < SYNC_MAX_NODES * 2 ? 0 : nodes(data);
-        if (bytes <= SYNC_MAX_BODY_BYTES && count <= SYNC_MAX_NODES) return body;
-        const pending5 = [];
-        for (const { skills, componentSources } of [data, ...Object.values(data.plugins ?? {})]) {
-          if (!componentSources) continue;
-          for (const keys of this.groups.get(skills) ?? []) {
-            let size = 0;
-            for (const key2 of keys) {
-              size += propertyBytes(key2, skills[key2]) + propertyBytes("skills/" + key2, componentSources["skills/" + key2]);
-            }
-            bytes -= size;
-            count -= keys.length * 2;
-            pending5.push({ skills, componentSources, keys, size });
-          }
-        }
-        if (bytes > SYNC_MAX_BODY_BYTES || count > SYNC_MAX_NODES) {
-          throw new Error("Sync snapshot exceeds server limits even without optional skill resources");
-        }
-        for (const { skills, componentSources, keys, size } of pending5) {
-          if (bytes + size <= SYNC_MAX_BODY_BYTES && count + keys.length * 2 <= SYNC_MAX_NODES) {
-            bytes += size;
-            count += keys.length * 2;
-            continue;
-          }
-          console.warn("[sync] Skipped skill resources exceeding the server upload limit:", keys[0]);
-          for (const key2 of keys) {
-            delete skills[key2];
-            delete componentSources["skills/" + key2];
-          }
-        }
-        return JSON.stringify(data);
-      }
-    };
-  }
-});
-
-// ../server/src/shared/shell-limits.ts
-function shellTimeoutMs(timeout, deadline, now = Date.now()) {
-  const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
-  if (deadline === void 0) return requested;
-  if (!Number.isFinite(deadline) || deadline <= now) return 0;
-  return Math.min(requested, deadline - now);
-}
-var SHELL_DEFAULT_MS, SHELL_MAX_MS;
-var init_shell_limits = __esm({
-  "../server/src/shared/shell-limits.ts"() {
-    "use strict";
-    SHELL_DEFAULT_MS = 25 * 6e4;
-    SHELL_MAX_MS = 30 * 6e4;
-  }
-});
-
-// ../server/src/shared/client-tools.ts
-function tool(category, route2, timeoutMs, requires = "always") {
-  return { category, route: route2, timeoutMs, requires };
-}
-function clientTool(name) {
-  return Object.hasOwn(CLIENT_TOOLS, name) ? CLIENT_TOOLS[name] : void 0;
-}
-function unavailableClientTool(name, available2) {
-  if (!available2 || available2.includes(name)) return;
-  const route2 = clientTool(name)?.route;
-  if (route2 === "replacement" || route2 === "bridge") return "Tool " + name + " is not available in this session";
-}
-function isCatalogRelay(name) {
-  return name === "__bridge_mcp_resource_read" || name === "__bridge_mcp_prompt_get";
-}
-function toolsForRoute(route2) {
-  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route2);
-}
-var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
-var init_client_tools = __esm({
-  "../server/src/shared/client-tools.ts"() {
-    "use strict";
-    init_shell_limits();
-    DEFAULT_CALL_MS = 12e4;
-    LONG_CALL_MS = 30 * 6e4;
-    EXTERNAL_CALL_MAX_MS = 30 * 6e4;
-    CLIENT_TOOLS = {
-      Read: tool("read-only", "replacement", LONG_CALL_MS),
-      ListWorkspaceSkills: tool("read-only", "skills", DEFAULT_CALL_MS),
-      Write: tool("write", "replacement", LONG_CALL_MS),
-      Edit: tool("write", "replacement", LONG_CALL_MS),
-      Glob: tool("read-only", "replacement", LONG_CALL_MS),
-      Grep: tool("read-only", "replacement", LONG_CALL_MS),
-      Bash: tool("shell", "replacement", SHELL_MAX_MS, "bash"),
-      PowerShell: tool("shell", "replacement", SHELL_MAX_MS, "powershell"),
-      BashOutput: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
-      KillShell: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
-      NotebookEdit: tool("write", "replacement", LONG_CALL_MS),
-      WebFetch: tool("network", "replacement", LONG_CALL_MS),
-      EnterWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
-      ExitWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
-      AskUserQuestion: tool("ui", "replacement", null),
-      ExitPlanMode: tool("ui", "plan", null),
-      EnterPlanMode: tool("ui", "plan", null),
-      PushNotification: tool("notification", "replacement", DEFAULT_CALL_MS),
-      ShowWidget: tool("ui", "bridge", DEFAULT_CALL_MS),
-      preview_mount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      preview_update: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      preview_unmount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      TodoWrite: tool("todo", "replacement", DEFAULT_CALL_MS),
-      TodoList: tool("todo", "bridge", DEFAULT_CALL_MS),
-      ToolSearch: tool("read-only", "native-search", DEFAULT_CALL_MS),
-      LspDiagnostics: tool("lsp", "bridge", LONG_CALL_MS),
-      LspHover: tool("lsp", "bridge", LONG_CALL_MS),
-      LspDefinition: tool("lsp", "bridge", LONG_CALL_MS),
-      LspReferences: tool("lsp", "bridge", LONG_CALL_MS)
-    };
-    TODO_STATUSES = ["pending", "in_progress", "completed"];
-  }
-});
-
-// src/main/utils/working-directory.ts
-function isDirectory(candidate) {
-  try {
-    return import_node_fs12.default.statSync(candidate).isDirectory();
-  } catch {
-    return false;
-  }
-}
-function resolveWorkingDirectory(...candidates) {
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim() && isDirectory(candidate)) return candidate;
-  }
-  return import_node_os5.default.homedir();
-}
-function resolveToolPath(target, workingDirectory) {
-  if (import_node_path13.default.isAbsolute(target)) return target;
-  return import_node_path13.default.resolve(resolveWorkingDirectory(workingDirectory), target);
-}
-var import_node_fs12, import_node_os5, import_node_path13;
-var init_working_directory = __esm({
-  "src/main/utils/working-directory.ts"() {
-    "use strict";
-    import_node_fs12 = __toESM(require("node:fs"), 1);
-    import_node_os5 = __toESM(require("node:os"), 1);
-    import_node_path13 = __toESM(require("node:path"), 1);
-  }
-});
-
-// src/shared/circular-buffer.ts
-var CircularBuffer;
-var init_circular_buffer = __esm({
-  "src/shared/circular-buffer.ts"() {
-    "use strict";
-    CircularBuffer = class {
-      constructor(capacity) {
-        this.capacity = capacity;
-        if (!Number.isInteger(capacity) || capacity <= 0) {
-          throw new Error(`CircularBuffer capacity must be a positive integer, got ${capacity}`);
-        }
-        this.buffer = new Array(capacity);
-      }
-      capacity;
-      buffer;
-      head = 0;
-      size = 0;
-      /** Append a single item. Evicts the oldest entry once at capacity. */
-      add(item) {
-        this.buffer[this.head] = item;
-        this.head = (this.head + 1) % this.capacity;
-        if (this.size < this.capacity) this.size++;
-      }
-      shift() {
-        if (!this.size) return void 0;
-        const index = (this.head + this.capacity - this.size) % this.capacity;
-        const value2 = this.buffer[index];
-        this.buffer[index] = void 0;
-        this.size--;
-        return value2;
-      }
-      /** Append multiple items at once. */
-      addAll(items) {
-        for (const item of items) this.add(item);
-      }
-      /** Snapshot of all items in insertion order, oldest → newest. */
-      toArray() {
-        if (this.size === 0) return [];
-        const out = new Array(this.size);
-        const start = (this.head + this.capacity - this.size) % this.capacity;
-        for (let i = 0; i < this.size; i++) {
-          out[i] = this.buffer[(start + i) % this.capacity];
-        }
-        return out;
-      }
-      /** Most recent N items, ordered oldest → newest. Returns fewer than N when
-       *  the buffer hasn't filled up yet. */
-      recent(count) {
-        if (count <= 0 || this.size === 0) return [];
-        const take = Math.min(count, this.size);
-        const out = new Array(take);
-        const start = (this.head + this.capacity - this.size) % this.capacity;
-        const offset = this.size - take;
-        for (let i = 0; i < take; i++) {
-          out[i] = this.buffer[(start + offset + i) % this.capacity];
-        }
-        return out;
-      }
-      /** Drop all items but keep the allocated capacity. */
-      clear() {
-        for (let i = 0; i < this.capacity; i++) this.buffer[i] = void 0;
-        this.head = 0;
-        this.size = 0;
-      }
-      /** Current item count (0..capacity). */
-      get length() {
-        return this.size;
-      }
-      /** True once the buffer has reached its capacity. */
-      get isFull() {
-        return this.size === this.capacity;
-      }
-    };
-  }
-});
-
-// src/shared/monitor-log.ts
-var MAX_CHARS, MonitorLog;
-var init_monitor_log = __esm({
-  "src/shared/monitor-log.ts"() {
-    "use strict";
-    init_circular_buffer();
-    MAX_CHARS = 1024 * 1024;
-    MonitorLog = class {
-      rows = new CircularBuffer(200);
-      chars = 0;
-      last = 0;
-      add(entry) {
-        if (entry.seq <= this.last) return;
-        this.last = entry.seq;
-        if (entry.text.length > MAX_CHARS) entry = { ...entry, text: entry.text.slice(0, MAX_CHARS) };
-        while (this.rows.isFull || this.rows.length && this.chars + entry.text.length > MAX_CHARS) {
-          this.chars -= this.rows.shift().text.length;
-        }
-        this.rows.add(entry);
-        this.chars += entry.text.length;
-      }
-      /** Live output may already be included in the requested history. */
-      prependHistory(history) {
-        const live = this.toArray();
-        this.rows.clear();
-        this.chars = this.last = 0;
-        for (const row of history) this.add(row);
-        for (const row of live) this.add(row);
-      }
-      toArray() {
-        return this.rows.toArray();
-      }
-    };
-  }
-});
-
-// src/main/plugin-monitors.ts
-var plugin_monitors_exports = {};
-__export(plugin_monitors_exports, {
-  buildMonitorTriggerHooks: () => buildMonitorTriggerHooks,
-  consumeMonitorOutput: () => consumeMonitorOutput,
-  getMonitorLog: () => getMonitorLog,
-  handleMonitorTriggerCommand: () => handleMonitorTriggerCommand,
-  listMonitors: () => listMonitors,
-  loadMonitorDeclarations: () => loadMonitorDeclarations,
-  setMonitorsWindow: () => setMonitorsWindow,
-  startMonitorsForTab: () => startMonitorsForTab,
-  stopMonitorsForTab: () => stopMonitorsForTab
-});
-function setMonitorsWindow(w) {
-  mainWindow = w;
-}
-function broadcast(channel, payload) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send(channel, payload);
-}
-function flushClaudeNotifications(inst) {
-  if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
-  inst.notifyTimer = void 0;
-  if (!inst.notifyClaude || inst.pendingNotifications.length === 0) {
-    inst.pendingNotifications = [];
-    inst.pendingNotificationChars = 0;
-    inst.droppedNotifications = 0;
-    return;
-  }
-  const suffix = inst.droppedNotifications > 0 ? `
-[monitor] ${inst.droppedNotifications} additional output line(s) were coalesced` : "";
-  const message = `${inst.pendingNotifications.join("\n")}${suffix}`;
-  inst.pendingNotifications = [];
-  inst.pendingNotificationChars = 0;
-  inst.droppedNotifications = 0;
-  inst.lastNotificationAt = Date.now();
-  try {
-    inst.notifyClaude(message);
-  } catch {
-  }
-}
-function queueClaudeNotification(inst, text3) {
-  if (!inst.notifyClaude) return;
-  const truncationMarker = "\n[monitor] line truncated";
-  const clipped = text3.length > MAX_NOTIFICATION_CHARS ? `${text3.slice(0, MAX_NOTIFICATION_CHARS - truncationMarker.length)}${truncationMarker}` : text3;
-  if (inst.pendingNotifications.length >= MAX_NOTIFICATION_LINES || inst.pendingNotificationChars + clipped.length > MAX_NOTIFICATION_CHARS) {
-    inst.droppedNotifications += 1;
-  } else {
-    inst.pendingNotifications.push(clipped);
-    inst.pendingNotificationChars += clipped.length;
-  }
-  if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
-  const delay = Math.max(
-    NOTIFICATION_DEBOUNCE_MS,
-    inst.lastNotificationAt + NOTIFICATION_MIN_INTERVAL_MS - Date.now()
-  );
-  inst.notifyTimer = setTimeout(() => flushClaudeNotifications(inst), delay);
-}
-function appendLine(inst, stream, text3) {
-  if (monitors.get(inst.id) !== inst) return;
-  const entry = { seq: ++nextLine, ts: Date.now(), stream, text: text3 };
-  inst.ring.add(entry);
-  broadcast("monitor:output", { id: inst.id, entry });
-  if (stream === "stdout" && text3) queueClaudeNotification(inst, text3);
-}
-function consumeMonitorOutput(previous, chunk, emit2) {
-  let buffer = previous + chunk;
-  let idx;
-  while ((idx = buffer.indexOf("\n")) !== -1) {
-    const rawLine = buffer.slice(0, idx).replace(/\r$/, "");
-    buffer = buffer.slice(idx + 1);
-    if (rawLine) {
-      emit2(rawLine.length > MAX_PENDING_LINE_CHARS ? `${rawLine.slice(0, MAX_PENDING_LINE_CHARS)}
-[monitor] line truncated` : rawLine);
-    }
-  }
-  if (buffer.length > MAX_PENDING_LINE_CHARS) {
-    emit2(`${buffer.slice(0, MAX_PENDING_LINE_CHARS)}
-[monitor] unterminated line truncated`);
-    return "";
-  }
-  return buffer;
-}
-function substituteAll(str, pluginRoot, pluginId, projectCwd) {
-  if (/\$\{user_config\.[^}]+\}/.test(str)) {
-    throw new Error("Monitor commands cannot reference ${user_config.*}; read options from a plugin-owned config file");
-  }
-  let out = str;
-  out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot);
-  out = out.replace(/\$\{CLAUDE_PROJECT_DIR\}/g, resolveWorkingDirectory(projectCwd));
-  if (pluginId && out.includes("${CLAUDE_PLUGIN_DATA}")) {
-    const dataDir = import_path2.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
-    try {
-      import_fs2.default.mkdirSync(dataDir, { recursive: true });
-    } catch {
-    }
-    out = out.replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, dataDir);
-  }
-  out = out.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, name) => {
-    const v = process.env[name];
-    return v === void 0 ? "" : v;
-  });
-  return out;
-}
-function spawnMonitor(inst) {
-  try {
-    assertCmdLineFits(inst.command);
-    const proc = (0, import_child_process2.spawn)(inst.command, {
-      shell: true,
-      cwd: inst.cwd,
-      env: { ...process.env, ...inst.env },
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-      detached: process.platform !== "win32"
-    });
-    inst.process = proc;
-    inst.status = "running";
-    appendLine(inst, "meta", `[monitor] spawned pid=${proc.pid ?? "n/a"}: ${inst.command}`);
-    proc.stdout?.setEncoding("utf8");
-    proc.stderr?.setEncoding("utf8");
-    let stdoutBuf = "";
-    proc.stdout?.on("data", (chunk) => {
-      stdoutBuf = consumeMonitorOutput(stdoutBuf, chunk, (line) => appendLine(inst, "stdout", line));
-    });
-    let stderrBuf = "";
-    proc.stderr?.on("data", (chunk) => {
-      stderrBuf = consumeMonitorOutput(stderrBuf, chunk, (line) => appendLine(inst, "stderr", line));
-    });
-    proc.on("error", (err) => {
-      if (monitors.get(inst.id) !== inst) return;
-      appendLine(inst, "meta", `[monitor] spawn error: ${err.message}`);
-      inst.status = "error";
-      broadcast("monitor:status", { id: inst.id, status: inst.status });
-    });
-    proc.once("close", (code, signal) => {
-      if (monitors.get(inst.id) !== inst || inst.status === "error") return;
-      if (stdoutBuf) appendLine(inst, "stdout", stdoutBuf);
-      if (stderrBuf) appendLine(inst, "stderr", stderrBuf);
-      flushClaudeNotifications(inst);
-      appendLine(inst, "meta", `[monitor] exited code=${code} signal=${signal ?? "none"}`);
-      inst.status = "exited";
-      inst.exitCode = code;
-      inst.process = void 0;
-      broadcast("monitor:status", { id: inst.id, status: inst.status, exitCode: code });
-    });
-  } catch (err) {
-    const m = err instanceof Error ? err.message : String(err);
-    appendLine(inst, "meta", `[monitor] failed to spawn: ${m}`);
-    inst.status = "error";
-    broadcast("monitor:status", { id: inst.id, status: inst.status });
-  }
-}
-async function loadMonitorDeclarations(pluginRoot, manifest) {
-  const readFile4 = async (ref2) => {
-    const resolved = import_path2.default.resolve(pluginRoot, ref2);
-    const relative = import_path2.default.relative(pluginRoot, resolved);
-    if (relative === ".." || relative.startsWith(".." + import_path2.default.sep) || import_path2.default.isAbsolute(relative)) return [];
-    try {
-      const parsed = JSON.parse(await import_fs2.default.promises.readFile(resolved, "utf-8"));
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  };
-  const experimental = manifest.experimental && typeof manifest.experimental === "object" ? manifest.experimental : {};
-  const declared = experimental.monitors ?? manifest.monitors;
-  if (declared === void 0) return readFile4("monitors/monitors.json");
-  if (typeof declared === "string") return readFile4(declared);
-  if (!Array.isArray(declared)) return [];
-  const out = [];
-  for (const item of declared) {
-    if (typeof item === "string") out.push(...await readFile4(item));
-    else if (item && typeof item === "object") out.push(item);
-  }
-  return out;
-}
-async function startMonitorsForTab(tabId, projectCwd, notifyClaude) {
-  const loadToken = Symbol(tabId);
-  tabLoadTokens.set(tabId, loadToken);
-  tabContexts.set(tabId, { projectCwd, notifyClaude });
-  const plugins = await listEnabledInstalledPlugins();
-  const started2 = [];
-  for (const plugin of plugins) {
-    if (tabLoadTokens.get(tabId) !== loadToken) break;
-    const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
-    const rawMonitors = await loadMonitorDeclarations(plugin.installPath, manifest);
-    if (tabLoadTokens.get(tabId) !== loadToken) break;
-    if (rawMonitors.length === 0) continue;
-    const pluginRoot = plugin.installPath;
-    for (const m of rawMonitors) {
-      if (tabLoadTokens.get(tabId) !== loadToken) break;
-      if (!m || typeof m !== "object") continue;
-      const monitorName = typeof m.name === "string" ? m.name : "";
-      const commandRaw = typeof m.command === "string" ? m.command : "";
-      const description = typeof m.description === "string" ? m.description : "";
-      const when = typeof m.when === "string" ? m.when : "always";
-      if (!monitorName || !commandRaw) continue;
-      if (when !== "always" && when !== "") {
-        continue;
-      }
-      const id = `${tabId}/${plugin.key}/${monitorName}`;
-      if (monitors.has(id)) continue;
-      let command;
-      try {
-        command = substituteAll(commandRaw, pluginRoot, plugin.key, projectCwd);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        console.warn(`[plugin-monitor] Skipping ${plugin.key}/${monitorName}: ${message}`);
-        broadcast("monitor:error", { tabId, pluginId: plugin.key, monitorName, error: message });
-        continue;
-      }
-      started2.push(launchMonitor(tabId, plugin, monitorName, description, command, projectCwd, notifyClaude));
-    }
-  }
-  return started2;
-}
-function exited(child) {
-  return child.exitCode !== null || child.signalCode !== null;
-}
-function waitForExit(child, ms) {
-  if (exited(child)) return Promise.resolve(true);
-  return new Promise((resolve2) => {
-    const timer = setTimeout(() => {
-      child.off("exit", done);
-      resolve2(exited(child));
-    }, ms);
-    function done() {
-      clearTimeout(timer);
-      resolve2(true);
-    }
-    child.once("exit", done);
-  });
-}
-async function terminate(child) {
-  const pid = child.pid;
-  if (!pid || exited(child)) return exited(child) || !pid;
-  if (process.platform === "win32") {
-    const end = await endProcessTree(child, { deadlineMs: TREE_KILL_MS });
-    return end.tree && waitForExit(child, STOP_FORCE_MS);
-  }
-  const signal = (name) => {
-    try {
-      process.kill(-pid, name);
-    } catch {
-      try {
-        child.kill(name);
-      } catch {
-      }
-    }
-  };
-  const gone = async (ms) => await waitForExit(child, ms) && await waitForGroupEmpty(pid, ms);
-  signal("SIGTERM");
-  if (await gone(STOP_GRACE_MS)) return true;
-  signal("SIGKILL");
-  return gone(STOP_FORCE_MS);
-}
-async function waitForGroupEmpty(pgid, ms) {
-  const deadline = Date.now() + ms;
-  for (; ; ) {
-    try {
-      process.kill(-pgid, 0);
-    } catch (error) {
-      if (error.code !== "EPERM") return true;
-    }
-    if (Date.now() >= deadline) return false;
-    await new Promise((resolve2) => setTimeout(resolve2, 20));
-  }
-}
-async function stopMonitorsForTab(tabId) {
-  const owned = tabOwners.get(tabId);
-  tabLoadTokens.delete(tabId);
-  tabContexts.delete(tabId);
-  if (!owned) return;
-  tabOwners.delete(tabId);
-  await Promise.all([...owned].map(async (id) => {
-    const inst = monitors.get(id);
-    if (!inst) return;
-    if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
-    inst.notifyClaude = void 0;
-    inst.pendingNotifications = [];
-    inst.pendingNotificationChars = 0;
-    inst.droppedNotifications = 0;
-    const gone = inst.process ? await terminate(inst.process) : true;
-    if (!gone) {
-      inst.status = "error";
-      broadcast("monitor:status", { id, status: inst.status });
-      broadcast("monitor:error", {
-        tabId,
-        pluginId: inst.pluginId,
-        monitorName: inst.monitorName,
-        error: `Monitor process ${inst.process?.pid ?? ""} did not stop`
-      });
-      return;
-    }
-    monitors.delete(id);
-    broadcast("monitor:stopped", { id });
-  }));
-}
-async function buildMonitorTriggerHooks(pluginRoot, manifest, pluginId) {
-  const handlers = [];
-  for (const monitor of await loadMonitorDeclarations(pluginRoot, manifest)) {
-    if (!monitor || typeof monitor !== "object" || typeof monitor.name !== "string" || typeof monitor.when !== "string") continue;
-    if (!monitor.when.startsWith("on-skill-invoke:")) continue;
-    const skill = monitor.when.slice("on-skill-invoke:".length).trim();
-    if (!skill) continue;
-    const token = [pluginId, monitor.name, skill].map((value2) => Buffer.from(value2).toString("base64url")).join(":");
-    handlers.push({ type: "command", command: `${TRIGGER_COMMAND}${token}`, host: "local", timeout: 5 });
-  }
-  return handlers.length > 0 ? { PreToolUse: [{ matcher: "Skill", hooks: handlers }] } : {};
-}
-async function handleMonitorTriggerCommand(tabId, command, payload, sourcePluginId) {
-  if (!command.startsWith(TRIGGER_COMMAND)) return false;
-  const parts = command.slice(TRIGGER_COMMAND.length).split(":");
-  if (parts.length !== 3) return true;
-  const [pluginId, monitorName, expectedSkill] = parts.map((value2) => Buffer.from(value2, "base64url").toString("utf-8"));
-  if (sourcePluginId !== pluginId) return true;
-  const toolInput = payload.tool_input && typeof payload.tool_input === "object" ? payload.tool_input : {};
-  const invoked = [toolInput.skill, toolInput.name, toolInput.command].find((value2) => typeof value2 === "string");
-  if (typeof invoked !== "string") return true;
-  const bareInvoked = invoked.includes(":") ? invoked.slice(invoked.lastIndexOf(":") + 1) : invoked;
-  if (invoked !== expectedSkill && bareInvoked !== expectedSkill) return true;
-  const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === pluginId);
-  const tabContext = tabContexts.get(tabId);
-  if (!plugin || !tabContext) return true;
-  const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
-  const declaration = (await loadMonitorDeclarations(plugin.installPath, manifest)).find((monitor) => monitor && monitor.name === monitorName && monitor.when === `on-skill-invoke:${expectedSkill}`);
-  if (tabContexts.get(tabId) !== tabContext) return true;
-  if (!declaration || typeof declaration.command !== "string") return true;
-  const id = `${tabId}/${plugin.key}/${monitorName}`;
-  if (monitors.has(id)) return true;
-  let resolvedCommand;
-  try {
-    resolvedCommand = substituteAll(declaration.command, plugin.installPath, plugin.key, tabContext.projectCwd);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.warn(`[plugin-monitor] Cannot start ${plugin.key}/${monitorName}: ${message}`);
-    broadcast("monitor:error", { tabId, pluginId: plugin.key, monitorName, error: message });
-    return true;
-  }
-  launchMonitor(
-    tabId,
-    plugin,
-    monitorName,
-    typeof declaration.description === "string" ? declaration.description : "",
-    resolvedCommand,
-    tabContext.projectCwd,
-    tabContext.notifyClaude
-  );
+function activateSessionForTab(tabId) {
+  if (!handler) return false;
+  handler(tabId);
   return true;
 }
-function launchMonitor(tabId, plugin, monitorName, description, command, projectCwd, notifyClaude) {
-  const id = `${tabId}/${plugin.key}/${monitorName}`;
-  const cwd = resolveWorkingDirectory(projectCwd);
-  const pluginDataDir = import_path2.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", plugin.key.replace(/[^a-zA-Z0-9\-_]/g, "-"));
-  try {
-    import_fs2.default.mkdirSync(pluginDataDir, { recursive: true });
-  } catch {
-  }
-  const inst = {
-    id,
-    tabId,
-    pluginId: plugin.key,
-    pluginName: plugin.name,
-    monitorName,
-    description,
-    command,
-    cwd,
-    env: { CLAUDE_PLUGIN_ROOT: plugin.installPath, CLAUDE_PLUGIN_DATA: pluginDataDir, CLAUDE_PROJECT_DIR: cwd },
-    notifyClaude: notifyClaude ? (line) => notifyClaude(plugin.key, monitorName, line) : void 0,
-    pendingNotifications: [],
-    pendingNotificationChars: 0,
-    droppedNotifications: 0,
-    lastNotificationAt: 0,
-    ring: new MonitorLog(),
-    startedAt: Date.now(),
-    status: "running"
-  };
-  const pluginBin = import_path2.default.join(plugin.installPath, "bin");
-  if (import_fs2.default.existsSync(pluginBin)) inst.env.PATH = `${pluginBin}${import_path2.default.delimiter}${process.env.PATH ?? ""}`;
-  monitors.set(id, inst);
-  if (!tabOwners.has(tabId)) tabOwners.set(tabId, /* @__PURE__ */ new Set());
-  tabOwners.get(tabId).add(id);
-  spawnMonitor(inst);
-  broadcast("monitor:started", {
-    id,
-    tabId,
-    pluginId: plugin.key,
-    pluginName: plugin.name,
-    monitorName,
-    description: inst.description,
-    command: inst.command
-  });
-  return id;
-}
-function listMonitors() {
-  return [...monitors.values()].map((m) => ({
-    id: m.id,
-    tabId: m.tabId,
-    pluginId: m.pluginId,
-    pluginName: m.pluginName,
-    monitorName: m.monitorName,
-    description: m.description,
-    command: m.command,
-    status: m.status,
-    startedAt: m.startedAt,
-    exitCode: m.exitCode
-  }));
-}
-function getMonitorLog(id) {
-  const inst = monitors.get(id);
-  return inst ? inst.ring.toArray() : [];
-}
-var import_fs2, import_os2, import_path2, import_child_process2, nextLine, MAX_PENDING_LINE_CHARS, MAX_NOTIFICATION_LINES, MAX_NOTIFICATION_CHARS, NOTIFICATION_DEBOUNCE_MS, NOTIFICATION_MIN_INTERVAL_MS, monitors, tabOwners, tabContexts, tabLoadTokens, mainWindow, STOP_GRACE_MS, STOP_FORCE_MS, TREE_KILL_MS, TRIGGER_COMMAND;
-var init_plugin_monitors = __esm({
-  "src/main/plugin-monitors.ts"() {
+var handler;
+var init_session_activation = __esm({
+  "src/session-activation.ts"() {
     "use strict";
-    import_fs2 = __toESM(require("fs"), 1);
-    import_os2 = __toESM(require("os"), 1);
-    import_path2 = __toESM(require("path"), 1);
-    import_child_process2 = require("child_process");
-    init_working_directory();
-    init_process_tree();
-    init_script_file();
-    init_plugin_helpers();
-    init_monitor_log();
-    nextLine = 0;
-    MAX_PENDING_LINE_CHARS = 64 * 1024;
-    MAX_NOTIFICATION_LINES = 50;
-    MAX_NOTIFICATION_CHARS = 8 * 1024;
-    NOTIFICATION_DEBOUNCE_MS = 5e3;
-    NOTIFICATION_MIN_INTERVAL_MS = 3e4;
-    monitors = /* @__PURE__ */ new Map();
-    tabOwners = /* @__PURE__ */ new Map();
-    tabContexts = /* @__PURE__ */ new Map();
-    tabLoadTokens = /* @__PURE__ */ new Map();
-    mainWindow = null;
-    STOP_GRACE_MS = 3e3;
-    STOP_FORCE_MS = 2e3;
-    TREE_KILL_MS = 15e3;
-    TRIGGER_COMMAND = "__bridge_monitor_start__:";
+    handler = null;
   }
 });
 
-// src/main/sync/plugin-modules.ts
-function toPosix(value2) {
-  return value2.split(import_path3.default.sep).join("/");
+// src/main/notifications/owned-notices.ts
+function configureOwnedNotices(host) {
+  ownedHost = host;
 }
-function relativeInside(root, candidate) {
-  const rel = import_path3.default.relative(import_path3.default.resolve(root), import_path3.default.resolve(candidate));
-  if (!rel || rel === ".." || rel.startsWith(".." + import_path3.default.sep) || import_path3.default.isAbsolute(rel)) return null;
-  return toPosix(rel);
+function getOwnedNoticeHost() {
+  return ownedHost;
 }
-async function declaredModules(pluginRoot, manifest) {
-  const hookFiles = ["hooks/hooks.json"];
-  const spec = manifest.hooks;
-  for (const ref2 of typeof spec === "string" ? [spec] : Array.isArray(spec) ? spec : []) {
-    if (typeof ref2 === "string") hookFiles.push(ref2);
-  }
-  const modules = [];
-  for (const ref2 of hookFiles) {
-    const hookFile = import_path3.default.resolve(pluginRoot, ref2);
-    if (!relativeInside(pluginRoot, hookFile)) continue;
-    let parsed;
-    try {
-      parsed = JSON.parse(await import_fs3.default.promises.readFile(hookFile, "utf-8"));
-    } catch {
-      continue;
-    }
-    const declared = parsed?.modules;
-    if (!Array.isArray(declared)) continue;
-    for (const item of declared) {
-      if (typeof item !== "string") continue;
-      const rel = relativeInside(pluginRoot, import_path3.default.resolve(import_path3.default.dirname(hookFile), item));
-      if (rel && !modules.includes(rel)) modules.push(rel);
-    }
-  }
-  return modules;
+function tabNoticeOwner(tabId) {
+  return `tab/${segment(tabId)}`;
 }
-function encode(buffer) {
-  try {
-    return { encoding: "utf8", content: new TextDecoder("utf-8", { fatal: true }).decode(buffer) };
-  } catch {
-    return { encoding: "base64", content: buffer.toString("base64") };
-  }
+function tabConditionOwner(tabId, ...kind) {
+  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
 }
-async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
-}) {
-  const declared = await declaredModules(pluginRoot, manifest);
-  if (declared.length === 0) return void 0;
-  const files2 = {};
-  let total = 0;
-  let count = 0;
-  let refusal = "";
-  async function walk2(dir) {
-    let entries2;
-    try {
-      entries2 = await import_fs3.default.promises.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    entries2.sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries2) {
-      if (refusal) return;
-      const full = import_path3.default.join(dir, entry.name);
-      const rel = relativeInside(pluginRoot, full);
-      if (!rel) continue;
-      if (entry.isDirectory()) {
-        if (!SKIPPED_ROOT_DIRS.has(rel)) await walk2(full);
-        continue;
-      }
-      if (!entry.isFile() || SKIPPED_FILES.has(rel)) continue;
-      const stat2 = await import_fs3.default.promises.stat(full);
-      if (stat2.size > MAX_FILE_BYTES) {
-        refusal = `${rel} is larger than ${MAX_FILE_BYTES} bytes`;
-        return;
-      }
-      total += stat2.size;
-      if (++count > MAX_TREE_FILES || total > MAX_TREE_BYTES) {
-        refusal = `the plugin tree exceeds ${MAX_TREE_FILES} files or ${MAX_TREE_BYTES} bytes`;
-        return;
-      }
-      files2[rel] = encode(await import_fs3.default.promises.readFile(full));
-    }
-  }
-  await walk2(pluginRoot);
-  if (refusal) {
-    report(refusal);
-    return void 0;
-  }
-  const modules = declared.filter((rel) => files2[rel] !== void 0);
-  if (modules.length === 0) return void 0;
-  return {
-    modules: modules.map((rel) => {
-      const fromHooks = import_path3.default.posix.relative("hooks", rel);
-      return fromHooks.startsWith(".") ? fromHooks : `./${fromHooks}`;
-    }),
-    files: files2
-  };
+function closeOwnedNotices(owner2) {
+  ownedHost?.close(owner2);
 }
-var import_fs3, import_path3, MAX_FILE_BYTES, MAX_TREE_BYTES, MAX_TREE_FILES, SKIPPED_FILES, SKIPPED_ROOT_DIRS;
-var init_plugin_modules = __esm({
-  "src/main/sync/plugin-modules.ts"() {
+var ownedHost, segment;
+var init_owned_notices = __esm({
+  "src/main/notifications/owned-notices.ts"() {
     "use strict";
-    import_fs3 = __toESM(require("fs"), 1);
-    import_path3 = __toESM(require("path"), 1);
-    MAX_FILE_BYTES = 512 * 1024;
-    MAX_TREE_BYTES = 4 * 1024 * 1024;
-    MAX_TREE_FILES = 2e3;
-    SKIPPED_FILES = /* @__PURE__ */ new Set([
-      ".claude-plugin/plugin.json",
-      ".mcp.json",
-      ".lsp.json",
-      "hooks/hooks.json",
-      "monitors/monitors.json",
-      "settings.json"
-    ]);
-    SKIPPED_ROOT_DIRS = /* @__PURE__ */ new Set([".git", "skills", "agents", "commands", "workflows", "output-styles", "themes"]);
+    ownedHost = null;
+    segment = (value2) => encodeURIComponent(value2) || "_";
   }
 });
 
-// src/main/mcp/tool-result.ts
-function textResult(text3) {
-  return { content: [{ type: "text", text: text3 }] };
+// src/main/notifications/toast-window.ts
+function setToastRouteHandler(handler2) {
+  routeHandler = handler2;
 }
-function errorResult(message) {
-  return { isError: true, content: [{ type: "text", text: message.startsWith("Error:") ? message : `Error: ${message}` }] };
+function configureTransientNotice(fn) {
+  transientNotice = fn;
 }
-function externalToolResult(value2) {
-  if (value2 === void 0) return errorResult("MCP server returned no result");
-  if (value2 && typeof value2 === "object" && "content" in value2 && Array.isArray(value2.content)) {
-    return value2;
+function showPlain(severity, text3, ...items) {
+  if (severity === "error") return humanWindow.showErrorMessage(text3, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text3, ...items);
+  return humanWindow.showInformationMessage(text3, ...items);
+}
+function showTimedNotice(severity, text3, durationMs) {
+  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
+    void transientNotice(text3, { severity, durationMs });
+    return;
   }
-  const result = textResult(typeof value2 === "string" ? value2 : JSON.stringify(value2));
-  if (value2 && typeof value2 === "object" && "isError" in value2 && value2.isError === true) result.isError = true;
-  return result;
+  void showPlain(severity, text3);
 }
-var init_tool_result = __esm({
-  "src/main/mcp/tool-result.ts"() {
-    "use strict";
-  }
-});
-
-// ../server/src/shared/file-tool-contract.ts
-function rangeError(input, fields2) {
-  for (const key2 in fields2) {
-    const value2 = input[key2];
-    if (value2 === void 0) continue;
-    const { minimum, maximum } = fields2[key2];
-    if (typeof value2 !== "number" || !Number.isSafeInteger(value2) || value2 < minimum || maximum !== void 0 && value2 > maximum) {
-      if (maximum !== void 0) return key2 + " must be an integer from " + minimum + " to " + maximum;
-      return key2 + (minimum ? " must be a positive integer" : " must be a non-negative integer");
-    }
-  }
+function showOwnedNotice(owner2, severity, text3, items = [], durationMs) {
+  const host = getOwnedNoticeHost();
+  if (!host) return Promise.resolve(showPlain(severity, text3, ...items));
+  const waits = items.length > 0 && !durationMs;
+  const notify = waits ? invokeHumanWait() : null;
+  notify?.(true);
+  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
+  return host.show(text3, options, ...items).finally(() => notify?.(false));
 }
-var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, READ_MEDIA, GREP_RANGES;
-var init_file_tool_contract = __esm({
-  "../server/src/shared/file-tool-contract.ts"() {
-    "use strict";
-    READ_TEXT_BYTES = 256 * 1024;
-    READ_MEDIA_BYTES = 256 * 1024;
-    READ_LINE_LIMIT = 2e3;
-    READ_LINE_LENGTH = 2e3;
-    GLOB_LIST_LIMIT = 5e4;
-    GLOB_DISPLAY_LIMIT = 100;
-    nonnegative = { type: "integer", minimum: 0 };
-    READ_LINES = {
-      offset: { ...nonnegative, description: "First line, starting at 1. Zero also starts at the first line." },
-      limit: { type: "integer", minimum: 1, description: "Number of text lines to return." }
-    };
-    READ_MEDIA = {
-      byte_offset: { ...nonnegative, description: "First byte of a bridge-media:// attachment, starting at 0." },
-      byte_limit: {
-        type: "integer",
-        minimum: 1,
-        maximum: READ_MEDIA_BYTES,
-        description: "Maximum bytes of a bridge-media:// attachment to return as base64."
-      }
-    };
-    GREP_RANGES = {
-      "-A": { ...nonnegative, description: "Lines after each match in content mode." },
-      "-B": { ...nonnegative, description: "Lines before each match in content mode." },
-      "-C": { ...nonnegative, description: "Alias for context. Takes precedence over context." },
-      context: { ...nonnegative, description: "Lines before and after matches in content mode. Overrides -A and -B." },
-      head_limit: { ...nonnegative, description: "Page size in lines or entries. Zero disables pagination." },
-      offset: { ...nonnegative, description: "Number of lines or entries to skip before applying head_limit." }
-    };
-  }
-});
-
-// src/main/mcp/tools/fs-shared.ts
-function isBlockedDevicePath(filePath) {
-  if (BLOCKED_DEVICE_PATHS.has(filePath)) return true;
-  if (filePath.startsWith("/proc/") && (filePath.endsWith("/fd/0") || filePath.endsWith("/fd/1") || filePath.endsWith("/fd/2"))) return true;
-  return false;
+function toastOwner(opts) {
+  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
 }
-var MAX_READ_BYTES, MAX_GREP_BYTES, STAT_CONCURRENCY, VCS_DIRECTORIES, MAX_GREP_COLUMNS, IMAGE_EXTENSIONS, BLOCKED_DEVICE_PATHS;
-var init_fs_shared = __esm({
-  "src/main/mcp/tools/fs-shared.ts"() {
-    "use strict";
-    init_tool_result();
-    init_file_tool_contract();
-    MAX_READ_BYTES = 50 * 1024 * 1024;
-    MAX_GREP_BYTES = 10 * 1024 * 1024;
-    STAT_CONCURRENCY = 32;
-    VCS_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
-    MAX_GREP_COLUMNS = 500;
-    IMAGE_EXTENSIONS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
-    BLOCKED_DEVICE_PATHS = /* @__PURE__ */ new Set([
-      "/dev/zero",
-      "/dev/random",
-      "/dev/urandom",
-      "/dev/full",
-      "/dev/stdin",
-      "/dev/tty",
-      "/dev/console",
-      "/dev/stdout",
-      "/dev/stderr",
-      "/dev/fd/0",
-      "/dev/fd/1",
-      "/dev/fd/2"
-    ]);
-  }
-});
-
-// ../server/src/shared/bounded-file.ts
-function sameRevision(a, b) {
-  return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.dev === b.dev && a.ino === b.ino;
-}
-async function readAtMost(handle, limit, signal) {
-  signal?.throwIfAborted();
-  const bytes = Buffer.allocUnsafe(limit);
-  return readInto(handle, bytes, limit, 0, signal);
-}
-async function readInto(handle, bytes, limit, position2, signal) {
-  if (limit > bytes.length) throw new RangeError("Read exceeds buffer capacity");
-  let offset = 0;
-  while (offset < limit) {
-    signal?.throwIfAborted();
-    const length = signal ? Math.min(limit - offset, 512 * 1024) : limit - offset;
-    const { bytesRead } = await handle.read(bytes, offset, length, position2 === null ? null : position2 + offset);
-    signal?.throwIfAborted();
-    if (!bytesRead) return bytes.subarray(0, offset);
-    offset += bytesRead;
-  }
-  return limit === bytes.length ? bytes : bytes.subarray(0, limit);
-}
-async function readVersion(handle, size, signal) {
-  const bytes = await readAtMost(handle, size, signal);
-  return bytes.length === size ? bytes : null;
-}
-async function readVirtualFile(file, limit) {
-  const handle = await import_promises3.default.open(file, READ_FLAGS);
-  try {
-    if (!(await handle.stat()).isFile()) throw new Error("Not a file: " + file);
-    const chunks = [];
-    let size = 0;
-    while (size <= limit) {
-      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, limit + 1 - size));
-      const part = await readInto(handle, buffer, buffer.length, null);
-      size += part.length;
-      if (size > limit) break;
-      chunks.push(part);
-      if (part.length < buffer.length) return chunks.length === 1 ? part : Buffer.concat(chunks, size);
-    }
-    throw new RangeError("Virtual file exceeds the Read scan limit");
-  } finally {
-    await handle.close();
-  }
-}
-async function readSnapshot(file, stat2, noFollow = false) {
-  const flags = noFollow ? READ_NOFOLLOW : READ_FLAGS;
-  const handle = await import_promises3.default.open(file, flags);
-  try {
-    const current2 = await handle.stat();
-    if (current2.isFile() && sameRevision(stat2, current2)) {
-      const bytes = await readVersion(handle, stat2.size);
-      if (bytes && sameRevision(stat2, await handle.stat())) return bytes;
-    }
-    throw new Error("File changed during read. Read it again.");
-  } finally {
-    await handle.close();
-  }
-}
-async function writeRange(handle, previousSize, { bytes, offset, size }) {
-  let written = 0;
-  while (written < bytes.length) {
-    const { bytesWritten } = await handle.write(bytes, written, bytes.length - written, offset + written);
-    if (!bytesWritten) throw new Error("Unable to finish file write");
-    written += bytesWritten;
-  }
-  if (size < previousSize) await handle.truncate(size);
-}
-var import_node_fs13, import_promises3, READ_FLAGS, READ_NOFOLLOW;
-var init_bounded_file = __esm({
-  "../server/src/shared/bounded-file.ts"() {
-    "use strict";
-    import_node_fs13 = require("node:fs");
-    import_promises3 = __toESM(require("node:fs/promises"), 1);
-    READ_FLAGS = import_node_fs13.constants.O_RDONLY | (import_node_fs13.constants.O_NONBLOCK ?? 0);
-    READ_NOFOLLOW = READ_FLAGS | (import_node_fs13.constants.O_NOFOLLOW ?? 0);
-  }
-});
-
-// src/main/mcp/tools/text-codec.ts
-function detectEncoding(bytes) {
-  if (bytes.length >= 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) return "utf8bom";
-  if (bytes.length >= 2 && bytes[0] === 255 && bytes[1] === 254) return "utf16le";
-  if (bytes.length >= 2 && bytes[0] === 254 && bytes[1] === 255) return "utf16be";
-  return "utf8";
-}
-function looksBinary(bytes, encoding) {
-  if (encoding === "utf16le" || encoding === "utf16be") return false;
-  return bytes.subarray(0, 8192).includes(0);
-}
-function swap16(bytes) {
-  const out = Buffer.from(bytes.subarray(0, bytes.length - bytes.length % 2));
-  return out.swap16();
-}
-function decodeText(bytes) {
-  const encoding = detectEncoding(bytes);
-  switch (encoding) {
-    case "utf8bom":
-      return { text: bytes.subarray(3).toString("utf8"), encoding };
-    case "utf16le":
-      return { text: bytes.subarray(2).toString("utf16le"), encoding };
-    case "utf16be":
-      return { text: swap16(bytes.subarray(2)).toString("utf16le"), encoding };
-    default:
-      return { text: bytes.toString("utf8"), encoding };
-  }
-}
-function encodeText(text3, encoding) {
-  if (encoding === "utf8") return Buffer.from(text3, "utf8");
-  const utf8 = encoding === "utf8bom";
-  const offset = utf8 ? 3 : 2;
-  const codec = utf8 ? "utf8" : "utf16le";
-  const size = Buffer.byteLength(text3, codec);
-  const bytes = Buffer.allocUnsafe(size + offset);
-  if (utf8) bytes.writeUIntBE(15711167, 0, 3);
-  else bytes.writeUInt16LE(65279, 0);
-  if (bytes.write(text3, offset, codec) !== size) throw new Error("Incomplete text encoding");
-  return encoding === "utf16be" ? bytes.swap16() : bytes;
-}
-var init_text_codec = __esm({
-  "src/main/mcp/tools/text-codec.ts"() {
-    "use strict";
-  }
-});
-
-// src/main/utils/file-read-cache.ts
-function streamTail(path96, stat2) {
-  if (tail?.path !== path96) return;
-  const page = lastStreamPage(path96, stat2);
-  if (page) return { line: page.next.line, text: tail.text };
-  tail = void 0;
-}
-function lastStreamPage(path96, stat2) {
-  const entry = streamPages.get(path96);
-  if (!entry) return;
-  if (sameRevision(entry.stat, stat2)) return entry.page;
-  streamPages.delete(path96);
-}
-function rememberStreamPage(path96, stat2, page, remaining) {
-  tail = void 0;
-  if (remaining?.length) {
-    const codec = page.encoding.startsWith("utf16") ? "utf16le" : "utf8";
-    tail = { path: path96, text: remaining.toString(codec, 0, 32 * 1024) };
-  }
-  streamPages.delete(path96);
-  if (streamPages.size >= 64) streamPages.delete(streamPages.keys().next().value);
-  streamPages.set(path96, { stat: stat2, page });
-}
-function evictOldest() {
-  const oldest = cache.keys().next().value;
-  if (oldest === void 0) return;
-  dropCached(oldest);
-}
-async function readTextCached(filePath, stat2, readBytes) {
-  stat2 ??= await import_promises4.default.stat(filePath);
-  if (!stat2.isFile()) throw new Error(`Not a file: ${filePath}`);
-  if (!readBytes && process.platform === "linux" && /^\/(proc|sys)\//.test(filePath)) {
-    return loadText(filePath, stat2, { readBytes: (file) => readVirtualFile(file, MAX_READ_BYTES) });
-  }
-  return cachedRead(filePath, stat2, { readBytes });
-}
-async function readNotebookCached(file, stat2, render) {
-  return (await cachedRead(file, stat2, { render })).content;
-}
-async function cachedRead(filePath, stat2, source) {
-  const rendered = "render" in source;
-  const cached3 = cache.get(filePath);
-  if (cached3 && cached3.rendered === rendered && sameRevision(cached3, stat2)) {
-    cache.delete(filePath);
-    cache.set(filePath, cached3);
-    return cached3;
-  }
-  const active2 = pending2.get(filePath);
-  if (active2 && active2.rendered === rendered && sameRevision(active2.stat, stat2)) return active2.read;
-  const read3 = loadText(filePath, stat2, source);
-  pending2.set(filePath, { stat: stat2, rendered, read: read3 });
-  try {
-    const entry = await read3;
-    if (pending2.get(filePath)?.read === read3) remember(filePath, entry);
-    return entry;
-  } finally {
-    if (pending2.get(filePath)?.read === read3) pending2.delete(filePath);
-  }
-}
-async function loadText(filePath, stat2, source) {
-  let binary = false;
-  let text3 = "";
-  let encoding = "utf8";
-  if ("render" in source) text3 = await source.render();
-  else {
-    const raw = await (source.readBytes ? source.readBytes(filePath, stat2) : readSnapshot(filePath, stat2));
-    binary = looksBinary(raw, detectEncoding(raw));
-    if (!binary) ({ text: text3, encoding } = decodeText(raw));
-  }
-  return {
-    rendered: "render" in source,
-    content: text3,
-    encoding,
-    binary,
-    mtimeMs: stat2.mtimeMs,
-    ctimeMs: stat2.ctimeMs,
-    ino: stat2.ino,
-    dev: stat2.dev,
-    size: stat2.size,
-    bytes: text3.length * 2
-  };
-}
-function remember(filePath, entry) {
-  dropCached(filePath);
-  if (!entry.rendered && entry.size > MAX_CACHEABLE_FILE_BYTES) return;
-  if (entry.bytes > (entry.rendered ? MAX_CACHEABLE_FILE_BYTES : MAX_DECODED_BYTES)) return;
-  while (cache.size >= CACHE_CAP || cache.size > 0 && cacheBytes + entry.bytes > CACHE_BYTES_BUDGET) {
-    evictOldest();
-  }
-  cache.set(filePath, entry);
-  cacheBytes += entry.bytes;
-}
-function rememberRange(filePath, file, range) {
-  const entry = cache.get(filePath);
-  if (!entry || entry !== file) return;
-  const delta = 2 * (range.text.length - (entry.range?.text.length ?? 0));
-  if (cacheBytes + delta > CACHE_BYTES_BUDGET || entry.bytes + delta > MAX_DECODED_BYTES) return;
-  entry.range = range;
-  entry.bytes += delta;
-  cacheBytes += delta;
-}
-function invalidateFileCache(filePath) {
-  if (tail?.path === filePath) tail = void 0;
-  streamPages.delete(filePath);
-  pending2.delete(filePath);
-  dropCached(filePath);
-}
-function dropCached(filePath) {
-  const e = cache.get(filePath);
-  if (e) cacheBytes -= e.bytes;
-  cache.delete(filePath);
-}
-var import_promises4, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending2, cache, cacheBytes;
-var init_file_read_cache = __esm({
-  "src/main/utils/file-read-cache.ts"() {
-    "use strict";
-    init_fs_shared();
-    init_bounded_file();
-    init_bounded_file();
-    import_promises4 = __toESM(require("node:fs/promises"), 1);
-    init_text_codec();
-    CACHE_CAP = 1024;
-    CACHE_BYTES_BUDGET = 16 * 1024 * 1024;
-    MAX_CACHEABLE_FILE_BYTES = 2 * 1024 * 1024;
-    MAX_DECODED_BYTES = 2 * MAX_CACHEABLE_FILE_BYTES;
-    streamPages = /* @__PURE__ */ new Map();
-    pending2 = /* @__PURE__ */ new Map();
-    cache = /* @__PURE__ */ new Map();
-    cacheBytes = 0;
-  }
-});
-
-// src/main/sync/component-resources.ts
-async function componentText(file, stat2) {
-  return componentContent(await readTextCached(file, stat2));
-}
-function componentContent({ content, binary, encoding }) {
-  if (binary || content.includes("\0") || encoding === "utf16le" || encoding === "utf16be") return;
-  return encoding === "utf8bom" ? "\uFEFF" + content : content;
-}
-function skipComponentDirectory(name) {
-  return name === ".git" || name === "node_modules";
-}
-function skippedComponent(what, reason) {
-  console.warn(`[sync] Skipped ${what}: ${reason instanceof Error ? reason.message : String(reason)}`);
-}
-async function componentResources(root, entrypoint, budget, previous) {
-  const result = {};
-  let bytes = 0;
-  let accepted = 0;
-  let count = 0;
-  const files2 = [];
-  async function walk2(dir) {
-    for (const entry of await import_node_fs14.default.promises.readdir(dir, { withFileTypes: true })) {
-      if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
-      if (dir === root && entrypoint && entry.name.toLowerCase() === entrypoint.toLowerCase()) continue;
-      const source = import_node_path14.default.join(dir, entry.name);
-      const relative = import_node_path14.default.relative(root, source).split(import_node_path14.default.sep).join("/");
-      if (entry.isSymbolicLink() || !isPublishableResource(relative)) continue;
-      if (++count > COMPONENT_MAX_ENTRIES) throw new Error(`more than ${COMPONENT_MAX_ENTRIES} entries`);
-      if (entry.isDirectory()) await walk2(source);
-      else if (entry.isFile()) files2.push(relative);
-    }
-  }
-  try {
-    if ((await import_node_fs14.default.promises.lstat(root)).isSymbolicLink()) throw new Error("component root is a symbolic link");
-    await walk2(root);
-    for (const relative of files2.sort()) {
-      const source = import_node_path14.default.join(root, relative);
-      const stat2 = await import_node_fs14.default.promises.lstat(source);
-      if (!stat2.isFile() || stat2.size > COMPONENT_MAX_FILE_BYTES) continue;
-      if (previous && bytes + stat2.size > 256 * 1024) {
-        await previous;
-        previous = void 0;
-      }
-      const text3 = await componentText(source, stat2);
-      if (text3 === void 0) continue;
-      bytes += Buffer.byteLength(text3);
-      if (bytes > COMPONENT_MAX_BYTES) throw new Error(`more than ${COMPONENT_MAX_BYTES} bytes of text`);
-      accepted++;
-      if (budget && !budget.canFit(bytes, accepted)) throw new Error("publication resource budget exhausted");
-      result[relative] = { text: text3, source };
-    }
-  } catch (error) {
-    skippedComponent(`resources of ${root}`, error);
-    return { files: {}, bytes: 0 };
-  }
-  return { files: result, bytes };
-}
-async function attachSkillResources(skills, sources, budget, prefix = "skills/") {
-  const keys = Object.keys(skills).filter((key2) => key2.includes("/")).sort();
-  const width = 16;
-  for (let i = 0; i < keys.length; i += width) {
-    const turns = [];
-    let previous = Promise.resolve();
-    for (const key2 of keys.slice(i, i + width)) {
-      const file = sources[prefix + key2];
-      const root = import_node_path14.default.dirname(file);
-      const read3 = componentResources(root, import_node_path14.default.basename(file), budget, turns.at(-4));
-      previous = previous.then(async () => {
-        const { files: files2, bytes } = await read3;
-        const entries2 = Object.entries(files2);
-        if (!budget.reserve(bytes, entries2.length)) {
-          skippedComponent(`resources of ${root}`, "publication resource budget exhausted");
-          return;
-        }
-        const dir = import_node_path14.default.posix.dirname(key2);
-        const added = [];
-        for (const [relative, resource] of entries2) {
-          const target = dir + "/" + relative;
-          if (Object.hasOwn(skills, target)) continue;
-          added.push(target);
-          skills[target] = resource.text;
-          sources[prefix + target] = resource.source;
-        }
-        if (added.length && budget instanceof PublicationBudget) budget.record(skills, added);
-      });
-      turns.push(previous);
-    }
-    await previous;
-  }
-}
-var import_node_fs14, import_node_path14;
-var init_component_resources = __esm({
-  "src/main/sync/component-resources.ts"() {
-    "use strict";
-    import_node_fs14 = __toESM(require("node:fs"), 1);
-    import_node_path14 = __toESM(require("node:path"), 1);
-    init_publication_budget();
-    init_file_read_cache();
-    init_component_limits();
-  }
-});
-
-// src/main/sync/component-walk.ts
-function orderedFiles(files2) {
-  return Object.fromEntries(Object.keys(files2).sort().map((key2) => [key2, files2[key2]]));
-}
-async function walkComponentTree(root, recursive, visit) {
-  const pending5 = [root];
-  while (pending5.length) {
-    const dirs = pending5.splice(-WIDTH);
-    const batches = await Promise.all(dirs.map(async (dir) => {
-      try {
-        return await import_node_fs15.default.promises.readdir(dir, { withFileTypes: true });
-      } catch (error) {
-        if (error.code !== "ENOENT") skippedComponent(dir, error);
-        return [];
-      }
-    }));
-    const batch = batches.length === 1 ? batches[0] : batches.flat();
-    const entries2 = batch.values();
-    async function worker() {
-      for (const entry of entries2) {
-        if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
-        const full = import_node_path15.default.join(entry.parentPath, entry.name);
-        if (recursive && entry.isDirectory()) {
-          pending5.push(full);
-          continue;
-        }
-        try {
-          await visit(entry, full);
-        } catch (error) {
-          skippedComponent(full, error);
-        }
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(WIDTH, batch.length) }, worker));
-  }
-}
-var import_node_fs15, import_node_path15, WIDTH;
-var init_component_walk = __esm({
-  "src/main/sync/component-walk.ts"() {
-    "use strict";
-    import_node_fs15 = __toESM(require("node:fs"), 1);
-    import_node_path15 = __toESM(require("node:path"), 1);
-    init_component_resources();
-    WIDTH = 16;
-  }
-});
-
-// src/main/sync/plugin-snapshot.ts
-function isInside(root, candidate) {
-  const rel = import_path4.default.relative(import_path4.default.resolve(root), import_path4.default.resolve(candidate));
-  return rel === "" || !rel.startsWith(".." + import_path4.default.sep) && rel !== ".." && !import_path4.default.isAbsolute(rel);
-}
-function safeResolve(root, ref2) {
-  const resolved = import_path4.default.isAbsolute(ref2) ? import_path4.default.resolve(ref2) : import_path4.default.resolve(root, ref2);
-  return isInside(root, resolved) ? resolved : null;
-}
-function manifestPathRefs(value2) {
-  if (typeof value2 === "string") return [value2];
-  if (Array.isArray(value2)) return value2.filter((v) => typeof v === "string");
-  return [];
-}
-async function readText(filePath, component = false) {
-  try {
-    const stat2 = await import_fs4.default.promises.stat(filePath);
-    if (!stat2.isFile() || stat2.size > MAX_TEXT_FILE_BYTES) return void 0;
-    return component ? await componentText(filePath, stat2) : await import_fs4.default.promises.readFile(filePath, "utf-8");
-  } catch {
-    return void 0;
-  }
-}
-async function walkFiles(root, accept) {
-  const out = [];
-  await walkComponentTree(root, true, (entry, full) => {
-    if (entry.isFile() && accept(full)) out.push(full);
-  });
-  return out.sort();
-}
-function annotateWithHostPath(content, absHostPath) {
-  const marker = "<!-- bridge-sync -->";
-  if (content.includes(marker)) return content;
-  return `${content}
-
----
-${marker}
-**Bridge sync note:** This plugin file is loaded by the remote Claude CLI, but its original files live on the user's machine at:
-
-\`\`\`
-${absHostPath}
-\`\`\`
-
-Resolve sibling scripts, references, and assets from that original host path. File tools and Bash execute on the user's machine.
-`;
-}
-function mergeNonSensitivePluginOptions(manifest, savedOptions) {
-  const out = {};
-  for (const [key2, spec] of Object.entries(manifest?.userConfig ?? {})) {
-    if (spec && typeof spec === "object" && spec.sensitive !== true && "default" in spec) {
-      out[key2] = spec.default;
-    }
-  }
-  if (savedOptions && typeof savedOptions === "object" && !Array.isArray(savedOptions)) {
-    for (const [key2, value2] of Object.entries(savedOptions)) {
-      const spec = manifest?.userConfig?.[key2];
-      if (spec && typeof spec === "object" && spec.sensitive !== true) out[key2] = value2;
-    }
-  }
-  return out;
-}
-function loadNonSensitiveOptions(pluginId, manifest) {
-  let savedOptions = null;
-  try {
-    const settings2 = JSON.parse(import_fs4.default.readFileSync(import_path4.default.join(import_os3.default.homedir(), ".claude", "settings.json"), "utf-8"));
-    savedOptions = settings2?.pluginConfigs?.[pluginId]?.options;
-  } catch {
-  }
-  return mergeNonSensitivePluginOptions(manifest, savedOptions);
-}
-function substituteContent(content, sourcePath, pluginRoot, options) {
-  let out = substituteUserConfig(content, options);
-  out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot);
-  return annotateWithHostPath(out, sourcePath);
-}
-async function collectComponentFiles(pluginRoot, refs, kind, options, componentSources = {}) {
-  const out = {};
-  const sourceSeen = /* @__PURE__ */ new Set();
-  const accept = (filePath) => {
-    const lower = import_path4.default.basename(filePath).toLowerCase();
-    if (kind === "skills") return lower === "skill.md";
-    if (kind === "themes") return lower.endsWith(".json");
-    if (kind === "workflows") return /\.(?:c|m)?js$/.test(lower);
-    return lower.endsWith(".md");
-  };
-  for (const ref2 of refs) {
-    const source = safeResolve(pluginRoot, ref2);
-    if (!source) continue;
-    let stat2;
-    try {
-      stat2 = await import_fs4.default.promises.stat(source);
-    } catch {
-      continue;
-    }
-    const files2 = stat2.isDirectory() ? await walkFiles(source, accept) : stat2.isFile() && accept(source) ? [source] : [];
-    for (const filePath of files2) {
-      const canonical = import_path4.default.resolve(filePath);
-      if (sourceSeen.has(canonical)) continue;
-      sourceSeen.add(canonical);
-      let rel;
-      if (stat2.isDirectory()) {
-        rel = import_path4.default.relative(source, filePath);
-        if (kind === "skills" && !rel.includes(import_path4.default.sep)) {
-          rel = import_path4.default.join(import_path4.default.basename(source), rel);
-        }
-      } else if (kind === "skills") {
-        rel = import_path4.default.join(import_path4.default.basename(import_path4.default.dirname(filePath)), import_path4.default.basename(filePath));
-      } else {
-        rel = import_path4.default.basename(filePath);
-      }
-      rel = rel.split(import_path4.default.sep).join("/");
-      if (!rel || rel.startsWith("../")) continue;
-      if (out[rel] !== void 0) {
-        rel = `${import_path4.default.basename(import_path4.default.dirname(filePath))}--${rel}`;
-      }
-      const raw = await readText(filePath, true);
-      if (raw === void 0) continue;
-      componentSources[`${kind}/${rel}`] = filePath;
-      out[rel] = kind === "themes" || kind === "workflows" ? raw : substituteContent(raw, filePath, pluginRoot, options);
-    }
-  }
-  return out;
-}
-function mergeHooks(target, source) {
-  if (!source || typeof source !== "object" || Array.isArray(source)) return;
-  const obj = source;
-  const hooks = obj.hooks && typeof obj.hooks === "object" && !Array.isArray(obj.hooks) ? obj.hooks : obj;
-  for (const [event, matchers] of Object.entries(hooks)) {
-    if (!Array.isArray(matchers)) continue;
-    target[event] = [...target[event] ?? [], ...matchers];
-  }
-}
-async function readHookFile(filePath) {
-  const raw = await readText(filePath);
-  if (raw === void 0) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-async function collectPluginHooks(pluginRoot, manifest) {
-  const out = {};
-  const seen = /* @__PURE__ */ new Set();
-  const addPath = async (ref2) => {
-    const filePath = safeResolve(pluginRoot, ref2);
-    if (!filePath || seen.has(filePath)) return;
-    seen.add(filePath);
-    mergeHooks(out, await readHookFile(filePath));
-  };
-  await addPath("hooks/hooks.json");
-  await addPath("hooks.json");
-  await addPath(".claude-plugin/hooks.json");
-  const spec = manifest.hooks;
-  if (typeof spec === "string") await addPath(spec);
-  else if (Array.isArray(spec)) {
-    for (const item of spec) {
-      if (typeof item === "string") await addPath(item);
-      else mergeHooks(out, item);
-    }
+function spawnToast(opts, forceOpts) {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  const text3 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const owner2 = toastOwner(opts);
+  let shown;
+  if (opts.kind === "question") {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text3, ["Open"]) : humanWindow.showInformationMessage(text3, "Open");
   } else {
-    mergeHooks(out, spec);
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text3, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text3, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text3, "Open");
   }
-  return out;
+  liveToasts.set(owner2, opts);
+  const settled = () => {
+    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
+  };
+  void Promise.resolve(shown).then((picked) => {
+    settled();
+    if (picked !== "Open") return;
+    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
+    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
+  }, settled);
+  return true;
 }
-function hashPluginHook(event, matcher, handler2) {
-  return import_crypto.default.createHash("sha256").update(JSON.stringify({ event, matcher, handler: handler2 })).digest("hex").slice(0, 16);
-}
-function filterApprovedHooks(pluginId, hooks) {
-  let approved = null;
-  try {
-    const file = bridgeStatePath("plugin-hook-approvals.json");
-    const store2 = JSON.parse(import_fs4.default.readFileSync(file, "utf-8"));
-    if (Object.prototype.hasOwnProperty.call(store2, pluginId)) approved = new Set(store2[pluginId] ?? []);
-  } catch {
-  }
-  if (!approved) return {};
-  const out = {};
-  for (const [event, rawMatchers] of Object.entries(hooks)) {
-    if (!Array.isArray(rawMatchers)) continue;
-    const kept2 = [];
-    for (const rawMatcher of rawMatchers) {
-      if (!rawMatcher || typeof rawMatcher !== "object") continue;
-      const matcher = rawMatcher;
-      const handlers = (matcher.hooks ?? []).filter(
-        (handler2) => approved.has(hashPluginHook(event, matcher.matcher, handler2))
-      );
-      if (handlers.length > 0) kept2.push({ ...matcher, hooks: handlers });
-    }
-    if (kept2.length > 0) out[event] = kept2;
-  }
-  return out;
-}
-async function scopedToolHookPlugins(cwd) {
-  const installed2 = await listEnabledInstalledPlugins({ cwd });
-  return Promise.all(
-    installed2.map(async (plugin) => {
-      const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
-      const hooks = rewritePluginMcpMatchers(
-        plugin.name,
-        filterApprovedHooks(plugin.key, await collectPluginHooks(plugin.installPath, manifest))
-      );
-      return { id: plugin.key, sourceRoot: plugin.installPath, hooks };
-    })
-  );
-}
-function rewritePluginMcpMatchers(pluginName, hooks) {
-  const pluginPart = pluginName.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const officialPrefix = `mcp__plugin_${pluginPart}_`;
-  const bridgePrefix = `mcp__user-tools__plugin_${pluginPart}_`;
-  const out = {};
-  for (const [event, rawMatchers] of Object.entries(hooks)) {
-    if (!Array.isArray(rawMatchers)) continue;
-    out[event] = rawMatchers.map((raw) => {
-      if (!raw || typeof raw !== "object") return raw;
-      const matcher = raw;
-      const rewrittenHandlers = Array.isArray(matcher.hooks) ? matcher.hooks.map((handler2) => {
-        if (!handler2 || typeof handler2 !== "object") return handler2;
-        const h = handler2;
-        if (h.type !== "mcp_tool" || typeof h.server !== "string" || typeof h.tool !== "string") return h;
-        const rawServer = h.server.trim();
-        const officialServerPrefix = `plugin:${pluginName}:`;
-        const serverKey = rawServer.startsWith(officialServerPrefix) ? rawServer.slice(officialServerPrefix.length) : rawServer;
-        const serverPart = serverKey.replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
-        return { ...h, server: "user-tools", tool: `plugin_${pluginPart}_${serverPart}__${h.tool}` };
-      }) : matcher.hooks;
-      return {
-        ...matcher,
-        ...typeof matcher.matcher === "string" ? {
-          matcher: matcher.matcher.split(officialPrefix).join(bridgePrefix).replace(bridgeOnlyMatcher, "mcp__user-tools__$1")
-        } : {},
-        ...rewrittenHandlers ? { hooks: rewrittenHandlers } : {}
-      };
-    });
-  }
-  return out;
-}
-function proxyManifest(manifest, fallbackName) {
-  const allowed = [
-    "name",
-    "displayName",
-    "version",
-    "description",
-    "author",
-    "homepage",
-    "repository",
-    "license",
-    "keywords",
-    "types"
-  ];
-  const out = { name: typeof manifest.name === "string" ? manifest.name : fallbackName };
-  for (const key2 of allowed) {
-    if (key2 in manifest && manifest[key2] !== void 0) out[key2] = manifest[key2];
-  }
-  return out;
-}
-async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localSkills) {
-  const plugins = await listEnabledInstalledPlugins({ cwd });
-  const snapshots = await Promise.all(plugins.map((plugin) => snapshotPlugin(plugin).catch((error) => skippedComponent(`plugin ${plugin.key}`, error))));
-  await localSkills;
-  const ordered = {};
-  for (const snapshot2 of snapshots) {
-    if (!snapshot2?.componentSources || Object.hasOwn(ordered, snapshot2.id)) continue;
-    await attachSkillResources(snapshot2.skills, snapshot2.componentSources, budget);
-    snapshot2.componentSources = orderedFiles(snapshot2.componentSources);
-    ordered[snapshot2.id] = snapshot2;
-  }
-  return ordered;
-  async function snapshotPlugin(plugin) {
-    const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
-    const options = loadNonSensitiveOptions(plugin.key, manifest);
-    const skillsRefs = pluginSkillRefs(plugin.installPath, manifest);
-    const commandsRefs = manifest.commands !== void 0 ? manifestPathRefs(manifest.commands) : ["commands"];
-    const agentsRefs = manifest.agents !== void 0 ? manifestPathRefs(manifest.agents) : ["agents"];
-    const outputStyleRefs = manifest.outputStyles !== void 0 ? manifestPathRefs(manifest.outputStyles) : ["output-styles"];
-    const experimental = manifest.experimental && typeof manifest.experimental === "object" && !Array.isArray(manifest.experimental) ? manifest.experimental : {};
-    const themeSpec = experimental.themes ?? manifest.themes;
-    const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
-    const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
-    const componentSources = {};
-    const [
-      skills,
-      agents,
-      commands8,
-      workflows,
-      outputStyles,
-      themes,
-      hooks,
-      monitorHooks,
-      settings2,
-      moduleTree,
-      rules
-    ] = await Promise.all([
-      collectComponentFiles(plugin.installPath, skillsRefs, "skills", options, componentSources),
-      collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
-      collectComponentFiles(plugin.installPath, commandsRefs, "commands", options, componentSources),
-      collectComponentFiles(plugin.installPath, workflowRefs, "workflows", options),
-      collectComponentFiles(plugin.installPath, outputStyleRefs, "outputStyles", options),
-      collectComponentFiles(plugin.installPath, themeRefs, "themes", options),
-      collectPluginHooks(plugin.installPath, manifest),
-      buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
-      readText(import_path4.default.join(plugin.installPath, "settings.json")),
-      collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
-        console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
-      }),
-      collectComponentFiles(plugin.installPath, ["rules"], "rules", options)
-    ]);
-    const declarations = (Array.isArray(manifest.commands) ? manifest.commands : [manifest.commands]).filter(
-      (item) => !!item && typeof item === "object" && !Array.isArray(item)
-    );
-    for (const declaration of declarations) {
-      for (const [name, value2] of Object.entries(declaration)) {
-        if (!/^[\w-]+(?:\/[\w-]+)*$/.test(name) || !value2 || typeof value2 !== "object") continue;
-        const meta = value2;
-        const source = typeof meta.source === "string" ? safeResolve(plugin.installPath, meta.source) : void 0;
-        if (typeof meta.source === "string" && !source) continue;
-        const raw = source ? await readText(source) : typeof meta.content === "string" ? meta.content : void 0;
-        if (raw === void 0) continue;
-        const file = `${name}.md`;
-        commands8[file] = substituteContent(
-          raw,
-          source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json"),
-          plugin.installPath,
-          options
-        );
-        componentSources[`commands/${file}`] = source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json");
-      }
-    }
-    const pluginName = plugin.name;
-    const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks));
-    for (const [event, matchers] of Object.entries(monitorHooks)) {
-      approvedHooks[event] = [...approvedHooks[event] ?? [], ...matchers];
-    }
-    return {
-      id: plugin.key,
-      name: pluginName,
-      marketplace: plugin.marketplace,
-      sourceRoot: plugin.installPath,
-      componentSources,
-      manifest: proxyManifest(manifest, plugin.name),
-      skills,
-      rules,
-      agents,
-      commands: commands8,
-      workflows,
-      outputStyles,
-      themes,
-      hooks: approvedHooks,
-      settings: settings2,
-      ...moduleTree ?? {}
-    };
+function closeToastsMatching(predicate) {
+  for (const [owner2, opts] of [...liveToasts]) {
+    if (!predicate(opts)) continue;
+    liveToasts.delete(owner2);
+    closeOwnedNotices(owner2);
   }
 }
-var import_fs4, import_crypto, import_os3, import_path4, MAX_TEXT_FILE_BYTES, bridgeOnlyMatcher;
-var init_plugin_snapshot = __esm({
-  "src/main/sync/plugin-snapshot.ts"() {
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
+var init_toast_window = __esm({
+  "src/main/notifications/toast-window.ts"() {
     "use strict";
-    init_client_tools();
-    import_fs4 = __toESM(require("fs"), 1);
-    import_crypto = __toESM(require("crypto"), 1);
-    import_os3 = __toESM(require("os"), 1);
-    import_path4 = __toESM(require("path"), 1);
-    init_bridge_state();
-    init_plugin_helpers();
-    init_plugin_monitors();
-    init_plugin_modules();
-    init_component_walk();
-    init_component_resources();
-    init_component_limits();
-    MAX_TEXT_FILE_BYTES = 1e5;
-    bridgeOnlyMatcher = new RegExp("\\b(" + toolsForRoute("bridge").join("|") + ")\\b", "g");
+    init_human_interaction();
+    init_human_window();
+    init_session_activation();
+    init_owned_notices();
+    init_owned_notices();
+    routeHandler = null;
+    notificationsEnabled = () => true;
+    transientNotice = null;
+    FINISHED_TOAST_MS = 8e3;
+    liveToasts = /* @__PURE__ */ new Map();
   }
 });
 
@@ -14796,125 +13154,124 @@ var require_websocket_server = __commonJS({
   }
 });
 
-// src/session-activation.ts
-function setSessionActivateHandler(fn) {
-  handler = fn;
-  return { dispose: () => {
-    if (handler === fn) handler = null;
-  } };
+// ../server/src/shared/shell-limits.ts
+function shellTimeoutMs(timeout, deadline, now = Date.now()) {
+  const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
+  if (deadline === void 0) return requested;
+  if (!Number.isFinite(deadline) || deadline <= now) return 0;
+  return Math.min(requested, deadline - now);
 }
-function activateSessionForTab(tabId) {
-  if (!handler) return false;
-  handler(tabId);
-  return true;
-}
-var handler;
-var init_session_activation = __esm({
-  "src/session-activation.ts"() {
+var SHELL_DEFAULT_MS, SHELL_MAX_MS;
+var init_shell_limits = __esm({
+  "../server/src/shared/shell-limits.ts"() {
     "use strict";
-    handler = null;
+    SHELL_DEFAULT_MS = 25 * 6e4;
+    SHELL_MAX_MS = 30 * 6e4;
   }
 });
 
-// src/main/notifications/owned-notices.ts
-function configureOwnedNotices(host) {
-  ownedHost = host;
+// ../server/src/shared/client-tools.ts
+function tool(category, route2, timeoutMs, requires = "always") {
+  return { category, route: route2, timeoutMs, requires };
 }
-function getOwnedNoticeHost() {
-  return ownedHost;
+function clientTool(name) {
+  return Object.hasOwn(CLIENT_TOOLS, name) ? CLIENT_TOOLS[name] : void 0;
 }
-function tabNoticeOwner(tabId) {
-  return `tab/${segment(tabId)}`;
+function unavailableClientTool(name, available2) {
+  if (!available2 || available2.includes(name)) return;
+  const route2 = clientTool(name)?.route;
+  if (route2 === "replacement" || route2 === "bridge") return "Tool " + name + " is not available in this session";
 }
-function tabConditionOwner(tabId, ...kind) {
-  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
+function isCatalogRelay(name) {
+  return name === "__bridge_mcp_resource_read" || name === "__bridge_mcp_prompt_get";
 }
-function closeOwnedNotices(owner2) {
-  ownedHost?.close(owner2);
+function toolsForRoute(route2) {
+  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route2);
 }
-var ownedHost, segment;
-var init_owned_notices = __esm({
-  "src/main/notifications/owned-notices.ts"() {
+var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
+var init_client_tools = __esm({
+  "../server/src/shared/client-tools.ts"() {
     "use strict";
-    ownedHost = null;
-    segment = (value2) => encodeURIComponent(value2) || "_";
+    init_shell_limits();
+    DEFAULT_CALL_MS = 12e4;
+    LONG_CALL_MS = 30 * 6e4;
+    EXTERNAL_CALL_MAX_MS = 30 * 6e4;
+    CLIENT_TOOLS = {
+      Read: tool("read-only", "replacement", LONG_CALL_MS),
+      ListWorkspaceSkills: tool("read-only", "skills", DEFAULT_CALL_MS),
+      Write: tool("write", "replacement", LONG_CALL_MS),
+      Edit: tool("write", "replacement", LONG_CALL_MS),
+      Glob: tool("read-only", "replacement", LONG_CALL_MS),
+      Grep: tool("read-only", "replacement", LONG_CALL_MS),
+      Bash: tool("shell", "replacement", SHELL_MAX_MS, "bash"),
+      PowerShell: tool("shell", "replacement", SHELL_MAX_MS, "powershell"),
+      BashOutput: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
+      KillShell: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
+      NotebookEdit: tool("write", "replacement", LONG_CALL_MS),
+      WebFetch: tool("network", "replacement", LONG_CALL_MS),
+      EnterWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
+      ExitWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
+      AskUserQuestion: tool("ui", "replacement", null),
+      ExitPlanMode: tool("ui", "plan", null),
+      EnterPlanMode: tool("ui", "plan", null),
+      PushNotification: tool("notification", "replacement", DEFAULT_CALL_MS),
+      ShowWidget: tool("ui", "bridge", DEFAULT_CALL_MS),
+      preview_mount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      preview_update: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      preview_unmount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      TodoWrite: tool("todo", "replacement", DEFAULT_CALL_MS),
+      TodoList: tool("todo", "bridge", DEFAULT_CALL_MS),
+      ToolSearch: tool("read-only", "native-search", DEFAULT_CALL_MS),
+      LspDiagnostics: tool("lsp", "bridge", LONG_CALL_MS),
+      LspHover: tool("lsp", "bridge", LONG_CALL_MS),
+      LspDefinition: tool("lsp", "bridge", LONG_CALL_MS),
+      LspReferences: tool("lsp", "bridge", LONG_CALL_MS)
+    };
+    TODO_STATUSES = ["pending", "in_progress", "completed"];
   }
 });
 
-// src/main/notifications/toast-window.ts
-function setToastRouteHandler(handler2) {
-  routeHandler = handler2;
-}
-function configureTransientNotice(fn) {
-  transientNotice = fn;
-}
-function showPlain(severity, text3, ...items) {
-  if (severity === "error") return humanWindow.showErrorMessage(text3, ...items);
-  if (severity === "warning") return humanWindow.showWarningMessage(text3, ...items);
-  return humanWindow.showInformationMessage(text3, ...items);
-}
-function showTimedNotice(severity, text3, durationMs) {
-  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text3, { severity, durationMs });
-    return;
+// ../server/src/shared/todos.ts
+function parseTodos(input) {
+  if (!Array.isArray(input)) return "todos must be an array";
+  const seen = /* @__PURE__ */ new Set();
+  const items = [];
+  for (const [index, value2] of input.entries()) {
+    if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || typeof value2.content !== "string" || !TODO_STATUSES.includes(value2.status) || value2.activeForm !== void 0 && typeof value2.activeForm !== "string") {
+      return `Invalid todos[${index}]: expected content, status (${TODO_STATUSES.join(", ")}) and optional activeForm`;
+    }
+    const { taskId } = value2;
+    if (taskId !== void 0) {
+      if (typeof taskId !== "string" || !TODO_ID.test(taskId) || seen.has(taskId))
+        return `Invalid todos[${index}].taskId: expected a unique ID of 1\u2013128 letters, digits, dots, underscores or hyphens`;
+      seen.add(taskId);
+    }
+    items.push({
+      ...taskId === void 0 ? {} : { taskId },
+      content: value2.content,
+      status: value2.status,
+      activeForm: value2.activeForm
+    });
   }
-  void showPlain(severity, text3);
+  return items;
 }
-function showOwnedNotice(owner2, severity, text3, items = [], durationMs) {
-  const host = getOwnedNoticeHost();
-  if (!host) return Promise.resolve(showPlain(severity, text3, ...items));
-  const waits = items.length > 0 && !durationMs;
-  const notify = waits ? invokeHumanWait() : null;
-  notify?.(true);
-  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
-  return host.show(text3, options, ...items).finally(() => notify?.(false));
-}
-function toastOwner(opts) {
-  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
-}
-function spawnToast(opts, forceOpts) {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
-  const text3 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  const owner2 = toastOwner(opts);
-  let shown;
-  if (opts.kind === "question") {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text3, ["Open"]) : humanWindow.showInformationMessage(text3, "Open");
-  } else {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text3, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text3, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text3, "Open");
-  }
-  liveToasts.set(owner2, opts);
-  const settled = () => {
-    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
-  };
-  void Promise.resolve(shown).then((picked) => {
-    settled();
-    if (picked !== "Open") return;
-    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
-    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-  }, settled);
-  return true;
-}
-function closeToastsMatching(predicate) {
-  for (const [owner2, opts] of [...liveToasts]) {
-    if (!predicate(opts)) continue;
-    liveToasts.delete(owner2);
-    closeOwnedNotices(owner2);
-  }
-}
-var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
-var init_toast_window = __esm({
-  "src/main/notifications/toast-window.ts"() {
+var TODO_ID;
+var init_todos = __esm({
+  "../server/src/shared/todos.ts"() {
     "use strict";
-    init_human_interaction();
-    init_human_window();
-    init_session_activation();
-    init_owned_notices();
-    init_owned_notices();
-    routeHandler = null;
-    notificationsEnabled = () => true;
-    transientNotice = null;
-    FINISHED_TOAST_MS = 8e3;
-    liveToasts = /* @__PURE__ */ new Map();
+    init_client_tools();
+    TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
+  }
+});
+
+// ../webview/shared/todos.ts
+function serializeTodos(items) {
+  return items.length ? JSON.stringify(items, null, 2) : void 0;
+}
+var init_todos2 = __esm({
+  "../webview/shared/todos.ts"() {
+    "use strict";
+    init_todos();
   }
 });
 
@@ -15025,6 +13382,28 @@ var init_shell_output_tail = __esm({
   }
 });
 
+// src/main/mcp/tool-result.ts
+function textResult(text3) {
+  return { content: [{ type: "text", text: text3 }] };
+}
+function errorResult(message) {
+  return { isError: true, content: [{ type: "text", text: message.startsWith("Error:") ? message : `Error: ${message}` }] };
+}
+function externalToolResult(value2) {
+  if (value2 === void 0) return errorResult("MCP server returned no result");
+  if (value2 && typeof value2 === "object" && "content" in value2 && Array.isArray(value2.content)) {
+    return value2;
+  }
+  const result = textResult(typeof value2 === "string" ? value2 : JSON.stringify(value2));
+  if (value2 && typeof value2 === "object" && "isError" in value2 && value2.isError === true) result.isError = true;
+  return result;
+}
+var init_tool_result = __esm({
+  "src/main/mcp/tool-result.ts"() {
+    "use strict";
+  }
+});
+
 // src/main/mcp/tools/shell-output.ts
 function outputDirectory() {
   return shellStorage("output");
@@ -15033,20 +13412,20 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
   let names;
   try {
     assertPrivateDirectory(directory);
-    names = import_node_fs17.default.readdirSync(directory);
+    names = import_node_fs14.default.readdirSync(directory);
   } catch {
     return 0;
   }
   let removed = 0;
   const kept2 = [];
   for (const name of names) {
-    const file = import_node_path17.default.join(directory, name);
+    const file = import_node_path14.default.join(directory, name);
     if (activeFiles.has(file)) continue;
     try {
-      const stat2 = import_node_fs17.default.statSync(file);
+      const stat2 = import_node_fs14.default.statSync(file);
       if (!stat2.isFile()) continue;
       if (now - stat2.mtimeMs > STALE_MS2) {
-        import_node_fs17.default.unlinkSync(file);
+        import_node_fs14.default.unlinkSync(file);
         removed++;
       } else {
         kept2.push({ file, size: stat2.size, mtime: stat2.mtimeMs });
@@ -15059,7 +13438,7 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
   for (const entry of kept2) {
     if (total <= capBytes) break;
     try {
-      import_node_fs17.default.unlinkSync(entry.file);
+      import_node_fs14.default.unlinkSync(entry.file);
       total -= entry.size;
       removed++;
     } catch {
@@ -15078,14 +13457,14 @@ function decodeTail(tail3) {
   while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
   return tail3.subarray(start).toString("utf8");
 }
-var import_node_crypto5, import_node_fs17, import_node_path17, import_node_string_decoder, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
+var import_node_crypto5, import_node_fs14, import_node_path14, import_node_string_decoder, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "src/main/mcp/tools/shell-output.ts"() {
     "use strict";
     import_node_crypto5 = require("node:crypto");
-    import_node_fs17 = __toESM(require("node:fs"), 1);
+    import_node_fs14 = __toESM(require("node:fs"), 1);
     init_shell_storage();
-    import_node_path17 = __toESM(require("node:path"), 1);
+    import_node_path14 = __toESM(require("node:path"), 1);
     import_node_string_decoder = require("node:string_decoder");
     INLINE_BYTES = 100 * 1024;
     HEAD_BYTES = 40 * 1024;
@@ -15151,8 +13530,8 @@ var init_shell_output = __esm({
         try {
           ensurePrivateDirectory(this.directory);
           sweepOutputDirectory(this.directory);
-          this.file = import_node_path17.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto5.randomBytes)(6).toString("hex")}.txt`);
-          this.fd = import_node_fs17.default.openSync(this.file, "wx", 384);
+          this.file = import_node_path14.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto5.randomBytes)(6).toString("hex")}.txt`);
+          this.fd = import_node_fs14.default.openSync(this.file, "wx", 384);
           activeFiles.add(this.file);
         } catch (err) {
           this.saveError = err instanceof Error ? err.message : String(err);
@@ -15170,7 +13549,7 @@ var init_shell_output = __esm({
         const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
         try {
           for (let offset = 0; offset < part.length; ) {
-            const n = import_node_fs17.default.writeSync(this.fd, part, offset, part.length - offset);
+            const n = import_node_fs14.default.writeSync(this.fd, part, offset, part.length - offset);
             if (!n) throw new Error("write returned zero bytes");
             this.written += n;
             offset += n;
@@ -15194,7 +13573,7 @@ var init_shell_output = __esm({
       close() {
         if (this.fd === null) return;
         try {
-          import_node_fs17.default.closeSync(this.fd);
+          import_node_fs14.default.closeSync(this.fd);
         } catch (err) {
           this.saveError ??= err instanceof Error ? err.message : String(err);
         }
@@ -15435,7 +13814,7 @@ function afterBackgroundDrain(child, finish) {
 function stopBackgroundProcess(child) {
   const active2 = stopping.get(child);
   if (active2) return active2;
-  const stop = terminate2(child).then(() => confirmDrain(child)).finally(() => stopping.delete(child));
+  const stop = terminate(child).then(() => confirmDrain(child)).finally(() => stopping.delete(child));
   stopping.set(child, stop);
   return stop;
 }
@@ -15445,7 +13824,7 @@ function confirmDrain(child) {
     else reject(new Error("Shell exited with output pipes still open. A descendant may still be running."));
   }));
 }
-async function terminate2(child) {
+async function terminate(child) {
   if (child.exitCode != null || child.signalCode != null) return;
   if (!stopJob(child)) {
     const result = await endProcessTree(child, { groupSignal: "SIGTERM" });
@@ -15485,7 +13864,7 @@ async function shellEnv() {
   const binDirs = await listEnabledPluginBinDirs();
   return {
     ...process.env,
-    PATH: [...binDirs, process.env.PATH ?? ""].filter(Boolean).join(import_node_path18.default.delimiter),
+    PATH: [...binDirs, process.env.PATH ?? ""].filter(Boolean).join(import_node_path15.default.delimiter),
     GIT_EDITOR: "true",
     CLAUDECODE: "1"
   };
@@ -15817,7 +14196,7 @@ async function stopBackgroundShellForOwner(tabId, owner2, id) {
   if (out?.tabId !== tabId || out.owner !== owner2) return;
   await stopLocalBackgroundShell(tabId, id);
 }
-var import_node_path18, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, shellChangeListeners, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, finished, appendOutput, lateClose, expiredTask, BG_OUTPUT_CAP;
+var import_node_path15, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, shellChangeListeners, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, finished, appendOutput, lateClose, expiredTask, BG_OUTPUT_CAP;
 var init_shell = __esm({
   "src/main/mcp/tools/shell.ts"() {
     "use strict";
@@ -15826,7 +14205,7 @@ var init_shell = __esm({
     init_shell_background_id();
     init_shell_output_tail();
     init_shell_foreground();
-    import_node_path18 = __toESM(require("node:path"), 1);
+    import_node_path15 = __toESM(require("node:path"), 1);
     init_shell_snapshot();
     init_plugin_helpers();
     init_command_runtime();
@@ -15858,18 +14237,1683 @@ var init_shell = __esm({
   }
 });
 
+// ../server/src/shared/component-limits.ts
+function isPublishableResource(relative) {
+  const segments = relative.split("/").filter(Boolean);
+  return segments.length > 0 && !segments.some((segment3) => segment3.startsWith(".") || KEY_MATERIAL.test(segment3));
+}
+function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files2 = PUBLICATION_RESOURCE_FILES) {
+  let remainingBytes = bytes;
+  let remainingFiles = files2;
+  const canFit = (need, count) => need <= remainingBytes && count <= remainingFiles;
+  return {
+    canFit,
+    reserve(need, count) {
+      if (!canFit(need, count)) return false;
+      remainingBytes -= need;
+      remainingFiles -= count;
+      return true;
+    }
+  };
+}
+var SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
+var init_component_limits = __esm({
+  "../server/src/shared/component-limits.ts"() {
+    "use strict";
+    SYNC_MAX_BODY_BYTES = 10 * 1024 * 1024;
+    SYNC_MAX_NODES = 25e3;
+    COMPONENT_MAX_ENTRIES = 2048;
+    COMPONENT_MAX_FILE_BYTES = 1024 * 1024;
+    COMPONENT_MAX_BYTES = 4 * 1024 * 1024;
+    PUBLICATION_RESOURCE_BYTES = 6 * 1024 * 1024;
+    PUBLICATION_RESOURCE_FILES = 16e3;
+    CATALOG_MAX_BYTES = 2 * SYNC_MAX_BODY_BYTES;
+    KEY_MATERIAL = /(?:^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$|\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$)/i;
+  }
+});
+
+// src/main/sync/publication-budget.ts
+function nodes(value2) {
+  if (!value2 || typeof value2 !== "object") return 1;
+  let count = 1;
+  for (const child of Object.values(value2)) {
+    if (child !== void 0 || Array.isArray(value2)) count += nodes(child);
+  }
+  return count;
+}
+function propertyBytes(key2, value2) {
+  return Buffer.byteLength(JSON.stringify(key2)) + Buffer.byteLength(JSON.stringify(value2)) + 2;
+}
+var PublicationBudget;
+var init_publication_budget = __esm({
+  "src/main/sync/publication-budget.ts"() {
+    "use strict";
+    init_component_limits();
+    PublicationBudget = class {
+      limits = createResourceBudget();
+      reserve = this.limits.reserve;
+      canFit = this.limits.canFit;
+      groups = /* @__PURE__ */ new Map();
+      record(files2, keys) {
+        const groups = this.groups.get(files2) ?? [];
+        groups.push(keys);
+        this.groups.set(files2, groups);
+      }
+      // Usually a single serialization suffices. Only oversized uploads need
+      // per-group wire accounting for escaping, path lengths and node overhead.
+      serialize(data) {
+        const body = JSON.stringify(data);
+        let bytes = Buffer.byteLength(body);
+        let count = bytes < SYNC_MAX_NODES * 2 ? 0 : nodes(data);
+        if (bytes <= SYNC_MAX_BODY_BYTES && count <= SYNC_MAX_NODES) return body;
+        const pending5 = [];
+        for (const { skills, componentSources } of [data, ...Object.values(data.plugins ?? {})]) {
+          if (!componentSources) continue;
+          for (const keys of this.groups.get(skills) ?? []) {
+            let size = 0;
+            for (const key2 of keys) {
+              size += propertyBytes(key2, skills[key2]) + propertyBytes("skills/" + key2, componentSources["skills/" + key2]);
+            }
+            bytes -= size;
+            count -= keys.length * 2;
+            pending5.push({ skills, componentSources, keys, size });
+          }
+        }
+        if (bytes > SYNC_MAX_BODY_BYTES || count > SYNC_MAX_NODES) {
+          throw new Error("Sync snapshot exceeds server limits even without optional skill resources");
+        }
+        for (const { skills, componentSources, keys, size } of pending5) {
+          if (bytes + size <= SYNC_MAX_BODY_BYTES && count + keys.length * 2 <= SYNC_MAX_NODES) {
+            bytes += size;
+            count += keys.length * 2;
+            continue;
+          }
+          console.warn("[sync] Skipped skill resources exceeding the server upload limit:", keys[0]);
+          for (const key2 of keys) {
+            delete skills[key2];
+            delete componentSources["skills/" + key2];
+          }
+        }
+        return JSON.stringify(data);
+      }
+    };
+  }
+});
+
+// src/main/utils/working-directory.ts
+function isDirectory(candidate) {
+  try {
+    return import_node_fs16.default.statSync(candidate).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function resolveWorkingDirectory(...candidates) {
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim() && isDirectory(candidate)) return candidate;
+  }
+  return import_node_os6.default.homedir();
+}
+function resolveToolPath(target, workingDirectory) {
+  if (import_node_path17.default.isAbsolute(target)) return target;
+  return import_node_path17.default.resolve(resolveWorkingDirectory(workingDirectory), target);
+}
+var import_node_fs16, import_node_os6, import_node_path17;
+var init_working_directory = __esm({
+  "src/main/utils/working-directory.ts"() {
+    "use strict";
+    import_node_fs16 = __toESM(require("node:fs"), 1);
+    import_node_os6 = __toESM(require("node:os"), 1);
+    import_node_path17 = __toESM(require("node:path"), 1);
+  }
+});
+
+// src/shared/circular-buffer.ts
+var CircularBuffer;
+var init_circular_buffer = __esm({
+  "src/shared/circular-buffer.ts"() {
+    "use strict";
+    CircularBuffer = class {
+      constructor(capacity) {
+        this.capacity = capacity;
+        if (!Number.isInteger(capacity) || capacity <= 0) {
+          throw new Error(`CircularBuffer capacity must be a positive integer, got ${capacity}`);
+        }
+        this.buffer = new Array(capacity);
+      }
+      capacity;
+      buffer;
+      head = 0;
+      size = 0;
+      /** Append a single item. Evicts the oldest entry once at capacity. */
+      add(item) {
+        this.buffer[this.head] = item;
+        this.head = (this.head + 1) % this.capacity;
+        if (this.size < this.capacity) this.size++;
+      }
+      shift() {
+        if (!this.size) return void 0;
+        const index = (this.head + this.capacity - this.size) % this.capacity;
+        const value2 = this.buffer[index];
+        this.buffer[index] = void 0;
+        this.size--;
+        return value2;
+      }
+      /** Append multiple items at once. */
+      addAll(items) {
+        for (const item of items) this.add(item);
+      }
+      /** Snapshot of all items in insertion order, oldest → newest. */
+      toArray() {
+        if (this.size === 0) return [];
+        const out = new Array(this.size);
+        const start = (this.head + this.capacity - this.size) % this.capacity;
+        for (let i = 0; i < this.size; i++) {
+          out[i] = this.buffer[(start + i) % this.capacity];
+        }
+        return out;
+      }
+      /** Most recent N items, ordered oldest → newest. Returns fewer than N when
+       *  the buffer hasn't filled up yet. */
+      recent(count) {
+        if (count <= 0 || this.size === 0) return [];
+        const take = Math.min(count, this.size);
+        const out = new Array(take);
+        const start = (this.head + this.capacity - this.size) % this.capacity;
+        const offset = this.size - take;
+        for (let i = 0; i < take; i++) {
+          out[i] = this.buffer[(start + offset + i) % this.capacity];
+        }
+        return out;
+      }
+      /** Drop all items but keep the allocated capacity. */
+      clear() {
+        for (let i = 0; i < this.capacity; i++) this.buffer[i] = void 0;
+        this.head = 0;
+        this.size = 0;
+      }
+      /** Current item count (0..capacity). */
+      get length() {
+        return this.size;
+      }
+      /** True once the buffer has reached its capacity. */
+      get isFull() {
+        return this.size === this.capacity;
+      }
+    };
+  }
+});
+
+// src/shared/monitor-log.ts
+var MAX_CHARS, MonitorLog;
+var init_monitor_log = __esm({
+  "src/shared/monitor-log.ts"() {
+    "use strict";
+    init_circular_buffer();
+    MAX_CHARS = 1024 * 1024;
+    MonitorLog = class {
+      rows = new CircularBuffer(200);
+      chars = 0;
+      last = 0;
+      add(entry) {
+        if (entry.seq <= this.last) return;
+        this.last = entry.seq;
+        if (entry.text.length > MAX_CHARS) entry = { ...entry, text: entry.text.slice(0, MAX_CHARS) };
+        while (this.rows.isFull || this.rows.length && this.chars + entry.text.length > MAX_CHARS) {
+          this.chars -= this.rows.shift().text.length;
+        }
+        this.rows.add(entry);
+        this.chars += entry.text.length;
+      }
+      /** Live output may already be included in the requested history. */
+      prependHistory(history) {
+        const live = this.toArray();
+        this.rows.clear();
+        this.chars = this.last = 0;
+        for (const row of history) this.add(row);
+        for (const row of live) this.add(row);
+      }
+      toArray() {
+        return this.rows.toArray();
+      }
+    };
+  }
+});
+
+// src/main/plugin-monitors.ts
+var plugin_monitors_exports = {};
+__export(plugin_monitors_exports, {
+  buildMonitorTriggerHooks: () => buildMonitorTriggerHooks,
+  consumeMonitorOutput: () => consumeMonitorOutput,
+  getMonitorLog: () => getMonitorLog,
+  handleMonitorTriggerCommand: () => handleMonitorTriggerCommand,
+  listMonitors: () => listMonitors,
+  loadMonitorDeclarations: () => loadMonitorDeclarations,
+  setMonitorsWindow: () => setMonitorsWindow,
+  startMonitorsForTab: () => startMonitorsForTab,
+  stopMonitorsForTab: () => stopMonitorsForTab
+});
+function setMonitorsWindow(w) {
+  mainWindow = w;
+}
+function broadcast(channel, payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send(channel, payload);
+}
+function flushClaudeNotifications(inst) {
+  if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
+  inst.notifyTimer = void 0;
+  if (!inst.notifyClaude || inst.pendingNotifications.length === 0) {
+    inst.pendingNotifications = [];
+    inst.pendingNotificationChars = 0;
+    inst.droppedNotifications = 0;
+    return;
+  }
+  const suffix = inst.droppedNotifications > 0 ? `
+[monitor] ${inst.droppedNotifications} additional output line(s) were coalesced` : "";
+  const message = `${inst.pendingNotifications.join("\n")}${suffix}`;
+  inst.pendingNotifications = [];
+  inst.pendingNotificationChars = 0;
+  inst.droppedNotifications = 0;
+  inst.lastNotificationAt = Date.now();
+  try {
+    inst.notifyClaude(message);
+  } catch {
+  }
+}
+function queueClaudeNotification(inst, text3) {
+  if (!inst.notifyClaude) return;
+  const truncationMarker = "\n[monitor] line truncated";
+  const clipped = text3.length > MAX_NOTIFICATION_CHARS ? `${text3.slice(0, MAX_NOTIFICATION_CHARS - truncationMarker.length)}${truncationMarker}` : text3;
+  if (inst.pendingNotifications.length >= MAX_NOTIFICATION_LINES || inst.pendingNotificationChars + clipped.length > MAX_NOTIFICATION_CHARS) {
+    inst.droppedNotifications += 1;
+  } else {
+    inst.pendingNotifications.push(clipped);
+    inst.pendingNotificationChars += clipped.length;
+  }
+  if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
+  const delay = Math.max(
+    NOTIFICATION_DEBOUNCE_MS,
+    inst.lastNotificationAt + NOTIFICATION_MIN_INTERVAL_MS - Date.now()
+  );
+  inst.notifyTimer = setTimeout(() => flushClaudeNotifications(inst), delay);
+}
+function appendLine(inst, stream, text3) {
+  if (monitors.get(inst.id) !== inst) return;
+  const entry = { seq: ++nextLine, ts: Date.now(), stream, text: text3 };
+  inst.ring.add(entry);
+  broadcast("monitor:output", { id: inst.id, entry });
+  if (stream === "stdout" && text3) queueClaudeNotification(inst, text3);
+}
+function consumeMonitorOutput(previous, chunk, emit2) {
+  let buffer = previous + chunk;
+  let idx;
+  while ((idx = buffer.indexOf("\n")) !== -1) {
+    const rawLine = buffer.slice(0, idx).replace(/\r$/, "");
+    buffer = buffer.slice(idx + 1);
+    if (rawLine) {
+      emit2(rawLine.length > MAX_PENDING_LINE_CHARS ? `${rawLine.slice(0, MAX_PENDING_LINE_CHARS)}
+[monitor] line truncated` : rawLine);
+    }
+  }
+  if (buffer.length > MAX_PENDING_LINE_CHARS) {
+    emit2(`${buffer.slice(0, MAX_PENDING_LINE_CHARS)}
+[monitor] unterminated line truncated`);
+    return "";
+  }
+  return buffer;
+}
+function substituteAll(str, pluginRoot, pluginId, projectCwd) {
+  if (/\$\{user_config\.[^}]+\}/.test(str)) {
+    throw new Error("Monitor commands cannot reference ${user_config.*}; read options from a plugin-owned config file");
+  }
+  let out = str;
+  out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot);
+  out = out.replace(/\$\{CLAUDE_PROJECT_DIR\}/g, resolveWorkingDirectory(projectCwd));
+  if (pluginId && out.includes("${CLAUDE_PLUGIN_DATA}")) {
+    const dataDir = import_path3.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
+    try {
+      import_fs2.default.mkdirSync(dataDir, { recursive: true });
+    } catch {
+    }
+    out = out.replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, dataDir);
+  }
+  out = out.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, name) => {
+    const v = process.env[name];
+    return v === void 0 ? "" : v;
+  });
+  return out;
+}
+function spawnMonitor(inst) {
+  try {
+    assertCmdLineFits(inst.command);
+    const proc = (0, import_child_process2.spawn)(inst.command, {
+      shell: true,
+      cwd: inst.cwd,
+      env: { ...process.env, ...inst.env },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      detached: process.platform !== "win32"
+    });
+    inst.process = proc;
+    inst.status = "running";
+    appendLine(inst, "meta", `[monitor] spawned pid=${proc.pid ?? "n/a"}: ${inst.command}`);
+    proc.stdout?.setEncoding("utf8");
+    proc.stderr?.setEncoding("utf8");
+    let stdoutBuf = "";
+    proc.stdout?.on("data", (chunk) => {
+      stdoutBuf = consumeMonitorOutput(stdoutBuf, chunk, (line) => appendLine(inst, "stdout", line));
+    });
+    let stderrBuf = "";
+    proc.stderr?.on("data", (chunk) => {
+      stderrBuf = consumeMonitorOutput(stderrBuf, chunk, (line) => appendLine(inst, "stderr", line));
+    });
+    proc.on("error", (err) => {
+      if (monitors.get(inst.id) !== inst) return;
+      appendLine(inst, "meta", `[monitor] spawn error: ${err.message}`);
+      inst.status = "error";
+      broadcast("monitor:status", { id: inst.id, status: inst.status });
+    });
+    proc.once("close", (code, signal) => {
+      if (monitors.get(inst.id) !== inst || inst.status === "error") return;
+      if (stdoutBuf) appendLine(inst, "stdout", stdoutBuf);
+      if (stderrBuf) appendLine(inst, "stderr", stderrBuf);
+      flushClaudeNotifications(inst);
+      appendLine(inst, "meta", `[monitor] exited code=${code} signal=${signal ?? "none"}`);
+      inst.status = "exited";
+      inst.exitCode = code;
+      inst.process = void 0;
+      broadcast("monitor:status", { id: inst.id, status: inst.status, exitCode: code });
+    });
+  } catch (err) {
+    const m = err instanceof Error ? err.message : String(err);
+    appendLine(inst, "meta", `[monitor] failed to spawn: ${m}`);
+    inst.status = "error";
+    broadcast("monitor:status", { id: inst.id, status: inst.status });
+  }
+}
+async function loadMonitorDeclarations(pluginRoot, manifest) {
+  const readFile4 = async (ref2) => {
+    const resolved = import_path3.default.resolve(pluginRoot, ref2);
+    const relative = import_path3.default.relative(pluginRoot, resolved);
+    if (relative === ".." || relative.startsWith(".." + import_path3.default.sep) || import_path3.default.isAbsolute(relative)) return [];
+    try {
+      const parsed = JSON.parse(await import_fs2.default.promises.readFile(resolved, "utf-8"));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+  const experimental = manifest.experimental && typeof manifest.experimental === "object" ? manifest.experimental : {};
+  const declared = experimental.monitors ?? manifest.monitors;
+  if (declared === void 0) return readFile4("monitors/monitors.json");
+  if (typeof declared === "string") return readFile4(declared);
+  if (!Array.isArray(declared)) return [];
+  const out = [];
+  for (const item of declared) {
+    if (typeof item === "string") out.push(...await readFile4(item));
+    else if (item && typeof item === "object") out.push(item);
+  }
+  return out;
+}
+async function startMonitorsForTab(tabId, projectCwd, notifyClaude) {
+  const loadToken = Symbol(tabId);
+  tabLoadTokens.set(tabId, loadToken);
+  tabContexts.set(tabId, { projectCwd, notifyClaude });
+  const plugins = await listEnabledInstalledPlugins();
+  const started2 = [];
+  for (const plugin of plugins) {
+    if (tabLoadTokens.get(tabId) !== loadToken) break;
+    const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
+    const rawMonitors = await loadMonitorDeclarations(plugin.installPath, manifest);
+    if (tabLoadTokens.get(tabId) !== loadToken) break;
+    if (rawMonitors.length === 0) continue;
+    const pluginRoot = plugin.installPath;
+    for (const m of rawMonitors) {
+      if (tabLoadTokens.get(tabId) !== loadToken) break;
+      if (!m || typeof m !== "object") continue;
+      const monitorName = typeof m.name === "string" ? m.name : "";
+      const commandRaw = typeof m.command === "string" ? m.command : "";
+      const description = typeof m.description === "string" ? m.description : "";
+      const when = typeof m.when === "string" ? m.when : "always";
+      if (!monitorName || !commandRaw) continue;
+      if (when !== "always" && when !== "") {
+        continue;
+      }
+      const id = `${tabId}/${plugin.key}/${monitorName}`;
+      if (monitors.has(id)) continue;
+      let command;
+      try {
+        command = substituteAll(commandRaw, pluginRoot, plugin.key, projectCwd);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(`[plugin-monitor] Skipping ${plugin.key}/${monitorName}: ${message}`);
+        broadcast("monitor:error", { tabId, pluginId: plugin.key, monitorName, error: message });
+        continue;
+      }
+      started2.push(launchMonitor(tabId, plugin, monitorName, description, command, projectCwd, notifyClaude));
+    }
+  }
+  return started2;
+}
+function exited(child) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+function waitForExit(child, ms) {
+  if (exited(child)) return Promise.resolve(true);
+  return new Promise((resolve2) => {
+    const timer = setTimeout(() => {
+      child.off("exit", done);
+      resolve2(exited(child));
+    }, ms);
+    function done() {
+      clearTimeout(timer);
+      resolve2(true);
+    }
+    child.once("exit", done);
+  });
+}
+async function terminate2(child) {
+  const pid = child.pid;
+  if (!pid || exited(child)) return exited(child) || !pid;
+  if (process.platform === "win32") {
+    const end = await endProcessTree(child, { deadlineMs: TREE_KILL_MS });
+    return end.tree && waitForExit(child, STOP_FORCE_MS);
+  }
+  const signal = (name) => {
+    try {
+      process.kill(-pid, name);
+    } catch {
+      try {
+        child.kill(name);
+      } catch {
+      }
+    }
+  };
+  const gone = async (ms) => await waitForExit(child, ms) && await waitForGroupEmpty(pid, ms);
+  signal("SIGTERM");
+  if (await gone(STOP_GRACE_MS)) return true;
+  signal("SIGKILL");
+  return gone(STOP_FORCE_MS);
+}
+async function waitForGroupEmpty(pgid, ms) {
+  const deadline = Date.now() + ms;
+  for (; ; ) {
+    try {
+      process.kill(-pgid, 0);
+    } catch (error) {
+      if (error.code !== "EPERM") return true;
+    }
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve2) => setTimeout(resolve2, 20));
+  }
+}
+async function stopMonitorsForTab(tabId) {
+  const owned = tabOwners.get(tabId);
+  tabLoadTokens.delete(tabId);
+  tabContexts.delete(tabId);
+  if (!owned) return;
+  tabOwners.delete(tabId);
+  await Promise.all([...owned].map(async (id) => {
+    const inst = monitors.get(id);
+    if (!inst) return;
+    if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
+    inst.notifyClaude = void 0;
+    inst.pendingNotifications = [];
+    inst.pendingNotificationChars = 0;
+    inst.droppedNotifications = 0;
+    const gone = inst.process ? await terminate2(inst.process) : true;
+    if (!gone) {
+      inst.status = "error";
+      broadcast("monitor:status", { id, status: inst.status });
+      broadcast("monitor:error", {
+        tabId,
+        pluginId: inst.pluginId,
+        monitorName: inst.monitorName,
+        error: `Monitor process ${inst.process?.pid ?? ""} did not stop`
+      });
+      return;
+    }
+    monitors.delete(id);
+    broadcast("monitor:stopped", { id });
+  }));
+}
+async function buildMonitorTriggerHooks(pluginRoot, manifest, pluginId) {
+  const handlers = [];
+  for (const monitor of await loadMonitorDeclarations(pluginRoot, manifest)) {
+    if (!monitor || typeof monitor !== "object" || typeof monitor.name !== "string" || typeof monitor.when !== "string") continue;
+    if (!monitor.when.startsWith("on-skill-invoke:")) continue;
+    const skill = monitor.when.slice("on-skill-invoke:".length).trim();
+    if (!skill) continue;
+    const token = [pluginId, monitor.name, skill].map((value2) => Buffer.from(value2).toString("base64url")).join(":");
+    handlers.push({ type: "command", command: `${TRIGGER_COMMAND}${token}`, host: "local", timeout: 5 });
+  }
+  return handlers.length > 0 ? { PreToolUse: [{ matcher: "Skill", hooks: handlers }] } : {};
+}
+async function handleMonitorTriggerCommand(tabId, command, payload, sourcePluginId) {
+  if (!command.startsWith(TRIGGER_COMMAND)) return false;
+  const parts = command.slice(TRIGGER_COMMAND.length).split(":");
+  if (parts.length !== 3) return true;
+  const [pluginId, monitorName, expectedSkill] = parts.map((value2) => Buffer.from(value2, "base64url").toString("utf-8"));
+  if (sourcePluginId !== pluginId) return true;
+  const toolInput = payload.tool_input && typeof payload.tool_input === "object" ? payload.tool_input : {};
+  const invoked = [toolInput.skill, toolInput.name, toolInput.command].find((value2) => typeof value2 === "string");
+  if (typeof invoked !== "string") return true;
+  const bareInvoked = invoked.includes(":") ? invoked.slice(invoked.lastIndexOf(":") + 1) : invoked;
+  if (invoked !== expectedSkill && bareInvoked !== expectedSkill) return true;
+  const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === pluginId);
+  const tabContext = tabContexts.get(tabId);
+  if (!plugin || !tabContext) return true;
+  const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
+  const declaration = (await loadMonitorDeclarations(plugin.installPath, manifest)).find((monitor) => monitor && monitor.name === monitorName && monitor.when === `on-skill-invoke:${expectedSkill}`);
+  if (tabContexts.get(tabId) !== tabContext) return true;
+  if (!declaration || typeof declaration.command !== "string") return true;
+  const id = `${tabId}/${plugin.key}/${monitorName}`;
+  if (monitors.has(id)) return true;
+  let resolvedCommand;
+  try {
+    resolvedCommand = substituteAll(declaration.command, plugin.installPath, plugin.key, tabContext.projectCwd);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[plugin-monitor] Cannot start ${plugin.key}/${monitorName}: ${message}`);
+    broadcast("monitor:error", { tabId, pluginId: plugin.key, monitorName, error: message });
+    return true;
+  }
+  launchMonitor(
+    tabId,
+    plugin,
+    monitorName,
+    typeof declaration.description === "string" ? declaration.description : "",
+    resolvedCommand,
+    tabContext.projectCwd,
+    tabContext.notifyClaude
+  );
+  return true;
+}
+function launchMonitor(tabId, plugin, monitorName, description, command, projectCwd, notifyClaude) {
+  const id = `${tabId}/${plugin.key}/${monitorName}`;
+  const cwd = resolveWorkingDirectory(projectCwd);
+  const pluginDataDir = import_path3.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", plugin.key.replace(/[^a-zA-Z0-9\-_]/g, "-"));
+  try {
+    import_fs2.default.mkdirSync(pluginDataDir, { recursive: true });
+  } catch {
+  }
+  const inst = {
+    id,
+    tabId,
+    pluginId: plugin.key,
+    pluginName: plugin.name,
+    monitorName,
+    description,
+    command,
+    cwd,
+    env: { CLAUDE_PLUGIN_ROOT: plugin.installPath, CLAUDE_PLUGIN_DATA: pluginDataDir, CLAUDE_PROJECT_DIR: cwd },
+    notifyClaude: notifyClaude ? (line) => notifyClaude(plugin.key, monitorName, line) : void 0,
+    pendingNotifications: [],
+    pendingNotificationChars: 0,
+    droppedNotifications: 0,
+    lastNotificationAt: 0,
+    ring: new MonitorLog(),
+    startedAt: Date.now(),
+    status: "running"
+  };
+  const pluginBin = import_path3.default.join(plugin.installPath, "bin");
+  if (import_fs2.default.existsSync(pluginBin)) inst.env.PATH = `${pluginBin}${import_path3.default.delimiter}${process.env.PATH ?? ""}`;
+  monitors.set(id, inst);
+  if (!tabOwners.has(tabId)) tabOwners.set(tabId, /* @__PURE__ */ new Set());
+  tabOwners.get(tabId).add(id);
+  spawnMonitor(inst);
+  broadcast("monitor:started", {
+    id,
+    tabId,
+    pluginId: plugin.key,
+    pluginName: plugin.name,
+    monitorName,
+    description: inst.description,
+    command: inst.command
+  });
+  return id;
+}
+function listMonitors() {
+  return [...monitors.values()].map((m) => ({
+    id: m.id,
+    tabId: m.tabId,
+    pluginId: m.pluginId,
+    pluginName: m.pluginName,
+    monitorName: m.monitorName,
+    description: m.description,
+    command: m.command,
+    status: m.status,
+    startedAt: m.startedAt,
+    exitCode: m.exitCode
+  }));
+}
+function getMonitorLog(id) {
+  const inst = monitors.get(id);
+  return inst ? inst.ring.toArray() : [];
+}
+var import_fs2, import_os2, import_path3, import_child_process2, nextLine, MAX_PENDING_LINE_CHARS, MAX_NOTIFICATION_LINES, MAX_NOTIFICATION_CHARS, NOTIFICATION_DEBOUNCE_MS, NOTIFICATION_MIN_INTERVAL_MS, monitors, tabOwners, tabContexts, tabLoadTokens, mainWindow, STOP_GRACE_MS, STOP_FORCE_MS, TREE_KILL_MS, TRIGGER_COMMAND;
+var init_plugin_monitors = __esm({
+  "src/main/plugin-monitors.ts"() {
+    "use strict";
+    import_fs2 = __toESM(require("fs"), 1);
+    import_os2 = __toESM(require("os"), 1);
+    import_path3 = __toESM(require("path"), 1);
+    import_child_process2 = require("child_process");
+    init_working_directory();
+    init_process_tree();
+    init_script_file();
+    init_plugin_helpers();
+    init_monitor_log();
+    nextLine = 0;
+    MAX_PENDING_LINE_CHARS = 64 * 1024;
+    MAX_NOTIFICATION_LINES = 50;
+    MAX_NOTIFICATION_CHARS = 8 * 1024;
+    NOTIFICATION_DEBOUNCE_MS = 5e3;
+    NOTIFICATION_MIN_INTERVAL_MS = 3e4;
+    monitors = /* @__PURE__ */ new Map();
+    tabOwners = /* @__PURE__ */ new Map();
+    tabContexts = /* @__PURE__ */ new Map();
+    tabLoadTokens = /* @__PURE__ */ new Map();
+    mainWindow = null;
+    STOP_GRACE_MS = 3e3;
+    STOP_FORCE_MS = 2e3;
+    TREE_KILL_MS = 15e3;
+    TRIGGER_COMMAND = "__bridge_monitor_start__:";
+  }
+});
+
+// src/main/sync/plugin-modules.ts
+function toPosix(value2) {
+  return value2.split(import_path4.default.sep).join("/");
+}
+function relativeInside(root, candidate) {
+  const rel = import_path4.default.relative(import_path4.default.resolve(root), import_path4.default.resolve(candidate));
+  if (!rel || rel === ".." || rel.startsWith(".." + import_path4.default.sep) || import_path4.default.isAbsolute(rel)) return null;
+  return toPosix(rel);
+}
+async function declaredModules(pluginRoot, manifest) {
+  const hookFiles = ["hooks/hooks.json"];
+  const spec = manifest.hooks;
+  for (const ref2 of typeof spec === "string" ? [spec] : Array.isArray(spec) ? spec : []) {
+    if (typeof ref2 === "string") hookFiles.push(ref2);
+  }
+  const modules = [];
+  for (const ref2 of hookFiles) {
+    const hookFile = import_path4.default.resolve(pluginRoot, ref2);
+    if (!relativeInside(pluginRoot, hookFile)) continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(await import_fs3.default.promises.readFile(hookFile, "utf-8"));
+    } catch {
+      continue;
+    }
+    const declared = parsed?.modules;
+    if (!Array.isArray(declared)) continue;
+    for (const item of declared) {
+      if (typeof item !== "string") continue;
+      const rel = relativeInside(pluginRoot, import_path4.default.resolve(import_path4.default.dirname(hookFile), item));
+      if (rel && !modules.includes(rel)) modules.push(rel);
+    }
+  }
+  return modules;
+}
+function encode(buffer) {
+  try {
+    return { encoding: "utf8", content: new TextDecoder("utf-8", { fatal: true }).decode(buffer) };
+  } catch {
+    return { encoding: "base64", content: buffer.toString("base64") };
+  }
+}
+async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
+}) {
+  const declared = await declaredModules(pluginRoot, manifest);
+  if (declared.length === 0) return void 0;
+  const files2 = {};
+  let total = 0;
+  let count = 0;
+  let refusal = "";
+  async function walk2(dir) {
+    let entries2;
+    try {
+      entries2 = await import_fs3.default.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries2.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries2) {
+      if (refusal) return;
+      const full = import_path4.default.join(dir, entry.name);
+      const rel = relativeInside(pluginRoot, full);
+      if (!rel) continue;
+      if (entry.isDirectory()) {
+        if (!SKIPPED_ROOT_DIRS.has(rel)) await walk2(full);
+        continue;
+      }
+      if (!entry.isFile() || SKIPPED_FILES.has(rel)) continue;
+      const stat2 = await import_fs3.default.promises.stat(full);
+      if (stat2.size > MAX_FILE_BYTES) {
+        refusal = `${rel} is larger than ${MAX_FILE_BYTES} bytes`;
+        return;
+      }
+      total += stat2.size;
+      if (++count > MAX_TREE_FILES || total > MAX_TREE_BYTES) {
+        refusal = `the plugin tree exceeds ${MAX_TREE_FILES} files or ${MAX_TREE_BYTES} bytes`;
+        return;
+      }
+      files2[rel] = encode(await import_fs3.default.promises.readFile(full));
+    }
+  }
+  await walk2(pluginRoot);
+  if (refusal) {
+    report(refusal);
+    return void 0;
+  }
+  const modules = declared.filter((rel) => files2[rel] !== void 0);
+  if (modules.length === 0) return void 0;
+  return {
+    modules: modules.map((rel) => {
+      const fromHooks = import_path4.default.posix.relative("hooks", rel);
+      return fromHooks.startsWith(".") ? fromHooks : `./${fromHooks}`;
+    }),
+    files: files2
+  };
+}
+var import_fs3, import_path4, MAX_FILE_BYTES, MAX_TREE_BYTES, MAX_TREE_FILES, SKIPPED_FILES, SKIPPED_ROOT_DIRS;
+var init_plugin_modules = __esm({
+  "src/main/sync/plugin-modules.ts"() {
+    "use strict";
+    import_fs3 = __toESM(require("fs"), 1);
+    import_path4 = __toESM(require("path"), 1);
+    MAX_FILE_BYTES = 512 * 1024;
+    MAX_TREE_BYTES = 4 * 1024 * 1024;
+    MAX_TREE_FILES = 2e3;
+    SKIPPED_FILES = /* @__PURE__ */ new Set([
+      ".claude-plugin/plugin.json",
+      ".mcp.json",
+      ".lsp.json",
+      "hooks/hooks.json",
+      "monitors/monitors.json",
+      "settings.json"
+    ]);
+    SKIPPED_ROOT_DIRS = /* @__PURE__ */ new Set([".git", "skills", "agents", "commands", "workflows", "output-styles", "themes"]);
+  }
+});
+
+// ../server/src/shared/file-tool-contract.ts
+function rangeError(input, fields2) {
+  for (const key2 in fields2) {
+    const value2 = input[key2];
+    if (value2 === void 0) continue;
+    const { minimum, maximum } = fields2[key2];
+    if (typeof value2 !== "number" || !Number.isSafeInteger(value2) || value2 < minimum || maximum !== void 0 && value2 > maximum) {
+      if (maximum !== void 0) return key2 + " must be an integer from " + minimum + " to " + maximum;
+      return key2 + (minimum ? " must be a positive integer" : " must be a non-negative integer");
+    }
+  }
+}
+var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, READ_MEDIA, GREP_RANGES;
+var init_file_tool_contract = __esm({
+  "../server/src/shared/file-tool-contract.ts"() {
+    "use strict";
+    READ_TEXT_BYTES = 256 * 1024;
+    READ_MEDIA_BYTES = 256 * 1024;
+    READ_LINE_LIMIT = 2e3;
+    READ_LINE_LENGTH = 2e3;
+    GLOB_LIST_LIMIT = 5e4;
+    GLOB_DISPLAY_LIMIT = 100;
+    nonnegative = { type: "integer", minimum: 0 };
+    READ_LINES = {
+      offset: { ...nonnegative, description: "First line, starting at 1. Zero also starts at the first line." },
+      limit: { type: "integer", minimum: 1, description: "Number of text lines to return." }
+    };
+    READ_MEDIA = {
+      byte_offset: { ...nonnegative, description: "First byte of a bridge-media:// attachment, starting at 0." },
+      byte_limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: READ_MEDIA_BYTES,
+        description: "Maximum bytes of a bridge-media:// attachment to return as base64."
+      }
+    };
+    GREP_RANGES = {
+      "-A": { ...nonnegative, description: "Lines after each match in content mode." },
+      "-B": { ...nonnegative, description: "Lines before each match in content mode." },
+      "-C": { ...nonnegative, description: "Alias for context. Takes precedence over context." },
+      context: { ...nonnegative, description: "Lines before and after matches in content mode. Overrides -A and -B." },
+      head_limit: { ...nonnegative, description: "Page size in lines or entries. Zero disables pagination." },
+      offset: { ...nonnegative, description: "Number of lines or entries to skip before applying head_limit." }
+    };
+  }
+});
+
+// src/main/mcp/tools/fs-shared.ts
+function isBlockedDevicePath(filePath) {
+  if (BLOCKED_DEVICE_PATHS.has(filePath)) return true;
+  if (filePath.startsWith("/proc/") && (filePath.endsWith("/fd/0") || filePath.endsWith("/fd/1") || filePath.endsWith("/fd/2"))) return true;
+  return false;
+}
+var MAX_READ_BYTES, MAX_GREP_BYTES, STAT_CONCURRENCY, VCS_DIRECTORIES, MAX_GREP_COLUMNS, IMAGE_EXTENSIONS, BLOCKED_DEVICE_PATHS;
+var init_fs_shared = __esm({
+  "src/main/mcp/tools/fs-shared.ts"() {
+    "use strict";
+    init_tool_result();
+    init_file_tool_contract();
+    MAX_READ_BYTES = 50 * 1024 * 1024;
+    MAX_GREP_BYTES = 10 * 1024 * 1024;
+    STAT_CONCURRENCY = 32;
+    VCS_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
+    MAX_GREP_COLUMNS = 500;
+    IMAGE_EXTENSIONS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
+    BLOCKED_DEVICE_PATHS = /* @__PURE__ */ new Set([
+      "/dev/zero",
+      "/dev/random",
+      "/dev/urandom",
+      "/dev/full",
+      "/dev/stdin",
+      "/dev/tty",
+      "/dev/console",
+      "/dev/stdout",
+      "/dev/stderr",
+      "/dev/fd/0",
+      "/dev/fd/1",
+      "/dev/fd/2"
+    ]);
+  }
+});
+
+// ../server/src/shared/bounded-file.ts
+function sameRevision(a, b) {
+  return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.dev === b.dev && a.ino === b.ino;
+}
+async function readAtMost(handle, limit, signal) {
+  signal?.throwIfAborted();
+  const bytes = Buffer.allocUnsafe(limit);
+  return readInto(handle, bytes, limit, 0, signal);
+}
+async function readInto(handle, bytes, limit, position2, signal) {
+  if (limit > bytes.length) throw new RangeError("Read exceeds buffer capacity");
+  let offset = 0;
+  while (offset < limit) {
+    signal?.throwIfAborted();
+    const length = signal ? Math.min(limit - offset, 512 * 1024) : limit - offset;
+    const { bytesRead } = await handle.read(bytes, offset, length, position2 === null ? null : position2 + offset);
+    signal?.throwIfAborted();
+    if (!bytesRead) return bytes.subarray(0, offset);
+    offset += bytesRead;
+  }
+  return limit === bytes.length ? bytes : bytes.subarray(0, limit);
+}
+async function readVersion(handle, size, signal) {
+  const bytes = await readAtMost(handle, size, signal);
+  return bytes.length === size ? bytes : null;
+}
+async function readVirtualFile(file, limit) {
+  const handle = await import_promises3.default.open(file, READ_FLAGS);
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error("Not a file: " + file);
+    const chunks = [];
+    let size = 0;
+    while (size <= limit) {
+      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, limit + 1 - size));
+      const part = await readInto(handle, buffer, buffer.length, null);
+      size += part.length;
+      if (size > limit) break;
+      chunks.push(part);
+      if (part.length < buffer.length) return chunks.length === 1 ? part : Buffer.concat(chunks, size);
+    }
+    throw new RangeError("Virtual file exceeds the Read scan limit");
+  } finally {
+    await handle.close();
+  }
+}
+async function readSnapshot(file, stat2, noFollow = false) {
+  const flags = noFollow ? READ_NOFOLLOW : READ_FLAGS;
+  const handle = await import_promises3.default.open(file, flags);
+  try {
+    const current2 = await handle.stat();
+    if (current2.isFile() && sameRevision(stat2, current2)) {
+      const bytes = await readVersion(handle, stat2.size);
+      if (bytes && sameRevision(stat2, await handle.stat())) return bytes;
+    }
+    throw new Error("File changed during read. Read it again.");
+  } finally {
+    await handle.close();
+  }
+}
+async function writeRange(handle, previousSize, { bytes, offset, size }) {
+  let written = 0;
+  while (written < bytes.length) {
+    const { bytesWritten } = await handle.write(bytes, written, bytes.length - written, offset + written);
+    if (!bytesWritten) throw new Error("Unable to finish file write");
+    written += bytesWritten;
+  }
+  if (size < previousSize) await handle.truncate(size);
+}
+var import_node_fs17, import_promises3, READ_FLAGS, READ_NOFOLLOW;
+var init_bounded_file = __esm({
+  "../server/src/shared/bounded-file.ts"() {
+    "use strict";
+    import_node_fs17 = require("node:fs");
+    import_promises3 = __toESM(require("node:fs/promises"), 1);
+    READ_FLAGS = import_node_fs17.constants.O_RDONLY | (import_node_fs17.constants.O_NONBLOCK ?? 0);
+    READ_NOFOLLOW = READ_FLAGS | (import_node_fs17.constants.O_NOFOLLOW ?? 0);
+  }
+});
+
+// src/main/mcp/tools/text-codec.ts
+function detectEncoding(bytes) {
+  if (bytes.length >= 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) return "utf8bom";
+  if (bytes.length >= 2 && bytes[0] === 255 && bytes[1] === 254) return "utf16le";
+  if (bytes.length >= 2 && bytes[0] === 254 && bytes[1] === 255) return "utf16be";
+  return "utf8";
+}
+function looksBinary(bytes, encoding) {
+  if (encoding === "utf16le" || encoding === "utf16be") return false;
+  return bytes.subarray(0, 8192).includes(0);
+}
+function swap16(bytes) {
+  const out = Buffer.from(bytes.subarray(0, bytes.length - bytes.length % 2));
+  return out.swap16();
+}
+function decodeText(bytes) {
+  const encoding = detectEncoding(bytes);
+  switch (encoding) {
+    case "utf8bom":
+      return { text: bytes.subarray(3).toString("utf8"), encoding };
+    case "utf16le":
+      return { text: bytes.subarray(2).toString("utf16le"), encoding };
+    case "utf16be":
+      return { text: swap16(bytes.subarray(2)).toString("utf16le"), encoding };
+    default:
+      return { text: bytes.toString("utf8"), encoding };
+  }
+}
+function encodeText(text3, encoding) {
+  if (encoding === "utf8") return Buffer.from(text3, "utf8");
+  const utf8 = encoding === "utf8bom";
+  const offset = utf8 ? 3 : 2;
+  const codec = utf8 ? "utf8" : "utf16le";
+  const size = Buffer.byteLength(text3, codec);
+  const bytes = Buffer.allocUnsafe(size + offset);
+  if (utf8) bytes.writeUIntBE(15711167, 0, 3);
+  else bytes.writeUInt16LE(65279, 0);
+  if (bytes.write(text3, offset, codec) !== size) throw new Error("Incomplete text encoding");
+  return encoding === "utf16be" ? bytes.swap16() : bytes;
+}
+var init_text_codec = __esm({
+  "src/main/mcp/tools/text-codec.ts"() {
+    "use strict";
+  }
+});
+
+// src/main/utils/file-read-cache.ts
+function streamTail(path96, stat2) {
+  if (tail?.path !== path96) return;
+  const page = lastStreamPage(path96, stat2);
+  if (page) return { line: page.next.line, text: tail.text };
+  tail = void 0;
+}
+function lastStreamPage(path96, stat2) {
+  const entry = streamPages.get(path96);
+  if (!entry) return;
+  if (sameRevision(entry.stat, stat2)) return entry.page;
+  streamPages.delete(path96);
+}
+function rememberStreamPage(path96, stat2, page, remaining) {
+  tail = void 0;
+  if (remaining?.length) {
+    const codec = page.encoding.startsWith("utf16") ? "utf16le" : "utf8";
+    tail = { path: path96, text: remaining.toString(codec, 0, 32 * 1024) };
+  }
+  streamPages.delete(path96);
+  if (streamPages.size >= 64) streamPages.delete(streamPages.keys().next().value);
+  streamPages.set(path96, { stat: stat2, page });
+}
+function evictOldest() {
+  const oldest = cache.keys().next().value;
+  if (oldest === void 0) return;
+  dropCached(oldest);
+}
+async function readTextCached(filePath, stat2, readBytes) {
+  stat2 ??= await import_promises4.default.stat(filePath);
+  if (!stat2.isFile()) throw new Error(`Not a file: ${filePath}`);
+  if (!readBytes && process.platform === "linux" && /^\/(proc|sys)\//.test(filePath)) {
+    return loadText(filePath, stat2, { readBytes: (file) => readVirtualFile(file, MAX_READ_BYTES) });
+  }
+  return cachedRead(filePath, stat2, { readBytes });
+}
+async function readNotebookCached(file, stat2, render) {
+  return (await cachedRead(file, stat2, { render })).content;
+}
+async function cachedRead(filePath, stat2, source) {
+  const rendered = "render" in source;
+  const cached3 = cache.get(filePath);
+  if (cached3 && cached3.rendered === rendered && sameRevision(cached3, stat2)) {
+    cache.delete(filePath);
+    cache.set(filePath, cached3);
+    return cached3;
+  }
+  const active2 = pending2.get(filePath);
+  if (active2 && active2.rendered === rendered && sameRevision(active2.stat, stat2)) return active2.read;
+  const read3 = loadText(filePath, stat2, source);
+  pending2.set(filePath, { stat: stat2, rendered, read: read3 });
+  try {
+    const entry = await read3;
+    if (pending2.get(filePath)?.read === read3) remember(filePath, entry);
+    return entry;
+  } finally {
+    if (pending2.get(filePath)?.read === read3) pending2.delete(filePath);
+  }
+}
+async function loadText(filePath, stat2, source) {
+  let binary = false;
+  let text3 = "";
+  let encoding = "utf8";
+  if ("render" in source) text3 = await source.render();
+  else {
+    const raw = await (source.readBytes ? source.readBytes(filePath, stat2) : readSnapshot(filePath, stat2));
+    binary = looksBinary(raw, detectEncoding(raw));
+    if (!binary) ({ text: text3, encoding } = decodeText(raw));
+  }
+  return {
+    rendered: "render" in source,
+    content: text3,
+    encoding,
+    binary,
+    mtimeMs: stat2.mtimeMs,
+    ctimeMs: stat2.ctimeMs,
+    ino: stat2.ino,
+    dev: stat2.dev,
+    size: stat2.size,
+    bytes: text3.length * 2
+  };
+}
+function remember(filePath, entry) {
+  dropCached(filePath);
+  if (!entry.rendered && entry.size > MAX_CACHEABLE_FILE_BYTES) return;
+  if (entry.bytes > (entry.rendered ? MAX_CACHEABLE_FILE_BYTES : MAX_DECODED_BYTES)) return;
+  while (cache.size >= CACHE_CAP || cache.size > 0 && cacheBytes + entry.bytes > CACHE_BYTES_BUDGET) {
+    evictOldest();
+  }
+  cache.set(filePath, entry);
+  cacheBytes += entry.bytes;
+}
+function rememberRange(filePath, file, range) {
+  const entry = cache.get(filePath);
+  if (!entry || entry !== file) return;
+  const delta = 2 * (range.text.length - (entry.range?.text.length ?? 0));
+  if (cacheBytes + delta > CACHE_BYTES_BUDGET || entry.bytes + delta > MAX_DECODED_BYTES) return;
+  entry.range = range;
+  entry.bytes += delta;
+  cacheBytes += delta;
+}
+function invalidateFileCache(filePath) {
+  if (tail?.path === filePath) tail = void 0;
+  streamPages.delete(filePath);
+  pending2.delete(filePath);
+  dropCached(filePath);
+}
+function dropCached(filePath) {
+  const e = cache.get(filePath);
+  if (e) cacheBytes -= e.bytes;
+  cache.delete(filePath);
+}
+var import_promises4, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending2, cache, cacheBytes;
+var init_file_read_cache = __esm({
+  "src/main/utils/file-read-cache.ts"() {
+    "use strict";
+    init_fs_shared();
+    init_bounded_file();
+    init_bounded_file();
+    import_promises4 = __toESM(require("node:fs/promises"), 1);
+    init_text_codec();
+    CACHE_CAP = 1024;
+    CACHE_BYTES_BUDGET = 16 * 1024 * 1024;
+    MAX_CACHEABLE_FILE_BYTES = 2 * 1024 * 1024;
+    MAX_DECODED_BYTES = 2 * MAX_CACHEABLE_FILE_BYTES;
+    streamPages = /* @__PURE__ */ new Map();
+    pending2 = /* @__PURE__ */ new Map();
+    cache = /* @__PURE__ */ new Map();
+    cacheBytes = 0;
+  }
+});
+
+// src/main/sync/component-resources.ts
+async function componentText(file, stat2) {
+  return componentContent(await readTextCached(file, stat2));
+}
+function componentContent({ content, binary, encoding }) {
+  if (binary || content.includes("\0") || encoding === "utf16le" || encoding === "utf16be") return;
+  return encoding === "utf8bom" ? "\uFEFF" + content : content;
+}
+function skipComponentDirectory(name) {
+  return name === ".git" || name === "node_modules";
+}
+function skippedComponent(what, reason) {
+  console.warn(`[sync] Skipped ${what}: ${reason instanceof Error ? reason.message : String(reason)}`);
+}
+async function componentResources(root, entrypoint, budget, previous) {
+  const result = {};
+  let bytes = 0;
+  let accepted = 0;
+  let count = 0;
+  const files2 = [];
+  async function walk2(dir) {
+    for (const entry of await import_node_fs18.default.promises.readdir(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
+      if (dir === root && entrypoint && entry.name.toLowerCase() === entrypoint.toLowerCase()) continue;
+      const source = import_node_path18.default.join(dir, entry.name);
+      const relative = import_node_path18.default.relative(root, source).split(import_node_path18.default.sep).join("/");
+      if (entry.isSymbolicLink() || !isPublishableResource(relative)) continue;
+      if (++count > COMPONENT_MAX_ENTRIES) throw new Error(`more than ${COMPONENT_MAX_ENTRIES} entries`);
+      if (entry.isDirectory()) await walk2(source);
+      else if (entry.isFile()) files2.push(relative);
+    }
+  }
+  try {
+    if ((await import_node_fs18.default.promises.lstat(root)).isSymbolicLink()) throw new Error("component root is a symbolic link");
+    await walk2(root);
+    for (const relative of files2.sort()) {
+      const source = import_node_path18.default.join(root, relative);
+      const stat2 = await import_node_fs18.default.promises.lstat(source);
+      if (!stat2.isFile() || stat2.size > COMPONENT_MAX_FILE_BYTES) continue;
+      if (previous && bytes + stat2.size > 256 * 1024) {
+        await previous;
+        previous = void 0;
+      }
+      const text3 = await componentText(source, stat2);
+      if (text3 === void 0) continue;
+      bytes += Buffer.byteLength(text3);
+      if (bytes > COMPONENT_MAX_BYTES) throw new Error(`more than ${COMPONENT_MAX_BYTES} bytes of text`);
+      accepted++;
+      if (budget && !budget.canFit(bytes, accepted)) throw new Error("publication resource budget exhausted");
+      result[relative] = { text: text3, source };
+    }
+  } catch (error) {
+    skippedComponent(`resources of ${root}`, error);
+    return { files: {}, bytes: 0 };
+  }
+  return { files: result, bytes };
+}
+async function attachSkillResources(skills, sources, budget, prefix = "skills/") {
+  const keys = Object.keys(skills).filter((key2) => key2.includes("/")).sort();
+  const width = 16;
+  for (let i = 0; i < keys.length; i += width) {
+    const turns = [];
+    let previous = Promise.resolve();
+    for (const key2 of keys.slice(i, i + width)) {
+      const file = sources[prefix + key2];
+      const root = import_node_path18.default.dirname(file);
+      const read3 = componentResources(root, import_node_path18.default.basename(file), budget, turns.at(-4));
+      previous = previous.then(async () => {
+        const { files: files2, bytes } = await read3;
+        const entries2 = Object.entries(files2);
+        if (!budget.reserve(bytes, entries2.length)) {
+          skippedComponent(`resources of ${root}`, "publication resource budget exhausted");
+          return;
+        }
+        const dir = import_node_path18.default.posix.dirname(key2);
+        const added = [];
+        for (const [relative, resource] of entries2) {
+          const target = dir + "/" + relative;
+          if (Object.hasOwn(skills, target)) continue;
+          added.push(target);
+          skills[target] = resource.text;
+          sources[prefix + target] = resource.source;
+        }
+        if (added.length && budget instanceof PublicationBudget) budget.record(skills, added);
+      });
+      turns.push(previous);
+    }
+    await previous;
+  }
+}
+var import_node_fs18, import_node_path18;
+var init_component_resources = __esm({
+  "src/main/sync/component-resources.ts"() {
+    "use strict";
+    import_node_fs18 = __toESM(require("node:fs"), 1);
+    import_node_path18 = __toESM(require("node:path"), 1);
+    init_publication_budget();
+    init_file_read_cache();
+    init_component_limits();
+  }
+});
+
+// src/main/sync/component-walk.ts
+function orderedFiles(files2) {
+  return Object.fromEntries(Object.keys(files2).sort().map((key2) => [key2, files2[key2]]));
+}
+async function walkComponentTree(root, recursive, visit) {
+  const pending5 = [root];
+  while (pending5.length) {
+    const dirs = pending5.splice(-WIDTH);
+    const batches = await Promise.all(dirs.map(async (dir) => {
+      try {
+        return await import_node_fs19.default.promises.readdir(dir, { withFileTypes: true });
+      } catch (error) {
+        if (error.code !== "ENOENT") skippedComponent(dir, error);
+        return [];
+      }
+    }));
+    const batch = batches.length === 1 ? batches[0] : batches.flat();
+    const entries2 = batch.values();
+    async function worker() {
+      for (const entry of entries2) {
+        if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
+        const full = import_node_path19.default.join(entry.parentPath, entry.name);
+        if (recursive && entry.isDirectory()) {
+          pending5.push(full);
+          continue;
+        }
+        try {
+          await visit(entry, full);
+        } catch (error) {
+          skippedComponent(full, error);
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(WIDTH, batch.length) }, worker));
+  }
+}
+var import_node_fs19, import_node_path19, WIDTH;
+var init_component_walk = __esm({
+  "src/main/sync/component-walk.ts"() {
+    "use strict";
+    import_node_fs19 = __toESM(require("node:fs"), 1);
+    import_node_path19 = __toESM(require("node:path"), 1);
+    init_component_resources();
+    WIDTH = 16;
+  }
+});
+
+// src/main/sync/plugin-snapshot.ts
+function isInside(root, candidate) {
+  const rel = import_path5.default.relative(import_path5.default.resolve(root), import_path5.default.resolve(candidate));
+  return rel === "" || !rel.startsWith(".." + import_path5.default.sep) && rel !== ".." && !import_path5.default.isAbsolute(rel);
+}
+function safeResolve(root, ref2) {
+  const resolved = import_path5.default.isAbsolute(ref2) ? import_path5.default.resolve(ref2) : import_path5.default.resolve(root, ref2);
+  return isInside(root, resolved) ? resolved : null;
+}
+function manifestPathRefs(value2) {
+  if (typeof value2 === "string") return [value2];
+  if (Array.isArray(value2)) return value2.filter((v) => typeof v === "string");
+  return [];
+}
+async function readText(filePath, component = false) {
+  try {
+    const stat2 = await import_fs4.default.promises.stat(filePath);
+    if (!stat2.isFile() || stat2.size > MAX_TEXT_FILE_BYTES) return void 0;
+    return component ? await componentText(filePath, stat2) : await import_fs4.default.promises.readFile(filePath, "utf-8");
+  } catch {
+    return void 0;
+  }
+}
+async function walkFiles(root, accept) {
+  const out = [];
+  await walkComponentTree(root, true, (entry, full) => {
+    if (entry.isFile() && accept(full)) out.push(full);
+  });
+  return out.sort();
+}
+function annotateWithHostPath(content, absHostPath) {
+  const marker = "<!-- bridge-sync -->";
+  if (content.includes(marker)) return content;
+  return `${content}
+
+---
+${marker}
+**Bridge sync note:** This plugin file is loaded by the remote Claude CLI, but its original files live on the user's machine at:
+
+\`\`\`
+${absHostPath}
+\`\`\`
+
+Resolve sibling scripts, references, and assets from that original host path. File tools and Bash execute on the user's machine.
+`;
+}
+function mergeNonSensitivePluginOptions(manifest, savedOptions) {
+  const out = {};
+  for (const [key2, spec] of Object.entries(manifest?.userConfig ?? {})) {
+    if (spec && typeof spec === "object" && spec.sensitive !== true && "default" in spec) {
+      out[key2] = spec.default;
+    }
+  }
+  if (savedOptions && typeof savedOptions === "object" && !Array.isArray(savedOptions)) {
+    for (const [key2, value2] of Object.entries(savedOptions)) {
+      const spec = manifest?.userConfig?.[key2];
+      if (spec && typeof spec === "object" && spec.sensitive !== true) out[key2] = value2;
+    }
+  }
+  return out;
+}
+function loadNonSensitiveOptions(pluginId, manifest) {
+  let savedOptions = null;
+  try {
+    const settings2 = JSON.parse(import_fs4.default.readFileSync(import_path5.default.join(import_os3.default.homedir(), ".claude", "settings.json"), "utf-8"));
+    savedOptions = settings2?.pluginConfigs?.[pluginId]?.options;
+  } catch {
+  }
+  return mergeNonSensitivePluginOptions(manifest, savedOptions);
+}
+function substituteContent(content, sourcePath, pluginRoot, options) {
+  let out = substituteUserConfig(content, options);
+  out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot);
+  return annotateWithHostPath(out, sourcePath);
+}
+async function collectComponentFiles(pluginRoot, refs, kind, options, componentSources = {}) {
+  const out = {};
+  const sourceSeen = /* @__PURE__ */ new Set();
+  const accept = (filePath) => {
+    const lower = import_path5.default.basename(filePath).toLowerCase();
+    if (kind === "skills") return lower === "skill.md";
+    if (kind === "themes") return lower.endsWith(".json");
+    if (kind === "workflows") return /\.(?:c|m)?js$/.test(lower);
+    return lower.endsWith(".md");
+  };
+  for (const ref2 of refs) {
+    const source = safeResolve(pluginRoot, ref2);
+    if (!source) continue;
+    let stat2;
+    try {
+      stat2 = await import_fs4.default.promises.stat(source);
+    } catch {
+      continue;
+    }
+    const files2 = stat2.isDirectory() ? await walkFiles(source, accept) : stat2.isFile() && accept(source) ? [source] : [];
+    for (const filePath of files2) {
+      const canonical = import_path5.default.resolve(filePath);
+      if (sourceSeen.has(canonical)) continue;
+      sourceSeen.add(canonical);
+      let rel;
+      if (stat2.isDirectory()) {
+        rel = import_path5.default.relative(source, filePath);
+        if (kind === "skills" && !rel.includes(import_path5.default.sep)) {
+          rel = import_path5.default.join(import_path5.default.basename(source), rel);
+        }
+      } else if (kind === "skills") {
+        rel = import_path5.default.join(import_path5.default.basename(import_path5.default.dirname(filePath)), import_path5.default.basename(filePath));
+      } else {
+        rel = import_path5.default.basename(filePath);
+      }
+      rel = rel.split(import_path5.default.sep).join("/");
+      if (!rel || rel.startsWith("../")) continue;
+      if (out[rel] !== void 0) {
+        rel = `${import_path5.default.basename(import_path5.default.dirname(filePath))}--${rel}`;
+      }
+      const raw = await readText(filePath, true);
+      if (raw === void 0) continue;
+      componentSources[`${kind}/${rel}`] = filePath;
+      out[rel] = kind === "themes" || kind === "workflows" ? raw : substituteContent(raw, filePath, pluginRoot, options);
+    }
+  }
+  return out;
+}
+function mergeHooks(target, source) {
+  if (!source || typeof source !== "object" || Array.isArray(source)) return;
+  const obj = source;
+  const hooks = obj.hooks && typeof obj.hooks === "object" && !Array.isArray(obj.hooks) ? obj.hooks : obj;
+  for (const [event, matchers] of Object.entries(hooks)) {
+    if (!Array.isArray(matchers)) continue;
+    target[event] = [...target[event] ?? [], ...matchers];
+  }
+}
+async function readHookFile(filePath) {
+  const raw = await readText(filePath);
+  if (raw === void 0) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+async function collectPluginHooks(pluginRoot, manifest) {
+  const out = {};
+  const seen = /* @__PURE__ */ new Set();
+  const addPath = async (ref2) => {
+    const filePath = safeResolve(pluginRoot, ref2);
+    if (!filePath || seen.has(filePath)) return;
+    seen.add(filePath);
+    mergeHooks(out, await readHookFile(filePath));
+  };
+  await addPath("hooks/hooks.json");
+  await addPath("hooks.json");
+  await addPath(".claude-plugin/hooks.json");
+  const spec = manifest.hooks;
+  if (typeof spec === "string") await addPath(spec);
+  else if (Array.isArray(spec)) {
+    for (const item of spec) {
+      if (typeof item === "string") await addPath(item);
+      else mergeHooks(out, item);
+    }
+  } else {
+    mergeHooks(out, spec);
+  }
+  return out;
+}
+function hashPluginHook(event, matcher, handler2) {
+  return import_crypto.default.createHash("sha256").update(JSON.stringify({ event, matcher, handler: handler2 })).digest("hex").slice(0, 16);
+}
+function filterApprovedHooks(pluginId, hooks) {
+  let approved = null;
+  try {
+    const file = bridgeStatePath("plugin-hook-approvals.json");
+    const store2 = JSON.parse(import_fs4.default.readFileSync(file, "utf-8"));
+    if (Object.prototype.hasOwnProperty.call(store2, pluginId)) approved = new Set(store2[pluginId] ?? []);
+  } catch {
+  }
+  if (!approved) return {};
+  const out = {};
+  for (const [event, rawMatchers] of Object.entries(hooks)) {
+    if (!Array.isArray(rawMatchers)) continue;
+    const kept2 = [];
+    for (const rawMatcher of rawMatchers) {
+      if (!rawMatcher || typeof rawMatcher !== "object") continue;
+      const matcher = rawMatcher;
+      const handlers = (matcher.hooks ?? []).filter(
+        (handler2) => approved.has(hashPluginHook(event, matcher.matcher, handler2))
+      );
+      if (handlers.length > 0) kept2.push({ ...matcher, hooks: handlers });
+    }
+    if (kept2.length > 0) out[event] = kept2;
+  }
+  return out;
+}
+async function scopedToolHookPlugins(cwd) {
+  const installed2 = await listEnabledInstalledPlugins({ cwd });
+  return Promise.all(
+    installed2.map(async (plugin) => {
+      const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
+      const hooks = rewritePluginMcpMatchers(
+        plugin.name,
+        filterApprovedHooks(plugin.key, await collectPluginHooks(plugin.installPath, manifest))
+      );
+      return { id: plugin.key, sourceRoot: plugin.installPath, hooks };
+    })
+  );
+}
+function rewritePluginMcpMatchers(pluginName, hooks) {
+  const pluginPart = pluginName.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const officialPrefix = `mcp__plugin_${pluginPart}_`;
+  const bridgePrefix = `mcp__user-tools__plugin_${pluginPart}_`;
+  const out = {};
+  for (const [event, rawMatchers] of Object.entries(hooks)) {
+    if (!Array.isArray(rawMatchers)) continue;
+    out[event] = rawMatchers.map((raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const matcher = raw;
+      const rewrittenHandlers = Array.isArray(matcher.hooks) ? matcher.hooks.map((handler2) => {
+        if (!handler2 || typeof handler2 !== "object") return handler2;
+        const h = handler2;
+        if (h.type !== "mcp_tool" || typeof h.server !== "string" || typeof h.tool !== "string") return h;
+        const rawServer = h.server.trim();
+        const officialServerPrefix = `plugin:${pluginName}:`;
+        const serverKey = rawServer.startsWith(officialServerPrefix) ? rawServer.slice(officialServerPrefix.length) : rawServer;
+        const serverPart = serverKey.replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
+        return { ...h, server: "user-tools", tool: `plugin_${pluginPart}_${serverPart}__${h.tool}` };
+      }) : matcher.hooks;
+      return {
+        ...matcher,
+        ...typeof matcher.matcher === "string" ? {
+          matcher: matcher.matcher.split(officialPrefix).join(bridgePrefix).replace(bridgeOnlyMatcher, "mcp__user-tools__$1")
+        } : {},
+        ...rewrittenHandlers ? { hooks: rewrittenHandlers } : {}
+      };
+    });
+  }
+  return out;
+}
+function proxyManifest(manifest, fallbackName) {
+  const allowed = [
+    "name",
+    "displayName",
+    "version",
+    "description",
+    "author",
+    "homepage",
+    "repository",
+    "license",
+    "keywords",
+    "types"
+  ];
+  const out = { name: typeof manifest.name === "string" ? manifest.name : fallbackName };
+  for (const key2 of allowed) {
+    if (key2 in manifest && manifest[key2] !== void 0) out[key2] = manifest[key2];
+  }
+  return out;
+}
+async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localSkills) {
+  const plugins = await listEnabledInstalledPlugins({ cwd });
+  const snapshots = await Promise.all(plugins.map((plugin) => snapshotPlugin(plugin).catch((error) => skippedComponent(`plugin ${plugin.key}`, error))));
+  await localSkills;
+  const ordered = {};
+  for (const snapshot2 of snapshots) {
+    if (!snapshot2?.componentSources || Object.hasOwn(ordered, snapshot2.id)) continue;
+    await attachSkillResources(snapshot2.skills, snapshot2.componentSources, budget);
+    snapshot2.componentSources = orderedFiles(snapshot2.componentSources);
+    ordered[snapshot2.id] = snapshot2;
+  }
+  return ordered;
+  async function snapshotPlugin(plugin) {
+    const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
+    const options = loadNonSensitiveOptions(plugin.key, manifest);
+    const skillsRefs = pluginSkillRefs(plugin.installPath, manifest);
+    const commandsRefs = manifest.commands !== void 0 ? manifestPathRefs(manifest.commands) : ["commands"];
+    const agentsRefs = manifest.agents !== void 0 ? manifestPathRefs(manifest.agents) : ["agents"];
+    const outputStyleRefs = manifest.outputStyles !== void 0 ? manifestPathRefs(manifest.outputStyles) : ["output-styles"];
+    const experimental = manifest.experimental && typeof manifest.experimental === "object" && !Array.isArray(manifest.experimental) ? manifest.experimental : {};
+    const themeSpec = experimental.themes ?? manifest.themes;
+    const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
+    const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
+    const componentSources = {};
+    const [
+      skills,
+      agents,
+      commands8,
+      workflows,
+      outputStyles,
+      themes,
+      hooks,
+      monitorHooks,
+      settings2,
+      moduleTree,
+      rules
+    ] = await Promise.all([
+      collectComponentFiles(plugin.installPath, skillsRefs, "skills", options, componentSources),
+      collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
+      collectComponentFiles(plugin.installPath, commandsRefs, "commands", options, componentSources),
+      collectComponentFiles(plugin.installPath, workflowRefs, "workflows", options),
+      collectComponentFiles(plugin.installPath, outputStyleRefs, "outputStyles", options),
+      collectComponentFiles(plugin.installPath, themeRefs, "themes", options),
+      collectPluginHooks(plugin.installPath, manifest),
+      buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
+      readText(import_path5.default.join(plugin.installPath, "settings.json")),
+      collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
+        console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
+      }),
+      collectComponentFiles(plugin.installPath, ["rules"], "rules", options)
+    ]);
+    const declarations = (Array.isArray(manifest.commands) ? manifest.commands : [manifest.commands]).filter(
+      (item) => !!item && typeof item === "object" && !Array.isArray(item)
+    );
+    for (const declaration of declarations) {
+      for (const [name, value2] of Object.entries(declaration)) {
+        if (!/^[\w-]+(?:\/[\w-]+)*$/.test(name) || !value2 || typeof value2 !== "object") continue;
+        const meta = value2;
+        const source = typeof meta.source === "string" ? safeResolve(plugin.installPath, meta.source) : void 0;
+        if (typeof meta.source === "string" && !source) continue;
+        const raw = source ? await readText(source) : typeof meta.content === "string" ? meta.content : void 0;
+        if (raw === void 0) continue;
+        const file = `${name}.md`;
+        commands8[file] = substituteContent(
+          raw,
+          source ?? import_path5.default.join(plugin.installPath, ".claude-plugin/plugin.json"),
+          plugin.installPath,
+          options
+        );
+        componentSources[`commands/${file}`] = source ?? import_path5.default.join(plugin.installPath, ".claude-plugin/plugin.json");
+      }
+    }
+    const pluginName = plugin.name;
+    const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks));
+    for (const [event, matchers] of Object.entries(monitorHooks)) {
+      approvedHooks[event] = [...approvedHooks[event] ?? [], ...matchers];
+    }
+    return {
+      id: plugin.key,
+      name: pluginName,
+      marketplace: plugin.marketplace,
+      sourceRoot: plugin.installPath,
+      componentSources,
+      manifest: proxyManifest(manifest, plugin.name),
+      skills,
+      rules,
+      agents,
+      commands: commands8,
+      workflows,
+      outputStyles,
+      themes,
+      hooks: approvedHooks,
+      settings: settings2,
+      ...moduleTree ?? {}
+    };
+  }
+}
+var import_fs4, import_crypto, import_os3, import_path5, MAX_TEXT_FILE_BYTES, bridgeOnlyMatcher;
+var init_plugin_snapshot = __esm({
+  "src/main/sync/plugin-snapshot.ts"() {
+    "use strict";
+    init_client_tools();
+    import_fs4 = __toESM(require("fs"), 1);
+    import_crypto = __toESM(require("crypto"), 1);
+    import_os3 = __toESM(require("os"), 1);
+    import_path5 = __toESM(require("path"), 1);
+    init_bridge_state();
+    init_plugin_helpers();
+    init_plugin_monitors();
+    init_plugin_modules();
+    init_component_walk();
+    init_component_resources();
+    init_component_limits();
+    MAX_TEXT_FILE_BYTES = 1e5;
+    bridgeOnlyMatcher = new RegExp("\\b(" + toolsForRoute("bridge").join("|") + ")\\b", "g");
+  }
+});
+
 // src/main/mcp/user-deny-settings.ts
 function readDenyRulesFromFile(file) {
   const cached3 = files.get(file);
   try {
-    const stat2 = import_node_fs18.default.statSync(file, { throwIfNoEntry: false });
+    const stat2 = import_node_fs21.default.statSync(file, { throwIfNoEntry: false });
     if (!stat2) {
       files.delete(file);
       return [];
     }
     const prev = cached3?.stat;
     if (prev && prev.ino === stat2.ino && prev.dev === stat2.dev && prev.ctimeMs === stat2.ctimeMs && prev.mtimeMs === stat2.mtimeMs && prev.size === stat2.size) return cached3.rules;
-    const parsed = JSON.parse(import_node_fs18.default.readFileSync(file, "utf8"));
+    const parsed = JSON.parse(import_node_fs21.default.readFileSync(file, "utf8"));
     const deny = parsed?.permissions?.deny;
     const rules = Array.isArray(deny) ? deny.filter((r) => typeof r === "string" && r.trim().length > 0) : [];
     files.set(file, { stat: stat2, rules });
@@ -15879,11 +15923,11 @@ function readDenyRulesFromFile(file) {
     return cached3?.rules ?? [];
   }
 }
-var import_node_fs18, files, MAX_SETTINGS_FILES;
+var import_node_fs21, files, MAX_SETTINGS_FILES;
 var init_user_deny_settings = __esm({
   "src/main/mcp/user-deny-settings.ts"() {
     "use strict";
-    import_node_fs18 = __toESM(require("node:fs"), 1);
+    import_node_fs21 = __toESM(require("node:fs"), 1);
     files = /* @__PURE__ */ new Map();
     MAX_SETTINGS_FILES = 256;
   }
@@ -15917,7 +15961,7 @@ function resolveTarget(p, base, homeDir, windowsNames = false) {
   const expanded = p === "~" || p.startsWith("~/") || p.startsWith("~\\") ? homeDir + p.slice(1) : p;
   const clean = (q) => windowsNames ? q.split("/").map(windowsSegment).join("/") : q;
   const local = (q) => windowsNames ? localWindowsPath(q) : q;
-  return import_node_path19.default.posix.resolve(base ? clean(normalizePath(local(base))) : "/", clean(normalizePath(local(expanded))));
+  return import_node_path21.default.posix.resolve(base ? clean(normalizePath(local(base))) : "/", clean(normalizePath(local(expanded))));
 }
 function nativePath(posixPath) {
   return process.platform === "win32" && /^\/[a-z](\/|$)/i.test(posixPath) ? `${posixPath[1]}:${posixPath.slice(2) || "/"}` : posixPath;
@@ -15927,12 +15971,12 @@ function realTarget(posixPath) {
   let current2 = nativePath(posixPath);
   for (let guard = 0; guard < 256; guard++) {
     try {
-      const real = normalizePath(import_node_fs19.default.realpathSync.native(current2));
-      return tail3.length > 0 ? import_node_path19.default.posix.join(real, ...tail3) : real;
+      const real = normalizePath(import_node_fs22.default.realpathSync.native(current2));
+      return tail3.length > 0 ? import_node_path21.default.posix.join(real, ...tail3) : real;
     } catch {
-      const parent = import_node_path19.default.dirname(current2);
+      const parent = import_node_path21.default.dirname(current2);
       if (parent === current2) return null;
-      tail3.unshift(import_node_path19.default.basename(current2));
+      tail3.unshift(import_node_path21.default.basename(current2));
       current2 = parent;
     }
   }
@@ -16034,25 +16078,25 @@ function realRoot(root) {
   return realRoots.get(root) ?? null;
 }
 function expandShellGlob(target, ignoreCase, dotNames = true) {
-  const dir = import_node_path19.default.posix.dirname(target);
-  const base = import_node_path19.default.posix.basename(target);
+  const dir = import_node_path21.default.posix.dirname(target);
+  const base = import_node_path21.default.posix.basename(target);
   if (!GLOB_CHARS.test(base) || GLOB_CHARS.test(dir)) return [target];
   const nativeDir = /^\/[a-z](\/|$)/i.test(dir) && process.platform === "win32" ? `${dir[1]}:${dir.slice(2) || "/"}` : dir;
   try {
     const re = pathGlobRegex(base, ignoreCase);
-    const names = import_node_fs19.default.readdirSync(nativeDir).filter((name) => re.test(name) && (dotNames || !name.startsWith(".") || base.startsWith(".")));
-    return [target, ...names.map((name) => import_node_path19.default.posix.join(dir, name))];
+    const names = import_node_fs22.default.readdirSync(nativeDir).filter((name) => re.test(name) && (dotNames || !name.startsWith(".") || base.startsWith(".")));
+    return [target, ...names.map((name) => import_node_path21.default.posix.join(dir, name))];
   } catch {
     return [target];
   }
 }
-var import_node_fs19, import_node_os7, import_node_path19, WINDOWS_DRIVE, GLOB_CHARS, LOCAL_HOSTS, realRoots;
+var import_node_fs22, import_node_os7, import_node_path21, WINDOWS_DRIVE, GLOB_CHARS, LOCAL_HOSTS, realRoots;
 var init_user_deny_paths = __esm({
   "src/main/mcp/user-deny-paths.ts"() {
     "use strict";
-    import_node_fs19 = __toESM(require("node:fs"), 1);
+    import_node_fs22 = __toESM(require("node:fs"), 1);
     import_node_os7 = __toESM(require("node:os"), 1);
-    import_node_path19 = __toESM(require("node:path"), 1);
+    import_node_path21 = __toESM(require("node:path"), 1);
     WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
     GLOB_CHARS = /[*?[]/;
     LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "::1", "[::1]", import_node_os7.default.hostname().toLowerCase()]);
@@ -16728,9 +16772,9 @@ function normalizeToolName(name) {
   return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name;
 }
 function anchorFor(file, cwd, homeDir) {
-  const dir = import_node_path20.default.dirname(file);
-  if (import_node_path20.default.resolve(file) === import_node_path20.default.resolve(homeDir, ".claude", "settings.json")) return dir;
-  return import_node_path20.default.basename(dir) === ".claude" ? cwd ?? import_node_path20.default.dirname(dir) : dir;
+  const dir = import_node_path22.default.dirname(file);
+  if (import_node_path22.default.resolve(file) === import_node_path22.default.resolve(homeDir, ".claude", "settings.json")) return dir;
+  return import_node_path22.default.basename(dir) === ".claude" ? cwd ?? import_node_path22.default.dirname(dir) : dir;
 }
 function parseRule(raw, anchorDir) {
   const open = raw.indexOf("(");
@@ -16740,8 +16784,8 @@ function parseRule(raw, anchorDir) {
 }
 function collectDenyRules(cwd, homeDir, options) {
   const files2 = options?.settingsFiles ?? [
-    import_node_path20.default.join(homeDir, ".claude", "settings.json"),
-    ...cwd ? [import_node_path20.default.join(cwd, ".claude", "settings.json"), import_node_path20.default.join(cwd, ".claude", "settings.local.json")] : []
+    import_node_path22.default.join(homeDir, ".claude", "settings.json"),
+    ...cwd ? [import_node_path22.default.join(cwd, ".claude", "settings.json"), import_node_path22.default.join(cwd, ".claude", "settings.local.json")] : []
   ];
   const rules = [];
   for (const file of files2) {
@@ -16821,7 +16865,7 @@ function fileAccesses(tool2, input, cwd, homeDir, windowsNames) {
   const paths2 = ["file_path", "notebook_path", "path"].flatMap((key2) => stringInput(input, key2) ?? []);
   const base = stringInput(input, "path") ?? cwd;
   const pattern = tool2 === "Glob" ? stringInput(input, "pattern") : tool2 === "Grep" ? stringInput(input, "glob") : void 0;
-  if (pattern) paths2.push(base ? import_node_path20.default.join(base, pattern) : pattern);
+  if (pattern) paths2.push(base ? import_node_path22.default.join(base, pattern) : pattern);
   return paths2.flatMap((p) => targetSpellings(p, cwd, homeDir, windowsNames).map((target) => ({ target, kind })));
 }
 function webSpecifierMatches(specifier, url) {
@@ -16908,14 +16952,14 @@ function userReadDenyFilter(cwd, options) {
     return denied;
   };
 }
-var import_node_os8, import_node_path20, BRIDGE_PREFIX, READ_TOOLS, EDIT_TOOLS, SHELL_TOOLS, TOOL_FAMILIES, PRIMARY_FIELDS, PARAMETER_RULE;
+var import_node_os8, import_node_path22, BRIDGE_PREFIX, READ_TOOLS, EDIT_TOOLS, SHELL_TOOLS, TOOL_FAMILIES, PRIMARY_FIELDS, PARAMETER_RULE;
 var init_user_deny_rules = __esm({
   "src/main/mcp/user-deny-rules.ts"() {
     "use strict";
     init_user_deny_settings();
     init_user_deny_settings();
     import_node_os8 = __toESM(require("node:os"), 1);
-    import_node_path20 = __toESM(require("node:path"), 1);
+    import_node_path22 = __toESM(require("node:path"), 1);
     init_user_deny_paths();
     init_user_deny_shell_commands();
     init_user_deny_shell_files();
@@ -16935,10 +16979,10 @@ __export(verify_codex_tool_hook_exports, {
   verifyCodexToolHook: () => verifyCodexToolHook
 });
 async function verifyCodexToolHook(req, declaration, cwd) {
-  const settingsPath = import_node_path21.default.join(import_node_os9.default.homedir(), ".claude", "settings.json");
+  const settingsPath = import_node_path23.default.join(import_node_os9.default.homedir(), ".claude", "settings.json");
   let settings2;
   try {
-    settings2 = JSON.parse(await import_promises5.default.readFile(settingsPath, "utf-8"));
+    settings2 = JSON.parse(await import_promises9.default.readFile(settingsPath, "utf-8"));
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Cannot verify the current hook settings");
   }
@@ -16957,8 +17001,8 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   const groups = hooks?.[req.event];
   const h = declaration.handler;
   const maxTimeoutMs = (h?.timeout ?? 600) * 1e3;
-  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
-    (group) => group.matcher === declaration.matcher && group.hooks?.some((handler2) => (0, import_node_util.isDeepStrictEqual)(handler2, h))
+  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util2.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
+    (group) => group.matcher === declaration.matcher && group.hooks?.some((handler2) => (0, import_node_util2.isDeepStrictEqual)(handler2, h))
   )) {
     throw new Error(
       "The local command hook is disabled, changed, or has not been approved in this profile. Resynchronize the session."
@@ -16966,14 +17010,14 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   }
   return verifiedPluginRoot;
 }
-var import_promises5, import_node_path21, import_node_os9, import_node_util;
+var import_promises9, import_node_path23, import_node_os9, import_node_util2;
 var init_verify_codex_tool_hook = __esm({
   "src/main/hooks/verify-codex-tool-hook.ts"() {
     "use strict";
-    import_promises5 = __toESM(require("node:fs/promises"), 1);
-    import_node_path21 = __toESM(require("node:path"), 1);
+    import_promises9 = __toESM(require("node:fs/promises"), 1);
+    import_node_path23 = __toESM(require("node:path"), 1);
     import_node_os9 = __toESM(require("node:os"), 1);
-    import_node_util = require("node:util");
+    import_node_util2 = require("node:util");
     init_plugin_helpers();
     init_plugin_snapshot();
   }
@@ -17029,7 +17073,7 @@ function capturedEnv(key2) {
   return env4 === "unusable" ? void 0 : env4;
 }
 function captureEnv(key2, probe2) {
-  if (captured.has(key2) || pending3.has(key2)) return;
+  if (captured.has(key2) || pending4.has(key2)) return;
   const p = probe2().then((r) => {
     let env4 = "unusable";
     if (r.outcome === "success" && r.exitCode === 0) {
@@ -17041,10 +17085,10 @@ function captureEnv(key2, probe2) {
     }
     captured.set(key2, env4);
     if (captured.size > CAPTURED_MAX) captured.delete(captured.keys().next().value);
-  }).catch(() => void captured.set(key2, "unusable")).finally(() => pending3.delete(key2));
-  pending3.set(key2, p);
+  }).catch(() => void captured.set(key2, "unusable")).finally(() => pending4.delete(key2));
+  pending4.set(key2, p);
 }
-var PLAIN, ENV_PROBE_COMMAND, CAPTURED_MAX, captured, pending3;
+var PLAIN, ENV_PROBE_COMMAND, CAPTURED_MAX, captured, pending4;
 var init_direct_node = __esm({
   "src/main/hooks/direct-node.ts"() {
     "use strict";
@@ -17052,7 +17096,7 @@ var init_direct_node = __esm({
     ENV_PROBE_COMMAND = `node -e "process.stdout.write(JSON.stringify(process.env))"`;
     CAPTURED_MAX = 16;
     captured = /* @__PURE__ */ new Map();
-    pending3 = /* @__PURE__ */ new Map();
+    pending4 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -17188,7 +17232,7 @@ function localizeHookPayload(payload, cacheDir = process.env.KAMIN_CACHE_DIR) {
   for (const key2 of ["transcript_path", "agent_transcript_path"]) {
     const remotePath = localized[key2];
     if (typeof remotePath === "string" && remotePath.length > 0) {
-      localized[key2] = import_node_path22.default.join(cacheDir, "transcripts", portableBasename(remotePath));
+      localized[key2] = import_node_path24.default.join(cacheDir, "transcripts", portableBasename(remotePath));
     }
   }
   return localized;
@@ -17242,7 +17286,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
   if (shell2?.kind === "powershell") command = powerShellEnvPlaceholders(command);
   if (req.pluginId) {
     const pluginRoot = execution.verifiedPluginRoot ?? (await loadInstalledPluginsMap()).get(req.pluginId)?.installPath;
-    if (!pluginRoot || !import_node_fs20.default.existsSync(pluginRoot)) {
+    if (!pluginRoot || !import_node_fs23.default.existsSync(pluginRoot)) {
       return {
         stdout: "",
         stderr: `Plugin ${req.pluginId} is not installed on the client host`,
@@ -17252,9 +17296,9 @@ async function executeHook(req, fallbackCwd, execution = {}) {
       };
     }
     const options = loadPluginOptions(req.pluginId);
-    const dataDir = import_node_path22.default.join(import_node_os10.default.homedir(), ".claude", "plugins", "data", req.pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
+    const dataDir = import_node_path24.default.join(import_node_os10.default.homedir(), ".claude", "plugins", "data", req.pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
     try {
-      import_node_fs20.default.mkdirSync(dataDir, { recursive: true });
+      import_node_fs23.default.mkdirSync(dataDir, { recursive: true });
     } catch {
     }
     if (!execForm && /\$\{user_config\.[^}]+\}/.test(command)) {
@@ -17275,8 +17319,8 @@ async function executeHook(req, fallbackCwd, execution = {}) {
     }
     pluginEnv.CLAUDE_PLUGIN_ROOT = shell2 ? shellPluginEnvValue(pluginRoot, shell2) : pluginRoot;
     pluginEnv.CLAUDE_PLUGIN_DATA = shell2 ? shellPluginEnvValue(dataDir, shell2) : dataDir;
-    const pluginBin = import_node_path22.default.join(pluginRoot, "bin");
-    if (import_node_fs20.default.existsSync(pluginBin)) pluginEnv.PATH = `${pluginBin}${import_node_path22.default.delimiter}${process.env.PATH ?? ""}`;
+    const pluginBin = import_node_path24.default.join(pluginRoot, "bin");
+    if (import_node_fs23.default.existsSync(pluginBin)) pluginEnv.PATH = `${pluginBin}${import_node_path24.default.delimiter}${process.env.PATH ?? ""}`;
   }
   pluginEnv.CLAUDE_PROJECT_DIR = shell2 ? shellPluginEnvValue(cwd, shell2) : cwd;
   const hookEnv = { ...process.env, ...req.env ?? {}, ...pluginEnv, CLAUDE_BRIDGE_HOOK: "1" };
@@ -17329,14 +17373,14 @@ async function executeHook(req, fallbackCwd, execution = {}) {
   }
   return collectHookResult(proc, payload, start, timeoutMs);
 }
-var import_node_child_process7, import_node_os10, import_node_fs20, import_node_path22, DEFAULT_TIMEOUT_MS;
+var import_node_child_process7, import_node_os10, import_node_fs23, import_node_path24, DEFAULT_TIMEOUT_MS;
 var init_executor = __esm({
   "src/main/hooks/executor.ts"() {
     "use strict";
     import_node_child_process7 = require("node:child_process");
     import_node_os10 = __toESM(require("node:os"), 1);
-    import_node_fs20 = __toESM(require("node:fs"), 1);
-    import_node_path22 = __toESM(require("node:path"), 1);
+    import_node_fs23 = __toESM(require("node:fs"), 1);
+    import_node_path24 = __toESM(require("node:path"), 1);
     init_plugin_helpers();
     init_command_runtime();
     init_working_directory();
@@ -17405,14 +17449,14 @@ async function withPathAccess(file, mode, task, cancel) {
   }
 }
 function pathKey(file) {
-  const absolute = import_node_path23.default.resolve(file);
+  const absolute = import_node_path25.default.resolve(file);
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
-var import_node_path23, active;
+var import_node_path25, active;
 var init_file_access = __esm({
   "../server/src/shared/file-access.ts"() {
     "use strict";
-    import_node_path23 = __toESM(require("node:path"), 1);
+    import_node_path25 = __toESM(require("node:path"), 1);
     active = /* @__PURE__ */ new Map();
   }
 });
@@ -17606,7 +17650,7 @@ function literalEdit(raw, start, before, after, all) {
   return { bytes, offset: index, size };
 }
 async function commitFileChange(file, handle, stat2, change, signal) {
-  if (!sameRevision(stat2, await import_promises6.default.stat(file))) throw changed();
+  if (!sameRevision(stat2, await import_promises10.default.stat(file))) throw changed();
   signal?.throwIfAborted();
   try {
     await writeRange(handle, stat2.size, change);
@@ -17615,10 +17659,10 @@ async function commitFileChange(file, handle, stat2, change, signal) {
   }
 }
 async function createFile2(file, text3, signal) {
-  await import_promises6.default.mkdir(import_node_path24.default.dirname(file), { recursive: true });
+  await import_promises10.default.mkdir(import_node_path26.default.dirname(file), { recursive: true });
   signal?.throwIfAborted();
   try {
-    await import_promises6.default.writeFile(file, text3, { flag: "wx" });
+    await import_promises10.default.writeFile(file, text3, { flag: "wx" });
   } finally {
     invalidateFileCache(file);
   }
@@ -17626,7 +17670,7 @@ async function createFile2(file, text3, signal) {
 async function writeContents(file, text3, signal) {
   let handle;
   try {
-    handle = await import_promises6.default.open(file, "r+");
+    handle = await import_promises10.default.open(file, "r+");
   } catch (err) {
     if (err?.code !== "ENOENT") throw err;
     await createFile2(file, text3, signal);
@@ -17647,7 +17691,7 @@ async function writeContents(file, text3, signal) {
 async function editExistingFile(file, stat2, before, after, all, signal) {
   if (!stat2.isFile()) return errorResult("Not a file: " + file);
   signal?.throwIfAborted();
-  const handle = await import_promises6.default.open(file, "r+");
+  const handle = await import_promises10.default.open(file, "r+");
   try {
     if (!sameRevision(stat2, await handle.stat())) throw changed();
     const raw = await readVersion(handle, stat2.size, signal);
@@ -17673,14 +17717,14 @@ async function editExistingFile(file, stat2, before, after, all, signal) {
     await handle.close();
   }
 }
-var import_node_path24, import_node_buffer, import_promises6, changed;
+var import_node_path26, import_node_buffer, import_promises10, changed;
 var init_file_mutation = __esm({
   "src/main/mcp/tools/file-mutation.ts"() {
     "use strict";
     init_bounded_file();
-    import_node_path24 = __toESM(require("node:path"), 1);
+    import_node_path26 = __toESM(require("node:path"), 1);
     import_node_buffer = require("node:buffer");
-    import_promises6 = __toESM(require("node:fs/promises"), 1);
+    import_promises10 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_edit_text();
@@ -17692,7 +17736,7 @@ var init_file_mutation = __esm({
 
 // src/main/mcp/tools/notebook.ts
 async function notebookStat(file) {
-  const stat2 = await import_promises7.default.stat(file);
+  const stat2 = await import_promises11.default.stat(file);
   if (!stat2.isFile()) throw new Error("Not a file: " + file);
   if (stat2.size > MAX_READ_BYTES) throw new Error("Notebook too large (50 MB cap)");
   return stat2;
@@ -17710,7 +17754,7 @@ async function parseNotebook(handle, stat2, signal) {
 async function mutateNotebook(file, signal, visit) {
   const stat2 = await notebookStat(file);
   signal?.throwIfAborted();
-  const handle = await import_promises7.default.open(file, "r+");
+  const handle = await import_promises11.default.open(file, "r+");
   try {
     const { notebook, raw, encoding } = await parseNotebook(handle, stat2, signal);
     const result = visit(notebook);
@@ -17740,7 +17784,7 @@ async function notebookRead(input, signal) {
     const stat2 = await notebookStat(notebookPath);
     signal?.throwIfAborted();
     const text3 = await readNotebookCached(notebookPath, stat2, async () => {
-      const handle = await import_promises7.default.open(notebookPath, "r");
+      const handle = await import_promises11.default.open(notebookPath, "r");
       try {
         const { notebook } = await parseNotebook(handle, stat2);
         return renderNotebook(notebookPath, notebook);
@@ -17838,7 +17882,7 @@ async function notebookEdit(input, context2) {
         delete cell.execution_count;
       }
       if (mode === "insert") {
-        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto6.randomUUID)();
+        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto9.randomUUID)();
         cells.splice(position2, 0, cell);
         message = "Inserted " + type + " cell at position " + position2 + " in " + file;
       } else message = "Replaced cell " + position2 + " in " + file;
@@ -17846,14 +17890,14 @@ async function notebookEdit(input, context2) {
     return textResult(message);
   })).catch((err) => failure2(err, file));
 }
-var import_promises7, import_node_buffer2, import_node_crypto6;
+var import_promises11, import_node_buffer2, import_node_crypto9;
 var init_notebook = __esm({
   "src/main/mcp/tools/notebook.ts"() {
     "use strict";
-    import_promises7 = __toESM(require("node:fs/promises"), 1);
+    import_promises11 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
-    import_node_crypto6 = require("node:crypto");
+    import_node_crypto9 = require("node:crypto");
     init_file_read_cache();
     init_file_access2();
     init_bounded_file();
@@ -17969,7 +18013,7 @@ function skipLines(bytes, pos, wanted, width) {
 }
 async function readLineWindow(filePath, offset, limit, countAll, signal, expected) {
   signal?.throwIfAborted();
-  const file = await import_promises8.default.open(filePath, READ_FLAGS);
+  const file = await import_promises12.default.open(filePath, READ_FLAGS);
   try {
     const stat2 = await file.stat();
     if (!stat2.isFile()) throw new Error("Not a file: " + filePath);
@@ -18062,13 +18106,13 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     await file.close();
   }
 }
-var import_promises8, ReadLines, CHUNK, PREFIX_BYTES;
+var import_promises12, ReadLines, CHUNK, PREFIX_BYTES;
 var init_read_range = __esm({
   "src/main/mcp/tools/read-range.ts"() {
     "use strict";
     init_bounded_file();
     init_read_seek();
-    import_promises8 = __toESM(require("node:fs/promises"), 1);
+    import_promises12 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_text_codec();
@@ -18141,7 +18185,7 @@ async function readImage(path96, ext, stat2, context2) {
   }
   const signal = context2?.signal;
   signal?.throwIfAborted();
-  const file = await import_node_fs21.promises.open(path96, READ_FLAGS);
+  const file = await import_node_fs24.promises.open(path96, READ_FLAGS);
   try {
     const changed2 = () => errorResult("Image changed during Read. Read it again.");
     const current2 = await file.stat();
@@ -18156,11 +18200,11 @@ async function readImage(path96, ext, stat2, context2) {
     await file.close();
   }
 }
-var import_node_fs21;
+var import_node_fs24;
 var init_read_image = __esm({
   "src/main/mcp/tools/read-image.ts"() {
     "use strict";
-    import_node_fs21 = require("node:fs");
+    import_node_fs24 = require("node:fs");
     init_bounded_file();
     init_tool_result();
     init_read_format();
@@ -18186,9 +18230,9 @@ var init_file_input = __esm({
 
 // src/main/mcp/tools/search-paths.ts
 function searchPathDisplay(cwd) {
-  if (!cwd || !import_node_path25.default.isAbsolute(cwd)) return (line) => line;
-  const base = import_node_path25.default.normalize(cwd);
-  const prefix = base.endsWith(import_node_path25.default.sep) ? base : base + import_node_path25.default.sep;
+  if (!cwd || !import_node_path27.default.isAbsolute(cwd)) return (line) => line;
+  const base = import_node_path27.default.normalize(cwd);
+  const prefix = base.endsWith(import_node_path27.default.sep) ? base : base + import_node_path27.default.sep;
   const windows = process.platform === "win32";
   const folded = windows ? prefix.toLowerCase() : prefix;
   return (line) => {
@@ -18196,11 +18240,11 @@ function searchPathDisplay(cwd) {
     return inside2 ? line.slice(prefix.length) : line;
   };
 }
-var import_node_path25;
+var import_node_path27;
 var init_search_paths = __esm({
   "src/main/mcp/tools/search-paths.ts"() {
     "use strict";
-    import_node_path25 = __toESM(require("node:path"), 1);
+    import_node_path27 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -18217,7 +18261,7 @@ function rankBatch(batch, newest) {
         if (--pending5 === 0) resolve2();
       };
       try {
-        import_node_fs22.default.stat(file, (error, stats) => finish(error ? 0 : stats.mtimeMs));
+        import_node_fs25.default.stat(file, (error, stats) => finish(error ? 0 : stats.mtimeMs));
       } catch {
         finish(0);
       }
@@ -18255,7 +18299,7 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
   for (const file of rest()) {
     if (denied?.(file)) {
       if (++skipped % 256 === 0) {
-        await (0, import_promises9.setImmediate)();
+        await (0, import_promises13.setImmediate)();
         signal?.throwIfAborted();
       }
       continue;
@@ -18267,7 +18311,7 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
     }
     let mtime = 0;
     try {
-      mtime = import_node_fs22.default.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+      mtime = import_node_fs25.default.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
     } catch {
     }
     newest.add(file, mtime);
@@ -18275,7 +18319,7 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
     const elapsed = performance.now() - start;
     if (elapsed < 2) continue;
     onProgress?.();
-    await (0, import_promises9.setImmediate)();
+    await (0, import_promises13.setImmediate)();
     signal?.throwIfAborted();
     if (elapsed >= 8) asyncIO = true;
     start = performance.now();
@@ -18284,12 +18328,12 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
   signal?.throwIfAborted();
   return newest.paths();
 }
-var import_node_fs22, import_promises9, NewestFiles;
+var import_node_fs25, import_promises13, NewestFiles;
 var init_file_order = __esm({
   "src/main/mcp/tools/file-order.ts"() {
     "use strict";
-    import_node_fs22 = __toESM(require("node:fs"), 1);
-    import_promises9 = require("node:timers/promises");
+    import_node_fs25 = __toESM(require("node:fs"), 1);
+    import_promises13 = require("node:timers/promises");
     init_fs_shared();
     NewestFiles = class {
       constructor(limit) {
@@ -18337,12 +18381,12 @@ var init_file_order = __esm({
 // src/main/mcp/tools/search-read-counter.ts
 async function searchBytesRead(pid, signal) {
   if (process.platform === "linux") {
-    const data = await (0, import_promises10.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
+    const data = await (0, import_promises14.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
     return Number(/^rchar:\s*(\d+)/m.exec(data)?.[1]);
   }
   const root = process.env.SystemRoot;
   if (process.platform !== "win32" || !root || !Number.isSafeInteger(pid) || pid <= 0) return NaN;
-  const exe = import_node_path26.default.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const exe = import_node_path28.default.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const command = `(Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId=${pid}' -Property ReadTransferCount).ReadTransferCount`;
   return new Promise((resolve2) => {
     (0, import_node_child_process8.execFile)(
@@ -18353,13 +18397,13 @@ async function searchBytesRead(pid, signal) {
     );
   });
 }
-var import_node_child_process8, import_promises10, import_node_path26;
+var import_node_child_process8, import_promises14, import_node_path28;
 var init_search_read_counter = __esm({
   "src/main/mcp/tools/search-read-counter.ts"() {
     "use strict";
     import_node_child_process8 = require("node:child_process");
-    import_promises10 = require("node:fs/promises");
-    import_node_path26 = __toESM(require("node:path"), 1);
+    import_promises14 = require("node:fs/promises");
+    import_node_path28 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -18411,19 +18455,19 @@ function searchDirectories(signal, onProgress, skip2) {
       };
       if (typeof options === "function") {
         if (skipped) queueMicrotask(() => options(null, []));
-        else import_node_fs23.default.readdir(dir, done(options));
+        else import_node_fs26.default.readdir(dir, done(options));
       } else if (callback) {
         if (skipped) queueMicrotask(() => callback(null, []));
-        else import_node_fs23.default.readdir(dir, options, done(callback));
+        else import_node_fs26.default.readdir(dir, options, done(callback));
       }
     }
   };
 }
-var import_node_fs23;
+var import_node_fs26;
 var init_search_progress = __esm({
   "src/main/mcp/tools/search-progress.ts"() {
     "use strict";
-    import_node_fs23 = __toESM(require("node:fs"), 1);
+    import_node_fs26 = __toESM(require("node:fs"), 1);
     init_search_read_counter();
   }
 });
@@ -18631,23 +18675,23 @@ var init_rg_glob = __esm({
 function checkSearchRoot(root) {
   if (process.platform === "win32") return;
   try {
-    const stat2 = import_node_fs24.default.statSync(root, { throwIfNoEntry: false });
+    const stat2 = import_node_fs27.default.statSync(root, { throwIfNoEntry: false });
     if (stat2?.isFIFO()) throw new SearchFifo(root);
     if (!stat2?.isDirectory()) return;
     for (const name of [".ignore", ".rgignore", ".gitignore"]) {
-      const file = import_node_path27.default.join(root, name);
-      if (import_node_fs24.default.statSync(file, { throwIfNoEntry: false })?.isFIFO()) throw new SearchFifo(file);
+      const file = import_node_path29.default.join(root, name);
+      if (import_node_fs27.default.statSync(file, { throwIfNoEntry: false })?.isFIFO()) throw new SearchFifo(file);
     }
   } catch (error) {
     if (error instanceof SearchFifo) throw error;
   }
 }
-var import_node_fs24, import_node_path27, SearchFifo;
+var import_node_fs27, import_node_path29, SearchFifo;
 var init_search_fifo = __esm({
   "src/main/mcp/tools/local-search/search-fifo.ts"() {
     "use strict";
-    import_node_fs24 = __toESM(require("node:fs"), 1);
-    import_node_path27 = __toESM(require("node:path"), 1);
+    import_node_fs27 = __toESM(require("node:fs"), 1);
+    import_node_path29 = __toESM(require("node:path"), 1);
     SearchFifo = class extends Error {
       constructor(file) {
         super(`Cannot search a FIFO without waiting for a writer: ${file}`);
@@ -18661,7 +18705,7 @@ function defaultBudget(now = performance.now()) {
   return { entries: 4e3, bytes: 4 * 1024 * 1024, deadline: now + (process.platform === "win32" ? 25 : 6) };
 }
 function skipWalk(key2, now) {
-  const prefix = key2.endsWith(import_node_path28.default.sep) ? key2 : key2 + import_node_path28.default.sep;
+  const prefix = key2.endsWith(import_node_path30.default.sep) ? key2 : key2 + import_node_path30.default.sep;
   for (const [known, hint] of hints) {
     if (hint.until <= now) {
       if (!hint.retryMs || now - hint.until >= MAX_RETRY_MS) hints.delete(known);
@@ -18684,7 +18728,7 @@ function rememberLimit(key2, now, error, quick) {
   hints.set(key2, { until: now + (retryMs || SIZE_TTL_MS), retryMs });
   if (hints.size > HINT_LIMIT) hints.delete(hints.keys().next().value);
 }
-function joinShown(base, name, sep = import_node_path28.default.sep) {
+function joinShown(base, name, sep = import_node_path30.default.sep) {
   return base.endsWith(sep) || base.endsWith("/") ? base + name : base + sep + name;
 }
 function checkTime(deadline) {
@@ -18703,7 +18747,7 @@ function boundedDirectory(dir, remaining, deadline) {
   const list = [];
   const bufferSize = Math.min(DIRECTORY_BATCH, remaining + 1);
   try {
-    const handle = import_node_fs25.default.opendirSync(dir, { bufferSize });
+    const handle = import_node_fs28.default.opendirSync(dir, { bufferSize });
     try {
       for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
         if (list.length >= remaining) throw new WalkBudgetExceeded("entries");
@@ -18753,12 +18797,12 @@ function walk(root, budget, visitor) {
     throw err;
   }
 }
-var import_node_fs25, import_node_path28, WalkAbort, WalkBudgetExceeded, SIZE_TTL_MS, NORMAL_RETRY_MS, MAX_RETRY_MS, HINT_LIMIT, hints, DIRECTORY_BATCH, supplementary;
+var import_node_fs28, import_node_path30, WalkAbort, WalkBudgetExceeded, SIZE_TTL_MS, NORMAL_RETRY_MS, MAX_RETRY_MS, HINT_LIMIT, hints, DIRECTORY_BATCH, supplementary;
 var init_walk = __esm({
   "src/main/mcp/tools/local-search/walk.ts"() {
     "use strict";
-    import_node_fs25 = __toESM(require("node:fs"), 1);
-    import_node_path28 = __toESM(require("node:path"), 1);
+    import_node_fs28 = __toESM(require("node:fs"), 1);
+    import_node_path30 = __toESM(require("node:path"), 1);
     WalkAbort = class extends Error {
     };
     WalkBudgetExceeded = class extends WalkAbort {
@@ -18782,14 +18826,14 @@ var init_walk = __esm({
 function readWithinBudget(file, remaining, scratch) {
   let fd;
   try {
-    fd = import_node_fs26.default.openSync(file, READ_FLAGS);
-    const stat2 = import_node_fs26.default.fstatSync(fd);
+    fd = import_node_fs29.default.openSync(file, READ_FLAGS);
+    const stat2 = import_node_fs29.default.fstatSync(fd);
     if (!stat2.isFile()) throw new WalkAbort();
     if (stat2.size > remaining) throw new WalkBudgetExceeded("bytes");
     const buffer = scratch && stat2.size < scratch.length ? scratch.subarray(0, stat2.size + 1) : Buffer.allocUnsafe(stat2.size + 1);
     let length = 0;
     while (length < buffer.length) {
-      const n = import_node_fs26.default.readSync(fd, buffer, length, buffer.length - length, null);
+      const n = import_node_fs29.default.readSync(fd, buffer, length, buffer.length - length, null);
       if (!n) return { bytes: buffer.subarray(0, length), mtime: stat2.mtimeMs };
       length += n;
     }
@@ -18799,15 +18843,15 @@ function readWithinBudget(file, remaining, scratch) {
     if (error instanceof WalkAbort) throw error;
     throw new WalkAbort();
   } finally {
-    if (fd !== void 0) import_node_fs26.default.closeSync(fd);
+    if (fd !== void 0) import_node_fs29.default.closeSync(fd);
   }
 }
-var import_node_fs26;
+var import_node_fs29;
 var init_bounded_read = __esm({
   "src/main/mcp/tools/local-search/bounded-read.ts"() {
     "use strict";
     init_bounded_file();
-    import_node_fs26 = __toESM(require("node:fs"), 1);
+    import_node_fs29 = __toESM(require("node:fs"), 1);
     init_walk();
   }
 });
@@ -18839,7 +18883,7 @@ function parseIgnoreFile(text3) {
 }
 function configText(file) {
   try {
-    const stat2 = import_node_fs27.default.statSync(file, { throwIfNoEntry: false });
+    const stat2 = import_node_fs30.default.statSync(file, { throwIfNoEntry: false });
     if (!stat2) return null;
     if (stat2.isFIFO()) throw new SearchFifo(file);
     if (!stat2.isFile()) return void 0;
@@ -18861,23 +18905,23 @@ function dirRules(dir, useGit, names) {
       kinds.push(null);
       continue;
     }
-    const r = readRules(import_node_path29.default.join(dir, name));
+    const r = readRules(import_node_path31.default.join(dir, name));
     if (r === void 0) return void 0;
     kinds.push(r);
   }
   return { dir, kinds };
 }
 function exists(p) {
-  return import_node_fs27.default.existsSync(p);
+  return import_node_fs30.default.existsSync(p);
 }
 function globalExcludes() {
   const home = import_node_os11.default.homedir();
-  const xdg = process.env.XDG_CONFIG_HOME || import_node_path29.default.join(home, ".config");
-  for (const cfg of [import_node_path29.default.join(home, ".gitconfig"), import_node_path29.default.join(xdg, "git", "config")]) {
+  const xdg = process.env.XDG_CONFIG_HOME || import_node_path31.default.join(home, ".config");
+  for (const cfg of [import_node_path31.default.join(home, ".gitconfig"), import_node_path31.default.join(xdg, "git", "config")]) {
     const text3 = configText(cfg);
     if (text3 === void 0 || text3 && /excludesfile/i.test(text3)) return void 0;
   }
-  const rules = readRules(import_node_path29.default.join(xdg, "git", "ignore"));
+  const rules = readRules(import_node_path31.default.join(xdg, "git", "ignore"));
   if (rules === void 0) return void 0;
   return rules ?? [];
 }
@@ -18885,21 +18929,21 @@ function ignoreContext(root) {
   const chain = [];
   for (let d = root; ; ) {
     chain.push(d);
-    const up = import_node_path29.default.dirname(d);
+    const up = import_node_path31.default.dirname(d);
     if (up === d) break;
     d = up;
   }
-  const repoIdx = chain.findIndex((d) => exists(import_node_path29.default.join(d, ".git")));
+  const repoIdx = chain.findIndex((d) => exists(import_node_path31.default.join(d, ".git")));
   if (repoIdx !== -1) {
     try {
-      if (!import_node_fs27.default.statSync(import_node_path29.default.join(chain[repoIdx], ".git")).isDirectory()) return null;
+      if (!import_node_fs30.default.statSync(import_node_path31.default.join(chain[repoIdx], ".git")).isDirectory()) return null;
     } catch {
       return null;
     }
   }
   const useGit = repoIdx !== -1;
   for (const d of chain.slice(useGit ? repoIdx + 1 : 1)) {
-    if (KINDS.some((k) => exists(import_node_path29.default.join(d, k)))) return null;
+    if (KINDS.some((k) => exists(import_node_path31.default.join(d, k)))) return null;
   }
   const global2 = useGit ? globalExcludes() : [];
   if (global2 === void 0) return null;
@@ -18912,7 +18956,7 @@ function ignoreContext(root) {
   let exclude = null;
   if (useGit) {
     const repo = chain[repoIdx];
-    const rules = readRules(import_node_path29.default.join(repo, ".git", "info", "exclude"));
+    const rules = readRules(import_node_path31.default.join(repo, ".git", "info", "exclude"));
     if (rules === void 0) return null;
     if (rules && rules.length) exclude = { dir: repo, rules };
   }
@@ -18920,13 +18964,13 @@ function ignoreContext(root) {
 }
 function cwdRel(abs) {
   const cwd = process.cwd();
-  const prefix = cwd.endsWith(import_node_path29.default.sep) ? cwd : cwd + import_node_path29.default.sep;
+  const prefix = cwd.endsWith(import_node_path31.default.sep) ? cwd : cwd + import_node_path31.default.sep;
   const under = abs.startsWith(prefix);
   if (!under && abs.toLowerCase().startsWith(prefix.toLowerCase())) throw new WalkAbort();
-  return (under ? abs.slice(prefix.length) : abs).split(import_node_path29.default.sep).join("/");
+  return (under ? abs.slice(prefix.length) : abs).split(import_node_path31.default.sep).join("/");
 }
 function relTo(dir, abs) {
-  return import_node_path29.default.relative(dir, abs).split(import_node_path29.default.sep).join("/");
+  return import_node_path31.default.relative(dir, abs).split(import_node_path31.default.sep).join("/");
 }
 function ignoreVerdict(chain, ctx, abs, isDir) {
   for (let k = 0; k < KINDS.length; k++) {
@@ -18940,13 +18984,13 @@ function ignoreVerdict(chain, ctx, abs, isDir) {
   const exclude = ctx.exclude ? matchRules(ctx.exclude.rules, relTo(ctx.exclude.dir, abs), isDir) : null;
   return exclude ?? (ctx.global.length ? matchRules(ctx.global, cwdRel(abs), isDir) : null);
 }
-var import_node_fs27, import_node_os11, import_node_path29, import_node_buffer3, Overrides, KINDS;
+var import_node_fs30, import_node_os11, import_node_path31, import_node_buffer3, Overrides, KINDS;
 var init_rg_ignore = __esm({
   "src/main/mcp/tools/local-search/rg-ignore.ts"() {
     "use strict";
-    import_node_fs27 = __toESM(require("node:fs"), 1);
+    import_node_fs30 = __toESM(require("node:fs"), 1);
     import_node_os11 = __toESM(require("node:os"), 1);
-    import_node_path29 = __toESM(require("node:path"), 1);
+    import_node_path31 = __toESM(require("node:path"), 1);
     import_node_buffer3 = require("node:buffer");
     init_rg_glob();
     init_search_fifo();
@@ -18985,13 +19029,13 @@ var init_rg_ignore = __esm({
 function baseIsItsOwnRealPath(base) {
   if (process.platform === "win32") return true;
   try {
-    return import_node_fs28.default.realpathSync(base) === base;
+    return import_node_fs31.default.realpathSync(base) === base;
   } catch {
     return false;
   }
 }
 function localGlobFiles(q, budget = defaultBudget()) {
-  if (!import_node_path30.default.isAbsolute(q.base) || !baseIsItsOwnRealPath(q.base)) return null;
+  if (!import_node_path32.default.isAbsolute(q.base) || !baseIsItsOwnRealPath(q.base)) return null;
   const overrides = Overrides.compile([q.pattern, ...q.skipped.map((d) => `!${d}`)]);
   if (!overrides) return null;
   const files2 = [];
@@ -19005,12 +19049,12 @@ function localGlobFiles(q, budget = defaultBudget()) {
   if (!done) return null;
   return process.platform === "win32" ? files2.map((f) => f.replace(/\\/g, "/")) : files2;
 }
-var import_node_fs28, import_node_path30;
+var import_node_fs31, import_node_path32;
 var init_local_glob = __esm({
   "src/main/mcp/tools/local-search/local-glob.ts"() {
     "use strict";
-    import_node_fs28 = __toESM(require("node:fs"), 1);
-    import_node_path30 = __toESM(require("node:path"), 1);
+    import_node_fs31 = __toESM(require("node:fs"), 1);
+    import_node_path32 = __toESM(require("node:path"), 1);
     init_rg_ignore();
     init_walk();
   }
@@ -24850,7 +24894,7 @@ function globQuery(rawPattern, base, platform = process.platform) {
     let prefix = segments2.slice(0, i).join("/");
     if (prefix === "") prefix = "/";
     else if (/^[a-zA-Z]:$/.test(prefix)) prefix += "/";
-    base = import_node_path31.default.resolve(base, prefix);
+    base = import_node_path33.default.resolve(base, prefix);
     pattern = "/" + segments2.slice(i).join("/");
   }
   const named = `${base}/${pattern}`.replace(/\\/g, "/");
@@ -24956,7 +25000,7 @@ async function listGlob(q, limit = GLOB_LIST_LIMIT, signal, onProgress) {
     throw error;
   }
 }
-var import_node_stream, import_node_child_process9, import_node_path31, GLOB_TIMEOUT_MS, SKIPPED_DIRECTORIES, GLOB_CHARS2;
+var import_node_stream, import_node_child_process9, import_node_path33, GLOB_TIMEOUT_MS, SKIPPED_DIRECTORIES, GLOB_CHARS2;
 var init_glob_tool = __esm({
   "src/main/mcp/tools/glob-tool.ts"() {
     "use strict";
@@ -24964,7 +25008,7 @@ var init_glob_tool = __esm({
     import_node_stream = require("node:stream");
     init_search_progress();
     import_node_child_process9 = require("node:child_process");
-    import_node_path31 = __toESM(require("node:path"), 1);
+    import_node_path33 = __toESM(require("node:path"), 1);
     init_fs_shared();
     init_ripgrep_path();
     init_local_glob();
@@ -24978,8 +25022,8 @@ var init_glob_tool = __esm({
 
 // src/main/mcp/tools/grep-links.ts
 function inside(root, file) {
-  const relative = import_node_path32.default.relative(root, file);
-  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path32.default.sep) && !import_node_path32.default.isAbsolute(relative);
+  const relative = import_node_path34.default.relative(root, file);
+  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path34.default.sep) && !import_node_path34.default.isAbsolute(relative);
 }
 async function brokenSearchLinks(root, stderr, signal) {
   if (stderr.length > 8192) return 0;
@@ -24988,12 +25032,12 @@ async function brokenSearchLinks(root, stderr, signal) {
   for (const line of lines) {
     signal?.throwIfAborted();
     const file = /^(?:rg: )?(.+): .+ \(os error (?:2|3)\)$/.exec(line)?.[1];
-    if (!file || !import_node_path32.default.isAbsolute(file) || !inside(root, file)) return 0;
+    if (!file || !import_node_path34.default.isAbsolute(file) || !inside(root, file)) return 0;
     try {
-      const target = import_node_path32.default.resolve(import_node_path32.default.dirname(file), await import_promises11.default.readlink(file));
+      const target = import_node_path34.default.resolve(import_node_path34.default.dirname(file), await import_promises15.default.readlink(file));
       if (!inside(root, target)) return 0;
       try {
-        await import_promises11.default.lstat(target);
+        await import_promises15.default.lstat(target);
         return 0;
       } catch (err) {
         if (err.code !== "ENOENT") return 0;
@@ -25005,12 +25049,12 @@ async function brokenSearchLinks(root, stderr, signal) {
   signal?.throwIfAborted();
   return lines.length;
 }
-var import_promises11, import_node_path32;
+var import_promises15, import_node_path34;
 var init_grep_links = __esm({
   "src/main/mcp/tools/grep-links.ts"() {
     "use strict";
-    import_promises11 = __toESM(require("node:fs/promises"), 1);
-    import_node_path32 = __toESM(require("node:path"), 1);
+    import_promises15 = __toESM(require("node:fs/promises"), 1);
+    import_node_path34 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -25165,7 +25209,7 @@ async function grepPage(stdout, partial, options, signal) {
   let inspected = 0;
   for (const line of lines) {
     if (++inspected % (deniedLine ? 256 : 8192) === 0) {
-      await (0, import_promises12.setImmediate)();
+      await (0, import_promises16.setImmediate)();
       signal?.throwIfAborted();
     }
     if (deniedLine?.(line)) continue;
@@ -25174,11 +25218,11 @@ async function grepPage(stdout, partial, options, signal) {
   }
   return { page, available: available2 };
 }
-var import_promises12;
+var import_promises16;
 var init_grep_records = __esm({
   "src/main/mcp/tools/grep-records.ts"() {
     "use strict";
-    import_promises12 = require("node:timers/promises");
+    import_promises16 = require("node:timers/promises");
     init_file_order();
   }
 });
@@ -25387,7 +25431,7 @@ function excludedDirectory(pattern) {
 }
 function excludedSubtrees(globs) {
   if (!globs.length || process.env.RIPGREP_CONFIG_PATH) return [];
-  const cwdParts = process.cwd().toLowerCase().split(import_node_path33.default.sep);
+  const cwdParts = process.cwd().toLowerCase().split(import_node_path35.default.sep);
   const names = [];
   for (let i = globs.length - 1; i >= 0; i--) {
     const glob = globs[i];
@@ -25397,11 +25441,11 @@ function excludedSubtrees(globs) {
   }
   return names.reverse();
 }
-var import_node_path33;
+var import_node_path35;
 var init_grep_globs = __esm({
   "src/main/mcp/tools/grep-globs.ts"() {
     "use strict";
-    import_node_path33 = __toESM(require("node:path"), 1);
+    import_node_path35 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -25459,7 +25503,7 @@ function searchFile(o, re, file, withName, search) {
   }
 }
 function localGrep(o, budget = defaultBudget()) {
-  if (!supported(o) || !import_node_path34.default.isAbsolute(o.searchPath)) return null;
+  if (!supported(o) || !import_node_path36.default.isAbsolute(o.searchPath)) return null;
   if (needsLinearRegex(o.pattern)) return null;
   const re = lineMatcher(o.pattern, o.caseInsensitive);
   if (!re) return null;
@@ -25467,7 +25511,7 @@ function localGrep(o, budget = defaultBudget()) {
   if (!overrides) return null;
   let stat2;
   try {
-    stat2 = import_node_fs29.default.lstatSync(o.searchPath);
+    stat2 = import_node_fs32.default.lstatSync(o.searchPath);
   } catch {
     return null;
   }
@@ -25522,7 +25566,7 @@ function localGrep(o, budget = defaultBudget()) {
       },
       leave: () => void chain.pop(),
       dir: (abs) => {
-        if (skipDirs.length && skipDirs.includes(import_node_path34.default.basename(abs))) return false;
+        if (skipDirs.length && skipDirs.includes(import_node_path36.default.basename(abs))) return false;
         const ov = overrides.verdict(cwdRel(abs), true);
         if (ov) return ov === "whitelist";
         return ignoreVerdict(chain, ctx, abs, true) !== "ignore";
@@ -25541,12 +25585,12 @@ function localGrep(o, budget = defaultBudget()) {
     throw err;
   }
 }
-var import_node_fs29, import_node_path34, import_node_buffer4;
+var import_node_fs32, import_node_path36, import_node_buffer4;
 var init_local_grep = __esm({
   "src/main/mcp/tools/local-search/local-grep.ts"() {
     "use strict";
-    import_node_fs29 = __toESM(require("node:fs"), 1);
-    import_node_path34 = __toESM(require("node:path"), 1);
+    import_node_fs32 = __toESM(require("node:fs"), 1);
+    import_node_path36 = __toESM(require("node:path"), 1);
     import_node_buffer4 = require("node:buffer");
     init_file_order();
     init_grep_globs();
@@ -25595,11 +25639,11 @@ function rankSmallTree(regex, root, limit, globs, expired, denied) {
     route: JSON.stringify(globs),
     dir: (file) => {
       check();
-      return !skip2.has(import_node_path35.default.basename(file));
+      return !skip2.has(import_node_path37.default.basename(file));
     },
     file: (file) => {
       check();
-      if (VCS_DIRECTORIES.includes(import_node_path35.default.basename(file)) || denied?.(file)) return;
+      if (VCS_DIRECTORIES.includes(import_node_path37.default.basename(file)) || denied?.(file)) return;
       budget.bytes -= rank(file, budget.bytes);
     }
   });
@@ -25615,7 +25659,7 @@ function literalSlices(regex, newest, expired, probeMs) {
     if (slow) return false;
     let start = performance.now();
     if (start >= nextYield) {
-      await (0, import_promises13.setImmediate)();
+      await (0, import_promises17.setImmediate)();
       start = performance.now();
       nextYield = start + 1;
     }
@@ -25630,12 +25674,12 @@ function literalSlices(regex, newest, expired, probeMs) {
     }
   };
 }
-var import_promises13, import_node_path35, SLICE_BYTES;
+var import_promises17, import_node_path37, SLICE_BYTES;
 var init_grep_fallback_small = __esm({
   "src/main/mcp/tools/grep-fallback-small.ts"() {
     "use strict";
-    import_promises13 = require("node:timers/promises");
-    import_node_path35 = __toESM(require("node:path"), 1);
+    import_promises17 = require("node:timers/promises");
+    import_node_path37 = __toESM(require("node:path"), 1);
     init_fs_shared();
     init_grep_globs();
     init_file_order();
@@ -25658,7 +25702,7 @@ function orderedFilter(globs, root) {
     const firstPattern = parts.findIndex((part) => !/^[\p{L}\p{M}\p{N}_. -]+$/u.test(part));
     return { prefix: parts.slice(0, firstPattern < 0 ? parts.length : firstPattern).join("/"), literal: firstPattern < 0 };
   });
-  const narrow = prefixes.every(({ prefix }) => prefix !== "") && import_node_path36.default.resolve(root) === process.cwd();
+  const narrow = prefixes.every(({ prefix }) => prefix !== "") && import_node_path38.default.resolve(root) === process.cwd();
   const rules = globs.map((glob) => {
     const parsed = parseRgGlobLine(glob);
     if (parsed && parsed !== "skip") {
@@ -25677,7 +25721,7 @@ function orderedFilter(globs, root) {
       relative = cwdRel(file);
     } catch (error) {
       if (!(error instanceof WalkAbort)) throw error;
-      relative = import_node_path36.default.relative(root, file).split(import_node_path36.default.sep).join("/");
+      relative = import_node_path38.default.relative(root, file).split(import_node_path38.default.sep).join("/");
     }
     if (directory && narrow && !prefixes.some(
       ({ prefix, literal }) => prefix.startsWith(relative + "/") || !literal && (relative === prefix || relative.startsWith(prefix + "/"))
@@ -25685,11 +25729,11 @@ function orderedFilter(globs, root) {
     return rules.find((rule) => rule.matches(relative, directory))?.include ?? directory;
   };
 }
-var import_node_path36, import_micromatch;
+var import_node_path38, import_micromatch;
 var init_grep_fallback_globs = __esm({
   "src/main/mcp/tools/grep-fallback-globs.ts"() {
     "use strict";
-    import_node_path36 = __toESM(require("node:path"), 1);
+    import_node_path38 = __toESM(require("node:path"), 1);
     import_micromatch = __toESM(require_micromatch(), 1);
     init_rg_ignore();
     init_rg_glob();
@@ -25756,7 +25800,7 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
   let handle;
   try {
     signal?.throwIfAborted();
-    handle = await import_promises14.default.open(file, READ_FLAGS);
+    handle = await import_promises18.default.open(file, READ_FLAGS);
     const stat2 = await handle.stat();
     if (!stat2.isFile() || stat2.size > MAX_READ_BYTES) return null;
     const lines = [];
@@ -25793,12 +25837,12 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
     await handle?.close();
   }
 }
-var import_promises14, import_node_string_decoder4;
+var import_promises18, import_node_string_decoder4;
 var init_grep_fallback_file = __esm({
   "src/main/mcp/tools/grep-fallback-file.ts"() {
     "use strict";
     init_bounded_file();
-    import_promises14 = __toESM(require("node:fs/promises"), 1);
+    import_promises18 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder4 = require("node:string_decoder");
     init_fs_shared();
     init_rg_regex();
@@ -25829,8 +25873,8 @@ function fallbackEntries(searchPath, globs, singleFile, ordered, signal, onProgr
     dot: true,
     onlyFiles: true,
     fs: searchDirectories(signal, onProgress, (dir) => {
-      const relative = import_node_path37.default.relative(searchPath, dir);
-      return relative.split(import_node_path37.default.sep).some((part) => skippedDirs.has(part)) || relative !== "" && ordered !== null && !ordered(import_node_path37.default.normalize(dir), true);
+      const relative = import_node_path39.default.relative(searchPath, dir);
+      return relative.split(import_node_path39.default.sep).some((part) => skippedDirs.has(part)) || relative !== "" && ordered !== null && !ordered(import_node_path39.default.normalize(dir), true);
     }),
     followSymbolicLinks: false,
     suppressErrors: true,
@@ -25880,7 +25924,7 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
     for await (const entry of stream) {
       search.throwIfAborted();
       if (!newest && limit > 0 && results.length >= limit) break;
-      const file = singleFile ? searchPath : import_node_path37.default.normalize(entry);
+      const file = singleFile ? searchPath : import_node_path39.default.normalize(entry);
       if (denied?.(file) || ordered && !ordered(file, false)) continue;
       onProgress?.();
       if (newest) {
@@ -25918,12 +25962,12 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
   signal?.throwIfAborted();
   return { results: newest ? newest.paths() : results, timedOut: expired() };
 }
-var import_node_path37, import_node_stream2, import_fast_glob, READ_AHEAD;
+var import_node_path39, import_node_stream2, import_fast_glob, READ_AHEAD;
 var init_grep_fallback_walk = __esm({
   "src/main/mcp/tools/grep-fallback-walk.ts"() {
     "use strict";
     init_search_progress();
-    import_node_path37 = __toESM(require("node:path"), 1);
+    import_node_path39 = __toESM(require("node:path"), 1);
     import_node_stream2 = require("node:stream");
     import_fast_glob = __toESM(require_out4(), 1);
     init_grep_fallback_small();
@@ -26088,7 +26132,7 @@ async function grepFallback(o, denied, signal) {
   }
   let isFile2 = false;
   try {
-    isFile2 = (await import_promises15.default.stat(o.searchPath)).isFile();
+    isFile2 = (await import_promises19.default.stat(o.searchPath)).isFile();
   } catch {
     return errorResult(`Path does not exist: ${o.searchPath}`);
   }
@@ -26108,7 +26152,7 @@ function deniedLineFilter(o, denied) {
     let known = files2.get(p);
     if (known === void 0) {
       try {
-        known = import_node_fs30.default.statSync(p).isFile();
+        known = import_node_fs33.default.statSync(p).isFile();
       } catch {
         known = false;
       }
@@ -26155,15 +26199,15 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
   return textResult((output || "No matches found.") + suffix + notice);
 }
-var import_node_fs30, import_promises15, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
+var import_node_fs33, import_promises19, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
 var init_grep_tool = __esm({
   "src/main/mcp/tools/grep-tool.ts"() {
     "use strict";
     init_file_tool_contract();
-    import_node_fs30 = __toESM(require("node:fs"), 1);
+    import_node_fs33 = __toESM(require("node:fs"), 1);
     init_file_input();
     init_grep_links();
-    import_promises15 = __toESM(require("node:fs/promises"), 1);
+    import_promises19 = __toESM(require("node:fs/promises"), 1);
     init_search_paths();
     init_grep_ripgrep();
     init_grep_records();
@@ -26189,7 +26233,7 @@ function readStat(file) {
   if (existing) return existing;
   const stat2 = Promise.resolve().then(() => {
     queuedStats.delete(file);
-    return import_promises16.default.stat(file);
+    return import_promises20.default.stat(file);
   });
   queuedStats.set(file, stat2);
   return stat2;
@@ -26204,7 +26248,7 @@ async function readFile3(input, context2) {
     return errorResult("byte_offset and byte_limit require a bridge-media:// attachment");
   if (isBlockedDevicePath(filePath)) return errorResult(`Refusing to read blocking device path: ${filePath}`);
   return withFileAccess(filePath, "read", context2?.signal, async () => {
-    const ext = import_node_path38.default.extname(filePath).toLowerCase();
+    const ext = import_node_path40.default.extname(filePath).toLowerCase();
     if (ext === ".pdf") {
       return errorResult(
         "PDF reading is not supported by this Read tool. Use the Bash tool with `pdftotext` or similar to extract PDF text."
@@ -26300,7 +26344,7 @@ async function editFile(input, context2) {
   return withFileAccess(filePath, "write", context2?.signal, async () => {
     let stat2;
     try {
-      stat2 = await import_promises16.default.stat(filePath);
+      stat2 = await import_promises20.default.stat(filePath);
     } catch (err) {
       if (err?.code === "ENOENT" && oldString === "") {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
@@ -26331,7 +26375,7 @@ async function globSearch(input, context2) {
     return errorResult("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
   }
   try {
-    if (!(await import_promises16.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
+    if (!(await import_promises20.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
   } catch (err) {
     return fsError(err, query.base);
   }
@@ -26341,7 +26385,7 @@ async function globSearch(input, context2) {
     const files2 = denied ? listed.filter((file) => !denied(file)) : listed;
     const sorted = await newestPaths(files2, GLOB_SHOWN, context2?.signal, context2?.onProgress);
     const display = searchPathDisplay(input.relative_paths === true ? context2?.cwd : void 0);
-    const shown = sorted.map((p) => display(import_node_path38.default.normalize(p)));
+    const shown = sorted.map((p) => display(import_node_path40.default.normalize(p)));
     const suffix = capped ? "\n[Listing incomplete. Only the newest visible files from the scanned portion are shown. Narrow the pattern or path.]" : files2.length > GLOB_SHOWN ? `
 (Showing the ${GLOB_SHOWN} most recently modified of ${files2.length} matching files. Use a more specific pattern or path for the rest.)` : "";
     return textResult((shown.join("\n") || "No files found") + suffix);
@@ -26349,13 +26393,13 @@ async function globSearch(input, context2) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
 }
-var import_promises16, import_node_path38, queuedStats, GLOB_SHOWN;
+var import_promises20, import_node_path40, queuedStats, GLOB_SHOWN;
 var init_file_system = __esm({
   "src/main/mcp/tools/file-system.ts"() {
     "use strict";
     init_file_tool_contract();
-    import_promises16 = __toESM(require("node:fs/promises"), 1);
-    import_node_path38 = __toESM(require("node:path"), 1);
+    import_promises20 = __toESM(require("node:fs/promises"), 1);
+    import_node_path40 = __toESM(require("node:path"), 1);
     init_notebook();
     init_file_read_cache();
     init_read_format();
@@ -43750,7 +43794,7 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   let bytes = 0;
   let first = true;
   for (const { value: value2, dense } of blocks(article(source))) {
-    if (!first) await (0, import_promises17.setImmediate)();
+    if (!first) await (0, import_promises21.setImmediate)();
     first = false;
     signal?.throwIfAborted();
     let text3;
@@ -43780,11 +43824,11 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   }
   return result;
 }
-var import_promises17, entities, grouped, breaks, empty;
+var import_promises21, entities, grouped, breaks, empty;
 var init_web_html = __esm({
   "src/main/mcp/tools/web-html.ts"() {
     "use strict";
-    import_promises17 = require("node:timers/promises");
+    import_promises21 = require("node:timers/promises");
     entities = {
       amp: "&",
       lt: "<",
@@ -43857,7 +43901,7 @@ async function resolvesToPrivate(hostname, signal) {
     signal.addEventListener("abort", stop, { once: true });
   });
   try {
-    const addrs = await Promise.race([(0, import_promises18.lookup)(host, { all: true }), aborted]);
+    const addrs = await Promise.race([(0, import_promises22.lookup)(host, { all: true }), aborted]);
     return !addrs.length || addrs.some((a) => a.family === 4 ? ipv4IsPrivate(a.address) : ipv6IsPrivate(a.address));
   } finally {
     signal.removeEventListener("abort", stop);
@@ -43874,17 +43918,17 @@ function isLikelyIntranetHost(hostname) {
   if (!hostname.includes(".")) return true;
   return /\.(local|internal|lan|corp|home|intranet)$/.test(hostname);
 }
-var import_promises18, import_node_net;
+var import_promises22, import_node_net;
 var init_web_address = __esm({
   "src/main/mcp/tools/web-address.ts"() {
     "use strict";
-    import_promises18 = require("node:dns/promises");
+    import_promises22 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
   }
 });
 
 // src/main/mcp/tools/web.ts
-function transportFailure2(error) {
+function transportFailure(error) {
   const codes = {
     ENOTFOUND: "DNS lookup failed",
     EAI_AGAIN: "DNS lookup failed",
@@ -44030,7 +44074,7 @@ ${content}`
     );
   } catch (err) {
     if (context2?.signal?.aborted) return errorResult("Interrupted by user");
-    const transport = transportFailure2(err);
+    const transport = transportFailure(err);
     if (transport) return errorResult(`Failed to fetch ${url}: ${transport}`);
     const msg = err instanceof Error ? err.message : String(err);
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") || msg.includes("timeout")) {
@@ -44062,43 +44106,43 @@ async function runGitLocal(args, cwd, timeout = 3e4) {
   return stdout.replace(/\r?\n$/, "");
 }
 async function getGitRoot(cwd) {
-  if (!cwd || !import_node_path39.default.isAbsolute(cwd)) throw new Error("A project directory is required");
+  if (!cwd || !import_node_path41.default.isAbsolute(cwd)) throw new Error("A project directory is required");
   const root = await runGitLocal(["rev-parse", "--show-toplevel"], cwd, 5e3);
-  if (!import_node_path39.default.isAbsolute(root)) throw new Error("Not inside a git repository.");
-  return import_node_path39.default.resolve(root);
+  if (!import_node_path41.default.isAbsolute(root)) throw new Error("Not inside a git repository.");
+  return import_node_path41.default.resolve(root);
 }
 async function checkDirectory(dir, create = false) {
   if (create) {
     try {
-      await import_promises19.default.mkdir(dir);
+      await import_promises23.default.mkdir(dir);
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
     }
   }
-  const stat2 = await import_promises19.default.lstat(dir);
+  const stat2 = await import_promises23.default.lstat(dir);
   if (stat2.isSymbolicLink() || !stat2.isDirectory()) throw new Error("Expected an ordinary worktree directory");
 }
 async function worktreesDirectory(root, create) {
-  const base = import_node_path39.default.join(root, ".claude");
+  const base = import_node_path41.default.join(root, ".claude");
   await checkDirectory(base, create);
-  const dir = import_node_path39.default.join(base, "worktrees");
+  const dir = import_node_path41.default.join(base, "worktrees");
   await checkDirectory(dir, create);
   return dir;
 }
 async function exitWorktree(input, context2) {
-  if (typeof input.path !== "string" || !import_node_path39.default.isAbsolute(input.path) || input.path.split(/[\\/]/).includes("..")) {
+  if (typeof input.path !== "string" || !import_node_path41.default.isAbsolute(input.path) || input.path.split(/[\\/]/).includes("..")) {
     return errorResult("An absolute worktree path is required");
   }
   if (input.force !== void 0 && typeof input.force !== "boolean") return errorResult("force must be a boolean");
-  const target = import_node_path39.default.resolve(input.path);
-  if (!validName.test(import_node_path39.default.basename(target))) return errorResult("Invalid worktree name");
+  const target = import_node_path41.default.resolve(input.path);
+  if (!validName.test(import_node_path41.default.basename(target))) return errorResult("Invalid worktree name");
   try {
     const root = await getGitRoot(context2?.cwd);
     const dir = await worktreesDirectory(root, false);
-    if (import_node_path39.default.relative(dir, import_node_path39.default.dirname(target)) !== "") return errorResult("Expected a worktree under .claude/worktrees");
+    if (import_node_path41.default.relative(dir, import_node_path41.default.dirname(target)) !== "") return errorResult("Expected a worktree under .claude/worktrees");
     await checkDirectory(target);
     context2?.signal?.throwIfAborted();
-    const expected = "worktree/" + import_node_path39.default.basename(target);
+    const expected = "worktree/" + import_node_path41.default.basename(target);
     const wrongBranch = "Worktree is not on the branch created by EnterWorktree";
     if (input.force === true) {
       const ref2 = await runGitLocal(["symbolic-ref", "--quiet", "HEAD"], target, 5e3);
@@ -44128,16 +44172,16 @@ async function exitWorktree(input, context2) {
   }
 }
 async function enterWorktree(input, context2) {
-  const name = input.name === void 0 ? `worktree-${import_node_crypto7.default.randomBytes(4).toString("hex")}` : input.name;
+  const name = input.name === void 0 ? `worktree-${import_node_crypto10.default.randomBytes(4).toString("hex")}` : input.name;
   if (typeof name !== "string" || !validName.test(name)) {
     return errorResult("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
   try {
     const gitRoot = await getGitRoot(context2?.cwd);
     const worktreesDir = await worktreesDirectory(gitRoot, true);
-    const worktreePath = import_node_path39.default.join(worktreesDir, name);
+    const worktreePath = import_node_path41.default.join(worktreesDir, name);
     try {
-      await import_promises19.default.lstat(worktreePath);
+      await import_promises23.default.lstat(worktreePath);
       return errorResult("Worktree already exists at " + worktreePath);
     } catch (err) {
       if (err.code !== "ENOENT") throw err;
@@ -44156,17 +44200,17 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util2, import_node_child_process11, import_node_path39, import_promises19, import_node_crypto7, git, validName;
+var import_node_util3, import_node_child_process11, import_node_path41, import_promises23, import_node_crypto10, git, validName;
 var init_git = __esm({
   "src/main/mcp/tools/git.ts"() {
     "use strict";
-    import_node_util2 = require("node:util");
+    import_node_util3 = require("node:util");
     import_node_child_process11 = require("node:child_process");
-    import_node_path39 = __toESM(require("node:path"), 1);
-    import_promises19 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto7 = __toESM(require("node:crypto"), 1);
+    import_node_path41 = __toESM(require("node:path"), 1);
+    import_promises23 = __toESM(require("node:fs/promises"), 1);
+    import_node_crypto10 = __toESM(require("node:crypto"), 1);
     init_tool_result();
-    git = (0, import_node_util2.promisify)(import_node_child_process11.execFile);
+    git = (0, import_node_util3.promisify)(import_node_child_process11.execFile);
     validName = /^[a-zA-Z0-9_-]+$/;
   }
 });
@@ -44366,50 +44410,6 @@ var init_ui_tools = __esm({
   }
 });
 
-// ../server/src/shared/todos.ts
-function parseTodos(input) {
-  if (!Array.isArray(input)) return "todos must be an array";
-  const seen = /* @__PURE__ */ new Set();
-  const items = [];
-  for (const [index, value2] of input.entries()) {
-    if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || typeof value2.content !== "string" || !TODO_STATUSES.includes(value2.status) || value2.activeForm !== void 0 && typeof value2.activeForm !== "string") {
-      return `Invalid todos[${index}]: expected content, status (${TODO_STATUSES.join(", ")}) and optional activeForm`;
-    }
-    const { taskId } = value2;
-    if (taskId !== void 0) {
-      if (typeof taskId !== "string" || !TODO_ID.test(taskId) || seen.has(taskId))
-        return `Invalid todos[${index}].taskId: expected a unique ID of 1\u2013128 letters, digits, dots, underscores or hyphens`;
-      seen.add(taskId);
-    }
-    items.push({
-      ...taskId === void 0 ? {} : { taskId },
-      content: value2.content,
-      status: value2.status,
-      activeForm: value2.activeForm
-    });
-  }
-  return items;
-}
-var TODO_ID;
-var init_todos = __esm({
-  "../server/src/shared/todos.ts"() {
-    "use strict";
-    init_client_tools();
-    TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
-  }
-});
-
-// ../webview/shared/todos.ts
-function serializeTodos(items) {
-  return items.length ? JSON.stringify(items, null, 2) : void 0;
-}
-var init_todos2 = __esm({
-  "../webview/shared/todos.ts"() {
-    "use strict";
-    init_todos();
-  }
-});
-
 // src/main/mcp/tools/notifications.ts
 async function pushNotification(input, context2) {
   const message = typeof input.message === "string" ? input.message : "";
@@ -44510,32 +44510,32 @@ var init_preview = __esm({
 });
 
 // ../server/src/shared/local-metadata.ts
-var import_node_fs31, import_promises20, import_promises21, localTypes, LocalMetadata;
+var import_node_fs34, import_promises24, import_promises25, localTypes, LocalMetadata;
 var init_local_metadata = __esm({
   "../server/src/shared/local-metadata.ts"() {
     "use strict";
-    import_node_fs31 = require("node:fs");
-    import_promises20 = __toESM(require("node:fs/promises"), 1);
-    import_promises21 = require("node:timers/promises");
+    import_node_fs34 = require("node:fs");
+    import_promises24 = __toESM(require("node:fs/promises"), 1);
+    import_promises25 = require("node:timers/promises");
     localTypes = /* @__PURE__ */ new Set([61267, 1481003842, 2435016766, 16914836, 2035054128]);
     LocalMetadata = class {
       local = false;
       until = 0;
       async enableLocal(root) {
         if (process.platform !== "linux") return;
-        const info = await import_promises20.default.statfs(root, { bigint: true }).catch(() => null);
+        const info = await import_promises24.default.statfs(root, { bigint: true }).catch(() => null);
         this.local = !!info && localTypes.has(Number(info.type));
       }
       async beginBatch() {
         if (!this.local) return;
-        await (0, import_promises21.setImmediate)();
+        await (0, import_promises25.setImmediate)();
         this.until = performance.now() + 1;
       }
       async stat(file, bigint) {
         const start = performance.now();
-        if (!this.local || start >= this.until) return import_promises20.default.lstat(file, { bigint });
+        if (!this.local || start >= this.until) return import_promises24.default.lstat(file, { bigint });
         try {
-          return (0, import_node_fs31.lstatSync)(file, { bigint });
+          return (0, import_node_fs34.lstatSync)(file, { bigint });
         } finally {
           if (performance.now() - start >= 1) this.local = false;
         }
@@ -44549,11 +44549,11 @@ function rememberLeaf(location, revision2) {
   if (singleSkillLeaves.size >= MAX_LEAVES) singleSkillLeaves.delete(singleSkillLeaves.keys().next().value);
   singleSkillLeaves.set(location, revision2);
 }
-var import_node_fs32, singleSkillLeaves, MAX_LEAVES, SkillMetadata;
+var import_node_fs35, singleSkillLeaves, MAX_LEAVES, SkillMetadata;
 var init_skill_metadata = __esm({
   "src/main/mcp/tools/skill-metadata.ts"() {
     "use strict";
-    import_node_fs32 = require("node:fs");
+    import_node_fs35 = require("node:fs");
     init_bounded_file();
     init_file_read_cache();
     init_local_metadata();
@@ -44573,7 +44573,7 @@ var init_skill_metadata = __esm({
         const start = performance.now();
         if (!this.local || start >= this.until) return false;
         try {
-          const handle = (0, import_node_fs32.opendirSync)(dir, { bufferSize: 2 });
+          const handle = (0, import_node_fs35.opendirSync)(dir, { bufferSize: 2 });
           try {
             const entry = handle.readSync();
             return entry?.name === "SKILL.md" && entry.isFile() && !handle.readSync();
@@ -44593,13 +44593,13 @@ var init_skill_metadata = __esm({
         if (!this.local || stat2.size > 8192 || start >= this.until) return readSnapshot(file, stat2, true);
         let fd;
         try {
-          fd = (0, import_node_fs32.openSync)(file, READ_NOFOLLOW);
+          fd = (0, import_node_fs35.openSync)(file, READ_NOFOLLOW);
           const bytes = Buffer.allocUnsafe(stat2.size + 1);
-          const length = (0, import_node_fs32.readSync)(fd, bytes, 0, bytes.length, 0);
-          if (length !== stat2.size || !sameRevision(stat2, (0, import_node_fs32.fstatSync)(fd))) throw new Error("Skill changed during scan");
+          const length = (0, import_node_fs35.readSync)(fd, bytes, 0, bytes.length, 0);
+          if (length !== stat2.size || !sameRevision(stat2, (0, import_node_fs35.fstatSync)(fd))) throw new Error("Skill changed during scan");
           return bytes.subarray(0, length);
         } finally {
-          if (fd !== void 0) (0, import_node_fs32.closeSync)(fd);
+          if (fd !== void 0) (0, import_node_fs35.closeSync)(fd);
           if (performance.now() - start >= 1) this.local = false;
         }
       };
@@ -44609,12 +44609,12 @@ var init_skill_metadata = __esm({
 
 // src/main/mcp/tools/workspace-skills.ts
 function contained(root, target) {
-  const rel = import_node_path40.default.relative(root, target);
-  return !import_node_path40.default.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + import_node_path40.default.sep);
+  const rel = import_node_path42.default.relative(root, target);
+  return !import_node_path42.default.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + import_node_path42.default.sep);
 }
 async function skillFiles(root, refs, recursive, metadata, budget, context2) {
   context2?.signal?.throwIfAborted();
-  const realRoot2 = await import_promises22.default.realpath(root).catch(() => null);
+  const realRoot2 = await import_promises26.default.realpath(root).catch(() => null);
   if (!realRoot2) return [];
   const files2 = /* @__PURE__ */ new Set();
   const visited = /* @__PURE__ */ new Set();
@@ -44644,11 +44644,11 @@ async function skillFiles(root, refs, recursive, metadata, budget, context2) {
       if (!stat2?.isDirectory()) return;
       revision2 = [stat2.dev, stat2.ino, stat2.size, stat2.ctimeNs, stat2.mtimeNs].join(":");
       if (metadata.hasSingleSkill(location, revision2)) {
-        if (takeEntry()) files2.add(import_node_path40.default.join(location, "SKILL.md"));
+        if (takeEntry()) files2.add(import_node_path42.default.join(location, "SKILL.md"));
         return;
       }
     }
-    const dir = await import_promises22.default.opendir(location).catch(() => null);
+    const dir = await import_promises26.default.opendir(location).catch(() => null);
     if (!dir) return;
     const leaves = [];
     async function flush() {
@@ -44662,7 +44662,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context2) {
       if (!takeEntry()) return;
       count++;
       canonical = entry.isFile() && entry.name === "SKILL.md";
-      const child = import_node_path40.default.join(location, entry.name);
+      const child = import_node_path42.default.join(location, entry.name);
       if (entry.isFile() && entry.name.toLowerCase() === "skill.md") files2.add(child);
       if (entry.isDirectory() && (recursive || depth === 0) && !skipComponentDirectory(entry.name)) {
         if (recursive) await visit(child, depth + 1);
@@ -44681,12 +44681,12 @@ async function skillFiles(root, refs, recursive, metadata, budget, context2) {
       budget.incomplete = true;
       break;
     }
-    const location = import_node_path40.default.resolve(root, ref2);
+    const location = import_node_path42.default.resolve(root, ref2);
     if (!contained(root, location)) continue;
-    const real = await import_promises22.default.realpath(location).catch(() => null);
+    const real = await import_promises26.default.realpath(location).catch(() => null);
     if (!real || !contained(realRoot2, real)) continue;
-    const stat2 = await import_promises22.default.lstat(location).catch(() => null);
-    if (stat2?.isFile() && import_node_path40.default.basename(location).toLowerCase() === "skill.md") files2.add(location);
+    const stat2 = await import_promises26.default.lstat(location).catch(() => null);
+    if (stat2?.isFile() && import_node_path42.default.basename(location).toLowerCase() === "skill.md") files2.add(location);
     if (stat2?.isDirectory()) {
       if (!recursive) await metadata.enableLocal(location);
       await visit(location, 0);
@@ -44714,7 +44714,7 @@ function parseSummary(file, cached3) {
   if (front === null && /^---/.test(text3)) return null;
   const meta = (front ? import_yaml2.default.parse(front) : {}) ?? {};
   if (typeof meta !== "object" || Array.isArray(meta)) return null;
-  const name = typeof meta.name === "string" && meta.name.trim() ? meta.name : import_node_path40.default.basename(import_node_path40.default.dirname(file));
+  const name = typeof meta.name === "string" && meta.name.trim() ? meta.name : import_node_path42.default.basename(import_node_path42.default.dirname(file));
   const requiresNativeRuntime = ["hooks", "allowed-tools", "disallowed-tools", "context", "agent", "paths", "shell", "model", "effort"];
   if (requiresNativeRuntime.some((k) => k in meta) || /!`|^\s*```!/m.test(text3)) return { name };
   const disable = meta["disable-model-invocation"] ?? meta.disableModelInvocation;
@@ -44741,7 +44741,7 @@ async function listWorkspaceSkills(input, context2) {
       await metadata.beginBatch();
       signal?.throwIfAborted();
       const entries2 = await Promise.all(files2.slice(i, i + width).map((file) => {
-        const directory = namespace + import_node_path40.default.basename(import_node_path40.default.dirname(file));
+        const directory = namespace + import_node_path42.default.basename(import_node_path42.default.dirname(file));
         if (claimedDirectories.has(directory)) return null;
         claimedDirectories.add(directory);
         return describeSkill(file, source, metadata).catch(() => null);
@@ -44771,12 +44771,12 @@ async function listWorkspaceSkills(input, context2) {
   signal?.throwIfAborted();
   return textResult(JSON.stringify({ skills: [...skills.values()], incomplete: budget.incomplete }));
 }
-var import_promises22, import_node_path40, import_node_os12, import_yaml2, MAX_DEPTH3, MAX_ENTRIES, summaries;
+var import_promises26, import_node_path42, import_node_os12, import_yaml2, MAX_DEPTH3, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
   "src/main/mcp/tools/workspace-skills.ts"() {
     "use strict";
-    import_promises22 = __toESM(require("node:fs/promises"), 1);
-    import_node_path40 = __toESM(require("node:path"), 1);
+    import_promises26 = __toESM(require("node:fs/promises"), 1);
+    import_node_path42 = __toESM(require("node:path"), 1);
     import_node_os12 = __toESM(require("node:os"), 1);
     import_yaml2 = __toESM(require_dist(), 1);
     init_scan();
@@ -44817,12 +44817,12 @@ var init_search_tools = __esm({
 });
 
 // src/main/plugin-lsp-documents.ts
-var import_promises23, import_node_crypto8, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
+var import_promises27, import_node_crypto11, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "src/main/plugin-lsp-documents.ts"() {
     "use strict";
-    import_promises23 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto8 = require("node:crypto");
+    import_promises27 = __toESM(require("node:fs/promises"), 1);
+    import_node_crypto11 = require("node:crypto");
     init_bounded_file();
     LARGE_DOCUMENT = 32 * 1024;
     LSP_MAX_OPEN_DOCUMENTS = 64;
@@ -44876,7 +44876,7 @@ var init_plugin_lsp_documents = __esm({
       }
       async readFile(file, uri, signal, reuse = true) {
         signal?.throwIfAborted();
-        const handle = await import_promises23.default.open(file, READ_FLAGS);
+        const handle = await import_promises27.default.open(file, READ_FLAGS);
         let stamp;
         try {
           const stat2 = await handle.stat({ bigint: true });
@@ -44894,7 +44894,7 @@ var init_plugin_lsp_documents = __esm({
       sync(uri, content, languageId) {
         const out = [];
         const length = content.length;
-        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto8.createHash)("sha256").update(content).digest("hex") : content;
+        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto11.createHash)("sha256").update(content).digest("hex") : content;
         const previous = this.docs.get(uri);
         if (previous) this.docs.delete(uri);
         if (!previous) {
@@ -44973,12 +44973,12 @@ var init_plugin_lsp_documents = __esm({
 
 // src/main/plugin-lsp-config.ts
 function isInside2(root, candidate) {
-  const rel = import_node_path41.default.relative(import_node_path41.default.resolve(root), import_node_path41.default.resolve(candidate));
-  return rel === "" || rel !== ".." && !rel.startsWith(".." + import_node_path41.default.sep) && !import_node_path41.default.isAbsolute(rel);
+  const rel = import_node_path43.default.relative(import_node_path43.default.resolve(root), import_node_path43.default.resolve(candidate));
+  return rel === "" || rel !== ".." && !rel.startsWith(".." + import_node_path43.default.sep) && !import_node_path43.default.isAbsolute(rel);
 }
 function readJson(filePath) {
   try {
-    return JSON.parse(import_node_fs33.default.readFileSync(filePath, "utf-8"));
+    return JSON.parse(import_node_fs36.default.readFileSync(filePath, "utf-8"));
   } catch {
     return null;
   }
@@ -44994,12 +44994,12 @@ async function discoverPluginLspConfigs() {
   for (const plugin of await listEnabledInstalledPlugins()) {
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
     const rawMap = {};
-    collectConfigMap(rawMap, readJson(import_node_path41.default.join(plugin.installPath, ".lsp.json")));
+    collectConfigMap(rawMap, readJson(import_node_path43.default.join(plugin.installPath, ".lsp.json")));
     const declared = manifest.lspServers;
     const declarations = Array.isArray(declared) ? declared : declared === void 0 ? [] : [declared];
     for (const item of declarations) {
       if (typeof item === "string") {
-        const resolved = import_node_path41.default.resolve(plugin.installPath, item);
+        const resolved = import_node_path43.default.resolve(plugin.installPath, item);
         if (isInside2(plugin.installPath, resolved)) collectConfigMap(rawMap, readJson(resolved));
       } else {
         collectConfigMap(rawMap, item);
@@ -45010,7 +45010,7 @@ async function discoverPluginLspConfigs() {
       const config = raw;
       if (typeof config.command !== "string" || !config.command.trim()) continue;
       if (!config.extensionToLanguage || typeof config.extensionToLanguage !== "object" || Array.isArray(config.extensionToLanguage)) continue;
-      const subst = (value2, project = "${CLAUDE_PROJECT_DIR}") => substituteUserConfig(value2, options).replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, plugin.installPath).replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, import_node_path41.default.join(import_node_os13.default.homedir(), ".claude", "plugins", "data", plugin.key.replace(/[^a-zA-Z0-9\-_]/g, "-"))).replace(/\$\{CLAUDE_PROJECT_DIR\}/g, project).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) => name === "CLAUDE_PROJECT_DIR" ? match : process.env[name] ?? "");
+      const subst = (value2, project = "${CLAUDE_PROJECT_DIR}") => substituteUserConfig(value2, options).replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, plugin.installPath).replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, import_node_path43.default.join(import_node_os13.default.homedir(), ".claude", "plugins", "data", plugin.key.replace(/[^a-zA-Z0-9\-_]/g, "-"))).replace(/\$\{CLAUDE_PROJECT_DIR\}/g, project).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) => name === "CLAUDE_PROJECT_DIR" ? match : process.env[name] ?? "");
       const env4 = {};
       for (const [key2, value2] of Object.entries(config.env ?? {})) if (typeof value2 === "string") env4[key2] = subst(value2);
       for (const [key2, value2] of Object.entries(options)) env4[`CLAUDE_PLUGIN_OPTION_${key2.toUpperCase()}`] = String(value2);
@@ -45046,13 +45046,13 @@ function matchLspLanguage(extensionToLanguage, file) {
   }
   return null;
 }
-var import_node_fs33, import_node_os13, import_node_path41;
+var import_node_fs36, import_node_os13, import_node_path43;
 var init_plugin_lsp_config = __esm({
   "src/main/plugin-lsp-config.ts"() {
     "use strict";
-    import_node_fs33 = __toESM(require("node:fs"), 1);
+    import_node_fs36 = __toESM(require("node:fs"), 1);
     import_node_os13 = __toESM(require("node:os"), 1);
-    import_node_path41 = __toESM(require("node:path"), 1);
+    import_node_path43 = __toESM(require("node:path"), 1);
     init_plugin_helpers();
   }
 });
@@ -45201,7 +45201,7 @@ var init_plugin_lsp_requests = __esm({
 // src/main/plugin-lsp-command.ts
 function isFile(file) {
   try {
-    return import_node_fs34.default.statSync(file).isFile();
+    return import_node_fs37.default.statSync(file).isFile();
   } catch {
     return false;
   }
@@ -45218,34 +45218,34 @@ function lspCommandExists(command, env4, cwd, platform = process.platform) {
   const candidates = (base) => extensions.flatMap((ext) => [base + ext, base + ext.toLowerCase()]);
   const separators = windows ? /[\\/]/ : /\//;
   if (separators.test(command))
-    return candidates(import_node_path42.default.resolve(cwd, command)).some(isFile);
+    return candidates(import_node_path44.default.resolve(cwd, command)).some(isFile);
   const dirs = (variable(env4, "PATH") ?? "").split(windows ? ";" : ":").filter(Boolean);
   if (windows) dirs.unshift(cwd);
-  return dirs.some((dir) => candidates(import_node_path42.default.join(dir, command)).some(isFile));
+  return dirs.some((dir) => candidates(import_node_path44.default.join(dir, command)).some(isFile));
 }
-var import_node_fs34, import_node_path42;
+var import_node_fs37, import_node_path44;
 var init_plugin_lsp_command = __esm({
   "src/main/plugin-lsp-command.ts"() {
     "use strict";
-    import_node_fs34 = __toESM(require("node:fs"), 1);
-    import_node_path42 = __toESM(require("node:path"), 1);
+    import_node_fs37 = __toESM(require("node:fs"), 1);
+    import_node_path44 = __toESM(require("node:path"), 1);
   }
 });
 
 // src/main/plugin-lsp-process.ts
 function fileUri(filePath) {
-  return (0, import_node_url.pathToFileURL)(import_node_path43.default.resolve(filePath)).href;
+  return (0, import_node_url.pathToFileURL)(import_node_path45.default.resolve(filePath)).href;
 }
-var import_node_child_process12, import_node_fs35, import_node_os14, import_node_path43, import_node_url, LspProcess;
+var import_node_child_process12, import_node_fs38, import_node_os14, import_node_path45, import_node_url, LspProcess;
 var init_plugin_lsp_process = __esm({
   "src/main/plugin-lsp-process.ts"() {
     "use strict";
     init_plugin_lsp_frames();
     init_plugin_lsp_requests();
     import_node_child_process12 = require("node:child_process");
-    import_node_fs35 = __toESM(require("node:fs"), 1);
+    import_node_fs38 = __toESM(require("node:fs"), 1);
     import_node_os14 = __toESM(require("node:os"), 1);
-    import_node_path43 = __toESM(require("node:path"), 1);
+    import_node_path45 = __toESM(require("node:path"), 1);
     import_node_url = require("node:url");
     init_plugin_lsp_documents();
     init_plugin_lsp_command();
@@ -45317,21 +45317,21 @@ var init_plugin_lsp_process = __esm({
           }
           this.child = null;
         }
-        const dataDir = import_node_path43.default.join(import_node_os14.default.homedir(), ".claude", "plugins", "data", this.config.pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
-        import_node_fs35.default.mkdirSync(dataDir, { recursive: true });
+        const dataDir = import_node_path45.default.join(import_node_os14.default.homedir(), ".claude", "plugins", "data", this.config.pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
+        import_node_fs38.default.mkdirSync(dataDir, { recursive: true });
         let cwd = this.projectRoot;
         if (this.config.workspaceFolder) {
-          const requested = import_node_path43.default.resolve(this.projectRoot, this.substitute(this.config.workspaceFolder));
+          const requested = import_node_path45.default.resolve(this.projectRoot, this.substitute(this.config.workspaceFolder));
           if (isInside2(this.projectRoot, requested)) cwd = requested;
         }
-        const pluginBin = import_node_path43.default.join(this.config.pluginRoot, "bin");
+        const pluginBin = import_node_path45.default.join(this.config.pluginRoot, "bin");
         const env4 = {
           ...process.env,
           ...Object.fromEntries(Object.entries(this.config.env).map(([k, v]) => [k, this.substitute(v)])),
           CLAUDE_PLUGIN_ROOT: this.config.pluginRoot,
           CLAUDE_PLUGIN_DATA: dataDir,
           CLAUDE_PROJECT_DIR: this.projectRoot,
-          PATH: [import_node_fs35.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path43.default.delimiter)
+          PATH: [import_node_fs38.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path45.default.delimiter)
         };
         this.error = void 0;
         const command = this.substitute(this.config.command);
@@ -45376,7 +45376,7 @@ var init_plugin_lsp_process = __esm({
         await this.requests.send("initialize", {
           processId: process.pid,
           rootUri,
-          workspaceFolders: [{ uri: rootUri, name: import_node_path43.default.basename(this.projectRoot) }],
+          workspaceFolders: [{ uri: rootUri, name: import_node_path45.default.basename(this.projectRoot) }],
           capabilities: {
             workspace: { workspaceFolders: true, configuration: true },
             textDocument: {
@@ -45446,7 +45446,7 @@ var init_plugin_lsp_process = __esm({
             result = items.map(() => this.config.settings ?? null);
           } else if (message.method === "workspace/workspaceFolders") {
             const uri = fileUri(this.projectRoot);
-            result = [{ uri, name: import_node_path43.default.basename(this.projectRoot) }];
+            result = [{ uri, name: import_node_path45.default.basename(this.projectRoot) }];
           } else if (message.method === "workspace/applyEdit") {
             result = { applied: false, failureReason: "Plugin LSP edits are not applied automatically by the bridge" };
           }
@@ -45492,18 +45492,18 @@ var init_plugin_lsp_process = __esm({
 function setPluginLspProjectResolver(resolver) {
   resolveProject = resolver;
 }
-var import_node_path44, resolveProject, PluginLspManager, pluginLspManager;
+var import_node_path46, resolveProject, PluginLspManager, pluginLspManager;
 var init_plugin_lsp = __esm({
   "src/main/plugin-lsp.ts"() {
     "use strict";
-    import_node_path44 = __toESM(require("node:path"), 1);
+    import_node_path46 = __toESM(require("node:path"), 1);
     init_plugin_lsp_documents();
     init_plugin_lsp_config();
     init_plugin_lsp_process();
     init_plugin_lsp_frames();
     init_plugin_lsp_config();
     init_plugin_lsp_documents();
-    resolveProject = (_tabId, file) => import_node_path44.default.dirname(file);
+    resolveProject = (_tabId, file) => import_node_path46.default.dirname(file);
     PluginLspManager = class {
       definitions = [];
       instances = /* @__PURE__ */ new Map();
@@ -45550,12 +45550,12 @@ var init_plugin_lsp = __esm({
         signal?.throwIfAborted();
         if (this.definitions.length === 0) await this.refresh();
         signal?.throwIfAborted();
-        const projectRoot = resolveProject(tabId, file) ?? import_node_path44.default.dirname(file);
+        const projectRoot = resolveProject(tabId, file) ?? import_node_path46.default.dirname(file);
         const errors = [];
         for (const config of this.definitions) {
           const languageId = matchLspLanguage(config.extensionToLanguage, file);
           if (!languageId) continue;
-          const instanceKey = `${config.id}::${import_node_path44.default.resolve(projectRoot)}`;
+          const instanceKey = `${config.id}::${import_node_path46.default.resolve(projectRoot)}`;
           if (tabId && !this.ownInstance(tabId, instanceKey)) return void 0;
           let process2 = this.instances.get(instanceKey);
           if (!process2) {
@@ -45629,7 +45629,7 @@ var init_plugin_lsp = __esm({
 function requireAbsolutePath(input, key2 = "file") {
   const raw = input[key2];
   if (typeof raw !== "string" || !raw) return null;
-  return import_path7.default.isAbsolute(raw) ? raw : null;
+  return import_path9.default.isAbsolute(raw) ? raw : null;
 }
 function positionOf({ line = 0, character = 0 }) {
   if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 0 || typeof character !== "number" || !Number.isSafeInteger(character) || character < 0) return null;
@@ -45803,11 +45803,11 @@ async function lspReferences(input, context2) {
   ], context2?.signal);
   return queryResult(result, `No references found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
 }
-var import_path7, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
+var import_path9, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
   "src/main/mcp/tools/lsp.ts"() {
     "use strict";
-    import_path7 = __toESM(require("path"), 1);
+    import_path9 = __toESM(require("path"), 1);
     vscode3 = __toESM(require("vscode"), 1);
     init_plugin_lsp();
     init_tool_result();
@@ -49107,401 +49107,88 @@ init_host_compat();
 var import_path10 = __toESM(require("path"), 1);
 var import_crypto3 = require("crypto");
 
-// ../webview/shared/resume-not-found.ts
-var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
-
-// src/main/sync/sync-client.ts
-var import_fs5 = __toESM(require("fs"), 1);
-var import_path5 = __toESM(require("path"), 1);
-var import_os4 = __toESM(require("os"), 1);
-
-// src/main/sync/sync-publication.ts
-init_publication_budget();
-
-// ../server/src/shared/sync-namespace.ts
-var import_node_crypto3 = require("node:crypto");
-function tokenHash(token) {
-  return (0, import_node_crypto3.createHash)("sha256").update(token).digest("hex").slice(0, 16);
-}
-
-// src/main/sync/home-sync.ts
-var import_node_fs11 = __toESM(require("node:fs"), 1);
-var import_node_path12 = __toESM(require("node:path"), 1);
-var HOME_SYNC_CATEGORIES = [
-  { id: "agents", label: "Agents" },
-  { id: "skills", label: "Skills" },
-  { id: "commands", label: "Commands" },
-  { id: "rules", label: "Rules" },
-  { id: "instructions", label: "CLAUDE.md and AGENTS.md" },
-  { id: "settings", label: "settings.json (hooks, permissions) and the project's .claude.json" },
-  { id: "plugins", label: "Plugins and their hooks" }
-];
-function fileHomeSyncStore(storageDir) {
-  const file = import_node_path12.default.join(storageDir, "home-sync.json");
-  const read3 = () => {
-    try {
-      const value2 = JSON.parse(import_node_fs11.default.readFileSync(file, "utf8"));
-      return value2 && typeof value2 === "object" ? value2 : {};
-    } catch {
-      return {};
-    }
-  };
-  return {
-    section: (key2) => read3()[key2],
-    setSection: (key2, value2) => {
-      import_node_fs11.default.mkdirSync(storageDir, { recursive: true });
-      import_node_fs11.default.writeFileSync(file, JSON.stringify({ ...read3(), [key2]: value2 }, null, 2));
-    }
-  };
-}
-var KEY = "homeSync";
-var IDS = new Set(HOME_SYNC_CATEGORIES.map((category) => category.id));
-var store = null;
-function bindHomeSyncStore(next) {
-  store = next;
-}
-function homeSyncSettings() {
-  const raw = store?.section(KEY) ?? {};
-  const off = Array.isArray(raw.off) ? raw.off.filter((id) => IDS.has(id)) : [];
-  return { enabled: raw.enabled !== false, off: [...new Set(off)], noticeShown: raw.noticeShown === true };
-}
-function saveHomeSyncSettings(next) {
-  store?.setSection(KEY, next);
-}
-function withoutDisabled(data, off) {
-  if (!off.length) return data;
-  const drop = new Set(off);
-  const out = { ...data };
-  if (drop.has("agents")) out.agents = {};
-  if (drop.has("skills")) out.skills = {};
-  if (drop.has("commands")) out.commands = {};
-  if (drop.has("rules")) out.rules = {};
-  if (drop.has("instructions")) {
-    delete out.claudeMd;
-    delete out.agentsMd;
-    delete out.dotClaudeMd;
-    delete out.dotAgentsMd;
+// ../server/src/shared/engine-capabilities.ts
+var CLAUDE = {
+  usageLines: "assistant",
+  transcript: "native",
+  transcriptSuccessors: true,
+  switchMarkers: "sidecar",
+  hookMark: null,
+  bareRenameRejected: false,
+  planDecisionsInTranscript: true,
+  autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: false,
+  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
+  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
+  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
+  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
+  // set_permission_mode is a control request of `claude -p` only.
+  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
+  network: {
+    trust: "node",
+    caEnv: ["NODE_EXTRA_CA_CERTS"],
+    proxyEnv: ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
+    loopbackNoProxy: false,
+    interception: true
   }
-  if (drop.has("settings")) {
-    delete out.settings;
-    delete out.claudeJson;
+};
+var CODEX = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  transcriptSuccessors: "unverified",
+  switchMarkers: "transcript",
+  hookMark: "codexToolHook",
+  bareRenameRejected: "unverified",
+  planDecisionsInTranscript: "unverified",
+  autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: true,
+  guardPickerFocus: false,
+  // Its modes (collaboration, workspace permission) are turn settings of the
+  // live thread, not this chat mode selector (session-ws.ts).
+  modeSwitchInPlace: false,
+  network: {
+    trust: "native",
+    caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
+    proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
+    loopbackNoProxy: true,
+    interception: false
   }
-  if (drop.has("plugins")) {
-    out.plugins = {};
-    out.toolHookPlugins = [];
+};
+var ANTIGRAVITY = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  // agy `/clear` starts an independent chat in the same settings directory.
+  transcriptSuccessors: false,
+  switchMarkers: "transcript",
+  hookMark: "antigravityHook",
+  // "Please provide a new name for the conversation."
+  bareRenameRejected: true,
+  planDecisionsInTranscript: "unverified",
+  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
+  autoAskStoredWithoutOrigin: true,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: true,
+  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
+  // serves only gateway plan approval so far.
+  modeSwitchInPlace: false,
+  network: {
+    trust: "native",
+    caEnv: ["AGY_CA_CERT"],
+    proxyEnv: ["HTTPS_PROXY", "https_proxy"],
+    loopbackNoProxy: false,
+    interception: false
   }
-  if (out.componentSources) {
-    out.componentSources = Object.fromEntries(
-      Object.entries(out.componentSources).filter(([file]) => !drop.has(file.split("/")[0] ?? ""))
-    );
-  }
-  return out;
+};
+var ENGINE_CAPABILITIES = {
+  claude: CLAUDE,
+  codex: CODEX,
+  antigravity: ANTIGRAVITY
+};
+function capabilitiesOf(engine) {
+  if (engine === void 0 || engine === null) return CLAUDE;
+  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
 }
-
-// src/main/sync/home-sync-notices.ts
-var REPEAT_MS = 10 * 6e4;
-var reported = /* @__PURE__ */ new Map();
-var bound = false;
-function setHomeSyncBound(value2) {
-  bound = value2;
-}
-function serverHost(base) {
-  try {
-    return new URL(base.replace(/^ws(s?):\/\//, "http$1://")).host;
-  } catch {
-    return base;
-  }
-}
-async function notices() {
-  const { humanWindow: humanWindow2 } = await Promise.resolve().then(() => (init_human_window(), human_window_exports));
-  return humanWindow2;
-}
-function explainHomeSyncOnce(base) {
-  const settings2 = homeSyncSettings();
-  if (settings2.noticeShown || !bound) return;
-  saveHomeSyncSettings({ ...settings2, noticeShown: true });
-  const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
-  const text3 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
-  void notices().then((window8) => window8.showInformationMessage(text3)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
-}
-function reportSyncFailure(base, error) {
-  if (!bound) return;
-  const now = Date.now();
-  for (const [text3, at] of reported) if (now - at >= REPEAT_MS) reported.delete(text3);
-  if (reported.has(error)) return;
-  reported.set(error, now);
-  void notices().then((window8) => window8.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
-  });
-}
-
-// src/main/sync/sync-publication.ts
-function syncTarget(serverUrl, token) {
-  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
-  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
-}
-var DEBOUNCE_MS = 6e4;
-var published = /* @__PURE__ */ new Map();
-var inFlight = /* @__PURE__ */ new Map();
-var queued = /* @__PURE__ */ new Set();
-var sweepAt = 0;
-function resetSyncTimers() {
-  published.clear();
-  sweepAt = 0;
-}
-function publishSync(target, request) {
-  const { collect, projectPath, force } = request;
-  const user2 = projectPath === void 0;
-  const url = target.base + (user2 ? "/user" : "/project");
-  const key2 = user2 ? url : `${url}\0${projectPath}`;
-  const previous = inFlight.get(key2);
-  if (previous && (!force || queued.has(key2))) return previous;
-  const upload = async () => {
-    queued.delete(key2);
-    const now = performance.now();
-    if (now >= sweepAt) {
-      for (const [id, time] of published) if (now - time >= DEBOUNCE_MS) published.delete(id);
-      sweepAt = now + DEBOUNCE_MS;
-    }
-    const last = published.get(key2);
-    if (!force && last !== void 0 && now - last < DEBOUNCE_MS) return { ok: true, skipped: true };
-    if (!homeSyncSettings().enabled) return kept(target, user2, key2, now);
-    published.delete(key2);
-    const budget = new PublicationBudget();
-    explainHomeSyncOnce(target.base);
-    const collected = await collect(budget);
-    const { enabled, off } = homeSyncSettings();
-    if (!enabled) return kept(target, user2, key2, now);
-    const data = withoutDisabled(collected, off);
-    const scope = user2 ? "User" : "Project";
-    try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
-        body: budget.serialize(data),
-        signal: AbortSignal.timeout(1e4)
-      });
-      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`);
-      published.set(key2, now);
-      return { ok: true };
-    } catch (err) {
-      return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
-  if (force) queued.add(key2);
-  const pending5 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
-  inFlight.set(key2, pending5);
-  return pending5.finally(() => {
-    if (inFlight.get(key2) === pending5) inFlight.delete(key2);
-  });
-}
-async function kept(target, user2, key2, now) {
-  if (!user2) return { ok: true, skipped: true };
-  const error = await removeSnapshots(target);
-  if (error) return failure(target, error);
-  published.set(key2, now);
-  return { ok: true, skipped: true };
-}
-async function removeSnapshots(target) {
-  try {
-    const response = await fetch(target.base, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${target.token}` },
-      signal: AbortSignal.timeout(1e4)
-    });
-    return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
-  } catch (error) {
-    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
-async function uploadsSettled() {
-  await Promise.allSettled([...inFlight.values()]);
-}
-function failure(target, error) {
-  console.log(`[sync] ${error}`);
-  reportSyncFailure(target.base, error);
-  return { ok: false, error };
-}
-
-// src/main/sync/sync-client.ts
-init_plugin_snapshot();
-init_component_walk();
-init_component_resources();
-init_component_limits();
-function annotateWithClientPath(content, absClientPath) {
-  const marker = "<!-- bridge-sync -->";
-  if (content.includes(marker)) return content;
-  const footer = [
-    "",
-    "",
-    "---",
-    marker,
-    `**Bridge sync note:** This file was synced from the user's machine. The original path is:`,
-    "",
-    "```",
-    absClientPath,
-    "```",
-    "",
-    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
-    ""
-  ].join("\n");
-  return content + footer;
-}
-async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
-  const result = {};
-  await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
-    if (entry.isDirectory()) {
-      const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
-      for (const cand of candidates) {
-        const mdPath = import_path5.default.join(full, cand);
-        try {
-          const stat2 = await import_fs5.default.promises.stat(mdPath);
-          if (!stat2.isFile() || stat2.size > 1e5) break;
-          const raw = await componentText(mdPath, stat2);
-          if (raw === void 0) break;
-          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
-          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
-          break;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
-      }
-      return;
-    }
-    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
-      try {
-        const stat2 = await import_fs5.default.promises.stat(full);
-        if (stat2.size > 1e5) return;
-        const raw = await componentText(full, stat2);
-        if (raw === void 0) return;
-        const relative = import_path5.default.relative(baseDir, full).split(import_path5.default.sep).join("/");
-        result[relative] = annotateWithClientPath(raw, full);
-        componentSources[prefix + relative] = full;
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-    }
-  });
-  const files2 = orderedFiles(result);
-  if (kind === "skills") await attachSkillResources(files2, componentSources, budget, prefix);
-  return files2;
-}
-async function safeReadFile(filePath) {
-  try {
-    return await import_fs5.default.promises.readFile(filePath, "utf-8");
-  } catch {
-    return void 0;
-  }
-}
-async function userData(budget) {
-  const claudeDir = import_path5.default.join(import_os4.default.homedir(), ".claude");
-  const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
-  const [skills, agents, commands8, plugins, settings2, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
-    localSkills,
-    readEntrypointMd(import_path5.default.join(claudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(claudeDir, "commands"), "commands", componentSources),
-    buildPluginSnapshots(void 0, budget, localSkills),
-    safeReadFile(import_path5.default.join(claudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(claudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(claudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(),
-    readEntrypointMd(import_path5.default.join(claudeDir, "rules"), "commands")
-  ]);
-  return {
-    skills,
-    rules,
-    agents,
-    commands: commands8,
-    plugins,
-    settings: settings2,
-    claudeMd,
-    agentsMd,
-    toolHookPlugins,
-    componentSources: orderedFiles(componentSources)
-  };
-}
-async function projectData(projectPath, budget) {
-  const dotClaudeDir = import_path5.default.join(projectPath, ".claude");
-  const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
-  const [
-    skills,
-    rules,
-    agents,
-    commands8,
-    settings2,
-    claudeMd,
-    dotClaudeMd,
-    claudeJson,
-    agentsMd,
-    dotAgentsMd,
-    toolHookPlugins,
-    plugins
-  ] = await Promise.all([
-    localSkills,
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "rules"), "commands"),
-    // rules: flat .md, treat like commands
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "commands"), "commands", componentSources),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(projectPath, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(projectPath, ".claude.json")),
-    safeReadFile(import_path5.default.join(projectPath, "AGENTS.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(projectPath),
-    buildPluginSnapshots(projectPath, budget, localSkills)
-  ]);
-  return {
-    componentSources: orderedFiles(componentSources),
-    skills,
-    rules,
-    agents,
-    commands: commands8,
-    settings: settings2,
-    claudeMd,
-    dotClaudeMd,
-    claudeJson,
-    agentsMd,
-    dotAgentsMd,
-    projectPath,
-    toolHookPlugins,
-    plugins
-  };
-}
-function syncUserData(serverUrl, token, options) {
-  return publishSync(syncTarget(serverUrl, token), { collect: userData, force: options?.force });
-}
-function syncProjectData(serverUrl, token, projectPath, options) {
-  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
-}
-async function refreshComponents(serverUrl, token, cwd) {
-  const uploads = [syncUserData(serverUrl, token, { force: true })];
-  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }));
-  for (const result of await Promise.all(uploads)) {
-    if (!result.ok) throw new Error(result.error ?? "Component publication failed");
-  }
-}
-
-// src/main/question-undelivered.ts
-var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-
-// node_modules/ws/wrapper.mjs
-var import_stream = __toESM(require_stream(), 1);
-var import_extension = __toESM(require_extension(), 1);
-var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
-var import_receiver = __toESM(require_receiver(), 1);
-var import_sender = __toESM(require_sender(), 1);
-var import_subprotocol = __toESM(require_subprotocol(), 1);
-var import_websocket = __toESM(require_websocket(), 1);
-var import_websocket_server = __toESM(require_websocket_server(), 1);
-var wrapper_default = import_websocket.default;
 
 // ../packages/client/transport/endpoint.ts
 function sessionEndpoint(serverUrl) {
@@ -50734,444 +50421,6 @@ var ConfigHandshake = class {
   }
 };
 
-// ../webview/shared/transport-failure.ts
-var labels = {
-  refused: "Connection refused. Check the Bridge address and port.",
-  reset: "The connection to Bridge was reset.",
-  timeout: "Bridge did not respond in time.",
-  dns: "The Bridge hostname could not be resolved.",
-  unreachable: "The Bridge network is unreachable.",
-  denied: "The connection to Bridge was denied.",
-  tls: "The secure connection to Bridge failed. Check the certificate.",
-  upgrade: "The endpoint did not accept a WebSocket connection.",
-  address: "Check the Bridge server URL.",
-  network: "The connection to Bridge failed."
-};
-function knownFailure(value2) {
-  return typeof value2 === "string" && Object.hasOwn(labels, value2) ? value2 : void 0;
-}
-function failureLabel(code) {
-  return labels[knownFailure(code) ?? "network"];
-}
-
-// src/main/ws/transport-error.ts
-function transportFailure(err) {
-  const { code, message } = err ?? {};
-  switch (code) {
-    case "ECONNREFUSED":
-      return "refused";
-    case "ECONNRESET":
-    case "EPIPE":
-      return "reset";
-    case "EAI_AGAIN":
-    case "ENOTFOUND":
-      return "dns";
-    case "EHOSTUNREACH":
-    case "ENETUNREACH":
-      return "unreachable";
-    case "ETIMEDOUT":
-      return "timeout";
-    case "EACCES":
-    case "EPERM":
-      return "denied";
-    case "ERR_INVALID_URL":
-      return "address";
-  }
-  if (typeof code === "string" && /^(ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|UNABLE_TO_GET_ISSUER_)/.test(code)) return "tls";
-  if (typeof message === "string") {
-    if (message === "Opening handshake has timed out") return "timeout";
-    if (/^Unexpected server response: (401|403)$/.test(message)) return "denied";
-    if (message.startsWith("Unexpected server response:")) return "upgrade";
-    if (message.startsWith("Invalid URL:") || message.startsWith("The URL's protocol")) return "address";
-  }
-  return "network";
-}
-function socketError(err) {
-  const transportFailureCode = transportFailure(err);
-  return { status: "error", transportFailure: transportFailureCode, error: failureLabel(transportFailureCode) };
-}
-
-// src/main/ws/session-socket.ts
-var import_node_http = require("node:http");
-var import_node_https = require("node:https");
-
-// src/main/ws/elicitation-relay.ts
-var import_node_crypto4 = require("node:crypto");
-
-// ../packages/elicitation-contract/index.ts
-var CLIENT_ELICITATION_VERSION = 1;
-var CLIENT_ELICITATION_FEATURE = "clientElicitation";
-var CLIENT_ELICITATION_REQUEST = "client-elicitation:request";
-var CLIENT_ELICITATION_CANCEL = "client-elicitation:cancel";
-var CLIENT_ELICITATION_ANSWER = "client-elicitation:answer";
-var LIMITS = {
-  id: 128,
-  serverName: 256,
-  message: 64 * 1024,
-  url: 8 * 1024,
-  elicitationId: 256,
-  schemaBytes: 256 * 1024
-};
-var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
-var text = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
-function identity(value2, type) {
-  if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
-  const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
-  if (!id) return { error: "missing or invalid id" };
-  if (value2.v !== CLIENT_ELICITATION_VERSION) return { error: "unsupported version " + String(value2.v), id };
-  return { id };
-}
-function httpUrl(value2) {
-  const candidate = text(value2, LIMITS.url);
-  if (!candidate) return void 0;
-  try {
-    const protocol = new URL(candidate).protocol;
-    return protocol === "http:" || protocol === "https:" ? candidate : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function schema(value2) {
-  if (value2 === void 0) return void 0;
-  if (!isRecord(value2)) return null;
-  try {
-    return JSON.stringify(value2).length <= LIMITS.schemaBytes ? value2 : null;
-  } catch {
-    return null;
-  }
-}
-function parseClientElicitationRequest(value2) {
-  const head2 = identity(value2, CLIENT_ELICITATION_REQUEST);
-  if ("error" in head2) return head2;
-  const msg = value2;
-  const { id } = head2;
-  const serverName = text(msg.serverName, LIMITS.serverName);
-  const message = text(msg.message, LIMITS.message);
-  if (!serverName) return { error: "missing or invalid serverName", id };
-  if (message === void 0) return { error: "missing or invalid message", id };
-  const elicitationId = msg.elicitationId === void 0 ? void 0 : text(msg.elicitationId, LIMITS.elicitationId);
-  if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
-  const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
-  const extra = elicitationId ? { elicitationId } : {};
-  if (msg.mode === "url") {
-    const url = httpUrl(msg.url);
-    return url ? { ...common, mode: "url", url, ...extra } : { error: "url mode needs an http or https url", id };
-  }
-  if (msg.mode !== "form") return { error: "unknown mode", id };
-  const requestedSchema = schema(msg.requestedSchema);
-  if (requestedSchema === null) return { error: "invalid requestedSchema", id };
-  return { ...common, mode: "form", ...requestedSchema ? { requestedSchema } : {}, ...extra };
-}
-var ACTIONS = /* @__PURE__ */ new Set(["accept", "decline", "cancel"]);
-function parseClientElicitationAnswer(value2) {
-  const head2 = identity(value2, CLIENT_ELICITATION_ANSWER);
-  if ("error" in head2) return head2;
-  const msg = value2;
-  if (!ACTIONS.has(msg.action)) return { error: "unknown action", id: head2.id };
-  if (msg.content !== void 0 && !isRecord(msg.content)) return { error: "invalid content", id: head2.id };
-  const action = msg.action;
-  const content = action === "accept" && isRecord(msg.content) ? { content: msg.content } : {};
-  return { type: CLIENT_ELICITATION_ANSWER, v: CLIENT_ELICITATION_VERSION, id: head2.id, action, ...content };
-}
-function advertisesClientElicitation(frame) {
-  return isRecord(frame) && frame[CLIENT_ELICITATION_FEATURE] === CLIENT_ELICITATION_VERSION;
-}
-
-// src/main/ws/elicitation-relay.ts
-var CANCEL = { action: "cancel" };
-var links = /* @__PURE__ */ new Map();
-var WATCHED = ['"type":"session:created"', '"type":"session:started"', '"type":"client-elicitation:answer"'];
-function settleAll(link) {
-  for (const finish of [...link.pending.values()]) finish(CANCEL);
-}
-function head(raw) {
-  const first = Array.isArray(raw) ? raw[0] : raw;
-  if (!first) return "";
-  const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
-  return bytes.subarray(0, 80).toString("latin1");
-}
-function receive(link, raw) {
-  const start = head(raw);
-  if (!WATCHED.some((marker) => start.includes(marker))) return;
-  let frame;
-  try {
-    frame = JSON.parse(Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString());
-  } catch {
-    return;
-  }
-  if (frame.type === "session:created" || frame.type === "session:started") {
-    link.supported = advertisesClientElicitation(frame);
-    const sessionId = typeof frame.sessionId === "string" ? frame.sessionId : void 0;
-    if (link.sessionId && sessionId !== link.sessionId) settleAll(link);
-    link.sessionId = sessionId;
-    return;
-  }
-  const answer = parseClientElicitationAnswer(frame);
-  if ("error" in answer) return;
-  link.pending.get(answer.id)?.(answer.content ? { action: answer.action, content: answer.content } : { action: answer.action });
-}
-function attachElicitationRelay(socket, tabId) {
-  for (const [id, link2] of links) {
-    if (id === tabId || link2.socket.readyState === wrapper_default.CLOSED) {
-      settleAll(link2);
-      links.delete(id);
-    }
-  }
-  const link = { socket, supported: false, pending: /* @__PURE__ */ new Map() };
-  links.set(tabId, link);
-  socket.on("message", (raw) => receive(link, raw));
-  socket.once("close", () => {
-    settleAll(link);
-    if (links.get(tabId) === link) links.delete(tabId);
-  });
-}
-function relayToTab(tabId, question, signal) {
-  const link = links.get(tabId);
-  if (!link?.supported || link.socket.readyState !== wrapper_default.OPEN || signal.aborted) return void 0;
-  const request = parseClientElicitationRequest({
-    ...question,
-    type: CLIENT_ELICITATION_REQUEST,
-    v: CLIENT_ELICITATION_VERSION,
-    id: (0, import_node_crypto4.randomUUID)()
-  });
-  if ("error" in request) return void 0;
-  try {
-    link.socket.send(JSON.stringify(request));
-  } catch {
-    return void 0;
-  }
-  return new Promise((resolve2) => {
-    const finish = (answer) => {
-      if (!link.pending.delete(request.id)) return;
-      signal.removeEventListener("abort", abort);
-      resolve2(answer);
-    };
-    const abort = () => {
-      if (!link.pending.has(request.id)) return;
-      if (link.socket.readyState === wrapper_default.OPEN) {
-        try {
-          link.socket.send(JSON.stringify({ type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id: request.id }));
-        } catch {
-        }
-      }
-      finish(CANCEL);
-    };
-    link.pending.set(request.id, finish);
-    signal.addEventListener("abort", abort, { once: true });
-  });
-}
-
-// src/main/ws/session-socket.ts
-var sessionSocket = (url, listener) => {
-  const socket = new wrapper_default(url, { handshakeTimeout: 2e4 });
-  socket.on("open", () => listener.open());
-  socket.on("message", (raw) => listener.message(raw));
-  socket.on("pong", () => listener.alive());
-  socket.on("ping", () => listener.alive());
-  socket.on("close", (code, reason) => listener.close(code, reason?.toString() || ""));
-  socket.on("error", (error) => listener.error(error));
-  const probeUrl = new URL(url);
-  probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
-  probeUrl.pathname = "/health";
-  probeUrl.search = "";
-  const probe2 = (probeUrl.protocol === "https:" ? import_node_https.get : import_node_http.get)(probeUrl, (response) => {
-    response.resume();
-    clearTimeout(deadline);
-  });
-  const deadline = setTimeout(() => {
-    probe2.destroy();
-    if (socket.readyState === wrapper_default.CONNECTING) socket.terminate();
-  }, 6e3);
-  deadline.unref();
-  probe2.on("error", () => {
-  });
-  const cleanup = () => {
-    clearTimeout(deadline);
-    probe2.destroy();
-  };
-  socket.once("open", cleanup);
-  socket.once("error", cleanup);
-  socket.once("close", cleanup);
-  return socket;
-};
-
-// src/main/ws/frame-identity.ts
-var FrameIdentity = class {
-  sessionId;
-  warned = /* @__PURE__ */ new Set();
-  accept(frame, state) {
-    if (this.sessionId !== state.sessionId) {
-      this.sessionId = state.sessionId;
-      this.warned.clear();
-    }
-    const reason = state.status !== "authenticated" ? "unauthenticated" : !frame.sessionId ? "missing sessionId" : frame.sessionId !== state.sessionId ? "sessionId mismatch" : void 0;
-    if (!reason) return true;
-    const key2 = `${frame.type}: ${reason}`;
-    if (!this.warned.has(key2)) {
-      this.warned.add(key2);
-      console.warn(`[Bridge protocol] Dropped ${key2}; check client/server compatibility`);
-    }
-    return false;
-  }
-};
-
-// src/main/ws/segment-index-cache.ts
-function mergeSegmentIndex(prev, index) {
-  if (!index || !prev) return index;
-  return {
-    ...prev.agentRows && { agentRows: prev.agentRows },
-    ...prev.childAgents && { childAgents: prev.childAgents },
-    ...index
-  };
-}
-
-// ../server/src/shared/permission-policy.ts
-var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
-var PERMISSION_OPTIONS = [
-  {
-    value: "ask",
-    icon: "fa-shield-halved",
-    name: "Manual",
-    description: "Use approval rules. Ask before tools that need approval."
-  },
-  {
-    value: "readOnly",
-    icon: "fa-book-open",
-    name: "Plan",
-    description: "Read and plan only. Block edits and commands."
-  },
-  {
-    value: "acceptEdits",
-    icon: "fa-code",
-    name: "Accept edits",
-    description: "Allow file edits. Ask before commands that need approval."
-  },
-  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
-  {
-    value: "bypassPermissions",
-    icon: "fa-shield-halved",
-    name: "Bypass permissions",
-    description: "Run tools without engine or Bridge approval questions."
-  }
-];
-var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
-function permissionSelection(value2) {
-  const legacy = workspacePermission(value2);
-  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
-  if (!value2 || typeof value2 !== "object") return;
-  const record2 = value2;
-  const workspace3 = workspacePermission(record2.workspace);
-  if (!workspace3 || record2.origin !== "manual" && record2.origin !== "default") return;
-  return {
-    workspace: workspace3,
-    engine: workspacePermission(record2.engine),
-    origin: record2.origin,
-    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
-      beforePlan: {
-        workspace: workspacePermission(record2.beforePlan.workspace),
-        engine: workspacePermission(record2.beforePlan.engine)
-      }
-    } : {}
-  };
-}
-function workspacePermission(value2) {
-  if (value2 === "default" || value2 === "auto") return "ask";
-  if (value2 === "plan") return "readOnly";
-  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
-}
-function nativePermission(policy, gateway) {
-  if (policy === "ask") return "default";
-  if (policy === "readOnly") return "plan";
-  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
-  return policy;
-}
-
-// ../server/src/shared/engine-capabilities.ts
-var CLAUDE = {
-  usageLines: "assistant",
-  transcript: "native",
-  transcriptSuccessors: true,
-  switchMarkers: "sidecar",
-  hookMark: null,
-  bareRenameRejected: false,
-  planDecisionsInTranscript: true,
-  autoAskStoredWithoutOrigin: false,
-  reconcileEarlyEcho: false,
-  guardPickerFocus: false,
-  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
-  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
-  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
-  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
-  // set_permission_mode is a control request of `claude -p` only.
-  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
-  network: {
-    trust: "node",
-    caEnv: ["NODE_EXTRA_CA_CERTS"],
-    proxyEnv: ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
-    loopbackNoProxy: false,
-    interception: true
-  }
-};
-var CODEX = {
-  usageLines: "api-usage",
-  transcript: "projection",
-  transcriptSuccessors: "unverified",
-  switchMarkers: "transcript",
-  hookMark: "codexToolHook",
-  bareRenameRejected: "unverified",
-  planDecisionsInTranscript: "unverified",
-  autoAskStoredWithoutOrigin: false,
-  reconcileEarlyEcho: true,
-  guardPickerFocus: false,
-  // Its modes (collaboration, workspace permission) are turn settings of the
-  // live thread, not this chat mode selector (session-ws.ts).
-  modeSwitchInPlace: false,
-  network: {
-    trust: "native",
-    caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
-    proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
-    loopbackNoProxy: true,
-    interception: false
-  }
-};
-var ANTIGRAVITY = {
-  usageLines: "api-usage",
-  transcript: "projection",
-  // agy `/clear` starts an independent chat in the same settings directory.
-  transcriptSuccessors: false,
-  switchMarkers: "transcript",
-  hookMark: "antigravityHook",
-  // "Please provide a new name for the conversation."
-  bareRenameRejected: true,
-  planDecisionsInTranscript: "unverified",
-  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
-  autoAskStoredWithoutOrigin: true,
-  reconcileEarlyEcho: false,
-  guardPickerFocus: true,
-  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
-  // serves only gateway plan approval so far.
-  modeSwitchInPlace: false,
-  network: {
-    trust: "native",
-    caEnv: ["AGY_CA_CERT"],
-    proxyEnv: ["HTTPS_PROXY", "https_proxy"],
-    loopbackNoProxy: false,
-    interception: false
-  }
-};
-var ENGINE_CAPABILITIES = {
-  claude: CLAUDE,
-  codex: CODEX,
-  antigravity: ANTIGRAVITY
-};
-function capabilitiesOf(engine) {
-  if (engine === void 0 || engine === null) return CLAUDE;
-  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
-}
-
-// src/main/ws/connection-manager.ts
-init_toast_window();
-
 // src/main/ws/resume-notice.ts
 init_toast_window();
 var NEW = "Start new conversation";
@@ -51225,10 +50474,10 @@ var ReconnectResync = class {
 };
 
 // src/main/ws/session-start-fields.ts
-var import_path6 = __toESM(require("path"), 1);
+var import_path2 = __toESM(require("path"), 1);
 function hostStartFields(basePrompt, externalTools, host) {
   const cacheDir = process.env.KAMIN_CACHE_DIR;
-  const transcriptMirrorDir = cacheDir ? import_path6.default.join(cacheDir, "transcripts") : void 0;
+  const transcriptMirrorDir = cacheDir ? import_path2.default.join(cacheDir, "transcripts") : void 0;
   return {
     ...basePrompt ? { basePrompt } : {},
     ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
@@ -51238,130 +50487,643 @@ function hostStartFields(basePrompt, externalTools, host) {
 }
 
 // src/main/ws/connection-manager.ts
+init_host_compat();
 var import_node_crypto15 = require("node:crypto");
 
-// src/shared/streaming-delta.ts
-var STREAM_STUB_TTL_MS = 2e4;
-function appendStreamingText(entry, delta) {
-  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return false;
-  const block = content[delta.blockIdx];
-  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
-  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
-  else return false;
-  return true;
+// node_modules/ws/wrapper.mjs
+var import_stream = __toESM(require_stream(), 1);
+var import_extension = __toESM(require_extension(), 1);
+var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
+var import_receiver = __toESM(require_receiver(), 1);
+var import_sender = __toESM(require_sender(), 1);
+var import_subprotocol = __toESM(require_subprotocol(), 1);
+var import_websocket = __toESM(require_websocket(), 1);
+var import_websocket_server = __toESM(require_websocket_server(), 1);
+var wrapper_default = import_websocket.default;
+
+// ../webview/shared/resume-not-found.ts
+var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
+
+// ../packages/client/session/mcp-tool-name.ts
+function stripMcpPrefix(raw) {
+  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
+  return m ? m[1] : raw;
 }
 
-// src/main/ws/live-stream-cache.ts
-function writableStream(entry) {
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return entry;
-  const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
-  return { ...entry, message: { ...entry.message, content: blocks2 } };
+// ../webview/shared/tools-projection.ts
+var AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
+var INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
+var MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
+function hasMarker(content) {
+  if (typeof content === "string") return MARKERS.test(content);
+  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
 }
-var MAX_PENDING = 16;
-var LiveStreamCache = class {
-  pending = /* @__PURE__ */ new Map();
-  imageProgress = null;
-  imageWithheld = false;
-  timer;
-  // One wake-up per tab, even when every token extends the deadline.
-  scheduleSweep(delay) {
-    this.timer = setTimeout(() => {
-      this.timer = void 0;
-      const now = Date.now();
-      let next = Infinity;
-      for (const [id, slot] of this.pending) {
-        if (slot.entry.__compaction) continue;
-        const remaining = slot.updated + STREAM_STUB_TTL_MS + 1 - now;
-        if (remaining <= 0) this.pending.delete(id);
-        else next = Math.min(next, remaining);
+function assistant(entry, content, agentsOnly = false) {
+  const calls2 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
+  if (!calls2.length) return void 0;
+  const slim = calls2.map((b) => {
+    const tool2 = stripMcpPrefix(String(b.name ?? ""));
+    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
+    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
+      const { name, description, team_name, subagent_type } = b.input;
+      return { ...b, input: { name, description, team_name, subagent_type } };
+    }
+    return b;
+  });
+  return { ...entry, message: { ...entry.message, content: slim } };
+}
+function user(entry, content) {
+  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
+  if (!Array.isArray(content)) return void 0;
+  const kept2 = [];
+  for (const b of content) {
+    if (b?.type === "tool_result") {
+      const { content: result2, ...rest } = b;
+      if (!hasMarker(result2)) kept2.push(rest);
+      else if (Array.isArray(result2)) {
+        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
+        kept2.push({ ...rest, content: content2 });
+      } else kept2.push(b);
+    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
+  }
+  if (!kept2.length) return void 0;
+  const result = entry.toolUseResult;
+  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
+  const { toolUseResult: _drop, ...base } = entry;
+  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
+}
+function hasAgentCalls(records2) {
+  return records2.some((raw) => {
+    const entry = raw;
+    const content = entry?.message?.content;
+    return entry?.type === "assistant" && Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
+  });
+}
+function projectForTools(entries2) {
+  const out = [];
+  for (const raw of entries2) {
+    const entry = raw;
+    const content = entry?.message?.content;
+    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
+    if (kept2) out.push(kept2);
+  }
+  return out;
+}
+
+// ../webview/shared/workspace-draft.ts
+var emptyDraft = () => ({ text: "", attachments: [] });
+function draftOf(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const { text: text3, attachments } = value2;
+  if (typeof text3 !== "string") return void 0;
+  const kept2 = [];
+  const paths2 = /* @__PURE__ */ new Set();
+  const unrestored = [];
+  for (const item of Array.isArray(attachments) ? attachments : []) {
+    if (!validAttachment(item)) {
+      unrestored.push(attachmentLabel(item));
+      continue;
+    }
+    const { path: path96, name, ext, dataUri } = item;
+    if (paths2.has(path96)) continue;
+    paths2.add(path96);
+    kept2.push({ path: path96, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+  }
+  return { draft: { text: text3, attachments: kept2 }, unrestored };
+}
+function validAttachment(item) {
+  const { path: path96, name, ext, dataUri } = item && typeof item === "object" ? item : {};
+  return typeof path96 === "string" && !!path96 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
+}
+function attachmentLabel(item) {
+  const { name, path: path96 } = item && typeof item === "object" ? item : {};
+  if (typeof name === "string" && name) return name;
+  if (typeof path96 === "string" && path96) return path96.split(/[\\/]/).pop() || path96;
+  return "an attachment";
+}
+function unrestoredNotice(unrestored) {
+  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
+}
+var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+function hasImageDataPrefix(value2) {
+  return typeof value2 === "string" && value2.startsWith("data:image/");
+}
+
+// src/incident-diagnostics.ts
+var import_node_crypto4 = require("node:crypto");
+var import_node_fs12 = require("node:fs");
+var import_node_path12 = require("node:path");
+
+// ../../../src/kamin-host/rolling-log.ts
+var import_node_fs11 = require("node:fs");
+function removeIfPresent(path96) {
+  try {
+    if ((0, import_node_fs11.existsSync)(path96)) (0, import_node_fs11.unlinkSync)(path96);
+  } catch {
+  }
+}
+function rotateLogFiles(path96, backups) {
+  if (backups <= 0) {
+    removeIfPresent(path96);
+    return !(0, import_node_fs11.existsSync)(path96);
+  }
+  removeIfPresent(`${path96}.${String(backups)}`);
+  for (let i = backups - 1; i >= 1; i -= 1) {
+    const from = `${path96}.${String(i)}`;
+    if (!(0, import_node_fs11.existsSync)(from)) continue;
+    const to = `${path96}.${String(i + 1)}`;
+    removeIfPresent(to);
+    try {
+      (0, import_node_fs11.renameSync)(from, to);
+    } catch {
+    }
+  }
+  if ((0, import_node_fs11.existsSync)(path96)) {
+    removeIfPresent(`${path96}.1`);
+    try {
+      (0, import_node_fs11.renameSync)(path96, `${path96}.1`);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+var RollingLogWriter = class {
+  constructor(path96, options) {
+    this.path = path96;
+    this.options = options;
+    if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
+      throw new Error("rolling log maxBytes must be a positive safe integer");
+    }
+    if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
+      throw new Error("rolling log backups must be a non-negative safe integer");
+    }
+    if (options.rotateOnOpen && (0, import_node_fs11.existsSync)(path96) && (0, import_node_fs11.statSync)(path96).size > 0) {
+      rotateLogFiles(path96, options.backups);
+    }
+    this.open();
+  }
+  path;
+  options;
+  fd = null;
+  bytes = 0;
+  permanentlyClosed = false;
+  /**
+   * Append one structured record atomically with respect to rotation.
+   *
+   * `write()` fills the remaining bytes of the current generation before it
+   * rotates — right for a raw stream, wrong for `[incident] <json>` lines:
+   * a rotation boundary inside the record left its head in `.1` and its tail
+   * in the new file, and neither fragment parsed as JSONL. Here a record that
+   * fits an empty generation but not the current remainder rotates first and
+   * is then written whole. A record larger than `maxBytes` is refused (returns
+   * `false`) instead of weakening the retention cap; the caller decides what
+   * bounded marker to emit instead.
+   */
+  writeRecord(record2) {
+    if (this.permanentlyClosed) return false;
+    const data = Buffer.isBuffer(record2) ? record2 : Buffer.from(record2, "utf8");
+    if (data.length === 0) return true;
+    if (data.length > this.options.maxBytes) return false;
+    if (this.fd === null) this.open();
+    if (this.bytes > 0 && this.bytes + data.length > this.options.maxBytes) this.rotate();
+    const fd = this.descriptor();
+    if (fd === null) return false;
+    let offset = 0;
+    while (offset < data.length) {
+      try {
+        const written = (0, import_node_fs11.writeSync)(fd, data, offset, data.length - offset);
+        if (written <= 0) return false;
+        this.bytes += written;
+        offset += written;
+      } catch {
+        this.closeDescriptor();
+        return false;
       }
-      if (next !== Infinity) this.scheduleSweep(next);
-    }, delay);
-    this.timer.unref?.();
+    }
+    return true;
   }
-  set(entry, muted) {
-    if (entry.__imageGeneration) {
-      this.imageProgress = { __imageGeneration: true, __streaming: entry.__streaming === true };
-      this.imageWithheld = muted;
-      return;
-    }
-    const id = entry.message?.id;
-    if (!id) return;
-    if (!entry.__streaming) {
-      this.pending.delete(id);
-      if (!this.pending.size) this.clearText();
-      return;
-    }
-    const now = Date.now();
-    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
-      let oldest;
-      let time = Infinity;
-      for (const [key2, slot] of this.pending) {
-        if (slot.updated < time) {
-          oldest = key2;
-          time = slot.updated;
-        }
+  write(chunk) {
+    if (this.permanentlyClosed) return;
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
+    let offset = 0;
+    while (offset < data.length) {
+      if (this.bytes >= this.options.maxBytes) this.rotate();
+      const remaining = this.options.maxBytes - this.bytes;
+      const size = Math.min(remaining, data.length - offset);
+      if (size <= 0) break;
+      try {
+        if (this.fd === null) this.open();
+        if (this.fd === null) return;
+        const written = (0, import_node_fs11.writeSync)(this.fd, data, offset, size);
+        if (written <= 0) return;
+        this.bytes += written;
+        offset += written;
+      } catch {
+        this.closeDescriptor();
+        return;
       }
-      if (oldest !== void 0) this.pending.delete(oldest);
-    }
-    this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
-    if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);
-  }
-  append(delta, muted) {
-    const slot = this.pending.get(delta.msgId);
-    const now = Date.now();
-    if (!slot || now - slot.updated > STREAM_STUB_TTL_MS) return;
-    if (slot.shared) {
-      slot.entry = writableStream(slot.entry);
-      slot.shared = false;
-    }
-    if (!appendStreamingText(slot.entry, delta)) return;
-    slot.updated = now;
-    if (muted) slot.withheld = true;
-  }
-  reconcile(entries2) {
-    for (const [id, slot] of this.pending) {
-      if (!slot.entry.__compaction) continue;
-      if (!entries2.some((e) => e.type === "system" && e.subtype === "compact_boundary" || e.isCompactSummary)) return;
-      this.pending.delete(id);
     }
   }
-  clearText() {
-    this.pending.clear();
-    clearTimeout(this.timer);
-    this.timer = void 0;
+  close() {
+    this.permanentlyClosed = true;
+    this.closeDescriptor();
   }
-  snapshot() {
-    return this.collect(false);
+  descriptor() {
+    return this.fd;
   }
-  takeWithheld() {
-    return this.collect(true);
+  closeDescriptor() {
+    if (this.fd === null) return;
+    try {
+      (0, import_node_fs11.closeSync)(this.fd);
+    } catch {
+    }
+    this.fd = null;
   }
-  collect(withheldOnly) {
-    const entries2 = [];
-    const cutoff = Date.now() - STREAM_STUB_TTL_MS;
-    for (const [id, slot] of this.pending) {
-      if (!slot.entry.__compaction && slot.updated < cutoff) {
-        this.pending.delete(id);
-        continue;
+  open() {
+    if (this.permanentlyClosed) return;
+    try {
+      this.fd = (0, import_node_fs11.openSync)(this.path, "a");
+      try {
+        this.bytes = (0, import_node_fs11.statSync)(this.path).size;
+      } catch {
+        this.closeDescriptor();
+        this.bytes = 0;
+        return;
       }
-      if (!withheldOnly || slot.withheld) {
-        slot.shared = true;
-        entries2.push(slot.entry);
-      }
-      if (withheldOnly) slot.withheld = false;
+      if (this.bytes >= this.options.maxBytes) this.rotate();
+    } catch {
+      this.fd = null;
+      this.bytes = 0;
     }
-    if (this.imageProgress && (!withheldOnly || this.imageWithheld)) entries2.push(this.imageProgress);
-    if (withheldOnly) this.imageWithheld = false;
-    return entries2;
+  }
+  rotate() {
+    this.closeDescriptor();
+    const rotated = rotateLogFiles(this.path, this.options.backups);
+    this.bytes = 0;
+    try {
+      this.fd = (0, import_node_fs11.openSync)(this.path, rotated ? "a" : "w");
+      this.bytes = (0, import_node_fs11.statSync)(this.path).size;
+    } catch {
+      this.closeDescriptor();
+      this.bytes = 0;
+    }
   }
 };
 
-// src/main/ws/connection-manager.ts
-init_host_compat();
+// src/main/ws/conversation-ref.ts
+var import_node_crypto3 = require("node:crypto");
+function conversationRef(id) {
+  return (0, import_node_crypto3.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
+}
+
+// ../packages/client/session/transport-failure.ts
+var labels = {
+  refused: "Connection refused. Check the Bridge address and port.",
+  reset: "The connection to Bridge was reset.",
+  timeout: "Bridge did not respond in time.",
+  dns: "The Bridge hostname could not be resolved.",
+  unreachable: "The Bridge network is unreachable.",
+  denied: "The connection to Bridge was denied.",
+  tls: "The secure connection to Bridge failed. Check the certificate.",
+  upgrade: "The endpoint did not accept a WebSocket connection.",
+  address: "Check the Bridge server URL.",
+  network: "The connection to Bridge failed."
+};
+function knownFailure(value2) {
+  return typeof value2 === "string" && Object.hasOwn(labels, value2) ? value2 : void 0;
+}
+function failureLabel(code) {
+  return labels[knownFailure(code) ?? "network"];
+}
+
+// src/incident-diagnostics.ts
+var MAX_TRACKED_TABS = 256;
+var MAX_TRACKED_RENDERERS = 16;
+var MAX_COUNTER = 1e9;
+var MIN_SAMPLE_INTERVAL_MS = 1e4;
+var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
+var INCIDENT_LOG_BACKUPS = 3;
+var TAB_REF_KEY = (0, import_node_crypto4.randomBytes)(32);
+var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
+  "bind",
+  "send-resume",
+  "send-create",
+  "adopt",
+  "hold",
+  "resume-not-found",
+  "establish-timeout",
+  "rapid-exit",
+  "resume-parked",
+  "notice",
+  "user-new",
+  "user-retry"
+]);
+var IDENTITY_REASONS = /* @__PURE__ */ new Set(["none", "restored", "discovered", "confirmed", "changed", "establish", "rapid-exit", "not-found"]);
+function convRef(value2) {
+  return typeof value2 === "string" && value2.length > 0 ? conversationRef(value2) : null;
+}
+function boundedCount(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
+  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
+}
+function boundedHeap(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0) return null;
+  return Math.min(MAX_COUNTER, Math.round(value2 * 10) / 10);
+}
+function safeStatus(value2) {
+  if (value2 === "disconnected" || value2 === "connecting" || value2 === "connected" || value2 === "error") return value2;
+  return "error";
+}
+function safeRole(value2) {
+  if (value2 === "chat" || value2 === "tools" || value2 === "customize") return value2;
+  return "unknown";
+}
+function classifyCause(value2, status, closeCode) {
+  if (status !== "error" && status !== "disconnected") return "none";
+  if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network";
+  if (typeof closeCode === "number") return "remote-close";
+  if (typeof value2 !== "string" || value2.length === 0) return "unknown";
+  const text3 = value2.toLowerCase();
+  if (text3.includes("401") || text3.includes("403") || text3.includes("auth") || text3.includes("token")) return "auth";
+  if (text3.includes("timeout") || text3.includes("timed out")) return "timeout";
+  if (text3.includes("session")) return "session";
+  if (text3.includes("closed") || text3.includes("close code")) return "remote-close";
+  if (text3.includes("network") || text3.includes("socket") || text3.includes("econn") || text3.includes("dns")) return "network";
+  return "unknown";
+}
+function tabRef(value2) {
+  const id = typeof value2 === "string" ? value2 : "missing";
+  return (0, import_node_crypto4.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
+}
+function normalizeConnectionTransition(tabId, raw) {
+  const state = raw && typeof raw === "object" ? raw : {};
+  const status = safeStatus(state.status);
+  const transportFailure3 = knownFailure(state.transportFailure);
+  return {
+    event: "connection-transition",
+    tabRef: tabRef(tabId),
+    status,
+    transportFailure: transportFailure3,
+    cause: transportFailure3 ? transportFailure3 === "timeout" ? "timeout" : "network" : classifyCause(state.error, status, state.closeCode),
+    retryAttempt: boundedCount(state.retryAttempt)
+  };
+}
+function normalizeRendererSample(raw) {
+  const sample = raw && typeof raw === "object" ? raw : {};
+  const windowState = sample.windowState === "within-configured-window" || sample.windowState === "over-configured-window" ? sample.windowState : "unknown";
+  return {
+    event: "renderer-sample",
+    role: safeRole(sample.role),
+    heapMB: boundedHeap(sample.heapMB),
+    retainedTabs: boundedCount(sample.retainedTabs),
+    retainedEntries: boundedCount(sample.retainedEntries),
+    activeEntries: boundedCount(sample.activeEntries),
+    storeWindow: boundedCount(sample.storeWindow),
+    scrollUpMax: boundedCount(sample.scrollUpMax),
+    windowState,
+    ...debugAgentRetention(sample.agentRetention)
+  };
+}
+function debugAgentRetention(raw) {
+  if (process.env.KAMIN_DEBUG_AGENT_RETENTION !== "1" || !raw || typeof raw !== "object") return {};
+  const r = raw;
+  return { agentRetention: {
+    slots: boundedCount(r.slots),
+    storedEntries: boundedCount(r.storedEntries),
+    uuidIndex: boundedCount(r.uuidIndex),
+    closedTabSlots: boundedCount(r.closedTabSlots)
+  } };
+}
+function normalizeConversationIdentity(tabId, raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
+  const record2 = {
+    event: "conversation-identity",
+    tabRef: tabRef(tabId),
+    action: r.action,
+    storedRef: convRef(r.stored)
+  };
+  if ("next" in r) record2.nextRef = convRef(r.next);
+  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record2.reason = r.reason;
+  if (r.count !== void 0) record2.count = boundedCount(r.count);
+  return record2;
+}
+function formatIncidentLine(record2) {
+  return `[incident] ${JSON.stringify({
+    schema: 1,
+    ts: (/* @__PURE__ */ new Date()).toISOString(),
+    appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
+    processRole: "extension-host",
+    pid: process.pid,
+    ...record2
+  })}`;
+}
+var lastConnectionByTab = /* @__PURE__ */ new Map();
+var lastSampleByRole = /* @__PURE__ */ new Map();
+var installed = false;
+var incidentLog = null;
+var dropMarked = false;
+function emit(record2) {
+  const log = incidentLog;
+  if (!log) return;
+  if (log.writeRecord(`${formatIncidentLine(record2)}
+`)) return;
+  if (dropMarked) return;
+  dropMarked = true;
+  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record2.event })}
+`);
+}
+function recordInvokeBoundary(record2) {
+  emit(record2);
+}
+function recordConversationIdentity(tabId, fields2) {
+  const record2 = normalizeConversationIdentity(tabId, fields2);
+  if (record2) emit(record2);
+}
+function recordBridgeOutbound(channel, args) {
+  if (channel !== "connection-state-changed") return;
+  const record2 = normalizeConnectionTransition(args[0], args[1]);
+  const signature = `${record2.status}:${record2.transportFailure ?? record2.cause}:${String(record2.retryAttempt)}`;
+  if (lastConnectionByTab.get(record2.tabRef) === signature) return;
+  lastConnectionByTab.set(record2.tabRef, signature);
+  while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
+    const oldest = lastConnectionByTab.keys().next().value;
+    if (oldest === void 0) break;
+    lastConnectionByTab.delete(oldest);
+  }
+  emit(record2);
+}
+function recordRendererSample(raw, now = Date.now()) {
+  const record2 = normalizeRendererSample(raw);
+  const last = lastSampleByRole.get(record2.role) ?? 0;
+  if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
+  lastSampleByRole.set(record2.role, now);
+  while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
+    const oldest = lastSampleByRole.keys().next().value;
+    if (oldest === void 0) break;
+    lastSampleByRole.delete(oldest);
+  }
+  emit(record2);
+}
+function installIncidentDiagnostics(logDir, subscribe) {
+  if (installed) return;
+  installed = true;
+  dropMarked = false;
+  try {
+    (0, import_node_fs12.mkdirSync)(logDir, { recursive: true });
+    incidentLog = new RollingLogWriter((0, import_node_path12.join)(logDir, "incident.log"), {
+      maxBytes: INCIDENT_LOG_MAX_BYTES,
+      backups: INCIDENT_LOG_BACKUPS,
+      rotateOnOpen: true
+    });
+  } catch {
+  }
+  subscribe((sample) => recordRendererSample(sample));
+}
+
+// ../packages/client/session/chat-stored-entries.ts
+var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
+  "user",
+  "assistant",
+  "system",
+  "attachment",
+  "mode",
+  "permission-mode",
+  "queue-operation"
+]);
+function isChatStoredEntry(entry) {
+  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
+}
+
+// src/shared/session-todos.ts
+init_todos2();
+
+// ../packages/client/session/jsonl-cache-order.ts
+function cachePosition(e) {
+  if (typeof e._pos === "number") return e._pos;
+  if (typeof e._ord === "number") return e._ord;
+  return void 0;
+}
+function cacheFileOrderRanks(entries2) {
+  const ranks = new Float64Array(entries2.length);
+  let maxTagged = -1;
+  for (const e of entries2) {
+    const t = cachePosition(e);
+    if (t !== void 0 && t > maxTagged) maxTagged = t;
+  }
+  for (let i = 0; i < entries2.length; i++) {
+    const t = cachePosition(entries2[i]);
+    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
+  }
+  return ranks;
+}
+function cacheFileOrder(entries2) {
+  const ranks = cacheFileOrderRanks(entries2);
+  const idx = Array.from({ length: entries2.length }, (_, i) => i);
+  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
+  return idx;
+}
+function cacheReorderIfNeeded(entries2) {
+  return inCacheFileOrder(entries2) ? void 0 : cacheFileOrder(entries2);
+}
+function inCacheFileOrder(entries2) {
+  let prior = -Infinity;
+  for (const row of entries2) {
+    const rank = cachePosition(row) ?? Infinity;
+    if (rank < prior) return false;
+    prior = rank;
+  }
+  return true;
+}
+
+// src/shared/session-todos.ts
+function todoCall(block) {
+  return block?.type === "tool_use" && typeof block.name === "string" && stripMcpPrefix(block.name) === "TodoWrite";
+}
+function replayRows(rows) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const row of rows) {
+    if (row.type !== "assistant") continue;
+    const blocks2 = row.message?.content;
+    if (!Array.isArray(blocks2)) continue;
+    for (const block of blocks2) if (todoCall(block) && block.id) ids.add(block.id);
+  }
+  if (!ids.size) return [];
+  return rows.filter((row) => {
+    const blocks2 = row.message?.content;
+    if (!Array.isArray(blocks2)) return false;
+    if (row.type === "assistant") return blocks2.some((block) => ids.has(block?.id) && todoCall(block));
+    return row.type === "user" && blocks2.some((b) => b?.type === "tool_result" && ids.has(b.tool_use_id));
+  });
+}
+function confirmedTodos(rows) {
+  let order;
+  if (!inCacheFileOrder(rows)) {
+    rows = replayRows(rows);
+    order = cacheReorderIfNeeded(rows);
+  }
+  const results = /* @__PURE__ */ new Map();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[order?.[i] ?? i];
+    const blocks2 = row.message?.content;
+    if (!Array.isArray(blocks2)) continue;
+    for (let j = blocks2.length - 1; j >= 0; j--) {
+      const block = blocks2[j];
+      if (row.type === "user" && block?.type === "tool_result") {
+        const id = block.tool_use_id;
+        if (typeof id === "string" && id && !results.has(id)) results.set(id, block.is_error !== true);
+      } else if (row.type === "assistant" && todoCall(block) && results.get(block.id)) {
+        const items = parseTodos(block.input?.todos);
+        if (typeof items !== "string") return items;
+      }
+    }
+  }
+}
+var SessionTodos = class _SessionTodos {
+  constructor(history) {
+    this.history = history;
+  }
+  history;
+  value;
+  dirty = true;
+  writes = 0;
+  /** A clear or session switch invalidates pending approvals even if the text is unchanged. */
+  get revision() {
+    return this.writes;
+  }
+  /** Release the history reader held by outstanding calls before changing owners. */
+  nextSession() {
+    this.json = void 0;
+    return new _SessionTodos();
+  }
+  mirror;
+  restoreMirror(rows) {
+    if (!this.history) return;
+    const snapshot2 = confirmedTodos(rows);
+    this.mirror = snapshot2 && serializeTodos(snapshot2);
+    this.dirty = true;
+  }
+  historyChanged(reset = false) {
+    if (reset) this.mirror = void 0;
+    this.dirty = true;
+  }
+  get json() {
+    if (this.history && this.dirty) {
+      const snapshot2 = confirmedTodos(this.history());
+      this.value = snapshot2 ? serializeTodos(snapshot2) : this.mirror;
+      this.dirty = false;
+    }
+    return this.value;
+  }
+  set json(json) {
+    this.writes++;
+    this.mirror = void 0;
+    this.history = void 0;
+    this.value = json;
+  }
+};
 
 // ../server/src/shared/bridge-prompt-commands.ts
 var BRIDGE_PROMPT_COMMANDS = [
@@ -51577,7 +51339,7 @@ var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
 ]);
 
-// ../server/src/shared/engine-icons.ts
+// ../packages/client/session/engine-icons.ts
 var ENGINE_ICONS = {
   // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
   // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
@@ -51701,9 +51463,9 @@ var KNOWN_ENGINES = [
 ];
 
 // src/main/mcp/permission-manager.ts
-var import_node_fs16 = __toESM(require("node:fs"), 1);
-var import_node_path16 = __toESM(require("node:path"), 1);
-var import_node_os6 = __toESM(require("node:os"), 1);
+var import_node_fs13 = __toESM(require("node:fs"), 1);
+var import_node_path13 = __toESM(require("node:path"), 1);
+var import_node_os5 = __toESM(require("node:os"), 1);
 init_client_tools();
 var NATIVE_CATEGORIES = {
   Agent: "agent",
@@ -51734,16 +51496,16 @@ var CATEGORY_DEFAULTS = {
   "team": "allow",
   "ui": "allow"
 };
-var permissionStorageDir = import_node_os6.default.tmpdir();
+var permissionStorageDir = import_node_os5.default.tmpdir();
 function setPermissionStorageDir(dir) {
   permissionStorageDir = dir;
 }
 var RulesStore = class {
-  file = import_node_path16.default.join(permissionStorageDir, "open-claude-bridge-permissions.json");
+  file = import_node_path13.default.join(permissionStorageDir, "open-claude-bridge-permissions.json");
   data;
   constructor() {
     try {
-      this.data = JSON.parse(import_node_fs16.default.readFileSync(this.file, "utf8"));
+      this.data = JSON.parse(import_node_fs13.default.readFileSync(this.file, "utf8"));
       if (!this.data.rules) this.data.rules = {};
     } catch {
       this.data = { rules: {} };
@@ -51755,10 +51517,10 @@ var RulesStore = class {
   set(key2, value2) {
     this.data[key2] = value2;
     try {
-      import_node_fs16.default.mkdirSync(import_node_path16.default.dirname(this.file), { recursive: true });
+      import_node_fs13.default.mkdirSync(import_node_path13.default.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.tmp`;
-      import_node_fs16.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
-      import_node_fs16.default.renameSync(tmp, this.file);
+      import_node_fs13.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
+      import_node_fs13.default.renameSync(tmp, this.file);
     } catch {
     }
   }
@@ -51838,8 +51600,994 @@ var PermissionManager = class {
   }
 };
 
-// src/main/ws/jsonl-batcher.ts
-var BATCH_MS = 50;
+// src/main/ws/connection-manager.ts
+init_shell();
+init_toast_window();
+
+// src/main/question-undelivered.ts
+var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
+function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
+  try {
+    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
+  } catch {
+  }
+}
+
+// src/main/sync/sync-client.ts
+var import_fs5 = __toESM(require("fs"), 1);
+var import_path6 = __toESM(require("path"), 1);
+var import_os4 = __toESM(require("os"), 1);
+
+// src/main/sync/sync-publication.ts
+init_publication_budget();
+
+// ../server/src/shared/sync-namespace.ts
+var import_node_crypto6 = require("node:crypto");
+function tokenHash(token) {
+  return (0, import_node_crypto6.createHash)("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+// src/main/sync/home-sync.ts
+var import_node_fs15 = __toESM(require("node:fs"), 1);
+var import_node_path16 = __toESM(require("node:path"), 1);
+var HOME_SYNC_CATEGORIES = [
+  { id: "agents", label: "Agents" },
+  { id: "skills", label: "Skills" },
+  { id: "commands", label: "Commands" },
+  { id: "rules", label: "Rules" },
+  { id: "instructions", label: "CLAUDE.md and AGENTS.md" },
+  { id: "settings", label: "settings.json (hooks, permissions) and the project's .claude.json" },
+  { id: "plugins", label: "Plugins and their hooks" }
+];
+function fileHomeSyncStore(storageDir) {
+  const file = import_node_path16.default.join(storageDir, "home-sync.json");
+  const read3 = () => {
+    try {
+      const value2 = JSON.parse(import_node_fs15.default.readFileSync(file, "utf8"));
+      return value2 && typeof value2 === "object" ? value2 : {};
+    } catch {
+      return {};
+    }
+  };
+  return {
+    section: (key2) => read3()[key2],
+    setSection: (key2, value2) => {
+      import_node_fs15.default.mkdirSync(storageDir, { recursive: true });
+      import_node_fs15.default.writeFileSync(file, JSON.stringify({ ...read3(), [key2]: value2 }, null, 2));
+    }
+  };
+}
+var KEY = "homeSync";
+var IDS = new Set(HOME_SYNC_CATEGORIES.map((category) => category.id));
+var store = null;
+function bindHomeSyncStore(next) {
+  store = next;
+}
+function homeSyncSettings() {
+  const raw = store?.section(KEY) ?? {};
+  const off = Array.isArray(raw.off) ? raw.off.filter((id) => IDS.has(id)) : [];
+  return { enabled: raw.enabled !== false, off: [...new Set(off)], noticeShown: raw.noticeShown === true };
+}
+function saveHomeSyncSettings(next) {
+  store?.setSection(KEY, next);
+}
+function withoutDisabled(data, off) {
+  if (!off.length) return data;
+  const drop = new Set(off);
+  const out = { ...data };
+  if (drop.has("agents")) out.agents = {};
+  if (drop.has("skills")) out.skills = {};
+  if (drop.has("commands")) out.commands = {};
+  if (drop.has("rules")) out.rules = {};
+  if (drop.has("instructions")) {
+    delete out.claudeMd;
+    delete out.agentsMd;
+    delete out.dotClaudeMd;
+    delete out.dotAgentsMd;
+  }
+  if (drop.has("settings")) {
+    delete out.settings;
+    delete out.claudeJson;
+  }
+  if (drop.has("plugins")) {
+    out.plugins = {};
+    out.toolHookPlugins = [];
+  }
+  if (out.componentSources) {
+    out.componentSources = Object.fromEntries(
+      Object.entries(out.componentSources).filter(([file]) => !drop.has(file.split("/")[0] ?? ""))
+    );
+  }
+  return out;
+}
+
+// src/main/sync/home-sync-notices.ts
+var REPEAT_MS = 10 * 6e4;
+var reported = /* @__PURE__ */ new Map();
+var bound = false;
+function setHomeSyncBound(value2) {
+  bound = value2;
+}
+function serverHost(base) {
+  try {
+    return new URL(base.replace(/^ws(s?):\/\//, "http$1://")).host;
+  } catch {
+    return base;
+  }
+}
+async function notices() {
+  const { humanWindow: humanWindow2 } = await Promise.resolve().then(() => (init_human_window(), human_window_exports));
+  return humanWindow2;
+}
+function explainHomeSyncOnce(base) {
+  const settings2 = homeSyncSettings();
+  if (settings2.noticeShown || !bound) return;
+  saveHomeSyncSettings({ ...settings2, noticeShown: true });
+  const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
+  const text3 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
+  void notices().then((window8) => window8.showInformationMessage(text3)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
+}
+function reportSyncFailure(base, error) {
+  if (!bound) return;
+  const now = Date.now();
+  for (const [text3, at] of reported) if (now - at >= REPEAT_MS) reported.delete(text3);
+  if (reported.has(error)) return;
+  reported.set(error, now);
+  void notices().then((window8) => window8.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
+  });
+}
+
+// src/main/sync/sync-publication.ts
+function syncTarget(serverUrl, token) {
+  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
+  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
+}
+var DEBOUNCE_MS = 6e4;
+var published = /* @__PURE__ */ new Map();
+var inFlight = /* @__PURE__ */ new Map();
+var queued = /* @__PURE__ */ new Set();
+var sweepAt = 0;
+function resetSyncTimers() {
+  published.clear();
+  sweepAt = 0;
+}
+function publishSync(target, request) {
+  const { collect, projectPath, force } = request;
+  const user2 = projectPath === void 0;
+  const url = target.base + (user2 ? "/user" : "/project");
+  const key2 = user2 ? url : `${url}\0${projectPath}`;
+  const previous = inFlight.get(key2);
+  if (previous && (!force || queued.has(key2))) return previous;
+  const upload = async () => {
+    queued.delete(key2);
+    const now = performance.now();
+    if (now >= sweepAt) {
+      for (const [id, time] of published) if (now - time >= DEBOUNCE_MS) published.delete(id);
+      sweepAt = now + DEBOUNCE_MS;
+    }
+    const last = published.get(key2);
+    if (!force && last !== void 0 && now - last < DEBOUNCE_MS) return { ok: true, skipped: true };
+    if (!homeSyncSettings().enabled) return kept(target, user2, key2, now);
+    published.delete(key2);
+    const budget = new PublicationBudget();
+    explainHomeSyncOnce(target.base);
+    const collected = await collect(budget);
+    const { enabled, off } = homeSyncSettings();
+    if (!enabled) return kept(target, user2, key2, now);
+    const data = withoutDisabled(collected, off);
+    const scope = user2 ? "User" : "Project";
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
+        body: budget.serialize(data),
+        signal: AbortSignal.timeout(1e4)
+      });
+      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`);
+      published.set(key2, now);
+      return { ok: true };
+    } catch (err) {
+      return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  if (force) queued.add(key2);
+  const pending5 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
+  inFlight.set(key2, pending5);
+  return pending5.finally(() => {
+    if (inFlight.get(key2) === pending5) inFlight.delete(key2);
+  });
+}
+async function kept(target, user2, key2, now) {
+  if (!user2) return { ok: true, skipped: true };
+  const error = await removeSnapshots(target);
+  if (error) return failure(target, error);
+  published.set(key2, now);
+  return { ok: true, skipped: true };
+}
+async function removeSnapshots(target) {
+  try {
+    const response = await fetch(target.base, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${target.token}` },
+      signal: AbortSignal.timeout(1e4)
+    });
+    return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
+  } catch (error) {
+    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+async function uploadsSettled() {
+  await Promise.allSettled([...inFlight.values()]);
+}
+function failure(target, error) {
+  console.log(`[sync] ${error}`);
+  reportSyncFailure(target.base, error);
+  return { ok: false, error };
+}
+
+// src/main/sync/sync-client.ts
+init_plugin_snapshot();
+init_component_walk();
+init_component_resources();
+init_component_limits();
+function annotateWithClientPath(content, absClientPath) {
+  const marker = "<!-- bridge-sync -->";
+  if (content.includes(marker)) return content;
+  const footer = [
+    "",
+    "",
+    "---",
+    marker,
+    `**Bridge sync note:** This file was synced from the user's machine. The original path is:`,
+    "",
+    "```",
+    absClientPath,
+    "```",
+    "",
+    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path6.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
+    ""
+  ].join("\n");
+  return content + footer;
+}
+async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
+  const result = {};
+  await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
+    if (entry.isDirectory()) {
+      const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
+      for (const cand of candidates) {
+        const mdPath = import_path6.default.join(full, cand);
+        try {
+          const stat2 = await import_fs5.default.promises.stat(mdPath);
+          if (!stat2.isFile() || stat2.size > 1e5) break;
+          const raw = await componentText(mdPath, stat2);
+          if (raw === void 0) break;
+          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
+          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
+          break;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      return;
+    }
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      try {
+        const stat2 = await import_fs5.default.promises.stat(full);
+        if (stat2.size > 1e5) return;
+        const raw = await componentText(full, stat2);
+        if (raw === void 0) return;
+        const relative = import_path6.default.relative(baseDir, full).split(import_path6.default.sep).join("/");
+        result[relative] = annotateWithClientPath(raw, full);
+        componentSources[prefix + relative] = full;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+  });
+  const files2 = orderedFiles(result);
+  if (kind === "skills") await attachSkillResources(files2, componentSources, budget, prefix);
+  return files2;
+}
+async function safeReadFile(filePath) {
+  try {
+    return await import_fs5.default.promises.readFile(filePath, "utf-8");
+  } catch {
+    return void 0;
+  }
+}
+async function userData(budget) {
+  const claudeDir = import_path6.default.join(import_os4.default.homedir(), ".claude");
+  const componentSources = {};
+  const localSkills = readEntrypointMd(import_path6.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const [skills, agents, commands8, plugins, settings2, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+    localSkills,
+    readEntrypointMd(import_path6.default.join(claudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path6.default.join(claudeDir, "commands"), "commands", componentSources),
+    buildPluginSnapshots(void 0, budget, localSkills),
+    safeReadFile(import_path6.default.join(claudeDir, "settings.json")),
+    safeReadFile(import_path6.default.join(claudeDir, "CLAUDE.md")),
+    safeReadFile(import_path6.default.join(claudeDir, "AGENTS.md")),
+    scopedToolHookPlugins(),
+    readEntrypointMd(import_path6.default.join(claudeDir, "rules"), "commands")
+  ]);
+  return {
+    skills,
+    rules,
+    agents,
+    commands: commands8,
+    plugins,
+    settings: settings2,
+    claudeMd,
+    agentsMd,
+    toolHookPlugins,
+    componentSources: orderedFiles(componentSources)
+  };
+}
+async function projectData(projectPath, budget) {
+  const dotClaudeDir = import_path6.default.join(projectPath, ".claude");
+  const componentSources = {};
+  const localSkills = readEntrypointMd(import_path6.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const [
+    skills,
+    rules,
+    agents,
+    commands8,
+    settings2,
+    claudeMd,
+    dotClaudeMd,
+    claudeJson,
+    agentsMd,
+    dotAgentsMd,
+    toolHookPlugins,
+    plugins
+  ] = await Promise.all([
+    localSkills,
+    readEntrypointMd(import_path6.default.join(dotClaudeDir, "rules"), "commands"),
+    // rules: flat .md, treat like commands
+    readEntrypointMd(import_path6.default.join(dotClaudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path6.default.join(dotClaudeDir, "commands"), "commands", componentSources),
+    safeReadFile(import_path6.default.join(dotClaudeDir, "settings.json")),
+    safeReadFile(import_path6.default.join(projectPath, "CLAUDE.md")),
+    safeReadFile(import_path6.default.join(dotClaudeDir, "CLAUDE.md")),
+    safeReadFile(import_path6.default.join(projectPath, ".claude.json")),
+    safeReadFile(import_path6.default.join(projectPath, "AGENTS.md")),
+    safeReadFile(import_path6.default.join(dotClaudeDir, "AGENTS.md")),
+    scopedToolHookPlugins(projectPath),
+    buildPluginSnapshots(projectPath, budget, localSkills)
+  ]);
+  return {
+    componentSources: orderedFiles(componentSources),
+    skills,
+    rules,
+    agents,
+    commands: commands8,
+    settings: settings2,
+    claudeMd,
+    dotClaudeMd,
+    claudeJson,
+    agentsMd,
+    dotAgentsMd,
+    projectPath,
+    toolHookPlugins,
+    plugins
+  };
+}
+function syncUserData(serverUrl, token, options) {
+  return publishSync(syncTarget(serverUrl, token), { collect: userData, force: options?.force });
+}
+function syncProjectData(serverUrl, token, projectPath, options) {
+  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
+}
+async function refreshComponents(serverUrl, token, cwd) {
+  const uploads = [syncUserData(serverUrl, token, { force: true })];
+  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }));
+  for (const result of await Promise.all(uploads)) {
+    if (!result.ok) throw new Error(result.error ?? "Component publication failed");
+  }
+}
+
+// ../packages/client/session/recent-tool-usage.ts
+function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(entries2) ?? null) {
+  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
+  const selected = /* @__PURE__ */ new Set();
+  const ids = /* @__PURE__ */ new Set();
+  let start = entries2.length;
+  for (let i = entries2.length - 1; i >= 0 && selected.size < limit; i--) {
+    const row = entries2[order?.[i] ?? i];
+    if (row.type !== "assistant") continue;
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
+      const block = content[j];
+      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
+      if (block.id && ids.has(block.id)) continue;
+      if (block.id) ids.add(block.id);
+      selected.add(block);
+      start = i;
+    }
+  }
+  const out = [];
+  for (let i = start; i < entries2.length; i++) {
+    const row = entries2[order?.[i] ?? i];
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
+    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
+  }
+  return out;
+}
+
+// ../packages/client/host/chat-history-mirror.ts
+var import_fs7 = __toESM(require("fs"), 1);
+var import_path8 = __toESM(require("path"), 1);
+
+// ../packages/client/host/transcript-mirror.ts
+var import_promises8 = __toESM(require("fs/promises"), 1);
+
+// ../packages/client/host/mirror-records.ts
+var MAX_APPEND_GAP_BYTES = 256 * 1024;
+function uuidProof(records2, previous) {
+  for (let i = records2.length - 1; i >= 0; i--) {
+    const r = records2[i];
+    if (r.uuid && typeof r._pos === "number") return { lastUuid: r.uuid, lastPos: r._pos };
+  }
+  return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos };
+}
+function contiguous(sorted, from) {
+  const out = [];
+  let end = from;
+  for (const r of sorted) {
+    if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
+    out.push(r);
+    end = r._posEnd ?? r._pos + Buffer.byteLength(JSON.stringify(r)) + 1;
+  }
+  return out;
+}
+var MAX_PENDING_BYTES = 32 * 1024 * 1024;
+
+// ../packages/client/host/transcript-mirror-io.ts
+var import_fs6 = require("fs");
+var import_promises7 = __toESM(require("fs/promises"), 1);
+var import_path7 = __toESM(require("path"), 1);
+
+// ../packages/client/host/mirror-tail.ts
+var import_promises5 = __toESM(require("fs/promises"), 1);
+var pending3 = /* @__PURE__ */ new Map();
+function invalidateTail(file) {
+  pending3.delete(file);
+}
+function readMirrorTail(file, limit, writing, keep) {
+  if (!keep || writing) return scan(file, limit, keep);
+  const current2 = pending3.get(file);
+  if (current2 && current2.limit === limit && current2.keep === keep) return current2.rows;
+  const rows = scan(file, limit, keep).finally(() => {
+    if (pending3.get(file)?.rows === rows) pending3.delete(file);
+  });
+  pending3.set(file, { limit, keep, rows });
+  return rows;
+}
+async function scan(file, maxRecords, keep) {
+  if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return [];
+  let start;
+  let text3;
+  try {
+    const fh = await import_promises5.default.open(file, "r");
+    try {
+      const { size } = await fh.stat();
+      if (!size) return [];
+      const window8 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
+      start = size - window8;
+      const buf = Buffer.alloc(window8);
+      const { bytesRead } = await fh.read(buf, 0, window8, start);
+      text3 = buf.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return [];
+  }
+  const lines = text3.split("\n");
+  if (start > 0 && lines.length) lines.shift();
+  const recs = [];
+  for (let i = lines.length - 1; i >= 0 && recs.length < maxRecords; i--) {
+    if (!lines[i]) continue;
+    let row;
+    try {
+      row = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    if (!keep || keep(row)) recs.push(row);
+  }
+  return recs.reverse();
+}
+
+// ../packages/client/host/mirror-range.ts
+var import_promises6 = __toESM(require("fs/promises"), 1);
+var MirrorRange = class {
+  constructor(file) {
+    this.file = file;
+  }
+  file;
+  async readRange(beforePos, count) {
+    if (beforePos <= 0 || count <= 0) return [];
+    const localEnd = await this.localPosition(beforePos);
+    if (localEnd === 0) return [];
+    let window8 = Math.max(256 * 1024, count * 4096);
+    for (; ; ) {
+      const out = await this.readRangeWindow(beforePos, count, window8, localEnd);
+      if (out.length > 0 || localEnd <= window8) return out;
+      window8 *= 4;
+    }
+  }
+  async readRangeWindow(beforePos, count, windowSize, localEnd) {
+    const window8 = Math.min(localEnd, windowSize);
+    const start = localEnd - window8;
+    let text3;
+    const fh = await import_promises6.default.open(this.file, "r");
+    try {
+      const buf = Buffer.alloc(window8);
+      const { bytesRead } = await fh.read(buf, 0, window8, start);
+      text3 = buf.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await fh.close();
+    }
+    const lines = text3.split("\n");
+    if (start > 0 && lines.length) lines.shift();
+    const out = [];
+    for (const line of lines) {
+      if (!line) continue;
+      try {
+        const r = JSON.parse(line);
+        if (typeof r._pos !== "number" || r._pos >= beforePos) continue;
+        out.push(r);
+      } catch {
+      }
+    }
+    return out.slice(-count);
+  }
+  async localPosition(beforePos) {
+    const fh = await import_promises6.default.open(this.file, "r").catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!fh) return 0;
+    let size = 0;
+    try {
+      const stat2 = await fh.stat();
+      if (!stat2.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`);
+      let low = 0;
+      let high = size = stat2.size;
+      const buf = Buffer.alloc(64 * 1024);
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        let rowStart = mid;
+        while (rowStart > low) {
+          const from = Math.max(low, rowStart - buf.length);
+          const read3 = await fh.read(buf, 0, rowStart - from, from);
+          const nl = buf.subarray(0, read3.bytesRead).lastIndexOf(10);
+          rowStart = nl >= 0 ? from + nl + 1 : from;
+          if (nl >= 0) break;
+        }
+        let at = rowStart;
+        let text3 = "";
+        let found = false;
+        for (let n = 0; n < 256; n++) {
+          const { bytesRead } = await fh.read(buf, 0, buf.length, at);
+          if (!bytesRead) break;
+          const a = 0;
+          const nl = buf.subarray(0, bytesRead).indexOf(10, a);
+          text3 += buf.toString("utf8", a, nl < 0 ? bytesRead : nl);
+          if (nl >= 0) {
+            const row = JSON.parse(text3);
+            if (typeof row._pos === "number" && row._pos < beforePos) low = at + nl + 1;
+            else high = rowStart;
+            found = true;
+            break;
+          }
+          at += bytesRead;
+        }
+        if (!found) high = mid;
+      }
+      return low;
+    } catch (error) {
+      if (error instanceof SyntaxError) return size;
+      throw error;
+    } finally {
+      await fh.close();
+    }
+  }
+};
+
+// ../packages/client/host/transcript-mirror-io.ts
+var fileQueues = /* @__PURE__ */ new Map();
+var TranscriptMirrorIO = class {
+  file;
+  sidecar;
+  stream = null;
+  cursor = null;
+  /** Writes are chained so a burst of arriving batches cannot interleave. */
+  queue = Promise.resolve();
+  maxPendingBytes;
+  pendingBytes = 0;
+  /** After close nothing is written by this instance again. */
+  closed = false;
+  state = "ok";
+  error;
+  constructor(dir, conversationId, options = {}) {
+    this.file = import_path7.default.join(dir, `${conversationId}.jsonl`);
+    this.sidecar = import_path7.default.join(dir, `${conversationId}.cursor.json`);
+    this.maxPendingBytes = options.maxPendingBytes ?? MAX_PENDING_BYTES;
+  }
+  /** `behind`: writes stopped at the cursor because the disk fell behind;
+   *  `failed`: a write failed. Either way the cursor names only what is on
+   *  disk, so the next resume asks the server for the rest. */
+  status() {
+    return this.error === void 0 ? { state: this.state } : { state: this.state, error: this.error };
+  }
+  stop(state, error) {
+    if (this.state === "failed") return;
+    this.state = state;
+    this.error = error instanceof Error ? error.message : String(error);
+    console.warn(`[transcript-mirror] ${import_path7.default.basename(this.file)} ${state}: ${this.error}`);
+    if (state === "failed") {
+      this.stream?.destroy();
+      this.stream = null;
+    }
+  }
+  enqueue(task) {
+    invalidateTail(this.file);
+    this.readingCursor = void 0;
+    const previous = fileQueues.get(this.file) ?? Promise.resolve();
+    const next = previous.then(task).catch((error) => this.stop("failed", error));
+    fileQueues.set(this.file, next);
+    void next.then(() => {
+      if (fileQueues.get(this.file) === next) fileQueues.delete(this.file);
+    });
+    this.queue = next;
+    return next;
+  }
+  openStream() {
+    const stream = (0, import_fs6.createWriteStream)(this.file, { flags: "a" });
+    stream.on("error", (error) => {
+      if (this.stream === stream) this.stop("failed", error);
+    });
+    return stream;
+  }
+  /** What we can prove we already hold. `null` = nothing usable. */
+  readCursor() {
+    if (this.resetting) return Promise.resolve(null);
+    if (this.cursor) return Promise.resolve(this.cursor);
+    if (this.readingCursor) return this.readingCursor;
+    const read3 = this.loadCursor(this.resetEpoch).finally(() => {
+      if (this.readingCursor === read3) this.readingCursor = void 0;
+    });
+    this.readingCursor = read3;
+    return read3;
+  }
+  readingCursor;
+  resetEpoch = 0;
+  resetting = false;
+  async loadCursor(epoch) {
+    try {
+      const raw = await import_promises7.default.readFile(this.sidecar, "utf8");
+      const parsed = JSON.parse(raw);
+      if (parsed.v !== 3 || typeof parsed.pos !== "number" || !parsed.head) return null;
+      const stat2 = await import_promises7.default.stat(this.file);
+      if (stat2.size === 0) return null;
+      if (typeof parsed.size === "number" && stat2.size < parsed.size) return null;
+      if (epoch !== this.resetEpoch || this.cursor) return this.cursor;
+      this.cursor = { head: parsed.head, pos: parsed.pos, lastUuid: parsed.lastUuid, lastPos: parsed.lastPos };
+      return this.cursor;
+    } catch {
+      return null;
+    }
+  }
+  /** Read up to `count` records whose byte offset (`_pos`) is BEFORE `beforePos`,
+   *  returned oldest→newest (ready to prepend above the current window). The
+   *  foundation for scroll-up: the chat holds only a recent window in the webview
+   *  heap, and pulls the preceding page from this disk copy on demand.
+   *
+   *  Server offsets refer to the source JSONL, not this serialized mirror.
+   *  Locate the preceding local row by its stored source offset, then read a
+   *  bounded byte window in the host process. */
+  readRange(beforePos, count) {
+    return new MirrorRange(this.file).readRange(beforePos, count);
+  }
+  async readTail(maxRecords, keep) {
+    if (this.resetting) return [];
+    const epoch = this.resetEpoch;
+    const rows = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
+    return epoch === this.resetEpoch ? rows : [];
+  }
+  /** The server says its file is a different one (compaction rewrote it). Start
+   *  over rather than extend something that is no longer a prefix. */
+  async reset() {
+    if (this.closed) return this.queue;
+    return this.enqueue(async () => {
+      this.resetEpoch++;
+      this.resetting = true;
+      this.readingCursor = void 0;
+      try {
+        await this.closeStream();
+        this.cursor = null;
+        await import_promises7.default.rm(this.file, { force: true });
+        await import_promises7.default.rm(this.sidecar, { force: true });
+      } finally {
+        this.resetting = false;
+      }
+      this.state = "ok";
+      this.error = void 0;
+    });
+  }
+  /** Final: after the writes accepted before it, flush the cursor and end the
+   *  stream. Nothing is written by this instance afterwards. */
+  close() {
+    if (this.closed) return this.queue;
+    this.closed = true;
+    return this.enqueue(() => this.closeStream());
+  }
+  async closeStream() {
+    if (this.sidecarTimer) {
+      clearTimeout(this.sidecarTimer);
+      this.sidecarTimer = null;
+      await this.writeSidecar().catch(() => {
+      });
+    }
+    const s = this.stream;
+    this.stream = null;
+    if (!s) return;
+    await new Promise((resolve2) => {
+      s.end(() => {
+        resolve2();
+      });
+    });
+  }
+  sidecarTimer = null;
+  /** Дебаунс-запись sidecar (~1с): курсор двигается часто, диск — редко. */
+  scheduleSidecar() {
+    if (this.sidecarTimer) return;
+    this.sidecarTimer = setTimeout(() => {
+      this.sidecarTimer = null;
+      void this.writeSidecar().catch(() => {
+      });
+    }, 1e3);
+  }
+  async writeSidecar() {
+    if (!this.cursor) return;
+    const st = await import_promises7.default.stat(this.file).catch(() => null);
+    const body = { v: 3, ...this.cursor, ...st ? { size: st.size } : {} };
+    const tmp = `${this.sidecar}.tmp`;
+    await import_promises7.default.writeFile(tmp, JSON.stringify(body), "utf8");
+    await import_promises7.default.rename(tmp, this.sidecar);
+  }
+};
+
+// ../packages/client/host/transcript-mirror.ts
+var TranscriptMirror = class extends TranscriptMirrorIO {
+  /** Append records as they arrive. Never rewrites the file: an append-only
+   *  mirror can be resumed after a crash, a rewritten one cannot. */
+  append(records2, head2) {
+    if (records2.length === 0 || this.closed || this.state !== "ok") return this.queue;
+    const lines = records2.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
+    const bytes = lines.reduce((sum, { line }) => sum + Buffer.byteLength(line) + 1, 0);
+    if (this.pendingBytes + bytes > this.maxPendingBytes) {
+      this.stop("behind", `more than ${this.maxPendingBytes} bytes waiting for disk`);
+      return this.queue;
+    }
+    this.pendingBytes += bytes;
+    return this.enqueue(async () => {
+      try {
+        if (this.state === "failed") return;
+        await this.appendNow(lines, head2);
+      } finally {
+        this.pendingBytes -= bytes;
+      }
+    });
+  }
+  async appendNow(lines, head2) {
+    const cur = this.cursor?.pos ?? 0;
+    const sorted = lines.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
+    const fresh = [];
+    let end = cur;
+    for (const item of sorted) {
+      if (item.r._pos - end > MAX_APPEND_GAP_BYTES) break;
+      fresh.push(item);
+      end = item.r._posEnd ?? item.r._pos + Buffer.byteLength(item.line) + 1;
+    }
+    if (fresh.length === 0) return;
+    this.stream ??= this.openStream();
+    const stream = this.stream;
+    const payload = fresh.map(({ line }) => line).join("\n") + "\n";
+    await new Promise((resolve2, reject) => {
+      stream.write(payload, (err) => {
+        err ? reject(err) : resolve2();
+      });
+    });
+    const written = fresh.map(({ r }) => r);
+    const last = written[written.length - 1];
+    this.cursor = {
+      head: head2,
+      pos: last._posEnd ?? this.cursor?.pos ?? 0,
+      ...uuidProof(written, this.cursor)
+    };
+    this.scheduleSidecar();
+  }
+  /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
+   *
+   *  Called at replay-complete with the full replayed history. It exists because
+   *  the append path only runs once the file's identity (head) is known, which
+   *  the server sends at replay-complete — so a RESUMED session's history (which
+   *  streamed before that) was never mirrored, and the windowed store could evict
+   *  it with no way to scroll it back. This writes that history down in one shot.
+   *
+   *  Sorted by `_pos`: the historical replay arrives newest-batch-first and out
+   *  of order, but the mirror must be a valid prefix of the server file for
+   *  `readRange` (which seeks by byte offset) to work. Fresh write, not append —
+   *  a one-time reconciliation, after which live growth appends normally. The
+   *  windowed store never asks for more than SCROLL_UP_MAX (< the ~20k cache this
+   *  is fed), so capping the mirror to the cache costs the reader nothing. */
+  async rewriteInOrder(records2, head2) {
+    const byUuid = /* @__PURE__ */ new Map();
+    const noUuid = [];
+    for (const r of records2) {
+      if (typeof r._pos !== "number") continue;
+      if (r.uuid) byUuid.set(r.uuid, r);
+      else noUuid.push(r);
+    }
+    const ordered = [...byUuid.values(), ...noUuid].sort(
+      (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
+    );
+    if (ordered.length === 0 || this.closed || this.state === "failed") return this.queue;
+    return this.enqueue(async () => {
+      if (this.state === "failed") return;
+      const existing = await this.readCursor();
+      if (existing?.head === head2) {
+        const fresh = contiguous(ordered.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
+        if (fresh.length === 0) return;
+        await this.closeStream();
+        await import_promises8.default.appendFile(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+        const last2 = fresh.at(-1);
+        this.cursor = { head: head2, pos: last2._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
+        await this.writeSidecar();
+        return;
+      }
+      await this.closeStream();
+      const payload = ordered.map((r) => JSON.stringify(r)).join("\n") + "\n";
+      await import_promises8.default.writeFile(this.file, payload, "utf8");
+      const last = ordered[ordered.length - 1];
+      this.cursor = { head: head2, pos: last._posEnd ?? 0, ...uuidProof(ordered) };
+      await this.writeSidecar();
+    });
+  }
+};
+
+// ../packages/client/host/chat-history-mirror.ts
+var MIRROR_PAINT_RECORDS = 200;
+async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
+  this.ensureMirror();
+  const { mirror, conversationId } = this;
+  if (!mirror) return 0;
+  const stale = () => mirror !== this.mirror || conversationId !== this.conversationId;
+  const cursor = await mirror.readCursor();
+  if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0;
+  const records2 = await mirror.readTail(maxRecords, isChatStoredEntry);
+  if (!records2.length || stale() || this.memoryReaches(cursor.pos)) return 0;
+  this.todos.restoreMirror(records2);
+  if (to) to("jsonl-entries", this.tabId, records2);
+  else this.window.webContents.send("jsonl-entries", this.tabId, records2);
+  return records2.length;
+}
+function memoryReaches(copyEnd) {
+  return this.cachedJsonlEntries.some((entry) => isChatStoredEntry(entry) && typeof entry._pos === "number" && entry._pos < copyEnd);
+}
+function ensureMirror() {
+  const dir = process.env.KAMIN_CACHE_DIR;
+  if (!dir || !this.conversationId || this.mirror || this.identityHold) return;
+  try {
+    const root = import_path8.default.join(dir, "transcripts");
+    import_fs7.default.mkdirSync(root, { recursive: true });
+    this.mirror = new TranscriptMirror(root, this.conversationId);
+  } catch {
+    this.mirror = null;
+  }
+}
+async function getMirrorCursor() {
+  this.ensureMirror();
+  const cursor = await this.mirror?.readCursor();
+  return cursor ?? null;
+}
+async function readMirrorTail2(maxRecords) {
+  this.ensureMirror();
+  const { mirror, conversationId } = this;
+  if (!mirror || !await mirror.readCursor() || mirror !== this.mirror) return [];
+  const rows = await mirror.readTail(maxRecords);
+  return mirror === this.mirror && conversationId === this.conversationId ? rows : [];
+}
+async function loadOlderPage(beforePos, count, range) {
+  const fromTs = range?.fromTs ?? "", toTs = range?.toTs ?? "";
+  if (this.ws?.readyState === SOCKET_OPEN) {
+    this.host.sendRaw(olderPageRequest(beforePos, range));
+    return;
+  }
+  if (!range) this.ensureMirror();
+  const mirror = this.mirror, conversation = this.conversationId;
+  let records2 = [];
+  try {
+    if (!range) records2 = await mirror?.readRange(beforePos, count) ?? [];
+  } catch (error) {
+    console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return;
+  this.window.webContents.send("jsonl:older-page", this.tabId, {
+    beforePos,
+    records: records2,
+    ...records2.length === 0 && beforePos > 0 ? { unavailable: true } : {},
+    fromTs,
+    toTs
+  });
+}
+
+// ../packages/client/session/chat-replay-window.ts
+var REPLAY_TAIL_MAX = 4500;
+var position = (row) => cachePosition(row) ?? Infinity;
+var keyOf = (row) => row.uuid || row._pos;
+var ChatReplayWindow = class {
+  index = /* @__PURE__ */ new Map();
+  rows = [];
+  unordered = false;
+  append(entries2) {
+    const rows = this.rows;
+    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position(rows[0]) : -Infinity;
+    let last = rows.length ? position(rows[rows.length - 1]) : -Infinity;
+    let replaced = false;
+    for (const row of entries2) {
+      if (!isChatStoredEntry(row)) continue;
+      const key2 = keyOf(row);
+      const rank = position(row);
+      const previous = key2 === void 0 ? void 0 : this.index.get(key2);
+      if (previous) {
+        if (previous._pos !== void 0 || row._pos === void 0) continue;
+        replaced = true;
+      } else if (rank < floor) continue;
+      if (key2 !== void 0) this.index.set(key2, row);
+      if (rank < last) this.unordered = true;
+      last = rank;
+      rows.push(row);
+    }
+    if (replaced) {
+      let kept2 = 0;
+      for (const row of rows) {
+        const key2 = keyOf(row);
+        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
+      }
+      rows.length = kept2;
+    }
+    if (rows.length > REPLAY_TAIL_MAX) {
+      this.order();
+      for (const row of rows.splice(0, rows.length - REPLAY_TAIL_MAX)) {
+        const key2 = keyOf(row);
+        if (key2 !== void 0) this.index.delete(key2);
+      }
+    }
+  }
+  order() {
+    if (!this.unordered) return;
+    this.rows.sort((a, b) => position(a) - position(b));
+    this.unordered = false;
+  }
+  tail(count) {
+    this.order();
+    return count > 0 ? this.rows.slice(-count) : [];
+  }
+  reset() {
+    this.rows.length = 0;
+    this.unordered = false;
+    this.index.clear();
+  }
+};
+
+// ../packages/client/host/jsonl-entry-queue.ts
 var MAX_ENTRIES_PER_IPC = 150;
 var EntryQueue = class {
   rows = [];
@@ -51862,6 +52610,9 @@ var EntryQueue = class {
     return chunk;
   }
 };
+
+// ../packages/client/host/jsonl-batcher.ts
+var BATCH_MS = 50;
 var JsonlBatcher = class {
   constructor(window8, tabId) {
     this.window = window8;
@@ -52044,936 +52795,690 @@ var JsonlBatcher = class {
   }
 };
 
-// src/main/ws/connection-manager.ts
-init_shell();
-
-// src/main/ws/mcp-call-pipeline.ts
-init_shell_output_tail();
-
-// src/main/ws/mcp-diagnostics.ts
-function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
-  const ms = (n) => Math.max(0, Math.round(n * 10) / 10);
-  return {
-    queuedMs: ms(toolStartedAt - receivedAt),
-    ...permissionWaitMs > 0 ? { permissionWaitMs: ms(permissionWaitMs) } : {},
-    toolMs: ms(toolEndedAt - toolStartedAt),
-    ...taskHookMs !== void 0 ? { taskHookMs: ms(taskHookMs) } : {},
-    totalMs: ms(sentAt - receivedAt)
-  };
-}
-function mcpDiagnostic(phase, metadata) {
-  if (process.env.KAMIN_BRIDGE_MCP_DIAGNOSTICS !== "1") return;
-  console.info("[bridge:mcp]", JSON.stringify({ timestamp: Date.now(), phase, ...metadata }));
+// ../packages/client/session/streaming-delta.ts
+var STREAM_STUB_TTL_MS = 2e4;
+function appendStreamingText(entry, delta) {
+  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return false;
+  const block = content[delta.blockIdx];
+  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
+  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
+  else return false;
+  return true;
 }
 
-// src/main/ws/mcp-result-limits.ts
-var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 12e4, retryMs: 1e3 };
-var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
-var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
-
-// src/main/ws/mcp-task-completion.ts
-function checkTaskChanges(ctx, call, requestId, ids, createdIds = []) {
-  const signal = call.controller?.signal;
-  const cancelled = "Task check cancelled";
-  if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled);
-  const started2 = performance.now();
-  return new Promise((resolve2) => {
-    const abort = () => finish(false, cancelled);
-    const timer = setTimeout(() => finish(false, "Task hook timed out"), 15e3);
-    const finish = (allowed, reason) => {
-      if (call.finishTaskHook !== finish) return;
-      call.taskHookMs = performance.now() - started2;
-      delete call.finishTaskHook;
-      signal?.removeEventListener("abort", abort);
-      clearTimeout(timer);
-      resolve2(allowed === true && !reason && !signal?.aborted && ctx.pendingMcpCalls.get(requestId) === call ? void 0 : reason || cancelled);
-    };
-    call.finishTaskHook = finish;
-    signal?.addEventListener("abort", abort, { once: true });
-    try {
-      ctx.send({ type: "mcp:todo-check", requestId, ids, ...createdIds.length ? { createdIds } : {} });
-    } catch {
-      abort();
-    }
-  });
+// ../packages/client/host/live-stream-cache.ts
+function writableStream(entry) {
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return entry;
+  const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
+  return { ...entry, message: { ...entry.message, content: blocks2 } };
 }
-
-// src/main/ws/mcp-progress.ts
-function progressReporter(ctx, requestId, call) {
-  let next = performance.now() + 1e4;
-  let step = 0;
-  return () => {
-    const now = performance.now();
-    if (now < next || call.controller?.signal.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return;
-    next = now + 1e4;
-    try {
-      ctx.send({ type: "mcp:progress", requestId, step: ++step });
-    } catch {
-    }
-  };
-}
-
-// src/main/ws/mcp-call-permission.ts
-init_client_tools();
-init_user_deny_rules();
-function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
-  if (isCatalogRelay(toolName)) return { allowed: true };
-  const matchedDeny = findMatchingUserDenyRule(toolName, input, ctx.workingDirectory?.());
-  if (matchedDeny) {
-    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` };
-  }
-  const unavailable = unavailableClientTool(toolName, ctx.availableTools);
-  if (unavailable) return { allowed: false, reason: unavailable };
-  const mode = ctx.permissionMode();
-  if (mode === "bypassPermissions") return { allowed: true };
-  const category = ctx.permissionManager.getToolCategory(toolName);
-  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
-    return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
-  }
-  const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
-  if (decision === "allow") return { allowed: true };
-  if (decision === "deny" || mode === "dontAsk") return { allowed: false, reason: "Permission denied by policy" };
-  const call = ctx.pendingMcpCalls.get(requestId);
-  if (permissionHook) {
-    if (!call || call.controller?.signal.aborted) return { allowed: false, reason: "Permission request cancelled" };
-    return new Promise((resolve2) => {
-      const signal = call.controller?.signal;
-      const cancel = () => finish(false, "Permission request cancelled");
-      const timer = setTimeout(() => finish(false, "PermissionRequest hook timed out"), 15e3);
-      const finish = (ask, reason) => {
-        if (call.finishPermissionHook !== finish) return;
-        delete call.finishPermissionHook;
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", cancel);
-        if (ask !== true || reason || signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call || ctx.permissionMode() !== mode) {
-          resolve2({ allowed: false, reason: reason || "Permission request cancelled" });
-          return;
-        }
-        try {
-          resolve2(checkToolPermission(ctx, requestId, toolName, input));
-        } catch {
-          resolve2({ allowed: false, reason: "Permission recheck failed" });
-        }
-      };
-      call.finishPermissionHook = finish;
-      signal?.addEventListener("abort", cancel, { once: true });
-      try {
-        ctx.send({ type: "mcp:permission-check", requestId });
-      } catch {
-        finish(false, "Permission request delivery failed");
+var MAX_PENDING = 16;
+var LiveStreamCache = class {
+  pending = /* @__PURE__ */ new Map();
+  imageProgress = null;
+  imageWithheld = false;
+  timer;
+  // One wake-up per tab, even when every token extends the deadline.
+  scheduleSweep(delay) {
+    this.timer = setTimeout(() => {
+      this.timer = void 0;
+      const now = Date.now();
+      let next = Infinity;
+      for (const [id, slot] of this.pending) {
+        if (slot.entry.__compaction) continue;
+        const remaining = slot.updated + STREAM_STUB_TTL_MS + 1 - now;
+        if (remaining <= 0) this.pending.delete(id);
+        else next = Math.min(next, remaining);
       }
-    });
+      if (next !== Infinity) this.scheduleSweep(next);
+    }, delay);
+    this.timer.unref?.();
   }
-  if (call) call.askedAt = performance.now();
-  return new Promise((resolve2) => {
-    const settle = (outcome) => {
-      if (ctx.pendingPermissions.get(requestId) !== respond) return false;
-      ctx.pendingPermissions.delete(requestId);
-      resolve2(outcome);
-      try {
-        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId });
-      } catch {
-      }
-      return true;
-    };
-    const respond = (decision2) => {
-      const reason = decision2 === "deny" ? "User denied permission" : decision2 === "cancelled" ? "Permission request cancelled" : decision2 === "disconnected" ? "Permission request cancelled: connection disconnected" : decision2 === "allow_once" || decision2 === "allow_session" || decision2 === "always" ? void 0 : "Invalid permission decision";
-      if (!settle(reason ? { allowed: false, reason } : { allowed: true })) return;
-      if (decision2 === "allow_session" || decision2 === "always") {
-        ctx.permissionManager.setSessionPermission(toolName, "allow");
-      }
-    };
-    ctx.pendingPermissions.set(requestId, respond);
-    try {
-      ctx.window.webContents.send("permission-request", ctx.tabId, { requestId, toolName, input, category });
-    } catch (error) {
-      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
-    }
-  });
-}
-function withUserWait(result, waitedMs) {
-  const ms = Math.round(waitedMs);
-  if (ms < 1 || !result || typeof result !== "object" || Array.isArray(result)) return result;
-  const meta = result._meta;
-  const own = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
-  return { ...result, _meta: { ...own, "bridge/userWaitMs": ms } };
-}
-
-// src/main/ws/mcp-call-pipeline.ts
-init_working_directory();
-function outcomeActivity(outcome) {
-  if (outcome.type === "mcp:denied") return { status: "denied", result: outcome.reason };
-  const result = outcome.result;
-  return { status: result?.isError === true ? "failed" : "completed", result };
-}
-function cancelMcpCall(ctx, requestId, taskOwner) {
-  const call = ctx.pendingMcpCalls.get(requestId);
-  if (!call || call.taskOwner !== taskOwner) return;
-  call.controller?.abort();
-  ctx.pendingPermissions.get(requestId)?.("cancelled");
-}
-async function handleHookExecute(ctx, msg) {
-  try {
-    let verifiedPluginRoot;
-    if (msg.codexToolHook) {
-      const { verifyCodexToolHook: verifyCodexToolHook2 } = await Promise.resolve().then(() => (init_verify_codex_tool_hook(), verify_codex_tool_hook_exports));
-      const cwd = ctx.workingDirectory?.();
-      verifiedPluginRoot = await verifyCodexToolHook2(msg, msg.codexToolHook, cwd);
-      msg = { ...msg, cwd, payload: { ...msg.payload, cwd }, env: { CLAUDE_BRIDGE_HOOK: "1" } };
-    }
-    const { handleMonitorTriggerCommand: handleMonitorTriggerCommand2 } = await Promise.resolve().then(() => (init_plugin_monitors(), plugin_monitors_exports));
-    if (await handleMonitorTriggerCommand2(ctx.tabId, String(msg.command ?? ""), msg.payload ?? {}, msg.pluginId)) {
-      ctx.send({
-        type: "hook:response",
-        requestId: msg.requestId,
-        result: {
-          stdout: "",
-          stderr: "",
-          exitCode: 0,
-          outcome: "success",
-          durationMs: 0
-        }
-      });
+  set(entry, muted) {
+    if (entry.__imageGeneration) {
+      this.imageProgress = { __imageGeneration: true, __streaming: entry.__streaming === true };
+      this.imageWithheld = muted;
       return;
     }
-    const { executeHook: executeHook2 } = await Promise.resolve().then(() => (init_executor(), executor_exports));
-    const result = await executeHook2(msg, ctx.workingDirectory?.(), { verifiedPluginRoot });
-    ctx.send({ type: "hook:response", requestId: msg.requestId, result });
-  } catch (err) {
-    ctx.send({
-      type: "hook:response",
-      requestId: msg.requestId,
-      result: {
-        stdout: "",
-        stderr: err instanceof Error ? err.message : String(err),
-        exitCode: 1,
-        outcome: "error",
-        durationMs: 0
+    const id = entry.message?.id;
+    if (!id) return;
+    if (!entry.__streaming) {
+      this.pending.delete(id);
+      if (!this.pending.size) this.clearText();
+      return;
+    }
+    const now = Date.now();
+    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
+      let oldest;
+      let time = Infinity;
+      for (const [key2, slot] of this.pending) {
+        if (slot.updated < time) {
+          oldest = key2;
+          time = slot.updated;
+        }
       }
-    });
+      if (oldest !== void 0) this.pending.delete(oldest);
+    }
+    this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
+    if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);
   }
-}
-async function handleMcpCall(ctx, msg, publishSkills) {
-  if (ctx.pendingMcpCalls.has(msg.requestId)) return;
-  const receivedAt = performance.now();
-  const correlation = { requestId: msg.requestId, toolName: msg.toolName };
-  mcpDiagnostic("request-received", correlation);
-  const controller = new AbortController();
-  const call = {
-    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
-    toolName: msg.toolName,
-    input: msg.input,
-    taskOwner: msg.taskOwner,
-    executorId: msg.executorId,
-    controller
-  };
-  ctx.pendingMcpCalls.set(msg.requestId, call);
-  if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
-  if (msg.cancelRequested) controller.abort();
-  const activity = (value2) => {
-    try {
-      ctx.window.webContents.send("mcp-activity", ctx.tabId, value2);
-    } catch (error) {
-      console.warn("[Bridge] MCP activity view unavailable", error);
+  append(delta, muted) {
+    const slot = this.pending.get(delta.msgId);
+    const now = Date.now();
+    if (!slot || now - slot.updated > STREAM_STUB_TTL_MS) return;
+    if (slot.shared) {
+      slot.entry = writableStream(slot.entry);
+      slot.shared = false;
+    }
+    if (!appendStreamingText(slot.entry, delta)) return;
+    slot.updated = now;
+    if (muted) slot.withheld = true;
+  }
+  reconcile(entries2) {
+    for (const [id, slot] of this.pending) {
+      if (!slot.entry.__compaction) continue;
+      if (!entries2.some((e) => e.type === "system" && e.subtype === "compact_boundary" || e.isCompactSummary)) return;
+      this.pending.delete(id);
+    }
+  }
+  clearText() {
+    this.pending.clear();
+    clearTimeout(this.timer);
+    this.timer = void 0;
+  }
+  snapshot() {
+    return this.collect(false);
+  }
+  takeWithheld() {
+    return this.collect(true);
+  }
+  collect(withheldOnly) {
+    const entries2 = [];
+    const cutoff = Date.now() - STREAM_STUB_TTL_MS;
+    for (const [id, slot] of this.pending) {
+      if (!slot.entry.__compaction && slot.updated < cutoff) {
+        this.pending.delete(id);
+        continue;
+      }
+      if (!withheldOnly || slot.withheld) {
+        slot.shared = true;
+        entries2.push(slot.entry);
+      }
+      if (withheldOnly) slot.withheld = false;
+    }
+    if (this.imageProgress && (!withheldOnly || this.imageWithheld)) entries2.push(this.imageProgress);
+    if (withheldOnly) this.imageWithheld = false;
+    return entries2;
+  }
+};
+
+// ../packages/client/host/chat-history-replay.ts
+var REPLAY_FRAME_ENTRIES = 150;
+function getViewSnapshot(maxRecords = 200) {
+  const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
+  const streams = this.streams.snapshot();
+  return {
+    entries: this.getChatEntries(count),
+    streams,
+    subagents: [...this.cachedSubagentEntries].map(([key2, slot]) => ({
+      ...slot,
+      agentId: slot.agentId ?? key2,
+      entries: slot.entries.slice(-count)
+    })),
+    boundaries: this.lastSegmentIndex,
+    status: this.cachedJsonlStatus ?? {
+      status: "watching",
+      replayComplete: this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(streams.length)
     }
   };
-  activity({
-    ...correlation,
-    input: msg.input,
-    timestamp: Date.now(),
-    status: "pending"
-  });
-  let checkedMode;
-  let permission;
-  let waitedMs = 0;
-  try {
-    checkedMode = ctx.permissionMode();
-    const check = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
-    permission = await check;
-    if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
-  } catch (error) {
-    permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
-  }
-  if (call.rendererSettled || ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-  mcpDiagnostic(permission.allowed ? "permission-allowed" : "permission-denied", correlation);
-  if (!permission.allowed || controller.signal.aborted) {
-    ctx.denyMcp(msg.requestId, permission.allowed ? "Permission request cancelled" : permission.reason);
+}
+function replayJsonlToRenderer(opts = {}) {
+  const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
+  this.host.replayHandoff();
+  this.batcher.flushMain();
+  this.batcher.flushSubagent();
+  const replayStreams = () => {
+    for (const entry of this.streams.snapshot()) send("streaming-entry", this.tabId, entry);
+  };
+  if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
+    if (!this.conversationId && (this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
+      send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
+    } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
+      send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
+    }
+    if (this.state.status === "authenticated") replayStreams();
     return;
   }
-  const start = Date.now();
-  const toolStartedAt = performance.now();
-  mcpDiagnostic("execution-started", correlation);
-  let result;
-  try {
-    if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
-    const { executeTool: executeTool2 } = await Promise.resolve().then(() => (init_executor2(), executor_exports2));
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    if (controller.signal.aborted) {
-      ctx.denyMcp(msg.requestId, "Permission request cancelled");
-      return;
-    }
-    if (ctx.permissionMode() !== checkedMode) {
-      ctx.denyMcp(msg.requestId, "Workspace permission mode changed before execution");
-      return;
-    }
-    result = await executeTool2(msg.toolName, msg.input, {
-      tabId: ctx.tabId,
-      todos: ctx.todos,
-      checkTaskChanges: (msg.taskCompletionHook || msg.taskCreationHook) && msg.toolName === "TodoWrite" ? (ids, createdIds) => {
-        const done = msg.taskCompletionHook ? ids : [];
-        const created = msg.taskCreationHook ? createdIds : [];
-        return done.length || created.length ? checkTaskChanges(ctx, call, msg.requestId, done, created) : Promise.resolve(void 0);
-      } : void 0,
-      availableTools: ctx.availableTools,
-      cwd: ctx.workingDirectory?.(),
-      signal: controller.signal,
-      resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
-      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : void 0,
-      shellOwner: ctx.commandOwner?.(),
-      serverSkillCatalog: msg.serverSkillCatalog === true,
-      onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
-      onOutput: (chunk) => {
-        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= new OutputTail(PREVIEW_LIMIT)).push(chunk);
-      }
-    });
-  } catch (err) {
-    result = { isError: true, content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }] };
-  }
-  const toolEndedAt = performance.now();
-  mcpDiagnostic("execution-finished", {
-    ...correlation,
-    durationMs: Date.now() - start
+  send("jsonl-status", this.tabId, {
+    status: "watching",
+    replayComplete: false
   });
-  if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-  try {
-    const delivery = ctx.deliverResult({
-      type: "mcp:response",
-      requestId: msg.requestId,
-      result: withUserWait(result, waitedMs),
-      taskOwner: msg.taskOwner,
-      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs)
-    });
-    result = void 0;
-    const delivered = await delivery;
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    activity({
-      ...correlation,
-      input: msg.input,
-      timestamp: Date.now(),
-      ...outcomeActivity(delivered),
-      durationMs: Date.now() - start
-    });
-  } catch (error) {
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    ctx.reportDeliveryFailure();
-    activity({
-      ...correlation,
-      input: msg.input,
-      timestamp: Date.now(),
-      status: "failed",
-      result: `Delivery failed: ${String(error)}`
-    });
-  } finally {
-    if (ctx.pendingMcpCalls.get(msg.requestId) === call) ctx.pendingMcpCalls.delete(msg.requestId);
-  }
+  const tail3 = () => {
+    for (const [cacheKey, slot] of this.cachedSubagentEntries) {
+      for (let i = 0; i < slot.entries.length; i += MAX_ENTRIES_PER_IPC) {
+        send(
+          "jsonl-subagent-entries",
+          this.tabId,
+          slot.agentName,
+          slot.entries.slice(i, i + MAX_ENTRIES_PER_IPC),
+          slot.agentId ?? cacheKey
+        );
+      }
+    }
+    if (this.cachedJsonlStatus) {
+      send("jsonl-status", this.tabId, this.cachedJsonlStatus);
+    } else if (this.state.status !== "authenticated") {
+      send("jsonl-status", this.tabId, {
+        status: "watching",
+        replayComplete: true
+      });
+    }
+    const tree = this.host.currentTree();
+    if (tree) send("tree-update", tree);
+    replayStreams();
+  };
+  const toReplay = this.getChatEntries(REPLAY_TAIL_MAX);
+  if (opts.to) {
+    for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES));
+    tail3();
+  } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail3);
+  else tail3();
 }
 
-// src/main/ws/mcp-result-outbox.ts
-function encode2(outcome, sessionId) {
-  const envelope = { ...outcome };
-  delete envelope.sessionId;
-  envelope.sessionId = sessionId;
-  return JSON.stringify(envelope);
+// ../packages/client/session/entry-key-index.ts
+function entryKey(entry) {
+  const row = entry;
+  return row?._pos ?? row?.uuid;
 }
-function rebind(slot, sessionId) {
-  const suffix = ',"sessionId":' + JSON.stringify(slot.sessionId) + "}";
-  if (!slot.frame.endsWith(suffix)) return encode2(JSON.parse(slot.frame), sessionId);
-  return slot.frame.slice(0, -suffix.length) + ',"sessionId":' + JSON.stringify(sessionId) + "}";
-}
-var McpResultOutbox = class {
-  constructor(sendFrame) {
-    this.sendFrame = sendFrame;
+var EntryKeyIndex = class {
+  of = null;
+  length = 0;
+  keys = /* @__PURE__ */ new Set();
+  /** How many times the key set was rebuilt from a cache (for tests). */
+  rebuilds = 0;
+  appendNew(cache2, entries2, limit = Infinity, accept) {
+    if (this.of !== cache2 || this.length !== cache2.length) {
+      this.keys = /* @__PURE__ */ new Set();
+      for (const row of cache2) {
+        const key2 = entryKey(row);
+        if (key2 !== void 0) this.keys.add(key2);
+      }
+      this.of = cache2;
+      this.rebuilds++;
+    }
+    const added = [];
+    for (const row of entries2) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0 && this.keys.has(key2)) continue;
+      if (accept && !accept(row)) continue;
+      if (key2 !== void 0) this.keys.add(key2);
+      added.push(row);
+    }
+    for (const row of added) cache2.push(row);
+    this.length = cache2.length;
+    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
+    return added;
   }
-  sendFrame;
-  blocked = false;
-  drainTimer;
-  drainDelay = 20;
-  retryScheduled = false;
+  dropPrefix(cache2, count) {
+    for (const row of cache2.splice(0, count)) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0) this.keys.delete(key2);
+    }
+    this.length = cache2.length;
+  }
+  reset() {
+    this.of = null;
+    this.length = 0;
+    this.keys = /* @__PURE__ */ new Set();
+  }
+};
+
+// ../packages/client/session/segment-index-cache.ts
+function mergeSegmentIndex(prev, index) {
+  if (!index || !prev) return index;
+  return {
+    ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.childAgents && { childAgents: prev.childAgents },
+    ...index
+  };
+}
+
+// ../packages/client/session/agent-retention.ts
+function compareAgentRows(a, b) {
+  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
+  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
+  return 0;
+}
+function agentReplayFloor(rows, limit) {
+  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
+}
+var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
+
+// ../packages/client/host/subagent-cache.ts
+var SUBAGENT_CACHE_LIMITS = {
+  maxSlots: AGENT_RETENTION.slots,
+  maxPerSlot: AGENT_RETENTION.entries,
+  maxRecords: AGENT_RETENTION.entries * AGENT_RETENTION.slots,
+  slotBytes: AGENT_RETENTION.slotBytes,
+  totalBytes: AGENT_RETENTION.totalBytes
+};
+var SubagentCache = class {
+  constructor(limits = SUBAGENT_CACHE_LIMITS) {
+    this.limits = limits;
+  }
+  limits;
+  // Map order is recency: a slot is moved to the end when it hears records.
   slots = /* @__PURE__ */ new Map();
+  records = 0;
   bytes = 0;
-  sessionId = null;
-  taskOwner;
-  timer = null;
-  deliver(sessionId, outcome) {
-    const existing = this.slots.get(outcome.requestId);
-    if (existing) return existing.taskOwner === outcome.taskOwner && (existing.sessionId === sessionId || !!outcome.taskOwner) ? existing.promise : Promise.reject(new Error("MCP result session mismatch"));
-    if (outcome.taskOwner && this.sessionId && outcome.taskOwner !== this.taskOwner) return Promise.reject(new Error("MCP result task owner mismatch"));
-    if (outcome.taskOwner && outcome.taskOwner === this.taskOwner && this.sessionId) sessionId = this.sessionId;
-    if (this.slots.size >= MCP_RESULT_LIMITS.count) return Promise.reject(new Error("MCP result delivery count capacity exceeded"));
-    let frame;
-    const payloadBudget = MCP_RESULT_LIMITS.bytes - MCP_RESULT_LIMITS.count * 1024;
-    const failure3 = (reason) => ({
-      type: "mcp:response",
-      requestId: outcome.requestId,
-      taskOwner: outcome.taskOwner,
-      result: { isError: true, content: [{ type: "text", text: `Error: ${reason}. The tool may already have completed; inspect its effects before retrying. For reads, request a smaller range or narrower query.` }] }
+  push(key2, agentName, agentId, entries2) {
+    const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords);
+    if (limit <= 0 || this.limits.maxSlots <= 0 || !entries2.length) return;
+    const existing = this.slots.get(key2);
+    const revision2 = entries2[0]?._agentRev;
+    if (existing && revision2 && existing.slot.entries[0]?._agentRev !== revision2) {
+      this.slots.delete(key2);
+      this.records -= existing.slot.entries.length;
+      this.bytes -= existing.bytes;
+    }
+    const held = this.slots.get(key2) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
+    const rows = held.slot.entries;
+    const before = rows.length;
+    const floor = agentReplayFloor(rows, limit);
+    let last = rows[before - 1];
+    let unordered = false;
+    const previous = held.bytes;
+    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
+    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
+    const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
+      if (typeof row?._pos === "number" && row._pos < floor) return false;
+      const size = Buffer.byteLength(JSON.stringify(row) ?? "");
+      if (size > budget) return false;
+      if (compareAgentRows(last, row) > 0) unordered = true;
+      last = row;
+      held.sizes.push(size);
+      held.bytes += size;
+      return true;
     });
+    if (!added.length) return;
+    let lastNew = rows.length - 1;
+    if (unordered) {
+      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
+      ordered.sort((a, b) => compareAgentRows(a.row, b.row));
+      for (let i = 0; i < ordered.length; i++) {
+        if (ordered[i].fresh) lastNew = i;
+        rows[i] = ordered[i].row;
+        held.sizes[i] = ordered[i].size;
+      }
+    }
+    let drop = 0;
+    while (held.bytes > budget || held.sizes.length - drop > limit) {
+      held.bytes -= held.sizes[drop++];
+    }
+    if (drop) {
+      held.sizes.splice(0, drop);
+      held.index.dropPrefix(held.slot.entries, drop);
+    }
+    if (lastNew < drop) return;
+    this.slots.delete(key2);
+    this.slots.set(key2, held);
+    this.bytes += held.bytes - previous;
+    this.records += held.slot.entries.length - before;
+    for (const [oldest, { slot, bytes }] of this.slots) {
+      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break;
+      if (oldest === key2) break;
+      this.slots.delete(oldest);
+      this.records -= slot.entries.length;
+      this.bytes -= bytes;
+    }
+  }
+  /** Agents held now. */
+  get size() {
+    return this.slots.size;
+  }
+  clear() {
+    this.slots.clear();
+    this.records = 0;
+    this.bytes = 0;
+  }
+  *[Symbol.iterator]() {
+    for (const [key2, { slot }] of this.slots) yield [key2, slot];
+  }
+};
+
+// ../packages/client/host/transcript-download.ts
+var import_node_crypto8 = require("node:crypto");
+
+// ../packages/client/host/transcript-file.ts
+var import_node_crypto7 = require("node:crypto");
+var import_node_fs20 = require("node:fs");
+var import_node_path20 = __toESM(require("node:path"));
+var TranscriptFile = class {
+  constructor(target) {
+    this.target = target;
+    this.temp = import_node_path20.default.join(import_node_path20.default.dirname(target), ".bridge-" + (0, import_node_crypto7.randomUUID)() + ".part");
+    this.stream = (0, import_node_fs20.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
+    this.stream.once("open", () => {
+      this.opened = true;
+    });
+    this.closed = new Promise((resolve2) => {
+      this.stream.once("close", resolve2);
+    });
+  }
+  target;
+  stream;
+  temp;
+  opened = false;
+  closed;
+  async finish(expected, error) {
+    if (error) this.stream.destroy();
+    await this.closed;
     try {
-      frame = encode2(outcome, sessionId);
-    } catch (error) {
-      if (outcome.executorId) return Promise.reject(error);
-      outcome = failure3("Tool result cannot be serialized");
-      frame = encode2(outcome, sessionId);
+      if (!error && this.stream.writableFinished && this.stream.bytesWritten === expected) {
+        await import_node_fs20.promises.rename(this.temp, this.target);
+        return {};
+      }
+      error ||= "Incomplete transcript";
+    } catch (cause) {
+      error = String(cause);
     }
-    let bytes = Buffer.byteLength(frame);
-    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > payloadBudget) {
-      if (outcome.executorId) return Promise.reject(new Error("Durable MCP result awaits transport capacity"));
-      outcome = failure3("Tool result exceeds the bounded delivery byte budget");
-      frame = encode2(outcome, sessionId);
-      bytes = Buffer.byteLength(frame);
+    if (this.opened) {
+      try {
+        await import_node_fs20.promises.unlink(this.temp);
+      } catch (cause) {
+        error += "; temporary file cleanup failed: " + String(cause);
+      }
     }
-    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
-      return Promise.reject(new Error("MCP result delivery capacity exceeded"));
-    }
-    let resolve2;
-    let reject;
-    const promise = new Promise((ok, fail) => {
-      resolve2 = ok;
-      reject = fail;
+    return { error };
+  }
+};
+
+// ../packages/client/host/transcript-download.ts
+var DOWNLOAD_TIMEOUT_MS = 3e4;
+var TranscriptDownload = class {
+  constructor(send, progress, options = {}) {
+    this.send = send;
+    this.progress = progress;
+    this.options = options;
+  }
+  send;
+  progress;
+  options;
+  active = null;
+  request(target, agentId, flow) {
+    if (this.active) return Promise.resolve({ error: "Another transcript download is already in progress" });
+    const id = this.options.mintId?.() ?? (0, import_node_crypto8.randomUUID)();
+    return new Promise((resolve2) => {
+      const file = new TranscriptFile(target);
+      const { stream } = file;
+      const timer = setTimeout(() => this.fail(t, "No response from the server or file writer"), this.options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS);
+      const t = {
+        id,
+        file,
+        flow,
+        timer,
+        resolve: resolve2,
+        bytes: 0,
+        sent: 0,
+        paused: false,
+        ended: false
+      };
+      this.active = t;
+      stream.on("drain", () => this.resume(t));
+      stream.once("error", (error) => this.fail(t, error.message));
+      stream.once("close", () => {
+        void this.closed(t);
+      });
+      try {
+        this.send({ type: "jsonl:download-request", agentId, transferId: id });
+      } catch (error) {
+        this.fail(t, String(error));
+      }
     });
-    const slot = {
-      taskOwner: outcome.taskOwner,
-      sessionId,
-      frame,
-      bytes,
-      promise,
-      resolve: resolve2,
-      reject,
-      expires: Date.now() + (outcome.taskOwner ? 864e5 : MCP_RESULT_LIMITS.lifetimeMs)
-    };
-    this.slots.set(outcome.requestId, slot);
-    this.bytes += bytes;
-    mcpDiagnostic("result-queued", { requestId: outcome.requestId, sessionId, bytes, queuedBytes: this.bytes, queuedCount: this.slots.size });
-    this.timer ??= setInterval(() => this.flush(), MCP_RESULT_LIMITS.retryMs);
-    this.timer.unref?.();
-    this.trySend(outcome.requestId, slot);
-    return promise;
   }
-  attach(sessionId, taskOwner) {
-    this.taskOwner = taskOwner;
-    this.sessionId = sessionId;
-    mcpDiagnostic("transport-attached", { sessionId, queuedCount: this.slots.size, queuedBytes: this.bytes });
-    for (const [id, slot] of this.slots) {
-      if (slot.taskOwner && slot.taskOwner === taskOwner) {
-        if (slot.sessionId === sessionId) {
-          slot.lastSentAt = void 0;
-          continue;
-        }
-        const frame = rebind(slot, sessionId);
-        const bytes = Buffer.byteLength(frame);
-        if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes - slot.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
-          this.finish(id, new Error("MCP result reattach capacity exceeded"));
-          continue;
-        }
-        this.bytes += bytes - slot.bytes;
-        Object.assign(slot, { sessionId, frame, bytes, lastSentAt: void 0 });
-      } else if (slot.taskOwner || slot.sessionId !== sessionId) this.finish(id, new Error("MCP result belongs to an ended server session"));
-      else slot.lastSentAt = void 0;
+  current(frame) {
+    const t = this.active;
+    if (!t || t.error || t.ended) return;
+    if (frame.transferId === void 0 || frame.transferId === t.id) return t;
+  }
+  response(frame) {
+    const t = this.current(frame);
+    if (!t) return;
+    if (frame.error || !frame.content || typeof frame.content !== "string") return this.fail(t, frame.error || "No content");
+    if (t.total !== void 0) return this.fail(t, "Unexpected single-frame response");
+    t.ended = true;
+    t.bytes = Buffer.byteLength(frame.content);
+    t.file.stream.end(frame.content);
+  }
+  begin(frame) {
+    const t = this.current(frame);
+    if (!t) return;
+    if (t.total !== void 0 || !Number.isSafeInteger(frame.total) || frame.total <= 0)
+      return this.fail(t, "Invalid transcript size or duplicate start");
+    t.total = frame.total;
+    t.timer.refresh();
+    this.progress({ received: 0, total: t.total });
+  }
+  chunk(frame) {
+    const t = this.current(frame);
+    if (!t) return;
+    if (!t.total || typeof frame.chunk !== "string" || frame.total !== void 0 && frame.total !== t.total)
+      return this.fail(t, "Invalid transcript chunk");
+    const bytes = Buffer.from(frame.chunk);
+    t.bytes += bytes.length;
+    const sent = frame.sent ?? t.bytes;
+    if (!Number.isSafeInteger(sent) || sent <= t.sent || sent > t.total || sent < t.bytes || sent - t.bytes > 3)
+      return this.fail(t, "Invalid transcript offset");
+    t.sent = sent;
+    t.timer.refresh();
+    if (!t.file.stream.write(bytes) && !t.paused && t.flow) {
+      t.paused = true;
+      t.flow.pause();
     }
-    this.flush();
+    this.progress({ received: sent, total: t.total });
   }
-  detach() {
-    this.clearDrain();
-    mcpDiagnostic("transport-detached", { sessionId: this.sessionId ?? void 0, queuedCount: this.slots.size, queuedBytes: this.bytes });
-    this.sessionId = null;
-  }
-  acknowledge(sessionId, requestId, accepted) {
-    const slot = this.slots.get(requestId);
-    if (!slot || sessionId !== this.sessionId || sessionId !== slot.sessionId) return;
-    this.finish(requestId, accepted ? void 0 : new Error("Server no longer accepts this MCP result"));
-    if (!this.blocked || this.retryScheduled || !this.slots.size) return;
-    this.retryScheduled = true;
-    queueMicrotask(() => {
-      this.retryScheduled = false;
-      if (this.blocked) this.flush();
-    });
+  end(frame) {
+    const t = this.current(frame);
+    if (!t) return;
+    if (!t.total || t.bytes !== t.total || frame.total !== void 0 && frame.total !== t.total || frame.sent !== void 0 && frame.sent !== t.total) return this.fail(t, "Incomplete transcript");
+    t.ended = true;
+    t.file.stream.end();
   }
   dispose() {
-    this.detach();
-    for (const id of this.slots.keys()) this.finish(id, new Error("MCP result delivery cancelled: session ended"));
+    if (this.active && !this.active.ended) this.fail(this.active, "The connection closed during the download");
   }
-  flush() {
-    this.blocked = false;
-    for (const [id, slot] of this.slots) this.trySend(id, slot);
-    if (!this.blocked) this.clearDrain();
+  resume(t) {
+    if (t.paused) {
+      t.paused = false;
+      t.flow?.resume();
+    }
   }
-  // A full socket can have no outstanding MCP ack to wake us. Probe once
-  // per queue at 20, 80, 260 and 800 ms, then rely on the normal retry.
-  waitForDrain() {
-    this.blocked = true;
-    if (this.drainTimer || this.drainDelay >= MCP_RESULT_LIMITS.retryMs || !this.sessionId || !this.slots.size) return;
-    this.drainTimer = setTimeout(() => {
-      this.drainTimer = void 0;
-      this.drainDelay *= 3;
-      if (this.blocked) this.flush();
-    }, this.drainDelay);
-    this.drainTimer.unref?.();
+  fail(t, error) {
+    t.error ??= error;
+    t.file.stream.destroy();
   }
-  clearDrain() {
-    if (this.drainTimer) clearTimeout(this.drainTimer);
-    this.drainTimer = void 0;
-    this.drainDelay = 20;
-    this.blocked = false;
+  async closed(t) {
+    clearTimeout(t.timer);
+    this.resume(t);
+    const result = await t.file.finish(t.bytes, t.error);
+    this.active = null;
+    t.resolve(result);
   }
-  trySend(id, slot) {
-    const now = Date.now();
-    if (now >= slot.expires) return this.finish(id, new Error("MCP result acknowledgement timed out"));
-    if (this.sessionId !== slot.sessionId || slot.taskOwner !== void 0 && slot.taskOwner !== this.taskOwner) return;
-    if (slot.lastSentAt !== void 0 && now - slot.lastSentAt < MCP_RESULT_LIMITS.retryMs) return;
+};
+
+// ../packages/client/host/chat-history-store.ts
+var ChatHistoryStore = class {
+  constructor(host) {
+    this.host = host;
+    this.batcher = new JsonlBatcher(this.window, this.tabId);
+  }
+  host;
+  get window() {
+    return this.host.port.window();
+  }
+  get tabId() {
+    return this.host.port.tabId();
+  }
+  get state() {
+    return this.host.state();
+  }
+  get conversationId() {
+    return this.host.conversationId();
+  }
+  get identityHold() {
+    return this.host.identityHeld();
+  }
+  get disposed() {
+    return this.host.disposed();
+  }
+  get rendererMuted() {
+    return this.host.rendererMuted();
+  }
+  get ws() {
+    return this.host.socket();
+  }
+  get todos() {
+    return this.host.todos();
+  }
+  get permissionResetNotice() {
+    return this.host.permissions.permissionResetNotice;
+  }
+  permissionNotice() {
+    return this.host.permissions.permissionNotice();
+  }
+  lastUsage;
+  cachedJsonlEntries = [];
+  cachedSubagentEntries = new SubagentCache();
+  jsonlKeys = new EntryKeyIndex();
+  chatWindow = new ChatReplayWindow();
+  toolOrder;
+  cachedJsonlStatus = null;
+  lastSegmentIndex = null;
+  streams = new LiveStreamCache();
+  batcher;
+  download = new TranscriptDownload(
+    (msg) => this.host.sendRaw(msg),
+    (p) => this.window.webContents.send("jsonl:download-progress", this.tabId, p)
+  );
+  mirror = null;
+  mirrorHead = null;
+  selectedSubagent = null;
+  getViewSnapshot(maxRecords = 200) {
+    return getViewSnapshot.call(this, maxRecords);
+  }
+  replayJsonlToRenderer(opts = {}) {
+    return replayJsonlToRenderer.call(this, opts);
+  }
+  async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
+    return replayFromMirror.call(this, maxRecords, to);
+  }
+  memoryReaches(copyEnd) {
+    return memoryReaches.call(this, copyEnd);
+  }
+  ensureMirror() {
+    return ensureMirror.call(this);
+  }
+  async getMirrorCursor() {
+    return getMirrorCursor.call(this);
+  }
+  async readMirrorTail(maxRecords) {
+    return readMirrorTail2.call(this, maxRecords);
+  }
+  async loadOlderPage(beforePos, count, range) {
+    return loadOlderPage.call(this, beforePos, count, range);
+  }
+  emptyBeforeFirstTurn(streams) {
+    return !this.conversationId && !this.cachedJsonlEntries.length && !this.cachedSubagentEntries.size && !this.lastSegmentIndex && streams === 0;
+  }
+  getChatEntries(maxRecords = 200) {
+    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
+    const entries2 = this.chatWindow.tail(count);
+    if (this.permissionResetNotice) entries2.push(...this.permissionNotice());
+    return entries2;
+  }
+  stopImageProgress() {
+    if (!this.streams.imageProgress?.__streaming) return;
+    this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted);
+    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send("streaming-entry", this.tabId, this.streams.imageProgress);
+  }
+  clearJsonlCache() {
+    if (!this.disposed) this.stopImageProgress();
+    this.jsonlKeys.reset();
+    this.chatWindow.reset();
+    this.todos.historyChanged(true);
+    this.toolOrder = void 0;
+    this.cachedJsonlEntries = [];
+    this.cachedSubagentEntries.clear();
+    this.cachedJsonlStatus = null;
+    this.streams.clearText();
+  }
+  toolUsageEntries(toolName, max = 60) {
+    if (this.toolOrder === void 0) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null;
+    return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
+  }
+  resendUsage(to) {
+    if (!this.lastUsage) return;
     try {
-      const enqueued = this.sendFrame(slot.frame, slot.bytes);
-      mcpDiagnostic(enqueued ? "result-enqueued" : "result-backpressured", { requestId: id, sessionId: slot.sessionId, bytes: slot.bytes });
-      if (enqueued) slot.lastSentAt = now;
-      else this.waitForDrain();
+      if (to) to("session:usage", this.tabId, this.lastUsage);
+      else this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
     } catch {
-      this.waitForDrain();
     }
   }
-  finish(id, error) {
-    const slot = this.slots.get(id);
-    if (!slot) return;
-    mcpDiagnostic(error ? "result-delivery-failed" : "result-acknowledged", { requestId: id, sessionId: slot.sessionId });
-    this.slots.delete(id);
-    this.bytes -= slot.bytes;
-    if (!this.slots.size) {
-      this.clearDrain();
-      if (this.timer) clearInterval(this.timer);
-      this.timer = null;
+  loadBoundaries() {
+    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] };
+    this.window.webContents.send("jsonl:boundaries-result", this.tabId, index);
+  }
+  loadSegment(fromTs, toTs) {
+    this.host.sendRaw(segmentRequest(fromTs, toTs));
+  }
+  selectSubagent(agentId) {
+    this.selectedSubagent = agentId;
+    this.host.sendRaw({ type: "jsonl:subagent-select", agentId });
+  }
+  requestJsonlDownload(target, agentId) {
+    if (this.identityHold || this.ws?.readyState !== SOCKET_OPEN)
+      return Promise.resolve({ error: "Connect to the session before downloading its transcript" });
+    return this.download.request(target, agentId, this.ws);
+  }
+  noteTranscriptFingerprint(head2) {
+    this.mirrorHead = head2;
+    this.ensureMirror();
+    if (this.cachedJsonlEntries.length > 0) {
+      void this.mirror?.rewriteInOrder(
+        this.cachedJsonlEntries,
+        head2
+      );
     }
-    if (error) slot.reject(error);
-    else slot.resolve(JSON.parse(slot.frame));
+  }
+  pushJsonlCache(entries2, replay) {
+    const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries2);
+    if (added.length) {
+      this.chatWindow.append(added);
+      this.toolOrder = void 0;
+      this.todos.historyChanged();
+    }
+    if (!replay && this.mirrorHead)
+      void this.mirror?.append(entries2, this.mirrorHead);
+  }
+  setSegmentIndex(index) {
+    this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index);
+  }
+  onSessionStarted(_frame) {
+    if (this.selectedSubagent) this.host.sendRaw({ type: "jsonl:subagent-select", agentId: this.selectedSubagent });
+  }
+  resetForNewConversation() {
+    this.mirror?.close();
+    this.mirror = null;
+    this.mirrorHead = null;
+    this.clearJsonlCache();
   }
 };
-
-// src/main/ws/mcp-task-executor.ts
-var McpTaskExecutor = class {
-  constructor(journal) {
-    this.journal = journal;
-  }
-  journal;
-  delivering = /* @__PURE__ */ new Map();
-  id() {
-    return this.journal.id();
-  }
-  cancel(owner2, id) {
-    this.journal.cancel(owner2, id);
-  }
-  attachCancellation(owner2, id, cancel) {
-    this.journal.attachCancellation(owner2, id, cancel);
-  }
-  deliver(outcome, transport) {
-    const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
-    if (!transport.current() || this.delivering.has(key2)) return;
-    const pending5 = transport.deliver(outcome).catch((error) => {
-      console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
-    }).finally(() => {
-      if (this.delivering.get(key2) === pending5) this.delivering.delete(key2);
-    });
-    this.delivering.set(key2, pending5);
-  }
-  async reconcile(transport) {
-    if (!transport.owner) return;
-    const executorId = await this.id();
-    for (const entry of await this.journal.pending(transport.owner)) {
-      if (!transport.current()) return;
-      if (entry.state === "completed") this.deliver(entry.outcome, transport);
-      else transport.send({
-        type: "mcp:receipt",
-        sessionId: transport.sessionId,
-        taskOwner: entry.owner,
-        requestId: entry.requestId,
-        executorId,
-        state: "acknowledged"
-      });
-    }
-  }
-  async offer(msg, transport) {
-    if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    const claim = await this.journal.claim(msg.taskOwner, msg.requestId);
-    this.announce(msg, claim, transport);
-    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
-    if (claim.state !== "new") return;
-    try {
-      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
-    } catch (error) {
-      this.journal.abandon(msg.taskOwner, msg.requestId);
-      throw error;
-    }
-  }
-  async status(msg, transport) {
-    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport);
-    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
-  }
-  announce(msg, claim, transport) {
-    if (claim.state === "completed") {
-      this.deliver(claim.outcome, transport);
-      return;
-    }
-    if (transport.current()) {
-      try {
-        transport.send({
-          type: "mcp:receipt",
-          sessionId: transport.sessionId,
-          taskOwner: msg.taskOwner,
-          requestId: msg.requestId,
-          executorId: msg.executorId,
-          state: claim.state === "indeterminate" ? "indeterminate" : claim.state === "acknowledged" ? "acknowledged" : "running"
-        });
-      } catch (error) {
-        console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
-      }
-    }
-  }
-  complete(outcome) {
-    if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
-    return this.journal.complete(outcome.taskOwner, outcome);
-  }
-  async acknowledge(msg, owner2) {
-    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
-      await this.journal.acknowledge(msg.taskOwner, msg.requestId);
-      return true;
-    }
-    return false;
-  }
-  async release(msg, owner2) {
-    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
-  }
-};
-
-// src/main/ws/mcp-executor-journal.ts
-var import_node_fs37 = require("node:fs");
-var import_node_path46 = __toESM(require("node:path"), 1);
-var import_node_crypto10 = require("node:crypto");
-init_bridge_state();
-
-// src/main/ws/mcp-receipt-index.ts
-var import_node_crypto9 = require("node:crypto");
-var import_node_fs36 = require("node:fs");
-var import_node_path45 = __toESM(require("node:path"), 1);
-function reservationBytes() {
-  return EXECUTOR_LIMITS.resultBytes + 4096;
-}
-function receiptKey(owner2, id) {
-  return (0, import_node_crypto9.createHash)("sha256").update(JSON.stringify([owner2, id])).digest("hex");
-}
-async function readReceipt(directory, key2, identity2) {
-  const name = key2 + ".json";
-  try {
-    const file = import_node_path45.default.join(directory, name);
-    if ((await import_node_fs36.promises.stat(file)).size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
-    const json = (await import_node_fs36.promises.readFile(file, "utf8")).trim();
-    const entry = JSON.parse(json);
-    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
-      throw new Error("Invalid MCP executor receipt");
-    }
-    return { entry, json };
-  } catch (error) {
-    console.warn("[Bridge] MCP executor receipt unavailable; execution remains unresolved", { name, error });
-    return void 0;
-  }
-}
-var ReceiptIndex = class {
-  records = /* @__PURE__ */ new Map();
-  total = 0;
-  get bytes() {
-    return this.total;
-  }
-  set(key2, entry, json) {
-    const bytes = entry.state === "running" ? reservationBytes() : Buffer.byteLength(json);
-    this.total += bytes - (this.records.get(key2)?.bytes ?? 0);
-    this.records.set(key2, { owner: entry.owner, state: entry.state, json, bytes });
-  }
-  delete(key2) {
-    this.total -= this.records.get(key2)?.bytes ?? 0;
-    this.records.delete(key2);
-  }
-  state(key2) {
-    return this.records.get(key2)?.state;
-  }
-  get(key2) {
-    const record2 = this.records.get(key2);
-    return record2 && JSON.parse(record2.json);
-  }
-  pending(owner2) {
-    const pending5 = [];
-    for (const record2 of this.records.values()) {
-      if (record2.owner === owner2 && record2.state !== "running") pending5.push(JSON.parse(record2.json));
-    }
-    return pending5;
-  }
-};
-
-// src/main/ws/mcp-executor-journal.ts
-var McpExecutorJournal = class {
-  constructor(directory, now = Date.now) {
-    this.directory = directory;
-    this.now = now;
-  }
-  directory;
-  now;
-  tail = Promise.resolve();
-  entries = new ReceiptIndex();
-  active = /* @__PURE__ */ new Map();
-  unsaved = /* @__PURE__ */ new Map();
-  unreadable = /* @__PURE__ */ new Set();
-  loaded = false;
-  identity;
-  run(work) {
-    const result = this.tail.then(async () => {
-      await this.load();
-      return work();
-    });
-    this.tail = result.catch(() => {
-    });
-    return result;
-  }
-  async write(name, json, exclusive = false) {
-    const target = import_node_path46.default.join(this.directory, name);
-    const temporary = target + "." + process.pid + "." + (0, import_node_crypto10.randomUUID)() + ".tmp";
-    let renamed = false;
-    const file = await import_node_fs37.promises.open(temporary, "wx", 384);
-    try {
-      try {
-        await file.writeFile(json);
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      if (exclusive) {
-        try {
-          await import_node_fs37.promises.link(temporary, target);
-        } catch (error) {
-          if (error.code === "EEXIST") return false;
-          throw error;
-        }
-      } else {
-        await import_node_fs37.promises.rename(temporary, target);
-        renamed = true;
-      }
-      if (process.platform !== "win32") {
-        const directory = await import_node_fs37.promises.open(this.directory, "r");
-        try {
-          await directory.sync();
-        } finally {
-          await directory.close();
-        }
-      }
-      return true;
-    } finally {
-      if (!renamed) await import_node_fs37.promises.unlink(temporary).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-    }
-  }
-  async removeAbandonedWrites() {
-    for (const name of await import_node_fs37.promises.readdir(this.directory)) {
-      const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name);
-      if (!temporary) continue;
-      if (temporary[1]) {
-        try {
-          process.kill(Number(temporary[1]), 0);
-          continue;
-        } catch (error) {
-          if (error.code === "EPERM") continue;
-          if (error.code !== "ESRCH") throw error;
-        }
-      }
-      await import_node_fs37.promises.unlink(import_node_path46.default.join(this.directory, name)).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-    }
-  }
-  async load() {
-    if (this.loaded) return;
-    await import_node_fs37.promises.mkdir(this.directory, { recursive: true, mode: 448 });
-    await this.removeAbandonedWrites();
-    try {
-      this.identity = JSON.parse(await import_node_fs37.promises.readFile(import_node_path46.default.join(this.directory, "identity.json"), "utf8"));
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      await this.write("identity.json", JSON.stringify((0, import_node_crypto10.randomUUID)()), true);
-      this.identity = JSON.parse(await import_node_fs37.promises.readFile(import_node_path46.default.join(this.directory, "identity.json"), "utf8"));
-    }
-    if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
-    for (const name of await import_node_fs37.promises.readdir(this.directory)) {
-      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
-      this.unreadable.add(name.slice(0, -5));
-    }
-    this.loaded = true;
-    await this.retryReads();
-  }
-  async persist(key2, entry, exclusive = false) {
-    const json = JSON.stringify(entry);
-    if (!await this.write(key2 + ".json", json, exclusive)) return false;
-    this.entries.set(key2, entry, json);
-    return true;
-  }
-  async retryReads(keys = this.unreadable) {
-    const iterator = keys[Symbol.iterator]();
-    for (; ; ) {
-      const batch = [];
-      while (batch.length < 8) {
-        const next = iterator.next();
-        if (next.done) break;
-        batch.push(next.value);
-      }
-      if (!batch.length) return;
-      const reads = await Promise.all(batch.map((key2) => readReceipt(this.directory, key2, this.identity)));
-      for (const [i, key2] of batch.entries()) {
-        const value2 = reads[i];
-        if (!value2) {
-          this.entries.delete(key2);
-          continue;
-        }
-        this.entries.set(key2, value2.entry, value2.json);
-        this.unreadable.delete(key2);
-      }
-    }
-  }
-  id() {
-    return this.run(async () => this.identity);
-  }
-  async lookup(key2) {
-    if (this.unreadable.has(key2)) {
-      await this.retryReads([key2]);
-      if (this.unreadable.has(key2)) return { state: "indeterminate" };
-    }
-    const pending5 = this.unsaved.get(key2);
-    if (pending5) await this.saveOutcome(key2, pending5.taskOwner, pending5.requestId, pending5);
-    const existing = this.entries.get(key2);
-    if (existing?.state === "acknowledged") return { state: "acknowledged" };
-    if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
-    if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
-    return void 0;
-  }
-  status(owner2, requestId) {
-    return this.run(async () => {
-      const key2 = receiptKey(owner2, requestId);
-      if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
-      return await this.lookup(key2) ?? { state: "indeterminate" };
-    });
-  }
-  claim(owner2, requestId) {
-    return this.run(async () => {
-      const key2 = receiptKey(owner2, requestId);
-      const existing = await this.lookup(key2);
-      if (existing) return existing;
-      const reservation = reservationBytes();
-      let temporaryBytes = 0;
-      for (const name of await import_node_fs37.promises.readdir(this.directory)) {
-        if (!name.endsWith(".tmp")) continue;
-        try {
-          temporaryBytes += (await import_node_fs37.promises.stat(import_node_path46.default.join(this.directory, name))).size;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
-      }
-      const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
-      if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
-      const entry = { owner: owner2, requestId, state: "running" };
-      if (!await this.persist(key2, entry, true)) {
-        this.unreadable.add(key2);
-        return await this.lookup(key2) ?? { state: "indeterminate" };
-      }
-      this.active.set(key2, void 0);
-      return { state: "new" };
-    });
-  }
-  attachCancellation(owner2, id, cancel) {
-    this.active.set(receiptKey(owner2, id), cancel);
-  }
-  cancel(owner2, id) {
-    this.active.get(receiptKey(owner2, id))?.();
-  }
-  abandon(owner2, id) {
-    this.active.delete(receiptKey(owner2, id));
-  }
-  async saveOutcome(key2, owner2, requestId, outcome) {
-    const entry = { owner: owner2, requestId, state: "completed", outcome };
-    await this.persist(key2, entry);
-    this.unsaved.delete(key2);
-    this.active.delete(key2);
-    return outcome;
-  }
-  complete(owner2, outcome) {
-    return this.run(async () => {
-      const key2 = receiptKey(owner2, outcome.requestId);
-      const entry = this.entries.get(key2);
-      if (!entry) throw new Error("MCP executor result has no admission receipt");
-      if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
-      if (entry.state === "completed") return entry.outcome;
-      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity });
-      this.unsaved.set(key2, saved);
-      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
-    });
-  }
-  acknowledge(owner2, id) {
-    return this.run(async () => {
-      const key2 = receiptKey(owner2, id);
-      if (this.entries.state(key2) !== "completed") return;
-      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
-      await this.persist(key2, entry);
-    });
-  }
-  pending(owner2) {
-    return this.run(async () => {
-      await this.retryReads();
-      for (const [key2, outcome] of this.unsaved) {
-        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
-      }
-      return this.entries.pending(owner2);
-    });
-  }
-  forget(owner2, id) {
-    return this.run(async () => {
-      const key2 = receiptKey(owner2, id);
-      if (this.entries.state(key2) !== "acknowledged") return;
-      await import_node_fs37.promises.unlink(import_node_path46.default.join(this.directory, key2 + ".json")).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (process.platform !== "win32") {
-        const directory = await import_node_fs37.promises.open(this.directory, "r");
-        try {
-          await directory.sync();
-        } finally {
-          await directory.close();
-        }
-      }
-      this.entries.delete(key2);
-    });
-  }
-};
-function boundedOutcome(outcome) {
-  if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
-  if (Buffer.byteLength(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
-  const result = outcome.result;
-  const text3 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
-  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: Buffer.from(text3).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6).toString("utf8") + "\n[Output truncated; execution outcome preserved.]" }] } };
-}
-var journals = /* @__PURE__ */ new Map();
-function mcpExecutorJournal() {
-  const directory = bridgeStatePath("mcp-executor");
-  let journal = journals.get(directory);
-  if (!journal) {
-    journal = new McpExecutorJournal(directory);
-    journals.set(directory, journal);
-  }
-  return journal;
-}
 
 // src/main/ws/client-commands.ts
-var import_node_util3 = require("node:util");
+var import_node_util = require("node:util");
 
 // src/shared/commands.ts
 init_commands();
@@ -53043,7 +53548,7 @@ var ClientCommands = class {
     }
     commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
     const snapshot2 = { sessionId, commands: commands8, serverAvailable };
-    if (!force && (0, import_node_util3.isDeepStrictEqual)(snapshot2, this.published)) return;
+    if (!force && (0, import_node_util.isDeepStrictEqual)(snapshot2, this.published)) return;
     this.published = snapshot2;
     this.publish("commands:snapshot", snapshot2);
   }
@@ -53063,702 +53568,6 @@ var ClientCommands = class {
     if (action === "stop") void stopLocalBackgroundShell(this.tabId, id);
     else this.publish("commands:output", { id, output: shell2.output });
     return true;
-  }
-};
-
-// src/main/ws/refusal-restores.ts
-var MAX_REFUSAL_RESTORES = 64;
-var RefusalRestores = class {
-  items = /* @__PURE__ */ new Map();
-  note(id, checked) {
-    if (!id || this.items.has(id)) return;
-    this.items.set(id, checked);
-    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
-  }
-  claim(ids) {
-    const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
-    return wanted.map((id) => {
-      const { draft, unrestored } = this.items.get(id);
-      this.items.delete(id);
-      return { id, draft, unrestored };
-    });
-  }
-};
-
-// ../webview/shared/mcp-tool-name.ts
-function stripMcpPrefix(raw) {
-  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
-  return m ? m[1] : raw;
-}
-
-// ../webview/shared/tools-projection.ts
-var AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
-var INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
-var MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
-function hasMarker(content) {
-  if (typeof content === "string") return MARKERS.test(content);
-  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
-}
-function assistant(entry, content, agentsOnly = false) {
-  const calls2 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
-  if (!calls2.length) return void 0;
-  const slim = calls2.map((b) => {
-    const tool2 = stripMcpPrefix(String(b.name ?? ""));
-    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
-    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
-      const { name, description, team_name, subagent_type } = b.input;
-      return { ...b, input: { name, description, team_name, subagent_type } };
-    }
-    return b;
-  });
-  return { ...entry, message: { ...entry.message, content: slim } };
-}
-function user(entry, content) {
-  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
-  if (!Array.isArray(content)) return void 0;
-  const kept2 = [];
-  for (const b of content) {
-    if (b?.type === "tool_result") {
-      const { content: result2, ...rest } = b;
-      if (!hasMarker(result2)) kept2.push(rest);
-      else if (Array.isArray(result2)) {
-        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
-        kept2.push({ ...rest, content: content2 });
-      } else kept2.push(b);
-    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
-  }
-  if (!kept2.length) return void 0;
-  const result = entry.toolUseResult;
-  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
-  const { toolUseResult: _drop, ...base } = entry;
-  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
-}
-function hasAgentCalls(records2) {
-  return records2.some((raw) => {
-    const entry = raw;
-    const content = entry?.message?.content;
-    return entry?.type === "assistant" && Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
-  });
-}
-function projectForTools(entries2) {
-  const out = [];
-  for (const raw of entries2) {
-    const entry = raw;
-    const content = entry?.message?.content;
-    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
-    if (kept2) out.push(kept2);
-  }
-  return out;
-}
-
-// ../webview/shared/workspace-draft.ts
-var emptyDraft = () => ({ text: "", attachments: [] });
-function draftOf(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const { text: text3, attachments } = value2;
-  if (typeof text3 !== "string") return void 0;
-  const kept2 = [];
-  const paths2 = /* @__PURE__ */ new Set();
-  const unrestored = [];
-  for (const item of Array.isArray(attachments) ? attachments : []) {
-    if (!validAttachment(item)) {
-      unrestored.push(attachmentLabel(item));
-      continue;
-    }
-    const { path: path96, name, ext, dataUri } = item;
-    if (paths2.has(path96)) continue;
-    paths2.add(path96);
-    kept2.push({ path: path96, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
-  }
-  return { draft: { text: text3, attachments: kept2 }, unrestored };
-}
-function validAttachment(item) {
-  const { path: path96, name, ext, dataUri } = item && typeof item === "object" ? item : {};
-  return typeof path96 === "string" && !!path96 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
-}
-function attachmentLabel(item) {
-  const { name, path: path96 } = item && typeof item === "object" ? item : {};
-  if (typeof name === "string" && name) return name;
-  if (typeof path96 === "string" && path96) return path96.split(/[\\/]/).pop() || path96;
-  return "an attachment";
-}
-function unrestoredNotice(unrestored) {
-  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
-}
-var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
-var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
-function hasImageDataPrefix(value2) {
-  return typeof value2 === "string" && value2.startsWith("data:image/");
-}
-
-// ../server/src/shared/chat-menu.ts
-var TERMINAL_ONLY = /* @__PURE__ */ new Set([
-  // The account and the installation.
-  "login",
-  "logout",
-  "upgrade",
-  "passes",
-  "privacy-settings",
-  "rate-limit-options",
-  "usage-credits",
-  "install-github-app",
-  "install-slack-app",
-  "web-setup",
-  "doctor",
-  "feedback",
-  "bug",
-  "think-back",
-  // The CLI's settings and the terminal it draws in.
-  "config",
-  "settings",
-  "output-style",
-  "keybindings",
-  "statusline",
-  "terminal-setup",
-  "theme",
-  "color",
-  "title",
-  "vim",
-  "exit",
-  "quit",
-  // Other apps and devices.
-  "ide",
-  "chrome",
-  "desktop",
-  "mobile",
-  "voice",
-  "record",
-  "remote-control",
-  "remote-env",
-  "teleport",
-  "session"
-]);
-function chatMenuCommand(name) {
-  return !TERMINAL_ONLY.has(name.replace(/^\//, "").toLowerCase());
-}
-function chatMenu(table) {
-  return table.filter((command) => chatMenuCommand(command.name));
-}
-
-// ../webview/shared/session-commands.ts
-function skillCommands(list) {
-  return list.map((r) => {
-    const source = typeof r.source === "string" ? r.source : "user";
-    const isPlugin = source.startsWith("plugin:");
-    const pluginName = isPlugin ? source.slice("plugin:".length) : "";
-    const slashName = `/${isPlugin ? `${pluginName}:` : ""}${r.name}`;
-    let description = isPlugin ? `(${pluginName}) ${r.description || "Plugin skill"}` : r.description || "User skill";
-    if (typeof r.argumentHint === "string" && r.argumentHint) description += ` (${r.argumentHint})`;
-    return { name: slashName, description };
-  });
-}
-function chatCommands(info, skills = []) {
-  const table = info.slashCommands ?? [];
-  const engineOwn = new Set(table.map((command) => command.name));
-  const user2 = info.supportsUserCommands ? skills : [];
-  return [
-    ...chatMenu(table).map(({ name, description }) => ({ name, description })),
-    ...user2.filter((command) => !engineOwn.has(command.name)),
-    ...user2.filter((command) => engineOwn.has(command.name)).map((command) => ({
-      ...command,
-      shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`
-    }))
-  ];
-}
-function sessionHelp(commands8) {
-  return [
-    "Conversation commands",
-    ...commands8.map(
-      (command) => `${command.name} \u2014 ${command.description}${command.shadowed ? ` (${command.shadowed})` : ""}`
-    ),
-    "",
-    "Chat keys",
-    "Enter \u2014 send; Shift+Enter \u2014 new line",
-    "\u2191 / \u2193 \u2014 select a command; Tab / Enter \u2014 insert the selected command",
-    "Esc \u2014 close the command menu",
-    "",
-    "Source: conversation command menu (CLI commands and installed user commands).",
-    "Open the terminal for interactive CLI help and terminal key bindings."
-  ].join("\n");
-}
-
-// src/main/ws/session-help-snapshots.ts
-var SessionHelpSnapshots = class {
-  cards = /* @__PURE__ */ new Map();
-  /** A read `/help` receipt without its card: resolve the card, then hand the
-   *  receipt with it to `redispatch`. True when the receipt waits for it. */
-  intercept(msg, info, read3, redispatch) {
-    const receipt = msg;
-    if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
-    if (receipt.state !== "read" || receipt.localResponseTitle) return false;
-    void this.resolve(receipt, info(receipt.localResponseEngine), read3).then(redispatch);
-    return true;
-  }
-  resolve(receipt, info, read3) {
-    const previous = this.cards.get(receipt.id);
-    if (previous) return previous;
-    const card = Promise.resolve().then(async () => {
-      let skills = [];
-      let error = "";
-      if (info.supportsUserCommands) {
-        try {
-          skills = await read3();
-        } catch {
-          error = "\n\nUser commands could not be read for this conversation. Try /help again.";
-        }
-      }
-      return {
-        ...receipt,
-        localResponseEngine: info.id,
-        localResponseTitle: `${info.name} \xB7 Session help`,
-        localResponse: sessionHelp(chatCommands(info, skillCommands(skills))) + error
-      };
-    });
-    this.cards.set(receipt.id, card);
-    return card;
-  }
-};
-
-// ../server/src/shared/collaboration.ts
-var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
-function isCollaborationState(value2) {
-  if (!value2 || typeof value2 !== "object") return false;
-  const { selected, available: available2 } = value2;
-  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
-}
-function canChooseCollaboration(state, mode) {
-  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
-}
-
-// src/main/ws/connection-permission-sync.ts
-function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
-  if (sessionId && sessionId === activeSessionId && canChooseCollaboration(collaboration, mode)) {
-    send({ type: "session:codex-collaboration", mode, sessionId });
-  }
-}
-function syncWorkspacePermission(sessionId, mode, send) {
-  if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
-}
-
-// src/main/ws/transcript-mirror.ts
-var import_fs6 = require("fs");
-var import_promises25 = __toESM(require("fs/promises"), 1);
-var import_path8 = __toESM(require("path"), 1);
-
-// src/main/ws/mirror-tail.ts
-var import_promises24 = __toESM(require("fs/promises"), 1);
-var pending4 = /* @__PURE__ */ new Map();
-function invalidateTail(file) {
-  pending4.delete(file);
-}
-function readMirrorTail(file, limit, writing, keep) {
-  if (!keep || writing) return scan(file, limit, keep);
-  const current2 = pending4.get(file);
-  if (current2 && current2.limit === limit && current2.keep === keep) return current2.rows;
-  const rows = scan(file, limit, keep).finally(() => {
-    if (pending4.get(file)?.rows === rows) pending4.delete(file);
-  });
-  pending4.set(file, { limit, keep, rows });
-  return rows;
-}
-async function scan(file, maxRecords, keep) {
-  if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return [];
-  let start;
-  let text3;
-  try {
-    const fh = await import_promises24.default.open(file, "r");
-    try {
-      const { size } = await fh.stat();
-      if (!size) return [];
-      const window8 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
-      start = size - window8;
-      const buf = Buffer.alloc(window8);
-      const { bytesRead } = await fh.read(buf, 0, window8, start);
-      text3 = buf.subarray(0, bytesRead).toString("utf8");
-    } finally {
-      await fh.close();
-    }
-  } catch {
-    return [];
-  }
-  const lines = text3.split("\n");
-  if (start > 0 && lines.length) lines.shift();
-  const recs = [];
-  for (let i = lines.length - 1; i >= 0 && recs.length < maxRecords; i--) {
-    if (!lines[i]) continue;
-    let row;
-    try {
-      row = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    if (!keep || keep(row)) recs.push(row);
-  }
-  return recs.reverse();
-}
-
-// src/main/ws/transcript-mirror.ts
-var MAX_APPEND_GAP_BYTES = 256 * 1024;
-function uuidProof(records2, previous) {
-  for (let i = records2.length - 1; i >= 0; i--) {
-    const r = records2[i];
-    if (r.uuid && typeof r._pos === "number") return { lastUuid: r.uuid, lastPos: r._pos };
-  }
-  return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos };
-}
-function contiguous(sorted, from) {
-  const out = [];
-  let end = from;
-  for (const r of sorted) {
-    if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
-    out.push(r);
-    end = r._posEnd ?? r._pos + Buffer.byteLength(JSON.stringify(r)) + 1;
-  }
-  return out;
-}
-var MAX_PENDING_BYTES = 32 * 1024 * 1024;
-var fileQueues = /* @__PURE__ */ new Map();
-var TranscriptMirror = class {
-  file;
-  sidecar;
-  stream = null;
-  cursor = null;
-  /** Writes are chained so a burst of arriving batches cannot interleave. */
-  queue = Promise.resolve();
-  maxPendingBytes;
-  pendingBytes = 0;
-  /** After close nothing is written by this instance again. */
-  closed = false;
-  state = "ok";
-  error;
-  constructor(dir, conversationId, options = {}) {
-    this.file = import_path8.default.join(dir, `${conversationId}.jsonl`);
-    this.sidecar = import_path8.default.join(dir, `${conversationId}.cursor.json`);
-    this.maxPendingBytes = options.maxPendingBytes ?? MAX_PENDING_BYTES;
-  }
-  /** `behind`: writes stopped at the cursor because the disk fell behind;
-   *  `failed`: a write failed. Either way the cursor names only what is on
-   *  disk, so the next resume asks the server for the rest. */
-  status() {
-    return this.error === void 0 ? { state: this.state } : { state: this.state, error: this.error };
-  }
-  stop(state, error) {
-    if (this.state === "failed") return;
-    this.state = state;
-    this.error = error instanceof Error ? error.message : String(error);
-    console.warn(`[transcript-mirror] ${import_path8.default.basename(this.file)} ${state}: ${this.error}`);
-    if (state === "failed") {
-      this.stream?.destroy();
-      this.stream = null;
-    }
-  }
-  enqueue(task) {
-    invalidateTail(this.file);
-    this.readingCursor = void 0;
-    const previous = fileQueues.get(this.file) ?? Promise.resolve();
-    const next = previous.then(task).catch((error) => this.stop("failed", error));
-    fileQueues.set(this.file, next);
-    void next.then(() => {
-      if (fileQueues.get(this.file) === next) fileQueues.delete(this.file);
-    });
-    this.queue = next;
-    return next;
-  }
-  openStream() {
-    const stream = (0, import_fs6.createWriteStream)(this.file, { flags: "a" });
-    stream.on("error", (error) => {
-      if (this.stream === stream) this.stop("failed", error);
-    });
-    return stream;
-  }
-  /** What we can prove we already hold. `null` = nothing usable. */
-  readCursor() {
-    if (this.resetting) return Promise.resolve(null);
-    if (this.cursor) return Promise.resolve(this.cursor);
-    if (this.readingCursor) return this.readingCursor;
-    const read3 = this.loadCursor(this.resetEpoch).finally(() => {
-      if (this.readingCursor === read3) this.readingCursor = void 0;
-    });
-    this.readingCursor = read3;
-    return read3;
-  }
-  readingCursor;
-  resetEpoch = 0;
-  resetting = false;
-  async loadCursor(epoch) {
-    try {
-      const raw = await import_promises25.default.readFile(this.sidecar, "utf8");
-      const parsed = JSON.parse(raw);
-      if (parsed.v !== 3 || typeof parsed.pos !== "number" || !parsed.head) return null;
-      const stat2 = await import_promises25.default.stat(this.file);
-      if (stat2.size === 0) return null;
-      if (typeof parsed.size === "number" && stat2.size < parsed.size) return null;
-      if (epoch !== this.resetEpoch || this.cursor) return this.cursor;
-      this.cursor = { head: parsed.head, pos: parsed.pos, lastUuid: parsed.lastUuid, lastPos: parsed.lastPos };
-      return this.cursor;
-    } catch {
-      return null;
-    }
-  }
-  /** Read up to `count` records whose byte offset (`_pos`) is BEFORE `beforePos`,
-   *  returned oldest→newest (ready to prepend above the current window). The
-   *  foundation for scroll-up: the chat holds only a recent window in the webview
-   *  heap, and pulls the preceding page from this disk copy on demand.
-   *
-   *  Server offsets refer to the source JSONL, not this serialized mirror.
-   *  Locate the preceding local row by its stored source offset, then read a
-   *  bounded byte window in the host process. */
-  async readRange(beforePos, count) {
-    if (beforePos <= 0 || count <= 0) return [];
-    const localEnd = await this.localPosition(beforePos);
-    if (localEnd === 0) return [];
-    let window8 = Math.max(256 * 1024, count * 4096);
-    for (; ; ) {
-      const out = await this.readRangeWindow(beforePos, count, window8, localEnd);
-      if (out.length > 0 || localEnd <= window8) return out;
-      window8 *= 4;
-    }
-  }
-  async readRangeWindow(beforePos, count, windowSize, localEnd) {
-    const window8 = Math.min(localEnd, windowSize);
-    const start = localEnd - window8;
-    let text3;
-    const fh = await import_promises25.default.open(this.file, "r");
-    try {
-      const buf = Buffer.alloc(window8);
-      const { bytesRead } = await fh.read(buf, 0, window8, start);
-      text3 = buf.subarray(0, bytesRead).toString("utf8");
-    } finally {
-      await fh.close();
-    }
-    const lines = text3.split("\n");
-    if (start > 0 && lines.length) lines.shift();
-    const out = [];
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const r = JSON.parse(line);
-        if (typeof r._pos !== "number" || r._pos >= beforePos) continue;
-        out.push(r);
-      } catch {
-      }
-    }
-    return out.slice(-count);
-  }
-  async readTail(maxRecords, keep) {
-    if (this.resetting) return [];
-    const epoch = this.resetEpoch;
-    const rows = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
-    return epoch === this.resetEpoch ? rows : [];
-  }
-  /** Append records as they arrive. Never rewrites the file: an append-only
-   *  mirror can be resumed after a crash, a rewritten one cannot. */
-  append(records2, head2) {
-    if (records2.length === 0 || this.closed || this.state !== "ok") return this.queue;
-    const lines = records2.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
-    const bytes = lines.reduce((sum, { line }) => sum + Buffer.byteLength(line) + 1, 0);
-    if (this.pendingBytes + bytes > this.maxPendingBytes) {
-      this.stop("behind", `more than ${this.maxPendingBytes} bytes waiting for disk`);
-      return this.queue;
-    }
-    this.pendingBytes += bytes;
-    return this.enqueue(async () => {
-      try {
-        if (this.state === "failed") return;
-        await this.appendNow(lines, head2);
-      } finally {
-        this.pendingBytes -= bytes;
-      }
-    });
-  }
-  async appendNow(lines, head2) {
-    const cur = this.cursor?.pos ?? 0;
-    const sorted = lines.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
-    const fresh = [];
-    let end = cur;
-    for (const item of sorted) {
-      if (item.r._pos - end > MAX_APPEND_GAP_BYTES) break;
-      fresh.push(item);
-      end = item.r._posEnd ?? item.r._pos + Buffer.byteLength(item.line) + 1;
-    }
-    if (fresh.length === 0) return;
-    this.stream ??= this.openStream();
-    const stream = this.stream;
-    const payload = fresh.map(({ line }) => line).join("\n") + "\n";
-    await new Promise((resolve2, reject) => {
-      stream.write(payload, (err) => {
-        err ? reject(err) : resolve2();
-      });
-    });
-    const written = fresh.map(({ r }) => r);
-    const last = written[written.length - 1];
-    this.cursor = {
-      head: head2,
-      pos: last._posEnd ?? this.cursor?.pos ?? 0,
-      ...uuidProof(written, this.cursor)
-    };
-    this.scheduleSidecar();
-  }
-  /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
-   *
-   *  Called at replay-complete with the full replayed history. It exists because
-   *  the append path only runs once the file's identity (head) is known, which
-   *  the server sends at replay-complete — so a RESUMED session's history (which
-   *  streamed before that) was never mirrored, and the windowed store could evict
-   *  it with no way to scroll it back. This writes that history down in one shot.
-   *
-   *  Sorted by `_pos`: the historical replay arrives newest-batch-first and out
-   *  of order, but the mirror must be a valid prefix of the server file for
-   *  `readRange` (which seeks by byte offset) to work. Fresh write, not append —
-   *  a one-time reconciliation, after which live growth appends normally. The
-   *  windowed store never asks for more than SCROLL_UP_MAX (< the ~20k cache this
-   *  is fed), so capping the mirror to the cache costs the reader nothing. */
-  async rewriteInOrder(records2, head2) {
-    const byUuid = /* @__PURE__ */ new Map();
-    const noUuid = [];
-    for (const r of records2) {
-      if (typeof r._pos !== "number") continue;
-      if (r.uuid) byUuid.set(r.uuid, r);
-      else noUuid.push(r);
-    }
-    const ordered = [...byUuid.values(), ...noUuid].sort(
-      (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
-    );
-    if (ordered.length === 0 || this.closed || this.state === "failed") return this.queue;
-    return this.enqueue(async () => {
-      if (this.state === "failed") return;
-      const existing = await this.readCursor();
-      if (existing?.head === head2) {
-        const fresh = contiguous(ordered.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
-        if (fresh.length === 0) return;
-        await this.closeStream();
-        await import_promises25.default.appendFile(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
-        const last2 = fresh.at(-1);
-        this.cursor = { head: head2, pos: last2._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
-        await this.writeSidecar();
-        return;
-      }
-      await this.closeStream();
-      const payload = ordered.map((r) => JSON.stringify(r)).join("\n") + "\n";
-      await import_promises25.default.writeFile(this.file, payload, "utf8");
-      const last = ordered[ordered.length - 1];
-      this.cursor = { head: head2, pos: last._posEnd ?? 0, ...uuidProof(ordered) };
-      await this.writeSidecar();
-    });
-  }
-  /** The server says its file is a different one (compaction rewrote it). Start
-   *  over rather than extend something that is no longer a prefix. */
-  async reset() {
-    if (this.closed) return this.queue;
-    return this.enqueue(async () => {
-      this.resetEpoch++;
-      this.resetting = true;
-      this.readingCursor = void 0;
-      try {
-        await this.closeStream();
-        this.cursor = null;
-        await import_promises25.default.rm(this.file, { force: true });
-        await import_promises25.default.rm(this.sidecar, { force: true });
-      } finally {
-        this.resetting = false;
-      }
-      this.state = "ok";
-      this.error = void 0;
-    });
-  }
-  /** Final: after the writes accepted before it, flush the cursor and end the
-   *  stream. Nothing is written by this instance afterwards. */
-  close() {
-    if (this.closed) return this.queue;
-    this.closed = true;
-    return this.enqueue(() => this.closeStream());
-  }
-  async closeStream() {
-    if (this.sidecarTimer) {
-      clearTimeout(this.sidecarTimer);
-      this.sidecarTimer = null;
-      await this.writeSidecar().catch(() => {
-      });
-    }
-    const s = this.stream;
-    this.stream = null;
-    if (!s) return;
-    await new Promise((resolve2) => {
-      s.end(() => {
-        resolve2();
-      });
-    });
-  }
-  sidecarTimer = null;
-  /** Server offsets address the original JSONL, not JSON.stringify's mirror.
-   * Locate their local byte position without parsing the entire disk cache. */
-  async localPosition(beforePos) {
-    const fh = await import_promises25.default.open(this.file, "r").catch((error) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    if (!fh) return 0;
-    let size = 0;
-    try {
-      const stat2 = await fh.stat();
-      if (!stat2.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`);
-      let low = 0;
-      let high = size = stat2.size;
-      const buf = Buffer.alloc(64 * 1024);
-      while (low < high) {
-        const mid = Math.floor((low + high) / 2);
-        let rowStart = mid;
-        while (rowStart > low) {
-          const from = Math.max(low, rowStart - buf.length);
-          const read3 = await fh.read(buf, 0, rowStart - from, from);
-          const nl = buf.subarray(0, read3.bytesRead).lastIndexOf(10);
-          rowStart = nl >= 0 ? from + nl + 1 : from;
-          if (nl >= 0) break;
-        }
-        let at = rowStart;
-        let text3 = "";
-        let found = false;
-        for (let n = 0; n < 256; n++) {
-          const { bytesRead } = await fh.read(buf, 0, buf.length, at);
-          if (!bytesRead) break;
-          const a = 0;
-          const nl = buf.subarray(0, bytesRead).indexOf(10, a);
-          text3 += buf.toString("utf8", a, nl < 0 ? bytesRead : nl);
-          if (nl >= 0) {
-            const row = JSON.parse(text3);
-            if (typeof row._pos === "number" && row._pos < beforePos) low = at + nl + 1;
-            else high = rowStart;
-            found = true;
-            break;
-          }
-          at += bytesRead;
-        }
-        if (!found) high = mid;
-      }
-      return low;
-    } catch (error) {
-      if (error instanceof SyntaxError) return size;
-      throw error;
-    } finally {
-      await fh.close();
-    }
-  }
-  /** Дебаунс-запись sidecar (~1с): курсор двигается часто, диск — редко. */
-  scheduleSidecar() {
-    if (this.sidecarTimer) return;
-    this.sidecarTimer = setTimeout(() => {
-      this.sidecarTimer = null;
-      void this.writeSidecar().catch(() => {
-      });
-    }, 1e3);
-  }
-  async writeSidecar() {
-    if (!this.cursor) return;
-    const st = await import_promises25.default.stat(this.file).catch(() => null);
-    const body = { v: 3, ...this.cursor, ...st ? { size: st.size } : {} };
-    const tmp = `${this.sidecar}.tmp`;
-    await import_promises25.default.writeFile(tmp, JSON.stringify(body), "utf8");
-    await import_promises25.default.rename(tmp, this.sidecar);
   }
 };
 
@@ -53814,475 +53623,49 @@ function terminalClose(code) {
   return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0;
 }
 
-// src/incident-diagnostics.ts
-var import_node_crypto12 = require("node:crypto");
-var import_node_fs39 = require("node:fs");
-var import_node_path47 = require("node:path");
-
-// ../../../src/kamin-host/rolling-log.ts
-var import_node_fs38 = require("node:fs");
-function removeIfPresent(path96) {
-  try {
-    if ((0, import_node_fs38.existsSync)(path96)) (0, import_node_fs38.unlinkSync)(path96);
-  } catch {
-  }
-}
-function rotateLogFiles(path96, backups) {
-  if (backups <= 0) {
-    removeIfPresent(path96);
-    return !(0, import_node_fs38.existsSync)(path96);
-  }
-  removeIfPresent(`${path96}.${String(backups)}`);
-  for (let i = backups - 1; i >= 1; i -= 1) {
-    const from = `${path96}.${String(i)}`;
-    if (!(0, import_node_fs38.existsSync)(from)) continue;
-    const to = `${path96}.${String(i + 1)}`;
-    removeIfPresent(to);
-    try {
-      (0, import_node_fs38.renameSync)(from, to);
-    } catch {
+// src/main/ws/frame-identity.ts
+var FrameIdentity = class {
+  sessionId;
+  warned = /* @__PURE__ */ new Set();
+  accept(frame, state) {
+    if (this.sessionId !== state.sessionId) {
+      this.sessionId = state.sessionId;
+      this.warned.clear();
     }
-  }
-  if ((0, import_node_fs38.existsSync)(path96)) {
-    removeIfPresent(`${path96}.1`);
-    try {
-      (0, import_node_fs38.renameSync)(path96, `${path96}.1`);
-    } catch {
-      return false;
+    const reason = state.status !== "authenticated" ? "unauthenticated" : !frame.sessionId ? "missing sessionId" : frame.sessionId !== state.sessionId ? "sessionId mismatch" : void 0;
+    if (!reason) return true;
+    const key2 = `${frame.type}: ${reason}`;
+    if (!this.warned.has(key2)) {
+      this.warned.add(key2);
+      console.warn(`[Bridge protocol] Dropped ${key2}; check client/server compatibility`);
     }
-  }
-  return true;
-}
-var RollingLogWriter = class {
-  constructor(path96, options) {
-    this.path = path96;
-    this.options = options;
-    if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
-      throw new Error("rolling log maxBytes must be a positive safe integer");
-    }
-    if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
-      throw new Error("rolling log backups must be a non-negative safe integer");
-    }
-    if (options.rotateOnOpen && (0, import_node_fs38.existsSync)(path96) && (0, import_node_fs38.statSync)(path96).size > 0) {
-      rotateLogFiles(path96, options.backups);
-    }
-    this.open();
-  }
-  path;
-  options;
-  fd = null;
-  bytes = 0;
-  permanentlyClosed = false;
-  /**
-   * Append one structured record atomically with respect to rotation.
-   *
-   * `write()` fills the remaining bytes of the current generation before it
-   * rotates — right for a raw stream, wrong for `[incident] <json>` lines:
-   * a rotation boundary inside the record left its head in `.1` and its tail
-   * in the new file, and neither fragment parsed as JSONL. Here a record that
-   * fits an empty generation but not the current remainder rotates first and
-   * is then written whole. A record larger than `maxBytes` is refused (returns
-   * `false`) instead of weakening the retention cap; the caller decides what
-   * bounded marker to emit instead.
-   */
-  writeRecord(record2) {
-    if (this.permanentlyClosed) return false;
-    const data = Buffer.isBuffer(record2) ? record2 : Buffer.from(record2, "utf8");
-    if (data.length === 0) return true;
-    if (data.length > this.options.maxBytes) return false;
-    if (this.fd === null) this.open();
-    if (this.bytes > 0 && this.bytes + data.length > this.options.maxBytes) this.rotate();
-    const fd = this.descriptor();
-    if (fd === null) return false;
-    let offset = 0;
-    while (offset < data.length) {
-      try {
-        const written = (0, import_node_fs38.writeSync)(fd, data, offset, data.length - offset);
-        if (written <= 0) return false;
-        this.bytes += written;
-        offset += written;
-      } catch {
-        this.closeDescriptor();
-        return false;
-      }
-    }
-    return true;
-  }
-  write(chunk) {
-    if (this.permanentlyClosed) return;
-    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
-    let offset = 0;
-    while (offset < data.length) {
-      if (this.bytes >= this.options.maxBytes) this.rotate();
-      const remaining = this.options.maxBytes - this.bytes;
-      const size = Math.min(remaining, data.length - offset);
-      if (size <= 0) break;
-      try {
-        if (this.fd === null) this.open();
-        if (this.fd === null) return;
-        const written = (0, import_node_fs38.writeSync)(this.fd, data, offset, size);
-        if (written <= 0) return;
-        this.bytes += written;
-        offset += written;
-      } catch {
-        this.closeDescriptor();
-        return;
-      }
-    }
-  }
-  close() {
-    this.permanentlyClosed = true;
-    this.closeDescriptor();
-  }
-  descriptor() {
-    return this.fd;
-  }
-  closeDescriptor() {
-    if (this.fd === null) return;
-    try {
-      (0, import_node_fs38.closeSync)(this.fd);
-    } catch {
-    }
-    this.fd = null;
-  }
-  open() {
-    if (this.permanentlyClosed) return;
-    try {
-      this.fd = (0, import_node_fs38.openSync)(this.path, "a");
-      try {
-        this.bytes = (0, import_node_fs38.statSync)(this.path).size;
-      } catch {
-        this.closeDescriptor();
-        this.bytes = 0;
-        return;
-      }
-      if (this.bytes >= this.options.maxBytes) this.rotate();
-    } catch {
-      this.fd = null;
-      this.bytes = 0;
-    }
-  }
-  rotate() {
-    this.closeDescriptor();
-    const rotated = rotateLogFiles(this.path, this.options.backups);
-    this.bytes = 0;
-    try {
-      this.fd = (0, import_node_fs38.openSync)(this.path, rotated ? "a" : "w");
-      this.bytes = (0, import_node_fs38.statSync)(this.path).size;
-    } catch {
-      this.closeDescriptor();
-      this.bytes = 0;
-    }
+    return false;
   }
 };
 
-// src/main/ws/conversation-ref.ts
-var import_node_crypto11 = require("node:crypto");
-function conversationRef(id) {
-  return (0, import_node_crypto11.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
+// ../packages/client/session/collaboration.ts
+var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
+function isCollaborationState(value2) {
+  if (!value2 || typeof value2 !== "object") return false;
+  const { selected, available: available2 } = value2;
+  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
+}
+function canChooseCollaboration(state, mode) {
+  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
 }
 
-// src/incident-diagnostics.ts
-var MAX_TRACKED_TABS = 256;
-var MAX_TRACKED_RENDERERS = 16;
-var MAX_COUNTER = 1e9;
-var MIN_SAMPLE_INTERVAL_MS = 1e4;
-var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
-var INCIDENT_LOG_BACKUPS = 3;
-var TAB_REF_KEY = (0, import_node_crypto12.randomBytes)(32);
-var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
-  "bind",
-  "send-resume",
-  "send-create",
-  "adopt",
-  "hold",
-  "resume-not-found",
-  "establish-timeout",
-  "rapid-exit",
-  "resume-parked",
-  "notice",
-  "user-new",
-  "user-retry"
-]);
-var IDENTITY_REASONS = /* @__PURE__ */ new Set(["none", "restored", "discovered", "confirmed", "changed", "establish", "rapid-exit", "not-found"]);
-function convRef(value2) {
-  return typeof value2 === "string" && value2.length > 0 ? conversationRef(value2) : null;
-}
-function boundedCount(value2) {
-  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
-  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
-}
-function boundedHeap(value2) {
-  if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0) return null;
-  return Math.min(MAX_COUNTER, Math.round(value2 * 10) / 10);
-}
-function safeStatus(value2) {
-  if (value2 === "disconnected" || value2 === "connecting" || value2 === "connected" || value2 === "error") return value2;
-  return "error";
-}
-function safeRole(value2) {
-  if (value2 === "chat" || value2 === "tools" || value2 === "customize") return value2;
-  return "unknown";
-}
-function classifyCause(value2, status, closeCode) {
-  if (status !== "error" && status !== "disconnected") return "none";
-  if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network";
-  if (typeof closeCode === "number") return "remote-close";
-  if (typeof value2 !== "string" || value2.length === 0) return "unknown";
-  const text3 = value2.toLowerCase();
-  if (text3.includes("401") || text3.includes("403") || text3.includes("auth") || text3.includes("token")) return "auth";
-  if (text3.includes("timeout") || text3.includes("timed out")) return "timeout";
-  if (text3.includes("session")) return "session";
-  if (text3.includes("closed") || text3.includes("close code")) return "remote-close";
-  if (text3.includes("network") || text3.includes("socket") || text3.includes("econn") || text3.includes("dns")) return "network";
-  return "unknown";
-}
-function tabRef(value2) {
-  const id = typeof value2 === "string" ? value2 : "missing";
-  return (0, import_node_crypto12.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
-}
-function normalizeConnectionTransition(tabId, raw) {
-  const state = raw && typeof raw === "object" ? raw : {};
-  const status = safeStatus(state.status);
-  const transportFailure3 = knownFailure(state.transportFailure);
-  return {
-    event: "connection-transition",
-    tabRef: tabRef(tabId),
-    status,
-    transportFailure: transportFailure3,
-    cause: transportFailure3 ? transportFailure3 === "timeout" ? "timeout" : "network" : classifyCause(state.error, status, state.closeCode),
-    retryAttempt: boundedCount(state.retryAttempt)
-  };
-}
-function normalizeRendererSample(raw) {
-  const sample = raw && typeof raw === "object" ? raw : {};
-  const windowState = sample.windowState === "within-configured-window" || sample.windowState === "over-configured-window" ? sample.windowState : "unknown";
-  return {
-    event: "renderer-sample",
-    role: safeRole(sample.role),
-    heapMB: boundedHeap(sample.heapMB),
-    retainedTabs: boundedCount(sample.retainedTabs),
-    retainedEntries: boundedCount(sample.retainedEntries),
-    activeEntries: boundedCount(sample.activeEntries),
-    storeWindow: boundedCount(sample.storeWindow),
-    scrollUpMax: boundedCount(sample.scrollUpMax),
-    windowState,
-    ...debugAgentRetention(sample.agentRetention)
-  };
-}
-function debugAgentRetention(raw) {
-  if (process.env.KAMIN_DEBUG_AGENT_RETENTION !== "1" || !raw || typeof raw !== "object") return {};
-  const r = raw;
-  return { agentRetention: {
-    slots: boundedCount(r.slots),
-    storedEntries: boundedCount(r.storedEntries),
-    uuidIndex: boundedCount(r.uuidIndex),
-    closedTabSlots: boundedCount(r.closedTabSlots)
-  } };
-}
-function normalizeConversationIdentity(tabId, raw) {
-  const r = raw && typeof raw === "object" ? raw : {};
-  if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
-  const record2 = {
-    event: "conversation-identity",
-    tabRef: tabRef(tabId),
-    action: r.action,
-    storedRef: convRef(r.stored)
-  };
-  if ("next" in r) record2.nextRef = convRef(r.next);
-  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record2.reason = r.reason;
-  if (r.count !== void 0) record2.count = boundedCount(r.count);
-  return record2;
-}
-function formatIncidentLine(record2) {
-  return `[incident] ${JSON.stringify({
-    schema: 1,
-    ts: (/* @__PURE__ */ new Date()).toISOString(),
-    appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
-    processRole: "extension-host",
-    pid: process.pid,
-    ...record2
-  })}`;
-}
-var lastConnectionByTab = /* @__PURE__ */ new Map();
-var lastSampleByRole = /* @__PURE__ */ new Map();
-var installed = false;
-var incidentLog = null;
-var dropMarked = false;
-function emit(record2) {
-  const log = incidentLog;
-  if (!log) return;
-  if (log.writeRecord(`${formatIncidentLine(record2)}
-`)) return;
-  if (dropMarked) return;
-  dropMarked = true;
-  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record2.event })}
-`);
-}
-function recordInvokeBoundary(record2) {
-  emit(record2);
-}
-function recordConversationIdentity(tabId, fields2) {
-  const record2 = normalizeConversationIdentity(tabId, fields2);
-  if (record2) emit(record2);
-}
-function recordBridgeOutbound(channel, args) {
-  if (channel !== "connection-state-changed") return;
-  const record2 = normalizeConnectionTransition(args[0], args[1]);
-  const signature = `${record2.status}:${record2.transportFailure ?? record2.cause}:${String(record2.retryAttempt)}`;
-  if (lastConnectionByTab.get(record2.tabRef) === signature) return;
-  lastConnectionByTab.set(record2.tabRef, signature);
-  while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
-    const oldest = lastConnectionByTab.keys().next().value;
-    if (oldest === void 0) break;
-    lastConnectionByTab.delete(oldest);
+// src/shared/engine-switch-timing.ts
+function switchTimingFields(value2) {
+  const valid2 = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (!value2 || !valid2(value2.prepareMs) || !valid2(value2.startMs)) return {};
+  const timing = { prepareMs: value2.prepareMs, startMs: value2.startMs };
+  for (const k of ["deliveryMs", "nativePrepareMs", "nativeReadMs", "nativeIndexMs", "nativeWriteMs", "nativeDispatchMs", "nativeAckMs", "nativeRecoveryMs", "settleMs", "retireMs", "tailMs", "finishMs", "totalMs", "contextBytes"]) {
+    if (valid2(value2[k])) timing[k] = value2[k];
   }
-  emit(record2);
-}
-function recordRendererSample(raw, now = Date.now()) {
-  const record2 = normalizeRendererSample(raw);
-  const last = lastSampleByRole.get(record2.role) ?? 0;
-  if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
-  lastSampleByRole.set(record2.role, now);
-  while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
-    const oldest = lastSampleByRole.keys().next().value;
-    if (oldest === void 0) break;
-    lastSampleByRole.delete(oldest);
-  }
-  emit(record2);
-}
-function installIncidentDiagnostics(logDir, subscribe) {
-  if (installed) return;
-  installed = true;
-  dropMarked = false;
-  try {
-    (0, import_node_fs39.mkdirSync)(logDir, { recursive: true });
-    incidentLog = new RollingLogWriter((0, import_node_path47.join)(logDir, "incident.log"), {
-      maxBytes: INCIDENT_LOG_MAX_BYTES,
-      backups: INCIDENT_LOG_BACKUPS,
-      rotateOnOpen: true
-    });
-  } catch {
-  }
-  subscribe((sample) => recordRendererSample(sample));
+  return { engineSwitch: timing };
 }
 
-// src/shared/chat-stored-entries.ts
-var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
-  "user",
-  "assistant",
-  "system",
-  "attachment",
-  "mode",
-  "permission-mode",
-  "queue-operation"
-]);
-function isChatStoredEntry(entry) {
-  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
-}
-
-// src/shared/jsonl-cache-order.ts
-function cachePosition(e) {
-  if (typeof e._pos === "number") return e._pos;
-  if (typeof e._ord === "number") return e._ord;
-  return void 0;
-}
-function cacheFileOrderRanks(entries2) {
-  const ranks = new Float64Array(entries2.length);
-  let maxTagged = -1;
-  for (const e of entries2) {
-    const t = cachePosition(e);
-    if (t !== void 0 && t > maxTagged) maxTagged = t;
-  }
-  for (let i = 0; i < entries2.length; i++) {
-    const t = cachePosition(entries2[i]);
-    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
-  }
-  return ranks;
-}
-function cacheFileOrder(entries2) {
-  const ranks = cacheFileOrderRanks(entries2);
-  const idx = Array.from({ length: entries2.length }, (_, i) => i);
-  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
-  return idx;
-}
-function cacheReorderIfNeeded(entries2) {
-  return inCacheFileOrder(entries2) ? void 0 : cacheFileOrder(entries2);
-}
-function inCacheFileOrder(entries2) {
-  let prior = -Infinity;
-  for (const row of entries2) {
-    const rank = cachePosition(row) ?? Infinity;
-    if (rank < prior) return false;
-    prior = rank;
-  }
-  return true;
-}
-
-// src/main/ws/chat-replay-window.ts
-var REPLAY_TAIL_MAX = 4500;
-var position = (row) => cachePosition(row) ?? Infinity;
-var keyOf = (row) => row.uuid || row._pos;
-var ChatReplayWindow = class {
-  index = /* @__PURE__ */ new Map();
-  rows = [];
-  unordered = false;
-  append(entries2) {
-    const rows = this.rows;
-    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position(rows[0]) : -Infinity;
-    let last = rows.length ? position(rows[rows.length - 1]) : -Infinity;
-    let replaced = false;
-    for (const row of entries2) {
-      if (!isChatStoredEntry(row)) continue;
-      const key2 = keyOf(row);
-      const rank = position(row);
-      const previous = key2 === void 0 ? void 0 : this.index.get(key2);
-      if (previous) {
-        if (previous._pos !== void 0 || row._pos === void 0) continue;
-        replaced = true;
-      } else if (rank < floor) continue;
-      if (key2 !== void 0) this.index.set(key2, row);
-      if (rank < last) this.unordered = true;
-      last = rank;
-      rows.push(row);
-    }
-    if (replaced) {
-      let kept2 = 0;
-      for (const row of rows) {
-        const key2 = keyOf(row);
-        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
-      }
-      rows.length = kept2;
-    }
-    if (rows.length > REPLAY_TAIL_MAX) {
-      this.order();
-      for (const row of rows.splice(0, rows.length - REPLAY_TAIL_MAX)) {
-        const key2 = keyOf(row);
-        if (key2 !== void 0) this.index.delete(key2);
-      }
-    }
-  }
-  order() {
-    if (!this.unordered) return;
-    this.rows.sort((a, b) => position(a) - position(b));
-    this.unordered = false;
-  }
-  tail(count) {
-    this.order();
-    return count > 0 ? this.rows.slice(-count) : [];
-  }
-  reset() {
-    this.rows.length = 0;
-    this.unordered = false;
-    this.index.clear();
-  }
-};
-
-// src/main/ws/connection-manager.ts
-var import_fs7 = __toESM(require("fs"), 1);
-var import_path9 = __toESM(require("path"), 1);
-
-// src/main/ws/session-activity.ts
+// ../packages/client/session/session-activity.ts
 var SessionActivity = class {
   sessionId;
   working;
@@ -54314,99 +53697,6 @@ var SessionActivity = class {
     };
   }
 };
-
-// src/main/ws/session-idle-tracker.ts
-var DEBOUNCE_MS2 = 500;
-var OSC_CONFIRM_MS = 4e3;
-var RECENT_WORK_WINDOW_MS = 6e4;
-var SETTLE_MS = 4e3;
-var SETTLE_HARD_CAP_MS = 6e4;
-var POST_REPLAY_GRACE_MS = 1500;
-var SessionIdleTracker = class {
-  constructor(onIdle) {
-    this.onIdle = onIdle;
-  }
-  onIdle;
-  debounceTimer = null;
-  lastWorkingAt = 0;
-  wasWorking = false;
-  settleUntil = 0;
-  awaitingReplaySince = 0;
-  /** Сервер шлёт состояния жизненного цикла (`UserPromptSubmit`/`Stop`).
-   *  Влияет ТОЛЬКО на то, сколько ждать подтверждения эвристического простоя:
-   *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
-   *  нельзя — в поле это неверно. */
-  hookSeen = false;
-  /** Call on every socket (re)open — starts a window during which an idle
-   *  transition won't fire a toast (covers the attach-replay blip). */
-  armSettle() {
-    this.settleUntil = Date.now() + SETTLE_MS;
-    this.awaitingReplaySince = Date.now();
-  }
-  /** Реплей закрыт сервером — снять «ждём реплей» и дать грацию на хвост. */
-  noteReplayComplete() {
-    this.awaitingReplaySince = 0;
-    this.settleUntil = Math.max(this.settleUntil, Date.now() + POST_REPLAY_GRACE_MS);
-  }
-  settleActive() {
-    if (Date.now() < this.settleUntil) return true;
-    return this.awaitingReplaySince > 0 && Date.now() - this.awaitingReplaySince < SETTLE_HARD_CAP_MS;
-  }
-  /**
-   *  `hookDriven` — состояние пришло из хука жизненного цикла CLI, а не из
-   *  эвристики заголовка OSC.
-   *
-   *  BR-23: оба вида состояний шли сюда неразличимо, а трекер не знает границ
-   *  витка. Простой OSC-мигание «работает → простаивает» посреди оркестрации
-   *  Agent Teams снова разрешало тост, и до ЕДИНСТВЕННОГО `Stop` главного витка
-   *  успевало накопиться несколько «Session finished». Поэтому как только
-   *  сервер показал, что умеет хуки, виток закрывает ТОЛЬКО хук: эвристический
-   *  простой по-прежнему отслеживается, но тоста не даёт.
-   */
-  track(rawTitle, isWorking, hookDriven = false) {
-    if (hookDriven) this.hookSeen = true;
-    if (isWorking) {
-      this.lastWorkingAt = Date.now();
-      this.wasWorking = true;
-      if (this.debounceTimer) {
-        clearTimeout(this.debounceTimer);
-        this.debounceTimer = null;
-      }
-      return;
-    }
-    if (!this.wasWorking) return;
-    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS2;
-    if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
-      if (!this.wasWorking) return;
-      this.wasWorking = false;
-      if (this.settleActive()) return;
-      if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
-      this.onIdle(rawTitle ?? "");
-    }, wait2);
-  }
-  /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
-   *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
-  dispose() {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
-    this.wasWorking = false;
-  }
-};
-
-// src/shared/engine-switch-timing.ts
-function switchTimingFields(value2) {
-  const valid2 = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-  if (!value2 || !valid2(value2.prepareMs) || !valid2(value2.startMs)) return {};
-  const timing = { prepareMs: value2.prepareMs, startMs: value2.startMs };
-  for (const k of ["deliveryMs", "nativePrepareMs", "nativeReadMs", "nativeIndexMs", "nativeWriteMs", "nativeDispatchMs", "nativeAckMs", "nativeRecoveryMs", "settleMs", "retireMs", "tailMs", "finishMs", "totalMs", "contextBytes"]) {
-    if (valid2(value2[k])) timing[k] = value2[k];
-  }
-  return { engineSwitch: timing };
-}
 
 // src/main/ws/handle-server-message.ts
 var JSONL_CACHE_MAX = 2e4;
@@ -54772,145 +54062,1008 @@ function handleServerMessage(msg, ctx) {
   }
 }
 
-// ../server/src/shared/model-label.ts
-function historyModel(entries2, engine, position2) {
-  if (!entries2) return void 0;
-  let newest = -Infinity;
-  let result;
-  for (let i = entries2.length - 1; i >= 0; i--) {
-    const entry = entries2[i];
-    if (!entry) continue;
-    const switched = entry.type === "system" && entry.subtype === "engine_switch";
-    if (!switched && entry.type !== "assistant") continue;
-    const rank = position2?.(entry);
-    if (rank !== void 0 && rank <= newest) continue;
-    const foreign = entry.engine && entry.engine !== engine;
-    const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid2 = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid2) continue;
-    result = !foreign && valid2 ? model : void 0;
-    if (rank === void 0) break;
-    newest = rank;
-  }
-  return result;
-}
-
-// src/shared/recent-tool-usage.ts
-function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(entries2) ?? null) {
-  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
-  const selected = /* @__PURE__ */ new Set();
-  const ids = /* @__PURE__ */ new Set();
-  let start = entries2.length;
-  for (let i = entries2.length - 1; i >= 0 && selected.size < limit; i--) {
-    const row = entries2[order?.[i] ?? i];
-    if (row.type !== "assistant") continue;
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
-      const block = content[j];
-      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
-      if (block.id && ids.has(block.id)) continue;
-      if (block.id) ids.add(block.id);
-      selected.add(block);
-      start = i;
+// ../packages/client/host/handler-ctx.ts
+function createHandlerCtx(host) {
+  const { port, permissions, engine, history, core, events, frame } = host;
+  return {
+    ...events,
+    window: port.window(),
+    tabId: port.tabId(),
+    batcher: history.batcher,
+    setState: (state) => core.setState(state),
+    terminateSessionWithError: (error, awaitClosed) => core.terminateSessionWithError(error, awaitClosed),
+    holdRefusal: (error) => core.holdRefusal(error),
+    rejectConfiguration: (error) => core.rejectConfiguration(error),
+    setConversationId: (id, revision2, sessionId) => core.adoptConversationId(id, revision2, sessionId),
+    scheduleReconnect: () => core.scheduleReconnect(),
+    resetReconnectAttempt: () => core.resetReconnectAttempt(),
+    noteSessionCreated: () => core.identityCreated(),
+    noteSessionExit: () => core.noteSessionExit(),
+    noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
+    clearJsonlCache: () => history.clearJsonlCache(),
+    noteTranscriptFingerprint: (head2) => history.noteTranscriptFingerprint(head2),
+    resetTranscriptMirror: () => {
+      history.mirrorHead = null;
+      void history.mirror?.reset();
+    },
+    resolveDownload: (value2) => history.download.response(value2),
+    beginDownload: (value2) => history.download.begin(value2),
+    appendDownloadChunk: (value2) => history.download.chunk(value2),
+    endDownload: (value2) => history.download.end(value2),
+    pushJsonlCache: (entries2, replay) => history.pushJsonlCache(entries2, replay),
+    getCachedJsonl: () => history.cachedJsonlEntries,
+    streams: history.streams,
+    pushSubagentCache: (key2, agentName, agentId, entries2) => {
+      history.cachedSubagentEntries.push(key2, agentName, agentId, entries2);
+    },
+    setCachedJsonlStatus: (status) => {
+      history.cachedJsonlStatus = status;
+    },
+    setSegmentIndex: (index) => history.setSegmentIndex(index),
+    isIntentionallyDisconnected: () => core.isIntentionallyDisconnected(),
+    notifyAuthenticated: () => {
+      permissions.onSessionStarted();
+      core.notifyAuthenticated(() => history.onSessionStarted(frame));
+    },
+    noteUsage: (usage) => {
+      history.lastUsage = usage;
+    },
+    noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
+    noteCollaboration: (value2) => permissions.noteCollaboration(value2),
+    noteSessionEngine: (value2, model) => {
+      if (frame.type === "session:created" && value2) engine.settleEngineSwitch(value2 === engine.host.config.engine);
+      engine.noteSessionEngine(value2, model);
+    },
+    settleEngineSwitch: (ok) => engine.settleEngineSwitch(ok),
+    notifySessionInfo: (effort, model) => engine.noteSessionInfo(effort, model, frame),
+    notifyActivity: (working, hookDriven) => {
+      if (hookDriven && !working) history.stopImageProgress();
+      events.notifyActivity(working, hookDriven);
     }
-  }
-  const out = [];
-  for (let i = start; i < entries2.length; i++) {
-    const row = entries2[order?.[i] ?? i];
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
-    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
-  }
-  return out;
+  };
 }
 
-// src/shared/session-todos.ts
-init_todos2();
-function todoCall(block) {
-  return block?.type === "tool_use" && typeof block.name === "string" && stripMcpPrefix(block.name) === "TodoWrite";
+// src/main/ws/mcp-call-pipeline.ts
+init_shell_output_tail();
+
+// src/main/ws/mcp-diagnostics.ts
+function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
+  const ms = (n) => Math.max(0, Math.round(n * 10) / 10);
+  return {
+    queuedMs: ms(toolStartedAt - receivedAt),
+    ...permissionWaitMs > 0 ? { permissionWaitMs: ms(permissionWaitMs) } : {},
+    toolMs: ms(toolEndedAt - toolStartedAt),
+    ...taskHookMs !== void 0 ? { taskHookMs: ms(taskHookMs) } : {},
+    totalMs: ms(sentAt - receivedAt)
+  };
 }
-function replayRows(rows) {
-  const ids = /* @__PURE__ */ new Set();
-  for (const row of rows) {
-    if (row.type !== "assistant") continue;
-    const blocks2 = row.message?.content;
-    if (!Array.isArray(blocks2)) continue;
-    for (const block of blocks2) if (todoCall(block) && block.id) ids.add(block.id);
-  }
-  if (!ids.size) return [];
-  return rows.filter((row) => {
-    const blocks2 = row.message?.content;
-    if (!Array.isArray(blocks2)) return false;
-    if (row.type === "assistant") return blocks2.some((block) => ids.has(block?.id) && todoCall(block));
-    return row.type === "user" && blocks2.some((b) => b?.type === "tool_result" && ids.has(b.tool_use_id));
+function mcpDiagnostic(phase, metadata) {
+  if (process.env.KAMIN_BRIDGE_MCP_DIAGNOSTICS !== "1") return;
+  console.info("[bridge:mcp]", JSON.stringify({ timestamp: Date.now(), phase, ...metadata }));
+}
+
+// src/main/ws/mcp-result-limits.ts
+var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 12e4, retryMs: 1e3 };
+var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
+var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
+
+// src/main/ws/mcp-task-completion.ts
+function checkTaskChanges(ctx, call, requestId, ids, createdIds = []) {
+  const signal = call.controller?.signal;
+  const cancelled = "Task check cancelled";
+  if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled);
+  const started2 = performance.now();
+  return new Promise((resolve2) => {
+    const abort = () => finish(false, cancelled);
+    const timer = setTimeout(() => finish(false, "Task hook timed out"), 15e3);
+    const finish = (allowed, reason) => {
+      if (call.finishTaskHook !== finish) return;
+      call.taskHookMs = performance.now() - started2;
+      delete call.finishTaskHook;
+      signal?.removeEventListener("abort", abort);
+      clearTimeout(timer);
+      resolve2(allowed === true && !reason && !signal?.aborted && ctx.pendingMcpCalls.get(requestId) === call ? void 0 : reason || cancelled);
+    };
+    call.finishTaskHook = finish;
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      ctx.send({ type: "mcp:todo-check", requestId, ids, ...createdIds.length ? { createdIds } : {} });
+    } catch {
+      abort();
+    }
   });
 }
-function confirmedTodos(rows) {
-  let order;
-  if (!inCacheFileOrder(rows)) {
-    rows = replayRows(rows);
-    order = cacheReorderIfNeeded(rows);
+
+// src/main/ws/mcp-progress.ts
+function progressReporter(ctx, requestId, call) {
+  let next = performance.now() + 1e4;
+  let step = 0;
+  return () => {
+    const now = performance.now();
+    if (now < next || call.controller?.signal.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return;
+    next = now + 1e4;
+    try {
+      ctx.send({ type: "mcp:progress", requestId, step: ++step });
+    } catch {
+    }
+  };
+}
+
+// src/main/ws/mcp-call-permission.ts
+init_client_tools();
+init_user_deny_rules();
+function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
+  if (isCatalogRelay(toolName)) return { allowed: true };
+  const matchedDeny = findMatchingUserDenyRule(toolName, input, ctx.workingDirectory?.());
+  if (matchedDeny) {
+    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` };
   }
-  const results = /* @__PURE__ */ new Map();
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[order?.[i] ?? i];
-    const blocks2 = row.message?.content;
-    if (!Array.isArray(blocks2)) continue;
-    for (let j = blocks2.length - 1; j >= 0; j--) {
-      const block = blocks2[j];
-      if (row.type === "user" && block?.type === "tool_result") {
-        const id = block.tool_use_id;
-        if (typeof id === "string" && id && !results.has(id)) results.set(id, block.is_error !== true);
-      } else if (row.type === "assistant" && todoCall(block) && results.get(block.id)) {
-        const items = parseTodos(block.input?.todos);
-        if (typeof items !== "string") return items;
+  const unavailable = unavailableClientTool(toolName, ctx.availableTools);
+  if (unavailable) return { allowed: false, reason: unavailable };
+  const mode = ctx.permissionMode();
+  if (mode === "bypassPermissions") return { allowed: true };
+  const category = ctx.permissionManager.getToolCategory(toolName);
+  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
+    return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
+  }
+  const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
+  if (decision === "allow") return { allowed: true };
+  if (decision === "deny" || mode === "dontAsk") return { allowed: false, reason: "Permission denied by policy" };
+  const call = ctx.pendingMcpCalls.get(requestId);
+  if (permissionHook) {
+    if (!call || call.controller?.signal.aborted) return { allowed: false, reason: "Permission request cancelled" };
+    return new Promise((resolve2) => {
+      const signal = call.controller?.signal;
+      const cancel = () => finish(false, "Permission request cancelled");
+      const timer = setTimeout(() => finish(false, "PermissionRequest hook timed out"), 15e3);
+      const finish = (ask, reason) => {
+        if (call.finishPermissionHook !== finish) return;
+        delete call.finishPermissionHook;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
+        if (ask !== true || reason || signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call || ctx.permissionMode() !== mode) {
+          resolve2({ allowed: false, reason: reason || "Permission request cancelled" });
+          return;
+        }
+        try {
+          resolve2(checkToolPermission(ctx, requestId, toolName, input));
+        } catch {
+          resolve2({ allowed: false, reason: "Permission recheck failed" });
+        }
+      };
+      call.finishPermissionHook = finish;
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        ctx.send({ type: "mcp:permission-check", requestId });
+      } catch {
+        finish(false, "Permission request delivery failed");
+      }
+    });
+  }
+  if (call) call.askedAt = performance.now();
+  return new Promise((resolve2) => {
+    const settle = (outcome) => {
+      if (ctx.pendingPermissions.get(requestId) !== respond) return false;
+      ctx.pendingPermissions.delete(requestId);
+      resolve2(outcome);
+      try {
+        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId });
+      } catch {
+      }
+      return true;
+    };
+    const respond = (decision2) => {
+      const reason = decision2 === "deny" ? "User denied permission" : decision2 === "cancelled" ? "Permission request cancelled" : decision2 === "disconnected" ? "Permission request cancelled: connection disconnected" : decision2 === "allow_once" || decision2 === "allow_session" || decision2 === "always" ? void 0 : "Invalid permission decision";
+      if (!settle(reason ? { allowed: false, reason } : { allowed: true })) return;
+      if (decision2 === "allow_session" || decision2 === "always") {
+        ctx.permissionManager.setSessionPermission(toolName, "allow");
+      }
+    };
+    ctx.pendingPermissions.set(requestId, respond);
+    try {
+      ctx.window.webContents.send("permission-request", ctx.tabId, { requestId, toolName, input, category });
+    } catch (error) {
+      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  });
+}
+function withUserWait(result, waitedMs) {
+  const ms = Math.round(waitedMs);
+  if (ms < 1 || !result || typeof result !== "object" || Array.isArray(result)) return result;
+  const meta = result._meta;
+  const own = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
+  return { ...result, _meta: { ...own, "bridge/userWaitMs": ms } };
+}
+
+// src/main/ws/mcp-call-pipeline.ts
+init_working_directory();
+function outcomeActivity(outcome) {
+  if (outcome.type === "mcp:denied") return { status: "denied", result: outcome.reason };
+  const result = outcome.result;
+  return { status: result?.isError === true ? "failed" : "completed", result };
+}
+function cancelMcpCall(ctx, requestId, taskOwner) {
+  const call = ctx.pendingMcpCalls.get(requestId);
+  if (!call || call.taskOwner !== taskOwner) return;
+  call.controller?.abort();
+  ctx.pendingPermissions.get(requestId)?.("cancelled");
+}
+async function handleHookExecute(ctx, msg) {
+  try {
+    let verifiedPluginRoot;
+    if (msg.codexToolHook) {
+      const { verifyCodexToolHook: verifyCodexToolHook2 } = await Promise.resolve().then(() => (init_verify_codex_tool_hook(), verify_codex_tool_hook_exports));
+      const cwd = ctx.workingDirectory?.();
+      verifiedPluginRoot = await verifyCodexToolHook2(msg, msg.codexToolHook, cwd);
+      msg = { ...msg, cwd, payload: { ...msg.payload, cwd }, env: { CLAUDE_BRIDGE_HOOK: "1" } };
+    }
+    const { handleMonitorTriggerCommand: handleMonitorTriggerCommand2 } = await Promise.resolve().then(() => (init_plugin_monitors(), plugin_monitors_exports));
+    if (await handleMonitorTriggerCommand2(ctx.tabId, String(msg.command ?? ""), msg.payload ?? {}, msg.pluginId)) {
+      ctx.send({
+        type: "hook:response",
+        requestId: msg.requestId,
+        result: {
+          stdout: "",
+          stderr: "",
+          exitCode: 0,
+          outcome: "success",
+          durationMs: 0
+        }
+      });
+      return;
+    }
+    const { executeHook: executeHook2 } = await Promise.resolve().then(() => (init_executor(), executor_exports));
+    const result = await executeHook2(msg, ctx.workingDirectory?.(), { verifiedPluginRoot });
+    ctx.send({ type: "hook:response", requestId: msg.requestId, result });
+  } catch (err) {
+    ctx.send({
+      type: "hook:response",
+      requestId: msg.requestId,
+      result: {
+        stdout: "",
+        stderr: err instanceof Error ? err.message : String(err),
+        exitCode: 1,
+        outcome: "error",
+        durationMs: 0
+      }
+    });
+  }
+}
+async function handleMcpCall(ctx, msg, publishSkills) {
+  if (ctx.pendingMcpCalls.has(msg.requestId)) return;
+  const receivedAt = performance.now();
+  const correlation = { requestId: msg.requestId, toolName: msg.toolName };
+  mcpDiagnostic("request-received", correlation);
+  const controller = new AbortController();
+  const call = {
+    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
+    toolName: msg.toolName,
+    input: msg.input,
+    taskOwner: msg.taskOwner,
+    executorId: msg.executorId,
+    controller
+  };
+  ctx.pendingMcpCalls.set(msg.requestId, call);
+  if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
+  if (msg.cancelRequested) controller.abort();
+  const activity = (value2) => {
+    try {
+      ctx.window.webContents.send("mcp-activity", ctx.tabId, value2);
+    } catch (error) {
+      console.warn("[Bridge] MCP activity view unavailable", error);
+    }
+  };
+  activity({
+    ...correlation,
+    input: msg.input,
+    timestamp: Date.now(),
+    status: "pending"
+  });
+  let checkedMode;
+  let permission;
+  let waitedMs = 0;
+  try {
+    checkedMode = ctx.permissionMode();
+    const check = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
+    permission = await check;
+    if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
+  } catch (error) {
+    permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
+  }
+  if (call.rendererSettled || ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  mcpDiagnostic(permission.allowed ? "permission-allowed" : "permission-denied", correlation);
+  if (!permission.allowed || controller.signal.aborted) {
+    ctx.denyMcp(msg.requestId, permission.allowed ? "Permission request cancelled" : permission.reason);
+    return;
+  }
+  const start = Date.now();
+  const toolStartedAt = performance.now();
+  mcpDiagnostic("execution-started", correlation);
+  let result;
+  try {
+    if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
+    const { executeTool: executeTool2 } = await Promise.resolve().then(() => (init_executor2(), executor_exports2));
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    if (controller.signal.aborted) {
+      ctx.denyMcp(msg.requestId, "Permission request cancelled");
+      return;
+    }
+    if (ctx.permissionMode() !== checkedMode) {
+      ctx.denyMcp(msg.requestId, "Workspace permission mode changed before execution");
+      return;
+    }
+    result = await executeTool2(msg.toolName, msg.input, {
+      tabId: ctx.tabId,
+      todos: ctx.todos,
+      checkTaskChanges: (msg.taskCompletionHook || msg.taskCreationHook) && msg.toolName === "TodoWrite" ? (ids, createdIds) => {
+        const done = msg.taskCompletionHook ? ids : [];
+        const created = msg.taskCreationHook ? createdIds : [];
+        return done.length || created.length ? checkTaskChanges(ctx, call, msg.requestId, done, created) : Promise.resolve(void 0);
+      } : void 0,
+      availableTools: ctx.availableTools,
+      cwd: ctx.workingDirectory?.(),
+      signal: controller.signal,
+      resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
+      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : void 0,
+      shellOwner: ctx.commandOwner?.(),
+      serverSkillCatalog: msg.serverSkillCatalog === true,
+      onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
+      onOutput: (chunk) => {
+        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= new OutputTail(PREVIEW_LIMIT)).push(chunk);
+      }
+    });
+  } catch (err) {
+    result = { isError: true, content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }] };
+  }
+  const toolEndedAt = performance.now();
+  mcpDiagnostic("execution-finished", {
+    ...correlation,
+    durationMs: Date.now() - start
+  });
+  if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  try {
+    const delivery = ctx.deliverResult({
+      type: "mcp:response",
+      requestId: msg.requestId,
+      result: withUserWait(result, waitedMs),
+      taskOwner: msg.taskOwner,
+      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs)
+    });
+    result = void 0;
+    const delivered = await delivery;
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    activity({
+      ...correlation,
+      input: msg.input,
+      timestamp: Date.now(),
+      ...outcomeActivity(delivered),
+      durationMs: Date.now() - start
+    });
+  } catch (error) {
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    ctx.reportDeliveryFailure();
+    activity({
+      ...correlation,
+      input: msg.input,
+      timestamp: Date.now(),
+      status: "failed",
+      result: `Delivery failed: ${String(error)}`
+    });
+  } finally {
+    if (ctx.pendingMcpCalls.get(msg.requestId) === call) ctx.pendingMcpCalls.delete(msg.requestId);
+  }
+}
+
+// src/main/ws/mcp-executor-journal.ts
+var import_node_fs40 = require("node:fs");
+var import_node_path48 = __toESM(require("node:path"), 1);
+var import_node_crypto13 = require("node:crypto");
+init_bridge_state();
+
+// src/main/ws/mcp-receipt-index.ts
+var import_node_crypto12 = require("node:crypto");
+var import_node_fs39 = require("node:fs");
+var import_node_path47 = __toESM(require("node:path"), 1);
+function reservationBytes() {
+  return EXECUTOR_LIMITS.resultBytes + 4096;
+}
+function receiptKey(owner2, id) {
+  return (0, import_node_crypto12.createHash)("sha256").update(JSON.stringify([owner2, id])).digest("hex");
+}
+async function readReceipt(directory, key2, identity2) {
+  const name = key2 + ".json";
+  try {
+    const file = import_node_path47.default.join(directory, name);
+    if ((await import_node_fs39.promises.stat(file)).size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
+    const json = (await import_node_fs39.promises.readFile(file, "utf8")).trim();
+    const entry = JSON.parse(json);
+    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
+      throw new Error("Invalid MCP executor receipt");
+    }
+    return { entry, json };
+  } catch (error) {
+    console.warn("[Bridge] MCP executor receipt unavailable; execution remains unresolved", { name, error });
+    return void 0;
+  }
+}
+var ReceiptIndex = class {
+  records = /* @__PURE__ */ new Map();
+  total = 0;
+  get bytes() {
+    return this.total;
+  }
+  set(key2, entry, json) {
+    const bytes = entry.state === "running" ? reservationBytes() : Buffer.byteLength(json);
+    this.total += bytes - (this.records.get(key2)?.bytes ?? 0);
+    this.records.set(key2, { owner: entry.owner, state: entry.state, json, bytes });
+  }
+  delete(key2) {
+    this.total -= this.records.get(key2)?.bytes ?? 0;
+    this.records.delete(key2);
+  }
+  state(key2) {
+    return this.records.get(key2)?.state;
+  }
+  get(key2) {
+    const record2 = this.records.get(key2);
+    return record2 && JSON.parse(record2.json);
+  }
+  pending(owner2) {
+    const pending5 = [];
+    for (const record2 of this.records.values()) {
+      if (record2.owner === owner2 && record2.state !== "running") pending5.push(JSON.parse(record2.json));
+    }
+    return pending5;
+  }
+};
+
+// src/main/ws/mcp-executor-journal.ts
+var McpExecutorJournal = class {
+  constructor(directory, now = Date.now) {
+    this.directory = directory;
+    this.now = now;
+  }
+  directory;
+  now;
+  tail = Promise.resolve();
+  entries = new ReceiptIndex();
+  active = /* @__PURE__ */ new Map();
+  unsaved = /* @__PURE__ */ new Map();
+  unreadable = /* @__PURE__ */ new Set();
+  loaded = false;
+  identity;
+  run(work) {
+    const result = this.tail.then(async () => {
+      await this.load();
+      return work();
+    });
+    this.tail = result.catch(() => {
+    });
+    return result;
+  }
+  async write(name, json, exclusive = false) {
+    const target = import_node_path48.default.join(this.directory, name);
+    const temporary = target + "." + process.pid + "." + (0, import_node_crypto13.randomUUID)() + ".tmp";
+    let renamed = false;
+    const file = await import_node_fs40.promises.open(temporary, "wx", 384);
+    try {
+      try {
+        await file.writeFile(json);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      if (exclusive) {
+        try {
+          await import_node_fs40.promises.link(temporary, target);
+        } catch (error) {
+          if (error.code === "EEXIST") return false;
+          throw error;
+        }
+      } else {
+        await import_node_fs40.promises.rename(temporary, target);
+        renamed = true;
+      }
+      if (process.platform !== "win32") {
+        const directory = await import_node_fs40.promises.open(this.directory, "r");
+        try {
+          await directory.sync();
+        } finally {
+          await directory.close();
+        }
+      }
+      return true;
+    } finally {
+      if (!renamed) await import_node_fs40.promises.unlink(temporary).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+  }
+  async removeAbandonedWrites() {
+    for (const name of await import_node_fs40.promises.readdir(this.directory)) {
+      const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name);
+      if (!temporary) continue;
+      if (temporary[1]) {
+        try {
+          process.kill(Number(temporary[1]), 0);
+          continue;
+        } catch (error) {
+          if (error.code === "EPERM") continue;
+          if (error.code !== "ESRCH") throw error;
+        }
+      }
+      await import_node_fs40.promises.unlink(import_node_path48.default.join(this.directory, name)).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+  }
+  async load() {
+    if (this.loaded) return;
+    await import_node_fs40.promises.mkdir(this.directory, { recursive: true, mode: 448 });
+    await this.removeAbandonedWrites();
+    try {
+      this.identity = JSON.parse(await import_node_fs40.promises.readFile(import_node_path48.default.join(this.directory, "identity.json"), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      await this.write("identity.json", JSON.stringify((0, import_node_crypto13.randomUUID)()), true);
+      this.identity = JSON.parse(await import_node_fs40.promises.readFile(import_node_path48.default.join(this.directory, "identity.json"), "utf8"));
+    }
+    if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
+    for (const name of await import_node_fs40.promises.readdir(this.directory)) {
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      this.unreadable.add(name.slice(0, -5));
+    }
+    this.loaded = true;
+    await this.retryReads();
+  }
+  async persist(key2, entry, exclusive = false) {
+    const json = JSON.stringify(entry);
+    if (!await this.write(key2 + ".json", json, exclusive)) return false;
+    this.entries.set(key2, entry, json);
+    return true;
+  }
+  async retryReads(keys = this.unreadable) {
+    const iterator = keys[Symbol.iterator]();
+    for (; ; ) {
+      const batch = [];
+      while (batch.length < 8) {
+        const next = iterator.next();
+        if (next.done) break;
+        batch.push(next.value);
+      }
+      if (!batch.length) return;
+      const reads = await Promise.all(batch.map((key2) => readReceipt(this.directory, key2, this.identity)));
+      for (const [i, key2] of batch.entries()) {
+        const value2 = reads[i];
+        if (!value2) {
+          this.entries.delete(key2);
+          continue;
+        }
+        this.entries.set(key2, value2.entry, value2.json);
+        this.unreadable.delete(key2);
       }
     }
   }
-}
-var SessionTodos = class _SessionTodos {
-  constructor(history) {
-    this.history = history;
+  id() {
+    return this.run(async () => this.identity);
   }
-  history;
-  value;
-  dirty = true;
-  writes = 0;
-  /** A clear or session switch invalidates pending approvals even if the text is unchanged. */
-  get revision() {
-    return this.writes;
-  }
-  /** Release the history reader held by outstanding calls before changing owners. */
-  nextSession() {
-    this.json = void 0;
-    return new _SessionTodos();
-  }
-  mirror;
-  restoreMirror(rows) {
-    if (!this.history) return;
-    const snapshot2 = confirmedTodos(rows);
-    this.mirror = snapshot2 && serializeTodos(snapshot2);
-    this.dirty = true;
-  }
-  historyChanged(reset = false) {
-    if (reset) this.mirror = void 0;
-    this.dirty = true;
-  }
-  get json() {
-    if (this.history && this.dirty) {
-      const snapshot2 = confirmedTodos(this.history());
-      this.value = snapshot2 ? serializeTodos(snapshot2) : this.mirror;
-      this.dirty = false;
+  async lookup(key2) {
+    if (this.unreadable.has(key2)) {
+      await this.retryReads([key2]);
+      if (this.unreadable.has(key2)) return { state: "indeterminate" };
     }
-    return this.value;
+    const pending5 = this.unsaved.get(key2);
+    if (pending5) await this.saveOutcome(key2, pending5.taskOwner, pending5.requestId, pending5);
+    const existing = this.entries.get(key2);
+    if (existing?.state === "acknowledged") return { state: "acknowledged" };
+    if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
+    if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
+    return void 0;
   }
-  set json(json) {
-    this.writes++;
-    this.mirror = void 0;
-    this.history = void 0;
-    this.value = json;
+  status(owner2, requestId) {
+    return this.run(async () => {
+      const key2 = receiptKey(owner2, requestId);
+      if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
+      return await this.lookup(key2) ?? { state: "indeterminate" };
+    });
+  }
+  claim(owner2, requestId) {
+    return this.run(async () => {
+      const key2 = receiptKey(owner2, requestId);
+      const existing = await this.lookup(key2);
+      if (existing) return existing;
+      const reservation = reservationBytes();
+      let temporaryBytes = 0;
+      for (const name of await import_node_fs40.promises.readdir(this.directory)) {
+        if (!name.endsWith(".tmp")) continue;
+        try {
+          temporaryBytes += (await import_node_fs40.promises.stat(import_node_path48.default.join(this.directory, name))).size;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
+      if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
+      const entry = { owner: owner2, requestId, state: "running" };
+      if (!await this.persist(key2, entry, true)) {
+        this.unreadable.add(key2);
+        return await this.lookup(key2) ?? { state: "indeterminate" };
+      }
+      this.active.set(key2, void 0);
+      return { state: "new" };
+    });
+  }
+  attachCancellation(owner2, id, cancel) {
+    this.active.set(receiptKey(owner2, id), cancel);
+  }
+  cancel(owner2, id) {
+    this.active.get(receiptKey(owner2, id))?.();
+  }
+  abandon(owner2, id) {
+    this.active.delete(receiptKey(owner2, id));
+  }
+  async saveOutcome(key2, owner2, requestId, outcome) {
+    const entry = { owner: owner2, requestId, state: "completed", outcome };
+    await this.persist(key2, entry);
+    this.unsaved.delete(key2);
+    this.active.delete(key2);
+    return outcome;
+  }
+  complete(owner2, outcome) {
+    return this.run(async () => {
+      const key2 = receiptKey(owner2, outcome.requestId);
+      const entry = this.entries.get(key2);
+      if (!entry) throw new Error("MCP executor result has no admission receipt");
+      if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
+      if (entry.state === "completed") return entry.outcome;
+      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity });
+      this.unsaved.set(key2, saved);
+      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
+    });
+  }
+  acknowledge(owner2, id) {
+    return this.run(async () => {
+      const key2 = receiptKey(owner2, id);
+      if (this.entries.state(key2) !== "completed") return;
+      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
+      await this.persist(key2, entry);
+    });
+  }
+  pending(owner2) {
+    return this.run(async () => {
+      await this.retryReads();
+      for (const [key2, outcome] of this.unsaved) {
+        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
+      }
+      return this.entries.pending(owner2);
+    });
+  }
+  forget(owner2, id) {
+    return this.run(async () => {
+      const key2 = receiptKey(owner2, id);
+      if (this.entries.state(key2) !== "acknowledged") return;
+      await import_node_fs40.promises.unlink(import_node_path48.default.join(this.directory, key2 + ".json")).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (process.platform !== "win32") {
+        const directory = await import_node_fs40.promises.open(this.directory, "r");
+        try {
+          await directory.sync();
+        } finally {
+          await directory.close();
+        }
+      }
+      this.entries.delete(key2);
+    });
+  }
+};
+function boundedOutcome(outcome) {
+  if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
+  if (Buffer.byteLength(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
+  const result = outcome.result;
+  const text3 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
+  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: Buffer.from(text3).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6).toString("utf8") + "\n[Output truncated; execution outcome preserved.]" }] } };
+}
+var journals = /* @__PURE__ */ new Map();
+function mcpExecutorJournal() {
+  const directory = bridgeStatePath("mcp-executor");
+  let journal = journals.get(directory);
+  if (!journal) {
+    journal = new McpExecutorJournal(directory);
+    journals.set(directory, journal);
+  }
+  return journal;
+}
+
+// src/main/ws/mcp-result-outbox.ts
+function encode2(outcome, sessionId) {
+  const envelope = { ...outcome };
+  delete envelope.sessionId;
+  envelope.sessionId = sessionId;
+  return JSON.stringify(envelope);
+}
+function rebind(slot, sessionId) {
+  const suffix = ',"sessionId":' + JSON.stringify(slot.sessionId) + "}";
+  if (!slot.frame.endsWith(suffix)) return encode2(JSON.parse(slot.frame), sessionId);
+  return slot.frame.slice(0, -suffix.length) + ',"sessionId":' + JSON.stringify(sessionId) + "}";
+}
+var McpResultOutbox = class {
+  constructor(sendFrame) {
+    this.sendFrame = sendFrame;
+  }
+  sendFrame;
+  blocked = false;
+  drainTimer;
+  drainDelay = 20;
+  retryScheduled = false;
+  slots = /* @__PURE__ */ new Map();
+  bytes = 0;
+  sessionId = null;
+  taskOwner;
+  timer = null;
+  deliver(sessionId, outcome) {
+    const existing = this.slots.get(outcome.requestId);
+    if (existing) return existing.taskOwner === outcome.taskOwner && (existing.sessionId === sessionId || !!outcome.taskOwner) ? existing.promise : Promise.reject(new Error("MCP result session mismatch"));
+    if (outcome.taskOwner && this.sessionId && outcome.taskOwner !== this.taskOwner) return Promise.reject(new Error("MCP result task owner mismatch"));
+    if (outcome.taskOwner && outcome.taskOwner === this.taskOwner && this.sessionId) sessionId = this.sessionId;
+    if (this.slots.size >= MCP_RESULT_LIMITS.count) return Promise.reject(new Error("MCP result delivery count capacity exceeded"));
+    let frame;
+    const payloadBudget = MCP_RESULT_LIMITS.bytes - MCP_RESULT_LIMITS.count * 1024;
+    const failure3 = (reason) => ({
+      type: "mcp:response",
+      requestId: outcome.requestId,
+      taskOwner: outcome.taskOwner,
+      result: { isError: true, content: [{ type: "text", text: `Error: ${reason}. The tool may already have completed; inspect its effects before retrying. For reads, request a smaller range or narrower query.` }] }
+    });
+    try {
+      frame = encode2(outcome, sessionId);
+    } catch (error) {
+      if (outcome.executorId) return Promise.reject(error);
+      outcome = failure3("Tool result cannot be serialized");
+      frame = encode2(outcome, sessionId);
+    }
+    let bytes = Buffer.byteLength(frame);
+    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > payloadBudget) {
+      if (outcome.executorId) return Promise.reject(new Error("Durable MCP result awaits transport capacity"));
+      outcome = failure3("Tool result exceeds the bounded delivery byte budget");
+      frame = encode2(outcome, sessionId);
+      bytes = Buffer.byteLength(frame);
+    }
+    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
+      return Promise.reject(new Error("MCP result delivery capacity exceeded"));
+    }
+    let resolve2;
+    let reject;
+    const promise = new Promise((ok, fail) => {
+      resolve2 = ok;
+      reject = fail;
+    });
+    const slot = {
+      taskOwner: outcome.taskOwner,
+      sessionId,
+      frame,
+      bytes,
+      promise,
+      resolve: resolve2,
+      reject,
+      expires: Date.now() + (outcome.taskOwner ? 864e5 : MCP_RESULT_LIMITS.lifetimeMs)
+    };
+    this.slots.set(outcome.requestId, slot);
+    this.bytes += bytes;
+    mcpDiagnostic("result-queued", { requestId: outcome.requestId, sessionId, bytes, queuedBytes: this.bytes, queuedCount: this.slots.size });
+    this.timer ??= setInterval(() => this.flush(), MCP_RESULT_LIMITS.retryMs);
+    this.timer.unref?.();
+    this.trySend(outcome.requestId, slot);
+    return promise;
+  }
+  attach(sessionId, taskOwner) {
+    this.taskOwner = taskOwner;
+    this.sessionId = sessionId;
+    mcpDiagnostic("transport-attached", { sessionId, queuedCount: this.slots.size, queuedBytes: this.bytes });
+    for (const [id, slot] of this.slots) {
+      if (slot.taskOwner && slot.taskOwner === taskOwner) {
+        if (slot.sessionId === sessionId) {
+          slot.lastSentAt = void 0;
+          continue;
+        }
+        const frame = rebind(slot, sessionId);
+        const bytes = Buffer.byteLength(frame);
+        if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes - slot.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
+          this.finish(id, new Error("MCP result reattach capacity exceeded"));
+          continue;
+        }
+        this.bytes += bytes - slot.bytes;
+        Object.assign(slot, { sessionId, frame, bytes, lastSentAt: void 0 });
+      } else if (slot.taskOwner || slot.sessionId !== sessionId) this.finish(id, new Error("MCP result belongs to an ended server session"));
+      else slot.lastSentAt = void 0;
+    }
+    this.flush();
+  }
+  detach() {
+    this.clearDrain();
+    mcpDiagnostic("transport-detached", { sessionId: this.sessionId ?? void 0, queuedCount: this.slots.size, queuedBytes: this.bytes });
+    this.sessionId = null;
+  }
+  acknowledge(sessionId, requestId, accepted) {
+    const slot = this.slots.get(requestId);
+    if (!slot || sessionId !== this.sessionId || sessionId !== slot.sessionId) return;
+    this.finish(requestId, accepted ? void 0 : new Error("Server no longer accepts this MCP result"));
+    if (!this.blocked || this.retryScheduled || !this.slots.size) return;
+    this.retryScheduled = true;
+    queueMicrotask(() => {
+      this.retryScheduled = false;
+      if (this.blocked) this.flush();
+    });
+  }
+  dispose() {
+    this.detach();
+    for (const id of this.slots.keys()) this.finish(id, new Error("MCP result delivery cancelled: session ended"));
+  }
+  flush() {
+    this.blocked = false;
+    for (const [id, slot] of this.slots) this.trySend(id, slot);
+    if (!this.blocked) this.clearDrain();
+  }
+  // A full socket can have no outstanding MCP ack to wake us. Probe once
+  // per queue at 20, 80, 260 and 800 ms, then rely on the normal retry.
+  waitForDrain() {
+    this.blocked = true;
+    if (this.drainTimer || this.drainDelay >= MCP_RESULT_LIMITS.retryMs || !this.sessionId || !this.slots.size) return;
+    this.drainTimer = setTimeout(() => {
+      this.drainTimer = void 0;
+      this.drainDelay *= 3;
+      if (this.blocked) this.flush();
+    }, this.drainDelay);
+    this.drainTimer.unref?.();
+  }
+  clearDrain() {
+    if (this.drainTimer) clearTimeout(this.drainTimer);
+    this.drainTimer = void 0;
+    this.drainDelay = 20;
+    this.blocked = false;
+  }
+  trySend(id, slot) {
+    const now = Date.now();
+    if (now >= slot.expires) return this.finish(id, new Error("MCP result acknowledgement timed out"));
+    if (this.sessionId !== slot.sessionId || slot.taskOwner !== void 0 && slot.taskOwner !== this.taskOwner) return;
+    if (slot.lastSentAt !== void 0 && now - slot.lastSentAt < MCP_RESULT_LIMITS.retryMs) return;
+    try {
+      const enqueued = this.sendFrame(slot.frame, slot.bytes);
+      mcpDiagnostic(enqueued ? "result-enqueued" : "result-backpressured", { requestId: id, sessionId: slot.sessionId, bytes: slot.bytes });
+      if (enqueued) slot.lastSentAt = now;
+      else this.waitForDrain();
+    } catch {
+      this.waitForDrain();
+    }
+  }
+  finish(id, error) {
+    const slot = this.slots.get(id);
+    if (!slot) return;
+    mcpDiagnostic(error ? "result-delivery-failed" : "result-acknowledged", { requestId: id, sessionId: slot.sessionId });
+    this.slots.delete(id);
+    this.bytes -= slot.bytes;
+    if (!this.slots.size) {
+      this.clearDrain();
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
+    }
+    if (error) slot.reject(error);
+    else slot.resolve(JSON.parse(slot.frame));
+  }
+};
+
+// src/main/ws/mcp-task-executor.ts
+var McpTaskExecutor = class {
+  constructor(journal) {
+    this.journal = journal;
+  }
+  journal;
+  delivering = /* @__PURE__ */ new Map();
+  id() {
+    return this.journal.id();
+  }
+  cancel(owner2, id) {
+    this.journal.cancel(owner2, id);
+  }
+  attachCancellation(owner2, id, cancel) {
+    this.journal.attachCancellation(owner2, id, cancel);
+  }
+  deliver(outcome, transport) {
+    const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
+    if (!transport.current() || this.delivering.has(key2)) return;
+    const pending5 = transport.deliver(outcome).catch((error) => {
+      console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
+    }).finally(() => {
+      if (this.delivering.get(key2) === pending5) this.delivering.delete(key2);
+    });
+    this.delivering.set(key2, pending5);
+  }
+  async reconcile(transport) {
+    if (!transport.owner) return;
+    const executorId = await this.id();
+    for (const entry of await this.journal.pending(transport.owner)) {
+      if (!transport.current()) return;
+      if (entry.state === "completed") this.deliver(entry.outcome, transport);
+      else transport.send({
+        type: "mcp:receipt",
+        sessionId: transport.sessionId,
+        taskOwner: entry.owner,
+        requestId: entry.requestId,
+        executorId,
+        state: "acknowledged"
+      });
+    }
+  }
+  async offer(msg, transport) {
+    if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
+    const claim = await this.journal.claim(msg.taskOwner, msg.requestId);
+    this.announce(msg, claim, transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+    if (claim.state !== "new") return;
+    try {
+      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
+    } catch (error) {
+      this.journal.abandon(msg.taskOwner, msg.requestId);
+      throw error;
+    }
+  }
+  async status(msg, transport) {
+    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
+    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+  }
+  announce(msg, claim, transport) {
+    if (claim.state === "completed") {
+      this.deliver(claim.outcome, transport);
+      return;
+    }
+    if (transport.current()) {
+      try {
+        transport.send({
+          type: "mcp:receipt",
+          sessionId: transport.sessionId,
+          taskOwner: msg.taskOwner,
+          requestId: msg.requestId,
+          executorId: msg.executorId,
+          state: claim.state === "indeterminate" ? "indeterminate" : claim.state === "acknowledged" ? "acknowledged" : "running"
+        });
+      } catch (error) {
+        console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
+      }
+    }
+  }
+  complete(outcome) {
+    if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
+    return this.journal.complete(outcome.taskOwner, outcome);
+  }
+  async acknowledge(msg, owner2) {
+    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
+      await this.journal.acknowledge(msg.taskOwner, msg.requestId);
+      return true;
+    }
+    return false;
+  }
+  async release(msg, owner2) {
+    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
+  }
+};
+
+// src/main/ws/refusal-restores.ts
+var MAX_REFUSAL_RESTORES = 64;
+var RefusalRestores = class {
+  items = /* @__PURE__ */ new Map();
+  note(id, checked) {
+    if (!id || this.items.has(id)) return;
+    this.items.set(id, checked);
+    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
+  }
+  claim(ids) {
+    const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
+    return wanted.map((id) => {
+      const { draft, unrestored } = this.items.get(id);
+      this.items.delete(id);
+      return { id, draft, unrestored };
+    });
   }
 };
 
@@ -54952,314 +55105,865 @@ function waitForSessionClosed(sock, runHook, onMessage = () => {
   closing.add(finish);
 }
 
-// src/main/ws/transcript-download.ts
+// ../server/src/shared/chat-menu.ts
+var TERMINAL_ONLY = /* @__PURE__ */ new Set([
+  // The account and the installation.
+  "login",
+  "logout",
+  "upgrade",
+  "passes",
+  "privacy-settings",
+  "rate-limit-options",
+  "usage-credits",
+  "install-github-app",
+  "install-slack-app",
+  "web-setup",
+  "doctor",
+  "feedback",
+  "bug",
+  "think-back",
+  // The CLI's settings and the terminal it draws in.
+  "config",
+  "settings",
+  "output-style",
+  "keybindings",
+  "statusline",
+  "terminal-setup",
+  "theme",
+  "color",
+  "title",
+  "vim",
+  "exit",
+  "quit",
+  // Other apps and devices.
+  "ide",
+  "chrome",
+  "desktop",
+  "mobile",
+  "voice",
+  "record",
+  "remote-control",
+  "remote-env",
+  "teleport",
+  "session"
+]);
+function chatMenuCommand(name) {
+  return !TERMINAL_ONLY.has(name.replace(/^\//, "").toLowerCase());
+}
+function chatMenu(table) {
+  return table.filter((command) => chatMenuCommand(command.name));
+}
+
+// ../webview/shared/session-commands.ts
+function skillCommands(list) {
+  return list.map((r) => {
+    const source = typeof r.source === "string" ? r.source : "user";
+    const isPlugin = source.startsWith("plugin:");
+    const pluginName = isPlugin ? source.slice("plugin:".length) : "";
+    const slashName = `/${isPlugin ? `${pluginName}:` : ""}${r.name}`;
+    let description = isPlugin ? `(${pluginName}) ${r.description || "Plugin skill"}` : r.description || "User skill";
+    if (typeof r.argumentHint === "string" && r.argumentHint) description += ` (${r.argumentHint})`;
+    return { name: slashName, description };
+  });
+}
+function chatCommands(info, skills = []) {
+  const table = info.slashCommands ?? [];
+  const engineOwn = new Set(table.map((command) => command.name));
+  const user2 = info.supportsUserCommands ? skills : [];
+  return [
+    ...chatMenu(table).map(({ name, description }) => ({ name, description })),
+    ...user2.filter((command) => !engineOwn.has(command.name)),
+    ...user2.filter((command) => engineOwn.has(command.name)).map((command) => ({
+      ...command,
+      shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`
+    }))
+  ];
+}
+function sessionHelp(commands8) {
+  return [
+    "Conversation commands",
+    ...commands8.map(
+      (command) => `${command.name} \u2014 ${command.description}${command.shadowed ? ` (${command.shadowed})` : ""}`
+    ),
+    "",
+    "Chat keys",
+    "Enter \u2014 send; Shift+Enter \u2014 new line",
+    "\u2191 / \u2193 \u2014 select a command; Tab / Enter \u2014 insert the selected command",
+    "Esc \u2014 close the command menu",
+    "",
+    "Source: conversation command menu (CLI commands and installed user commands).",
+    "Open the terminal for interactive CLI help and terminal key bindings."
+  ].join("\n");
+}
+
+// src/main/ws/session-help-snapshots.ts
+var SessionHelpSnapshots = class {
+  cards = /* @__PURE__ */ new Map();
+  /** A read `/help` receipt without its card: resolve the card, then hand the
+   *  receipt with it to `redispatch`. True when the receipt waits for it. */
+  intercept(msg, info, read3, redispatch) {
+    const receipt = msg;
+    if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
+    if (receipt.state !== "read" || receipt.localResponseTitle) return false;
+    void this.resolve(receipt, info(receipt.localResponseEngine), read3).then(redispatch);
+    return true;
+  }
+  resolve(receipt, info, read3) {
+    const previous = this.cards.get(receipt.id);
+    if (previous) return previous;
+    const card = Promise.resolve().then(async () => {
+      let skills = [];
+      let error = "";
+      if (info.supportsUserCommands) {
+        try {
+          skills = await read3();
+        } catch {
+          error = "\n\nUser commands could not be read for this conversation. Try /help again.";
+        }
+      }
+      return {
+        ...receipt,
+        localResponseEngine: info.id,
+        localResponseTitle: `${info.name} \xB7 Session help`,
+        localResponse: sessionHelp(chatCommands(info, skillCommands(skills))) + error
+      };
+    });
+    this.cards.set(receipt.id, card);
+    return card;
+  }
+};
+
+// src/main/ws/session-idle-tracker.ts
+var DEBOUNCE_MS2 = 500;
+var OSC_CONFIRM_MS = 4e3;
+var RECENT_WORK_WINDOW_MS = 6e4;
+var SETTLE_MS = 4e3;
+var SETTLE_HARD_CAP_MS = 6e4;
+var POST_REPLAY_GRACE_MS = 1500;
+var SessionIdleTracker = class {
+  constructor(onIdle) {
+    this.onIdle = onIdle;
+  }
+  onIdle;
+  debounceTimer = null;
+  lastWorkingAt = 0;
+  wasWorking = false;
+  settleUntil = 0;
+  awaitingReplaySince = 0;
+  /** Сервер шлёт состояния жизненного цикла (`UserPromptSubmit`/`Stop`).
+   *  Влияет ТОЛЬКО на то, сколько ждать подтверждения эвристического простоя:
+   *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
+   *  нельзя — в поле это неверно. */
+  hookSeen = false;
+  /** Call on every socket (re)open — starts a window during which an idle
+   *  transition won't fire a toast (covers the attach-replay blip). */
+  armSettle() {
+    this.settleUntil = Date.now() + SETTLE_MS;
+    this.awaitingReplaySince = Date.now();
+  }
+  /** Реплей закрыт сервером — снять «ждём реплей» и дать грацию на хвост. */
+  noteReplayComplete() {
+    this.awaitingReplaySince = 0;
+    this.settleUntil = Math.max(this.settleUntil, Date.now() + POST_REPLAY_GRACE_MS);
+  }
+  settleActive() {
+    if (Date.now() < this.settleUntil) return true;
+    return this.awaitingReplaySince > 0 && Date.now() - this.awaitingReplaySince < SETTLE_HARD_CAP_MS;
+  }
+  /**
+   *  `hookDriven` — состояние пришло из хука жизненного цикла CLI, а не из
+   *  эвристики заголовка OSC.
+   *
+   *  BR-23: оба вида состояний шли сюда неразличимо, а трекер не знает границ
+   *  витка. Простой OSC-мигание «работает → простаивает» посреди оркестрации
+   *  Agent Teams снова разрешало тост, и до ЕДИНСТВЕННОГО `Stop` главного витка
+   *  успевало накопиться несколько «Session finished». Поэтому как только
+   *  сервер показал, что умеет хуки, виток закрывает ТОЛЬКО хук: эвристический
+   *  простой по-прежнему отслеживается, но тоста не даёт.
+   */
+  track(rawTitle, isWorking, hookDriven = false) {
+    if (hookDriven) this.hookSeen = true;
+    if (isWorking) {
+      this.lastWorkingAt = Date.now();
+      this.wasWorking = true;
+      if (this.debounceTimer) {
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+      }
+      return;
+    }
+    if (!this.wasWorking) return;
+    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS2;
+    if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      if (!this.wasWorking) return;
+      this.wasWorking = false;
+      if (this.settleActive()) return;
+      if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
+      this.onIdle(rawTitle ?? "");
+    }, wait2);
+  }
+  /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
+   *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
+  dispose() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    this.wasWorking = false;
+  }
+};
+
+// src/main/ws/session-socket.ts
+var import_node_http = require("node:http");
+var import_node_https = require("node:https");
+
+// src/main/ws/elicitation-relay.ts
 var import_node_crypto14 = require("node:crypto");
 
-// src/main/transcript-file.ts
-var import_node_crypto13 = require("node:crypto");
-var import_node_fs40 = require("node:fs");
-var import_node_path48 = __toESM(require("node:path"), 1);
-var TranscriptFile = class {
-  constructor(target) {
-    this.target = target;
-    this.temp = import_node_path48.default.join(import_node_path48.default.dirname(target), ".bridge-" + (0, import_node_crypto13.randomUUID)() + ".part");
-    this.stream = (0, import_node_fs40.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
-    this.stream.once("open", () => {
-      this.opened = true;
-    });
-    this.closed = new Promise((resolve2) => {
-      this.stream.once("close", resolve2);
-    });
+// ../packages/elicitation-contract/index.ts
+var CLIENT_ELICITATION_VERSION = 1;
+var CLIENT_ELICITATION_FEATURE = "clientElicitation";
+var CLIENT_ELICITATION_REQUEST = "client-elicitation:request";
+var CLIENT_ELICITATION_CANCEL = "client-elicitation:cancel";
+var CLIENT_ELICITATION_ANSWER = "client-elicitation:answer";
+var LIMITS = {
+  id: 128,
+  serverName: 256,
+  message: 64 * 1024,
+  url: 8 * 1024,
+  elicitationId: 256,
+  schemaBytes: 256 * 1024
+};
+var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+var text = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
+function identity(value2, type) {
+  if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
+  const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
+  if (!id) return { error: "missing or invalid id" };
+  if (value2.v !== CLIENT_ELICITATION_VERSION) return { error: "unsupported version " + String(value2.v), id };
+  return { id };
+}
+function httpUrl(value2) {
+  const candidate = text(value2, LIMITS.url);
+  if (!candidate) return void 0;
+  try {
+    const protocol = new URL(candidate).protocol;
+    return protocol === "http:" || protocol === "https:" ? candidate : void 0;
+  } catch {
+    return void 0;
   }
-  target;
-  stream;
-  temp;
-  opened = false;
-  closed;
-  async finish(expected, error) {
-    if (error) this.stream.destroy();
-    await this.closed;
-    try {
-      if (!error && this.stream.writableFinished && this.stream.bytesWritten === expected) {
-        await import_node_fs40.promises.rename(this.temp, this.target);
-        return {};
-      }
-      error ||= "Incomplete transcript";
-    } catch (cause) {
-      error = String(cause);
+}
+function schema(value2) {
+  if (value2 === void 0) return void 0;
+  if (!isRecord(value2)) return null;
+  try {
+    return JSON.stringify(value2).length <= LIMITS.schemaBytes ? value2 : null;
+  } catch {
+    return null;
+  }
+}
+function parseClientElicitationRequest(value2) {
+  const head2 = identity(value2, CLIENT_ELICITATION_REQUEST);
+  if ("error" in head2) return head2;
+  const msg = value2;
+  const { id } = head2;
+  const serverName = text(msg.serverName, LIMITS.serverName);
+  const message = text(msg.message, LIMITS.message);
+  if (!serverName) return { error: "missing or invalid serverName", id };
+  if (message === void 0) return { error: "missing or invalid message", id };
+  const elicitationId = msg.elicitationId === void 0 ? void 0 : text(msg.elicitationId, LIMITS.elicitationId);
+  if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
+  const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
+  const extra = elicitationId ? { elicitationId } : {};
+  if (msg.mode === "url") {
+    const url = httpUrl(msg.url);
+    return url ? { ...common, mode: "url", url, ...extra } : { error: "url mode needs an http or https url", id };
+  }
+  if (msg.mode !== "form") return { error: "unknown mode", id };
+  const requestedSchema = schema(msg.requestedSchema);
+  if (requestedSchema === null) return { error: "invalid requestedSchema", id };
+  return { ...common, mode: "form", ...requestedSchema ? { requestedSchema } : {}, ...extra };
+}
+var ACTIONS = /* @__PURE__ */ new Set(["accept", "decline", "cancel"]);
+function parseClientElicitationAnswer(value2) {
+  const head2 = identity(value2, CLIENT_ELICITATION_ANSWER);
+  if ("error" in head2) return head2;
+  const msg = value2;
+  if (!ACTIONS.has(msg.action)) return { error: "unknown action", id: head2.id };
+  if (msg.content !== void 0 && !isRecord(msg.content)) return { error: "invalid content", id: head2.id };
+  const action = msg.action;
+  const content = action === "accept" && isRecord(msg.content) ? { content: msg.content } : {};
+  return { type: CLIENT_ELICITATION_ANSWER, v: CLIENT_ELICITATION_VERSION, id: head2.id, action, ...content };
+}
+function advertisesClientElicitation(frame) {
+  return isRecord(frame) && frame[CLIENT_ELICITATION_FEATURE] === CLIENT_ELICITATION_VERSION;
+}
+
+// src/main/ws/elicitation-relay.ts
+var CANCEL = { action: "cancel" };
+var links = /* @__PURE__ */ new Map();
+var WATCHED = ['"type":"session:created"', '"type":"session:started"', '"type":"client-elicitation:answer"'];
+function settleAll(link) {
+  for (const finish of [...link.pending.values()]) finish(CANCEL);
+}
+function head(raw) {
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  if (!first) return "";
+  const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
+  return bytes.subarray(0, 80).toString("latin1");
+}
+function receive(link, raw) {
+  const start = head(raw);
+  if (!WATCHED.some((marker) => start.includes(marker))) return;
+  let frame;
+  try {
+    frame = JSON.parse(Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString());
+  } catch {
+    return;
+  }
+  if (frame.type === "session:created" || frame.type === "session:started") {
+    link.supported = advertisesClientElicitation(frame);
+    const sessionId = typeof frame.sessionId === "string" ? frame.sessionId : void 0;
+    if (link.sessionId && sessionId !== link.sessionId) settleAll(link);
+    link.sessionId = sessionId;
+    return;
+  }
+  const answer = parseClientElicitationAnswer(frame);
+  if ("error" in answer) return;
+  link.pending.get(answer.id)?.(answer.content ? { action: answer.action, content: answer.content } : { action: answer.action });
+}
+function attachElicitationRelay(socket, tabId) {
+  for (const [id, link2] of links) {
+    if (id === tabId || link2.socket.readyState === wrapper_default.CLOSED) {
+      settleAll(link2);
+      links.delete(id);
     }
-    if (this.opened) {
-      try {
-        await import_node_fs40.promises.unlink(this.temp);
-      } catch (cause) {
-        error += "; temporary file cleanup failed: " + String(cause);
+  }
+  const link = { socket, supported: false, pending: /* @__PURE__ */ new Map() };
+  links.set(tabId, link);
+  socket.on("message", (raw) => receive(link, raw));
+  socket.once("close", () => {
+    settleAll(link);
+    if (links.get(tabId) === link) links.delete(tabId);
+  });
+}
+function relayToTab(tabId, question, signal) {
+  const link = links.get(tabId);
+  if (!link?.supported || link.socket.readyState !== wrapper_default.OPEN || signal.aborted) return void 0;
+  const request = parseClientElicitationRequest({
+    ...question,
+    type: CLIENT_ELICITATION_REQUEST,
+    v: CLIENT_ELICITATION_VERSION,
+    id: (0, import_node_crypto14.randomUUID)()
+  });
+  if ("error" in request) return void 0;
+  try {
+    link.socket.send(JSON.stringify(request));
+  } catch {
+    return void 0;
+  }
+  return new Promise((resolve2) => {
+    const finish = (answer) => {
+      if (!link.pending.delete(request.id)) return;
+      signal.removeEventListener("abort", abort);
+      resolve2(answer);
+    };
+    const abort = () => {
+      if (!link.pending.has(request.id)) return;
+      if (link.socket.readyState === wrapper_default.OPEN) {
+        try {
+          link.socket.send(JSON.stringify({ type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id: request.id }));
+        } catch {
+        }
+      }
+      finish(CANCEL);
+    };
+    link.pending.set(request.id, finish);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+// src/main/ws/session-socket.ts
+var sessionSocket = (url, listener) => {
+  const socket = new wrapper_default(url, { handshakeTimeout: 2e4 });
+  socket.on("open", () => listener.open());
+  socket.on("message", (raw) => listener.message(raw));
+  socket.on("pong", () => listener.alive());
+  socket.on("ping", () => listener.alive());
+  socket.on("close", (code, reason) => listener.close(code, reason?.toString() || ""));
+  socket.on("error", (error) => listener.error(error));
+  const probeUrl = new URL(url);
+  probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
+  probeUrl.pathname = "/health";
+  probeUrl.search = "";
+  const probe2 = (probeUrl.protocol === "https:" ? import_node_https.get : import_node_http.get)(probeUrl, (response) => {
+    response.resume();
+    clearTimeout(deadline);
+  });
+  const deadline = setTimeout(() => {
+    probe2.destroy();
+    if (socket.readyState === wrapper_default.CONNECTING) socket.terminate();
+  }, 6e3);
+  deadline.unref();
+  probe2.on("error", () => {
+  });
+  const cleanup = () => {
+    clearTimeout(deadline);
+    probe2.destroy();
+  };
+  socket.once("open", cleanup);
+  socket.once("error", cleanup);
+  socket.once("close", cleanup);
+  return socket;
+};
+
+// ../packages/client/session/model-label.ts
+function historyModel(entries2, engine, position2) {
+  if (!entries2) return void 0;
+  let newest = -Infinity;
+  let result;
+  for (let i = entries2.length - 1; i >= 0; i--) {
+    const entry = entries2[i];
+    if (!entry) continue;
+    const switched = entry.type === "system" && entry.subtype === "engine_switch";
+    if (!switched && entry.type !== "assistant") continue;
+    const rank = position2?.(entry);
+    if (rank !== void 0 && rank <= newest) continue;
+    const foreign = entry.engine && entry.engine !== engine;
+    const model = switched ? entry.model : entry.message?.model ?? entry.model;
+    const valid2 = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid2) continue;
+    result = !foreign && valid2 ? model : void 0;
+    if (rank === void 0) break;
+    newest = rank;
+  }
+  return result;
+}
+
+// ../packages/client/session/tab-engine.ts
+var TabEngine = class {
+  constructor(host, config) {
+    this.host = host;
+    this.engine = config.engine;
+    this.pendingModel = config.model ?? null;
+  }
+  host;
+  engine;
+  pendingModel = null;
+  chosenModel = null;
+  lastModel = null;
+  lastEffort = null;
+  unsentEffort;
+  unsentPick = null;
+  switchUndo = null;
+  heldModelLists = /* @__PURE__ */ new Map();
+  changeEffort(effort) {
+    if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false;
+    const sent = this.host.authenticated() && this.host.port.send({ type: "session:change-effort", effort });
+    this.unsentEffort = sent ? void 0 : effort;
+    return true;
+  }
+  changeModel(model, picked, shownTurn) {
+    const engine = picked ?? this.getEngine();
+    const switching = engine !== this.getEngine();
+    const basePrompt = this.host.basePrompt();
+    const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    if (!sent) {
+      this.unsentPick = { model, picked, shownTurn };
+      return;
+    }
+    this.unsentPick = null;
+    if (switching) {
+      this.unsentEffort = void 0;
+      this.switchUndo ??= { engine: this.host.config.engine, chosenModel: this.chosenModel };
+      this.host.config = { ...this.host.config, engine };
+    }
+    this.chosenModel = model;
+  }
+  updateBasePrompt() {
+    const basePrompt = this.host.basePrompt();
+    if (basePrompt === void 0 || !this.host.socketOpen()) return;
+    this.host.port.send({ type: "session:update-base-prompt", basePrompt });
+  }
+  settleEngineSwitch(ok) {
+    const undo = this.switchUndo;
+    this.switchUndo = null;
+    if (ok || !undo) return;
+    this.host.config = { ...this.host.config, engine: undo.engine };
+    this.chosenModel = undo.chosenModel;
+  }
+  getEngine() {
+    return this.engine ?? this.host.legacyEngine;
+  }
+  hasConsole() {
+    const id = this.getEngine();
+    return (this.host.engines().find((info) => info.id === id)?.hasConsole ?? this.host.knownEngines.find((info) => info.id === id)?.hasConsole) === true;
+  }
+  engineModes() {
+    const id = this.getEngine();
+    return this.host.engines().find((info) => info.id === id)?.modes ?? this.host.knownEngines.find((info) => info.id === id)?.modes ?? "session";
+  }
+  requestCodexModels() {
+    this.host.port.send({ type: "codex:models" });
+  }
+  requestEngineModels(engine, preferences = false, hold = false) {
+    const sent = this.host.port.send({
+      type: "engine:models",
+      engine,
+      ...preferences ? { preferences: true } : {}
+    });
+    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
+    return sent;
+  }
+  setDefaultEngine(engine) {
+    this.host.port.send({ type: "agent:set-default-engine", engine });
+  }
+  noteSessionEngine(engine, model) {
+    const requested = this.host.config.engine;
+    const sameEngine = !engine || !requested || engine === requested;
+    if (engine && engine !== this.engine) {
+      if (this.engine) {
+        this.unsentEffort = void 0;
+        this.host.config = { ...this.host.config, effort: void 0 };
+      }
+      this.lastModel = this.lastEffort = null;
+      this.host.permissions.claudePermissions = void 0;
+      this.host.permissions.codexCollaboration = void 0;
+      this.host.permissions.appliedPermissionChoice = void 0;
+    }
+    if (engine) {
+      this.engine = engine;
+      if (!this.switchUndo && engine !== requested) {
+        if (!sameEngine) this.chosenModel = null;
+        this.host.config = { ...this.host.config, engine };
       }
     }
-    return { error };
+    const lists = [...this.heldModelLists];
+    this.heldModelLists.clear();
+    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences);
+    if (sameEngine && !this.host.conversationId() && model === this.pendingModel) this.chosenModel ??= model;
+    this.pendingModel = null;
+    const pick = this.unsentPick;
+    this.unsentPick = null;
+    if (!pick) return;
+    const otherEngine = !!pick.picked && pick.picked !== this.getEngine();
+    if (otherEngine || sameEngine && model !== pick.model) this.changeModel(pick.model, pick.picked, pick.shownTurn);
+  }
+  getLastModel() {
+    return this.lastModel ?? historyModel(this.host.entries(), this.getEngine(), cachePosition) ?? null;
+  }
+  noteSessionInfo(effort, model, frame) {
+    if (effort) this.lastEffort = effort;
+    if (this.unsentEffort && (frame.type === "session:created" || frame.type === "session:started")) {
+      if (this.unsentEffort === effort) this.unsentEffort = void 0;
+      else this.changeEffort(this.unsentEffort);
+    }
+    if (model) this.lastModel = model;
+    this.host.infoChanged(effort, model);
+  }
+  startFields() {
+    const effort = this.unsentEffort || this.lastEffort || this.host.config.effort;
+    if (this.host.conversationId() && !this.host.pendingNewConversation())
+      return { ...this.engine ? { engine: this.engine } : {}, ...effort ? { effort } : {} };
+    const pick = this.unsentPick;
+    const engine = pick?.picked ?? this.host.config.engine ?? this.engine;
+    if (pick) {
+      this.chosenModel = pick.model;
+      this.host.config = { ...this.host.config, engine };
+      this.unsentPick = null;
+    }
+    const model = this.chosenModel ?? this.pendingModel;
+    return {
+      ...engine ? { engine } : {},
+      ...model ? { model } : {},
+      ...effort && engine === this.engine ? { effort } : {}
+    };
   }
 };
 
-// src/main/ws/transcript-download.ts
-var DOWNLOAD_TIMEOUT_MS = 3e4;
-var TranscriptDownload = class {
-  constructor(send, progress, options = {}) {
-    this.send = send;
-    this.progress = progress;
-    this.options = options;
+// ../packages/client/session/permission-policy.ts
+var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
+var PERMISSION_OPTIONS = [
+  {
+    value: "ask",
+    icon: "fa-shield-halved",
+    name: "Manual",
+    description: "Use approval rules. Ask before tools that need approval."
+  },
+  {
+    value: "readOnly",
+    icon: "fa-book-open",
+    name: "Plan",
+    description: "Read and plan only. Block edits and commands."
+  },
+  {
+    value: "acceptEdits",
+    icon: "fa-code",
+    name: "Accept edits",
+    description: "Allow file edits. Ask before commands that need approval."
+  },
+  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
+  {
+    value: "bypassPermissions",
+    icon: "fa-shield-halved",
+    name: "Bypass permissions",
+    description: "Run tools without engine or Bridge approval questions."
   }
-  send;
-  progress;
-  options;
-  active = null;
-  request(target, agentId, flow) {
-    if (this.active) return Promise.resolve({ error: "Another transcript download is already in progress" });
-    const id = this.options.mintId?.() ?? (0, import_node_crypto14.randomUUID)();
-    return new Promise((resolve2) => {
-      const file = new TranscriptFile(target);
-      const { stream } = file;
-      const timer = setTimeout(() => this.fail(t, "No response from the server or file writer"), this.options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS);
-      const t = {
-        id,
-        file,
-        flow,
-        timer,
-        resolve: resolve2,
-        bytes: 0,
-        sent: 0,
-        paused: false,
-        ended: false
+];
+var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
+function permissionSelection(value2) {
+  const legacy = workspacePermission(value2);
+  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
+  if (!value2 || typeof value2 !== "object") return;
+  const record2 = value2;
+  const workspace3 = workspacePermission(record2.workspace);
+  if (!workspace3 || record2.origin !== "manual" && record2.origin !== "default") return;
+  return {
+    workspace: workspace3,
+    engine: workspacePermission(record2.engine),
+    origin: record2.origin,
+    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
+      beforePlan: {
+        workspace: workspacePermission(record2.beforePlan.workspace),
+        engine: workspacePermission(record2.beforePlan.engine)
+      }
+    } : {}
+  };
+}
+function workspacePermission(value2) {
+  if (value2 === "default" || value2 === "auto") return "ask";
+  if (value2 === "plan") return "readOnly";
+  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
+}
+function nativePermission(policy, gateway) {
+  if (policy === "ask") return "default";
+  if (policy === "readOnly") return "plan";
+  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
+  return policy;
+}
+
+// ../packages/client/session/connection-permission-sync.ts
+function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
+  if (sessionId && sessionId === activeSessionId && canChooseCollaboration(collaboration, mode)) {
+    send({ type: "session:codex-collaboration", mode, sessionId });
+  }
+}
+function syncWorkspacePermission(sessionId, mode, send) {
+  if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
+}
+
+// ../packages/client/session/tab-permission-events.ts
+function noteClaudePermissions(permissions, value2, id) {
+  if (id === void 0 || id === permissions.host.port.sessionId() && permissions.host.engineModes() === "session") {
+    const previousMode = permissions.claudePermissions?.selected;
+    const target = permissions.targetNativeMode();
+    if (value2?.reason && target && value2.selected !== target) {
+      permissions.permissionRetryReason = value2.reason;
+      permissions.appliedPermissionChoice = void 0;
+    } else if (!target || value2?.selected === target) permissions.permissionRetryReason = void 0;
+    permissions.claudePermissions = value2 && !value2.reason && permissions.permissionRetryReason ? { ...value2, reason: permissions.permissionRetryReason } : value2;
+    const info = permissions.host.engines().find((info2) => info2.id === permissions.host.port.engine());
+    if (info?.workspacePermissionsFollowMode && value2?.selected === "plan" && previousMode !== "plan") permissions.enterPlanMode();
+    else if (previousMode === "plan" && value2?.selected && value2.selected !== "plan") permissions.finishPlanMode(true);
+    else if (info?.workspacePermissionsFollowMode && permissions.permissionChoice?.origin !== "manual" && !permissions.permissionChoice?.beforePlan && value2?.selected && value2.selected !== "plan" && previousMode !== value2.selected) {
+      const followed = value2.selected === "default" ? DEFAULT_WORKSPACE_PERMISSION : workspacePermission(value2.selected);
+      if (followed && permissions.permissionChoice) permissions.permissionChoice = {
+        ...permissions.permissionChoice,
+        workspace: followed,
+        engine: nativePermission(followed, true) === value2.selected ? followed : void 0
       };
-      this.active = t;
-      stream.on("drain", () => this.resume(t));
-      stream.once("error", (error) => this.fail(t, error.message));
-      stream.once("close", () => {
-        void this.closed(t);
+      if (followed && (permissions.permissionChoice || !permissions.restoredWorkspacePermission)) permissions.setPermissionMode(followed);
+    }
+    if (!value2) permissions.appliedPermissionChoice = void 0;
+    permissions.settlePendingWorkspace();
+    if (!value2?.reason) permissions.applyPermissionChoice();
+  }
+}
+function noteCollaboration(permissions, value2) {
+  if (!value2 || permissions.host.engineModes() === "collaboration") {
+    const previous = permissions.codexCollaboration?.selected;
+    permissions.codexCollaboration = value2;
+    permissions.settlePendingWorkspace();
+    if (value2?.selected === "plan" && previous !== "plan") permissions.enterPlanMode();
+    else if (previous === "plan" && value2?.selected === "default") permissions.finishPlanMode(true);
+  }
+}
+
+// ../packages/client/session/tab-permissions.ts
+var TabPermissions = class {
+  constructor(host, config, restoredPermission, restoredSelection) {
+    this.host = host;
+    if (restoredPermission !== void 0) {
+      this.restoredWorkspacePermission = true;
+      this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
+    }
+    this.permissionChoice = permissionSelection(restoredSelection);
+    if (!this.permissionChoice && host.autoAskStoredWithoutOrigin(config.engine) && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
+      const effectiveBeforeReset = this.permissionMode;
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
+    }
+    if (!this.permissionChoice && restoredPermission === void 0)
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
+  }
+  host;
+  permissionMode = DEFAULT_WORKSPACE_PERMISSION;
+  permissionChoice;
+  permissionResetNotice = false;
+  restoredWorkspacePermission = false;
+  appliedPermissionChoice;
+  permissionRetryReason;
+  workspaceAwaitsEngine = false;
+  claudePermissions;
+  codexCollaboration;
+  changeClaudePermissionMode(mode, sessionId) {
+    if (!this.host.authenticated() || !sessionId || sessionId !== this.host.port.sessionId()) return;
+    if (this.claudePermissions?.available.includes(mode))
+      this.host.port.send({
+        type: "session:change-claude-permission-mode",
+        sessionId,
+        mode
       });
-      try {
-        this.send({ type: "jsonl:download-request", agentId, transferId: id });
-      } catch (error) {
-        this.fail(t, String(error));
+  }
+  changeCodexCollaboration(mode, sessionId) {
+    if (!this.host.authenticated()) return;
+    changeCodexCollaboration(mode, sessionId, this.host.port.sessionId(), this.codexCollaboration, (msg) => this.host.port.send(msg));
+  }
+  getWorkspacePermission() {
+    return this.permissionMode;
+  }
+  setPermissionMode(value2) {
+    const mode = workspacePermission(value2);
+    if (!mode) return false;
+    if (mode !== this.permissionMode) {
+      this.permissionMode = mode;
+      if (this.host.authenticated())
+        syncWorkspacePermission(this.host.port.sessionId(), mode, (msg) => this.host.sendRaw(msg));
+      for (const call of this.host.pendingMcpCalls.values()) {
+        call.finishPermissionHook?.(false, "Permission mode changed");
+        call.finishTaskHook?.(false, "Permission mode changed");
       }
-    });
-  }
-  current(frame) {
-    const t = this.active;
-    if (!t || t.error || t.ended) return;
-    if (frame.transferId === void 0 || frame.transferId === t.id) return t;
-  }
-  response(frame) {
-    const t = this.current(frame);
-    if (!t) return;
-    if (frame.error || !frame.content || typeof frame.content !== "string") return this.fail(t, frame.error || "No content");
-    if (t.total !== void 0) return this.fail(t, "Unexpected single-frame response");
-    t.ended = true;
-    t.bytes = Buffer.byteLength(frame.content);
-    t.file.stream.end(frame.content);
-  }
-  begin(frame) {
-    const t = this.current(frame);
-    if (!t) return;
-    if (t.total !== void 0 || !Number.isSafeInteger(frame.total) || frame.total <= 0)
-      return this.fail(t, "Invalid transcript size or duplicate start");
-    t.total = frame.total;
-    t.timer.refresh();
-    this.progress({ received: 0, total: t.total });
-  }
-  chunk(frame) {
-    const t = this.current(frame);
-    if (!t) return;
-    if (!t.total || typeof frame.chunk !== "string" || frame.total !== void 0 && frame.total !== t.total)
-      return this.fail(t, "Invalid transcript chunk");
-    const bytes = Buffer.from(frame.chunk);
-    t.bytes += bytes.length;
-    const sent = frame.sent ?? t.bytes;
-    if (!Number.isSafeInteger(sent) || sent <= t.sent || sent > t.total || sent < t.bytes || sent - t.bytes > 3)
-      return this.fail(t, "Invalid transcript offset");
-    t.sent = sent;
-    t.timer.refresh();
-    if (!t.file.stream.write(bytes) && !t.paused && t.flow) {
-      t.paused = true;
-      t.flow.pause();
+      for (const respond of [...this.host.pendingPermissions.values()]) respond("cancelled");
+      this.host.workspaceChanged(mode);
+      this.host.infoChanged();
     }
-    this.progress({ received: sent, total: t.total });
+    return true;
   }
-  end(frame) {
-    const t = this.current(frame);
-    if (!t) return;
-    if (!t.total || t.bytes !== t.total || frame.total !== void 0 && frame.total !== t.total || frame.sent !== void 0 && frame.sent !== t.total) return this.fail(t, "Incomplete transcript");
-    t.ended = true;
-    t.file.stream.end();
-  }
-  dispose() {
-    if (this.active && !this.active.ended) this.fail(this.active, "The connection closed during the download");
-  }
-  resume(t) {
-    if (t.paused) {
-      t.paused = false;
-      t.flow?.resume();
+  selectPermissionMode(value2, workspaceOnly = false) {
+    const mode = workspacePermission(value2);
+    if (!mode) return false;
+    const previous = this.permissionChoice;
+    const beforePlan = mode === "readOnly" ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine } : void 0;
+    this.permissionChoice = {
+      workspace: mode,
+      engine: workspaceOnly ? previous?.engine ?? this.permissionMode : mode,
+      origin: "manual",
+      ...beforePlan ? { beforePlan } : {}
+    };
+    this.permissionResetNotice = false;
+    if (!workspaceOnly) {
+      this.appliedPermissionChoice = void 0;
+      this.permissionRetryReason = void 0;
     }
-  }
-  fail(t, error) {
-    t.error ??= error;
-    t.file.stream.destroy();
-  }
-  async closed(t) {
-    clearTimeout(t.timer);
-    this.resume(t);
-    const result = await t.file.finish(t.bytes, t.error);
-    this.active = null;
-    t.resolve(result);
-  }
-};
-
-// src/main/ws/entry-key-index.ts
-function entryKey(entry) {
-  const row = entry;
-  return row?._pos ?? row?.uuid;
-}
-var EntryKeyIndex = class {
-  of = null;
-  length = 0;
-  keys = /* @__PURE__ */ new Set();
-  /** How many times the key set was rebuilt from a cache (for tests). */
-  rebuilds = 0;
-  appendNew(cache2, entries2, limit = Infinity, accept) {
-    if (this.of !== cache2 || this.length !== cache2.length) {
-      this.keys = /* @__PURE__ */ new Set();
-      for (const row of cache2) {
-        const key2 = entryKey(row);
-        if (key2 !== void 0) this.keys.add(key2);
-      }
-      this.of = cache2;
-      this.rebuilds++;
+    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
+    if (this.workspaceAwaitsEngine) this.host.infoChanged();
+    else {
+      const changed2 = mode !== this.permissionMode;
+      this.setPermissionMode(mode);
+      if (!changed2) this.host.workspaceChanged(mode);
     }
-    const added = [];
-    for (const row of entries2) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0 && this.keys.has(key2)) continue;
-      if (accept && !accept(row)) continue;
-      if (key2 !== void 0) this.keys.add(key2);
-      added.push(row);
-    }
-    for (const row of added) cache2.push(row);
-    this.length = cache2.length;
-    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
-    return added;
+    if (!workspaceOnly) this.applyPermissionChoice();
+    return true;
   }
-  dropPrefix(cache2, count) {
-    for (const row of cache2.splice(0, count)) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0) this.keys.delete(key2);
-    }
-    this.length = cache2.length;
+  engineMustConfirm() {
+    if (this.host.engineModes() !== "session") return false;
+    const target = this.targetNativeMode();
+    const engine = this.claudePermissions;
+    return !!target && !!engine?.available.includes(target) && engine.selected !== target;
   }
-  reset() {
-    this.of = null;
-    this.length = 0;
-    this.keys = /* @__PURE__ */ new Set();
+  settlePendingWorkspace() {
+    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
+    this.workspaceAwaitsEngine = false;
+    const mode = this.permissionChoice?.workspace;
+    if (!mode) return;
+    const changed2 = mode !== this.permissionMode;
+    this.setPermissionMode(mode);
+    if (!changed2) this.host.workspaceChanged(mode);
   }
-};
-
-// ../server/src/shared/agent-retention.ts
-function compareAgentRows(a, b) {
-  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
-  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
-  return 0;
-}
-function agentReplayFloor(rows, limit) {
-  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
-}
-var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
-
-// src/main/ws/subagent-cache.ts
-var SUBAGENT_CACHE_LIMITS = {
-  maxSlots: AGENT_RETENTION.slots,
-  maxPerSlot: AGENT_RETENTION.entries,
-  maxRecords: AGENT_RETENTION.entries * AGENT_RETENTION.slots,
-  slotBytes: AGENT_RETENTION.slotBytes,
-  totalBytes: AGENT_RETENTION.totalBytes
-};
-var SubagentCache = class {
-  constructor(limits = SUBAGENT_CACHE_LIMITS) {
-    this.limits = limits;
+  permissionPending() {
+    return this.workspaceAwaitsEngine;
   }
-  limits;
-  // Map order is recency: a slot is moved to the end when it hears records.
-  slots = /* @__PURE__ */ new Map();
-  records = 0;
-  bytes = 0;
-  push(key2, agentName, agentId, entries2) {
-    const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords);
-    if (limit <= 0 || this.limits.maxSlots <= 0 || !entries2.length) return;
-    const existing = this.slots.get(key2);
-    const revision2 = entries2[0]?._agentRev;
-    if (existing && revision2 && existing.slot.entries[0]?._agentRev !== revision2) {
-      this.slots.delete(key2);
-      this.records -= existing.slot.entries.length;
-      this.bytes -= existing.bytes;
-    }
-    const held = this.slots.get(key2) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
-    const rows = held.slot.entries;
-    const before = rows.length;
-    const floor = agentReplayFloor(rows, limit);
-    let last = rows[before - 1];
-    let unordered = false;
-    const previous = held.bytes;
-    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
-    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
-    const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
-      if (typeof row?._pos === "number" && row._pos < floor) return false;
-      const size = Buffer.byteLength(JSON.stringify(row) ?? "");
-      if (size > budget) return false;
-      if (compareAgentRows(last, row) > 0) unordered = true;
-      last = row;
-      held.sizes.push(size);
-      held.bytes += size;
-      return true;
-    });
-    if (!added.length) return;
-    let lastNew = rows.length - 1;
-    if (unordered) {
-      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
-      ordered.sort((a, b) => compareAgentRows(a.row, b.row));
-      for (let i = 0; i < ordered.length; i++) {
-        if (ordered[i].fresh) lastNew = i;
-        rows[i] = ordered[i].row;
-        held.sizes[i] = ordered[i].size;
-      }
-    }
-    let drop = 0;
-    while (held.bytes > budget || held.sizes.length - drop > limit) {
-      held.bytes -= held.sizes[drop++];
-    }
-    if (drop) {
-      held.sizes.splice(0, drop);
-      held.index.dropPrefix(held.slot.entries, drop);
-    }
-    if (lastNew < drop) return;
-    this.slots.delete(key2);
-    this.slots.set(key2, held);
-    this.bytes += held.bytes - previous;
-    this.records += held.slot.entries.length - before;
-    for (const [oldest, { slot, bytes }] of this.slots) {
-      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break;
-      if (oldest === key2) break;
-      this.slots.delete(oldest);
-      this.records -= slot.entries.length;
-      this.bytes -= bytes;
-    }
+  targetNativeMode() {
+    if (!this.permissionChoice?.engine) return;
+    const info = this.host.engines().find((info2) => info2.id === this.host.port.engine());
+    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode);
   }
-  /** Agents held now. */
-  get size() {
-    return this.slots.size;
+  retryPermissionChoice() {
+    if (!this.permissionRetryReason) return;
+    this.appliedPermissionChoice = void 0;
+    this.applyPermissionChoice();
   }
-  clear() {
-    this.slots.clear();
-    this.records = 0;
-    this.bytes = 0;
+  enterPlanMode() {
+    const choice = this.permissionChoice;
+    if (choice?.beforePlan) return;
+    this.permissionChoice = {
+      workspace: "readOnly",
+      engine: "readOnly",
+      origin: choice?.origin ?? "manual",
+      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
+    };
+    this.appliedPermissionChoice = void 0;
+    if (this.permissionMode === "readOnly") this.host.workspaceChanged("readOnly");
+    else this.setPermissionMode("readOnly");
   }
-  *[Symbol.iterator]() {
-    for (const [key2, { slot }] of this.slots) yield [key2, slot];
+  applyPermissionChoice() {
+    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== "session") return;
+    const sessionId = this.host.port.sessionId();
+    const mode = this.targetNativeMode();
+    const key2 = JSON.stringify([this.host.port.engine(), sessionId, mode]);
+    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
+    this.appliedPermissionChoice = key2;
+    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
+  }
+  getPermissionSelection() {
+    return this.permissionChoice;
+  }
+  finishPlanMode(nativeExit = false) {
+    const before = this.permissionChoice?.beforePlan;
+    if (!before) return;
+    const { beforePlan: _done, ...rest } = this.permissionChoice;
+    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine };
+    this.setPermissionMode(before.workspace);
+    this.host.workspaceChanged(this.permissionMode);
+    this.appliedPermissionChoice = void 0;
+    if (!nativeExit) this.applyPermissionChoice();
+    this.host.infoChanged();
+  }
+  permissionNotice() {
+    return this.permissionResetNotice ? [{
+      type: "system",
+      subtype: "permissions_reset",
+      uuid: `permissions-reset:${this.host.conversationId() ?? this.host.port.tabId()}`,
+      content: PERMISSION_RESET_NOTICE
+    }] : [];
+  }
+  startFields() {
+    return { workspacePermission: this.permissionMode };
+  }
+  onSessionStarted(_frame) {
+    syncWorkspacePermission(this.host.port.sessionId(), this.permissionMode, (msg) => this.host.sendRaw(msg));
+    if (this.permissionChoice) this.host.workspaceChanged(this.permissionMode);
+    this.applyPermissionChoice();
+  }
+  noteClaudePermissions(value2, id) {
+    noteClaudePermissions(this, value2, id);
+  }
+  noteCollaboration(value2) {
+    noteCollaboration(this, value2);
   }
 };
 
@@ -55327,14 +56031,53 @@ var TerminalDrawnRelay = class {
   }
 };
 
+// src/main/ws/transport-error.ts
+function transportFailure2(err) {
+  const { code, message } = err ?? {};
+  switch (code) {
+    case "ECONNREFUSED":
+      return "refused";
+    case "ECONNRESET":
+    case "EPIPE":
+      return "reset";
+    case "EAI_AGAIN":
+    case "ENOTFOUND":
+      return "dns";
+    case "EHOSTUNREACH":
+    case "ENETUNREACH":
+      return "unreachable";
+    case "ETIMEDOUT":
+      return "timeout";
+    case "EACCES":
+    case "EPERM":
+      return "denied";
+    case "ERR_INVALID_URL":
+      return "address";
+  }
+  if (typeof code === "string" && /^(ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|UNABLE_TO_GET_ISSUER_)/.test(code)) return "tls";
+  if (typeof message === "string") {
+    if (message === "Opening handshake has timed out") return "timeout";
+    if (/^Unexpected server response: (401|403)$/.test(message)) return "denied";
+    if (message.startsWith("Unexpected server response:")) return "upgrade";
+    if (message.startsWith("Invalid URL:") || message.startsWith("The URL's protocol")) return "address";
+  }
+  return "network";
+}
+function socketError(err) {
+  const transportFailureCode = transportFailure2(err);
+  return { status: "error", transportFailure: transportFailureCode, error: failureLabel(transportFailureCode) };
+}
+
 // src/main/ws/connection-manager.ts
-var MIRROR_PAINT_RECORDS = 200;
-var REPLAY_FRAME_ENTRIES = 150;
+var MIRROR_PAINT_RECORDS2 = 200;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
 var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0;
 var lastConnectionAuthoritySequence = 0;
 var DELETION_TIMEOUT_MS = 6e4;
 var ConnectionManager = class _ConnectionManager {
+  history;
+  tabEngine;
+  permissions;
   frameIdentity = new FrameIdentity();
   disposed = false;
   helpSnapshots = new SessionHelpSnapshots();
@@ -55474,77 +56217,174 @@ var ConnectionManager = class _ConnectionManager {
   pendingPermissions = /* @__PURE__ */ new Map();
   /** Elicitations this session asked and the person has not answered yet. */
   pendingElicitations = /* @__PURE__ */ new Set();
-  /** The server's last usage snapshot: it comes only when the CLI's status
-   *  line changes, so a page that reloads gets it from here. */
-  lastUsage;
+  get lastUsage() {
+    return this.history.lastUsage;
+  }
+  set lastUsage(value2) {
+    this.history.lastUsage = value2;
+  }
   idleTracker;
-  cachedJsonlEntries = [];
-  // По cacheKey (agentId — хэш файла) храним И имя агента: реплей из кэша
-  // обязан слать НАСТОЯЩЕЕ agentName — под ключом-хэшем вид агента по имени
-  // записи не находил («No messages from this agent yet» после рестарта).
-  // Bounded and deduplicated (subagent-cache.ts): every resync replays them.
-  cachedSubagentEntries = new SubagentCache();
-  // Keys of cachedJsonlEntries, kept between batches (entry-key-index.ts).
-  jsonlKeys = new EntryKeyIndex();
-  chatWindow = new ChatReplayWindow();
-  // Built only for Tools. Null means chronological, undefined means unchecked.
-  toolOrder;
-  cachedJsonlStatus = null;
-  // Server's authoritative compact-segment index (delivered with replayComplete).
-  // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
-  // compaction. Replaces the old mirror-computed index, which was blind to
-  // out-of-window segments and inflated by resume-duplicated records.
-  lastSegmentIndex = null;
-  streams = new LiveStreamCache();
-  batcher;
-  // Permission mode (controls which tools need user approval)
-  permissionMode = DEFAULT_WORKSPACE_PERMISSION;
-  permissionChoice;
-  permissionResetNotice = false;
-  restoredWorkspacePermission = false;
-  appliedPermissionChoice;
-  permissionRetryReason;
-  workspaceAwaitsEngine = false;
+  get cachedJsonlEntries() {
+    return this.history.cachedJsonlEntries;
+  }
+  set cachedJsonlEntries(value2) {
+    this.history.cachedJsonlEntries = value2;
+  }
+  get cachedSubagentEntries() {
+    return this.history.cachedSubagentEntries;
+  }
+  set cachedSubagentEntries(value2) {
+    this.history.cachedSubagentEntries = value2;
+  }
+  get jsonlKeys() {
+    return this.history.jsonlKeys;
+  }
+  get chatWindow() {
+    return this.history.chatWindow;
+  }
+  get toolOrder() {
+    return this.history.toolOrder;
+  }
+  set toolOrder(value2) {
+    this.history.toolOrder = value2;
+  }
+  get cachedJsonlStatus() {
+    return this.history.cachedJsonlStatus;
+  }
+  set cachedJsonlStatus(value2) {
+    this.history.cachedJsonlStatus = value2;
+  }
+  get lastSegmentIndex() {
+    return this.history.lastSegmentIndex;
+  }
+  set lastSegmentIndex(value2) {
+    this.history.lastSegmentIndex = value2;
+  }
+  get streams() {
+    return this.history.streams;
+  }
+  get batcher() {
+    return this.history.batcher;
+  }
+  set batcher(value2) {
+    this.history.batcher = value2;
+  }
+  get permissionMode() {
+    return this.permissions.permissionMode;
+  }
+  set permissionMode(value2) {
+    this.permissions.permissionMode = value2;
+  }
+  get permissionChoice() {
+    return this.permissions.permissionChoice;
+  }
+  set permissionChoice(value2) {
+    this.permissions.permissionChoice = value2;
+  }
+  get permissionResetNotice() {
+    return this.permissions.permissionResetNotice;
+  }
+  set permissionResetNotice(value2) {
+    this.permissions.permissionResetNotice = value2;
+  }
+  get appliedPermissionChoice() {
+    return this.permissions.appliedPermissionChoice;
+  }
+  set appliedPermissionChoice(value2) {
+    this.permissions.appliedPermissionChoice = value2;
+  }
   activity = new SessionActivity();
   hibernating = false;
   permissionManager = new PermissionManager();
   tabId;
-  /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
-  lastModel = null;
-  lastEffort = null;
+  get lastModel() {
+    return this.tabEngine.lastModel;
+  }
+  set lastModel(value2) {
+    this.tabEngine.lastModel = value2;
+  }
+  get lastEffort() {
+    return this.tabEngine.lastEffort;
+  }
+  set lastEffort(value2) {
+    this.tabEngine.lastEffort = value2;
+  }
   settingsDir = null;
-  /** The transcript download of this connection (one at a time, by transfer id). */
-  download = new TranscriptDownload(
-    (msg) => this.sendRaw(msg),
-    (p) => this.window.webContents.send("jsonl:download-progress", this.tabId, p)
-  );
-  /** Local copy of this session's transcript, so a restart doesn't re-pull it
-   *  over the network. Created once the conversation id is known — that is the
-   *  file's identity. Absent (no id yet, or no cache dir) simply means no
-   *  mirroring this run; the session works exactly as before. */
-  mirror = null;
-  /** Fingerprint the server last reported for the transcript file. Stored with
-   *  the mirror so a later run can prove its copy is still a prefix. */
-  mirrorHead = null;
+  get download() {
+    return this.history.download;
+  }
+  get mirror() {
+    return this.history.mirror;
+  }
+  set mirror(value2) {
+    this.history.mirror = value2;
+  }
+  get mirrorHead() {
+    return this.history.mirrorHead;
+  }
+  set mirrorHead(value2) {
+    this.history.mirrorHead = value2;
+  }
   constructor(config, window8, tabId, conversationId, restoredPermission, restoredSelection) {
-    if (restoredPermission !== void 0) {
-      this.restoredWorkspacePermission = true;
-      this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
-    }
-    this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && capabilitiesOf(config.engine)?.autoAskStoredWithoutOrigin === true && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
-      const effectiveBeforeReset = this.permissionMode;
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
-      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
-    }
-    if (!this.permissionChoice && restoredPermission === void 0)
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
-    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
     this.config = config;
-    this.engine = config.engine;
-    this.pendingModel = config.model ?? null;
     this.window = window8;
     this.tabId = tabId;
+    this.permissions = new TabPermissions({
+      autoAskStoredWithoutOrigin: (engine) => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
+      port: {
+        send: (msg) => this.trySend(msg),
+        sessionId: () => this.getSessionId(),
+        engine: () => this.getEngine(),
+        window: () => this.window,
+        tabId: () => this.tabId,
+        publishState: () => this.publishState()
+      },
+      authenticated: () => this.state.status === "authenticated",
+      engineModes: () => this.engineModes(),
+      engines: () => _ConnectionManager.engines,
+      conversationId: () => this.conversationId,
+      sendRaw: (msg) => this.sendRaw(msg),
+      pendingMcpCalls: this.pendingMcpCalls,
+      pendingPermissions: this.pendingPermissions,
+      workspaceChanged: (mode) => _ConnectionManager.onWorkspacePermission?.(this.tabId, mode),
+      infoChanged: () => _ConnectionManager.onSessionInfo?.(this.tabId)
+    }, config, restoredPermission, restoredSelection);
+    const manager = this;
+    this.tabEngine = new TabEngine({
+      legacyEngine: LEGACY_ENGINE,
+      knownEngines: KNOWN_ENGINES,
+      port: this.permissions.host.port,
+      permissions: this.permissions,
+      get config() {
+        return manager.config;
+      },
+      set config(value2) {
+        manager.config = value2;
+      },
+      authenticated: () => this.state.status === "authenticated",
+      socketOpen: () => this.ws?.readyState === wrapper_default.OPEN,
+      identityHeld: () => !!this.identityHold,
+      pendingNewConversation: () => this.pendingNewConversation,
+      conversationId: () => this.conversationId,
+      engines: () => _ConnectionManager.engines,
+      basePrompt: () => _ConnectionManager.getBasePrompt?.(this.config.cwd),
+      entries: () => this.cachedJsonlEntries,
+      infoChanged: (effort, model) => _ConnectionManager.onSessionInfo?.(this.tabId, effort, model)
+    }, config);
+    this.history = new ChatHistoryStore({
+      port: this.permissions.host.port,
+      permissions: this.permissions,
+      state: () => this.state,
+      conversationId: () => this.conversationId,
+      identityHeld: () => !!this.identityHold,
+      disposed: () => this.disposed,
+      rendererMuted: () => this.rendererMuted,
+      socket: () => this.ws,
+      todos: () => this.todos,
+      sendRaw: (msg) => this.sendRaw(msg),
+      currentTree: () => _ConnectionManager.currentTree(),
+      replayHandoff: () => this.desk.handoff.replay()
+    });
     this.commands = new ClientCommands(
       tabId,
       (event, value2) => window8.webContents.send(event, tabId, value2),
@@ -55555,21 +56395,29 @@ var ConnectionManager = class _ConnectionManager {
     );
     if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
     this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
-    this.batcher = new JsonlBatcher(window8, tabId);
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice();
       _ConnectionManager.onSessionIdle?.(this.tabId, rawTitle);
     });
   }
-  /** Requested engine of a new chat, replaced by the server's answer. */
-  engine;
-  /** Model the tab asked for, applied once after the first session:created. */
-  pendingModel = null;
-  /** Last model chosen in this chat. A chat without a conversation yet has
-   *  nothing on the server that remembers it: after a server restart the next
-   *  session:create came back on the default model (Sonnet picked, Opus back).
-   *  It is re-applied to every fresh session:create of this tab. */
-  chosenModel = null;
+  get engine() {
+    return this.tabEngine.engine;
+  }
+  set engine(value2) {
+    this.tabEngine.engine = value2;
+  }
+  get pendingModel() {
+    return this.tabEngine.pendingModel;
+  }
+  set pendingModel(value2) {
+    this.tabEngine.pendingModel = value2;
+  }
+  get chosenModel() {
+    return this.tabEngine.chosenModel;
+  }
+  set chosenModel(value2) {
+    this.tabEngine.chosenModel = value2;
+  }
   rendererMuted = false;
   rendererShown = false;
   /** First reveal pulls its snapshot. A returning tab may have missed only live text. */
@@ -55585,7 +56433,7 @@ var ConnectionManager = class _ConnectionManager {
     else if (returning) for (const entry of withheld) this.window.webContents.send("streaming-entry", this.tabId, entry);
   }
   getLastModel() {
-    return this.lastModel ?? historyModel(this.cachedJsonlEntries, this.getEngine(), cachePosition) ?? null;
+    return this.tabEngine.getLastModel();
   }
   getTabId() {
     return this.tabId;
@@ -55593,147 +56441,47 @@ var ConnectionManager = class _ConnectionManager {
   getSettingsDir() {
     return this.settingsDir;
   }
-  claudePermissions;
-  codexCollaboration;
+  get claudePermissions() {
+    return this.permissions.claudePermissions;
+  }
+  set claudePermissions(value2) {
+    this.permissions.claudePermissions = value2;
+  }
+  get codexCollaboration() {
+    return this.permissions.codexCollaboration;
+  }
+  set codexCollaboration(value2) {
+    this.permissions.codexCollaboration = value2;
+  }
   changeClaudePermissionMode(mode, sessionId) {
-    if (this.state.status !== "authenticated" || !sessionId || sessionId !== this.getSessionId()) return;
-    if (this.claudePermissions?.available.includes(mode))
-      this.send({
-        type: "session:change-claude-permission-mode",
-        sessionId,
-        mode
-      });
+    return this.permissions.changeClaudePermissionMode(mode, sessionId);
   }
   changeCodexCollaboration(mode, sessionId) {
-    if (this.state.status !== "authenticated") return;
-    changeCodexCollaboration(mode, sessionId, this.getSessionId(), this.codexCollaboration, (msg) => this.send(msg));
+    return this.permissions.changeCodexCollaboration(mode, sessionId);
   }
   getWorkspacePermission() {
-    return this.permissionMode;
+    return this.permissions.getWorkspacePermission();
   }
   setPermissionMode(value2) {
-    const mode = workspacePermission(value2);
-    if (!mode) return false;
-    if (mode !== this.permissionMode) {
-      this.permissionMode = mode;
-      if (this.state.status === "authenticated")
-        syncWorkspacePermission(this.getSessionId(), mode, (msg) => this.sendRaw(msg));
-      for (const call of this.pendingMcpCalls.values()) {
-        call.finishPermissionHook?.(false, "Permission mode changed");
-        call.finishTaskHook?.(false, "Permission mode changed");
-      }
-      for (const respond of [...this.pendingPermissions.values()]) respond("cancelled");
-      _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
-      _ConnectionManager.onSessionInfo?.(this.tabId);
-    }
-    return true;
+    return this.permissions.setPermissionMode(value2);
   }
   selectPermissionMode(value2, workspaceOnly = false) {
-    const mode = workspacePermission(value2);
-    if (!mode) return false;
-    const previous = this.permissionChoice;
-    const beforePlan = mode === "readOnly" ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine } : void 0;
-    this.permissionChoice = {
-      workspace: mode,
-      engine: workspaceOnly ? previous?.engine ?? this.permissionMode : mode,
-      origin: "manual",
-      ...beforePlan ? { beforePlan } : {}
-    };
-    this.permissionResetNotice = false;
-    if (!workspaceOnly) {
-      this.appliedPermissionChoice = void 0;
-      this.permissionRetryReason = void 0;
-    }
-    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
-    if (this.workspaceAwaitsEngine) _ConnectionManager.onSessionInfo?.(this.tabId);
-    else {
-      const changed2 = mode !== this.permissionMode;
-      this.setPermissionMode(mode);
-      if (!changed2) _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
-    }
-    if (!workspaceOnly) this.applyPermissionChoice();
-    return true;
+    return this.permissions.selectPermissionMode(value2, workspaceOnly);
   }
-  /** The chat's engine runs permission modes of its own, offers the one the
-   *  saved choice asks of it, and does not run it yet. A mode it never offered
-   *  (or no report of its modes yet) will not be confirmed: nothing to wait for. */
-  engineMustConfirm() {
-    if (this.engineModes() !== "session") return false;
-    const target = this.targetNativeMode();
-    const engine = this.claudePermissions;
-    return !!target && !!engine?.available.includes(target) && engine.selected !== target;
-  }
-  /** The engine now runs the chosen mode: the tools half follows it. */
-  settlePendingWorkspace() {
-    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
-    this.workspaceAwaitsEngine = false;
-    const mode = this.permissionChoice?.workspace;
-    if (!mode) return;
-    const changed2 = mode !== this.permissionMode;
-    this.setPermissionMode(mode);
-    if (!changed2) _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
-  }
-  /** A Console choice the engine has not applied yet (see selectPermissionMode). */
   permissionPending() {
-    return this.workspaceAwaitsEngine;
+    return this.permissions.permissionPending();
   }
-  /** Native mode the saved choice asks of this engine, if the choice names one. */
-  targetNativeMode() {
-    if (!this.permissionChoice?.engine) return;
-    const info = _ConnectionManager.engines.find((info2) => info2.id === this.getEngine());
-    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode);
-  }
-  /** A refused engine change is sent again once the chat settles. */
   retryPermissionChoice() {
-    if (!this.permissionRetryReason) return;
-    this.appliedPermissionChoice = void 0;
-    this.applyPermissionChoice();
-  }
-  /** Plan reported by the engine (Console, restore) records the state to return to. */
-  enterPlanMode() {
-    const choice = this.permissionChoice;
-    if (choice?.beforePlan) return;
-    this.permissionChoice = {
-      workspace: "readOnly",
-      engine: "readOnly",
-      origin: choice?.origin ?? "manual",
-      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
-    };
-    this.appliedPermissionChoice = void 0;
-    if (this.permissionMode === "readOnly") _ConnectionManager.onWorkspacePermission?.(this.tabId, "readOnly");
-    else this.setPermissionMode("readOnly");
-  }
-  applyPermissionChoice() {
-    if (!this.permissionChoice?.engine || this.state.status !== "authenticated" || this.engineModes() !== "session") return;
-    const sessionId = this.getSessionId();
-    const mode = this.targetNativeMode();
-    const key2 = JSON.stringify([this.getEngine(), sessionId, mode]);
-    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
-    this.appliedPermissionChoice = key2;
-    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
+    return this.permissions.retryPermissionChoice();
   }
   getPermissionSelection() {
-    return this.permissionChoice;
+    return this.permissions.getPermissionSelection();
   }
-  /** Approval restores the policy that preceded Plan, including after restart. */
   finishPlanMode(nativeExit = false) {
-    const before = this.permissionChoice?.beforePlan;
-    if (!before) return;
-    const { beforePlan: _done, ...rest } = this.permissionChoice;
-    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine };
-    this.setPermissionMode(before.workspace);
-    _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
-    this.appliedPermissionChoice = void 0;
-    if (!nativeExit) this.applyPermissionChoice();
-    _ConnectionManager.onSessionInfo?.(this.tabId);
+    return this.permissions.finishPlanMode(nativeExit);
   }
   permissionNotice() {
-    return this.permissionResetNotice ? [{
-      type: "system",
-      subtype: "permissions_reset",
-      uuid: `permissions-reset:${this.conversationId ?? this.tabId}`,
-      content: PERMISSION_RESET_NOTICE
-    }] : [];
+    return this.permissions.permissionNotice();
   }
   getSessionId() {
     return this.state.sessionId;
@@ -55870,40 +56618,26 @@ var ConnectionManager = class _ConnectionManager {
     const cold = this.cachedJsonlEntries.length === 0;
     const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1);
     const cursor = resume ? await this.getMirrorCursor() : null;
-    const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? []);
+    const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
     if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
     this.sessionHost = host;
     const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd) ?? "";
     const shared2 = hostStartFields(basePrompt, _ConnectionManager.getExternalToolSchemas?.() ?? [], host);
-    const effort = this.unsentEffort || this.lastEffort || this.config.effort;
     this.identity.starting();
+    const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() };
     const { token, cwd } = this.config;
     const resumeId = this.identity.resumeTarget();
     if (resumeId) {
       this.sendRaw(sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
-        workspacePermission: this.permissionMode,
-        ...effort ? { effort } : {},
+        ...policyFields,
         ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? this.hooks.fields() : {},
-        ...shared2,
-        // Hint only: the server resumes a chat on the engine of its transcript.
-        ...this.engine ? { engine: this.engine } : {}
+        ...shared2
       } }));
     } else {
-      const pick = this.unsentPick;
-      const engine = pick?.picked ?? this.config.engine ?? this.engine;
-      if (pick) {
-        this.chosenModel = pick.model;
-        this.config = { ...this.config, engine };
-        this.unsentPick = null;
-      }
-      const model = this.chosenModel ?? this.pendingModel;
       this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.core.authenticatedSessionId, fields: {
-        workspacePermission: this.permissionMode,
-        ...model ? { model } : {},
-        ...effort && engine === this.engine ? { effort } : {},
+        ...policyFields,
         ...this.prepareHookSnapshot ? this.hooks.fields() : {},
-        ...shared2,
-        ...engine ? { engine } : {}
+        ...shared2
       } }));
     }
     this.link.armEstablish();
@@ -56194,151 +56928,35 @@ var ConnectionManager = class _ConnectionManager {
     if (!this.mcpSessionId) throw new Error("MCP server session ended");
     return this.mcpResults.deliver(this.mcpSessionId, outcome);
   }
-  /** Paint the chat from the LOCAL copy, before the network is involved at all.
-   *  Hold the same mirror through both reads, even across a session switch.
-   *
-   *  Returns how many records were served, so the caller can tell whether it
-   *  still owes the renderer a full replay. Zero means the mirror was empty,
-   *  unreadable, or belongs to a file the server has since rewritten — every
-   *  one of which falls back to the network path unchanged. */
-  async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
-    this.ensureMirror();
-    const { mirror, conversationId } = this;
-    if (!mirror) return 0;
-    const stale = () => mirror !== this.mirror || conversationId !== this.conversationId;
-    const cursor = await mirror.readCursor();
-    if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0;
-    const records2 = await mirror.readTail(maxRecords, isChatStoredEntry);
-    if (!records2.length || stale() || this.memoryReaches(cursor.pos)) return 0;
-    this.todos.restoreMirror(records2);
-    if (to) to("jsonl-entries", this.tabId, records2);
-    else this.window.webContents.send("jsonl-entries", this.tabId, records2);
-    return records2.length;
+  async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS2, to) {
+    return this.history.replayFromMirror(maxRecords, to);
   }
-  /** Memory replaces the local copy only when it holds chat rows from inside
-   *  it (a full page: the copy adds nothing). A resume from the copy brings
-   *  only what came after it, often just bookkeeping rows a resumed CLI wrote
-   *  (another window opened the chat); taking that for the chat painted it
-   *  empty. Rows without a position are live, newer than any copy. */
   memoryReaches(copyEnd) {
-    return this.cachedJsonlEntries.some((entry) => isChatStoredEntry(entry) && typeof entry._pos === "number" && entry._pos < copyEnd);
+    return this.history.memoryReaches(copyEnd);
   }
-  // Authentication alone creates no transcript. A fresh idle tab will get
-  // no server replay until its first message, even after a renderer reload.
   emptyBeforeFirstTurn(streams) {
-    return !this.conversationId && !this.cachedJsonlEntries.length && !this.cachedSubagentEntries.size && !this.lastSegmentIndex && streams === 0;
+    return this.history.emptyBeforeFirstTurn(streams);
   }
-  /** The delivery ledger only matches rows of the main conversation.
-   * Do not copy live streams or subagent histories on each submission. */
   getChatEntries(maxRecords = 200) {
-    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
-    const entries2 = this.chatWindow.tail(count);
-    if (this.permissionResetNotice) entries2.push(...this.permissionNotice());
-    return entries2;
+    return this.history.getChatEntries(maxRecords);
   }
-  /** Read the authoritative cache without broadcasting a replay to other views.
-   * Serialization by the caller detaches the disposable renderer projection. */
   getViewSnapshot(maxRecords = 200) {
-    const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
-    const streams = this.streams.snapshot();
-    return {
-      entries: this.getChatEntries(count),
-      streams,
-      subagents: [...this.cachedSubagentEntries].map(([key2, slot]) => ({
-        ...slot,
-        agentId: slot.agentId ?? key2,
-        entries: slot.entries.slice(-count)
-      })),
-      boundaries: this.lastSegmentIndex,
-      status: this.cachedJsonlStatus ?? {
-        status: "watching",
-        replayComplete: this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(streams.length)
-      }
-    };
+    return this.history.getViewSnapshot(maxRecords);
   }
-  /** `mirrorPainted`: the caller has just painted this tab from its local
-   *  mirror, so the renderer already shows the chat's history. */
   replayJsonlToRenderer(opts = {}) {
-    const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
-    this.desk.handoff.replay();
-    this.batcher.flushMain();
-    this.batcher.flushSubagent();
-    const replayStreams = () => {
-      for (const entry of this.streams.snapshot()) send("streaming-entry", this.tabId, entry);
-    };
-    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
-      if (!this.conversationId && (this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
-        send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
-      } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
-        send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
-      }
-      if (this.state.status === "authenticated") replayStreams();
-      return;
-    }
-    send("jsonl-status", this.tabId, {
-      status: "watching",
-      replayComplete: false
-    });
-    const tail3 = () => {
-      for (const [cacheKey, slot] of this.cachedSubagentEntries) {
-        for (let i = 0; i < slot.entries.length; i += MAX_ENTRIES_PER_IPC) {
-          send(
-            "jsonl-subagent-entries",
-            this.tabId,
-            slot.agentName,
-            slot.entries.slice(i, i + MAX_ENTRIES_PER_IPC),
-            slot.agentId ?? cacheKey
-          );
-        }
-      }
-      if (this.cachedJsonlStatus) {
-        send("jsonl-status", this.tabId, this.cachedJsonlStatus);
-      } else if (this.state.status !== "authenticated") {
-        send("jsonl-status", this.tabId, {
-          status: "watching",
-          replayComplete: true
-        });
-      }
-      const tree = _ConnectionManager.currentTree();
-      if (tree) send("tree-update", tree);
-      replayStreams();
-    };
-    const toReplay = this.getChatEntries(REPLAY_TAIL_MAX);
-    if (opts.to) {
-      for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES));
-      tail3();
-    } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail3);
-    else tail3();
+    return this.history.replayJsonlToRenderer(opts);
   }
   stopImageProgress() {
-    if (!this.streams.imageProgress?.__streaming) return;
-    this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted);
-    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send("streaming-entry", this.tabId, this.streams.imageProgress);
+    return this.history.stopImageProgress();
   }
   clearJsonlCache() {
-    if (!this.disposed) this.stopImageProgress();
-    this.jsonlKeys.reset();
-    this.chatWindow.reset();
-    this.todos.historyChanged(true);
-    this.toolOrder = void 0;
-    this.cachedJsonlEntries = [];
-    this.cachedSubagentEntries.clear();
-    this.cachedJsonlStatus = null;
-    this.streams.clearText();
+    return this.history.clearJsonlCache();
   }
-  /** Tools requests call/result pairs on demand from the host cache. */
   toolUsageEntries(toolName, max = 60) {
-    if (this.toolOrder === void 0) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null;
-    return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
+    return this.history.toolUsageEntries(toolName, max);
   }
-  /** Give the last usage snapshot to the pages again (after a reload). */
   resendUsage(to) {
-    if (!this.lastUsage) return;
-    try {
-      if (to) to("session:usage", this.tabId, this.lastUsage);
-      else this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
-    } catch {
-    }
+    return this.history.resendUsage(to);
   }
   /** The question ended without an answer from this chat: its card goes. */
   settleHeldElicitation(requestId) {
@@ -56366,119 +56984,64 @@ var ConnectionManager = class _ConnectionManager {
     }
     return "answered";
   }
-  // This tab's latest explicit pick until launch confirms it or a live socket accepts it.
-  unsentEffort;
+  get unsentEffort() {
+    return this.tabEngine.unsentEffort;
+  }
+  set unsentEffort(value2) {
+    this.tabEngine.unsentEffort = value2;
+  }
   changeEffort(effort) {
-    if (this.identityHold || this.pendingNewConversation || this.switchUndo) return false;
-    const sent = this.state.status === "authenticated" && this.trySend({ type: "session:change-effort", effort });
-    this.unsentEffort = sent ? void 0 : effort;
-    return true;
+    return this.tabEngine.changeEffort(effort);
   }
-  /** A different engine continues this conversation in the same tab. */
   changeModel(model, picked, shownTurn) {
-    const engine = picked ?? this.getEngine();
-    const switching = engine !== this.getEngine();
-    const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
-    const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.state.status === "authenticated" && this.trySend(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
-    if (!sent) {
-      this.unsentPick = { model, picked, shownTurn };
-      return;
-    }
-    this.unsentPick = null;
-    if (switching) {
-      this.unsentEffort = void 0;
-      this.switchUndo ??= { engine: this.config.engine, chosenModel: this.chosenModel };
-      this.config = { ...this.config, engine };
-    }
-    this.chosenModel = model;
+    return this.tabEngine.changeModel(model, picked, shownTurn);
   }
-  /** An explicit pick made offline, distinct from the restored launch default. */
-  unsentPick = null;
-  /** Push updated standing instructions (Base Prompt) to a live session. */
+  get unsentPick() {
+    return this.tabEngine.unsentPick;
+  }
+  set unsentPick(value2) {
+    this.tabEngine.unsentPick = value2;
+  }
   updateBasePrompt() {
-    const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
-    if (basePrompt === void 0 || this.ws?.readyState !== wrapper_default.OPEN) return;
-    this.send({ type: "session:update-base-prompt", basePrompt });
+    return this.tabEngine.updateBasePrompt();
   }
-  /** What a pending engine switch changed in the tab; a refusal restores it. */
-  switchUndo = null;
-  /** The server reported the switch: done, or refused (the chat stays on its engine). */
+  get switchUndo() {
+    return this.tabEngine.switchUndo;
+  }
+  set switchUndo(value2) {
+    this.tabEngine.switchUndo = value2;
+  }
   settleEngineSwitch(ok) {
-    const undo = this.switchUndo;
-    this.switchUndo = null;
-    if (ok || !undo) return;
-    this.config = { ...this.config, engine: undo.engine };
-    this.chosenModel = undo.chosenModel;
+    return this.tabEngine.settleEngineSwitch(ok);
   }
-  /** The chat's agent: the tab's request until the server reports the real one. */
   getEngine() {
-    return this.engine ?? LEGACY_ENGINE;
+    return this.tabEngine.getEngine();
   }
   /** The registered engines as the server last described them (agent:preferences). */
   static engines = KNOWN_ENGINES;
   hasConsole() {
-    const id = this.getEngine();
-    return (_ConnectionManager.engines.find((info) => info.id === id)?.hasConsole ?? KNOWN_ENGINES.find((info) => info.id === id)?.hasConsole) === true;
+    return this.tabEngine.hasConsole();
   }
-  /** Where the chat's modes come from, by its engine's description. */
   engineModes() {
-    const id = this.getEngine();
-    return _ConnectionManager.engines.find((info) => info.id === id)?.modes ?? KNOWN_ENGINES.find((info) => info.id === id)?.modes ?? "session";
+    return this.tabEngine.engineModes();
   }
-  /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
   requestCodexModels() {
-    this.send({ type: "codex:models" });
+    return this.tabEngine.requestCodexModels();
   }
-  /** An engine's model list from its server driver (reply: engine:models).
-   *  False when this chat has no socket to ask on (a dormant chat); `hold`
-   *  then keeps the request for the session this chat is attaching to. */
   requestEngineModels(engine, preferences = false, hold = false) {
-    const sent = this.trySend({
-      type: "engine:models",
-      engine,
-      ...preferences ? { preferences: true } : {}
-    });
-    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
-    return sent;
+    return this.tabEngine.requestEngineModels(engine, preferences, hold);
   }
-  /** Model lists asked for while this chat had no socket (engine → preferences). */
-  heldModelLists = /* @__PURE__ */ new Map();
-  /** The user's main agent for new chats; the server stores it per token. */
+  get heldModelLists() {
+    return this.tabEngine.heldModelLists;
+  }
+  set heldModelLists(value2) {
+    this.tabEngine.heldModelLists = value2;
+  }
   setDefaultEngine(engine) {
-    this.send({ type: "agent:set-default-engine", engine });
+    return this.tabEngine.setDefaultEngine(engine);
   }
-  /** Replay only offline picks. Replaying a stored model live changes CLI defaults. */
   noteSessionEngine(engine, model) {
-    const requested = this.config.engine;
-    const sameEngine = !engine || !requested || engine === requested;
-    if (engine && engine !== this.engine) {
-      if (this.engine) {
-        this.unsentEffort = void 0;
-        this.config = { ...this.config, effort: void 0 };
-      }
-      this.lastModel = this.lastEffort = null;
-      this.claudePermissions = void 0;
-      this.codexCollaboration = void 0;
-      this.appliedPermissionChoice = void 0;
-    }
-    if (engine) {
-      this.engine = engine;
-      if (!this.switchUndo && engine !== requested) {
-        if (!sameEngine) this.chosenModel = null;
-        this.config = { ...this.config, engine };
-      }
-    }
-    const lists = [...this.heldModelLists];
-    this.heldModelLists.clear();
-    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences);
-    if (sameEngine && !this.conversationId && model === this.pendingModel) this.chosenModel ??= model;
-    this.pendingModel = null;
-    const pick = this.unsentPick;
-    this.unsentPick = null;
-    if (!pick) return;
-    const otherEngine = !!pick.picked && pick.picked !== this.getEngine();
-    if (otherEngine || sameEngine && model !== pick.model) this.changeModel(pick.model, pick.picked, pick.shownTurn);
+    return this.tabEngine.noteSessionEngine(engine, model);
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
@@ -56492,90 +57055,35 @@ var ConnectionManager = class _ConnectionManager {
       ...host ? { host } : {}
     } }));
   }
-  /** Point the mirror at this conversation's file. Cheap and idempotent — the
-   *  conversation id can be learned more than once (resume, restart). */
   ensureMirror() {
-    const dir = process.env.KAMIN_CACHE_DIR;
-    if (!dir || !this.conversationId || this.mirror || this.identityHold) return;
-    try {
-      const root = import_path9.default.join(dir, "transcripts");
-      import_fs7.default.mkdirSync(root, { recursive: true });
-      this.mirror = new TranscriptMirror(root, this.conversationId);
-    } catch {
-      this.mirror = null;
-    }
+    return this.history.ensureMirror();
   }
-  /** What our local copy can prove it holds — the resume point handed to the
-   *  server. `null` means "send me everything". */
   async getMirrorCursor() {
-    this.ensureMirror();
-    const cursor = await this.mirror?.readCursor();
-    return cursor ?? null;
+    return this.history.getMirrorCursor();
   }
   async readMirrorTail(maxRecords) {
-    this.ensureMirror();
-    const { mirror, conversationId } = this;
-    if (!mirror || !await mirror.readCursor() || mirror !== this.mirror) return [];
-    const rows = await mirror.readTail(maxRecords);
-    return mirror === this.mirror && conversationId === this.conversationId ? rows : [];
+    return this.history.readMirrorTail(maxRecords);
   }
-  /** Serve the page of records just OLDER than `beforePos` (the webview's oldest
-   *  held byte offset) so a windowed chat can grow upward on scroll. Delivered on
-   *  a DEDICATED channel — the renderer prepends them as-is (they are already in
-   *  file order and entirely older than the window), never re-sorting the store.
-   *  The server owns byte positions; the disk mirror is a fallback while offline. */
   async loadOlderPage(beforePos, count, range) {
-    const fromTs = range?.fromTs ?? "", toTs = range?.toTs ?? "";
-    if (this.ws?.readyState === wrapper_default.OPEN) {
-      this.sendRaw(olderPageRequest(beforePos, range));
-      return;
-    }
-    if (!range) this.ensureMirror();
-    const mirror = this.mirror, conversation = this.conversationId;
-    let records2 = [];
-    try {
-      if (!range) records2 = await mirror?.readRange(beforePos, count) ?? [];
-    } catch (error) {
-      console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return;
-    this.window.webContents.send("jsonl:older-page", this.tabId, {
-      beforePos,
-      records: records2,
-      ...records2.length === 0 && beforePos > 0 ? { unavailable: true } : {},
-      fromTs,
-      toTs
-    });
+    return this.history.loadOlderPage(beforePos, count, range);
   }
-  /** The FULL compact-segment index — every segment with visible-message counts,
-   *  not just the ones in the renderer's resident window. Computed server-side
-   *  from the authoritative transcript and pushed with replayComplete; this
-   *  on-demand path just re-sends the cached copy (a webview reload re-requests
-   *  it). Empty until the first replay-complete lands. */
   loadBoundaries() {
-    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] };
-    this.window.webContents.send("jsonl:boundaries-result", this.tabId, index);
+    return this.history.loadBoundaries();
   }
-  /** The newest page of an archived compact segment, identified by its boundaries — the renderer
-   *  replaces its window with it (the "view an old conversation" path). Served by
-   *  the SERVER from the authoritative file (the local mirror is a bounded tail
-   *  and may not hold an old range); the response arrives on `jsonl:segment-response`
-   *  and is forwarded to the renderer. Empty fromTs = from the start; empty
-   *  toTs = to the newest. */
   loadSegment(fromTs, toTs) {
-    this.sendRaw(segmentRequest(fromTs, toTs));
+    return this.history.loadSegment(fromTs, toTs);
   }
-  /** The subagent the Agents reader has open. A dormant chat has no socket when
-   *  the reader opens; the selection is sent again once the session is up. */
-  selectedSubagent = null;
+  get selectedSubagent() {
+    return this.history.selectedSubagent;
+  }
+  set selectedSubagent(value2) {
+    this.history.selectedSubagent = value2;
+  }
   selectSubagent(agentId) {
-    this.selectedSubagent = agentId;
-    this.sendRaw({ type: "jsonl:subagent-select", agentId });
+    return this.history.selectSubagent(agentId);
   }
   requestJsonlDownload(target, agentId) {
-    if (this.identityHold || this.ws?.readyState !== wrapper_default.OPEN)
-      return Promise.resolve({ error: "Connect to the session before downloading its transcript" });
-    return this.download.request(target, agentId, this.ws);
+    return this.history.requestJsonlDownload(target, agentId);
   }
   // ─── Private ────────────────────────────────────────────
   commandAction(action, id = "") {
@@ -56710,201 +57218,119 @@ var ConnectionManager = class _ConnectionManager {
       } else this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
       return;
     }
-    handleServerMessage(msg, {
-      window: this.window,
-      tabId: this.tabId,
-      batcher: this.batcher,
-      activity: this.activity,
-      markConsoleFrame: (total) => typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : void 0,
-      setState: (s) => this.setState(s),
-      terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
-      holdRefusal: (error) => {
-        this.core.heldRefusal = error;
-      },
-      rejectConfiguration: (error) => {
-        this.link.clearEstablish();
-        if (this.hooks.failed) {
-          this.link.scheduleReconnect();
-          return;
-        }
-        this.link.cancelReconnect();
-        this.setState({
-          ...this.state,
-          status: "error",
-          error,
-          nextRetryAt: void 0,
-          retryAttempt: void 0
-        });
-      },
-      setSettingsDir: (d) => {
-        this.settingsDir = d;
-      },
-      setConversationId: (id, revision2, sessionId) => this.adoptConversationId(id, revision2, sessionId),
-      scheduleReconnect: () => this.link.scheduleReconnect(),
-      resetReconnectAttempt: () => {
-        this.link.armStability();
-      },
-      noteSessionCreated: () => {
-        this.identity.created();
-      },
-      noteSessionExit: () => {
-        this.noteSessionExit();
-      },
-      noteIdentityConfirmed: () => {
-        this.noteIdentityConfirmed();
-      },
-      clearJsonlCache: () => this.clearJsonlCache(),
-      noteTranscriptFingerprint: (head2) => {
-        this.mirrorHead = head2;
-        this.ensureMirror();
-        if (this.cachedJsonlEntries.length > 0) {
-          void this.mirror?.rewriteInOrder(
-            this.cachedJsonlEntries,
-            head2
-          );
-        }
-      },
-      resetTranscriptMirror: () => {
-        this.mirrorHead = null;
-        void this.mirror?.reset();
-      },
-      resolveDownload: (frame) => this.download.response(frame),
-      beginDownload: (frame) => this.download.begin(frame),
-      appendDownloadChunk: (frame) => this.download.chunk(frame),
-      endDownload: (frame) => this.download.end(frame),
-      pushJsonlCache: (entries2, replay) => {
-        const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries2);
-        if (added.length) {
-          this.chatWindow.append(added);
-          this.toolOrder = void 0;
-          this.todos.historyChanged();
-        }
-        if (!replay && this.mirrorHead)
-          void this.mirror?.append(entries2, this.mirrorHead);
-      },
-      getCachedJsonl: () => this.cachedJsonlEntries,
-      streams: this.streams,
-      pushSubagentCache: (key2, agentName, agentId, entries2) => {
-        this.cachedSubagentEntries.push(key2, agentName, agentId, entries2);
-      },
-      setCachedJsonlStatus: (s) => {
-        this.cachedJsonlStatus = s;
-      },
-      isRendererMuted: () => this.rendererMuted,
-      setSegmentIndex: (index) => {
-        this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index);
-      },
-      isIntentionallyDisconnected: () => this.link.intentional,
-      notifyAuthenticated: () => {
-        syncWorkspacePermission(this.getSessionId(), this.permissionMode, (msg2) => this.sendRaw(msg2));
-        if (this.permissionChoice) _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
-        this.applyPermissionChoice();
-        if (!this.core.sameSession()) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId);
-        this.core.reattached(() => {
-          if (this.selectedSubagent) this.sendRaw({ type: "jsonl:subagent-select", agentId: this.selectedSubagent });
-        });
-        _ConnectionManager.onAuthenticated?.(this);
-      },
-      noteUsage: (usage) => {
-        this.lastUsage = usage;
-      },
-      notifyElicitationRequest: (p) => {
-        this.pendingElicitations.add(p.requestId);
-        _ConnectionManager.onElicitationRequest?.(this.tabId, p);
-      },
-      settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
-      notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
-      notifyConversationId: (id, continues) => _ConnectionManager.onConversationId?.(this.tabId, id, continues),
-      noteClaudePermissions: (value2, id) => {
-        if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") {
-          const previousMode = this.claudePermissions?.selected;
-          const target = this.targetNativeMode();
-          if (value2?.reason && target && value2.selected !== target) {
-            this.permissionRetryReason = value2.reason;
-            this.appliedPermissionChoice = void 0;
-          } else if (!target || value2?.selected === target) this.permissionRetryReason = void 0;
-          this.claudePermissions = value2 && !value2.reason && this.permissionRetryReason ? { ...value2, reason: this.permissionRetryReason } : value2;
-          const info = _ConnectionManager.engines.find((info2) => info2.id === this.getEngine());
-          if (info?.workspacePermissionsFollowMode && value2?.selected === "plan" && previousMode !== "plan") this.enterPlanMode();
-          else if (previousMode === "plan" && value2?.selected && value2.selected !== "plan") this.finishPlanMode(true);
-          else if (info?.workspacePermissionsFollowMode && this.permissionChoice?.origin !== "manual" && !this.permissionChoice?.beforePlan && value2?.selected && value2.selected !== "plan" && previousMode !== value2.selected) {
-            const followed = value2.selected === "default" ? DEFAULT_WORKSPACE_PERMISSION : workspacePermission(value2.selected);
-            if (followed && this.permissionChoice) this.permissionChoice = {
-              ...this.permissionChoice,
-              workspace: followed,
-              engine: nativePermission(followed, true) === value2.selected ? followed : void 0
-            };
-            if (followed && (this.permissionChoice || !this.restoredWorkspacePermission)) this.setPermissionMode(followed);
-          }
-          if (!value2) this.appliedPermissionChoice = void 0;
-          this.settlePendingWorkspace();
-          if (!value2?.reason) this.applyPermissionChoice();
-        }
-      },
-      noteCollaboration: (value2) => {
-        if (!value2 || this.engineModes() === "collaboration") {
-          const previous = this.codexCollaboration?.selected;
-          this.codexCollaboration = value2;
-          this.settlePendingWorkspace();
-          if (value2?.selected === "plan" && previous !== "plan") this.enterPlanMode();
-          else if (previous === "plan" && value2?.selected === "default") this.finishPlanMode(true);
-        }
-      },
-      noteEngines: (engines) => {
-        if (engines.length) _ConnectionManager.engines = engines;
-      },
-      settleDeletion: (id, ok, error) => {
-        const settle = this.pendingDeletions.get(id);
-        this.pendingDeletions.delete(id);
-        settle?.(
-          ok ? { ok } : {
-            ok,
-            error: error ?? "The server could not delete this conversation."
-          }
-        );
-      },
-      noteSessionEngine: (engine, model) => {
-        if (msg.type === "session:created" && engine) this.settleEngineSwitch(engine === this.config.engine);
-        this.noteSessionEngine(engine, model);
-      },
-      settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
-      notifyAgentPreferences: (engine) => _ConnectionManager.onAgentPreferences?.(this.tabId, engine),
-      notifySessionInfo: (effort, model) => {
-        if (effort) this.lastEffort = effort;
-        if (this.unsentEffort && (msg.type === "session:created" || msg.type === "session:started")) {
-          if (this.unsentEffort === effort) this.unsentEffort = void 0;
-          else this.changeEffort(this.unsentEffort);
-        }
-        if (model) this.lastModel = model;
-        _ConnectionManager.onSessionInfo?.(this.tabId, effort, model);
-      },
-      notifyTreeUpdate: (tree) => {
-        _ConnectionManager.lastTree = tree;
-        this.window.webContents.send("tree-update", _ConnectionManager.currentTree());
-      },
-      trackActivityForIdle: (rawTitle, isWorking, hookDriven) => this.idleTracker.track(rawTitle, isWorking, hookDriven),
-      noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
-      notifyActivity: (working, hookDriven) => {
-        if (hookDriven && !working) this.stopImageProgress();
-        _ConnectionManager.onActivity?.(this.tabId, working, hookDriven);
-      },
-      handleMcpCall: (m) => {
-        if (m.toolName !== "ListWorkspaceSkills") return void handleMcpCall(this.mcpCallCtx(), m);
-        const config = this.config;
-        const conversation = this.conversationId;
-        const session = this.mcpSessionId;
-        void handleMcpCall(this.mcpCallCtx(), m, async () => {
-          const changed2 = () => this.disposed || this.config !== config || this.mcpSessionId !== session || conversation !== null && this.conversationId !== conversation;
-          if (changed2()) throw new Error("Conversation changed before publishing components");
-          await refreshComponents(config.serverUrl, config.token, config.cwd).catch((error) => console.warn("[sync] Component publication failed before listing skills", String(error)));
-          if (changed2()) throw new Error("Conversation changed while publishing components");
-        });
-      },
-      handleHookExecute: (m) => {
-        void handleHookExecute(this.mcpCallCtx(), m);
-      }
-    });
+    handleServerMessage(msg, createHandlerCtx(this.ctxHost(msg)));
     if (msg.type === "session:conversation-id") this.core.releaseHistory((frame) => this.dispatchMessage(frame));
+  }
+  ctxHost(msg) {
+    return {
+      port: {
+        send: (value2) => this.trySend(value2),
+        sessionId: () => this.state.sessionId,
+        engine: () => this.getEngine(),
+        window: () => this.window,
+        tabId: () => this.tabId,
+        publishState: () => this.publishState()
+      },
+      permissions: this.permissions,
+      engine: this.tabEngine,
+      history: this.history,
+      frame: msg,
+      core: {
+        setState: (s) => this.setState(s),
+        terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
+        holdRefusal: (error) => {
+          this.core.heldRefusal = error;
+        },
+        rejectConfiguration: (error) => {
+          this.link.clearEstablish();
+          if (this.hooks.failed) {
+            this.link.scheduleReconnect();
+            return;
+          }
+          this.link.cancelReconnect();
+          this.setState({
+            ...this.state,
+            status: "error",
+            error,
+            nextRetryAt: void 0,
+            retryAttempt: void 0
+          });
+        },
+        adoptConversationId: (id, revision2, sessionId) => this.adoptConversationId(id, revision2, sessionId),
+        scheduleReconnect: () => this.link.scheduleReconnect(),
+        resetReconnectAttempt: () => {
+          this.link.armStability();
+        },
+        identityCreated: () => {
+          this.identity.created();
+        },
+        noteSessionExit: () => {
+          this.noteSessionExit();
+        },
+        noteIdentityConfirmed: () => {
+          this.noteIdentityConfirmed();
+        },
+        isIntentionallyDisconnected: () => this.link.intentional,
+        notifyAuthenticated: (historyStarted) => {
+          if (!this.core.sameSession()) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId);
+          this.core.reattached(historyStarted);
+          _ConnectionManager.onAuthenticated?.(this);
+        }
+      },
+      events: {
+        activity: this.activity,
+        markConsoleFrame: (total) => typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : void 0,
+        setSettingsDir: (d) => {
+          this.settingsDir = d;
+        },
+        isRendererMuted: () => this.rendererMuted,
+        notifyElicitationRequest: (p) => {
+          this.pendingElicitations.add(p.requestId);
+          _ConnectionManager.onElicitationRequest?.(this.tabId, p);
+        },
+        settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
+        notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
+        notifyConversationId: (id, continues) => _ConnectionManager.onConversationId?.(this.tabId, id, continues),
+        settleDeletion: (id, ok, error) => {
+          const settle = this.pendingDeletions.get(id);
+          this.pendingDeletions.delete(id);
+          settle?.(
+            ok ? { ok } : {
+              ok,
+              error: error ?? "The server could not delete this conversation."
+            }
+          );
+        },
+        notifyAgentPreferences: (engine) => _ConnectionManager.onAgentPreferences?.(this.tabId, engine),
+        noteEngines: (engines) => {
+          if (engines.length) _ConnectionManager.engines = engines;
+        },
+        notifyTreeUpdate: (tree) => {
+          _ConnectionManager.lastTree = tree;
+          this.window.webContents.send("tree-update", _ConnectionManager.currentTree());
+        },
+        trackActivityForIdle: (rawTitle, isWorking, hookDriven) => this.idleTracker.track(rawTitle, isWorking, hookDriven),
+        noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
+        notifyActivity: (working, hookDriven) => {
+          _ConnectionManager.onActivity?.(this.tabId, working, hookDriven);
+        },
+        handleMcpCall: (m) => {
+          if (m.toolName !== "ListWorkspaceSkills") return void handleMcpCall(this.mcpCallCtx(), m);
+          const config = this.config;
+          const conversation = this.conversationId;
+          const session = this.mcpSessionId;
+          void handleMcpCall(this.mcpCallCtx(), m, async () => {
+            const changed2 = () => this.disposed || this.config !== config || this.mcpSessionId !== session || conversation !== null && this.conversationId !== conversation;
+            if (changed2()) throw new Error("Conversation changed before publishing components");
+            await refreshComponents(config.serverUrl, config.token, config.cwd).catch((error) => console.warn("[sync] Component publication failed before listing skills", String(error)));
+            if (changed2()) throw new Error("Conversation changed while publishing components");
+          });
+        },
+        handleHookExecute: (m) => {
+          void handleHookExecute(this.mcpCallCtx(), m);
+        }
+      }
+    };
   }
   mcpCallCtx() {
     return {
@@ -57833,7 +58259,7 @@ var import_fs10 = __toESM(require("fs"), 1);
 
 // src/main/export-transcripts.ts
 var import_node_path49 = __toESM(require("node:path"), 1);
-var import_promises26 = require("node:stream/promises");
+var import_promises28 = require("node:stream/promises");
 
 // src/response-text.ts
 async function responseText(response, maxBytes) {
@@ -57970,7 +58396,7 @@ async function save(target, state, get, report) {
     } while (state.bytes < state.size);
   }
   try {
-    await (0, import_promises26.pipeline)(ranges(), file.stream);
+    await (0, import_promises28.pipeline)(ranges(), file.stream);
     return file.finish(state.size);
   } catch (error) {
     return file.finish(state.size, error instanceof Error ? error.message : String(error));
@@ -67570,7 +67996,7 @@ var import_fs35 = __toESM(require("fs"), 1);
 var import_path39 = __toESM(require("path"), 1);
 
 // src/folder-receiver.ts
-var import_promises27 = __toESM(require("node:fs/promises"), 1);
+var import_promises29 = __toESM(require("node:fs/promises"), 1);
 var import_node_path56 = __toESM(require("node:path"), 1);
 var import_node_crypto24 = require("node:crypto");
 
@@ -67595,7 +68021,7 @@ function folderReceiver(storage) {
   async function discard2(id, upload) {
     pending5.delete(id);
     clearTimeout(upload.timer);
-    await import_promises27.default.rm(upload.staging, { recursive: true, force: true });
+    await import_promises29.default.rm(upload.staging, { recursive: true, force: true });
   }
   function idle(id, upload) {
     upload.busy = false;
@@ -67609,12 +68035,12 @@ function folderReceiver(storage) {
     if (request.op === "begin") {
       const name = segment2(request.name);
       const id2 = (0, import_node_crypto24.randomUUID)();
-      await import_promises27.default.mkdir(base, { recursive: true, mode: 448 });
-      const staging = await import_promises27.default.mkdtemp(import_node_path56.default.join(base, ".pending-"));
+      await import_promises29.default.mkdir(base, { recursive: true, mode: 448 });
+      const staging = await import_promises29.default.mkdtemp(import_node_path56.default.join(base, ".pending-"));
       const root = import_node_path56.default.join(staging, name);
       const upload2 = { staging, root, directory: root, busy: true };
       try {
-        await import_promises27.default.mkdir(upload2.root);
+        await import_promises29.default.mkdir(upload2.root);
       } catch (error) {
         await discard2(id2, upload2);
         throw error;
@@ -67635,14 +68061,14 @@ function folderReceiver(storage) {
       }
       if (request.op === "finish") {
         const target = import_node_path56.default.join(base, id);
-        await import_promises27.default.rename(upload.staging, target);
+        await import_promises29.default.rename(upload.staging, target);
         pending5.delete(id);
         return import_node_path56.default.join(target, import_node_path56.default.basename(upload.root));
       }
       if (request.op !== "write" || !Array.isArray(request.items) || request.items.length > FOLDER_BATCH)
         throw new Error("Invalid folder batch");
       const ensureDirectory = async (directory) => {
-        await import_promises27.default.mkdir(directory, { recursive: true });
+        await import_promises29.default.mkdir(directory, { recursive: true });
         upload.directory = directory;
       };
       let remaining = FOLDER_CHUNK_BYTES;
@@ -67661,11 +68087,11 @@ function folderReceiver(storage) {
         const offset = item.offset ?? 0;
         if (offset !== 0) {
           if (upload.last?.file !== file || upload.last.size !== offset) throw new Error("Unexpected folder chunk");
-          await import_promises27.default.appendFile(file, bytes);
+          await import_promises29.default.appendFile(file, bytes);
         } else {
           const directory = import_node_path56.default.dirname(file);
           if (directory !== upload.directory) await ensureDirectory(directory);
-          await import_promises27.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
+          await import_promises29.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
         }
         upload.last = { file, size: offset + bytes.length };
       }
@@ -67715,7 +68141,7 @@ function clipboardImageName(mime) {
 
 // src/upload-image.ts
 var import_node_crypto25 = require("node:crypto");
-var import_promises28 = __toESM(require("node:fs/promises"), 1);
+var import_promises30 = __toESM(require("node:fs/promises"), 1);
 var import_node_os16 = __toESM(require("node:os"), 1);
 var import_node_path57 = __toESM(require("node:path"), 1);
 function imageRoot(storage, name) {
@@ -67738,15 +68164,15 @@ async function readCommittedUpload(file, storage, workspace3) {
   try {
     const meta = import_node_path57.default.join(dir, "result.json");
     for (const location of [root, dir, import_node_path57.default.dirname(file)]) {
-      if (!(await import_promises28.default.lstat(location)).isDirectory()) return null;
+      if (!(await import_promises30.default.lstat(location)).isDirectory()) return null;
     }
-    const record2 = await import_promises28.default.lstat(meta);
+    const record2 = await import_promises30.default.lstat(meta);
     if (!record2.isFile() || record2.size > 2048) return null;
-    const manifest = JSON.parse(await import_promises28.default.readFile(meta, "utf8"));
+    const manifest = JSON.parse(await import_promises30.default.readFile(meta, "utf8"));
     if (manifest.name !== name) return null;
-    const info = await import_promises28.default.lstat(file);
+    const info = await import_promises30.default.lstat(file);
     if (!info.isFile() || info.size > MAX_REOPEN_IMAGE_BYTES) return null;
-    const bytes = await import_promises28.default.readFile(file);
+    const bytes = await import_promises30.default.readFile(file);
     if ((0, import_node_crypto25.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
     return bytes;
   } catch {
@@ -67755,7 +68181,7 @@ async function readCommittedUpload(file, storage, workspace3) {
 }
 
 // src/attachments.ts
-var import_promises29 = __toESM(require("node:fs/promises"), 1);
+var import_promises31 = __toESM(require("node:fs/promises"), 1);
 var import_node_fs49 = require("node:fs");
 var import_node_os17 = __toESM(require("node:os"), 1);
 var import_node_path58 = __toESM(require("node:path"), 1);
@@ -67775,7 +68201,7 @@ async function saveAttachment(base64, name, root = import_node_os17.default.tmpd
 }
 function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
   return publish(root, attachmentName(import_node_path58.default.basename(source)), (0, import_node_crypto26.randomUUID)(), async (output) => {
-    const input = await import_promises29.default.open(source, "r");
+    const input = await import_promises31.default.open(source, "r");
     try {
       const before = await input.stat();
       if (!before.isFile()) throw new Error("Expected a regular file");
@@ -67806,10 +68232,10 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
     await handle.writeFile(bytes);
     return digest2;
   }, async (committed) => {
-    const record2 = JSON.parse(await import_promises29.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
+    const record2 = JSON.parse(await import_promises31.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
     if (record2.name !== filename || record2.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
     const file = import_node_path58.default.join(committed, "payload", filename);
-    const info = await import_promises29.default.lstat(file);
+    const info = await import_promises31.default.lstat(file);
     if (!info.isFile() || info.size !== bytes.length) throw new Error("Saved attachment has changed");
     let offset = 0;
     for await (const part of (0, import_node_fs49.createReadStream)(file)) {
@@ -67821,7 +68247,7 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
   });
 }
 async function publish(root, filename, operationId, write, existing) {
-  await import_promises29.default.mkdir(root, { recursive: true });
+  await import_promises31.default.mkdir(root, { recursive: true });
   const committed = operationId === void 0 ? void 0 : import_node_path58.default.join(root, "bridge-upload-" + (0, import_node_crypto26.createHash)("sha256").update(operationId).digest("hex"));
   if (committed && existing) {
     try {
@@ -67830,12 +68256,12 @@ async function publish(root, filename, operationId, write, existing) {
       if (error.code !== "ENOENT") throw error;
     }
   }
-  const directory = await import_promises29.default.mkdtemp(import_node_path58.default.join(root, "bridge-upload-"));
+  const directory = await import_promises31.default.mkdtemp(import_node_path58.default.join(root, "bridge-upload-"));
   const file = import_node_path58.default.join(directory, "payload", filename);
   let retained = false;
   try {
-    await import_promises29.default.mkdir(import_node_path58.default.join(directory, "payload"));
-    const handle = await import_promises29.default.open(file, "wx", 384);
+    await import_promises31.default.mkdir(import_node_path58.default.join(directory, "payload"));
+    const handle = await import_promises31.default.open(file, "wx", 384);
     let digest2;
     try {
       digest2 = await write(handle);
@@ -67847,7 +68273,7 @@ async function publish(root, filename, operationId, write, existing) {
       retained = true;
       return file;
     }
-    const metadata = await import_promises29.default.open(import_node_path58.default.join(directory, "result.json"), "wx", 384);
+    const metadata = await import_promises31.default.open(import_node_path58.default.join(directory, "result.json"), "wx", 384);
     try {
       await metadata.writeFile(JSON.stringify({ name: filename, digest: digest2 }));
       await metadata.sync();
@@ -67855,14 +68281,14 @@ async function publish(root, filename, operationId, write, existing) {
       await metadata.close();
     }
     try {
-      await import_promises29.default.rename(directory, committed);
+      await import_promises31.default.rename(directory, committed);
     } catch (error) {
       if (!existing || !["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code ?? "")) throw error;
       return await existing(committed);
     }
     return import_node_path58.default.join(committed, "payload", filename);
   } finally {
-    if (!retained) await import_promises29.default.rm(directory, { recursive: true, force: true });
+    if (!retained) await import_promises31.default.rm(directory, { recursive: true, force: true });
   }
 }
 
@@ -67910,7 +68336,7 @@ async function transcribeAudio(config, base64, mimeType) {
 init_host_compat();
 
 // src/workspace-location.ts
-var import_promises30 = require("node:fs/promises");
+var import_promises32 = require("node:fs/promises");
 var import_node_path59 = __toESM(require("node:path"), 1);
 function parseWorkspaceLocation(destination) {
   if (typeof destination !== "string" || destination.length > 4096 || /[\r\n]/.test(destination)) return null;
@@ -67941,8 +68367,8 @@ function contained2(root, target) {
 async function projectTextFile(root, file) {
   if (!import_node_path59.default.isAbsolute(root) || !import_node_path59.default.isAbsolute(file) || !contained2(root, file)) return null;
   try {
-    const [project, target] = await Promise.all([(0, import_promises30.realpath)(root), (0, import_promises30.realpath)(file)]);
-    return contained2(project, target) && (await (0, import_promises30.stat)(target)).isFile() ? target : null;
+    const [project, target] = await Promise.all([(0, import_promises32.realpath)(root), (0, import_promises32.realpath)(file)]);
+    return contained2(project, target) && (await (0, import_promises32.stat)(target)).isFile() ? target : null;
   } catch {
     return null;
   }

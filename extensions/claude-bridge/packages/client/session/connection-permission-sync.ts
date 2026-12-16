@@ -1,7 +1,7 @@
-import { canChooseCollaboration } from '../../../../server/src/shared/collaboration'
-import type { ChatPermissionPolicy } from '../../../../server/src/shared/permission-policy'
-import type { ClientMessage } from '../../shared/mcp-protocol'
-import type { TabInfo } from '../../shared/types'
+import { canChooseCollaboration } from './collaboration'
+import type { ChatPermissionPolicy } from './permission-policy'
+import type { PolicyMessage as ClientMessage } from './tab-ports'
+import type { PermissionState as TabInfo } from './tab-types'
 
 export function changeCodexCollaboration(
   mode: string,
