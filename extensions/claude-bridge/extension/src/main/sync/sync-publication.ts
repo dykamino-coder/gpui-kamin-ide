@@ -36,7 +36,9 @@ export function resetSyncTimers(): void {
 /** Ordinary callers join the newest upload. A forced refresh collects files
  * only after the previous upload settles, even if that upload failed. The
  * user's choice (home-sync.ts) is read when the files are collected: off sends
- * nothing, and a category that is off is left out. */
+ * no files and keeps the server without a copy (the user scope removes it, so a
+ * removal that failed earlier is retried before a chat starts), and a category
+ * that is off is left out. */
 export function publishSync(
   target: SyncTarget,
   request: { force?: boolean } & (
@@ -52,7 +54,6 @@ export function publishSync(
   if (previous && (!force || queued.has(key))) return previous
   const upload = async (): Promise<SyncResult> => {
     queued.delete(key)
-    if (!homeSyncSettings().enabled) return { ok: true, skipped: true }
     const now = performance.now()
     // Bound old project paths to two debounce windows during continuous use.
     if (now >= sweepAt) {
@@ -61,6 +62,7 @@ export function publishSync(
     }
     const last = published.get(key)
     if (!force && last !== undefined && now - last < DEBOUNCE_MS) return { ok: true, skipped: true }
+    if (!homeSyncSettings().enabled) return kept(target, user, key, now)
 
     // If this update fails, an older success must not suppress the retry.
     published.delete(key)
@@ -68,7 +70,7 @@ export function publishSync(
     explainHomeSyncOnce(target.base)
     const collected = await collect(budget)
     const { enabled, off } = homeSyncSettings() // it may have changed while collecting
-    if (!enabled) return { ok: true, skipped: true }
+    if (!enabled) return kept(target, user, key, now)
     const data = withoutDisabled(collected, off)
     const scope = user ? 'User' : 'Project'
     try {
@@ -91,6 +93,30 @@ export function publishSync(
   return pending.finally(() => {
     if (inFlight.get(key) === pending) inFlight.delete(key)
   })
+}
+
+/** Sync is off: the server keeps no copy. The user scope removes the token's
+ *  snapshots (all its projects included) and the server records the choice. */
+async function kept(target: SyncTarget, user: boolean, key: string, now: number): Promise<SyncResult> {
+  if (!user) return { ok: true, skipped: true }
+  const error = await removeSnapshots(target)
+  if (error) return failure(target, error)
+  published.set(key, now)
+  return { ok: true, skipped: true }
+}
+
+/** Removes the server's copy of the token's uploads; the error text on failure. */
+export async function removeSnapshots(target: SyncTarget): Promise<string | undefined> {
+  try {
+    const response = await fetch(target.base, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${target.token}` },
+      signal: AbortSignal.timeout(10_000),
+    })
+    return response.ok ? undefined : `the server did not remove its copy: ${response.status}`
+  } catch (error) {
+    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 
 /** Settles once every upload already on its way has finished. */

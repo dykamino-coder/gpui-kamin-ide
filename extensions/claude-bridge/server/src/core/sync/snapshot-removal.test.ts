@@ -23,7 +23,7 @@ vi.mock('../auth/tokens', () => ({
 
 import { tokenHash } from './routes'
 import { createSyncApi } from './snapshot-removal'
-import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage } from './storage'
+import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage, syncTurnedOff } from './storage'
 import { applySyncData } from '../pty/session-settings'
 
 afterAll(() => fs.rmSync(syncBase, { recursive: true, force: true }))
@@ -64,6 +64,9 @@ it('removes the user snapshot, its recovery siblings and every project snapshot 
   expect(response.status).toBe(200)
   // Opening the API already folds .previous backups into the live snapshot.
   expect(await response.json()).toEqual({ ok: true, removed: 3 })
+  // The missing snapshots are the owner's choice, not a lost upload; only theirs.
+  expect(syncTurnedOff(owner)).toBe(true)
+  expect(syncTurnedOff(other)).toBe(false)
 
   expect(fs.readdirSync(users).filter((name) => name.startsWith(owner))).toEqual([])
   expect(fs.existsSync(path.join(syncBase, 'projects', owner))).toBe(false)
