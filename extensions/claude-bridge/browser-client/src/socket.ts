@@ -1,10 +1,19 @@
+import {
+  ReconnectSchedule,
+  SOCKET_OPEN_TIMEOUT_MS,
+  webSocketPort,
+  type SessionSocket,
+  type SocketListener,
+  type WebSocketLike,
+} from '@kamin/bridge-client'
 import { joinParts } from './parts'
 import { MAX_BUFFER, MAX_FRAME } from './socket-limits'
 
 // Cookie-authenticated /bridge WebSocket of a workspace host. Shared by the
 // bundled browser UI and @kaminide/bridge-browser-client.
 
-/** `authentication-required` (close 4001) and `closed` (4002/4008) are terminal; the rest retry with backoff. */
+/** `authentication-required` (close 4001) and `closed` (4002/4008) are terminal; the rest retry with
+ *  the Bridge client's one reconnect policy (@kamin/bridge-client ReconnectSchedule). */
 export type ConnectionState = 'connecting' | 'connected' | 'offline' | 'authentication-required' | 'closed'
 /** The subset of the DOM WebSocket the transport uses; tests and other runtimes may supply their own. */
 export type BridgeSocketLike = Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'close' | 'onopen' | 'onclose' | 'onmessage' | 'onerror'>
@@ -62,14 +71,15 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     || !url.pathname.endsWith('/bridge')) throw new Error('Invalid workspace socket URL')
   const messages = new Set<(frame: unknown) => void>()
   const disconnects = new Set<() => void>()
-  const factory = options.createSocket ?? (address => new WebSocket(address))
-  let socket: BridgeSocketLike | undefined
-  let retry: ReturnType<typeof setTimeout> | undefined
+  // The package's socket port: the one WebSocket adapter of every Bridge client.
+  const factory = webSocketPort(address =>
+    (options.createSocket?.(address) ?? new WebSocket(address)) as unknown as WebSocketLike)
+  let socket: SessionSocket | undefined
+  const retry = new ReconnectSchedule()
   let deadline: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let suspended = false
   let connectedBefore = false
-  let delay = 250
   let state: unknown
 
   function clearDeadline(): void { clearTimeout(deadline); deadline = undefined }
@@ -77,7 +87,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     const current = socket
     socket = undefined
     // A closing WebSocket may outlive the page and retain unfinished replies.
-    if (current) current.onmessage = current.onopen = current.onclose = current.onerror = null
+    current?.release?.()
     return current
   }
   function lost(): void {
@@ -92,41 +102,22 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   }
   function schedule(): void {
     if (stopped || suspended || socket) return
-    retry = setTimeout(connect, delay)
-    delay = Math.min(delay * 2, 10_000)
-    options.onState?.('offline')
+    if (retry.schedule(connect)) options.onState?.('offline')
   }
   function connect(): void {
     if (stopped || suspended || socket) return
-    clearTimeout(retry)
-    retry = undefined
+    retry.cancel()
     options.onState?.('connecting')
     if (stopped || suspended) return
-    let current: BridgeSocketLike
-    try { current = factory(url.href) } catch { schedule(); return }
-    socket = current
+    let current: SessionSocket
     const active = () => !stopped && socket === current
-    deadline = setTimeout(() => {
-      if (!active() || current.readyState === 1) return
-      // Own the transition even when a stalled socket never emits close.
-      release()
-      current.close()
-      lost()
-      schedule()
-    }, 10_000)
-    current.onopen = () => {
-      if (!active()) return
-      clearDeadline()
-      delay = 250
-      options.onState?.('connected')
-      if (connectedBefore) dispatch({ kind: 'event', channel: 'bridge:reconnected', args: [] })
-      connectedBefore = true
-    }
     // Each connection owns its partial replies. Only complete messages reach listeners.
     const end = (code: number) => {
       if (!active()) return
       release()
       clearDeadline()
+      // Dropped before proving stable: keep the escalating backoff.
+      retry.clearStability()
       const terminal = code === 4001 || code === 4002 || code === 4008
       stopped = terminal
       lost()
@@ -146,19 +137,42 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       }
       dispatch(f)
     }, invalid, 'socket')
-    current.onmessage = event => {
-      if (!active()) return
-      let frame: unknown
-      try {
-        if (typeof event.data !== 'string' || !fits(event.data, MAX_FRAME)) return invalid()
-        frame = JSON.parse(event.data)
-      } catch {
-        return invalid()
-      }
-      accept(frame)
+    const listener: SocketListener = {
+      open() {
+        if (!active()) return
+        clearDeadline()
+        retry.armStability()
+        options.onState?.('connected')
+        if (connectedBefore) dispatch({ kind: 'event', channel: 'bridge:reconnected', args: [] })
+        connectedBefore = true
+      },
+      message(raw) {
+        if (!active()) return
+        const data = raw.toString()
+        let frame: unknown
+        try {
+          if (!fits(data, MAX_FRAME)) return invalid()
+          frame = JSON.parse(data)
+        } catch {
+          return invalid()
+        }
+        accept(frame)
+      },
+      unreadable() { if (active()) invalid() },
+      alive() { /* the WHATWG socket reports no pings */ },
+      error() { /* close or connection deadline owns retry */ },
+      close(code) { end(code) },
     }
-    current.onerror = () => { /* close or connection deadline owns retry */ }
-    current.onclose = event => end(event.code)
+    try { current = factory(url.href, listener) } catch { schedule(); return }
+    socket = current
+    deadline = setTimeout(() => {
+      if (!active() || current.readyState === 1) return
+      // Own the transition even when a stalled socket never emits close.
+      release()
+      current.close()
+      lost()
+      schedule()
+    }, SOCKET_OPEN_TIMEOUT_MS)
   }
   return {
     connect,
@@ -180,7 +194,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       }
       const text = JSON.stringify(outgoing)
       if (typeof text !== 'string') throw new Error('Invalid workspace frame')
-      if (!fits(text, Math.min(MAX_FRAME, MAX_BUFFER - socket.bufferedAmount))) throw new Error('Workspace output limit')
+      if (!fits(text, Math.min(MAX_FRAME, MAX_BUFFER - (socket.bufferedAmount ?? 0)))) throw new Error('Workspace output limit')
       socket.send(text)
     },
     // UI state lives only in this document; credentials never enter this API.
@@ -191,8 +205,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     suspend() {
       if (stopped || suspended) return
       suspended = true
-      clearTimeout(retry)
-      retry = undefined
+      retry.cancel()
       clearDeadline()
       const current = release()
       current?.close(1000, 'Page hidden')
@@ -201,13 +214,12 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     resume() {
       if (stopped || !suspended) return
       suspended = false
-      delay = 250
+      retry.reset()
       connect()
     },
     dispose() {
       stopped = true
-      clearTimeout(retry)
-      retry = undefined
+      retry.reset()
       clearDeadline()
       const current = release()
       current?.close(1000, 'Page ended')

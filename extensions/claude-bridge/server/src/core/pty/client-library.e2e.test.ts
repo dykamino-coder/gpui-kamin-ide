@@ -24,6 +24,9 @@ describe('@kamin/bridge-client examples', () => {
       ['after the reconnect', 'read'],
     ])
     expect(run.conversationId).toEqual(expect.any(String))
+    // The history read back holds both messages (each was read before it settled).
+    const said = JSON.stringify(run.history)
+    for (const text of ['first message', 'after the reconnect']) expect(said).toContain(text)
     // The reconnect reattached the same server session (its CLI kept running).
     expect(run.sessions).toHaveLength(2)
     expect(run.sessions[1]).toBe(run.sessions[0])
