@@ -1,6 +1,6 @@
 // One MCP tool call from the server, from admission to its delivered outcome:
 // permission, execution through the host's tools, and the activity view.
-import { MCP_RESULT_LIMITS } from './mcp-results.js'
+import { MCP_RESULT_LIMITS } from '../session/mcp-results.js'
 import { checkTaskChanges, checkToolPermission, progressReporter, withUserWait, type PermissionOutcome } from './mcp-permission.js'
 import type { McpActivityValue, McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
 import type { McpOutcome } from './mcp-types.js'

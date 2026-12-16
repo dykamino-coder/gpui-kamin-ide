@@ -60,6 +60,19 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     this.link.send(frame)
   }
 
+  /** A serialized frame on the open socket (tool results), refused on hold;
+   *  false when it cannot go now. */
+  sendSerialized(frame: string): boolean {
+    const socket = this.link.socket
+    if (!socket || !this.link.open || this.identity.hold) return false
+    try {
+      socket.send(frame)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   connect(): void {
     if (this.handoffWait) {
       this.reconnectAfterHandoff = true

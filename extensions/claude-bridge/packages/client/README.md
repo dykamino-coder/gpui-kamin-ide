@@ -67,11 +67,12 @@ import graph.
 | Export | What it is |
 | --- | --- |
 | `CLIENT_API_VERSION` | Version of this contract (see below). |
-| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `submit`, `settled`, `action`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`. A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`. |
+| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept) and rejects with `CLOSED_WARNING` when `close()` leaves the message without one. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`. |
 | `INVALID_TOKEN_NOTICE`, `NOT_FOUND_NOTICE` | The errors of those held states. |
-| `CLOSED_WARNING`, `CHANGED_WARNING`, `HOLD_WARNING`, `RECONNECTING_REFUSAL`, `UNREADABLE_REFUSAL` | The warnings a returned or held message's receipt carries (`UNREADABLE_REFUSAL`: the server's submission format cannot carry the message). |
-| `ACTION_NOT_SENT` | The warning of an action row (`actionRejected`) that did not reach the server while connected. |
-| `SubmissionUpdate`, `Unsubscribe` | A message row as receipts report it; a listener's remover. |
+| `CLOSED_WARNING`, `CHANGED_WARNING`, `HOLD_WARNING`, `RECONNECTING_REFUSAL`, `RETURNED_BY_ESCAPE`, `UNREADABLE_REFUSAL` | The warnings a returned or held message's receipt carries (`UNREADABLE_REFUSAL`: the server's submission format cannot carry the message). |
+| `SubmissionUpdate`, `ActionRefusal`, `Unsubscribe` | A message row as receipts report it; a refused row action; a listener's remover. |
+| `ACTION_NOT_SENT` | The warning of a refused row action that did not reach the server while connected. |
+| `ToolCallHandler`, `ToolCallContext` | The `toolCall` option: one client tool call, with a `signal` the server's withdrawal aborts and the `sessionId` that asked. Each request id runs once; its outcome is re-sent until that server session acknowledges it. |
 | `SessionSocket`, `SocketListener`, `SocketFactory`, `webSocketFactory`, `webSocketPort`, `WebSocketLike`, `WebSocketConstructor` | The transport port and the standard WebSocket adapter (`webSocketPort` over sockets the caller makes). |
 | `BridgeSession.history` (`SessionHistory`, `HistoryAnswer`, `HistoryPage`, `HistoryStatus`, `SegmentIndex`) | Paged history of a session: `older(beforePos)`, `segment(fromTs, toTs)`, `onPage`, `onStatus`, `segmentIndex`, `replayComplete`. Pages go to listeners once; no records are kept. A new or changed conversation drops the index and reports a compacted status at once. |
 | `BridgeSession.conversation` (`SessionConversation`) | The conversation the session is bound to: `id`, `startNew()`, `retry()`. It runs the same identity rules as a KaminIDE tab. |
@@ -93,19 +94,21 @@ compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connecti
 
 ## Versioning
 
-`CLIENT_API_VERSION` is `3`. Adding an export, an optional option or a new
+`CLIENT_API_VERSION` is `4`. Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
 change as every consumer in this repository. The package version stays `0.0.0`
 while it is private; the Bridge release version is not tied to it.
 
 - 2: the root entry narrowed to the public chat API; the session machine moved to `/host`.
-- 3: submission frames follow the shared contract and the format the server states at
+- 3: `onMessage` hears only admitted frames, `settled` rejects on close, `close-dialog` needs its `dialogEpoch`.
+- 4: submission frames follow the shared contract and the format the server states at
   session start. A receipt outside the contract no longer reattaches the session: it is
   read without its failing fields, or skipped when it names no message (`/host`:
   `readFrame` returns `ok` with `dropped`, or `skipped`, instead of `malformed`). A message
   the server's format cannot carry comes back with `UNREADABLE_REFUSAL`; an action it lacks
   reports `ACTION_NOT_SENT`; `DeskHost.send` returns whether the frame was sent.
+
 ## Rules
 
 - No import of an app (`server`, `extension`, `webview`, `workspace`,
