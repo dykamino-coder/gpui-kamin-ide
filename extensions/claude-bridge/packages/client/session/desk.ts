@@ -1,0 +1,160 @@
+// SubmissionDesk: one user message from send to its final receipt. It owns the
+// two queues of a session (sent-but-unconfirmed, held-while-reconnecting) and
+// the rules of what is sent, held, re-sent or returned to the composer.
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import { SubmissionHandoff } from './handoff.js'
+import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './outbox.js'
+import { newId } from './util.js'
+
+export const RECONNECTING_REFUSAL = 'Message not sent: the chat is reconnecting. Your text was returned to the composer.'
+export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
+
+export type SubmissionAction = 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
+
+export interface SubmitFrame {
+  type: 'session:submitText'
+  data: string
+  submissionId?: string
+  submissionContext?: { original: unknown }
+}
+
+/** A server receipt as it arrives on the session socket. */
+export type ReceiptFrame = SubmissionUpdate & { type: 'session:submission' }
+
+/** The owner's side of the desk. Callbacks are looked up at each call. */
+export interface DeskHost {
+  /** Publish one row to the views. */
+  emit(update: SubmissionUpdate): void
+  /** A refused message: keep its draft for a composer. `drafts` are candidates, best first. */
+  keep(id: string, text: string, drafts: readonly unknown[]): void
+  /** Put a submit frame on the open socket; throws when the transport refuses it. */
+  transmit(frame: SubmitFrame): void
+  /** Best effort frame (submission actions). */
+  send(frame: { type: string; [field: string]: unknown }): void
+  /** The owner's whole submit path, used for every re-send. */
+  resubmit(text: string, id: string, original?: unknown): void
+  /** Closed for good: nothing is sent or returned. */
+  closed(): boolean
+  /** Messages are refused at once (identity on hold, session handoff running). */
+  refusing(): boolean
+  /** The session is confirmed and its socket open. */
+  ready(): boolean
+  /** The conversation a message may wait for while reconnecting, or null. */
+  holdFor(): string | null
+}
+
+export class SubmissionDesk {
+  readonly handoff: SubmissionHandoff
+  readonly outbox: ReconnectOutbox
+
+  constructor(private readonly host: DeskHost) {
+    this.handoff = new SubmissionHandoff((update) => this.host.emit(update))
+    this.outbox = new ReconnectOutbox(
+      (update) => this.host.emit(update),
+      (held) => this.refuse(held.id, held.text, EXPIRED_WARNING, held.original),
+    )
+  }
+
+  /** Send one message, hold it for its reconnecting conversation, or return it.
+   *  False when it was returned (or the desk is closed). */
+  submit(text: string, id?: string, original?: unknown): boolean {
+    if (this.host.closed()) return false
+    const reject = (): void => this.refuse(id ?? newId(), text, RECONNECTING_REFUSAL, original)
+    if (this.host.refusing()) {
+      reject()
+      return false
+    }
+    if (!this.host.ready()) {
+      // The chat's own conversation is reconnecting (server restart, network):
+      // the message waits for it, visibly, and goes out once it is back.
+      const conversationId = this.host.holdFor()
+      if (id && conversationId) {
+        this.outbox.hold({ id, text, conversationId, original })
+        return true
+      }
+      reject()
+      return false
+    }
+    try {
+      this.host.transmit({
+        type: 'session:submitText',
+        data: text,
+        submissionId: id,
+        ...(original === undefined ? {} : { submissionContext: { original } }),
+      })
+    } catch {
+      reject()
+      return false
+    }
+    if (id) this.handoff.remember(id, text, original)
+    return true
+  }
+
+  /** Refuse a message: its draft waits for a composer, and the views say why. */
+  refuse(id: string, text: string, warning: string, original?: unknown): void {
+    this.host.keep(id, text, [original])
+    const update: SubmissionUpdate = {
+      id,
+      text,
+      state: 'cancelled',
+      rejected: true,
+      cancelable: false,
+      retryable: false,
+      warning,
+    }
+    this.handoff.receive(update)
+    this.host.emit(update)
+  }
+
+  /** Return every held message with `warning` (Escape, closed tab). */
+  returnHeld(warning: string): void {
+    for (const held of this.outbox.take()) this.refuse(held.id, held.text, warning, held.original)
+  }
+
+  /** The session is back: send what waited, in order, into `conversationId` only. */
+  flush(conversationId: string | null): void {
+    for (const held of this.outbox.take()) {
+      if (conversationId !== null && conversationId === held.conversationId) {
+        this.host.resubmit(held.text, held.id, held.original)
+        if (held.action) this.action(held.id, held.action)
+      } else this.refuse(held.id, held.text, CHANGED_WARNING, held.original)
+    }
+  }
+
+  /** A socket was confirmed: re-send what an earlier socket may have lost (same
+   *  session) or mark it uncertain (another session), then deliver handed-off messages. */
+  reattach(sameSession: boolean): void {
+    const resend = (text: string, id: string, original?: unknown) => this.host.resubmit(text, id, original)
+    this.handoff.reattached(sameSession, resend)
+    this.handoff.resume(resend)
+  }
+
+  /** A user action on a row; `connected` says whether a retry can go out now. */
+  action(id: string, action: SubmissionAction, connected = this.host.ready(), dialogEpoch?: string): void {
+    if (this.outbox.has(id)) {
+      if (action === 'steer') this.outbox.steer(id)
+      // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
+      const held = action === 'cancel' ? this.outbox.cancel(id) : undefined
+      if (held) this.host.emit({ id, text: held.text, state: 'cancelled', cancelable: false })
+      return
+    }
+    if (
+      action !== 'close-dialog' &&
+      action !== 'dismiss' &&
+      this.handoff.action(id, action, connected, (text, sid, original) => this.host.resubmit(text, sid, original))
+    )
+      return
+    this.host.send({ type: 'session:submission-action', id, action, ...(dialogEpoch ? { dialogEpoch } : {}) })
+  }
+
+  /** A server receipt: keep a live refusal's draft before anything forgets it,
+   *  record the state, and return the frame as views should see it. */
+  receipt<R extends ReceiptFrame>(msg: R): R {
+    if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
+      this.host.keep(msg.id, String(msg.text ?? ''), [msg.restore, this.handoff.original(msg.id)])
+    if (!msg.actionRejected) this.handoff.receive(msg)
+    let view: R = { ...msg, retryable: false }
+    if (view.known) view = { ...view, known: [...new Set([...view.known, ...this.handoff.tracked()])] }
+    return view
+  }
+}

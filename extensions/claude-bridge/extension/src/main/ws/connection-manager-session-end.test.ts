@@ -45,7 +45,7 @@ it.each([false, true])('releases a closed tab before the final hook, pending han
   internal.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true })
   internal.cachedSubagentEntries.push('a', 'worker', 'a', rows)
   internal.streams.set({ __streaming: true, message: { id: 'writing' } }, true)
-  internal.outbox.hold({ id: 'held', text: 'draft', conversationId: 'old' })
+  internal.desk.outbox.hold({ id: 'held', text: 'draft', conversationId: 'old' })
   expect(manager.getChatEntries()).toEqual(rows)
   if (handoff) manager.reconnect()
   const mirror = { append: vi.fn(), close: vi.fn() }
@@ -58,7 +58,7 @@ it.each([false, true])('releases a closed tab before the final hook, pending han
   expect(internal.cachedJsonlEntries).toHaveLength(0)
   expect(internal.cachedSubagentEntries.size).toBe(0)
   expect(internal.streams.snapshot()).toEqual([])
-  expect(internal.outbox.has('held')).toBe(false)
+  expect(internal.desk.outbox.has('held')).toBe(false)
   expect(socket.sent.filter(m => m.type === 'session:end')).toEqual([handoff
     ? { type: 'session:end', handoff: true } : { type: 'session:end' }])
   expect(socket.close).not.toHaveBeenCalled()
