@@ -9,6 +9,7 @@
     "./host": "./host.ts",
     "./node": "./node.ts",
     "./session/*": "./session/*.ts",
-    "./host/*": "./host/*.ts"
+    "./host/*": "./host/*.ts",
+    "./transport/*": "./transport/*.ts"
   }
 }

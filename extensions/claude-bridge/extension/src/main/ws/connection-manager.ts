@@ -13,7 +13,7 @@ import {
   sessionEndpoint,
   sessionStartFrame,
   type HistoryCursor,
-} from '@kamin/bridge-client'
+} from '@kamin/bridge-client/host'
 import {
   ConversationDeletion,
   DELETION_TIMEOUT_MS,
@@ -35,7 +35,7 @@ import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { recordConversationIdentity } from '../../incident-diagnostics'
-import { isChatStoredEntry } from '@kamin/bridge-client'
+import { isChatStoredEntry } from '@kamin/bridge-client/host'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { SessionTodos } from '../../shared/session-todos'
 import type {

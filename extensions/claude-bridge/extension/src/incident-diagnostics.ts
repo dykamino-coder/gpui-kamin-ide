@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
-import type { IdentityAction, IdentityReason } from '@kamin/bridge-client'
+import type { IdentityAction, IdentityReason } from '@kamin/bridge-client/host'
 import { RollingLogWriter } from "../../../../src/kamin-host/rolling-log.js"
 import type { SafeInvokeBoundary } from './invoke-diagnostics'
 import { conversationRef } from '@kamin/bridge-client/node'

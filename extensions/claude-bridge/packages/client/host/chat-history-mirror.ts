@@ -1,7 +1,7 @@
 import {
   olderPageRequest,
   type HistoryCursor
-} from '@kamin/bridge-client'
+} from '../session/history.js'
 import { transcriptStorage } from './transcript-storage.js'
 import { SOCKET_OPEN } from '../transport/socket'
 import { isChatStoredEntry } from '../session/chat-stored-entries'

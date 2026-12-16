@@ -1,7 +1,7 @@
 import {
   segmentRequest,
   type HistoryCursor
-} from '../index'
+} from '../session/history.js'
 import { SOCKET_OPEN } from '../transport/socket'
 import type { HistoryRange } from '../session/history-range'
 import { cacheReorderIfNeeded } from '../session/jsonl-cache-order'

@@ -4,7 +4,7 @@
 // chat drops, and the reloaded chat came up empty.
 import { describe, it, expect } from 'vitest'
 import { ChatReplayWindow } from '@kamin/bridge-client/host'
-import { isChatStoredEntry } from '@kamin/bridge-client'
+import { isChatStoredEntry } from '@kamin/bridge-client/host'
 
 const row = (type: string, pos: number) => ({ type, _pos: pos })
 

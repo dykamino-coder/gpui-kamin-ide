@@ -10,7 +10,7 @@ import {
   segmentRequest,
   sessionStartFrame,
   type HistoryAnswer,
-} from '../index.js'
+} from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
