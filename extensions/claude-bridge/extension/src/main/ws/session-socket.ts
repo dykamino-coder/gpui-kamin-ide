@@ -27,7 +27,6 @@ export function relayQuestions(socket: WebSocket, tabId: string): void {
   )
   socket.once('close', () => relay.closed())
 }
-export const attachElicitationRelay = relayQuestions
 
 /** Sends the question to the tab's server, or undefined when it cannot take it. */
 export function relayToTab(tabId: string, question: RelayQuestion, signal: AbortSignal): Promise<RelayAnswer> | undefined {
