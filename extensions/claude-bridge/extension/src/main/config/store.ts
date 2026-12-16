@@ -175,11 +175,12 @@ export class ConfigStore {
     return []
   }
 
-  addSavedSession(session: SavedSession): void {
+  /** `continues`: the identity of the same chat this entry takes over. */
+  addSavedSession(session: SavedSession, continues?: string): void {
     const map = this.data.savedSessionsByToken ?? {}
     const key = this.currentKey()
     const existing = map[key] ?? []
-    const filtered = existing.filter((s) => s.conversationId !== session.conversationId)
+    const filtered = existing.filter((s) => s.conversationId !== session.conversationId && s.conversationId !== continues)
     filtered.unshift(session)
     this.data.savedSessionsByToken = { ...map, [key]: filtered.slice(0, 50) }
     this.persist()

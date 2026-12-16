@@ -68,7 +68,7 @@ export interface HandlerCtx {
   /** The last usage snapshot (limits, context), given back to a reloaded page. */
   noteUsage: (usage: object) => void
   notifySessionTitle: (title: string) => void
-  notifyConversationId: (id: string) => void
+  notifyConversationId: (id: string, continues?: string) => void // continues: the chat's identity it takes over
   notifySessionInfo: (effort?: string, model?: string) => void
   /** session:created's engine (absent from older servers → Claude) and model. */
   noteClaudePermissions?: (value: import('../../shared/types').TabInfo['claudePermissions'], sessionId?: string) => void
@@ -481,7 +481,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
     case 'session:conversation-id': {
       const conversationId = (msg as any).conversationId as string
       if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
-        ctx.notifyConversationId(conversationId)
+        ctx.notifyConversationId(conversationId, typeof msg.continues === 'string' ? msg.continues : undefined)
       }
       break
     }

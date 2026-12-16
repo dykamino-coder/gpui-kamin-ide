@@ -178,6 +178,18 @@ describe.each(['codex', 'antigravity'] as const)('%s: MessageDisplay', (engine) 
     expect(dispatch).toHaveBeenCalledTimes(2)
   })
 
+  it('names the turn of the first message of a new session, whose prompt the page got with the journal', async () => {
+    const place = journal()
+    // A new session: the journal appears with its first prompt, the answer follows.
+    write(place.file, make.user('p1', 'first question'))
+    const fresh = chat(engine, `display-${engine}-new`, place)
+    await vi.waitFor(() => expect(fresh.page.replayed()).toBe(true))
+    expect(fresh.page.received(true)).toContain('p1')
+    write(place.file, make.assistant('m1', 'The first answer'))
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1), { timeout: 4000 })
+    expect(inputs()[0]).toMatchObject({ turn_id: 'p1', message_id: 'm1', delta: 'The first answer' })
+  })
+
   it('reports a record once by its id, and nothing for records that are not assistant text of the chat engine', () => {
     const { session } = chat(engine, `display-${engine}-3`, journal())
     const answer = make.assistant('m1', 'text')

@@ -65,7 +65,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
       )}
       {stdout && cmdArgs && stdout.includes(cmdArgs.trim()) && cmdArgs.trim().length > 24 && (
         <div style="color:var(--text-muted-2);font-size:var(--fs-xs);padding:2px 0">
-          {stdout.slice(0, stdout.indexOf(cmdArgs.trim())).replace(/\x1b\[[0-9;]*m/g, '').trim() || 'Готово'}
+          {stdout.slice(0, stdout.indexOf(cmdArgs.trim())).replace(/\x1b\[[0-9;]*m/g, '').trim() || 'Done'}
         </div>
       )}
       {stderr && (

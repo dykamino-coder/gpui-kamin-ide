@@ -9,6 +9,7 @@ import { bundledModelName, entryOf, modelOption } from '../../lib/model-options'
 import { engineName } from '../../lib/engine-icon'
 import { EngineIcon } from '../common/EngineIcon'
 import { HookSummary } from './HookSummary'
+import { TurnErrorNotice } from './TurnErrorNotice'
 import './system-divider.css'
 
 function formatNumber(n: number | undefined): string {
@@ -193,7 +194,7 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
     if (!errs || errs.length === 0) return null
     return (
       <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border:1px solid var(--tint-red-border);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:var(--fs-sm)">
-        <div style="color:var(--accent-red);font-weight:600;margin-bottom:4px">MCP серверы не поднялись</div>
+        <div style="color:var(--accent-red);font-weight:600;margin-bottom:4px">MCP servers did not start</div>
         {errs.map((e, i) => (
           <div key={i} style="color:var(--text-secondary)">
             {e.name || '?'}: {e.error || 'unknown error'}
@@ -205,15 +206,13 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
 
   const content = entry.content || ''
   if (!content.trim()) return null
+  if (entry.level === 'error') return <TurnErrorNotice entry={entry} text={content.trim()} />
 
-  const subtypeLabel = entry.subtype ? ` (${entry.subtype})` : ''
-
+  // The muted row already reads as a status line: no "System" caption over it.
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" />
-        {' '}
-        <span style="color:var(--text-disabled)">System{subtypeLabel}</span>
+        <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>

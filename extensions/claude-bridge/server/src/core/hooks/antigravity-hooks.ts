@@ -13,6 +13,8 @@ import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
+import { basePayload } from './bridge-hook-run'
+import { typedPrompt } from './hook-context'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -194,16 +196,14 @@ export async function antigravityUserHooks(
   const bareName = rawName.startsWith('mcp_bridge_') ? rawName.slice('mcp_bridge_'.length) : rawName
   const toolName = rawName.startsWith('mcp_bridge_') ? BRIDGE_TOOL_PREFIX + bareName : rawName
   const payload: HookInputPayload = {
-    hook_event_name: event,
-    session_id: typeof native.conversationId === 'string' ? native.conversationId : session.id,
-    cwd: session.cwd,
+    ...basePayload(session, event, native.conversationId),
     transcript_path:
       typeof (native.transcript_path ?? native.transcriptPath) === 'string'
         ? String(native.transcript_path ?? native.transcriptPath)
         : undefined,
     permission_mode: session.launchConfig?.permissionMode ?? 'default',
     ...(event === 'SessionStart' ? { source: session.launchConfig?.resumeConversationId ? 'resume' : 'startup' } : {}),
-    ...(event === 'UserPromptSubmit' ? { prompt: native.lastUserInput } : {}),
+    ...(event === 'UserPromptSubmit' ? { prompt: typedPrompt(String(native.lastUserInput ?? '')) } : {}),
     ...(event === 'Stop' ? { stop_hook_active: native.continuationActive === true } : {}),
     ...(rawName ? { tool_name: toolName, tool_input: call.args, tool_use_id: call.id } : {}),
     ...(end?.event === 'StopFailure' ? stopFailureInput(end) : native.error ? { error: native.error } : {}),
