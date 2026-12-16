@@ -48,4 +48,3 @@ export function noteCollaboration(permissions: TabPermissions, value: TabInfo['c
     else if (previous === 'plan' && value?.selected === 'default') permissions.finishPlanMode(true)
   }
 }
-

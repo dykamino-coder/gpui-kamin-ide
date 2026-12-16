@@ -123,4 +123,3 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
   } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail)
   else tail()
 }
-

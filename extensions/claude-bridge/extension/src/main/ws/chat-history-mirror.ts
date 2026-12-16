@@ -83,4 +83,3 @@ export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, c
     fromTs, toTs,
   })
 }
-
