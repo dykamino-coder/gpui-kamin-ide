@@ -802,9 +802,9 @@ function renderSnapshot(output, baseEnv, platform = process.platform, plainPath 
   }
   return lines.filter(Boolean).join("\n") + "\n";
 }
-function probe(bashPath, args, limit, owner) {
+function probe(bashPath, args, limit, owner2) {
   return new Promise((resolve2) => {
-    const { signal } = owner;
+    const { signal } = owner2;
     if (signal.aborted) return resolve2(null);
     const runner = windowsJobRunner();
     const proc = (0, import_child_process.spawn)(runner ?? bashPath, runner ? [bashPath, ...args] : args, {
@@ -815,7 +815,7 @@ function probe(bashPath, args, limit, owner) {
     const chunks = [];
     let bytes = 0;
     let done = false;
-    const timer = setTimeout(() => owner.abort(), 1e4);
+    const timer = setTimeout(() => owner2.abort(), 1e4);
     function finish(value2) {
       if (done) return;
       done = true;
@@ -823,7 +823,7 @@ function probe(bashPath, args, limit, owner) {
       signal.removeEventListener("abort", cancel);
       chunks.length = 0;
       resolve2(value2);
-      if (value2 === null) owner.abort();
+      if (value2 === null) owner2.abort();
     }
     function cancel() {
       finish(null);
@@ -840,11 +840,11 @@ function probe(bashPath, args, limit, owner) {
     proc.stdout?.on("data", (data) => {
       if (done) return;
       bytes += data.length;
-      if (bytes > limit) return owner.abort();
+      if (bytes > limit) return owner2.abort();
       chunks.push(data);
     });
     proc.stdout?.on("error", () => {
-      if (!done) owner.abort();
+      if (!done) owner2.abort();
     });
     proc.on("error", () => finish(null));
     proc.on("close", (code) => {
@@ -852,16 +852,16 @@ function probe(bashPath, args, limit, owner) {
     });
   });
 }
-async function captureSnapshot(bashPath, owner) {
+async function captureSnapshot(bashPath, owner2) {
   try {
     const [plain, captured2] = await Promise.all([
-      probe(bashPath, ["-c", 'printf "%s" "$PATH"'], 256 * 1024, owner),
-      probe(bashPath, ["-ilc", buildSnapshotScript()], 4 * 1024 * 1024, owner)
+      probe(bashPath, ["-c", 'printf "%s" "$PATH"'], 256 * 1024, owner2),
+      probe(bashPath, ["-ilc", buildSnapshotScript()], 4 * 1024 * 1024, owner2)
     ]);
     if (plain === null || !captured2?.includes(SEPARATOR)) return null;
     return saveSnapshot(renderSnapshot(captured2, process.env, process.platform, plain));
   } catch {
-    owner.abort();
+    owner2.abort();
     return null;
   }
 }
@@ -872,8 +872,8 @@ function saveSnapshot(contents) {
 }
 async function getOrCreateSnapshot(bashPath) {
   if (!capture) {
-    const owner = new AbortController();
-    capture = { owner, result: captureSnapshot(bashPath, owner) };
+    const owner2 = new AbortController();
+    capture = { owner: owner2, result: captureSnapshot(bashPath, owner2) };
   }
   return (await capture.result)?.file ?? null;
 }
@@ -9305,6 +9305,128 @@ var init_host_compat = __esm({
   }
 });
 
+// src/session-activation.ts
+function setSessionActivateHandler(fn) {
+  handler = fn;
+  return { dispose: () => {
+    if (handler === fn) handler = null;
+  } };
+}
+function activateSessionForTab(tabId) {
+  if (!handler) return false;
+  handler(tabId);
+  return true;
+}
+var handler;
+var init_session_activation = __esm({
+  "src/session-activation.ts"() {
+    "use strict";
+    handler = null;
+  }
+});
+
+// src/main/notifications/owned-notices.ts
+function configureOwnedNotices(host) {
+  ownedHost = host;
+}
+function getOwnedNoticeHost() {
+  return ownedHost;
+}
+function tabNoticeOwner(tabId) {
+  return `tab/${segment(tabId)}`;
+}
+function tabConditionOwner(tabId, ...kind) {
+  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
+}
+function closeOwnedNotices(owner2) {
+  ownedHost?.close(owner2);
+}
+var ownedHost, segment;
+var init_owned_notices = __esm({
+  "src/main/notifications/owned-notices.ts"() {
+    "use strict";
+    ownedHost = null;
+    segment = (value2) => encodeURIComponent(value2) || "_";
+  }
+});
+
+// src/main/notifications/toast-window.ts
+function setToastRouteHandler(handler2) {
+  routeHandler = handler2;
+}
+function configureTransientNotice(fn) {
+  transientNotice = fn;
+}
+function showPlain(severity, text3, ...items) {
+  if (severity === "error") return humanWindow.showErrorMessage(text3, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text3, ...items);
+  return humanWindow.showInformationMessage(text3, ...items);
+}
+function showTimedNotice(severity, text3, durationMs) {
+  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
+    void transientNotice(text3, { severity, durationMs });
+    return;
+  }
+  void showPlain(severity, text3);
+}
+function showOwnedNotice(owner2, severity, text3, items = [], durationMs) {
+  const host = getOwnedNoticeHost();
+  if (!host) return Promise.resolve(showPlain(severity, text3, ...items));
+  const waits = items.length > 0 && !durationMs;
+  const notify = waits ? invokeHumanWait() : null;
+  notify?.(true);
+  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
+  return host.show(text3, options, ...items).finally(() => notify?.(false));
+}
+function toastOwner(opts) {
+  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
+}
+function spawnToast(opts, forceOpts) {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  const text3 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const owner2 = toastOwner(opts);
+  let shown;
+  if (opts.kind === "question") {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text3, ["Open"]) : humanWindow.showInformationMessage(text3, "Open");
+  } else {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text3, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text3, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text3, "Open");
+  }
+  liveToasts.set(owner2, opts);
+  const settled = () => {
+    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
+  };
+  void Promise.resolve(shown).then((picked) => {
+    settled();
+    if (picked !== "Open") return;
+    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
+    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
+  }, settled);
+  return true;
+}
+function closeToastsMatching(predicate) {
+  for (const [owner2, opts] of [...liveToasts]) {
+    if (!predicate(opts)) continue;
+    liveToasts.delete(owner2);
+    closeOwnedNotices(owner2);
+  }
+}
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
+var init_toast_window = __esm({
+  "src/main/notifications/toast-window.ts"() {
+    "use strict";
+    init_human_interaction();
+    init_human_window();
+    init_session_activation();
+    init_owned_notices();
+    init_owned_notices();
+    routeHandler = null;
+    notificationsEnabled = () => true;
+    transientNotice = null;
+    FINISHED_TOAST_MS = 8e3;
+    liveToasts = /* @__PURE__ */ new Map();
+  }
+});
+
 // node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
   "node_modules/ws/lib/constants.js"(exports2, module2) {
@@ -14018,8 +14140,8 @@ async function killBackgroundShell(input, context2) {
   }
   return textResult(`Killed background shell ${bgId}.`);
 }
-function backgroundShellSnapshot(tabId, owner) {
-  return snapshotBackgroundOutput([...backgroundOutput].filter(([, out]) => out.tabId === tabId && out.owner === owner));
+function backgroundShellSnapshot(tabId, owner2) {
+  return snapshotBackgroundOutput([...backgroundOutput].filter(([, out]) => out.tabId === tabId && out.owner === owner2));
 }
 function localBackgroundShellSnapshot(tabId, includeOutput = true, shellId) {
   if (shellId !== void 0) {
@@ -14068,10 +14190,10 @@ function disposeBackgroundShells(tabId) {
     disposeBackgroundProcess(child);
   }
 }
-async function stopBackgroundShellForOwner(tabId, owner, id) {
+async function stopBackgroundShellForOwner(tabId, owner2, id) {
   if (!/^shell:[0-9]+$/.test(id)) return;
   const out = backgroundOutput.get(Number(id.slice(6)));
-  if (out?.tabId !== tabId || out.owner !== owner) return;
+  if (out?.tabId !== tabId || out.owner !== owner2) return;
   await stopLocalBackgroundShell(tabId, id);
 }
 var import_node_path15, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, shellChangeListeners, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, finished, appendOutput, lateClose, expiredTask, BG_OUTPUT_CAP;
@@ -14112,128 +14234,6 @@ var init_shell = __esm({
     };
     expiredTask = () => errorResult("Task deadline expired before command execution.");
     BG_OUTPUT_CAP = 100 * 1024;
-  }
-});
-
-// src/session-activation.ts
-function setSessionActivateHandler(fn) {
-  handler = fn;
-  return { dispose: () => {
-    if (handler === fn) handler = null;
-  } };
-}
-function activateSessionForTab(tabId) {
-  if (!handler) return false;
-  handler(tabId);
-  return true;
-}
-var handler;
-var init_session_activation = __esm({
-  "src/session-activation.ts"() {
-    "use strict";
-    handler = null;
-  }
-});
-
-// src/main/notifications/owned-notices.ts
-function configureOwnedNotices(host) {
-  ownedHost = host;
-}
-function getOwnedNoticeHost() {
-  return ownedHost;
-}
-function tabNoticeOwner(tabId) {
-  return `tab/${segment(tabId)}`;
-}
-function tabConditionOwner(tabId, ...kind) {
-  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
-}
-function closeOwnedNotices(owner) {
-  ownedHost?.close(owner);
-}
-var ownedHost, segment;
-var init_owned_notices = __esm({
-  "src/main/notifications/owned-notices.ts"() {
-    "use strict";
-    ownedHost = null;
-    segment = (value2) => encodeURIComponent(value2) || "_";
-  }
-});
-
-// src/main/notifications/toast-window.ts
-function setToastRouteHandler(handler2) {
-  routeHandler = handler2;
-}
-function configureTransientNotice(fn) {
-  transientNotice = fn;
-}
-function showPlain(severity, text3, ...items) {
-  if (severity === "error") return humanWindow.showErrorMessage(text3, ...items);
-  if (severity === "warning") return humanWindow.showWarningMessage(text3, ...items);
-  return humanWindow.showInformationMessage(text3, ...items);
-}
-function showTimedNotice(severity, text3, durationMs) {
-  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text3, { severity, durationMs });
-    return;
-  }
-  void showPlain(severity, text3);
-}
-function showOwnedNotice(owner, severity, text3, items = [], durationMs) {
-  const host = getOwnedNoticeHost();
-  if (!host) return Promise.resolve(showPlain(severity, text3, ...items));
-  const waits = items.length > 0 && !durationMs;
-  const notify = waits ? invokeHumanWait() : null;
-  notify?.(true);
-  const options = durationMs ? { severity, owner, durationMs } : { severity, owner };
-  return host.show(text3, options, ...items).finally(() => notify?.(false));
-}
-function toastOwner(opts) {
-  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
-}
-function spawnToast(opts, forceOpts) {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
-  const text3 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  const owner = toastOwner(opts);
-  let shown;
-  if (opts.kind === "question") {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text3, ["Open"]) : humanWindow.showInformationMessage(text3, "Open");
-  } else {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text3, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text3, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text3, "Open");
-  }
-  liveToasts.set(owner, opts);
-  const settled = () => {
-    if (liveToasts.get(owner) === opts) liveToasts.delete(owner);
-  };
-  void Promise.resolve(shown).then((picked) => {
-    settled();
-    if (picked !== "Open") return;
-    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
-    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-  }, settled);
-  return true;
-}
-function closeToastsMatching(predicate) {
-  for (const [owner, opts] of [...liveToasts]) {
-    if (!predicate(opts)) continue;
-    liveToasts.delete(owner);
-    closeOwnedNotices(owner);
-  }
-}
-var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
-var init_toast_window = __esm({
-  "src/main/notifications/toast-window.ts"() {
-    "use strict";
-    init_human_interaction();
-    init_human_window();
-    init_session_activation();
-    init_owned_notices();
-    init_owned_notices();
-    routeHandler = null;
-    notificationsEnabled = () => true;
-    transientNotice = null;
-    FINISHED_TOAST_MS = 8e3;
-    liveToasts = /* @__PURE__ */ new Map();
   }
 });
 
@@ -14571,7 +14571,7 @@ function substituteAll(str, pluginRoot, pluginId, projectCwd) {
   out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot);
   out = out.replace(/\$\{CLAUDE_PROJECT_DIR\}/g, resolveWorkingDirectory(projectCwd));
   if (pluginId && out.includes("${CLAUDE_PLUGIN_DATA}")) {
-    const dataDir = import_path2.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
+    const dataDir = import_path3.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
     try {
       import_fs2.default.mkdirSync(dataDir, { recursive: true });
     } catch {
@@ -14634,9 +14634,9 @@ function spawnMonitor(inst) {
 }
 async function loadMonitorDeclarations(pluginRoot, manifest) {
   const readFile4 = async (ref2) => {
-    const resolved = import_path2.default.resolve(pluginRoot, ref2);
-    const relative = import_path2.default.relative(pluginRoot, resolved);
-    if (relative === ".." || relative.startsWith(".." + import_path2.default.sep) || import_path2.default.isAbsolute(relative)) return [];
+    const resolved = import_path3.default.resolve(pluginRoot, ref2);
+    const relative = import_path3.default.relative(pluginRoot, resolved);
+    if (relative === ".." || relative.startsWith(".." + import_path3.default.sep) || import_path3.default.isAbsolute(relative)) return [];
     try {
       const parsed = JSON.parse(await import_fs2.default.promises.readFile(resolved, "utf-8"));
       return Array.isArray(parsed) ? parsed : [];
@@ -14833,7 +14833,7 @@ async function handleMonitorTriggerCommand(tabId, command, payload, sourcePlugin
 function launchMonitor(tabId, plugin, monitorName, description, command, projectCwd, notifyClaude) {
   const id = `${tabId}/${plugin.key}/${monitorName}`;
   const cwd = resolveWorkingDirectory(projectCwd);
-  const pluginDataDir = import_path2.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", plugin.key.replace(/[^a-zA-Z0-9\-_]/g, "-"));
+  const pluginDataDir = import_path3.default.join(import_os2.default.homedir(), ".claude", "plugins", "data", plugin.key.replace(/[^a-zA-Z0-9\-_]/g, "-"));
   try {
     import_fs2.default.mkdirSync(pluginDataDir, { recursive: true });
   } catch {
@@ -14857,8 +14857,8 @@ function launchMonitor(tabId, plugin, monitorName, description, command, project
     startedAt: Date.now(),
     status: "running"
   };
-  const pluginBin = import_path2.default.join(plugin.installPath, "bin");
-  if (import_fs2.default.existsSync(pluginBin)) inst.env.PATH = `${pluginBin}${import_path2.default.delimiter}${process.env.PATH ?? ""}`;
+  const pluginBin = import_path3.default.join(plugin.installPath, "bin");
+  if (import_fs2.default.existsSync(pluginBin)) inst.env.PATH = `${pluginBin}${import_path3.default.delimiter}${process.env.PATH ?? ""}`;
   monitors.set(id, inst);
   if (!tabOwners.has(tabId)) tabOwners.set(tabId, /* @__PURE__ */ new Set());
   tabOwners.get(tabId).add(id);
@@ -14892,13 +14892,13 @@ function getMonitorLog(id) {
   const inst = monitors.get(id);
   return inst ? inst.ring.toArray() : [];
 }
-var import_fs2, import_os2, import_path2, import_child_process2, nextLine, MAX_PENDING_LINE_CHARS, MAX_NOTIFICATION_LINES, MAX_NOTIFICATION_CHARS, NOTIFICATION_DEBOUNCE_MS, NOTIFICATION_MIN_INTERVAL_MS, monitors, tabOwners, tabContexts, tabLoadTokens, mainWindow, STOP_GRACE_MS, STOP_FORCE_MS, TREE_KILL_MS, TRIGGER_COMMAND;
+var import_fs2, import_os2, import_path3, import_child_process2, nextLine, MAX_PENDING_LINE_CHARS, MAX_NOTIFICATION_LINES, MAX_NOTIFICATION_CHARS, NOTIFICATION_DEBOUNCE_MS, NOTIFICATION_MIN_INTERVAL_MS, monitors, tabOwners, tabContexts, tabLoadTokens, mainWindow, STOP_GRACE_MS, STOP_FORCE_MS, TREE_KILL_MS, TRIGGER_COMMAND;
 var init_plugin_monitors = __esm({
   "src/main/plugin-monitors.ts"() {
     "use strict";
     import_fs2 = __toESM(require("fs"), 1);
     import_os2 = __toESM(require("os"), 1);
-    import_path2 = __toESM(require("path"), 1);
+    import_path3 = __toESM(require("path"), 1);
     import_child_process2 = require("child_process");
     init_working_directory();
     init_process_tree();
@@ -14925,11 +14925,11 @@ var init_plugin_monitors = __esm({
 
 // src/main/sync/plugin-modules.ts
 function toPosix(value2) {
-  return value2.split(import_path3.default.sep).join("/");
+  return value2.split(import_path4.default.sep).join("/");
 }
 function relativeInside(root, candidate) {
-  const rel = import_path3.default.relative(import_path3.default.resolve(root), import_path3.default.resolve(candidate));
-  if (!rel || rel === ".." || rel.startsWith(".." + import_path3.default.sep) || import_path3.default.isAbsolute(rel)) return null;
+  const rel = import_path4.default.relative(import_path4.default.resolve(root), import_path4.default.resolve(candidate));
+  if (!rel || rel === ".." || rel.startsWith(".." + import_path4.default.sep) || import_path4.default.isAbsolute(rel)) return null;
   return toPosix(rel);
 }
 async function declaredModules(pluginRoot, manifest) {
@@ -14940,7 +14940,7 @@ async function declaredModules(pluginRoot, manifest) {
   }
   const modules = [];
   for (const ref2 of hookFiles) {
-    const hookFile = import_path3.default.resolve(pluginRoot, ref2);
+    const hookFile = import_path4.default.resolve(pluginRoot, ref2);
     if (!relativeInside(pluginRoot, hookFile)) continue;
     let parsed;
     try {
@@ -14952,7 +14952,7 @@ async function declaredModules(pluginRoot, manifest) {
     if (!Array.isArray(declared)) continue;
     for (const item of declared) {
       if (typeof item !== "string") continue;
-      const rel = relativeInside(pluginRoot, import_path3.default.resolve(import_path3.default.dirname(hookFile), item));
+      const rel = relativeInside(pluginRoot, import_path4.default.resolve(import_path4.default.dirname(hookFile), item));
       if (rel && !modules.includes(rel)) modules.push(rel);
     }
   }
@@ -14983,7 +14983,7 @@ async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
     entries2.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries2) {
       if (refusal) return;
-      const full = import_path3.default.join(dir, entry.name);
+      const full = import_path4.default.join(dir, entry.name);
       const rel = relativeInside(pluginRoot, full);
       if (!rel) continue;
       if (entry.isDirectory()) {
@@ -15013,18 +15013,18 @@ async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
   if (modules.length === 0) return void 0;
   return {
     modules: modules.map((rel) => {
-      const fromHooks = import_path3.default.posix.relative("hooks", rel);
+      const fromHooks = import_path4.default.posix.relative("hooks", rel);
       return fromHooks.startsWith(".") ? fromHooks : `./${fromHooks}`;
     }),
     files: files2
   };
 }
-var import_fs3, import_path3, MAX_FILE_BYTES, MAX_TREE_BYTES, MAX_TREE_FILES, SKIPPED_FILES, SKIPPED_ROOT_DIRS;
+var import_fs3, import_path4, MAX_FILE_BYTES, MAX_TREE_BYTES, MAX_TREE_FILES, SKIPPED_FILES, SKIPPED_ROOT_DIRS;
 var init_plugin_modules = __esm({
   "src/main/sync/plugin-modules.ts"() {
     "use strict";
     import_fs3 = __toESM(require("fs"), 1);
-    import_path3 = __toESM(require("path"), 1);
+    import_path4 = __toESM(require("path"), 1);
     MAX_FILE_BYTES = 512 * 1024;
     MAX_TREE_BYTES = 4 * 1024 * 1024;
     MAX_TREE_FILES = 2e3;
@@ -15530,11 +15530,11 @@ var init_component_walk = __esm({
 
 // src/main/sync/plugin-snapshot.ts
 function isInside(root, candidate) {
-  const rel = import_path4.default.relative(import_path4.default.resolve(root), import_path4.default.resolve(candidate));
-  return rel === "" || !rel.startsWith(".." + import_path4.default.sep) && rel !== ".." && !import_path4.default.isAbsolute(rel);
+  const rel = import_path5.default.relative(import_path5.default.resolve(root), import_path5.default.resolve(candidate));
+  return rel === "" || !rel.startsWith(".." + import_path5.default.sep) && rel !== ".." && !import_path5.default.isAbsolute(rel);
 }
 function safeResolve(root, ref2) {
-  const resolved = import_path4.default.isAbsolute(ref2) ? import_path4.default.resolve(ref2) : import_path4.default.resolve(root, ref2);
+  const resolved = import_path5.default.isAbsolute(ref2) ? import_path5.default.resolve(ref2) : import_path5.default.resolve(root, ref2);
   return isInside(root, resolved) ? resolved : null;
 }
 function manifestPathRefs(value2) {
@@ -15592,7 +15592,7 @@ function mergeNonSensitivePluginOptions(manifest, savedOptions) {
 function loadNonSensitiveOptions(pluginId, manifest) {
   let savedOptions = null;
   try {
-    const settings2 = JSON.parse(import_fs4.default.readFileSync(import_path4.default.join(import_os3.default.homedir(), ".claude", "settings.json"), "utf-8"));
+    const settings2 = JSON.parse(import_fs4.default.readFileSync(import_path5.default.join(import_os3.default.homedir(), ".claude", "settings.json"), "utf-8"));
     savedOptions = settings2?.pluginConfigs?.[pluginId]?.options;
   } catch {
   }
@@ -15607,7 +15607,7 @@ async function collectComponentFiles(pluginRoot, refs, kind, options, componentS
   const out = {};
   const sourceSeen = /* @__PURE__ */ new Set();
   const accept = (filePath) => {
-    const lower = import_path4.default.basename(filePath).toLowerCase();
+    const lower = import_path5.default.basename(filePath).toLowerCase();
     if (kind === "skills") return lower === "skill.md";
     if (kind === "themes") return lower.endsWith(".json");
     if (kind === "workflows") return /\.(?:c|m)?js$/.test(lower);
@@ -15624,24 +15624,24 @@ async function collectComponentFiles(pluginRoot, refs, kind, options, componentS
     }
     const files2 = stat2.isDirectory() ? await walkFiles(source, accept) : stat2.isFile() && accept(source) ? [source] : [];
     for (const filePath of files2) {
-      const canonical = import_path4.default.resolve(filePath);
+      const canonical = import_path5.default.resolve(filePath);
       if (sourceSeen.has(canonical)) continue;
       sourceSeen.add(canonical);
       let rel;
       if (stat2.isDirectory()) {
-        rel = import_path4.default.relative(source, filePath);
-        if (kind === "skills" && !rel.includes(import_path4.default.sep)) {
-          rel = import_path4.default.join(import_path4.default.basename(source), rel);
+        rel = import_path5.default.relative(source, filePath);
+        if (kind === "skills" && !rel.includes(import_path5.default.sep)) {
+          rel = import_path5.default.join(import_path5.default.basename(source), rel);
         }
       } else if (kind === "skills") {
-        rel = import_path4.default.join(import_path4.default.basename(import_path4.default.dirname(filePath)), import_path4.default.basename(filePath));
+        rel = import_path5.default.join(import_path5.default.basename(import_path5.default.dirname(filePath)), import_path5.default.basename(filePath));
       } else {
-        rel = import_path4.default.basename(filePath);
+        rel = import_path5.default.basename(filePath);
       }
-      rel = rel.split(import_path4.default.sep).join("/");
+      rel = rel.split(import_path5.default.sep).join("/");
       if (!rel || rel.startsWith("../")) continue;
       if (out[rel] !== void 0) {
-        rel = `${import_path4.default.basename(import_path4.default.dirname(filePath))}--${rel}`;
+        rel = `${import_path5.default.basename(import_path5.default.dirname(filePath))}--${rel}`;
       }
       const raw = await readText(filePath, true);
       if (raw === void 0) continue;
@@ -15829,7 +15829,7 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
       collectComponentFiles(plugin.installPath, themeRefs, "themes", options),
       collectPluginHooks(plugin.installPath, manifest),
       buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
-      readText(import_path4.default.join(plugin.installPath, "settings.json")),
+      readText(import_path5.default.join(plugin.installPath, "settings.json")),
       collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
         console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
       }),
@@ -15849,11 +15849,11 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
         const file = `${name}.md`;
         commands8[file] = substituteContent(
           raw,
-          source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json"),
+          source ?? import_path5.default.join(plugin.installPath, ".claude-plugin/plugin.json"),
           plugin.installPath,
           options
         );
-        componentSources[`commands/${file}`] = source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json");
+        componentSources[`commands/${file}`] = source ?? import_path5.default.join(plugin.installPath, ".claude-plugin/plugin.json");
       }
     }
     const pluginName = plugin.name;
@@ -15881,7 +15881,7 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
     };
   }
 }
-var import_fs4, import_crypto, import_os3, import_path4, MAX_TEXT_FILE_BYTES, bridgeOnlyMatcher;
+var import_fs4, import_crypto, import_os3, import_path5, MAX_TEXT_FILE_BYTES, bridgeOnlyMatcher;
 var init_plugin_snapshot = __esm({
   "src/main/sync/plugin-snapshot.ts"() {
     "use strict";
@@ -15889,7 +15889,7 @@ var init_plugin_snapshot = __esm({
     import_fs4 = __toESM(require("fs"), 1);
     import_crypto = __toESM(require("crypto"), 1);
     import_os3 = __toESM(require("os"), 1);
-    import_path4 = __toESM(require("path"), 1);
+    import_path5 = __toESM(require("path"), 1);
     init_bridge_state();
     init_plugin_helpers();
     init_plugin_monitors();
@@ -34490,14 +34490,14 @@ var require_Document2 = __commonJS({
       for (var kid = node.firstChild; kid !== null; kid = kid.nextSibling)
         recursivelyUproot(kid);
     }
-    function recursivelySetOwner(node, owner) {
-      node.ownerDocument = owner;
+    function recursivelySetOwner(node, owner2) {
+      node.ownerDocument = owner2;
       node._lastModTime = void 0;
       if (Object.prototype.hasOwnProperty.call(node, "_tagName")) {
         node._tagName = void 0;
       }
       for (var kid = node.firstChild; kid !== null; kid = kid.nextSibling)
-        recursivelySetOwner(kid, owner);
+        recursivelySetOwner(kid, owner2);
     }
     function MultiId(node) {
       this.nodes = /* @__PURE__ */ Object.create(null);
@@ -44366,11 +44366,11 @@ async function enterPlanMode(_input, context2) {
 }
 async function exitPlanMode(input, context2) {
   if (context2?.signal?.aborted) return errorResult(STOPPED);
-  const owner = mainWindow2;
+  const owner2 = mainWindow2;
   const plan = input.plan;
   if (!nonEmpty(plan)) return errorResult("A nonempty plan is required.");
   const targetTabId = sourceTab(context2);
-  if (!owner || owner.isDestroyed() || !targetTabId) {
+  if (!owner2 || owner2.isDestroyed() || !targetTabId) {
     return textResult(`Plan submitted:
 ${plan.slice(0, 500)}
 
@@ -44387,7 +44387,7 @@ ${plan.slice(0, 500)}
     plan,
     isPlanApproval: true
   }, context2?.signal);
-  if (answer === null || context2?.signal?.aborted || owner !== mainWindow2 || owner.isDestroyed()) return errorResult(STOPPED);
+  if (answer === null || context2?.signal?.aborted || owner2 !== mainWindow2 || owner2.isDestroyed()) return errorResult(STOPPED);
   if (answer === PLAN_APPROVED) {
     if (!approve?.()) return errorResult("The current chat or plan changed. Request approval again.");
     return textResult("The user approved the plan. Check the current permission mode before execution.");
@@ -45629,7 +45629,7 @@ var init_plugin_lsp = __esm({
 function requireAbsolutePath(input, key2 = "file") {
   const raw = input[key2];
   if (typeof raw !== "string" || !raw) return null;
-  return import_path8.default.isAbsolute(raw) ? raw : null;
+  return import_path9.default.isAbsolute(raw) ? raw : null;
 }
 function positionOf({ line = 0, character = 0 }) {
   if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 0 || typeof character !== "number" || !Number.isSafeInteger(character) || character < 0) return null;
@@ -45803,11 +45803,11 @@ async function lspReferences(input, context2) {
   ], context2?.signal);
   return queryResult(result, `No references found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
 }
-var import_path8, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
+var import_path9, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
   "src/main/mcp/tools/lsp.ts"() {
     "use strict";
-    import_path8 = __toESM(require("path"), 1);
+    import_path9 = __toESM(require("path"), 1);
     vscode3 = __toESM(require("vscode"), 1);
     init_plugin_lsp();
     init_tool_result();
@@ -49088,13 +49088,13 @@ var QuestionLedger = class {
   }
 };
 function uniqueQuestionOwner(candidates, owns) {
-  let owner;
+  let owner2;
   for (const candidate of candidates) {
     if (!owns(candidate)) continue;
-    if (owner !== void 0) return void 0;
-    owner = candidate;
+    if (owner2 !== void 0) return void 0;
+    owner2 = candidate;
   }
-  return owner;
+  return owner2;
 }
 function questionKey(channel, tabId, requestId) {
   return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
@@ -49112,6 +49112,40 @@ function sessionEndpoint(serverUrl) {
   const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
   return `${base}/ws/session`;
 }
+
+// ../packages/client/transport/policy.ts
+var RECONNECT_FIRST_MS = 250;
+var RECONNECT_BASE_MS = 1e3;
+var RECONNECT_MAX_MS = 3e4;
+var RECONNECT_MULTIPLIER = 2;
+var RECONNECT_JITTER = 0.5;
+var STABLE_RESET_MS = 1e4;
+var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
+var HEARTBEAT_INTERVAL_MS = 1e4;
+var HEARTBEAT_DEAD_MS = 25e3;
+var PING_FRAME = { type: "session:ping" };
+var PONG_TYPE = "session:pong";
+function reconnectStep(attempt) {
+  if (attempt <= 0) return RECONNECT_FIRST_MS;
+  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS);
+}
+function reconnectDelay(attempt, random = () => Math.random()) {
+  const step = reconnectStep(attempt);
+  return Math.round(step * (1 - RECONNECT_JITTER * random()));
+}
+var INVALID_TOKEN_CLOSE_CODE = 4001;
+var SESSION_LIMIT_CLOSE_CODE = 4002;
+var SESSION_TAKEN_CLOSE_CODE = 4003;
+var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
+function stickyRefusal(previous, next, intentional) {
+  if (next.status === "authenticated" || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return void 0;
+  if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
+  return previous;
+}
+
+// ../packages/client/transport/socket.ts
+var SOCKET_CONNECTING = 0;
+var SOCKET_OPEN = 1;
 
 // ../packages/client/transport/frames.ts
 function readFrame(raw, dispatch) {
@@ -49145,33 +49179,57 @@ var LostFrames = class {
   }
 };
 
-// ../packages/client/transport/policy.ts
-var RECONNECT_FIRST_MS = 250;
-var RECONNECT_BASE_MS = 1e3;
-var RECONNECT_MAX_MS = 3e4;
-var RECONNECT_MULTIPLIER = 2;
-var RECONNECT_JITTER = 0.5;
-var STABLE_RESET_MS = 1e4;
-var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
-var HEARTBEAT_INTERVAL_MS = 15e3;
-var HEARTBEAT_DEAD_MS = 3e4;
-function reconnectStep(attempt) {
-  if (attempt <= 0) return RECONNECT_FIRST_MS;
-  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS);
-}
-function reconnectDelay(attempt, random = () => Math.random()) {
-  const step = reconnectStep(attempt);
-  return Math.round(step * (1 - RECONNECT_JITTER * random()));
-}
-var INVALID_TOKEN_CLOSE_CODE = 4001;
-var SESSION_LIMIT_CLOSE_CODE = 4002;
-var SESSION_TAKEN_CLOSE_CODE = 4003;
-var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
-function stickyRefusal(previous, next, intentional) {
-  if (next.status === "authenticated" || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return void 0;
-  if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
-  return previous;
-}
+// ../packages/client/transport/liveness.ts
+var Liveness = class {
+  constructor(timing = { intervalMs: HEARTBEAT_INTERVAL_MS, deadMs: HEARTBEAT_DEAD_MS }) {
+    this.timing = timing;
+  }
+  timing;
+  /** Last proof of life: a readable frame, a pong, a protocol ping or pong. */
+  lastHeardAt = 0;
+  timer = null;
+  /** The server of this socket answers `session:ping`: it sent a pong. */
+  answersPing = false;
+  /** A socket opened: watch it, and ask once whether its server answers pings. */
+  start(watch) {
+    this.stop();
+    this.answersPing = false;
+    this.heard();
+    this.timer = setInterval(() => this.check(watch), this.timing.intervalMs);
+    watch.send(PING_FRAME);
+  }
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+  heard() {
+    this.lastHeardAt = Date.now();
+  }
+  /** True when `type` is the pong this watch asked for (not the owner's business). */
+  pong(type) {
+    if (type !== PONG_TYPE) return false;
+    this.answersPing = true;
+    return true;
+  }
+  check(watch) {
+    const socket = watch.socket();
+    if (!socket || socket.readyState !== SOCKET_OPEN) return;
+    watch.tick?.();
+    if (!this.answersPing && !socket.ping) return;
+    const quiet = Date.now() - this.lastHeardAt;
+    if (quiet > this.timing.deadMs) {
+      watch.dead();
+      return;
+    }
+    if (quiet < this.timing.intervalMs / 2) return;
+    if (this.answersPing) watch.send(PING_FRAME);
+    else
+      try {
+        socket.ping();
+      } catch {
+      }
+  }
+};
 
 // ../packages/client/transport/schedule.ts
 var ReconnectSchedule = class {
@@ -49224,15 +49282,12 @@ var ReconnectSchedule = class {
   }
 };
 
-// ../packages/client/transport/socket.ts
-var SOCKET_CONNECTING = 0;
-var SOCKET_OPEN = 1;
-
 // ../packages/client/transport/link.ts
 var SessionLink = class {
-  constructor(factory, host) {
+  constructor(factory, host, timing) {
     this.factory = factory;
     this.host = host;
+    this.liveness = new Liveness(timing);
   }
   factory;
   host;
@@ -49242,15 +49297,21 @@ var SessionLink = class {
   intentional = false;
   /** Consecutive sessions not confirmed in time. */
   establishFailures = 0;
-  /** Last proof of life: a protocol ping/pong or any readable frame. */
-  lastHeartbeatAt = 0;
   establishTimer = null;
   /** The shared reconnect policy (backoff, stability reset). */
   retry = new ReconnectSchedule();
-  heartbeatTimer = null;
+  /** Liveness of the owned socket (application ping, protocol ping fallback). */
+  liveness;
   /** Events of the owned socket go to `to`; a released socket is no longer heard. */
   route = null;
   lostFrames = new LostFrames();
+  /** Last proof of life of the owned socket. */
+  get lastHeartbeatAt() {
+    return this.liveness.lastHeardAt;
+  }
+  set lastHeartbeatAt(at) {
+    this.liveness.lastHeardAt = at;
+  }
   get open() {
     return this.socket?.readyState === SOCKET_OPEN;
   }
@@ -49289,13 +49350,16 @@ var SessionLink = class {
     this.route = route2;
     route2.to = {
       open: () => {
-        this.startHeartbeat();
         this.host.opened(socket);
+        this.liveness.start({
+          socket: () => this.socket,
+          send: (frame) => this.send(frame),
+          tick: () => this.host.tick?.(),
+          dead: () => this.terminate()
+        });
       },
       message: (raw) => this.receive(raw),
-      alive: () => {
-        this.lastHeartbeatAt = Date.now();
-      },
+      alive: () => this.liveness.heard(),
       close: (code, reason) => this.closed(code, reason),
       error: (error) => this.host.failed(error)
     };
@@ -49316,7 +49380,7 @@ var SessionLink = class {
   halt() {
     this.intentional = true;
     this.cancelReconnect();
-    this.stopHeartbeat();
+    this.liveness.stop();
     this.clearEstablish();
     this.retry.clearStability();
   }
@@ -49355,8 +49419,8 @@ var SessionLink = class {
    *  session on a state the server already left: it is reported without its
    *  content and the socket is closed, so the reattach restores the session. */
   receive(raw) {
-    const outcome = readFrame(raw, (msg) => this.host.dispatch(msg));
-    if (outcome.kind !== "malformed") this.lastHeartbeatAt = Date.now();
+    const outcome = readFrame(raw, (msg) => this.deliver(msg));
+    if (outcome.kind !== "malformed") this.liveness.heard();
     if (outcome.kind === "ok") return;
     const lost = describeLostFrame(outcome);
     const resync = this.lostFrames.shouldResync(Date.now());
@@ -49364,6 +49428,10 @@ var SessionLink = class {
     if (!resync || this.socket?.readyState !== SOCKET_OPEN) return;
     const what = outcome.kind === "failed" ? outcome.type : "unreadable frame";
     this.socket.close(1011, `Lost server event: ${what}`.slice(0, 120));
+  }
+  /** A pong is the link's own business; everything else goes to the owner. */
+  deliver(msg) {
+    if (!this.liveness.pong(msg.type)) this.host.dispatch(msg);
   }
   /** Watchdog for a socket that opened but never got its session confirmed. */
   armEstablish() {
@@ -49404,34 +49472,12 @@ var SessionLink = class {
     this.retry.cancel();
   }
   closed(code, reason) {
-    this.stopHeartbeat();
+    this.liveness.stop();
     this.clearEstablish();
     this.retry.clearStability();
     this.socket = null;
     this.route = null;
     this.host.closed(code, reason, this.intentional);
-  }
-  startHeartbeat() {
-    this.stopHeartbeat();
-    this.lastHeartbeatAt = Date.now();
-    this.heartbeatTimer = setInterval(() => {
-      const socket = this.socket;
-      if (!socket || socket.readyState !== SOCKET_OPEN) return;
-      this.host.tick?.();
-      if (!socket.ping) return;
-      if (Date.now() - this.lastHeartbeatAt > HEARTBEAT_DEAD_MS) {
-        this.terminate();
-        return;
-      }
-      try {
-        socket.ping();
-      } catch {
-      }
-    }, HEARTBEAT_INTERVAL_MS);
-  }
-  stopHeartbeat() {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    this.heartbeatTimer = null;
   }
 };
 
@@ -49896,6 +49942,297 @@ var ConversationIdentity = class {
   }
 };
 
+// ../packages/client/session/core-base.ts
+var CoreBase = class {
+  constructor(host, socket, conversationId, log, heartbeat) {
+    this.host = host;
+    this.identity = new ConversationIdentity(conversationId, log);
+    this.link = new SessionLink(socket, this.linkHost(), heartbeat);
+    this.desk = new SubmissionDesk({
+      emit: (update) => host.desk.emit(update),
+      keep: (id, text3, drafts) => host.desk.keep(id, text3, drafts),
+      resubmit: (text3, id, original) => host.desk.resubmit(text3, id, original),
+      closed: () => host.desk.closed(),
+      ready: () => host.desk.ready(),
+      transmit: (frame) => this.link.transmit(frame),
+      send: (frame) => void this.send(frame),
+      refusing: () => !!this.identity.hold || !!this.handoffWait,
+      holdFor: () => this.identity.holdFor(this.link.intentional)
+    });
+  }
+  host;
+  link;
+  desk;
+  identity;
+  /** A refusal the server says would repeat (`session:error` retry:false, a
+   *  chat taken by another window): held until an explicit connect or retry. */
+  heldRefusal = null;
+  /** A rebind waits for the server to hand off the session's queue. */
+  handoffWait;
+  reconnectAfterHandoff = false;
+  /** The server session the last confirmed socket belonged to (a create names it). */
+  authenticatedSessionId;
+  /** A frame for the server; refused while the identity is on hold (except a resume). */
+  send(frame) {
+    if (this.identity.hold && frame.type !== "session:resume") return false;
+    return this.link.send(frame);
+  }
+  /** A raw frame; on hold only the session start and end go out. */
+  sendRaw(frame) {
+    if (this.identity.hold && !["session:create", "session:resume", "session:end"].includes(String(frame.type))) return;
+    if (this.link.open) this.link.socket?.send(JSON.stringify(frame));
+  }
+  connect() {
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true;
+      return;
+    }
+    if (this.host.disposed()) return;
+    this.link.cancelReconnect();
+    if (this.link.socket) this.host.disconnect({});
+    this.link.connect(this.host.endpoint());
+  }
+  /** Every connect the core starts itself goes through the host's entry, if it has one. */
+  redial() {
+    if (this.host.connect) this.host.connect();
+    else this.connect();
+  }
+  /** Manual reconnect: a live session first hands off its queue, then the replacement opens. */
+  reconnect() {
+    if (this.host.disposed()) return;
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true;
+      return;
+    }
+    if (this.link.open) {
+      this.reconnectAfterHandoff = true;
+      this.disconnectForRebind();
+      return;
+    }
+    this.redial();
+  }
+  /** End the session, handing its queued messages to the next one first. */
+  disconnectForRebind() {
+    if (this.handoffWait) return;
+    this.link.intentional = true;
+    this.host.rebinding();
+    this.link.cancelReconnect();
+    const socket = this.link.socket;
+    if (!socket || !this.link.open) {
+      this.desk.handoff.end([], false);
+      this.host.disconnect({ endSession: true });
+      return;
+    }
+    const finish = (transferable, acknowledged = false) => {
+      if (!this.handoffWait) return;
+      this.handoffWait = void 0;
+      this.desk.handoff.end(transferable ?? [], transferable !== void 0);
+      this.host.disconnect({ endSession: true, linger: false, acknowledged });
+      const reconnect = this.reconnectAfterHandoff;
+      this.reconnectAfterHandoff = false;
+      if (reconnect) this.redial();
+    };
+    this.handoffWait = { sessionId: this.host.sessionId(), finish };
+    try {
+      socket.send(JSON.stringify({ type: "session:end", handoff: true }));
+    } catch {
+      finish();
+    }
+  }
+  /** Explicit user choice: bind this tab to a new conversation. */
+  chooseNewConversation() {
+    if (!this.identity.startNew()) return;
+    this.host.leavingConversation();
+    this.heldRefusal = null;
+    this.host.closeChoice();
+    this.link.establishFailures = 0;
+    this.link.attempt = 0;
+    this.link.cancelReconnect();
+    const socket = this.link.socket;
+    if (socket && this.link.open) this.host.start(socket);
+    else this.reconnectNow();
+  }
+  /** Explicit user choice: resume the stored conversation again. */
+  retryStoredConversation() {
+    this.identity.retry();
+    this.host.closeChoice();
+    this.link.establishFailures = 0;
+    this.link.attempt = 0;
+    this.reconnectNow();
+  }
+  reconnectNow() {
+    if (this.link.intentional) return;
+    this.heldRefusal = null;
+    this.link.cancelReconnect();
+    if (this.link.socket) this.link.terminate();
+    else this.redial();
+  }
+  /** The socket closed without this side asking. A chat taken by another
+   *  window is not taken back by itself: the two windows would evict each
+   *  other without end. It waits for the user's Retry, as any held refusal. */
+  closedByPeer(code, reason) {
+    if (code === SESSION_TAKEN_CLOSE_CODE) this.heldRefusal = SESSION_TAKEN_NOTICE;
+    this.host.peerClosed(code, reason);
+    this.link.scheduleReconnect();
+  }
+  offer(reason) {
+    if (this.identity.offer(reason)) this.host.offerChoice(reason);
+  }
+  /** Whether the next reconnect waits for the user instead of being scheduled. */
+  held() {
+    if (this.heldRefusal !== null) {
+      this.host.showHeld(this.heldRefusal);
+      return true;
+    }
+    if (!this.identity.parked) return false;
+    this.host.showParked(this.identity.hold !== null);
+    return true;
+  }
+  linkHost() {
+    const host = this.host;
+    return {
+      get label() {
+        return host.label;
+      },
+      connecting: () => {
+        this.heldRefusal = null;
+        host.connecting();
+      },
+      unreachable: (error) => host.socketError(error),
+      opened: (socket) => host.opened(socket),
+      dispatch: (frame) => host.dispatch(frame),
+      // The close that follows an error owns the reconnect.
+      failed: (error) => host.socketError(error),
+      closed: (code, reason, intentional) => {
+        host.socketClosed();
+        if (this.handoffWait) return this.handoffWait.finish();
+        if (intentional) return host.disconnected();
+        const terminal = host.terminal?.(code);
+        if (terminal) {
+          this.heldRefusal = terminal;
+          return host.showHeld(terminal, code);
+        }
+        this.closedByPeer(code, reason);
+      },
+      established: () => host.authenticated(),
+      holds: () => this.held(),
+      retrying: (plan) => host.retrying(plan),
+      redial: () => {
+        if (host.mayRedial()) this.redial();
+      },
+      // Failures while RESUMING keep the stored id and only offer a fresh conversation.
+      establishTimedOut: (failures) => {
+        if (this.identity.establishTimedOut(failures)) this.offer("establish");
+      },
+      tick: () => host.tick?.()
+    };
+  }
+};
+
+// ../packages/client/session/core.ts
+var DEFERRED_LIMIT = 256;
+var SessionCore = class extends CoreBase {
+  /** History frames stamped with an identity revision the tab has not adopted yet. */
+  deferred = [];
+  /** The protocol frames the core owns. Returns the frame for the host, or
+   *  undefined when it was consumed here. */
+  receive(frame) {
+    const msg = frame;
+    if (msg.type === "session:handoff") {
+      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable, true);
+      return void 0;
+    }
+    if (msg.type === "session:closed") {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(void 0, true);
+      return void 0;
+    }
+    if (msg.type === "session:closing") return void 0;
+    if (msg.type === "session:submission") frame = this.desk.receipt(msg);
+    if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
+      if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
+      this.identity.pendingNewConversation = false;
+      this.notFound();
+      return void 0;
+    }
+    return frame;
+  }
+  /** A history frame stamped with an identity revision: true when it must wait
+   *  (a newer identity) or be dropped (another session or conversation). */
+  holdsHistory(frame) {
+    if (frame.revision === void 0) return false;
+    const revision2 = frame.revision;
+    if (frame.sessionId !== this.host.sessionId() || !Number.isSafeInteger(revision2) || revision2 < 1) return true;
+    const current2 = this.identity.stamp;
+    if (!current2 || current2.sessionId !== frame.sessionId || revision2 > current2.revision) {
+      this.deferred.push(frame);
+      if (this.deferred.length > DEFERRED_LIMIT) this.deferred.shift();
+      return true;
+    }
+    return revision2 !== current2.revision || frame.conversationId !== this.identity.conversationId;
+  }
+  /** After an identity announcement: the history that waited for it, in order. */
+  releaseHistory(dispatch) {
+    const deferred = this.deferred;
+    this.deferred = [];
+    for (const frame of deferred) dispatch(frame);
+  }
+  /** The confirmed session is the one the last confirmed socket had (a reattach). */
+  sameSession() {
+    const sessionId = this.host.sessionId();
+    return sessionId !== void 0 && sessionId === this.authenticatedSessionId;
+  }
+  /** The session is confirmed: re-send what an earlier socket of the same
+   *  session may have lost, then (after `before`) what waited. */
+  reattached(before) {
+    this.desk.reattach(this.sameSession());
+    this.authenticatedSessionId = this.host.sessionId();
+    before?.();
+    this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
+  }
+  /** session:exit: one fast resumed exit too many parks the reconnect loop and
+   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
+  exited() {
+    if (!this.identity.exited()) return;
+    this.link.cancelReconnect();
+    this.offer("rapid-exit");
+  }
+  /** A session:created that resumed (or freshly created) as requested. */
+  confirmed() {
+    if (this.identity.confirmed().startedNew) this.host.conversationReset("started-new");
+    this.host.closeChoice();
+  }
+  /** The server reported conversation `id` for this tab's live session. Returns
+   *  whether the tab adopted it. Stale and repeated announcements change nothing. */
+  adopt(id, revision2, sessionId) {
+    const outcome = this.identity.announce(id, { revision: revision2, sessionId }, this.host.sessionId());
+    if (outcome.kind === "stale") return false;
+    if (outcome.kind === "repeated") {
+      this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
+      return false;
+    }
+    if (outcome.kind === "held") {
+      try {
+        this.host.detached(id);
+      } catch {
+      }
+      return false;
+    }
+    if (outcome.changed) this.host.conversationReset("changed");
+    this.host.adopted(id);
+    if (outcome.ack) this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
+    return true;
+  }
+  /** The server could not find the stored conversation. The stored id is kept
+   *  (a recreated container may miss its volume; a later resume can succeed). */
+  notFound() {
+    this.identity.notFound();
+    this.host.conversationReset("not-found");
+    this.link.clearEstablish();
+    this.link.cancelReconnect();
+    this.host.showNotFound();
+  }
+};
+
 // ../packages/client/session/history.ts
 function historyStart(cursor, proveFirst = false) {
   return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
@@ -49966,10 +50303,127 @@ function sessionStartFrame(start) {
   };
 }
 
+// ../packages/client/session/config-handshake.ts
+var ConfigHandshake = class {
+  constructor(host) {
+    this.host = host;
+  }
+  host;
+  /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
+  failed = false;
+  wait = null;
+  /** The fields a session start carries about the upload. */
+  fields() {
+    return { codexHookProtocol: 1, hookSyncFailed: this.failed };
+  }
+  /** Upload now and answer the server when both the upload and its request are in. */
+  await(sock) {
+    const wait2 = { sock };
+    this.wait = wait2;
+    void this.host.prepare().catch(() => false).then((ready) => {
+      if (this.wait !== wait2) return;
+      this.synced(ready);
+      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      this.answer();
+    });
+  }
+  /** An upload finished; sending never waits for it. */
+  synced(ready) {
+    if (this.failed === !ready) return;
+    this.failed = !ready;
+    this.host.changed();
+  }
+  /** `session:config-request` or `session:created`: true when the frame was the handshake's alone. */
+  receive(msg) {
+    if (msg.type !== "session:config-request" && msg.type !== "session:created") return false;
+    const socket = this.host.socket();
+    const request = msg.type === "session:config-request";
+    if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
+    const wait2 = this.wait;
+    if (wait2 && wait2.sock === socket && (request || msg.cliPending)) {
+      wait2.held = true;
+      if (request) wait2.attachId = msg.attachId;
+      this.answer();
+    } else if (!request && !msg.reattached) this.wait = null;
+    return request;
+  }
+  answer() {
+    const wait2 = this.wait;
+    if (!wait2?.held || !wait2.result) return;
+    this.wait = null;
+    if (!this.host.current(wait2.sock)) return;
+    this.host.send({ type: "session:config-ready", attachId: wait2.attachId, ...wait2.result });
+  }
+};
+
+// src/main/ws/resume-notice.ts
+init_toast_window();
+var NEW = "Start new conversation";
+var RETRY = "Retry";
+var owner = (tabId) => tabConditionOwner(tabId, "resume");
+function offerResumeChoice(tabId, reason, choose) {
+  const message = reason === "rapid-exit" ? "Resuming this conversation keeps failing. The tab stays linked to it; reconnect is paused until you choose." : "Still trying to resume this conversation after a server restart. The tab stays linked to it.";
+  let shown;
+  try {
+    shown = showOwnedNotice(owner(tabId), "warning", message, reason === "establish" ? [NEW] : [NEW, RETRY]);
+  } catch {
+    shown = void 0;
+  }
+  void Promise.resolve(shown).then(
+    (choice) => {
+      if (choice === NEW) choose.startNew();
+      else if (choice === RETRY) choose.retry();
+    },
+    () => {
+    }
+  );
+}
+function closeResumeChoice(tabId) {
+  closeOwnedNotices(owner(tabId));
+}
+
+// src/main/ws/reconnect-resync.ts
+var RECONNECT_RELOAD_GRACE_MS = 3e4;
+var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
+var ReconnectResync = class {
+  constructor(now = Date.now) {
+    this.now = now;
+  }
+  now;
+  /** True once the socket has opened: a later open is a reconnect. */
+  openedBefore = false;
+  lastOpenAt = 0;
+  lastResyncAt = 0;
+  /** The socket opened. True when the webview should resync now. */
+  opened() {
+    const now = this.now();
+    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
+    this.lastOpenAt = now;
+    const isReconnect = this.openedBefore;
+    this.openedBefore = true;
+    if (!isReconnect || sinceLastOpen <= RECONNECT_RELOAD_GRACE_MS || now - this.lastResyncAt <= RECONNECT_RELOAD_DEBOUNCE_MS)
+      return false;
+    this.lastResyncAt = now;
+    return true;
+  }
+};
+
+// src/main/ws/session-start-fields.ts
+var import_path2 = __toESM(require("path"), 1);
+function hostStartFields(basePrompt, externalTools, host) {
+  const cacheDir = process.env.KAMIN_CACHE_DIR;
+  const transcriptMirrorDir = cacheDir ? import_path2.default.join(cacheDir, "transcripts") : void 0;
+  return {
+    ...basePrompt ? { basePrompt } : {},
+    ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
+    ...externalTools.length > 0 ? { externalTools } : {},
+    ...host ? { host } : {}
+  };
+}
+
 // src/main/ws/connection-manager.ts
 init_host_compat();
 var import_node_crypto15 = require("node:crypto");
-var import_path9 = __toESM(require("path"), 1);
 
 // node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -50448,7 +50902,7 @@ function recordRendererSample(raw, now = Date.now()) {
   }
   emit(record2);
 }
-function installIncidentDiagnostics(logDir, subscribe2) {
+function installIncidentDiagnostics(logDir, subscribe) {
   if (installed) return;
   installed = true;
   dropMarked = false;
@@ -50461,7 +50915,7 @@ function installIncidentDiagnostics(logDir, subscribe2) {
     });
   } catch {
   }
-  subscribe2((sample) => recordRendererSample(sample));
+  subscribe((sample) => recordRendererSample(sample));
 }
 
 // src/shared/chat-stored-entries.ts
@@ -51096,7 +51550,7 @@ function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = AN
 
 // src/main/sync/sync-client.ts
 var import_fs5 = __toESM(require("fs"), 1);
-var import_path5 = __toESM(require("path"), 1);
+var import_path6 = __toESM(require("path"), 1);
 var import_os4 = __toESM(require("os"), 1);
 
 // src/main/sync/sync-publication.ts
@@ -51306,7 +51760,7 @@ function annotateWithClientPath(content, absClientPath) {
     absClientPath,
     "```",
     "",
-    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
+    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path6.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
     ""
   ].join("\n");
   return content + footer;
@@ -51317,7 +51771,7 @@ async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = k
     if (entry.isDirectory()) {
       const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
       for (const cand of candidates) {
-        const mdPath = import_path5.default.join(full, cand);
+        const mdPath = import_path6.default.join(full, cand);
         try {
           const stat2 = await import_fs5.default.promises.stat(mdPath);
           if (!stat2.isFile() || stat2.size > 1e5) break;
@@ -51338,7 +51792,7 @@ async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = k
         if (stat2.size > 1e5) return;
         const raw = await componentText(full, stat2);
         if (raw === void 0) return;
-        const relative = import_path5.default.relative(baseDir, full).split(import_path5.default.sep).join("/");
+        const relative = import_path6.default.relative(baseDir, full).split(import_path6.default.sep).join("/");
         result[relative] = annotateWithClientPath(raw, full);
         componentSources[prefix + relative] = full;
       } catch (error) {
@@ -51358,19 +51812,19 @@ async function safeReadFile(filePath) {
   }
 }
 async function userData(budget) {
-  const claudeDir = import_path5.default.join(import_os4.default.homedir(), ".claude");
+  const claudeDir = import_path6.default.join(import_os4.default.homedir(), ".claude");
   const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const localSkills = readEntrypointMd(import_path6.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
   const [skills, agents, commands8, plugins, settings2, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
-    readEntrypointMd(import_path5.default.join(claudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(claudeDir, "commands"), "commands", componentSources),
+    readEntrypointMd(import_path6.default.join(claudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path6.default.join(claudeDir, "commands"), "commands", componentSources),
     buildPluginSnapshots(void 0, budget, localSkills),
-    safeReadFile(import_path5.default.join(claudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(claudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(claudeDir, "AGENTS.md")),
+    safeReadFile(import_path6.default.join(claudeDir, "settings.json")),
+    safeReadFile(import_path6.default.join(claudeDir, "CLAUDE.md")),
+    safeReadFile(import_path6.default.join(claudeDir, "AGENTS.md")),
     scopedToolHookPlugins(),
-    readEntrypointMd(import_path5.default.join(claudeDir, "rules"), "commands")
+    readEntrypointMd(import_path6.default.join(claudeDir, "rules"), "commands")
   ]);
   return {
     skills,
@@ -51386,9 +51840,9 @@ async function userData(budget) {
   };
 }
 async function projectData(projectPath, budget) {
-  const dotClaudeDir = import_path5.default.join(projectPath, ".claude");
+  const dotClaudeDir = import_path6.default.join(projectPath, ".claude");
   const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const localSkills = readEntrypointMd(import_path6.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
   const [
     skills,
     rules,
@@ -51404,16 +51858,16 @@ async function projectData(projectPath, budget) {
     plugins
   ] = await Promise.all([
     localSkills,
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "rules"), "commands"),
+    readEntrypointMd(import_path6.default.join(dotClaudeDir, "rules"), "commands"),
     // rules: flat .md, treat like commands
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "commands"), "commands", componentSources),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(projectPath, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(projectPath, ".claude.json")),
-    safeReadFile(import_path5.default.join(projectPath, "AGENTS.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "AGENTS.md")),
+    readEntrypointMd(import_path6.default.join(dotClaudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path6.default.join(dotClaudeDir, "commands"), "commands", componentSources),
+    safeReadFile(import_path6.default.join(dotClaudeDir, "settings.json")),
+    safeReadFile(import_path6.default.join(projectPath, "CLAUDE.md")),
+    safeReadFile(import_path6.default.join(dotClaudeDir, "CLAUDE.md")),
+    safeReadFile(import_path6.default.join(projectPath, ".claude.json")),
+    safeReadFile(import_path6.default.join(projectPath, "AGENTS.md")),
+    safeReadFile(import_path6.default.join(dotClaudeDir, "AGENTS.md")),
     scopedToolHookPlugins(projectPath),
     buildPluginSnapshots(projectPath, budget, localSkills)
   ]);
@@ -51481,12 +51935,12 @@ function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(ent
 
 // src/main/ws/chat-history-mirror.ts
 var import_fs7 = __toESM(require("fs"), 1);
-var import_path7 = __toESM(require("path"), 1);
+var import_path8 = __toESM(require("path"), 1);
 
 // src/main/ws/transcript-mirror.ts
 var import_fs6 = require("fs");
 var import_promises6 = __toESM(require("fs/promises"), 1);
-var import_path6 = __toESM(require("path"), 1);
+var import_path7 = __toESM(require("path"), 1);
 
 // src/main/ws/mirror-tail.ts
 var import_promises5 = __toESM(require("fs/promises"), 1);
@@ -51575,8 +52029,8 @@ var TranscriptMirror = class {
   state = "ok";
   error;
   constructor(dir, conversationId, options = {}) {
-    this.file = import_path6.default.join(dir, `${conversationId}.jsonl`);
-    this.sidecar = import_path6.default.join(dir, `${conversationId}.cursor.json`);
+    this.file = import_path7.default.join(dir, `${conversationId}.jsonl`);
+    this.sidecar = import_path7.default.join(dir, `${conversationId}.cursor.json`);
     this.maxPendingBytes = options.maxPendingBytes ?? MAX_PENDING_BYTES;
   }
   /** `behind`: writes stopped at the cursor because the disk fell behind;
@@ -51589,7 +52043,7 @@ var TranscriptMirror = class {
     if (this.state === "failed") return;
     this.state = state;
     this.error = error instanceof Error ? error.message : String(error);
-    console.warn(`[transcript-mirror] ${import_path6.default.basename(this.file)} ${state}: ${this.error}`);
+    console.warn(`[transcript-mirror] ${import_path7.default.basename(this.file)} ${state}: ${this.error}`);
     if (state === "failed") {
       this.stream?.destroy();
       this.stream = null;
@@ -51928,7 +52382,7 @@ function ensureMirror() {
   const dir = process.env.KAMIN_CACHE_DIR;
   if (!dir || !this.conversationId || this.mirror || this.identityHold) return;
   try {
-    const root = import_path7.default.join(dir, "transcripts");
+    const root = import_path8.default.join(dir, "transcripts");
     import_fs7.default.mkdirSync(root, { recursive: true });
     this.mirror = new TranscriptMirror(root, this.conversationId);
   } catch {
@@ -53013,6 +53467,30 @@ var ClientCommands = class {
 };
 
 // src/main/ws/connection-state.ts
+function nextState(prev, state, identityHeld, intentional) {
+  if (identityHeld && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
+  const refusal = stickyRefusal(prev.refusal, state, intentional);
+  if (refusal !== state.refusal) state = { ...state, refusal };
+  if (state.inputBytes === void 0 && prev.inputBytes !== void 0) state = { ...state, inputBytes: prev.inputBytes };
+  return state;
+}
+function peerClosedState(code, reason, prev) {
+  return {
+    status: "disconnected",
+    error: reason ? `Connection closed (code ${code})` : void 0,
+    closeCode: code,
+    transportFailure: code === 1006 ? prev.transportFailure : void 0
+  };
+}
+function retryingState2({ delay, attempt, at }, prev) {
+  return {
+    status: "connecting",
+    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
+    nextRetryAt: at,
+    retryAttempt: attempt,
+    transportFailure: prev.transportFailure
+  };
+}
 function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision2, workspaceSyncFailed = false) {
   return {
     status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
@@ -53880,8 +54358,8 @@ var import_node_path47 = __toESM(require("node:path"), 1);
 function reservationBytes() {
   return EXECUTOR_LIMITS.resultBytes + 4096;
 }
-function receiptKey(owner, id) {
-  return (0, import_node_crypto12.createHash)("sha256").update(JSON.stringify([owner, id])).digest("hex");
+function receiptKey(owner2, id) {
+  return (0, import_node_crypto12.createHash)("sha256").update(JSON.stringify([owner2, id])).digest("hex");
 }
 async function readReceipt(directory, key2, identity2) {
   const name = key2 + ".json";
@@ -53921,10 +54399,10 @@ var ReceiptIndex = class {
     const record2 = this.records.get(key2);
     return record2 && JSON.parse(record2.json);
   }
-  pending(owner) {
+  pending(owner2) {
     const pending5 = [];
     for (const record2 of this.records.values()) {
-      if (record2.owner === owner && record2.state !== "running") pending5.push(JSON.parse(record2.json));
+      if (record2.owner === owner2 && record2.state !== "running") pending5.push(JSON.parse(record2.json));
     }
     return pending5;
   }
@@ -54073,16 +54551,16 @@ var McpExecutorJournal = class {
     if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
     return void 0;
   }
-  status(owner, requestId) {
+  status(owner2, requestId) {
     return this.run(async () => {
-      const key2 = receiptKey(owner, requestId);
+      const key2 = receiptKey(owner2, requestId);
       if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
       return await this.lookup(key2) ?? { state: "indeterminate" };
     });
   }
-  claim(owner, requestId) {
+  claim(owner2, requestId) {
     return this.run(async () => {
-      const key2 = receiptKey(owner, requestId);
+      const key2 = receiptKey(owner2, requestId);
       const existing = await this.lookup(key2);
       if (existing) return existing;
       const reservation = reservationBytes();
@@ -54097,7 +54575,7 @@ var McpExecutorJournal = class {
       }
       const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
       if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
-      const entry = { owner, requestId, state: "running" };
+      const entry = { owner: owner2, requestId, state: "running" };
       if (!await this.persist(key2, entry, true)) {
         this.unreadable.add(key2);
         return await this.lookup(key2) ?? { state: "indeterminate" };
@@ -54106,54 +54584,54 @@ var McpExecutorJournal = class {
       return { state: "new" };
     });
   }
-  attachCancellation(owner, id, cancel) {
-    this.active.set(receiptKey(owner, id), cancel);
+  attachCancellation(owner2, id, cancel) {
+    this.active.set(receiptKey(owner2, id), cancel);
   }
-  cancel(owner, id) {
-    this.active.get(receiptKey(owner, id))?.();
+  cancel(owner2, id) {
+    this.active.get(receiptKey(owner2, id))?.();
   }
-  abandon(owner, id) {
-    this.active.delete(receiptKey(owner, id));
+  abandon(owner2, id) {
+    this.active.delete(receiptKey(owner2, id));
   }
-  async saveOutcome(key2, owner, requestId, outcome) {
-    const entry = { owner, requestId, state: "completed", outcome };
+  async saveOutcome(key2, owner2, requestId, outcome) {
+    const entry = { owner: owner2, requestId, state: "completed", outcome };
     await this.persist(key2, entry);
     this.unsaved.delete(key2);
     this.active.delete(key2);
     return outcome;
   }
-  complete(owner, outcome) {
+  complete(owner2, outcome) {
     return this.run(async () => {
-      const key2 = receiptKey(owner, outcome.requestId);
+      const key2 = receiptKey(owner2, outcome.requestId);
       const entry = this.entries.get(key2);
       if (!entry) throw new Error("MCP executor result has no admission receipt");
       if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
       if (entry.state === "completed") return entry.outcome;
-      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner, executorId: this.identity });
+      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity });
       this.unsaved.set(key2, saved);
-      return this.saveOutcome(key2, owner, outcome.requestId, saved);
+      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
     });
   }
-  acknowledge(owner, id) {
+  acknowledge(owner2, id) {
     return this.run(async () => {
-      const key2 = receiptKey(owner, id);
+      const key2 = receiptKey(owner2, id);
       if (this.entries.state(key2) !== "completed") return;
-      const entry = { owner, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
+      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
       await this.persist(key2, entry);
     });
   }
-  pending(owner) {
+  pending(owner2) {
     return this.run(async () => {
       await this.retryReads();
       for (const [key2, outcome] of this.unsaved) {
-        if (outcome.taskOwner === owner) await this.saveOutcome(key2, owner, outcome.requestId, outcome);
+        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
       }
-      return this.entries.pending(owner);
+      return this.entries.pending(owner2);
     });
   }
-  forget(owner, id) {
+  forget(owner2, id) {
     return this.run(async () => {
-      const key2 = receiptKey(owner, id);
+      const key2 = receiptKey(owner2, id);
       if (this.entries.state(key2) !== "acknowledged") return;
       await import_node_fs40.promises.unlink(import_node_path48.default.join(this.directory, key2 + ".json")).catch((error) => {
         if (error.code !== "ENOENT") throw error;
@@ -54375,11 +54853,11 @@ var McpTaskExecutor = class {
   id() {
     return this.journal.id();
   }
-  cancel(owner, id) {
-    this.journal.cancel(owner, id);
+  cancel(owner2, id) {
+    this.journal.cancel(owner2, id);
   }
-  attachCancellation(owner, id, cancel) {
-    this.journal.attachCancellation(owner, id, cancel);
+  attachCancellation(owner2, id, cancel) {
+    this.journal.attachCancellation(owner2, id, cancel);
   }
   deliver(outcome, transport) {
     const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
@@ -54449,15 +54927,15 @@ var McpTaskExecutor = class {
     if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
     return this.journal.complete(outcome.taskOwner, outcome);
   }
-  async acknowledge(msg, owner) {
-    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner && msg.executorId === await this.id()) {
+  async acknowledge(msg, owner2) {
+    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
       await this.journal.acknowledge(msg.taskOwner, msg.requestId);
       return true;
     }
     return false;
   }
-  async release(msg, owner) {
-    if (msg.taskOwner === owner && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
+  async release(msg, owner2) {
+    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
   }
 };
 
@@ -54612,6 +55090,15 @@ function sessionHelp(commands8) {
 // src/main/ws/session-help-snapshots.ts
 var SessionHelpSnapshots = class {
   cards = /* @__PURE__ */ new Map();
+  /** A read `/help` receipt without its card: resolve the card, then hand the
+   *  receipt with it to `redispatch`. True when the receipt waits for it. */
+  intercept(msg, info, read3, redispatch) {
+    const receipt = msg;
+    if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
+    if (receipt.state !== "read" || receipt.localResponseTitle) return false;
+    void this.resolve(receipt, info(receipt.localResponseEngine), read3).then(redispatch);
+    return true;
+  }
   resolve(receipt, info, read3) {
     const previous = this.cards.get(receipt.id);
     if (previous) return previous;
@@ -55557,8 +56044,6 @@ function socketError(err) {
 
 // src/main/ws/connection-manager.ts
 var MIRROR_PAINT_RECORDS2 = 200;
-var RECONNECT_RELOAD_GRACE_MS = 3e4;
-var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
 var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0;
 var lastConnectionAuthoritySequence = 0;
@@ -55571,32 +56056,23 @@ var ConnectionManager = class _ConnectionManager {
   disposed = false;
   helpSnapshots = new SessionHelpSnapshots();
   restores = new RefusalRestores();
-  /** The session socket, its watchdogs and its reconnect (@kamin/bridge-client). */
-  link = new SessionLink(sessionSocket, this.linkHost());
-  /** One user message from send to its final receipt (@kamin/bridge-client). */
-  desk = new SubmissionDesk({
-    emit: (update) => this.window.webContents.send("session:submission", this.tabId, update),
-    keep: (id, text3, drafts) => this.restores.note(
-      id,
-      drafts.map((draft) => draftOf(draft)).find(Boolean) ?? { draft: { text: text3, attachments: [] }, unrestored: [] }
-    ),
-    transmit: (frame) => this.link.transmit(frame),
-    send: (frame) => this.send(frame),
-    resubmit: (text3, id, original) => void this.submitText(text3, id, original),
-    closed: () => this.disposed,
-    refusing: () => !!this.identity.hold || !!this.handoffWait,
-    ready: () => this.state.status === "authenticated" && this.ws?.readyState === wrapper_default.OPEN,
-    holdFor: () => this.identity.holdFor(this.link.intentional)
-  });
-  /** The conversation this tab is bound to and the rules that keep it (@kamin/bridge-client). */
-  identity;
-  /** The server session the last authenticated socket belonged to. */
-  authenticatedSessionId;
+  /** The session protocol: link, desk, conversation identity, held refusals (@kamin/bridge-client). */
+  core;
+  get link() {
+    return this.core.link;
+  }
+  get desk() {
+    return this.core.desk;
+  }
+  get identity() {
+    return this.core.identity;
+  }
+  get handoffWait() {
+    return this.core.handoffWait;
+  }
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
   drawnRelay = new TerminalDrawnRelay((total) => this.send({ type: "session:drawn", total }));
-  handoffWait;
-  reconnectAfterHandoff = false;
   // Keep server ids intact across replay. Tab metadata can change between requests.
   static lastTree = null;
   static enrichTree = null;
@@ -55662,7 +56138,17 @@ var ConnectionManager = class _ConnectionManager {
   /** Orders every state publication for this tab across async WS callbacks. */
   stateRevision = 0;
   prepareHookSnapshot;
-  hookSyncFailed = false;
+  /** The hook upload of a session start (@kamin/bridge-client). */
+  hooks = new ConfigHandshake({
+    prepare: () => this.prepareHookSnapshot(),
+    changed: () => {
+      this.stateRevision++;
+      this.publishState();
+    },
+    socket: () => this.ws,
+    current: (sock) => this.ws === sock && sock.readyState === wrapper_default.OPEN,
+    send: (frame) => this.sendRaw(frame)
+  });
   config;
   window;
   executorAnnouncement;
@@ -55686,33 +56172,7 @@ var ConnectionManager = class _ConnectionManager {
   set identityHold(value2) {
     this.identity.hold = value2;
   }
-  get resumeParked() {
-    return this.identity.parked;
-  }
-  set resumeParked(value2) {
-    this.identity.parked = value2;
-  }
-  /** A refusal the server says would repeat (`session:error` retry:false):
-   *  every automatic retry started one more session that was refused the
-   *  same way and replaced the reason with "Reconnecting...". Held until an
-   *  explicit connect or retry. */
-  heldRefusal = null;
-  // True once the socket has opened at least once. A SECOND+ open is a
-  // reconnect (server/container restart, network blip): we send `bridge:reconnected`
-  // so the webview cleanly RE-SUBSCRIBES its event handlers (bridge-shim bumps a
-  // signal → useBridgeListeners re-runs) and re-pulls missed entries — the subs
-  // can otherwise go stale and silently swallow streaming+JSONL. NB: the webview
-  // no longer reloads the iframe on this — it re-subscribes in place
-  // (fix_webview_subs_drop_on_reconnect / bridge-shim `bridge:reconnected`).
-  hasOpenedBefore = false;
-  // Timestamp of the previous ws 'open'. A re-open that follows the previous one
-  // quickly is STARTUP CHURN (initial connect retry / early re-resolve), not a
-  // real mid-session reconnect. Resyncing then would land on the user's first
-  // turn, so we only resync when the socket had been up for a while — a genuine
-  // long-lived session that dropped and came back.
-  lastOpenAt = 0;
-  // Last bridge:reconnected timestamp for the webview resubscribe debounce.
-  lastReloadAt = 0;
+  resync = new ReconnectResync();
   recentMcpCalls = /* @__PURE__ */ new Map();
   todos = new SessionTodos();
   mcpSessionId = null;
@@ -55905,7 +56365,7 @@ var ConnectionManager = class _ConnectionManager {
       }
     );
     if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
-    this.identity = new ConversationIdentity(conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
+    this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice();
       _ConnectionManager.onSessionIdle?.(this.tabId, rawTitle);
@@ -56011,74 +56471,89 @@ var ConnectionManager = class _ConnectionManager {
    * with auth token (or session:resume when we have a previous conversationId).
    */
   connect() {
-    if (this.handoffWait) {
-      this.reconnectAfterHandoff = true;
-      return;
-    }
-    if (this.disposed) return;
-    this.link.cancelReconnect();
-    if (this.ws) this.disconnect();
-    this.link.connect(sessionEndpoint(this.config.serverUrl));
+    this.core.connect();
   }
-  /** This tab's side of the session link. */
-  linkHost() {
+  /** This tab's side of the session protocol: how its states, notices and records show. */
+  coreHost() {
     const manager = this;
+    const reset = () => {
+      if (this.mirror) void this.mirror.close();
+      this.mirror = null;
+      this.mirrorHead = null;
+    };
     return {
       get label() {
         return `tab ${manager.tabId}`;
       },
-      connecting: () => {
-        this.heldRefusal = null;
-        this.setState({ status: "connecting", transportFailure: this.state.transportFailure });
-      },
-      unreachable: (error) => this.setState(socketError(error)),
+      endpoint: () => sessionEndpoint(this.config.serverUrl),
+      connect: () => this.connect(),
+      disposed: () => this.disposed,
+      sessionId: () => this.state.sessionId,
+      authenticated: () => this.state.status === "authenticated",
+      connecting: () => this.setState({ status: "connecting", transportFailure: this.state.transportFailure }),
+      socketError: (error) => this.setState(socketError(error)),
       opened: (sock) => (attachElicitationRelay(sock, this.tabId), this.socketOpened(sock)),
+      start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      // The close that follows an error owns the reconnect.
-      failed: (error) => this.setState(socketError(error)),
-      closed: (code, reason, intentional) => {
-        this.download.dispose();
-        if (this.handoffWait) {
-          this.handoffWait.finish();
+      socketClosed: () => this.download.dispose(),
+      disconnected: () => this.setState({ status: "disconnected" }),
+      peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
+      retrying: (plan) => this.setState(retryingState2(plan, this.state)),
+      mayRedial: () => !!this.config.token,
+      tick: () => this.announceExecutor(),
+      showHeld: (error) => this.setState({ status: "error", error }),
+      showParked: (identityHeld) => this.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
+      showNotFound: () => this.setState({ status: "error", resumeNotFound: true, error: RESUME_NOT_FOUND }),
+      // An explicit way out instead of silently rebinding the tab (resume-notice.ts).
+      offerChoice: (reason) => offerResumeChoice(this.tabId, reason, {
+        startNew: () => this.chooseNewConversation(),
+        retry: () => this.retryStoredConversation()
+      }),
+      closeChoice: () => closeResumeChoice(this.tabId),
+      leavingConversation: () => {
+        this.unsentEffort = void 0;
+        this.unsentPick = null;
+      },
+      conversationReset: (kind) => {
+        reset();
+        if (kind === "not-found") return;
+        this.todos = this.todos.nextSession();
+        if (kind === "started-new") {
+          _ConnectionManager.onConversationId?.(this.tabId, null);
+          this.window.webContents.send("jsonl-status", this.tabId, { status: "searching", compacted: true });
+          this.window.webContents.send("bridge:console-reset", this.tabId);
           return;
         }
-        if (!intentional) this.closedByPeer(code, reason);
-        else this.setState({ status: "disconnected" });
+        this.unsentEffort = void 0;
+        this.unsentPick = null;
+        this.clearJsonlCache();
+        this.lastSegmentIndex = null;
+        this.batcher.clear();
+        this.window.webContents.send("jsonl-status", this.tabId, { status: "searching", compacted: true });
       },
-      established: () => this.state.status === "authenticated",
-      holds: () => this.reconnectHeld(),
-      retrying: ({ delay, attempt, at }) => this.setState({
-        status: "connecting",
-        error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
-        // The UI counts down to this instead of reprinting the delay: the text
-        // above is already stale by the time anyone reads it, so a long backoff
-        // was indistinguishable from a stalled one.
-        nextRetryAt: at,
-        retryAttempt: attempt,
-        transportFailure: this.state.transportFailure
-      }),
-      redial: () => {
-        if (this.config.token) this.connect();
+      adopted: () => this.ensureMirror(),
+      detached: (id) => _ConnectionManager.onDetachedConversation?.(this.tabId, id),
+      disconnect: (opts) => this.disconnect(opts),
+      rebinding: () => {
+        this.hibernating = false;
       },
-      // Repeated failures while RESUMING keep the stored id — the next attempt
-      // resumes it again — and only offer a fresh conversation (INC-2026-0070).
-      establishTimedOut: (failures) => {
-        if (this.identity.establishTimedOut(failures)) this.offerIdentityChoice("establish");
-      },
-      tick: () => this.announceExecutor()
+      desk: {
+        emit: (update) => this.window.webContents.send("session:submission", this.tabId, update),
+        keep: (id, text3, drafts) => this.restores.note(
+          id,
+          drafts.map((draft) => draftOf(draft)).find(Boolean) ?? { draft: { text: text3, attachments: [] }, unrestored: [] }
+        ),
+        resubmit: (text3, id, original) => void this.submitText(text3, id, original),
+        closed: () => this.disposed,
+        ready: () => this.state.status === "authenticated" && this.ws?.readyState === wrapper_default.OPEN
+      }
     };
   }
   socketOpened(sock) {
     this.drawnRelay.reset();
     this.setState({ status: "connected" });
     this.idleTracker.armSettle();
-    const now = Date.now();
-    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
-    this.lastOpenAt = now;
-    const isReconnect = this.hasOpenedBefore;
-    this.hasOpenedBefore = true;
-    if (isReconnect && sinceLastOpen > RECONNECT_RELOAD_GRACE_MS && now - this.lastReloadAt > RECONNECT_RELOAD_DEBOUNCE_MS) {
-      this.lastReloadAt = now;
+    if (this.resync.opened()) {
       try {
         this.window.webContents.send("bridge:reconnected");
       } catch {
@@ -56103,11 +56578,11 @@ var ConnectionManager = class _ConnectionManager {
     if (discovery) await discovery;
     if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
     const configPending = !!this.prepareHookSnapshot && !!this.conversationId && !this.pendingNewConversation;
-    if (configPending) this.awaitConfig(sock);
+    if (configPending) this.hooks.await(sock);
     else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false);
       if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
-      this.noteSync(ready);
+      this.hooks.synced(ready);
     }
     const host = catalog?.current;
     const cold = this.cachedJsonlEntries.length === 0;
@@ -56116,221 +56591,61 @@ var ConnectionManager = class _ConnectionManager {
     const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
     if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
     this.sessionHost = host;
-    const externalTools = _ConnectionManager.getExternalToolSchemas?.() ?? [];
     const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd) ?? "";
-    const cacheDir = process.env.KAMIN_CACHE_DIR;
-    const transcriptMirrorDir = cacheDir ? import_path9.default.join(cacheDir, "transcripts") : void 0;
-    const effort = this.unsentEffort || this.lastEffort || this.config.effort;
+    const shared2 = hostStartFields(basePrompt, _ConnectionManager.getExternalToolSchemas?.() ?? [], host);
     this.identity.starting();
-    const shared2 = {
-      ...basePrompt ? { basePrompt } : {},
-      ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
-      ...externalTools.length > 0 ? { externalTools } : {},
-      ...host ? { host } : {}
-    };
+    const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() };
     const { token, cwd } = this.config;
     const resumeId = this.identity.resumeTarget();
     if (resumeId) {
       this.sendRaw(sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
-        workspacePermission: this.permissionMode,
-        ...effort ? { effort } : {},
-        ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
-        ...shared2,
-        // Hint only: the server resumes a chat on the engine of its transcript.
-        ...this.engine ? { engine: this.engine } : {}
+        ...policyFields,
+        ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? this.hooks.fields() : {},
+        ...shared2
       } }));
     } else {
-      const pick = this.unsentPick;
-      const engine = pick?.picked ?? this.config.engine ?? this.engine;
-      if (pick) {
-        this.chosenModel = pick.model;
-        this.config = { ...this.config, engine };
-        this.unsentPick = null;
-      }
-      const model = this.chosenModel ?? this.pendingModel;
-      this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.authenticatedSessionId, fields: {
-        workspacePermission: this.permissionMode,
-        ...model ? { model } : {},
-        ...effort && engine === this.engine ? { effort } : {},
-        ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
-        ...shared2,
-        ...engine ? { engine } : {}
+      this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.core.authenticatedSessionId, fields: {
+        ...policyFields,
+        ...this.prepareHookSnapshot ? this.hooks.fields() : {},
+        ...shared2
       } }));
     }
     this.link.armEstablish();
-  }
-  /** A cold start holds the CLI. A live attach requests the same upload by ID. */
-  configWait = null;
-  awaitConfig(sock) {
-    const wait2 = { sock };
-    this.configWait = wait2;
-    void this.prepareHookSnapshot().catch(() => false).then((ready) => {
-      if (this.configWait !== wait2) return;
-      this.noteSync(ready);
-      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
-      this.sendConfigReady();
-    });
-  }
-  /** The status shows a failed upload until a later one (server retries) succeeds; sending never waits. */
-  noteSync(ready) {
-    if (this.hookSyncFailed === !ready) return;
-    this.hookSyncFailed = !ready;
-    this.stateRevision++;
-    this.publishState();
   }
   publishState(state = this.getState()) {
     this.window.webContents.send("connection-state-changed", this.tabId, state);
     _ConnectionManager.onStatus?.(this.tabId, state.status);
   }
-  sendConfigReady() {
-    const wait2 = this.configWait;
-    if (!wait2?.held || !wait2.result) return;
-    this.configWait = null;
-    if (this.ws !== wait2.sock || wait2.sock.readyState !== wrapper_default.OPEN) return;
-    this.sendRaw({ type: "session:config-ready", attachId: wait2.attachId, ...wait2.result });
-  }
-  /** session:exit: one fast resumed exit too many parks the reconnect loop and
-   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
   noteSessionExit() {
-    if (!this.identity.exited()) return;
-    this.link.cancelReconnect();
-    this.offerIdentityChoice("rapid-exit");
+    this.core.exited();
   }
-  /** The server could not find the stored conversation. Keep the stored id (a recreated container may simply
-   *  be missing its volume, and the next resume can succeed), stop mirroring
-   *  into the stored conversation's local copy, and let the user decide. */
-  noteResumeNotFound() {
-    this.identity.notFound();
-    if (this.mirror) void this.mirror.close();
-    this.mirror = null;
-    this.mirrorHead = null;
-    this.link.clearEstablish();
-    this.link.cancelReconnect();
-    this.setState({
-      status: "error",
-      resumeNotFound: true,
-      error: RESUME_NOT_FOUND
-    });
-  }
-  /** A session:created that resumed (or freshly created) as requested. */
   noteIdentityConfirmed() {
-    if (this.identity.confirmed().startedNew) {
-      this.todos = this.todos.nextSession();
-      if (this.mirror) void this.mirror.close();
-      this.mirror = null;
-      this.mirrorHead = null;
-      _ConnectionManager.onConversationId?.(this.tabId, null);
-      this.window.webContents.send("jsonl-status", this.tabId, {
-        status: "searching",
-        compacted: true
-      });
-      this.window.webContents.send("bridge:console-reset", this.tabId);
-    }
-    closeOwnedNotices(this.resumeNoticeOwner());
+    this.core.confirmed();
   }
-  /** The server reported conversation `id` for this tab's live session. Returns
-   *  whether the tab adopted it (and so whether listeners should persist it).
-   *  Stale and repeated announcements change nothing (ConversationIdentity). */
   adoptConversationId(id, revision2, sessionId) {
-    const outcome = this.identity.announce(id, { revision: revision2, sessionId }, this.state.sessionId);
-    if (outcome.kind === "stale") return false;
-    if (outcome.kind === "repeated") {
-      this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
-      return false;
-    }
-    if (outcome.kind === "held") {
-      try {
-        _ConnectionManager.onDetachedConversation?.(this.tabId, id);
-      } catch {
-      }
-      return false;
-    }
-    if (outcome.changed) {
-      this.unsentEffort = void 0;
-      this.unsentPick = null;
-      if (this.mirror) void this.mirror.close();
-      this.mirror = null;
-      this.mirrorHead = null;
-      this.clearJsonlCache();
-      this.todos = this.todos.nextSession();
-      this.lastSegmentIndex = null;
-      this.batcher.clear();
-      this.window.webContents.send("jsonl-status", this.tabId, {
-        status: "searching",
-        compacted: true
-      });
-    }
-    this.ensureMirror();
-    if (outcome.ack) this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
-    return true;
-  }
-  resumeNoticeOwner() {
-    return tabConditionOwner(this.tabId, "resume");
-  }
-  /** Offer the user an explicit way out instead of silently rebinding the tab.
-   *  Non-blocking: auto-reconnect (unless parked) keeps resuming meanwhile. */
-  offerIdentityChoice(reason) {
-    if (!this.identity.offer(reason)) return;
-    const NEW = "Start new conversation";
-    const RETRY = "Retry";
-    const message = reason === "rapid-exit" ? "Resuming this conversation keeps failing. The tab stays linked to it; reconnect is paused until you choose." : "Still trying to resume this conversation after a server restart. The tab stays linked to it.";
-    const items = reason === "establish" ? [NEW] : [NEW, RETRY];
-    let shown;
-    try {
-      shown = showOwnedNotice(this.resumeNoticeOwner(), "warning", message, items);
-    } catch {
-      shown = void 0;
-    }
-    void Promise.resolve(shown).then(
-      (choice) => {
-        if (choice === NEW) this.chooseNewConversation();
-        else if (choice === RETRY) this.retryStoredConversation();
-      },
-      () => {
-      }
-    );
+    return this.core.adopt(id, revision2, sessionId);
   }
   /** Explicit user choice: bind this tab to a new conversation. */
   chooseNewConversation() {
-    if (!this.identity.startNew()) return;
-    this.unsentEffort = void 0;
-    this.unsentPick = null;
-    this.heldRefusal = null;
-    closeOwnedNotices(this.resumeNoticeOwner());
-    this.link.establishFailures = 0;
-    this.link.attempt = 0;
-    this.link.cancelReconnect();
-    if (this.ws?.readyState === wrapper_default.OPEN) void this.startSession(this.ws);
-    else this.reconnectNow();
+    this.core.chooseNewConversation();
   }
   /** Explicit user choice: resume the stored conversation again. */
   retryStoredConversation() {
-    this.identity.retry();
-    closeOwnedNotices(this.resumeNoticeOwner());
-    this.link.establishFailures = 0;
-    this.link.attempt = 0;
-    this.reconnectNow();
-  }
-  reconnectNow() {
-    if (this.link.intentional) return;
-    this.heldRefusal = null;
-    this.link.cancelReconnect();
-    if (this.ws) this.link.terminate();
-    else this.connect();
+    this.core.retryStoredConversation();
   }
   announceExecutor() {
     if (this.hibernating || this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
       return;
     const sessionId = this.mcpSessionId;
     const socket = this.ws;
-    const owner = this.mcpTaskOwner;
+    const owner2 = this.mcpTaskOwner;
     this.executorAnnouncement = Promise.resolve().then(() => this.taskExecutor.id()).then(async (executorId) => {
       if (this.ws === socket && this.mcpSessionId === sessionId && this.state.status === "authenticated") {
         this.send({ type: "mcp:executor-ready", executorId });
         await this.taskExecutor.reconcile({
-          owner,
+          owner: owner2,
           sessionId,
-          current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner && this.state.status === "authenticated",
+          current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner2 && this.state.status === "authenticated",
           send: (frame) => this.send(frame),
           deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome)
         });
@@ -56342,58 +56657,13 @@ var ConnectionManager = class _ConnectionManager {
       this.executorAnnouncement = void 0;
     });
   }
-  /**
-   * Manual Reconnect: if a live session is still open, hand off its queued
-   * submissions cleanly before opening the replacement session so queued
-   * messages survive instead of being dropped.
-   */
+  /** Manual reconnect: a live session first hands off its queued messages. */
   reconnect() {
-    if (this.disposed) return;
-    if (this.handoffWait) {
-      this.reconnectAfterHandoff = true;
-      return;
-    }
-    if (this.ws?.readyState === wrapper_default.OPEN) {
-      this.reconnectAfterHandoff = true;
-      this.disconnectForRebind();
-      return;
-    }
-    this.connect();
+    this.core.reconnect();
   }
-  /**
-   * Intentionally disconnect. Cancels any pending reconnect.
-   *
-   * `endSession: true` (explicit user Disconnect / tab close) also tells the
-   * server to destroy the session NOW. Without it — including the internal
-   * call from connect() — the server only detaches and keeps the CLI alive
-   * for its reattach grace window, so a quick reconnect resumes the same
-   * process instead of killing + respawning on the same JSONL.
-   */
+  /** End the session for good, handing its queue to the next one first. */
   disconnectForRebind() {
-    if (this.handoffWait) return;
-    this.link.intentional = true;
-    this.hibernating = false;
-    this.link.cancelReconnect();
-    if (this.ws?.readyState !== wrapper_default.OPEN) {
-      this.desk.handoff.end([], false);
-      this.disconnect({ endSession: true });
-      return;
-    }
-    const finish = (transferable, acknowledged = false) => {
-      if (!this.handoffWait) return;
-      this.handoffWait = void 0;
-      this.desk.handoff.end(transferable ?? [], transferable !== void 0);
-      this.disconnect({ endSession: true, linger: false, acknowledged });
-      const reconnect = this.reconnectAfterHandoff;
-      this.reconnectAfterHandoff = false;
-      if (reconnect) this.connect();
-    };
-    this.handoffWait = { sessionId: this.state.sessionId, finish };
-    try {
-      this.ws.send(JSON.stringify({ type: "session:end", handoff: true }));
-    } catch {
-      finish();
-    }
+    this.core.disconnectForRebind();
   }
   disconnect(opts = {}) {
     this.download.dispose();
@@ -56455,7 +56725,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.handoffWait) this.desk.handoff.end([], false);
     this.commands.dispose();
     this.disconnect(opts);
-    this.handoffWait = void 0;
+    this.core.handoffWait = void 0;
     this.clearJsonlCache();
   }
   /** Returns current connection state. Maps ExtendedConnectionState to
@@ -56467,7 +56737,7 @@ var ConnectionManager = class _ConnectionManager {
       this.stateAuthorityGeneration,
       this.stateAuthoritySequence,
       this.stateRevision,
-      this.hookSyncFailed
+      this.hooks.failed
     );
   }
   /** Returns internal extended state (includes 'authenticated'). */
@@ -56750,7 +57020,7 @@ var ConnectionManager = class _ConnectionManager {
     const { token, cwd } = this.config;
     this.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...this.config.engine ? { engine: this.config.engine } : {},
-      ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
+      ...this.prepareHookSnapshot ? this.hooks.fields() : {},
       ...basePrompt ? { basePrompt } : {},
       ...host ? { host } : {}
     } }));
@@ -56801,61 +57071,22 @@ var ConnectionManager = class _ConnectionManager {
         id
       });
   }
-  deferredHistory = [];
   dispatchMessage(msg) {
     if (this.disposed) return;
-    if (msg.type === "session:submission" && msg.localResponseKind === "session-help" && msg.state === "read" && !msg.localResponseTitle) {
-      const receipt = msg;
-      const engine = receipt.localResponseEngine ?? this.engine ?? LEGACY_ENGINE;
-      const info = _ConnectionManager.engines.find((info2) => info2.id === engine) ?? KNOWN_ENGINES.find((info2) => info2.id === engine) ?? undescribedEngine(engine);
-      void this.helpSnapshots.resolve(
-        receipt,
-        info,
-        () => ipcMain.invokeHandler("skills:list", { sender: this.window.webContents }, this.tabId)
-      ).then((card) => this.dispatchMessage({ ...receipt, ...card }));
-      return;
-    }
-    if (msg.type === "session:handoff") {
-      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable, true);
-      return;
-    }
-    if (msg.type === "session:closed") {
-      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(void 0, true);
-      return;
-    }
-    if (msg.type === "session:closing") return;
-    if (msg.type === "session:submission") msg = this.desk.receipt(msg);
-    if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
-      if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
-      this.pendingNewConversation = false;
-      this.noteResumeNotFound();
-      return;
-    }
+    const helpInfo = (id = this.engine ?? LEGACY_ENGINE) => _ConnectionManager.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
+    const skills = () => ipcMain.invokeHandler("skills:list", { sender: this.window.webContents }, this.tabId);
+    if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
+    const own = this.core.receive(msg);
+    if (!own) return;
+    msg = own;
     if (msg.type === "session:output" && this.state.status !== "authenticated") return;
     if (msg.type === "session:activity" || msg.type === "streaming:entry" || msg.type === "streaming:delta" || msg.type === "streaming:status" || msg.type === "session:model-changed" || msg.type === "session:codex-collaboration" || msg.type === "session:claude-permissions" || msg.type === "codex:auth" && msg.sessionId !== void 0) {
       if (!this.frameIdentity.accept(msg, this.state)) return;
     }
     if (this.identityHold && msg.type !== "session:created" && msg.type !== "session:error") return;
-    if ((msg.type === "jsonl:entries" || msg.type === "jsonl:status" || msg.type === "jsonl:subagent-entries") && msg.revision !== void 0) {
-      if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return;
-      const current2 = this.identity.stamp;
-      if (!current2 || current2.sessionId !== msg.sessionId || msg.revision > current2.revision) {
-        this.deferredHistory.push(msg);
-        if (this.deferredHistory.length > 256) this.deferredHistory.shift();
-        return;
-      }
-      if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
-    }
-    if (msg.type === "session:config-request" || msg.type === "session:created") {
-      if (msg.type === "session:config-request" && this.ws && (!this.configWait || this.configWait.attachId && this.configWait.attachId !== msg.attachId)) this.awaitConfig(this.ws);
-      const wait2 = this.configWait;
-      if (wait2 && wait2.sock === this.ws && (msg.type === "session:config-request" || msg.cliPending)) {
-        wait2.held = true;
-        if (msg.type === "session:config-request") wait2.attachId = msg.attachId;
-        this.sendConfigReady();
-      } else if (msg.type === "session:created" && !msg.reattached) this.configWait = null;
-      if (msg.type === "session:config-request") return;
-    }
+    const history = msg.type === "jsonl:entries" || msg.type === "jsonl:status" || msg.type === "jsonl:subagent-entries";
+    if (history && this.core.holdsHistory(msg)) return;
+    if (this.hooks.receive(msg)) return;
     if (msg.type === "session:created" || msg.type === "session:started") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
       this.hibernating = false;
@@ -56903,13 +57134,13 @@ var ConnectionManager = class _ConnectionManager {
     if (msg.type === "mcp:call" || msg.type === "mcp:task-status") {
       if (msg.executorId) {
         const sessionId = this.mcpSessionId;
-        const owner = this.mcpTaskOwner;
+        const owner2 = this.mcpTaskOwner;
         const socket = this.ws;
         if (!sessionId) return;
         const transport = {
-          owner,
+          owner: owner2,
           sessionId,
-          current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner && this.state.status === "authenticated",
+          current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner2 && this.state.status === "authenticated",
           send: (frame) => this.send(frame),
           deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome)
         };
@@ -56940,11 +57171,11 @@ var ConnectionManager = class _ConnectionManager {
       }
       if (msg.executorId && msg.sessionId === this.mcpSessionId) {
         const socket = this.ws;
-        const owner = this.mcpTaskOwner;
-        void this.taskExecutor.acknowledge(msg, owner).then((accepted) => {
+        const owner2 = this.mcpTaskOwner;
+        void this.taskExecutor.acknowledge(msg, owner2).then((accepted) => {
           if (!accepted) return;
           this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
-          if (msg.accepted && msg.taskOwner === owner && this.ws === socket && this.mcpSessionId === msg.sessionId)
+          if (msg.accepted && msg.taskOwner === owner2 && this.ws === socket && this.mcpSessionId === msg.sessionId)
             this.send({
               type: "mcp:receipt",
               sessionId: msg.sessionId,
@@ -56958,11 +57189,7 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     handleServerMessage(msg, createHandlerCtx(this.ctxHost(msg)));
-    if (msg.type === "session:conversation-id") {
-      const deferred = this.deferredHistory;
-      this.deferredHistory = [];
-      for (const frame of deferred) this.dispatchMessage(frame);
-    }
+    if (msg.type === "session:conversation-id") this.core.releaseHistory((frame) => this.dispatchMessage(frame));
   }
   ctxHost(msg) {
     return {
@@ -56982,11 +57209,11 @@ var ConnectionManager = class _ConnectionManager {
         setState: (s) => this.setState(s),
         terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
         holdRefusal: (error) => {
-          this.heldRefusal = error;
+          this.core.heldRefusal = error;
         },
         rejectConfiguration: (error) => {
           this.link.clearEstablish();
-          if (this.hookSyncFailed) {
+          if (this.hooks.failed) {
             this.link.scheduleReconnect();
             return;
           }
@@ -57015,13 +57242,8 @@ var ConnectionManager = class _ConnectionManager {
         },
         isIntentionallyDisconnected: () => this.link.intentional,
         notifyAuthenticated: (historyStarted) => {
-          const sessionId = this.state.sessionId;
-          const sameSession = sessionId !== void 0 && sessionId === this.authenticatedSessionId;
-          if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId);
-          this.desk.reattach(sameSession);
-          this.authenticatedSessionId = sessionId;
-          historyStarted();
-          this.desk.flush(this.identityHold ? null : this.conversationId);
+          if (!this.core.sameSession()) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId);
+          this.core.reattached(historyStarted);
           _ConnectionManager.onAuthenticated?.(this);
         }
       },
@@ -57091,7 +57313,7 @@ var ConnectionManager = class _ConnectionManager {
       send: (m) => this.send(m),
       reportDeliveryFailure: () => this.reportMcpDeliveryFailure(),
       deliverResult: (outcome) => this.queueMcpResult(outcome),
-      registerCancellation: (owner, id, cancel) => this.taskExecutor.attachCancellation(owner, id, cancel),
+      registerCancellation: (owner2, id, cancel) => this.taskExecutor.attachCancellation(owner2, id, cancel),
       pendingMcpCalls: this.pendingMcpCalls,
       pendingPermissions: this.pendingPermissions,
       permissionMode: () => this.permissionMode,
@@ -57106,8 +57328,7 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** Whether the message was handed to an open socket of this session. */
   trySend(msg) {
-    if (this.identityHold && msg.type !== "session:resume") return false;
-    return this.link.send(msg);
+    return this.core.send(msg);
   }
   pendingDeletions = /* @__PURE__ */ new Map();
   /** Deletes a conversation's server data and waits for the server's outcome
@@ -57142,17 +57363,11 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** Send a raw JSON message (for server commands like session:delete-data) */
   sendRaw(msg) {
-    if (this.identityHold && !["session:create", "session:resume", "session:end"].includes(String(msg.type))) return;
-    if (this.ws?.readyState === wrapper_default.OPEN) {
-      this.ws.send(JSON.stringify(msg));
-    }
+    this.core.sendRaw(msg);
   }
   /** Update internal state and notify renderer via IPC. */
   setState(state) {
-    if (this.identityHold && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
-    const refusal = stickyRefusal(this.state.refusal, state, this.link.intentional);
-    if (refusal !== state.refusal) state = { ...state, refusal };
-    if (state.inputBytes === void 0 && this.state.inputBytes !== void 0) state = { ...state, inputBytes: this.state.inputBytes };
+    state = nextState(this.state, state, this.identityHold !== null, this.link.intentional);
     if (state.status !== "authenticated" || state.sessionId !== this.state.sessionId) this.stopImageProgress();
     this.state = state;
     this.stateRevision++;
@@ -57204,36 +57419,6 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     this.link.scheduleReconnect();
-  }
-  /** The socket closed without this side asking. A chat taken by another
-   *  window is not reconnected by itself: the reconnect would take the session
-   *  back, the other window would do the same, and the two would evict each
-   *  other without end. It waits for the user's Retry, as any held refusal. */
-  closedByPeer(code, reason) {
-    if (code === SESSION_TAKEN_CLOSE_CODE) this.heldRefusal = SESSION_TAKEN_NOTICE;
-    this.setState({
-      status: "disconnected",
-      error: reason ? `Connection closed (code ${code})` : void 0,
-      closeCode: code,
-      transportFailure: code === 1006 ? this.state.transportFailure : void 0
-    });
-    this.link.scheduleReconnect();
-  }
-  /** Whether the next reconnect waits for the user instead of being scheduled. */
-  reconnectHeld() {
-    if (this.heldRefusal !== null) {
-      this.setState({ status: "error", error: this.heldRefusal });
-      return true;
-    }
-    if (this.resumeParked) {
-      this.setState({
-        status: "error",
-        resumeNotFound: this.identityHold !== null,
-        error: "Resume keeps failing \u2014 choose Retry or Start new conversation"
-      });
-      return true;
-    }
-    return false;
   }
 };
 
@@ -57657,8 +57842,8 @@ var TabManager = class {
       else this.settleQuestion("permission", tabId, requestId);
       return;
     }
-    const owner = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingPermission(requestId));
-    owner?.connection.respondPermission(requestId, decision);
+    const owner2 = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingPermission(requestId));
+    owner2?.connection.respondPermission(requestId, decision);
   }
   settleQuestion(kind, tabId, requestId) {
     try {
@@ -57673,16 +57858,16 @@ var TabManager = class {
    * неизвестные requestId) и плодил ложные mcp-activity (аудит #70 C15).
    */
   respondMcp(requestId, result) {
-    const owner = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingMcp(requestId));
-    if (owner) owner.connection.respondMcp(requestId, result);
+    const owner2 = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingMcp(requestId));
+    if (owner2) owner2.connection.respondMcp(requestId, result);
     else console.warn("[mcp] respondMcp: no unique owner", requestId);
   }
   /**
    * Deny MCP tool call — ТОЛЬКО владельцу requestId (см. respondMcp).
    */
   denyMcp(requestId, reason) {
-    const owner = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingMcp(requestId));
-    if (owner) owner.connection.denyMcp(requestId, reason);
+    const owner2 = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingMcp(requestId));
+    if (owner2) owner2.connection.denyMcp(requestId, reason);
     else console.warn("[mcp] denyMcp: no unique owner", requestId);
   }
   /**
@@ -57695,8 +57880,8 @@ var TabManager = class {
         this.settleQuestion("elicitation", tabId, requestId);
       return;
     }
-    const owner = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingElicitation(requestId));
-    owner?.connection.respondElicitation(requestId, action, content);
+    const owner2 = uniqueQuestionOwner(this.tabs.values(), (tab) => tab.connection.hasPendingElicitation(requestId));
+    owner2?.connection.respondElicitation(requestId, action, content);
   }
   /** Background restores warm the local transcript and defer connection until activation. */
   resumeSession(config, opts = {}) {
@@ -58785,13 +58970,13 @@ function registerConfigIPC(ctx) {
   });
   ipcMain.handle("notifications:test", (_event, variant, tabId) => {
     const mode = variant ?? "single";
-    const owner = typeof tabId === "string" && tabId ? tabId : "test";
+    const owner2 = typeof tabId === "string" && tabId ? tabId : "test";
     const force = { bypassFocusGate: true, bypassEnabledGate: true };
     if (mode === "single") {
       spawnToast(
         {
           kind: "finished",
-          tabId: owner,
+          tabId: owner2,
           title: "Test notification",
           message: "If you can see this, background toasts work."
         },
@@ -58801,7 +58986,7 @@ function registerConfigIPC(ctx) {
       spawnToast(
         {
           kind: "question",
-          tabId: owner,
+          tabId: owner2,
           requestId: `test-${Date.now()}`,
           title: "Sticky test",
           message: "This toast only goes away when you close it manually.",
@@ -59408,16 +59593,16 @@ function unresolvedReceipt(receipt) {
 function lostAfterSnapshot(receipt, known) {
   return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
 }
-function needsTextMatch(receipt, owner) {
+function needsTextMatch(receipt, owner2) {
   if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
-  if (owner === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
+  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
   return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
 }
-function matchReceiptsToTranscript(receipts, entries2, consumed, owner) {
+function matchReceiptsToTranscript(receipts, entries2, consumed, owner2) {
   const items = [];
   for (const receipt of receipts) {
     const queue = receipt.fallbackQueue;
-    if (!needsTextMatch(receipt, owner)) continue;
+    if (!needsTextMatch(receipt, owner2)) continue;
     if (queue && receipt.state === "fallback") {
       items.push({
         id: receipt.id,
@@ -59530,16 +59715,16 @@ var ReturnOnce = class {
   limit;
   taken = /* @__PURE__ */ new Map();
   /** True the first time this owner sees this return. */
-  take(owner, id) {
-    const key2 = JSON.stringify([owner, id]);
+  take(owner2, id) {
+    const key2 = JSON.stringify([owner2, id]);
     if (this.taken.has(key2)) return false;
-    this.taken.set(key2, owner);
+    this.taken.set(key2, owner2);
     if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
     return true;
   }
   /** The owner is gone (its tab closed): its ids may be used again. */
-  forget(owner) {
-    for (const [key2, held] of this.taken) if (held === owner) this.taken.delete(key2);
+  forget(owner2) {
+    for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
   }
 };
 
@@ -59593,9 +59778,9 @@ var WorkspaceRefusalRestores = class {
   /** The draft revision of its owner when each message was sent (bounded). */
   sentAt = /* @__PURE__ */ new Map();
   owner(tabId) {
-    const owner = this.drafts.owner?.(tabId) ?? tabId;
-    this.tabs.set(tabId, owner);
-    return owner;
+    const owner2 = this.drafts.owner?.(tabId) ?? tabId;
+    this.tabs.set(tabId, owner2);
+    return owner2;
   }
   /** A message of the tab was accepted for sending: its draft's revision now
    *  tells later whether anything in the draft was written after the send. */
@@ -59608,16 +59793,16 @@ var WorkspaceRefusalRestores = class {
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
   put(tabId, value2, batch, asked, sentAt) {
-    const owner = this.owner(tabId);
+    const owner2 = this.owner(tabId);
     const state = this.drafts.get(tabId);
-    const next = returnInto(state.value, value2, this.blocks.get(owner), asked, state.revision === sentAt);
+    const next = returnInto(state.value, value2, this.blocks.get(owner2), asked, state.revision === sentAt);
     if (next.verdict === "held") return "put";
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
     const update = reuse ? { text: next.draft.text } : next.draft;
     const result = this.drafts.update(tabId, state.revision, update, batch);
     if (!result.accepted) return "conflict";
-    this.blocks.set(owner, next.block);
+    this.blocks.set(owner2, next.block);
     const announced = asked ? result.state : { ...result.state, returned: value2 };
     try {
       this.announce(tabId, announced);
@@ -59665,21 +59850,21 @@ var WorkspaceRefusalRestores = class {
     if (frame.channel === "tab:closed") {
       const tabId2 = frame.args[0];
       if (typeof tabId2 !== "string") return;
-      const owner2 = this.tabs.get(tabId2) ?? tabId2;
+      const owner3 = this.tabs.get(tabId2) ?? tabId2;
       this.tabs.delete(tabId2);
-      if ([...this.tabs.values()].includes(owner2)) return;
-      this.blocks.delete(owner2);
-      this.once.forget(owner2);
-      for (const key2 of this.sentAt.keys()) if (JSON.parse(key2)[0] === owner2) this.sentAt.delete(key2);
+      if ([...this.tabs.values()].includes(owner3)) return;
+      this.blocks.delete(owner3);
+      this.once.forget(owner3);
+      for (const key2 of this.sentAt.keys()) if (JSON.parse(key2)[0] === owner3) this.sentAt.delete(key2);
       return;
     }
     if (frame.channel !== "session:submission") return;
     const [tabId, update] = frame.args;
     if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
     if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== void 0) return;
-    const owner = this.owner(tabId);
-    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner, update.id)) return;
-    const sentKey = JSON.stringify([owner, update.id]);
+    const owner2 = this.owner(tabId);
+    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner2, update.id)) return;
+    const sentKey = JSON.stringify([owner2, update.id]);
     const sentAt = this.sentAt.get(sentKey);
     this.sentAt.delete(sentKey);
     this.returning(tabId);
@@ -65688,10 +65873,10 @@ async function connectSseLegacy(ctx, id) {
   for (const tool2 of tools) state.toolSchemas.set(tool2.name, tool2);
   ctx.appendLog(id, "info", `[sse] \u2190 tools/list: ${state.tools.length} tools`);
 }
-async function sseReaderLoop(ctx, id, res, owner, endpoint) {
+async function sseReaderLoop(ctx, id, res, owner2, endpoint) {
   const state = ctx.servers.get(id);
   for await (const { event, data } of sseEvents(res)) {
-    if (owner.signal.aborted || state.sseAbort !== owner) throw new Error("SSE connection closed");
+    if (owner2.signal.aborted || state.sseAbort !== owner2) throw new Error("SSE connection closed");
     if (event === "endpoint" && data) {
       endpoint(data);
       continue;
@@ -65706,9 +65891,9 @@ async function sseReaderLoop(ctx, id, res, owner, endpoint) {
     if (!msg || typeof msg !== "object") continue;
     if (msg.method) {
       ctx.handleServerMessage(id, msg, (reply) => {
-        if (owner.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner) return;
+        if (owner2.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner2) return;
         void ssePostMessage(ctx, id, reply).catch(() => {
-          if (!owner.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
+          if (!owner2.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
         });
       });
       continue;
@@ -65723,22 +65908,22 @@ async function sseJsonRpcRequest(ctx, id, body) {
   const state = ctx.servers.get(id);
   if (!state.sseMessageEndpoint) throw new Error("SSE endpoint not yet negotiated");
   const endpoint = state.sseMessageEndpoint;
-  const owner = state.sseAbort;
+  const owner2 = state.sseAbort;
   const reqId = body.id;
   const headers = await ctx.buildHttpHeaders(id);
   headers["Content-Type"] = "application/json";
   ctx.shutdownSignal?.throwIfAborted();
-  owner?.signal.throwIfAborted();
-  if (state.sseAbort !== owner) throw new Error("SSE connection changed");
+  owner2?.signal.throwIfAborted();
+  if (state.sseAbort !== owner2) throw new Error("SSE connection changed");
   const method = String(body.method);
   const responsePromise = awaitMcpReply(state, reqId, {
     method,
     signal: ctx.shutdownSignal,
     onProgress: ctx.onProgress,
     cancel: (requestId, reason) => {
-      if (state.sseAbort !== owner || owner?.signal.aborted) return;
+      if (state.sseAbort !== owner2 || owner2?.signal.aborted) return;
       const timeout = AbortSignal.timeout(5e3);
-      const shutdownSignal = owner ? AbortSignal.any([owner.signal, timeout]) : timeout;
+      const shutdownSignal = owner2 ? AbortSignal.any([owner2.signal, timeout]) : timeout;
       void ssePostMessage({ ...ctx, shutdownSignal }, id, {
         jsonrpc: "2.0",
         method: "notifications/cancelled",
@@ -65772,13 +65957,13 @@ async function ssePostMessage(ctx, id, body) {
   const state = ctx.servers.get(id);
   if (!state.sseMessageEndpoint) throw new Error("SSE endpoint not yet negotiated");
   const endpoint = state.sseMessageEndpoint;
-  const owner = state.sseAbort;
+  const owner2 = state.sseAbort;
   const headers = await ctx.buildHttpHeaders(id);
-  if (owner !== state.sseAbort || owner?.signal.aborted) return;
+  if (owner2 !== state.sseAbort || owner2?.signal.aborted) return;
   headers["Content-Type"] = "application/json";
   const signals = [AbortSignal.timeout(mcpRequestDeadline(String(body.method)).maxMs)];
   if (ctx.shutdownSignal) signals.push(ctx.shutdownSignal);
-  if (owner) signals.push(owner.signal);
+  if (owner2) signals.push(owner2.signal);
   const ack = await fetch(endpoint, {
     method: "POST",
     headers,
@@ -69679,11 +69864,11 @@ var SessionIndicators = class {
   owners;
   rows = /* @__PURE__ */ new Map();
   row(tabId) {
-    const owner = this.owners.get(tabId);
-    if (!owner) return void 0;
+    const owner2 = this.owners.get(tabId);
+    if (!owner2) return void 0;
     const existing = this.rows.get(tabId);
-    if (existing?.owner === owner) return existing;
-    const row = { owner, hookDriven: false, last: {} };
+    if (existing?.owner === owner2) return existing;
+    const row = { owner: owner2, hookDriven: false, last: {} };
     this.rows.set(tabId, row);
     return row;
   }
@@ -70342,27 +70527,27 @@ var SessionsBridge = class {
     const tab = tm.getTab(tabId);
     if (this.disposed || !tab || this.tabToKamin.has(tabId)) return;
     const conversationId = tab.conversationId ?? null;
-    let owner = conversationId ? kaminide5.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
+    let owner2 = conversationId ? kaminide5.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
     let displaced;
-    if (owner) {
-      const previous = this.kaminToTab.get(owner.id);
+    if (owner2) {
+      const previous = this.kaminToTab.get(owner2.id);
       if (previous && previous !== tabId && tm.getTab(previous)?.conversationId === conversationId) return;
       if (previous && previous !== tabId) {
         this.forgetTab(previous);
         if (tm.getTab(previous)) displaced = previous;
       }
     }
-    if (!owner) {
+    if (!owner2) {
       const cwd = tab.config.cwd;
       const project = cwd ? kaminide5.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
       this.adopting = tabId;
       try {
-        owner = await kaminide5.sessions.createSession(project ? { projectId: project.id } : {});
+        owner2 = await kaminide5.sessions.createSession(project ? { projectId: project.id } : {});
       } finally {
         this.adopting = null;
       }
       if (this.disposed || !tm.getTab(tabId)) return;
-      await kaminide5.sessions.updateSession(owner.id, {
+      await kaminide5.sessions.updateSession(owner2.id, {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
         ...tab.sessionTitle ? { name: tab.sessionTitle } : {}
       });
@@ -70372,9 +70557,9 @@ var SessionsBridge = class {
       this.adoptions = this.adoptions.then(() => this.adoptTab(other)).catch((error) => console.warn("[sessions] Could not give a chat its KaminIDE session", error));
     }
     if (this.disposed || !tm.getTab(tabId)) return;
-    if (!this.tabToKamin.has(tabId)) this.bind(owner.id, tabId);
-    if (tm.getActiveTabId() === tabId && kaminide5.sessions.active?.id !== owner.id)
-      kaminide5.sessions.setActiveSession(owner.id);
+    if (!this.tabToKamin.has(tabId)) this.bind(owner2.id, tabId);
+    if (tm.getActiveTabId() === tabId && kaminide5.sessions.active?.id !== owner2.id)
+      kaminide5.sessions.setActiveSession(owner2.id);
   }
   bind(kaminId, tabId) {
     this.kaminToTab.set(kaminId, tabId);
