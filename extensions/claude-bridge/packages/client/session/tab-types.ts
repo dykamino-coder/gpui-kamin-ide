@@ -10,8 +10,8 @@ export interface ConnectionConfig {
   whisperToken?: string
   whisperModel?: string
   /** Engine of a NEW chat in this tab (absent → Claude). */
-  engine?: AgentEngine
-  effort?: string
+  engine?: AgentEngine | undefined
+  effort?: string | undefined
   /** Model the new chat should start on (a GPT id for a codex chat). */
   model?: string
 }

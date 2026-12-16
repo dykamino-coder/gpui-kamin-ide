@@ -6,8 +6,8 @@
 export interface HistoryCursor {
   head: string
   pos: number
-  lastPos?: number
-  lastUuid?: string
+  lastPos?: number | undefined
+  lastUuid?: string | undefined
 }
 
 /** The compact-segment index the server builds from the whole transcript. */
@@ -22,8 +22,8 @@ export interface HistoryPage {
   fromTs: string
   toTs: string
   records: unknown[]
-  beforePos?: number
-  nextPos?: number
+  beforePos?: number | undefined
+  nextPos?: number | undefined
 }
 
 /** The `history` field of a session start: paged, from `cursor` when the client

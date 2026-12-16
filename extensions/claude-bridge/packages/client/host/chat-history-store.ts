@@ -53,7 +53,7 @@ export class ChatHistoryStore {
   cachedSubagentEntries = new SubagentCache()
   readonly jsonlKeys = new EntryKeyIndex()
   readonly chatWindow = new ChatReplayWindow()
-  toolOrder?: number[] | null
+  toolOrder?: number[] | null | undefined
   cachedJsonlStatus: any = null
   lastSegmentIndex: CachedSegmentIndex | null = null
   readonly streams = new LiveStreamCache()

@@ -10,7 +10,7 @@ interface Flow { pause(): void; resume(): void }
 interface Transfer {
   id: string
   file: DownloadFile
-  flow?: Flow
+  flow?: Flow | undefined
   paused: boolean
   ended: boolean
   bytes: number

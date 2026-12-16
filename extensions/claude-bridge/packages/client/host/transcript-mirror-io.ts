@@ -94,7 +94,7 @@ export class TranscriptMirrorIO {
     return read
   }
 
-  protected readingCursor?: Promise<MirrorCursor | null>
+  protected readingCursor?: Promise<MirrorCursor | null> | undefined
 
   protected resetEpoch = 0
   protected resetting = false

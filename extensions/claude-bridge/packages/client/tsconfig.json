@@ -9,6 +9,9 @@
     "lib": ["ES2022"],
     "types": [],
     "strict": true,
+    // As strict as the repository root project, which also reaches this package.
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "verbatimModuleSyntax": true,
     "noUnusedLocals": true,

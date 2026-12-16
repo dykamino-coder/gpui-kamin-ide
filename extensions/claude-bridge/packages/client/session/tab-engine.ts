@@ -32,8 +32,8 @@ export class TabEngine implements StartFields {
   chosenModel: string | null = null
   lastModel: string | null = null
   lastEffort: string | null = null
-  unsentEffort?: string
-  unsentPick: { model: string; picked?: AgentEngine; shownTurn?: unknown } | null = null
+  unsentEffort?: string | undefined
+  unsentPick: { model: string; picked?: AgentEngine | undefined; shownTurn?: unknown } | null = null
   switchUndo: {
     engine: AgentEngine | undefined
     chosenModel: string | null

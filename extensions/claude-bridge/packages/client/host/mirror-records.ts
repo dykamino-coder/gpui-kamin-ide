@@ -11,8 +11,8 @@ export const MAX_APPEND_GAP_BYTES = 256 * 1024
  *  older uuid failed that proof on nearly every live reconnect. */
 export function uuidProof(
   records: readonly { _pos?: number; uuid?: string }[],
-  previous?: { lastUuid?: string; lastPos?: number } | null,
-): { lastUuid?: string; lastPos?: number } {
+  previous?: { lastUuid?: string | undefined; lastPos?: number | undefined } | null,
+): { lastUuid?: string | undefined; lastPos?: number | undefined } {
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i]!
     if (r.uuid && typeof r._pos === 'number') return { lastUuid: r.uuid, lastPos: r._pos }
@@ -40,8 +40,8 @@ export interface MirrorCursor {
   pos: number
   /** uuid of the last record — a second, independent check that the server's
    *  view and ours agree at that offset. */
-  lastUuid?: string
-  lastPos?: number
+  lastUuid?: string | undefined
+  lastPos?: number | undefined
 }
 
 // v3 preserves physical file order. Older timestamp-sorted mirrors cannot be

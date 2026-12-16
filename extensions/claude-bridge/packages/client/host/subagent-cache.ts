@@ -10,7 +10,7 @@ import { byteLength } from './transcript-storage.js'
 
 export interface SubagentSlot {
   agentName: string
-  agentId?: string
+  agentId?: string | undefined
   entries: any[]
 }
 

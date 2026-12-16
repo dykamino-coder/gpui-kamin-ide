@@ -92,4 +92,3 @@ export class McpExecutorJournal extends Journal {
     super(nodeJournalStore(directory), now)
   }
 }
-

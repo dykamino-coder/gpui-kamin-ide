@@ -15,7 +15,7 @@ export { MAX_ENTRIES_PER_IPC } from './jsonl-entry-queue.js'
 
 interface SubagentSlot {
   agentName: string
-  agentId?: string
+  agentId?: string | undefined
   entries: EntryQueue
 }
 
