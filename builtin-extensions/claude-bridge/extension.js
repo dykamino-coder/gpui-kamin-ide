@@ -625,7 +625,7 @@ var init_script_file = __esm({
   }
 });
 
-// ../server/src/core/utils/registered-timers.ts
+// ../packages/runtime/registered-timers.ts
 function registeredTimers(kind) {
   function setTimeout4(callback, ms, ...args) {
     const handle = globalThis.setTimeout(() => {
@@ -652,7 +652,7 @@ function registeredTimers(kind) {
 }
 var active;
 var init_registered_timers = __esm({
-  "../server/src/core/utils/registered-timers.ts"() {
+  "../packages/runtime/registered-timers.ts"() {
     "use strict";
     active = /* @__PURE__ */ new Map();
   }
@@ -55964,12 +55964,22 @@ var ConnectionManager = class _ConnectionManager {
   retryStoredConversation() {
     this.core.retryStoredConversation();
   }
-  reportCommands() {
+  commandReportSession = "";
+  commandsReported = false;
+  reportCommands(force = false) {
     if (this.state.status !== "authenticated" || !this.state.sessionId) return;
-    this.send({ type: "commands:report", report: {
+    if (this.commandReportSession !== this.state.sessionId) {
+      this.commandReportSession = this.state.sessionId;
+      this.commandsReported = false;
+    }
+    const report = {
       calls: [...this.pendingMcpCalls].filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
       shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner)
-    } });
+    };
+    const populated = !!(report.calls.length || report.shells.length);
+    if (!force && !populated && !this.commandsReported) return;
+    this.commandsReported = populated;
+    this.send({ type: "commands:report", report });
   }
   announceExecutor() {
     if (this.hibernating || this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
@@ -56658,7 +56668,7 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
     if (msg.type === "commands:request") {
-      this.reportCommands();
+      this.reportCommands(true);
       return;
     }
     if (msg.type === "commands:stop-shell") {
