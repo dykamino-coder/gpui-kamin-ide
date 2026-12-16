@@ -47,7 +47,11 @@ pub(crate) fn request_view(client: &WsClient, id: &str) {
     // Before discovery there is no snapshot owner. Do not create a short-id
     // success marker: the trusted identity event supplies the complete key.
     if super::webview_owner::ViewOwnerKey::parse(&key).is_none() {
-        let _ = client.request("kamin:webviewView:resolve", vec![serde_json::json!(id)]);
+        super::rpc::request_on(
+            client,
+            "kamin:webviewView:resolve",
+            vec![serde_json::json!(id)],
+        );
         return;
     }
     request.run(|| {

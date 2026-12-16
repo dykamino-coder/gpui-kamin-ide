@@ -28,8 +28,12 @@ pub fn editor_tab_menu(
     const MENU_W: f32 = 220.0;
     const MARGIN: f32 = 8.0;
     let est_h = 190.0;
-    let x = menu.x.min(viewport_w - MENU_W - MARGIN).max(MARGIN);
-    let y = menu.y.min(viewport_h - est_h - MARGIN).max(MARGIN);
+    let [x, y] = crate::ui::popover::placement::place(
+        [menu.x, menu.y],
+        [MENU_W, est_h],
+        [viewport_w, viewport_h],
+        MARGIN,
+    );
     let i = menu.index;
 
     let item = |id: &'static str,

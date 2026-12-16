@@ -22,7 +22,7 @@ impl RootView {
         } else {
             0.0
         };
-        let right_w = if crate::state::layout_flags::right_column_visible(&self.layout) {
+        let right_w = if crate::layout_visibility::right_column_visible(&self.layout) {
             (self.layout.right_panel_width_px as f32).round()
         } else {
             0.0
@@ -36,7 +36,7 @@ impl RootView {
 
     /// Начало драга сплиттера: снять стартовые размеры пары.
     pub(crate) fn begin_drag(&mut self, kind: DragKind, pos: f32, viewport_w: f32) {
-        crate::state::drag_flag::set(true);
+        crate::drag_flag::set(true);
         // Открытый тултип/пилюля не должны пережить начало драга.
         self.tooltip_live = None;
         self.hover_pill = None;
@@ -145,7 +145,7 @@ impl RootView {
 
     /// Конец драга: персист снапшота одним патчем.
     pub(crate) fn end_drag(&mut self) {
-        crate::state::drag_flag::set(false);
+        crate::drag_flag::set(false);
         if self.drag.take().is_some() {
             // px-поля храним ЦЕЛЫМИ: дробные значения из persist давали
             // ±1px скачок на первом кадре после рестарта

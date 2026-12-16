@@ -133,11 +133,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
             .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
                 let cmd = cmd.clone();
-                std::thread::spawn(move || {
-                    if let Some(c) = crate::host_link::client() {
-                        let _ = c.request("kamin:command:execute", vec![serde_json::json!(cmd)]);
-                    }
-                });
+                crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);
             });
     }
     // Кликабельный элемент — таб-стоп (`:focus-visible`)
