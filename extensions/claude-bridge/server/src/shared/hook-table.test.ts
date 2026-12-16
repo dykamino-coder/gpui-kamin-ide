@@ -68,7 +68,7 @@ describe('hook capability table', () => {
       count('antigravity', 'native'),
       count('antigravity', 'bridge'),
       count('antigravity', 'unavailable'),
-    ]).toEqual([7, 12, 12])
+    ]).toEqual([7, 14, 10])
     for (const engine of engines) expect(count(engine, 'bridge', BRIDGE_HOOK_EVENTS), engine).toBe(5)
   })
 

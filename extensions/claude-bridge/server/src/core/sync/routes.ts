@@ -42,7 +42,7 @@ const MAX_SYNC_NODES = SYNC_MAX_NODES
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function requireOwnedToken(c: import('hono').Context): Promise<Response | null> {
+export async function requireOwnedToken(c: import('hono').Context): Promise<Response | null> {
   const hash = c.req.param('tokenId')
   if (!hash || !TOKEN_HASH_RE.test(hash)) return c.json({ error: 'Invalid tokenId' }, 400)
   const auth = c.req.header('Authorization') || ''

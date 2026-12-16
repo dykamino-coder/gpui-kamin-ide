@@ -25,8 +25,8 @@ it.each([
   ['TaskCompleted', 'Native', 'Bridge', 'Bridge'],
   ['TeammateIdle', 'Native', 'Bridge', 'Bridge'],
   ['FileChanged', 'Native', 'Unavailable', 'Unavailable'],
-  ['Elicitation', 'Native', 'Bridge', 'Unavailable'],
-  ['ElicitationResult', 'Native', 'Bridge', 'Unavailable'],
+  ['Elicitation', 'Native', 'Bridge', 'Bridge'],
+  ['ElicitationResult', 'Native', 'Bridge', 'Bridge'],
   ['MessageDisplay', 'Native', 'Bridge', 'Bridge'],
   ['UserPromptExpansion', 'Native', 'Bridge', 'Bridge'],
   ['PostToolBatch', 'Native', 'Unavailable', 'Unavailable'],
@@ -44,8 +44,9 @@ it('shows the limit of every engine that runs the event in part or not at all', 
   open('Elicitation')
   const limit = (engine: string) => root.querySelector(`[data-hook-limit="${engine}"]`)?.textContent ?? ''
   expect(root.textContent).toContain('ChatGPT · Bridge (limited)')
-  expect(root.textContent).toContain('Antigravity · Unavailable')
-  expect(limit('Antigravity')).toContain('nothing delivers')
+  expect(root.textContent).toContain('Antigravity · Bridge (limited)')
+  expect(limit('Antigravity')).toContain('exactly one chat')
+  expect(limit('Claude')).toContain('the client relays its question')
   act(() => render(null, root))
   open('FileChanged')
   expect(root.textContent).not.toContain('(limited)')

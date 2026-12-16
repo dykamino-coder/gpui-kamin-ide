@@ -17,7 +17,7 @@ import {
   type LinkHost,
 } from '@kamin/bridge-client'
 import { socketError } from './transport-error'
-import { sessionSocket } from './session-socket'
+import { relayQuestions, sessionSocket } from './session-socket'
 import { FrameIdentity } from './frame-identity'
 import { mergeSegmentIndex, type CachedSegmentIndex } from './segment-index-cache'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
@@ -696,7 +696,7 @@ export class ConnectionManager {
         this.setState({ status: 'connecting', transportFailure: this.state.transportFailure })
       },
       unreachable: (error) => this.setState(socketError(error)),
-      opened: (sock) => this.socketOpened(sock),
+      opened: (sock) => (relayQuestions(sock, this.tabId), this.socketOpened(sock)),
       dispatch: (msg) => this.dispatchMessage(msg),
       // The close that follows an error owns the reconnect.
       failed: (error) => this.setState(socketError(error)),

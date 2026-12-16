@@ -1,4 +1,4 @@
-import { sleepAction, URGENT_WAKE } from './session-ws-policy'
+import { handleClientWsMessage, SESSION_PROTOCOLS, sleepAction, URGENT_WAKE } from './session-ws-policy'
 export { sleepAction } from './session-ws-policy'
 import {
   dismissSubmissionReceipt,
@@ -971,7 +971,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               ws.send(
                 JSON.stringify({
                   type: 'session:created',
-                  sessionEndProtocol: 1,
+                  ...SESSION_PROTOCOLS,
                   inputBytes: INPUT_BUDGET.bytes,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
@@ -1400,7 +1400,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 JSON.stringify({
                   // The opening already said session:created: now its CLI runs.
                   type: opening ? 'session:started' : 'session:created',
-                  sessionEndProtocol: 1,
+                  ...SESSION_PROTOCOLS,
                   inputBytes: INPUT_BUDGET.bytes,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
@@ -2204,7 +2204,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         }
 
         default: {
-          warnLog('Unknown WS message type', { type: (msg as any).type })
+          handleClientWsMessage(ws, msg, authenticatedSessionId ? getSession(authenticatedSessionId) : undefined)
         }
       }
     }
