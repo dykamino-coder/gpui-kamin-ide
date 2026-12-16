@@ -20,10 +20,13 @@
 
 import { sessions } from './session-core'
 import { debugLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearInterval, setInterval } = registeredTimers('core.pty.console-shrink')
 
 export const CONSOLE_SHRINK_COLS = 40
 export const CONSOLE_SHRINK_ROWS = 12
-export const CONSOLE_SHRINK_AFTER_MS = 12_000  // > 2× the client's 5s heartbeat
+export const CONSOLE_SHRINK_AFTER_MS = 12_000 // > 2× the client's 5s heartbeat
 export const CONSOLE_SHRINK_SWEEP_MS = 15_000
 
 export function isConsoleShrinkEnabled(): boolean {
@@ -43,7 +46,7 @@ export interface ShrinkableSession {
 /** Pure decision: should this session's PTY be shrunk now? */
 export function decideConsoleShrink(s: ShrinkableSession, now: number): boolean {
   if (s.state !== 'running') return false
-  if (s.consoleShrunk) return false              // already small — don't churn
+  if (s.consoleShrunk) return false // already small — don't churn
   if (s.cols <= CONSOLE_SHRINK_COLS) return false // client is already tiny
   return now - s.lastResizeAt > CONSOLE_SHRINK_AFTER_MS
 }
@@ -57,12 +60,16 @@ export function startConsoleShrinkSweep(): void {
   timer = setInterval(sweep, CONSOLE_SHRINK_SWEEP_MS)
   timer.unref?.()
   debugLog('Idle-console PTY shrink enabled', {
-    afterMs: CONSOLE_SHRINK_AFTER_MS, size: `${CONSOLE_SHRINK_COLS}x${CONSOLE_SHRINK_ROWS}`,
+    afterMs: CONSOLE_SHRINK_AFTER_MS,
+    size: `${CONSOLE_SHRINK_COLS}x${CONSOLE_SHRINK_ROWS}`,
   })
 }
 
 export function stopConsoleShrinkSweep(): void {
-  if (timer) { clearInterval(timer); timer = null }
+  if (timer) {
+    clearInterval(timer)
+    timer = null
+  }
 }
 
 function sweep(): void {
@@ -74,11 +81,19 @@ function sweep(): void {
     // the sweep or crash the server.
     try {
       const cols = session.pty.cols
-      if (!decideConsoleShrink({ state: session.state, consoleShrunk: session.consoleShrunk, lastResizeAt: session.lastResizeAt, cols }, now)) continue
+      if (
+        !decideConsoleShrink(
+          { state: session.state, consoleShrunk: session.consoleShrunk, lastResizeAt: session.lastResizeAt, cols },
+          now,
+        )
+      )
+        continue
       // NB: resize the pty DIRECTLY (not resizeSessionTerminal) so we don't stamp
       // lastResizeAt — that field must reflect real CLIENT resizes only.
       session.pty.resize(CONSOLE_SHRINK_COLS, CONSOLE_SHRINK_ROWS)
       session.consoleShrunk = true
-    } catch { /* pty exited / cols getter threw — skip this session */ }
+    } catch {
+      /* pty exited / cols getter threw — skip this session */
+    }
   }
 }

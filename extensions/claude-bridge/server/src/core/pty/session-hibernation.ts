@@ -25,7 +25,9 @@ import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionCliControl } from './session-cli-control'
 import { sessions } from './session-core'
 import type { PtySession } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearInterval, setInterval } = registeredTimers('core.pty.session-hibernation')
 export interface HibernationConfig {
   /** Idle time before a chat's CLI is stopped; 0 turns hibernation off. */
   idleMs: number
@@ -38,13 +40,11 @@ export interface HibernationConfig {
   /** Shortest idle time for a chat evicted to honour maxAwake. */
   evictIdleMs: number
 }
-
 function envNumber(value: string | undefined, fallback: number): number {
   if (value === undefined || value.trim() === '') return fallback
   const n = Number(value)
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
-
 /** CPUs this process may use: the affinity mask, capped by a cgroup CPU quota
  *  (a container with `--cpus 4` on a 20-core host gets 4). */
 export function cpuBudget(

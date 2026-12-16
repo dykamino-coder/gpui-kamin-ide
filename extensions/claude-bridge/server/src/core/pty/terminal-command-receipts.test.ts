@@ -2,6 +2,8 @@ import 'reflect-metadata'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { engineDrivers } from './engine-drivers'
 import { attachClaudeCommandReceipts } from './claude-launch'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { claudeInputGrammar } from './claude-input-grammar'
 import { ANTIGRAVITY_COMMAND_OPERATIONS } from '../../shared/antigravity-chat-commands'
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
@@ -216,7 +218,9 @@ describe('terminal command receipts', () => {
         return { dispose() {} }
       },
     } as any
-    attachClaudeCommandReceipts(s)
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    output = (data) => screen.output(data)
+    attachClaudeCommandReceipts(s, screen)
     try {
       trackTerminalCommand(s, 'empty', '/compact', 1)
       // Native Claude paint: NBSP after the gutter and a split cursor footer.

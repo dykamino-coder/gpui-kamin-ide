@@ -9,8 +9,10 @@ import { awaitBoth, prepareTask, taskFiles, unlinkIfPresent } from './mcp-task-f
 import { taskResult } from './mcp-task-result'
 import { errorLog } from '../logging'
 import { commandRow, taskPending, type TaskRecord } from './mcp-task-record'
-export { taskPending, taskView, type TaskRecord } from './mcp-task-record'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { setTimeout } = registeredTimers('core.pty.mcp-task-store')
+export { taskPending, taskView, type TaskRecord } from './mcp-task-record'
 // Sized for one server's ceiling of about 50 Bridge sessions. Commands run on the
 // users' machines, so a working task costs the server only its record.
 const SESSION_CEILING = 50
@@ -35,7 +37,6 @@ export const TASK_LIMITS = {
 export function taskDeadline(task: TaskRecord): number {
   return task.executionDeadlineMs ?? Date.parse(task.createdAt) + TASK_LIMITS.executionMs
 }
-
 export class McpTaskStore {
   private records = new Map<string, TaskRecord>()
   private sizes = new Map<string, number>()
@@ -92,7 +93,6 @@ export class McpTaskStore {
     private directory: string,
     private now = Date.now,
   ) {}
-
   private run<T>(work: () => Promise<T>): Promise<T> {
     if (this.queued >= TASK_LIMITS.queued) return Promise.reject(new TaskPersistenceQueueError())
     this.queued++

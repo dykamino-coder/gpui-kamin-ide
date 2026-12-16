@@ -77,7 +77,9 @@ import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
 import { withLeadingContextBlock } from '../engine/handoff'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-codex')
 export interface CodexSessionDeps {
   runtime: CodexRuntime
   /** Registers the session (sessions map + admission release). */
@@ -91,10 +93,8 @@ export interface CodexSessionDeps {
    *  reported as stalled. Default BRIDGE_CODEX_STALL_MS or 5 min. */
   stallMs?: number
 }
-
 const DEFAULT_STALL_MS = 5 * 60_000
 const DEAD_NOTICE_GRACE_MS = 1_500
-
 export interface CodexBindingHooks {
   /** Resume the thread on `host`, by default the runtime's current app-server. */
   reopen(threadId: string, model: string | null, host?: CodexHost): Promise<CodexAgentSession>

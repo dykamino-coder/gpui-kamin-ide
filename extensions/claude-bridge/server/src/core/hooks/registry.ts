@@ -4,6 +4,7 @@
 // incoming webhook back to the correct hook implementation.
 
 import { randomUUID } from 'crypto'
+import { runtimeCounter } from '../utils/runtime-counters'
 import { capabilitiesOf } from '../../shared/engine-capabilities'
 import type { PtySession } from '../types/pty'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource, RegisteredHook } from './types'
@@ -12,6 +13,7 @@ import { resolveHost } from './host-resolver'
 
 /** Map<sessionId, Map<hookId, RegisteredHook>>. */
 const bySession: Map<string, Map<string, RegisteredHook>> = new Map()
+runtimeCounter('hookSessions', () => bySession.size)
 
 export function clearSession(sessionId: string): void {
   bySession.delete(sessionId)

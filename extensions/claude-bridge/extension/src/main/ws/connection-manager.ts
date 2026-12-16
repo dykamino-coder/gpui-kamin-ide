@@ -425,10 +425,7 @@ export class ConnectionManager {
     this.commands = new ClientCommands(
       tabId,
       (event, value) => window.webContents.send(event, tabId, value),
-      // The server's snapshot went stale without a new round: ask once.
-      () => {
-        if (this.commands.needsServerList(this.state.sessionId ?? '')) this.send({ type: 'commands:list' })
-      },
+      () => this.reportCommands(),
     )
     if (conversationId) {
       this.conversationId = conversationId
@@ -1095,6 +1092,17 @@ export class ConnectionManager {
     // close → scheduleReconnect → startSession with the current identity.
     if (this.ws) this.link.terminate()
     else this.connect()
+  }
+
+  private reportCommands(): void {
+    if (this.state.status !== 'authenticated' || !this.state.sessionId) return
+    this.send({ type: 'commands:report', report: {
+      calls: [...this.pendingMcpCalls]
+        .filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner)
+        .slice(0, 128)
+        .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
+      shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner),
+    } })
   }
 
   private announceExecutor(): void {
@@ -2061,16 +2069,7 @@ export class ConnectionManager {
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
     if (msg.type === 'commands:request') {
-      this.send({
-        type: 'commands:report',
-        report: {
-          calls: [...this.pendingMcpCalls]
-            .filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner)
-            .slice(0, 128)
-            .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
-          shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner),
-        },
-      })
+      this.reportCommands()
       return
     }
     if (msg.type === 'commands:stop-shell') {
@@ -2541,6 +2540,7 @@ export class ConnectionManager {
         this.mcpSessionId = state.sessionId
         this.mcpResults.attach(state.sessionId, this.mcpTaskOwner)
         this.announceExecutor()
+        this.reportCommands()
       }
     } else {
       this.mcpResults.detach()

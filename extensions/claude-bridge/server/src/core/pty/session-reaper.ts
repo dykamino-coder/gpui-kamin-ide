@@ -10,6 +10,9 @@ import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionCliControl } from './session-cli-control'
 import type { PtySession, SessionAgentInput } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearInterval, setInterval } = registeredTimers('core.pty.session-reaper')
 
 // ---------------------------------------------------------------------------
 // Constants (exported so unit tests can assert against them without

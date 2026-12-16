@@ -3,7 +3,7 @@ import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ConnectionConfig } from '../../shared/types'
 const fixture = vi.hoisted(() => ({
   local: vi.fn(),
-  report: vi.fn(),
+  report: vi.fn(() => []),
   stop: vi.fn(),
   remoteStop: vi.fn(),
   clear: vi.fn(),
@@ -122,6 +122,7 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
   manager.commandAction('stop', 'shell:1')
   expect(fixture.stop).toHaveBeenCalledWith('tab', 'shell:1')
   expect(frames).toEqual([
+    { type: 'commands:report', report: { calls: [], shells: [] } },
     { type: 'session:workspace-permission', sessionId: 's', mode: 'bypassPermissions' },
     { type: 'commands:list' },
   ])

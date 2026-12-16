@@ -66,8 +66,11 @@ import { driverSettles, refuseTerminalCommand } from './terminal-command-receipt
 import { nativeConversationIdentity } from './session-conversation-identity'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { TerminalInputScreen } from './terminal-input-screen'
+import { chunkStats } from './chunk-stats'
 import { attachClaudeModeControl } from './claude-mode-switch'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.claude-launch')
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 export const claudeDriver: EngineDriver = {
@@ -161,7 +164,6 @@ export const claudeDriver: EngineDriver = {
     }
   },
 }
-
 /** Spawn `claude` CLI with per-session settings.json containing MCP config. */
 async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   const { userName, tokenId, config, sessionId, settingsDir, host, signal } = launch
@@ -189,7 +191,6 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   if (config.resumeConversationId && !config.effort) {
     config.effort = effortForResume(settingsDir, config.resumeConversationId) ?? undefined
   }
-
   // Create session directory + settings (overwrites existing on restart)
   if (requestedResumeId || config.resumeConversationId || config.conversation) {
     config.claudePermissionMode ??= restoredClaudeMode(
@@ -430,7 +431,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   }
   recordInitialSyncedInstructions(session, syncedBaseline)
 
-  const inputScreen = new TerminalInputScreen(claudeInputGrammar)
+  const inputScreen = new TerminalInputScreen(claudeInputGrammar, chunkStats(session))
   const control = new SessionCliControl(session, cliMod, () => publishClaudePermissions(session), { inputScreen })
   attachClaudeModeControl(session, inputScreen, pty)
   pty.onData((data) => {
@@ -443,7 +444,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   })
   noteLaunchedClaudeMode(session, args)
   host.register(session)
-  attachClaudeCommandReceipts(session)
+  attachClaudeCommandReceipts(session, inputScreen)
 
   // Auto-answer startup prompts: folder trust (Enter) and the legacy effort pick.
   if (!config.claudePermissionMode || config.claudePermissionMode === 'bypassPermissions')
@@ -506,9 +507,9 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
 }
 
 /** A refusal belongs to the delivery that was observing this CLI notification. */
-export function attachClaudeCommandReceipts(session: PtySession): void {
-  const { pty } = session
+export function attachClaudeCommandReceipts(session: PtySession, screen: TerminalInputScreen): void {
   const refusal = new CommandRefusalScreen(
+    screen,
     /^\s*(?:⎿\s*)?(?:Error:\s*)?Not enough messages to compact\.?\s*$/,
     (id) => refuseTerminalCommand(session, 'compact', 'Not enough messages to compact.', id),
     // Claude's renderer ends a paint at the viewport bottom, then restores
@@ -516,14 +517,7 @@ export function attachClaudeCommandReceipts(session: PtySession): void {
     /(?:\x1b\[\d+;1H\x1b\[\d+;\d+H|\x1b\]7501;)/,
   )
   driverSettles(session, (command) => {
-    if (command.source === 'compact') refusal.delivered(command.id)
+    if (command.source === 'compact') refusal.delivered(command)
   })
-  const output = pty.onData((data) => {
-    refusal.resize(pty.cols, pty.rows)
-    refusal.output(data)
-  })
-  pty.onExit(() => {
-    output.dispose()
-    refusal.dispose()
-  })
+  session.pty.onExit(() => refusal.dispose())
 }

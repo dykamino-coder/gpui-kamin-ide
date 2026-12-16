@@ -114,15 +114,15 @@ import {
   keepSessionHooks,
   forgetSessionHooks,
 } from '../hooks/session-end'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
 export { handleMcpResponse, handleMcpDenied } from './session-mcp-call'
-
 // Re-export `sendToClient` for other modules in this package that pulled it
 // from session-manager historically.
 export { sendToClient }
-
 // ---------------------------------------------------------------------------
 // State (shared across this package)
 // ---------------------------------------------------------------------------

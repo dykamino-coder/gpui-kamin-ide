@@ -5,6 +5,9 @@ import { engineDriver } from './engine-drivers'
 import { publishSubmission } from './submission-receipts'
 import { ADMIN_ENGINES, engineDescriptor } from '../engine/engines'
 import { componentInvocation } from './user-components'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.local-command-responses')
 
 interface LocalReceipt {
   id: string

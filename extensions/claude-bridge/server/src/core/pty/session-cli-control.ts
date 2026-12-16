@@ -1,3 +1,4 @@
+import type { CliControlOptions } from './cli-control-options'
 import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
 import type { PtySession } from '../types/pty'
@@ -16,17 +17,19 @@ import {
 } from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
 import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
-import { terminalCommandPromptReady } from './terminal-command-receipts'
+import { closeTerminalCommands, terminalCommandPromptReady } from './terminal-command-receipts'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import type { TerminalInputScreen } from './terminal-input-screen'
 import { randomUUID } from 'node:crypto'
 import { replayLocalCommands } from './local-command-responses'
+import { registeredTimers } from '../utils/registered-timers'
+import { inputActivity } from './input-activity'
 
-const controls = new WeakMap<PtySession, SessionCliControl>()
-
+const { setTimeout, clearTimeout } = registeredTimers('core.pty.session-cli-control')
+import { controls } from './cli-control-registry'
+export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
 export { needsTerminalDelivery } from './terminal-delivery-policy'
-
 export class SessionCliControl {
   readonly parser: ProgramStatusParser
   private osc: ProgramStatus | undefined
@@ -52,6 +55,7 @@ export class SessionCliControl {
   private readonly holdQueue: boolean
   private disposeScreen?: () => void
   private inputScreen?: TerminalInputScreen
+  private fallbackTimer?: ReturnType<typeof setTimeout>
 
   constructor(
     private readonly session: PtySession,
@@ -61,13 +65,7 @@ export class SessionCliControl {
      *  `promptWait(since, turnEnded)` explains why the prompt cannot take input
      *  or has not returned since Bridge's last hand-off. `turnEnded` permits
      *  stale-screen recovery, never input without a prompt. */
-    options: {
-      holdQueue?: boolean
-      promptWait?: (since: number, turnEnded: boolean) => string | undefined
-      steering?: { key: string; wait: () => string | undefined }
-      inputScreen?: TerminalInputScreen
-      programStatusApp?: string
-    } = {},
+    options: CliControlOptions = {},
   ) {
     controls.set(session, this)
     this.inputScreen = options.inputScreen
@@ -98,6 +96,7 @@ export class SessionCliControl {
         // A panel the CLI shows only on its screen holds the queue like a
         // reported dialog: the waiting question gets (or loses) its close action.
         if (changed && panel) this.submissions?.refreshDialog()
+        inputActivity(session)
       })
     }
     const promptWait =
@@ -182,10 +181,11 @@ export class SessionCliControl {
         this.submissions?.waiting(state === 'ready' ? undefined : mod.promptWait?.(0))
         this.snapshot()
       }
-      const timeout = setTimeout(() => {
+      this.fallbackTimer = setTimeout(() => {
+        this.fallbackTimer = undefined
         if (ownsTerminal() && !mod.healthy()) this.warnFallback()
       }, 15_000)
-      timeout.unref()
+      this.fallbackTimer.unref()
       this.submissions = new CliSubmissions(
         session,
         mod,
@@ -355,6 +355,7 @@ export class SessionCliControl {
   }
 
   snapshot(): void {
+    inputActivity(this.session)
     const hasMod = !!this.mod?.healthy() && this.modReady
     const receipts = this.mod ? hasMod : !!this.submissions
     sendToClient(this.session.ws, {
@@ -417,7 +418,9 @@ export class SessionCliControl {
 
   /** A redraw is not a new dialog. State transitions and user input above
    * invalidate buttons; the CLI does not expose an invisible dialog identity. */
-  output(): void {}
+  output(): void {
+    inputActivity(this.session)
+  }
 
   /** A dialog the CLI reported (OSC blocked) or a panel its screen shows while
    *  nothing of Bridge's is typing: a menu its own paste opened (completion of
@@ -476,18 +479,25 @@ export class SessionCliControl {
   }
 
   handoff(): string[] {
+    clearTimeout(this.fallbackTimer)
     return this.submissions?.handoff() ?? []
   }
 
   /** Engine switch: see CliSubmissions.retire. */
   retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
-    return this.submissions?.retire() ?? { moved: [], returned: [] }
+    clearTimeout(this.fallbackTimer)
+    const carried = this.submissions?.retire() ?? { moved: [], returned: [] }
+    closeTerminalCommands(this.session)
+    return carried
   }
 
   close(): void {
+    clearTimeout(this.fallbackTimer)
     this.disposeScreen?.()
     this.submissions?.close()
+    closeTerminalCommands(this.session)
     controls.delete(this.session)
+    inputActivity(this.session)
   }
 
   /** `text` goes to the CLI; `userText` is what the user wrote (receipts,
@@ -532,16 +542,4 @@ export class SessionCliControl {
     if (!this.turnId || !this.modTurnWorking()) return false
     return this.mod?.abort(this.turnId, () => this.session.pty.write('\x03')) ?? false
   }
-}
-
-export function sessionCliControl(session: PtySession): SessionCliControl | undefined {
-  return controls.get(session)
-}
-
-/** Escape for a session: see SessionCliControl.returnQueue; a ChatGPT chat
- *  returns the messages that wait for its turn's end (codex-held-submissions.ts). */
-export function returnSessionQueue(session: PtySession | undefined, fromConsole: boolean): string[] {
-  if (!session) return []
-  const control = sessionCliControl(session)
-  return (control ? control.returnQueue(fromConsole) : session.agentInput?.returnQueue?.()) ?? []
 }

@@ -179,7 +179,7 @@ describe('session title authority and precedence', () => {
       recordCompactLink: vi.fn(),
       fixedTranscript: unifiedFile,
     })
-    const pump = new SegmentPump({ dir: nativeDir, log, from: { file: null, pos: 0 }, since: 0, pollMs: 30 })
+    const pump = new SegmentPump({ dir: nativeDir, log, from: { file: null, pos: 0 }, since: 0 })
     try {
       await vi.waitFor(() => {
         expect(session.sessionTitle).toBe('Antigravity Topic')

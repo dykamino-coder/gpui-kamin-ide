@@ -12,6 +12,9 @@ import { INPUT_BUDGET } from './session-input-budget'
 import { previewHistory, type HistoryPreview } from './session-history-preview'
 import type { SessionOpening, SessionPlacement } from './session-core'
 import type { SessionConfig } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws-opening')
 
 // Bound both paths below the client's 25 s establishment timeout.
 const CONFIG_WAIT_MS = 15_000

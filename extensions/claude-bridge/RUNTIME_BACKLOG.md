@@ -1,5 +1,14 @@
 # Runtime backlog: что осталось и как продолжать
 
+## Bridge CPU implementation awaiting acceptance — 2026-12-16
+
+[INC-2026-0157](runtime-issues/INC-2026-0157.md): shared incremental terminal
+screen, command-scoped refusal observation, event-driven journals and bounded
+asynchronous recovery, attributed timers and health diagnostics. Isolated
+operation-count regressions pass; exact-commit CI mirror and lead-owned live
+stand acceptance remain gates. Private evidence is in the worker's
+`split-2026-10-06/agents/cxcpu/REPORT.md`; no deployed CPU or memory claim.
+
 ## Integration batch source acceptance, 2026-11-26
 
 The following fixes shipped in [kaminide-v1.0.130](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.130). The automated merge gates passed. The deployment owner will check the last column after publication.

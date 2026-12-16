@@ -11,14 +11,14 @@
 import type { PtySession } from '../types/pty'
 import type { CommandSnapshot } from '../../shared/commands'
 import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearInterval, setInterval } = registeredTimers('core.server.dashboard-feed')
 let revision = 0
-
 /** The seq of the newest broadcast event. */
 export function dashboardRevision(): number {
   return revision
 }
-
 /** Give a broadcast event the next number of the dashboard stream. */
 export function stampDashboardEvent<T extends object>(event: T): T & { seq: number } {
   return { ...event, seq: ++revision }
