@@ -1,4 +1,4 @@
-import { listen, shutdown, state } from './session-test-server'
+import { listen, shutdown, state } from './session-test-server.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

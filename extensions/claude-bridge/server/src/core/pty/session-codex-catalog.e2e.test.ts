@@ -1,4 +1,4 @@
-import { state, port, runtimeMod, createChat } from './session-codex-fixture'
+import { state, port, runtimeMod, createChat } from './session-codex-fixture.test-support'
 import { Client } from '../../../test-support/session-client'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'

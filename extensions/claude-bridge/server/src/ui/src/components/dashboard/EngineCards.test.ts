@@ -36,7 +36,7 @@ import { dashboardEngines, requestedTerminalCommand } from '../../signals/engine
 import { serverStatus } from '../../signals/server'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
 import type { UserSummary } from '../../services/api-client'
-import { cases, snapshot, expectSnapshot, newer, older } from '../../../test-fixtures/engine-snapshots'
+import { cases, snapshot, expectSnapshot, newer, older } from '../../../test-fixtures/engine-snapshots.test-support'
 
 type Node = { type: string | ((props: any) => unknown); props: any }
 function nodes(node: any): Node[] {

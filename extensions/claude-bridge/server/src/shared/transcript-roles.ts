@@ -13,10 +13,8 @@
 // (its own check: the text opens with the tag, or with the peer prefix line
 // followed by the tag). This module applies the same envelope rule.
 //
-// Not unified yet: the submission receipts (webview/shared/submission-match.ts,
-// server core/pty/transcript-prompts.ts) still keep their own row filter. They
-// must call isMainChatUserEntry once the shared submission-contract package
-// exists, so receipts and the chat agree on the same records.
+// Submission receipts use the shared submission-contract predicates. Keep
+// their row classification aligned with the chat when changing these rules.
 
 export { agentReceipt, agentNotices, isAgentTerminal } from './agent-receipt'
 

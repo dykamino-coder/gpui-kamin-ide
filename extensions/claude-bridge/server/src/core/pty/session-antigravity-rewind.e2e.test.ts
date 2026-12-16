@@ -1,4 +1,4 @@
-import { Client, port, withChat, receipt, upload } from './session-antigravity-fixture'
+import { Client, port, withChat, receipt, upload } from './session-antigravity-fixture.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
