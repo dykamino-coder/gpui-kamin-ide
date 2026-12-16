@@ -50098,6 +50098,12 @@ var CLAUDE = {
   autoAskStoredWithoutOrigin: false,
   reconcileEarlyEcho: false,
   guardPickerFocus: false,
+  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
+  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
+  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
+  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
+  // set_permission_mode is a control request of `claude -p` only.
+  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
   network: {
     trust: "node",
     caEnv: ["NODE_EXTRA_CA_CERTS"],
@@ -50117,6 +50123,9 @@ var CODEX = {
   autoAskStoredWithoutOrigin: false,
   reconcileEarlyEcho: true,
   guardPickerFocus: false,
+  // Its modes (collaboration, workspace permission) are turn settings of the
+  // live thread, not this chat mode selector (session-ws.ts).
+  modeSwitchInPlace: false,
   network: {
     trust: "native",
     caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
@@ -50139,6 +50148,9 @@ var ANTIGRAVITY = {
   autoAskStoredWithoutOrigin: true,
   reconcileEarlyEcho: false,
   guardPickerFocus: true,
+  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
+  // serves only gateway plan approval so far.
+  modeSwitchInPlace: false,
   network: {
     trust: "native",
     caEnv: ["AGY_CA_CERT"],
@@ -53581,7 +53593,7 @@ function handleServerMessage(msg, ctx) {
     case "session:conversation-id": {
       const conversationId = msg.conversationId;
       if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
-        ctx.notifyConversationId(conversationId);
+        ctx.notifyConversationId(conversationId, typeof msg.continues === "string" ? msg.continues : void 0);
       }
       break;
     }
@@ -54270,7 +54282,7 @@ var ConnectionManager = class _ConnectionManager {
   static onAgentPreferences = null;
   // Optional callback when session title arrives from server
   static onSessionTitle = null;
-  // Optional callback when conversationId is discovered (for session saving)
+  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
   static onConversationId = null;
   // A conversation the server started in this tab while the tab kept its own
   // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
@@ -56003,7 +56015,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
-      notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
+      notifyConversationId: (id, continues) => _ConnectionManager.onConversationId?.(this.tabId, id, continues),
       noteClaudePermissions: (value2, id) => {
         if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") {
           const previousMode = this.claudePermissions?.selected;
@@ -56992,11 +57004,12 @@ var ConfigStore = class {
     }
     return [];
   }
-  addSavedSession(session) {
+  /** `continues`: the identity of the same chat this entry takes over. */
+  addSavedSession(session, continues) {
     const map = this.data.savedSessionsByToken ?? {};
     const key2 = this.currentKey();
     const existing = map[key2] ?? [];
-    const filtered = existing.filter((s) => s.conversationId !== session.conversationId);
+    const filtered = existing.filter((s) => s.conversationId !== session.conversationId && s.conversationId !== continues);
     filtered.unshift(session);
     this.data.savedSessionsByToken = { ...map, [key2]: filtered.slice(0, 50) };
     this.persist();
@@ -58636,8 +58649,9 @@ var WorkspaceRefusalRestores = class {
     const result = this.drafts.update(tabId, state.revision, update, batch);
     if (!result.accepted) return "conflict";
     this.blocks.set(owner, next.block);
+    const announced = asked ? result.state : { ...result.state, returned: value2 };
     try {
-      this.announce(tabId, result.state);
+      this.announce(tabId, announced);
     } catch (error) {
       console.warn("[bridge] Could not announce restored draft", error);
     }
@@ -67340,7 +67354,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
       });
     }
   };
-  ConnectionManager.onConversationId = (tabId, conversationId) => {
+  ConnectionManager.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId);
     if (!tab) return;
     confirmConversation(tab, conversationId);
@@ -67358,7 +67372,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
       model: tab.model || "",
       lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
       messageCount: 0
-    });
+    }, continues);
     tabManager.notifyTabListChangedPublic();
   };
   ConnectionManager.onDetachedConversation = (tabId, conversationId) => {
@@ -68976,8 +68990,8 @@ var SessionsBridge = class {
   }
   install() {
     const prevConv = ConnectionManager.onConversationId;
-    this.listen(ConnectionManager, "onConversationId", (tabId, conversationId) => {
-      prevConv?.(tabId, conversationId);
+    this.listen(ConnectionManager, "onConversationId", (tabId, conversationId, continues) => {
+      prevConv?.(tabId, conversationId, continues);
       const kid = this.tabToKamin.get(tabId);
       if (!kid) return;
       const tm = this.host.getTabManager();

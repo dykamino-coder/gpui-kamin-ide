@@ -33,6 +33,7 @@ describe('codex lockdown', () => {
         'tool_suggest = false',
         'skill_search = false',
         'image_generation = true',
+        'mcp_tool_list_changed = true',
         '',
         '[agents]',
         'enabled = true',
@@ -61,6 +62,7 @@ describe('codex lockdown', () => {
       'features.tool_suggest=false',
       'features.skill_search=false',
       'features.image_generation=true',
+      'features.mcp_tool_list_changed=true',
       'agents.enabled=true',
     ])
   })
@@ -79,7 +81,8 @@ describe('bridgeMcpThreadConfig', () => {
           disabled_tools: ['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode'],
         },
         bridge_interactive: {
-          url: 'http://127.0.0.1:3456/mcp/abc',
+          // Its own name on the shared endpoint: its own change stream.
+          url: 'http://127.0.0.1:3456/mcp/abc?client=interactive',
           http_headers: { Authorization: 'Bearer tok' },
           omit_tools_from: ['deferred'],
           default_tools_approval_mode: 'approve',

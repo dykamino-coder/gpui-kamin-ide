@@ -17,12 +17,12 @@ import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
 import { EngineIcon } from '../common/EngineIcon'
 import { NavigationPanel } from './NavigationPanel'
+import { TurnErrorNotice } from './TurnErrorNotice'
 
 const errorBadges = {
   anthropic: { title: 'Anthropic API', icon: 'fas fa-cloud-bolt', color: 'red' },
   cli: { title: 'Claude CLI', icon: 'fas fa-terminal', color: 'orange' },
   bridge: { title: 'Open Claude Bridge', icon: 'fas fa-plug', color: 'primary' },
-  limit: { title: 'Usage limit', icon: 'fas fa-clock', color: 'orange' },
 }
 
 interface AssistantEntryProps {
@@ -88,10 +88,10 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // Only classify settled replies. Build the copy payload from the visible
   // content on demand, especially for streaming text and base64 images.
   const text = entry.__streaming === undefined ? assistantText(content) : undefined
-  const classified = text === undefined ? null
-    : entry.isApiErrorMessage && entry.error === 'rate_limit'
-      ? { origin: 'limit' as const, label: 'Provider usage limit' }
-      : classifyAssistantText(text)
+  // The engine's own API-error message (a spent quota, a refused sign-in): the
+  // same notice every engine's failed turn gets, not a reply bubble.
+  if (text !== undefined && entry.isApiErrorMessage) return <TurnErrorNotice entry={entry} text={text.trim()} />
+  const classified = text === undefined ? null : classifyAssistantText(text)
   const badge = classified?.origin && errorBadges[classified.origin]
 
   const tokenParts: string[] = []

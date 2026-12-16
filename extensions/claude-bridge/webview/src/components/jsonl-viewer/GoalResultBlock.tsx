@@ -32,7 +32,7 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
   const { ok, reason } = result
   // Первая содержательная строка — заголовок карточки; остальное под катом.
   const lines = reason.split('\n').filter(l => l.trim())
-  const head = lines[0] ?? (ok ? 'Цель достигнута' : 'Цель ещё не достигнута')
+  const head = lines[0] ?? (ok ? 'Goal reached' : 'Goal not reached yet')
   const rest = lines.slice(1).join('\n')
   const accent = ok ? 'var(--success, #4ade80)' : 'var(--warning, #fbbf24)'
 
@@ -47,7 +47,7 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
           aria-hidden="true"
         />
         <span style={`font-weight:600;font-size:var(--fs-xs);color:${accent};letter-spacing:.02em`}>
-          {ok ? 'ЦЕЛЬ ДОСТИГНУТА' : 'ЦЕЛЬ В РАБОТЕ'}
+          {ok ? 'Goal reached' : 'Goal in progress'}
         </span>
       </div>
       <div style="margin-top:6px;font-size:var(--fs-sm);color:var(--text-secondary);line-height:1.5">
@@ -61,7 +61,7 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
             style="margin-top:8px;display:inline-flex;align-items:center;gap:6px;padding:2px 8px;background:transparent;border:none;border-radius:8px;cursor:pointer;color:var(--text-muted-2);font-size:var(--fs-xs)"
           >
             <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
-            {open ? 'Скрыть подробности' : 'Подробности'}
+            {open ? 'Hide details' : 'Details'}
           </button>
           {open && (
             <div

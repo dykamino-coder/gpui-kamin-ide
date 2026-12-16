@@ -2,8 +2,9 @@
 // counts advance by a bounded byte range and stay null until the cursor catches
 // up; a list of hundreds of agents must not read hundreds of whole transcripts.
 import type { Stats } from 'node:fs'
+import { isMainChatUserEntry } from '../../shared/transcript-roles'
 import { headTail, openTranscript, readWindow } from './line-reader'
-import { classify, engineOf, modelOf, parseEntry, promptText, timestampOf, type Entry } from './render'
+import { engineOf, modelOf, parseEntry, promptText, timestampOf, type Entry } from './render'
 
 export const SUMMARY_BYTES = 128 * 1024
 export const COUNT_SLICE_BYTES = 256 * 1024
@@ -103,7 +104,7 @@ async function readSummary(file: string, stat: Stats, identity: string, c?: Cach
       for (const e of entries) {
         if (e.type === 'custom-title' && typeof e.customTitle === 'string') custom = e.customTitle
       }
-      const first = heads.find((e) => classify(e) === 'user' && promptText(e).trim() !== '')
+      const first = heads.find((e) => isMainChatUserEntry(e) && promptText(e).trim() !== '')
       c = {
         identity,
         size: stat.size,

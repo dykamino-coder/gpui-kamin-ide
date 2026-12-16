@@ -204,8 +204,8 @@ export class ConnectionManager {
   static onAgentPreferences: ((tabId: string, engine: AgentEngine) => void) | null = null
   // Optional callback when session title arrives from server
   static onSessionTitle: ((tabId: string, title: string) => void) | null = null
-  // Optional callback when conversationId is discovered (for session saving)
-  static onConversationId: ((tabId: string, conversationId: string | null) => void) | null = null
+  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
+  static onConversationId: ((tabId: string, conversationId: string | null, continues?: string) => void) | null = null
   // A conversation the server started in this tab while the tab kept its own
   // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
   static onDetachedConversation: ((tabId: string, conversationId: string) => void) | null = null
@@ -2325,7 +2325,7 @@ export class ConnectionManager {
       },
       settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
-      notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
+      notifyConversationId: (id, continues) => ConnectionManager.onConversationId?.(this.tabId, id, continues),
       noteClaudePermissions: (value, id) => {
         // Only an engine with session permission modes has them (an engine
         // with collaboration modes reports those through noteCollaboration).

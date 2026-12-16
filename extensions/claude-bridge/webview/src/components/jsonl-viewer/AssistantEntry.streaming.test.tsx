@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { AssistantEntry } from './AssistantEntry'
 import { MessageActions } from './MessageActions'
+import { TurnErrorNotice } from './TurnErrorNotice'
 import { stripBridgeContext } from '../../utils/bridge-context'
 import { withoutBridgeContextWhileStreaming } from '@kamin/bridge-submissions'
 
@@ -23,15 +24,15 @@ function strings(node: unknown, out: string[] = []): string[] {
   return out
 }
 
-it('marks a provider limit only on a structured API failure and keeps the reset time', () => {
+it('shows a provider limit as the turn-error notice only on a structured API failure and keeps the reset time', () => {
   const text = "You've hit your weekly limit · resets 7am (UTC)"
   const row = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } } as JsonlEntryData
   const failure = { ...row, isApiErrorMessage: true, error: 'rate_limit' }
-  const shown = strings(AssistantEntry({ entry: failure }))
-  expect(shown).toContain('Usage limit')
-  expect(shown).toContain(text)
-  expect(strings(AssistantEntry({ entry: row }))).not.toContain('Usage limit')
-  expect(strings(AssistantEntry({ entry: { ...failure, isApiErrorMessage: false } }))).not.toContain('Usage limit')
+  const notice = AssistantEntry({ entry: failure }) as { type: unknown; props: { text: string } }
+  expect(notice.type).toBe(TurnErrorNotice)
+  expect(notice.props.text).toBe(text)
+  expect((AssistantEntry({ entry: row }) as { type: unknown }).type).not.toBe(TurnErrorNotice)
+  expect(strings(AssistantEntry({ entry: { ...failure, isApiErrorMessage: false } }))).toContain(text)
 })
 
 function stub(text: string): JsonlEntryData {

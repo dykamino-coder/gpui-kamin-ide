@@ -111,8 +111,11 @@ function outputFor(step, n, index, body) {
  *   mcpToken?: string,
  *   mcpTools?: Array<object>,
  *   holdTools?: string[],
+ *   mcpStream?: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, url: URL) => void,
  *   usage?: { input: number, output: number },
  * }} options
+ * `mcpStream` serves the endpoint's GET event stream and makes `initialize`
+ * announce `tools.listChanged`; without it a GET is refused (405).
  */
 export async function startCodexMock(options = {}) {
   const script = [...(options.script ?? [])]
@@ -124,11 +127,11 @@ export async function startCodexMock(options = {}) {
     const key = Object.keys(scripts).find((k) => text.includes(k))
     return key ? scripts[key] : script
   }
-  const mcpTools = options.mcpTools ?? DEFAULT_MCP_TOOLS
+  let mcpTools = options.mcpTools ?? DEFAULT_MCP_TOOLS
   const usage = options.usage ?? { input: 10, output: 2 }
   /** @type {Array<{ path: string, body: any }>} */
   const responsesRequests = []
-  /** @type {Array<{ path: string, authorized: boolean, authorization?: string, body: any }>} */
+  /** @type {Array<{ path: string, authorized: boolean, authorization?: string, query?: string, body: any }>} */
   const mcpRequests = []
   /** @type {Array<() => void>} */
   const held = []
@@ -144,6 +147,10 @@ export async function startCodexMock(options = {}) {
         if (req.method === 'DELETE') {
           res.writeHead(200).end()
           return
+        }
+        if (req.method === 'GET' && authorized && options.mcpStream) {
+          mcpRequests.push({ path: url.pathname, authorized, query: url.search, body: { method: 'GET' } })
+          return options.mcpStream(req, res, url)
         }
         if (req.method !== 'POST') {
           res.writeHead(405).end()
@@ -165,7 +172,7 @@ export async function startCodexMock(options = {}) {
         if (msg.method === 'initialize') {
           result = {
             protocolVersion: msg.params?.protocolVersion ?? '2025-03-26',
-            capabilities: { tools: {} },
+            capabilities: { tools: options.mcpStream ? { listChanged: true } : {} },
             serverInfo: { name: 'bridge-mock', version: '0' },
           }
         } else if (msg.method === 'tools/list') {
@@ -226,6 +233,10 @@ export async function startCodexMock(options = {}) {
     responsesRequests,
     mcpRequests,
     release,
+    /** Replaces the tools every later `tools/list` answers with. */
+    setMcpTools: (tools) => {
+      mcpTools = tools
+    },
     close: () =>
       new Promise((resolve) => {
         release()

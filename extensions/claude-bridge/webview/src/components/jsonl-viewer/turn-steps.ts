@@ -27,7 +27,7 @@
 // instead of joining the turn of whatever prompt row happens to sit above it.
 
 import type { JsonlEntryData } from '../../types/jsonl'
-import { earliestTime, isPromptRow, isStep, latestTime, members, stepLabel, timeOf, toolUses, userWait } from './turn-step-rows'
+import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, timeOf, toolUses, userWait } from './turn-step-rows'
 import { isToolResultEntry } from './utils'
 
 export { isPromptRow, stepLabel, workedText } from './turn-step-rows'
@@ -37,7 +37,7 @@ export const TURN_STEPS = 'turn_steps'
 export interface TurnSteps {
   /** The turn's prompt row uuid (its key for the per-turn toggle). */
   turn: string
-  /** Steps in this run: tool calls, or rows when there were none. */
+  /** Steps in this run: tool calls and thoughts, or rows when there were none. */
   steps: number
   /** Tool calls whose result is an error. */
   failed: number
@@ -134,17 +134,21 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   let promptIndex = -1
   let turnEnd = 0
   let lastTool = -1
+  let lastThought = -1
   let timing: Pick<TurnSteps, 'startMs' | 'endMs' | 'waitMs' | 'waitingSince'> | undefined
-  // One pass per turn: where it ends and its last tool row (the answer comes
-  // after it). A turn without any tool call has no steps to fold.
+  // One pass per turn: where it ends, its last tool row and its last
+  // thinking-only row (the answer comes after them). A turn with neither has no
+  // steps to fold: its prose is the answer.
   // `own`: the turn's first row when it is a step itself (no prompt row).
   const bounds = (from: number, own = -1) => {
     timing = undefined
     turnEnd = from
     lastTool = -1
+    lastThought = -1
     while (turnEnd < rows.length && (turnEnd === own || !starts[turnEnd])) {
       const row = rows[turnEnd]!
       if (row.type === 'tool_group' || (row.type === 'user' && isToolResultEntry(row))) lastTool = turnEnd
+      else if (isThinkingOnly(row)) lastThought = turnEnd
       turnEnd++
     }
   }
@@ -172,9 +176,10 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     // The answer is the turn's last assistant row with text after its last
     // tool call: it stays in view, as does anything after it. While the turn
     // runs there is no answer yet: a note after the latest call is a step too,
-    // so the row does not split and rejoin as the model goes on.
+    // so the row does not split and rejoin as the model goes on. A turn without
+    // tool calls folds up to its last thought: its text after that is the answer.
     const running = options.working && promptIndex === lastStart
-    const foldEnd = lastTool < 0 ? -1 : running ? turnEnd - 1 : lastTool
+    const foldEnd = lastTool < 0 ? lastThought : running ? turnEnd - 1 : Math.max(lastTool, lastThought)
     if (i > foldEnd) {
       out.push(row)
       i++
@@ -201,7 +206,8 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     }
     const info: TurnSteps = {
       turn,
-      steps: calls.length || steps.length,
+      // Tool calls and thoughts are the steps; notes between them are not.
+      steps: calls.length + steps.filter(isThinkingOnly).length || steps.length,
       failed: calls.filter((b) => b.id && options.toolResults?.get(b.id)?.isError).length,
       ...timing,
       running,
