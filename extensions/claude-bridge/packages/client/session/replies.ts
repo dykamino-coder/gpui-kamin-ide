@@ -15,7 +15,10 @@ export interface AssistantReply {
   thinking: string
   /** Committed to the transcript; a streaming reply is not. */
   final: boolean
-  /** Part of a history replay after (re)connecting, not a new answer. */
+  /** From a history replay, not an answer of this session: it came while the
+   *  server replayed the transcript and never streamed here. (A transcript the
+   *  engine writes only after its first turn replays that turn too: the reply
+   *  streamed before, so it is not `replayed`.) */
   replayed: boolean
   /** The conversation the session was bound to when it came. */
   conversationId: string | null
@@ -44,6 +47,8 @@ export class SessionReplies {
   private readonly activity = new SessionActivity()
   private readonly streaming = new Map<string, { __streaming: true; message: { id: string; content: ContentBlock[] } }>()
   private readonly committed = new Set<string>()
+  /** Messages seen streaming in this session (their commit is live). */
+  private readonly streamed = new Set<string>()
   private busy = false
 
   /** `context`: the bound conversation, and whether the history replay is done. */
@@ -86,22 +91,22 @@ export class SessionReplies {
     this.streaming.delete(id)
     this.streaming.set(id, copy)
     if (this.streaming.size > STREAMING_LIMIT) this.streaming.delete(this.streaming.keys().next().value!)
-    this.emit(id, copy, false)
+    remember(this.streamed, id)
+    this.emit(id, copy, false, false)
   }
 
   private delta(delta: StreamingTextDelta): void {
     const entry = this.streaming.get(delta.msgId)
-    if (entry && appendStreamingText(entry, delta)) this.emit(delta.msgId, entry, false)
+    if (entry && appendStreamingText(entry, delta)) this.emit(delta.msgId, entry, false, false)
   }
 
   private commit(record: TranscriptRecord): void {
     if (record?.type !== 'assistant' || record.isSidechain) return
     const id = record.message?.id ?? record.uuid
     if (!id || this.committed.has(id)) return
-    this.committed.add(id)
-    if (this.committed.size > SEEN_LIMIT) this.committed.delete(this.committed.values().next().value!)
+    remember(this.committed, id)
     this.streaming.delete(id)
-    this.emit(id, record, true)
+    this.emit(id, record, true, !this.context.replayComplete() && !this.streamed.has(id))
   }
 
   private turn(frame: { type: string; [field: string]: unknown }): void {
@@ -111,9 +116,13 @@ export class SessionReplies {
     this.turns.emit({ working: isWorking })
   }
 
-  private emit(messageId: string, record: Pick<TranscriptRecord, 'message'>, final: boolean): void {
+  private emit(messageId: string, record: Pick<TranscriptRecord, 'message'>, final: boolean, replayed: boolean): void {
     const { text, thinking } = recordText(record)
-    const replayed = !this.context.replayComplete()
     this.replies.emit({ messageId, text, thinking, final, replayed, conversationId: this.context.conversationId() })
   }
+}
+
+function remember(seen: Set<string>, id: string): void {
+  seen.add(id)
+  if (seen.size > SEEN_LIMIT) seen.delete(seen.values().next().value!)
 }

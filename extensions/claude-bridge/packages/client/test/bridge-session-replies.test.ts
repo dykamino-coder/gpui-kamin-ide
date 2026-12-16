@@ -38,15 +38,19 @@ it('streams a reply, then commits it once; a replay and a subagent are not new r
   server({ type: 'streaming:entry', sessionId: 's1', entry: { __streaming: true, message: { id: 'm1', content: [{ type: 'text', text: 'He' }] } } })
   server({ type: 'streaming:delta', sessionId: 's1', msgId: 'm1', blockIdx: 0, appendText: 'llo', kind: 'text' })
   server({ type: 'streaming:entry', sessionId: 's1', entry: { __streaming: true, isSidechain: true, message: { id: 'sub', content: [{ type: 'text', text: 'x' }] } } })
-  server({ type: 'jsonl:entries', entries: [assistant('m1', 'Hello'), assistant('sub', 'agent', { isSidechain: true })] })
+  // The engine wrote its transcript only now: the server replays it, the live turn with it.
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: false })
+  server({ type: 'jsonl:entries', entries: [assistant('m0', 'older'), assistant('m1', 'Hello'), assistant('sub', 'agent', { isSidechain: true })] })
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
   server({ type: 'jsonl:entries', entries: [assistant('m1', 'Hello')] }) // repeated after a reconnect
   expect(replies.map(({ messageId, text, final, replayed }) => [messageId, text, final, replayed])).toEqual([
     ['old', 'from before', true, true],
     ['m1', 'He', false, false],
     ['m1', 'Hello', false, false],
+    ['m0', 'older', true, true],
     ['m1', 'Hello', true, false],
   ])
-  expect(replies[3]!.thinking).toBe('hm')
+  expect(replies[4]!.thinking).toBe('hm')
   chat.close()
 })
 
