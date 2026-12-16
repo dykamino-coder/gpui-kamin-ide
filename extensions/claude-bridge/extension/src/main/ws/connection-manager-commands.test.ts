@@ -101,7 +101,7 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
       command: 'legacy',
       startedAt: 1,
       running: true,
-      output: 'РџСЂРёРІРµС‚',
+      output: 'Привет',
     },
   ])
   fixture.report.mockReturnValue([])
@@ -117,7 +117,7 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
   manager.commandAction('output', 'shell:1')
   expect(publish).toHaveBeenLastCalledWith('commands:output', 'tab', {
     id: 'shell:1',
-    output: 'РџСЂРёРІРµС‚',
+    output: 'Привет',
   })
   manager.commandAction('stop', 'shell:1')
   expect(fixture.stop).toHaveBeenCalledWith('tab', 'shell:1')

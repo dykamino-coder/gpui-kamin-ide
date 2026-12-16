@@ -51,6 +51,7 @@ import { MCP_RESULT_LIMITS, McpResultOutbox } from './mcp-result-outbox'
 import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
+import { CommandReporter } from './command-reporter'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
@@ -347,7 +348,7 @@ export class ConnectionManager {
     this.commands = new ClientCommands(
       tabId,
       (event, value) => window.webContents.send(event, tabId, value),
-      () => this.reportCommands(),
+      () => this.commandReporter.changed(),
     )
     if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries)
     this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) =>
@@ -773,26 +774,20 @@ export class ConnectionManager {
     this.core.retryStoredConversation()
   }
 
-  private commandReportSession = ''
-  private commandsReported = false
-  private reportCommands(force = false): void {
-    if (this.state.status !== 'authenticated' || !this.state.sessionId) return
-    if (this.commandReportSession !== this.state.sessionId) {
-      this.commandReportSession = this.state.sessionId
-      this.commandsReported = false
-    }
-    const report = {
-      calls: [...this.pendingMcpCalls]
-        .filter(([, call]) => !call.taskOwner || call.taskOwner === this.mcpTaskOwner)
-        .slice(0, 128)
-        .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
-      shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner),
-    }
-    const populated = !!(report.calls.length || report.shells.length)
-    if (!force && !populated && !this.commandsReported) return
-    this.commandsReported = populated
-    this.send({ type: 'commands:report', report })
-  }
+  private readonly commandReporter = new CommandReporter(
+    () => !this.disposed && this.state.status === 'authenticated' ? this.state.sessionId : undefined,
+    () => {
+      const calls: { id: string; output: string }[] = []
+      for (const [id, call] of this.pendingMcpCalls) {
+        if (call.taskOwner && call.taskOwner !== this.mcpTaskOwner) continue
+        calls.push({ id, output: call.output?.last() ?? '' })
+        if (calls.length === 128) break
+      }
+      return { calls, shells: backgroundShellSnapshot(this.tabId, this.mcpTaskOwner) }
+    },
+    report => this.send({ type: 'commands:report', report }),
+  )
+  private reportCommands(force = false): void { this.commandReporter.report(force) }
 
   private announceExecutor(): void {
     if (this.hibernating || this.executorAnnouncement || this.state.status !== 'authenticated' || !this.mcpSessionId || !this.mcpTaskOwner)
@@ -1028,6 +1023,7 @@ export class ConnectionManager {
     // The executor must still save the actual outcome after its process exits.
     if (call.executorId) return
     this.pendingMcpCalls.delete(requestId)
+    this.commandReporter.changed()
     this.window.webContents.send('mcp-activity', this.tabId, {
       requestId,
       toolName: call.toolName,
@@ -1073,7 +1069,10 @@ export class ConnectionManager {
         result: `Delivery failed: ${String(error)}`,
       })
     } finally {
-      if (this.pendingMcpCalls.get(outcome.requestId) === call) this.pendingMcpCalls.delete(outcome.requestId)
+      if (this.pendingMcpCalls.get(outcome.requestId) === call) {
+        this.pendingMcpCalls.delete(outcome.requestId)
+        this.commandReporter.changed()
+      }
     }
   }
 
@@ -2001,6 +2000,7 @@ export class ConnectionManager {
     return {
       workingDirectory: () => tabWorkingDirectory(this.config.cwd),
       commandOwner: () => this.mcpTaskOwner,
+      commandsChanged: () => this.commandReporter.changed(),
       todos: this.todos,
       availableTools: this.sessionHost?.tools,
       window: this.window,

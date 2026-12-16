@@ -59,6 +59,7 @@ export interface McpCallCtx extends Pick<ToolCallContext, 'todos' | 'availableTo
   permissionManager: PermissionManager
   denyMcp: (requestId: string, reason: string) => void
   registerCancellation?: (owner: string, id: string, cancel: () => void) => void
+  commandsChanged?: () => void
 }
 
 /** Run the user's hook command on the host with full PATH/env, send result
@@ -106,9 +107,7 @@ export async function handleHookExecute(ctx: McpCallCtx, msg: any): Promise<void
   }
 }
 
-/** Handle incoming MCP tool call from server. Stores as pending, checks
- *  permissions, then executes via MCP executor. mcp-activity IPC fires for
- *  pending → completed/failed/denied so the renderer can paint the call row. */
+/** Admit, authorize and execute a call; publish its pending and terminal activity. */
 export async function handleMcpCall(
   ctx: McpCallCtx,
   msg: Omit<Extract<ServerMessage, { type: 'mcp:call' }>, 'type'>,
@@ -128,11 +127,11 @@ export async function handleMcpCall(
     controller,
   }
   ctx.pendingMcpCalls.set(msg.requestId, call)
+  ctx.commandsChanged?.()
   if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner))
   if (msg.cancelRequested) controller.abort()
 
-  // A detached renderer must not prevent a durably admitted execution from
-  // reaching its outcome. Its snapshot is reconciled when the view reattaches.
+  // Detached renderers reconcile on reattach and cannot block admitted execution.
   const activity = (value: McpActivity): void => {
     try { ctx.window.webContents.send('mcp-activity', ctx.tabId, value) }
     catch (error) { console.warn('[Bridge] MCP activity view unavailable', error) }
@@ -198,7 +197,9 @@ export async function handleMcpCall(
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,
       onOutput: (chunk) => {
-        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= new OutputTail(PREVIEW_LIMIT)).push(chunk)
+        if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+        ;(call.output ??= new OutputTail(PREVIEW_LIMIT)).push(chunk)
+        ctx.commandsChanged?.()
       },
     })
   } catch (err) {
@@ -240,6 +241,9 @@ export async function handleMcpCall(
       result: `Delivery failed: ${String(error)}`,
     })
   } finally {
-    if (ctx.pendingMcpCalls.get(msg.requestId) === call) ctx.pendingMcpCalls.delete(msg.requestId)
+    if (ctx.pendingMcpCalls.get(msg.requestId) === call) {
+      ctx.pendingMcpCalls.delete(msg.requestId)
+      ctx.commandsChanged?.()
+    }
   }
 }

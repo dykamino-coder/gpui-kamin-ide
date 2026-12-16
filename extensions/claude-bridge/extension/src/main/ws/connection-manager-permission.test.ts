@@ -28,10 +28,10 @@ function fixture(tab = 'parent', options?: { engine?: string; restored?: string;
     { webContents: { send: publish } } as unknown as BrowserWindow, tab, undefined, options?.restored, options?.selection)
   managers.push(manager)
   const frames: any[] = []
-  const policies: any[] = []
+  const policies: any[] = [], commands: any[] = []
   const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => {
     const message = JSON.parse(frame)
-    ;(message.type === 'session:workspace-permission' ? policies : frames).push(message)
+    ;(message.type === 'session:workspace-permission' ? policies : message.type === 'commands:report' ? commands : frames).push(message)
   }, removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
   const internal = manager as any
   // These tests exercise legacy calls; durable executor/journal behaviour has
@@ -47,7 +47,7 @@ function fixture(tab = 'parent', options?: { engine?: string; restored?: string;
   const call = (id = 'request', taskOwner?: string) => internal.dispatchMessage({ type: 'mcp:call', requestId: id, toolName: 'Bash', input: {}, taskOwner })
   const ack = (id = 'request', accepted = true) => internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: tab, requestId: id, accepted })
   const terminal = () => publish.mock.calls.filter(([channel, , payload]) => channel === 'mcp-activity' && payload.status !== 'pending')
-  return { manager, internal, frames, policies, socket, publish, permissions, call, ack, terminal }
+  return { manager, internal, frames, policies, commands, socket, publish, permissions, call, ack, terminal }
 }
 
 describe('workspace policy transport', () => {
