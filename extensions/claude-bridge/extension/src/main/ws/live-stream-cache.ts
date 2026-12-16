@@ -1,4 +1,4 @@
-import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '../../shared/streaming-delta'
+import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client'
 
 type Stream = {
   message?: { id?: string; content?: unknown }

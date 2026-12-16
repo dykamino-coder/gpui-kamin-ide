@@ -1,5 +1,5 @@
-import { isChatStoredEntry } from '../../shared/chat-stored-entries'
-import { cachePosition } from '../../shared/jsonl-cache-order'
+import { isChatStoredEntry } from '@kamin/bridge-client'
+import { cachePosition } from '@kamin/bridge-client'
 
 // Cover the renderer window after dedup. Older pages come from the mirror.
 export const REPLAY_TAIL_MAX = 4500

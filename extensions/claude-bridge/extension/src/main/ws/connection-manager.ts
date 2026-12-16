@@ -81,11 +81,11 @@ import path from 'path'
 import { SessionActivity } from '@kamin/bridge-client/host'
 import { SessionIdleTracker } from '@kamin/bridge-client/host'
 import { handleServerMessage } from './handle-server-message'
-import { isChatStoredEntry } from '../../shared/chat-stored-entries'
+import { isChatStoredEntry } from '@kamin/bridge-client'
 import { historyModel } from '../../../../server/src/shared/model-label'
 import { recentToolUsage } from '../../shared/recent-tool-usage'
 import { SessionTodos } from '../../shared/session-todos'
-import { cachePosition, cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
+import { cachePosition, cacheReorderIfNeeded } from '@kamin/bridge-client'
 import {
   handleHookExecute as runHookExecute,
   handleMcpCall as runMcpCall,

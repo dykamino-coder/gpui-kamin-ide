@@ -101,3 +101,15 @@ export {
   CLOSED_WARNING,
   type HeldMessage,
 } from './session/outbox.js'
+// Transcript rules both clients share (rows kept, streamed deltas, agent bounds, cache order).
+export {
+  AGENT_RETENTION,
+  CHAT_STORED_ENTRY_TYPES,
+  STREAM_STUB_TTL_MS,
+  agentReplayFloor,
+  appendStreamingText,
+  compareAgentRows,
+  isChatStoredEntry,
+  type StreamingTextDelta,
+} from './transcript/rows.js'
+export { cacheFileOrder, cacheFileOrderRanks, cachePosition, cacheReorderIfNeeded, inCacheFileOrder } from './transcript/cache-order.js'

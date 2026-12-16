@@ -5,7 +5,7 @@ import { switchTimingFields } from '../../shared/engine-switch-timing'
 import type { ServerMessage } from '../../shared/mcp-protocol'
 import { SessionActivity } from '@kamin/bridge-client/host'
 import type { JsonlBatcher } from './jsonl-batcher'
-import { cacheReorderIfNeeded } from '../../shared/jsonl-cache-order'
+import { cacheReorderIfNeeded } from '@kamin/bridge-client'
 import type { ExtendedConnectionState } from './connection-manager'
 import { isAgentEngine, type AgentEngine, type AgentEngineInfo } from '../../shared/types'
 

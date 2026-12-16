@@ -93,7 +93,7 @@ spinner" class is one of these copies diverging from (1) (§10).
   synthetic texts ("No response requested.") do not render.
 - `NON_RENDERING_ENTRY_TYPES` (mode, permission-mode, queue-operation, …) and any
   type outside `RENDERABLE_ENTRY_TYPES` (cost-state, api-request*, …) are hidden
-  were stored and counted by the store cap until #698; since then the store keeps only `CHAT_STORED_ENTRY_TYPES` (`extension/src/shared/chat-stored-entries.ts`).
+  were stored and counted by the store cap until #698; since then the store keeps only `CHAT_STORED_ENTRY_TYPES` (`packages/client/transcript/rows.ts`).
 - Attachments render only for `queued_command` with a prompt and
   `edited_text_file`. `queue-operation` rows rebuild the pending queue.
 - Pending user bubbles come from submission receipts (`signals/submissions.ts`,

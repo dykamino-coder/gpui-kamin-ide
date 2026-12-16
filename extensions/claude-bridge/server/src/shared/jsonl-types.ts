@@ -53,7 +53,7 @@ export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResult
 
 export interface JsonlEntry {
   // Core message types render in the viewer.
-  // CHAT_STORED_ENTRY_TYPES (extension/src/shared/chat-stored-entries.ts)
+  // CHAT_STORED_ENTRY_TYPES (packages/client/transcript/rows.ts)
   // keeps only user/assistant/system/attachment/mode/permission-mode/queue-operation
   // in the chat store; server-side consumers may still read other native types.
   type:

@@ -1,5 +1,5 @@
 import { stripMcpPrefix } from '../../../webview/shared/mcp-tool-name'
-import { cacheReorderIfNeeded } from './jsonl-cache-order'
+import { cacheReorderIfNeeded } from '@kamin/bridge-client'
 
 interface Row {
   type?: string
