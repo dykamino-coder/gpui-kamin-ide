@@ -5,7 +5,7 @@
 import esbuild from "esbuild"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { bridgeClientAlias, bridgePackages } from "./build-packages.mjs"
+import { bridgeContractEntries, bridgePackageAliases } from "./build-packages.mjs"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
@@ -22,8 +22,8 @@ await esbuild.build({
   target: "node18",
   outfile,
   external: ["vscode", "kaminide", "bufferutil", "utf-8-validate"],
-  alias: { "@kaminide/host-compat": hostCompat, ...bridgeClientAlias(dir) },
-  plugins: [bridgePackages(dir)],
+  alias: { "@kaminide/host-compat": hostCompat, ...bridgePackageAliases(dir) },
+  plugins: [bridgeContractEntries(dir)],
   logLevel: "info",
 })
 

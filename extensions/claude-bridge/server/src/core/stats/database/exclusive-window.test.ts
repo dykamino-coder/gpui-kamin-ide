@@ -4,7 +4,7 @@ import 'reflect-metadata'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 /**
  * INC-2026-0078: CHECKPOINT / retention / compaction run only in an exclusive
@@ -22,6 +22,17 @@ type WriteLock = typeof import('./write-lock')
 let lc: Lifecycle
 let maint: Maintenance
 let lock: WriteLock
+let compactionCase: Promise<void> | undefined
+
+// A timed-out Vitest callback keeps running. Drain the complete case, including
+// its retry and spy cleanup, before the next case reuses this database.
+afterEach(async () => {
+  try {
+    await compactionCase
+  } finally {
+    compactionCase = undefined
+  }
+}, 60_000)
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'inc-0078-db-'))
@@ -100,7 +111,12 @@ describe('exclusive DB maintenance window', () => {
     expect(rows.map((x) => Number((x as { id: number }).id))).toEqual([20, 21])
   })
 
-  it.each(['COPY FROM DATABASE', 'DETACH clean'])('releases the temporary database when %s fails', async (step) => {
+  it.each(['COPY FROM DATABASE', 'DETACH clean'])('releases the temporary database when %s fails', (step) => {
+    compactionCase = checkFailedCompaction(step)
+    return compactionCase
+  })
+
+  async function checkFailedCompaction(step: string) {
     const handle = await lc.getDb()
     const id = step === 'DETACH clean' ? 31 : 30
     await handle.run("INSERT INTO t_probe VALUES (?, 'retain')", [id])
@@ -121,7 +137,7 @@ describe('exclusive DB maintenance window', () => {
     expect(retried.ok, retried.error).toBe(true)
     const rows = (await handle.runAndReadAll('SELECT id FROM t_probe WHERE id = ?', [id])).getRowObjects()
     expect(rows).toHaveLength(1)
-  })
+  }
 
   // Three full copies of OOM_ROWS on one DuckDB thread (fill, failed copy,
   // retried copy): 4.5 s on an idle machine, past the default 5 s on a loaded

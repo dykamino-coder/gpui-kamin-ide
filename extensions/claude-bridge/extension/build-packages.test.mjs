@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import esbuild from "esbuild"
 import { expect, test } from "vitest"
-import { bridgeClientAlias, bridgePackages } from "./build-packages.mjs"
+import { bridgeContractEntries, bridgePackageAliases } from "./build-packages.mjs"
 
 test("client aliases preserve the package's Node ESM default-import semantics", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "bridge-package-build-"))
@@ -22,8 +22,7 @@ test("client aliases preserve the package's Node ESM default-import semantics", 
       platform: "node",
       format: "cjs",
       external: ["legacy-dependency"],
-      alias: bridgeClientAlias(dir),
-      plugins: [bridgePackages(dir)],
+      alias: bridgePackageAliases(dir),
       write: false,
     })
     const legacy = { __esModule: true, default: "transpiler default", value: "Node default" }
@@ -51,8 +50,8 @@ test("a contracts name resolves only through an entry the package exports", asyn
       bundle: true,
       platform: "node",
       format: "cjs",
-      alias: bridgeClientAlias(dir),
-      plugins: [bridgePackages(dir)],
+      alias: bridgePackageAliases(dir),
+      plugins: [bridgeContractEntries(dir)],
       write: false,
       logLevel: "silent",
     })

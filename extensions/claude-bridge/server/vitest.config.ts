@@ -1,9 +1,11 @@
+import '../packages/test-support/setup.mjs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { availableParallelism } from 'node:os'
 import './test-support/test-prerequisites.mjs'
 
 export default defineConfig({
+  cacheDir: `${process.env.HOME}/.vite`,
   resolve: {
     alias: {
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
@@ -26,6 +28,8 @@ export default defineConfig({
     },
   },
   test: {
+    fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
+    setupFiles: [fileURLToPath(new URL('./test-support/setup.mjs', import.meta.url))],
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.
     maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),

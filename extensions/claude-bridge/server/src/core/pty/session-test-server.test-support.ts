@@ -17,7 +17,9 @@ const state = vi.hoisted(() => {
   const nodeOs = require('node:os') as typeof import('node:os')
   const nodePath = require('node:path') as typeof import('node:path')
   const nodeFs = require('node:fs') as typeof import('node:fs')
-  const home = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'switch-e2e-'))
+  // This cwd is repeated in the session-directory slug. Keep enough room for
+  // native Windows APIs beneath the runner's and worker's private homes.
+  const home = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 's-'))
   return {
     home,
     agentSettings: new Map<string, string>(),

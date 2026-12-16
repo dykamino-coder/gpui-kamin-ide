@@ -1,6 +1,8 @@
+import '../packages/test-support/setup.mjs'
 import { fileURLToPath } from 'node:url'
 
 export default {
+  cacheDir: `${process.env.HOME}/.vite`,
   // Same alias as vite.config.ts, so tests can import real renderer modules
   // (JsonlEntry → … → theme) instead of re-implementing their decisions.
   resolve: {
@@ -8,8 +10,12 @@ export default {
       '@bridge/storage': fileURLToPath(new URL('./src/lib/storage.ts', import.meta.url)),
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
-      '@kamin/bridge-submissions/navigation': fileURLToPath(new URL('../packages/submission-contract/navigation.ts', import.meta.url)),
-      '@kamin/bridge-submissions/fixtures': fileURLToPath(new URL('../packages/submission-contract/fixtures.ts', import.meta.url)),
+      '@kamin/bridge-submissions/navigation': fileURLToPath(
+        new URL('../packages/submission-contract/navigation.ts', import.meta.url),
+      ),
+      '@kamin/bridge-submissions/fixtures': fileURLToPath(
+        new URL('../packages/submission-contract/fixtures.ts', import.meta.url),
+      ),
       '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
       '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
       '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
@@ -21,6 +27,8 @@ export default {
   // Keep the same root when running outside a full workspace checkout.
   server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
   test: {
+    fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',
