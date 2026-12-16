@@ -1,3 +1,5 @@
+import { utf8Length } from './mcp-results.js'
+
 // Where a tab keeps its transcript copy and its downloads: the host's storage.
 // The mirror, its readers and the download write through this port; the Node
 // storage (`@kamin/bridge-client/node`) installs itself on import. Nothing in
@@ -43,6 +45,8 @@ export interface TranscriptStorage {
   appendSink(file: string): FileSink
   download(target: string): DownloadFile
   randomId(): string
+  /** UTF-8 length of a text (native where the host has it: a mirror counts every live line). */
+  byteLength(text: string): number
 }
 
 let installed: TranscriptStorage | undefined
@@ -55,6 +59,11 @@ export function useTranscriptStorage(storage: TranscriptStorage): void {
 export function transcriptStorage(): TranscriptStorage {
   if (!installed) throw new Error('No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()')
   return installed
+}
+
+/** UTF-8 length of a text: the installed storage's native count, else a portable one. */
+export function byteLength(text: string): number {
+  return installed ? installed.byteLength(text) : utf8Length(text)
 }
 
 const decoder = new TextDecoder()

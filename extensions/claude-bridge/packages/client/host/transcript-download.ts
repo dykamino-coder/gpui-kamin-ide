@@ -1,5 +1,4 @@
-import { transcriptStorage, type DownloadFile } from './transcript-storage.js'
-import { utf8Length } from './mcp-results.js'
+import { byteLength, transcriptStorage, type DownloadFile } from './transcript-storage.js'
 
 export interface DownloadResult { error?: string }
 
@@ -74,7 +73,7 @@ export class TranscriptDownload {
     if (frame.error || !frame.content || typeof frame.content !== 'string') return this.fail(t, frame.error || 'No content')
     if (t.total !== undefined) return this.fail(t, 'Unexpected single-frame response')
     t.ended = true
-    t.bytes = utf8Length(frame.content)
+    t.bytes = byteLength(frame.content)
     t.file.stream.end(frame.content)
   }
 

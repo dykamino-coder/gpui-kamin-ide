@@ -1,5 +1,4 @@
-import { transcriptStorage } from './transcript-storage.js'
-import { utf8Length } from './mcp-results.js'
+import { byteLength, transcriptStorage } from './transcript-storage.js'
 import { MAX_APPEND_GAP_BYTES, contiguous, uuidProof } from './mirror-records.js'
 import { TranscriptMirrorIO } from './transcript-mirror-io.js'
 export type { MirrorCursor, MirrorState } from './mirror-records.js'
@@ -13,7 +12,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
     const lines = records
       .filter((r) => typeof r._pos === 'number')
       .map((r) => ({ r, line: JSON.stringify(r) }))
-    const bytes = lines.reduce((sum, { line }) => sum + utf8Length(line) + 1, 0)
+    const bytes = lines.reduce((sum, { line }) => sum + byteLength(line) + 1, 0)
     if (this.pendingBytes + bytes > this.maxPendingBytes) {
       // The disk is slower than the stream. Stop at the cursor instead of
       // queueing without limit; the next resume fetches the rest from it.
@@ -53,7 +52,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       for (const item of sorted) {
         if (item.r._pos! - end > MAX_APPEND_GAP_BYTES) break
         fresh.push(item)
-        end = item.r._posEnd ?? item.r._pos! + utf8Length(item.line) + 1
+        end = item.r._posEnd ?? item.r._pos! + byteLength(item.line) + 1
       }
       if (fresh.length === 0) return
       this.stream ??= this.openStream()

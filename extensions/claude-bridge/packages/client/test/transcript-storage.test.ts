@@ -45,6 +45,7 @@ function memoryStorage(): { storage: TranscriptStorage; files: Map<string, Uint8
     }),
     download: () => { throw new Error('not used') },
     randomId: () => 'id',
+    byteLength: (text) => enc.encode(text).length,
   }
   return { storage, files }
 }

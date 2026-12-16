@@ -1,4 +1,4 @@
-import { utf8Length } from './mcp-results.js'
+import { byteLength } from './transcript-storage.js'
 /** Максимальный допустимый разрыв между курсором и началом append-батча.
  *  Живой хвост примыкает к курсору с точностью до пропущенных torn-строк
  *  (байты); больший разрыв = out-of-order реплей, который зеркалу нельзя. */
@@ -28,7 +28,7 @@ export function contiguous<T extends { _pos?: number; _posEnd?: number }>(sorted
   for (const r of sorted) {
     if (r._pos! - end > MAX_APPEND_GAP_BYTES) break
     out.push(r)
-    end = r._posEnd ?? r._pos! + utf8Length(JSON.stringify(r)) + 1
+    end = r._posEnd ?? r._pos! + byteLength(JSON.stringify(r)) + 1
   }
   return out
 }

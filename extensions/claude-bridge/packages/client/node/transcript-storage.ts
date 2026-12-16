@@ -21,4 +21,5 @@ export const nodeTranscriptStorage: TranscriptStorage = {
   appendSink: (file) => fs.createWriteStream(file, { flags: 'a' }),
   download: (target) => new TranscriptFile(target),
   randomId: () => randomUUID(),
+  byteLength: (text) => Buffer.byteLength(text),
 }

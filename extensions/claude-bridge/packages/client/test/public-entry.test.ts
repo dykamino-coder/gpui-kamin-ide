@@ -40,7 +40,13 @@ const PUBLIC = [
   'webSocketPort',
 ]
 
+// One program for both checks: building it takes seconds on a loaded machine.
+let built: { names: string[]; local: string[]; errors: string[] } | undefined
 function entry() {
+  return (built ??= program())
+}
+
+function program() {
   const config = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root)
   const program = ts.createProgram([path.join(root, 'index.ts'), path.join(root, 'runtime.d.ts')], { ...options, noEmit: true })
@@ -54,14 +60,14 @@ function entry() {
   return { names, local, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
 }
 
-it('exports exactly the public contract, version 2', () => {
+it('exports exactly the public contract, version 2', { timeout: 60_000 }, () => {
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
   expect(CLIENT_API_VERSION).toBe(2)
 })
 
-it('keeps host and Node modules out of the public import graph', () => {
+it('keeps host and Node modules out of the public import graph', { timeout: 60_000 }, () => {
   const { local } = entry()
   expect(local).toContain('session/bridge-session.ts')
   expect(local.filter((f) => /^(host|node)\b|^host\.ts$|^node\.ts$/.test(f))).toEqual([])
