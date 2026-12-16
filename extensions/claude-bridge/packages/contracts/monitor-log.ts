@@ -7,7 +7,7 @@ export interface MonitorLine {
   text: string
 }
 
-/** @lintignore Part of the onMonitorError contract in webview/shared/types.ts. */
+/** @lintignore Part of the onMonitorError contract in api-plugins.ts. */
 export interface MonitorError {
   tabId: string
   pluginId: string
