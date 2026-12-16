@@ -26,6 +26,7 @@ vi.mock('node-pty', () => ({ spawn: h.spawn }))
 vi.mock('./mcp-tasks', () => ({
   mcpIdentity: async () => ({ id: 'synthetic-endpoint', token: 'synthetic-endpoint-token' }),
   startMcpTaskDelivery: vi.fn(),
+  drainMcpTasks: vi.fn(async () => undefined),
   settleMcpTask: vi.fn(async () => false),
   cancelEndedSessionTasks: vi.fn(async () => undefined),
   mcpTasks: { hasWorkingOwner: () => false },

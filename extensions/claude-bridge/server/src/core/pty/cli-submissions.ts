@@ -9,7 +9,7 @@ import {
   sessionInputAllowed,
 } from './session-input-coordinator'
 import { sendToClient } from './session-io'
-import { launchRefusal } from './launch-phase'
+import { launchPhaseOf, launchRefusal } from './launch-phase'
 import { forgetQueueReceipt, retainQueueReceipts } from './submission-receipts'
 import { matchSubmissionQueue } from '@kamin/bridge-submissions'
 import {
@@ -86,15 +86,19 @@ export class CliSubmissions {
     this.offActivity ??= onInputActivity(this.session, this.activity)
     const now = Date.now()
     const sent = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
-    const next = submissionDeadline(
-      now,
-      sent,
-      this.busy(),
-      this.handOffAt,
-      sent ? (this.mod.progressAt?.(sent.id) ?? 0) : 0,
-      this.items.values(),
-      this.promptWaitSince,
-      this.promptBackSince,
+    const launch = launchPhaseOf(this.session)
+    const next = Math.min(
+      launch.phase === 'starting' && launch.deadline > now ? launch.deadline : Infinity,
+      submissionDeadline(
+        now,
+        sent,
+        this.busy(),
+        this.handOffAt,
+        sent ? (this.mod.progressAt?.(sent.id) ?? 0) : 0,
+        this.items.values(),
+        this.promptWaitSince,
+        this.promptBackSince,
+      ),
     )
     if (next === Infinity) return
     this.timer = setTimeout(() => {

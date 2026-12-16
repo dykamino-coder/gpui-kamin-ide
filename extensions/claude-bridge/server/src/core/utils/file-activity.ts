@@ -68,7 +68,7 @@ async function connect(source: Source): Promise<void> {
         watcher.close()
         source.watcher = undefined
         source.watching = undefined
-        void connect(source)
+        void connect(source).then(() => signal(source))
       })
     } catch {
       // Reconciliation retries registration; data remains readable meanwhile.

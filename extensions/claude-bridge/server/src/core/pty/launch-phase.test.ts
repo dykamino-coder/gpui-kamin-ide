@@ -47,20 +47,20 @@ describe('the launch-phase contract of every engine driver', () => {
 
   it.each(withPrompt.map((driver) => [driver.id, driver] as const))(
     '%s: a message held for a first prompt that never comes goes back once, at the limit',
-    (id, driver) => {
+    async (id, driver) => {
       const f = chat(id)
       const { limitMs, unfinished } = driver.firstPrompt!
       f.queue.submit('held', 'first text')
-      vi.advanceTimersByTime(limitMs - 500)
+      await vi.advanceTimersByTimeAsync(limitMs - 500)
       // Still waiting, with the reason: nothing was refused before the limit.
       expect(f.receipts('held').at(-1)).toMatchObject({ state: 'queued' })
       expect(f.receipts('held').some((frame) => frame.rejected)).toBe(false)
-      vi.advanceTimersByTime(1000)
+      await vi.advanceTimersByTimeAsync(1000)
       const refused = f.receipts('held').filter((frame) => frame.rejected)
       expect(refused).toEqual([
         expect.objectContaining({ text: 'first text', state: 'cancelled', cancelable: false, warning: unfinished }),
       ])
-      vi.advanceTimersByTime(limitMs * 3)
+      await vi.advanceTimersByTimeAsync(limitMs * 3)
       expect(f.receipts('held').filter((frame) => frame.rejected)).toHaveLength(1)
       // The next message is told at once.
       f.queue.submit('next', 'second text')
@@ -71,7 +71,7 @@ describe('the launch-phase contract of every engine driver', () => {
 
   it.each(withPrompt.map((driver) => [driver.id, driver] as const))(
     '%s: after the first prompt no wait of the running chat is bounded by the launch',
-    (id, driver) => {
+    async (id, driver) => {
       const f = chat(id)
       // The first prompt as the session's input coordinator observes it (the
       // signal every driver feeds), then a wait of the running chat: the prompt
@@ -80,7 +80,7 @@ describe('the launch-phase contract of every engine driver', () => {
       setSessionPromptReady(f.session, false)
       expect(launchPhaseOf(f.session)).toEqual({ phase: 'ready' })
       f.queue.submit('running', 'text during a token refresh')
-      vi.advanceTimersByTime(driver.firstPrompt!.limitMs * 10)
+      await vi.advanceTimersByTimeAsync(driver.firstPrompt!.limitMs * 10)
       expect(launchRefusal(f.session)).toBeUndefined()
       expect(f.receipts('running').some((frame) => frame.rejected)).toBe(false)
       expect(f.receipts('running').at(-1)).toMatchObject({ state: 'queued' })

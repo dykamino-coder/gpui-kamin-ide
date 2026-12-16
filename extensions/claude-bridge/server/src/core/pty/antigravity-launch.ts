@@ -118,6 +118,7 @@ import { antigravityModelSwitch } from './antigravity-model-switch'
 import { ImageProgress } from './image-progress'
 import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
+import { inputActivity } from './input-activity'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.antigravity-launch')
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -318,7 +319,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     | {
         readonly nativeId: string
         readonly transcript: AntigravityTranscript
-        nextTitlePoll: number
       }
     | undefined
   let identityPublicationPending = false
@@ -441,8 +441,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       if (owner && preview && conversation === owner) owner.transcript.preview(preview)
       const expanded = owner && conversation === owner ? antigravityThinkingExpanded(appDir) : undefined
       if (expanded !== undefined) owner?.transcript.thinkingDisplay(expanded)
-      if (owner && conversation === owner && session && Date.now() >= owner.nextTitlePoll) {
-        owner.nextTitlePoll = Date.now() + 2000
+      if (owner && conversation === owner && session) {
         const title = antigravityTitle(appDir, owner.nativeId)
         if (title && conversation === owner) {
           owner.transcript.title(title)
@@ -534,7 +533,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     declareConversationIdentity(session, id, host.recordCompactLink, false)
     if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(nextTranscript.output)
     const previousConversation = conversation
-    conversation = { nativeId: id, transcript: nextTranscript, nextTitlePoll: 0 }
+    conversation = { nativeId: id, transcript: nextTranscript }
     try {
       watch()
       drain(true)
@@ -1054,6 +1053,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const promptFooter = new PromptFooter({
     grammar: antigravityInputGrammar,
     screen: inputScreen,
+    changed: () => {
+      if (!session || cliExited) return
+      if (!initialPromptObserved && promptFooter.ready(0)) {
+        started()
+        control?.nativeStatus('idle')
+      }
+      inputActivity(session)
+    },
     redraw: () => {
       const pty = session?.pty
       if (!pty || session?.state !== 'running' || refused || cliExited) return
@@ -1498,6 +1505,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       () => diagnostic('rewind provenance unavailable'),
     )
     journalActivity.watch(cliDebugLogPath(settingsDir))
+    for (const side of ['', '-wal', '-journal'])
+      journalActivity.watch(path.join(appDir, 'conversation_summaries.db' + side), () => drain())
     if (conversation) projectionWatch = journalActivity.watch(conversation.transcript.input, () => drain())
     disposeNavigation = inputScreen.subscribe(() => {
       if (!initialPromptObserved && promptFooter.ready(0)) {

@@ -3,7 +3,7 @@ import { replaySubmissionReceipts } from './submission-receipts'
 // Session manager core — places, registers and tears down agent sessions.
 // Each engine's driver starts its own (engine-driver.ts, engine-drivers.ts).
 // ============================================================================
-import { startMcpTaskDelivery } from './mcp-tasks'
+import { drainMcpTasks, startMcpTaskDelivery } from './mcp-tasks'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import { ResumeNotFoundError } from './session-resume-not-found'
@@ -522,6 +522,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   session.outputDebounce?.reset()
   session.detachedAt = null
   session.ws = ws
+  void drainMcpTasks()
   sessionCliControl(session)?.replay()
   session.agentInput?.replay?.()
   replaySubmissionReceipts(session)

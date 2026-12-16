@@ -1,4 +1,7 @@
 import { TerminalInputScreen, type TerminalInputGrammar } from './terminal-input-screen'
+import { registeredTimers } from '../utils/registered-timers'
+
+const timers = registeredTimers('input.prompt-deadline')
 
 const SETTLE_MS = 300
 export const PROMPT_QUIET_MS = 1500
@@ -9,6 +12,7 @@ export interface PromptFooterOptions {
   grammar: TerminalInputGrammar
   screen?: TerminalInputScreen
   redraw?: () => void
+  changed?: () => void
 }
 
 /** Queue admission and navigation consume the same retained input surface.
@@ -21,16 +25,28 @@ export class PromptFooter {
   private redraws = 0
   private revision = -1
   private unsubscribe: () => void
+  private settled?: ReturnType<typeof setTimeout>
+  private repaint?: ReturnType<typeof setTimeout>
 
   constructor(private readonly options: PromptFooterOptions) {
     this.screen = options.screen ?? new TerminalInputScreen(options.grammar)
     this.unsubscribe = this.screen.subscribe((facts) => {
       if (facts.revision === this.revision) return
       this.revision = facts.revision
+      timers.clearTimeout(this.settled)
+      timers.clearTimeout(this.repaint)
+      this.repaint = undefined
       if (facts.kind === 'composer') {
         this.shownAt = Date.now()
         // The prompt came back: the next wait starts its repaints afresh.
         this.redraws = 0
+        if (!this.options.changed) return
+        this.settled = timers
+          .setTimeout(() => {
+            this.settled = undefined
+            this.options.changed?.()
+          }, SETTLE_MS)
+          .unref()
       }
     })
   }
@@ -41,6 +57,8 @@ export class PromptFooter {
 
   dispose(): void {
     this.unsubscribe()
+    timers.clearTimeout(this.settled)
+    timers.clearTimeout(this.repaint)
     if (!this.options.screen) this.screen.dispose()
   }
 
@@ -67,6 +85,8 @@ export class PromptFooter {
   }
 
   wait(since: number, urgent = false, turnEnded = false): string | undefined {
+    timers.clearTimeout(this.repaint)
+    this.repaint = undefined
     if (this.ready(since, urgent)) return undefined
     this.requestRepaint(since, turnEnded)
     if (this.arrowsNavigate()) return 'the console shows a menu, panel or picker; close it there (Esc)'
@@ -87,11 +107,30 @@ export class PromptFooter {
     const surface = this.screen.current
     if (surface.complete === true && (surface.kind === 'panel' || (surface.kind === 'busy' && !turnEnded))) return
     const now = Date.now()
-    if (now - Math.max(this.lastOutputAt, since) < PROMPT_QUIET_MS) return
     const gap = Math.min(PROMPT_QUIET_MS * 2 ** this.redraws, REPAINT_MAX_GAP_MS)
-    if (this.redraws > 0 && now - this.redrawnAt < gap) return
+    const at = Math.max(Math.max(this.lastOutputAt, since) + PROMPT_QUIET_MS, this.redraws ? this.redrawnAt + gap : 0)
+    if (now < at) {
+      if (!this.options.changed) return
+      this.repaint = timers
+        .setTimeout(() => {
+          this.repaint = undefined
+          this.options.changed?.()
+        }, at - now)
+        .unref()
+      return
+    }
     this.redraws++
     this.redrawnAt = now
     this.options.redraw?.()
+    if (!this.options.changed) return
+    this.repaint = timers
+      .setTimeout(
+        () => {
+          this.repaint = undefined
+          this.options.changed?.()
+        },
+        Math.min(gap * 2, REPAINT_MAX_GAP_MS),
+      )
+      .unref()
   }
 }

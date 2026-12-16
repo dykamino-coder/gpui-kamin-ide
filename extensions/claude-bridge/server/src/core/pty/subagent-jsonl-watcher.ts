@@ -55,6 +55,7 @@ export class SubagentJsonlWatcher {
   lastStat?: TranscriptStat
   revision?: string
   private reading = false
+  private readOwed = false
   // Last time this file grew (or was first read). The parent watcher retires
   // watchers idle past a threshold so completed subagents don't accumulate live
   // timers + inotify handles for the whole (possibly hours-long) session.
@@ -226,7 +227,7 @@ export class SubagentJsonlWatcher {
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null
-      if (!this.stopped && !this.reading) void this.checkForNew()
+      if (!this.stopped) void this.checkForNew()
     }, TAIL_BACKPRESSURE_RETRY_MS)
   }
 
@@ -271,7 +272,12 @@ export class SubagentJsonlWatcher {
   }
 
   private async checkForNew(): Promise<void> {
-    if (this.stopped || this.reading) return
+    if (this.stopped) return
+    if (this.reading) {
+      this.readOwed = true
+      return
+    }
+    this.readOwed = false
     this.reading = true
     try {
       const stat = await fsp.stat(this.filePath)
@@ -329,6 +335,7 @@ export class SubagentJsonlWatcher {
       /* briefly unavailable — the poll/watch try again */
     } finally {
       this.reading = false
+      if (this.readOwed && !this.retryTimer && !this.stopped) void this.checkForNew()
     }
   }
 }
