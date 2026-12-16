@@ -5,7 +5,6 @@ import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import {
   CLOSED_WARNING,
-  INVALID_TOKEN_CLOSE_CODE,
   RETURNED_BY_ESCAPE,
   SessionCore,
   ConfigHandshake,
@@ -22,9 +21,6 @@ import {
   sessionStartFrame,
 } from '@kamin/bridge-client'
 import { socketError } from './transport-error'
-
-/** A tab whose token the server refused (close 4001). */
-export const TOKEN_REFUSED = 'The Bridge server refused this token. Set a valid token in the Bridge connection settings.'
 import { relayQuestions, sessionSocket } from './session-socket'
 import { FrameIdentity } from './frame-identity'
 import { mergeSegmentIndex, type CachedSegmentIndex } from './segment-index-cache'
@@ -61,7 +57,7 @@ import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { TranscriptMirror } from './transcript-mirror'
-import { nextState, peerClosedState, retryingState, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
+import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState } from './connection-state'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 
 /** How much of the local copy is painted before the network answers. The chat
@@ -580,7 +576,6 @@ export class ConnectionManager {
     return this.identityHold !== null
   }
 
-
   /**
    * Initiate WebSocket connection to server. On open, sends session:create
    * with auth token (or session:resume when we have a previous conversationId).
@@ -617,8 +612,7 @@ export class ConnectionManager {
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
       mayRedial: () => !!this.config.token,
-      // Every retry would be refused the same way: the tab says why and waits.
-      terminal: (code) => (code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : undefined),
+      terminal: terminalClose,
       tick: () => this.announceExecutor(),
       showHeld: (error) => this.setState({ status: 'error', error }),
       showParked: (identityHeld) =>
@@ -1618,7 +1612,6 @@ export class ConnectionManager {
         id,
       })
   }
-
 
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
