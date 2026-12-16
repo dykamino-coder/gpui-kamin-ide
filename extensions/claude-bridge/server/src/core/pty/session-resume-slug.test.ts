@@ -54,7 +54,7 @@ afterEach(() => {
 describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () => {
   it('reuses an existing token directory with the same slug', async () => {
     const helpers = await freshHelpers()
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     expect(SESSIONS_BASE.startsWith(home)).toBe(true)
     const tokenDir = `${TOKEN}-C_Projects_my-app`
     fs.mkdirSync(path.join(SESSIONS_BASE, tokenDir, 'other-session'), { recursive: true })
@@ -68,7 +68,7 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
 
   it('restores the caller token id literally when no token directory survives', async () => {
     const helpers = await freshHelpers()
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const original = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_cmscompilation`, SESSION)
 
     const rebuilt = helpers.reverseSlugToPath(computeProjectSlug(original), TOKEN)
@@ -78,7 +78,7 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
 
   it('keeps the legacy underscore reconstruction for a foreign or unknown token', async () => {
     const helpers = await freshHelpers()
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const original = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_x`, SESSION)
 
     const rebuilt = helpers.reverseSlugToPath(computeProjectSlug(original))
@@ -90,7 +90,7 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
 
   it('a cold resume after the settings dir vanished creates no duplicate token directory', async () => {
     const helpers = await freshHelpers()
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const tokenDir = `${TOKEN}-C_Projects_cmscompilation`
     const settingsDir = path.join(SESSIONS_BASE, tokenDir, SESSION)
     const slugDir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
@@ -377,7 +377,7 @@ describe('resume by id stays within the caller token', () => {
   it('uses transcript ancestry independently of nested metadata', async () => {
     for (const kind of ['nested UUID', 'nested timestamp', 'shared transcript']) {
       const helpers = await freshHelpers()
-      const { SESSIONS_BASE } = await import('./session-settings')
+      const { SESSIONS_BASE } = await import('./session-paths')
       const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_app`, SESSION)
       const dir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
       fs.mkdirSync(dir, { recursive: true })
@@ -407,7 +407,7 @@ describe('resume by id stays within the caller token', () => {
 
   it('does not hand out another token settings dir for a known conversation id', async () => {
     const helpers = await freshHelpers()
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_app`, SESSION)
     fs.mkdirSync(settingsDir, { recursive: true })
     const slugDir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
@@ -425,7 +425,7 @@ describe('resume by id stays within the caller token', () => {
   it('does not restore another token archived transcript', async () => {
     const helpers = await freshHelpers()
     const archive = await import('./transcript-archive')
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_app`, SESSION)
     const slugDir = path.join(home, '.claude', 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(slugDir, { recursive: true })
@@ -441,7 +441,7 @@ describe('resume by id stays within the caller token', () => {
 
   it('matches the token segment only', async () => {
     await freshHelpers()
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const mine = computeProjectSlug(path.join(SESSIONS_BASE, `${TOKEN}-C_x`, SESSION))
     const bare = computeProjectSlug(path.join(SESSIONS_BASE, TOKEN, SESSION))
     const legacy = computeProjectSlug(path.join(SESSIONS_BASE, `${TOKEN.replace(/-/g, '_')}_C_x`, SESSION))

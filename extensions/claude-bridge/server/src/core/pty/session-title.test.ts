@@ -2,7 +2,6 @@ import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { computeProjectSlug } from '../conversation/native-paths'
@@ -15,17 +14,7 @@ import { CodexEventNormalizer } from '../codex/normalize'
 import { CodexTranscriptProjector } from '../codex/transcript'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { reattachSession } from './session-core'
-
-class FakeSocket extends EventEmitter {
-  readyState = 1
-  bufferedAmount = 0
-  frames: any[] = []
-  send = vi.fn((raw: string, optsOrCb?: unknown, cb?: (err?: Error) => void) => {
-    this.frames.push(JSON.parse(raw))
-    if (typeof optsOrCb === 'function') (optsOrCb as (err?: Error) => void)()
-    else if (typeof cb === 'function') cb()
-  })
-}
+import { FrameSocket as FakeSocket } from './testing/frame-socket'
 
 const dirs: string[] = []
 function tempDir(prefix: string): string {
@@ -129,20 +118,19 @@ describe('session title authority and precedence', () => {
     const { session, ws } = makeSession({ settingsDir })
     attachSessionJsonlWatcher(session, { cwd: '/work' }, 0, { recordCompactLink: vi.fn(), fixedTranscript: file })
     try {
-      await vi.waitFor(() => {
-        // The user's first prompt names the chat; the engine's title does not replace it.
-        expect(session.sessionTitle).toBe('hi')
-        expect(ws.frames.some((m) => m.type === 'jsonl:status' && m.replayComplete)).toBe(true)
-      })
+      await ws.waitForFrame((m) => m.type === 'jsonl:status' && m.replayComplete)
+      // The user's first prompt names the chat; the engine's title does not replace it.
+      expect(session.sessionTitle).toBe('hi')
       fs.appendFileSync(
         file,
         JSON.stringify({ type: 'custom-title', customTitle: 'список-инструментов-и-сообщения', sessionId: 'conv-1' }) +
           '\n',
       )
-      await vi.waitFor(() => expect(session.sessionTitle).toBe('список-инструментов-и-сообщения'), { timeout: 4000 })
+      await ws.waitForFrame((m) => m.type === 'session:title' && m.title === 'список-инструментов-и-сообщения')
+      expect(session.sessionTitle).toBe('список-инструментов-и-сообщения')
       // Subsequent ai-title in the same JSONL cannot overwrite custom-title.
       fs.appendFileSync(file, JSON.stringify({ type: 'ai-title', aiTitle: 'Auto Later', sessionId: 'conv-1' }) + '\n')
-      await new Promise((r) => setTimeout(r, 120))
+      await ws.waitForFrame((m) => m.type === 'jsonl:entries' && m.entries.some((e: any) => e.aiTitle === 'Auto Later'))
       expect(session.sessionTitle).toBe('список-инструментов-и-сообщения')
     } finally {
       session.jsonlWatcher?.stop()
@@ -152,7 +140,8 @@ describe('session title authority and precedence', () => {
     const { session: restarted, ws: ws2 } = makeSession({ id: 's2', settingsDir })
     attachSessionJsonlWatcher(restarted, { cwd: '/work' }, 0, { recordCompactLink: vi.fn(), fixedTranscript: file })
     try {
-      await vi.waitFor(() => expect(restarted.sessionTitle).toBe('список-инструментов-и-сообщения'))
+      await ws2.waitForFrame((m) => m.type === 'jsonl:status' && m.replayComplete)
+      expect(restarted.sessionTitle).toBe('список-инструментов-и-сообщения')
       expect(titleFrames(ws2)).toContain('список-инструментов-и-сообщения')
     } finally {
       restarted.jsonlWatcher?.stop()
@@ -181,10 +170,8 @@ describe('session title authority and precedence', () => {
     })
     const pump = new SegmentPump({ dir: nativeDir, log, from: { file: null, pos: 0 }, since: 0 })
     try {
-      await vi.waitFor(() => {
-        expect(session.sessionTitle).toBe('Antigravity Topic')
-        expect(ws.frames.some((m) => m.type === 'jsonl:status' && m.replayComplete)).toBe(true)
-      })
+      await ws.waitForFrame((m) => m.type === 'jsonl:status' && m.replayComplete)
+      expect(session.sessionTitle).toBe('Antigravity Topic')
       const nativeFile = path.join(nativeDir, 'claude-seg.jsonl')
       fs.writeFileSync(
         nativeFile,
@@ -195,7 +182,8 @@ describe('session title authority and precedence', () => {
         }) + '\n',
       )
       pump.flush()
-      await vi.waitFor(() => expect(session.sessionTitle).toBe('список-инструментов-и-сообщения'), { timeout: 4000 })
+      await ws.waitForFrame((m) => m.type === 'session:title' && m.title === 'список-инструментов-и-сообщения')
+      expect(session.sessionTitle).toBe('список-инструментов-и-сообщения')
       expect(titleFrames(ws).at(-1)).toBe('список-инструментов-и-сообщения')
 
       // Client reconnect (reattachSession) receives the current title immediately.
