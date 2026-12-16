@@ -24,6 +24,8 @@ export interface WsMsgSessionCreate {
    *  `streaming:delta` frames between boundary snapshots instead of a full
    *  snapshot every tick. Absent/0 → legacy full-snapshot streaming. */
   protocolVersion?: number
+  /** Newest submission format the client reads (`SUBMISSION_WIRE`); absent → 1. */
+  submissionWire?: number
   history?: HistoryRequest
   /** The user's standing instructions for this token. APPENDED to the technical
    *  system prompt (buildSystemPrompt) — never replaces it. Rides the session

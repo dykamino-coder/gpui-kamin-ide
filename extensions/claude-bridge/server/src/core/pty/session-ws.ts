@@ -1,4 +1,5 @@
-import { normalizeSubmissionFrame } from '@kamin/bridge-submissions'
+import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
+import { readClientFrame } from './session-wire'
 import { sleepAction, URGENT_WAKE } from './session-ws-policy'
 export { sleepAction } from './session-ws-policy'
 import {
@@ -612,13 +613,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
     ws.on('message', async (raw: Buffer | string) => {
       if (socketGone || ws.readyState !== WS.OPEN) return
-      let msg: ClientToServerMsg
-      try {
-        msg = normalizeSubmissionFrame(JSON.parse(typeof raw === 'string' ? raw : raw.toString())) as ClientToServerMsg
-      } catch {
-        sendError(ws, 'Invalid JSON or submission contract')
-        return
-      }
+      // A refused submission is answered for its message only; unparseable input ends the binding.
+      const msg = readClientFrame(ws, raw, authenticatedSessionId, sendToClient)
+      if (msg === 'unparseable') return sendError(ws, 'Invalid JSON')
+      if (!msg) return
       // Never waits behind the start: the start waits for it.
       if (msg.type === 'session:config-ready') {
         configMailbox.deliver(
@@ -971,6 +969,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 JSON.stringify({
                   type: 'session:created',
                   sessionEndProtocol: 1,
+                  submissionWire: SUBMISSION_WIRE,
                   inputBytes: INPUT_BUDGET.bytes,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
@@ -1400,6 +1399,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   // The opening already said session:created: now its CLI runs.
                   type: opening ? 'session:started' : 'session:created',
                   sessionEndProtocol: 1,
+                  submissionWire: SUBMISSION_WIRE,
                   inputBytes: INPUT_BUDGET.bytes,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,

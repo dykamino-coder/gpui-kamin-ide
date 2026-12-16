@@ -95,6 +95,8 @@ export interface WsMsgSessionResume {
   externalTools?: ToolDefinition[]
   /** Client streaming-protocol version — see WsMsgSessionCreate. */
   protocolVersion?: number
+  /** See WsMsgSessionCreate. */
+  submissionWire?: number
   history?: HistoryRequest
   /** See WsMsgSessionCreate. A resume respawns the CLI, so it must carry the
    *  prompt too — otherwise the instructions would only ever reach brand-new

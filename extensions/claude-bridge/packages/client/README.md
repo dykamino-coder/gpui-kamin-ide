@@ -52,6 +52,7 @@ Everything exported from `index.ts` is public. Any deeper path
 | `SubmissionHandoff`, `ReconnectOutbox`, `HeldMessage` | The desk's two queues (sent-but-unconfirmed, held-while-reconnecting). |
 | `sessionStartFrame`, `SessionStart`, `SessionStartFrame`, `CLIENT_STREAM_PROTOCOL` | The first frame of every session socket. |
 | `readFrame`, `describeLostFrame`, `LostFrames`, `FrameOutcome`, `LOST_FRAME_RESYNC_MS` | Frame parsing and lost-frame reporting without content. |
+| `DegradedFrames`, `statedSubmissionWire` | Receipts read without failing fields or skipped (counted, reported by field, no reattach); the submission format the server stated at session start. |
 | `reconnectDelay`, `stickyRefusal`, `ConnectionRefusal`, close codes, timings, user-facing warnings | Shared policy values, one place for every client. |
 
 `BridgeSession` is the simple policy: it resumes the known conversation after
@@ -61,11 +62,15 @@ compose `SessionLink` and `SubmissionDesk` as the KaminIDE connection manager do
 
 ## Versioning
 
-`CLIENT_API_VERSION` is `1`. Adding an export, an optional option or a new
+`CLIENT_API_VERSION` is `2`. Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
 change as every consumer in this repository. The package version stays `0.0.0`
 while it is private; the Bridge release version is not tied to it.
+
+- 2: `readFrame` reads a submission receipt outside the contract as `ok` with
+  `dropped` fields, or `skipped` when it names no message (was `malformed`, which
+  reattached); `DeskHost.send` returns whether the frame was sent.
 
 ## Rules
 

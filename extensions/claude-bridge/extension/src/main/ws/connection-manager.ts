@@ -172,7 +172,7 @@ export class ConnectionManager {
         drafts.map((draft) => draftOf(draft)).find(Boolean) ?? { draft: { text, attachments: [] }, unrestored: [] },
       ),
     transmit: (frame) => this.link.transmit(frame),
-    send: (frame) => this.send(frame as ClientMessage),
+    send: (frame) => this.trySend(frame as ClientMessage),
     resubmit: (text, id, original) => void this.submitText(text, id, original),
     closed: () => this.disposed,
     refusing: () => !!this.identityHold || !!this.handoffWait,

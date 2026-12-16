@@ -57,7 +57,7 @@ export class BridgeSession {
         /* the returned row carries the text; this client keeps no composer */
       },
       transmit: (frame) => this.link.transmit(frame),
-      send: (frame) => void this.link.send(frame),
+      send: (frame) => this.link.send(frame),
       resubmit: (text, id, original) => void this.desk.submit(text, id, original),
       closed: () => this.ended,
       refusing: () => false,

@@ -1,7 +1,7 @@
 import type { NavigationPanel, SubmissionDraft } from './wire-types.js'
+import type { LocalResponseKind, SubmissionAction, SubmissionState, SubmissionWireVersion } from './wire-version.js'
 
-export type SubmissionState = 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
-export type SubmissionAction = 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
+export type { SubmissionAction, SubmissionState }
 
 export interface SubmissionContext {
   original?: SubmissionDraft
@@ -9,7 +9,7 @@ export interface SubmissionContext {
 
 // Отсутствующая версия означает формат 1 (включая выпуск 1.0.179).
 interface SubmissionVersion {
-  wireVersion?: 1
+  wireVersion?: SubmissionWireVersion
 }
 
 export interface SubmissionRequest extends SubmissionVersion {
@@ -42,7 +42,7 @@ export interface SubmissionReceiptFields {
   navigation?: NavigationPanel
   actionRejected?: boolean
   localResponse?: string
-  localResponseKind?: 'session-help'
+  localResponseKind?: LocalResponseKind
   localResponseEngine?: string
   localResponseTitle?: string
   receiptMissing?: boolean

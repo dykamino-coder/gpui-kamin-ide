@@ -1,4 +1,4 @@
-import { serializeSubmissionFrame } from '@kamin/bridge-submissions'
+import { encodeClientFrame } from './session-wire'
 import {
   beginSubmissionDelivery,
   publishSubmission,
@@ -187,15 +187,10 @@ export function trySendToClient(ws: WS | null, msg: Record<string, unknown>): Se
   if (ws?.readyState !== 1 /* WS.OPEN */) return 'closed'
   // Checked BEFORE serialising: a congested socket costs no JSON.stringify.
   if ((ws.bufferedAmount ?? 0) > WS_SEND_MAX_BUFFER) return 'backpressured'
-  // Validate submissions and guard circular/BigInt frames before publication.
-  // PTY/timer callbacks must survive invalid frames and racing socket closure.
-  let frame: string
-  try {
-    frame = serializeSubmissionFrame(msg)
-  } catch {
-    // Unserialisable now means unserialisable forever: never a retry case.
-    return 'oversized'
-  }
+  // Written in the client's submission format; an unsendable frame is logged
+  // and is never a retry case. PTY/timer callbacks survive it and racing closure.
+  const frame = encodeClientFrame(ws, msg)
+  if (frame === 'oversized') return frame
   const bytes = Buffer.byteLength(frame, 'utf8')
   if (bytes > WS_SEND_MAX_BUFFER) return 'oversized'
   if ((ws.bufferedAmount ?? 0) + bytes > WS_SEND_MAX_BUFFER) return 'backpressured'

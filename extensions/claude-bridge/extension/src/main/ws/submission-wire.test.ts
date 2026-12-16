@@ -1,9 +1,16 @@
 import { expect, it } from 'vitest'
-import { wireCases, degradedWireCases, otherFamilyFrames, invalidWireCases } from '@kamin/bridge-submissions/fixtures'
+import {
+  wireCases,
+  degradedWireCases,
+  otherFamilyFrames,
+  invalidWireCases,
+  degradedReceiptCases,
+  unusableReceiptCases,
+} from '@kamin/bridge-submissions/fixtures'
 import { normalizeSubmissionFrame, serializeSubmissionFrame, SubmissionContractError } from '@kamin/bridge-submissions'
 import { readFrame } from '@kamin/bridge-client'
 
-for (const sample of wireCases) it(`wire 1.0.179 compatibility: ${sample.name}`, () => {
+for (const sample of wireCases) it(`wire 1.0.179/1.0.180 compatibility: ${sample.name}`, () => {
   expect(normalizeSubmissionFrame(JSON.parse(sample.json))).toEqual(sample.frame)
   expect(serializeSubmissionFrame(sample.frame)).toBe(sample.json)
   expect(normalizeSubmissionFrame({ ...sample.frame, futureOptional: true })).toEqual(sample.frame)
@@ -26,15 +33,25 @@ it('dispatches frames of other message families unchanged', () => {
   }
 })
 
-it('rejects malformed receipts before dispatch and continues with the next valid frame', () => {
-  for (const value of invalidWireCases) {
-    expect(() => normalizeSubmissionFrame(value)).toThrow(SubmissionContractError)
+it('dispatches a newer server’s receipt without the fields that fail, and skips one that names no message', () => {
+  for (const sample of degradedReceiptCases) {
+    let received: unknown
+    expect(readFrame(sample.json, (msg) => { received = msg }))
+      .toEqual({ kind: 'ok', type: 'session:submission', dropped: sample.dropped })
+    expect(received).toEqual(sample.frame)
+  }
+  for (const sample of unusableReceiptCases) {
     let called = false
-    expect(readFrame(JSON.stringify(value), () => { called = true }).kind).toBe('malformed')
+    expect(readFrame(sample.json, () => { called = true }))
+      .toEqual({ kind: 'skipped', type: 'session:submission', bytes: sample.json.length, field: sample.field })
     expect(called).toBe(false)
   }
   expect(readFrame('{"type":"session:submission","sessionId":"s1","id":"q1","future":null}', () => {}))
     .toEqual({ kind: 'ok' })
+})
+
+it('the strict check still names every invalid frame', () => {
+  for (const value of invalidWireCases) expect(() => normalizeSubmissionFrame(value)).toThrow(SubmissionContractError)
 })
 
 it('strips client service fields on send', () => {
