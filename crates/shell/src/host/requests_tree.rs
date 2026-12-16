@@ -152,11 +152,7 @@ pub fn request_tree_meta(tx: Sender<ShellEvent>, view: String) {
 
 /// Репорты провайдеру: раскрытие/выделение/чекбокс (fire-and-forget).
 pub fn report_tree(method: &'static str, args: Vec<Value>) {
-    std::thread::spawn(move || {
-        if let Some(client) = client() {
-            let _ = client.request(method, args);
-        }
-    });
+    crate::host::rpc::fire(method, args);
 }
 
 #[cfg(test)]

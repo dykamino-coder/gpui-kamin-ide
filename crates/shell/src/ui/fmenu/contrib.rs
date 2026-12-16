@@ -61,18 +61,15 @@ pub(crate) fn contributed_items(
                         "$mid": 1, "scheme": "file",
                         "fsPath": path.replace('/', "\\"),
                     });
-                    std::thread::spawn(move || {
-                        if let Some(cl) = crate::host_link::client() {
-                            let _ = cl.request(
-                                "kamin:command:execute",
-                                vec![
-                                    serde_json::json!(command),
-                                    arg.clone(),
-                                    serde_json::json!([arg]),
-                                ],
-                            );
-                        }
-                    });
+                    let _ = tx.try_send(ShellEvent::HostRpc(
+                        "kamin:command:execute",
+                        vec![
+                            serde_json::json!(command),
+                            arg.clone(),
+                            serde_json::json!([arg]),
+                        ],
+                        None,
+                    ));
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 })
                 .child(icon_slot("", false, p))

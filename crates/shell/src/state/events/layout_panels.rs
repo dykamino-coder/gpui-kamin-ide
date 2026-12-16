@@ -37,7 +37,7 @@ impl RootView {
                 // ...и переключает ТЕЛО сайдбара: у оригинала
                 // `Sidebar.tsx:81-85` рендерит `ActivityBody` активного тула
                 // A strip click on a hidden sidebar shows it with that tool.
-                let patch = crate::state::layout_flags::activate_from_rail(
+                let patch = crate::layout_visibility::activate_from_rail(
                     &mut self.activity,
                     &mut self.layout,
                     crate::activity::PanelSlot::Sidebar,

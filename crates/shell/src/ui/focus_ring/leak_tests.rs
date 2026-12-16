@@ -93,9 +93,7 @@ pub(super) fn ring_painted(cx: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 fn retained_handles_are_bounded_by_the_drawn_rows_not_by_rows_ever_drawn(cx: &mut TestAppContext) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
     const WINDOW: usize = 20;
     const DISTINCT: usize = 2000;
     let (rows, cx) = fixture(WINDOW, cx);
@@ -123,9 +121,7 @@ fn retained_handles_are_bounded_by_the_drawn_rows_not_by_rows_ever_drawn(cx: &mu
 
 #[gpui::test]
 fn changing_a_row_identity_keeps_only_the_new_row_and_parked_focus(cx: &mut TestAppContext) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
     let (rows, cx) = fixture(1, cx);
     step(true, cx);
     // Путь входит в id строки дерева: rename заменяет id, а не его хэндл.
@@ -140,9 +136,7 @@ fn changing_a_row_identity_keeps_only_the_new_row_and_parked_focus(cx: &mut Test
 
 #[gpui::test]
 fn focus_survives_scrolling_out_and_back_with_the_ring(cx: &mut TestAppContext) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
     let (rows, cx) = fixture(10, cx);
     step(true, cx);
     assert!(cx.update(|window, cx| focus_id(&row(3), window, cx)));
@@ -167,9 +161,7 @@ fn focus_survives_scrolling_out_and_back_with_the_ring(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn removing_the_focused_row_parks_focus_until_it_moves_then_frees_it(cx: &mut TestAppContext) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
     let (rows, cx) = fixture(10, cx);
     step(true, cx);
     assert!(cx.update(|window, cx| focus_id(&row(3), window, cx)));
@@ -194,9 +186,7 @@ fn removing_the_focused_row_parks_focus_until_it_moves_then_frees_it(cx: &mut Te
 
 #[gpui::test]
 fn tab_order_follows_rows_across_window_moves(cx: &mut TestAppContext) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
     let (rows, cx) = fixture(10, cx);
     step(true, cx);
     assert_eq!(focused_id(), Some(row(0)));

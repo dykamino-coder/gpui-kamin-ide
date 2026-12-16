@@ -19,10 +19,7 @@ pub struct SymbolHit {
     /// 1-based строка символа (range.startLine+1); None → просто открыть файл.
     pub line: Option<u32>,
 }
-fn basename(p: &str) -> String {
-    let p = p.replace('\\', "/");
-    p.rsplit('/').next().unwrap_or(&p).to_string()
-}
+use crate::file_names::base_name as basename;
 /// SymbolKind (LSP) → codicon-глиф (WorkspaceSymbols.tsx:14-19 1:1).
 fn kind_glyph(kind: u32) -> &'static str {
     match kind {

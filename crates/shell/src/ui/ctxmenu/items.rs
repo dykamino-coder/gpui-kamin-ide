@@ -1,7 +1,7 @@
 //! Пункты меню сессии: строка, образец цвета, RPC-обёртка.
 
 use crate::colors::{parse_hex, rgba, tint};
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::ui::ctxmenu::colors::resolve_session_color;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
@@ -16,13 +16,11 @@ pub(crate) fn rpc_then_close(
     method: &'static str,
     args: Vec<serde_json::Value>,
 ) {
-    let tx = tx.clone();
-    std::thread::spawn(move || {
-        if let Some(client) = host_link::client() {
-            let _ = client.request(method, args);
-        }
-        let _ = tx.try_send(ShellEvent::CloseSessionMenu);
-    });
+    let _ = tx.try_send(ShellEvent::HostRpc(
+        method,
+        args,
+        Some(Box::new(ShellEvent::CloseSessionMenu)),
+    ));
 }
 pub(crate) fn menu_item(
     id: &str,
