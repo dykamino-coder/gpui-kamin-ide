@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { normalizeConnectionTransition } from '../../incident-diagnostics'
-import { toRendererConnectionState } from './connection-state'
+import { toRendererConnectionState } from '@kamin/bridge-client/host'
 import { handleServerMessage, type HandlerCtx } from './handle-server-message'
 
 describe('renderer connection state', () => {

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { JsonlBatcher } from './jsonl-batcher'
+import { JsonlBatcher } from '@kamin/bridge-client/host'
 
 afterEach(() => { vi.useRealTimers() })
 

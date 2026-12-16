@@ -4,7 +4,7 @@ vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { WebSocketServer } from 'ws'
 import { ConnectionManager } from './connection-manager'
-import { TOKEN_REFUSED } from './connection-state'
+import { TOKEN_REFUSED } from '@kamin/bridge-client/host'
 
 // F8 (live acceptance of 1.0.181): a tab whose token the server refuses showed
 // "Connecting…" forever. The refusal ends the reconnects and the tab says why.

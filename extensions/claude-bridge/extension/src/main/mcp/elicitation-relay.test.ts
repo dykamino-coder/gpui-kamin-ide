@@ -9,7 +9,7 @@ import { ACCEPT, FORM_REQUEST } from '@kamin/bridge-elicitation/fixtures'
 import { handleServerMessage, type MessageHandlerCtx } from './server-message-handlers'
 import type { McpServerState } from './transports/context'
 import { trackToolCall } from './elicitation-callers'
-import { attachElicitationRelay } from '../ws/elicitation-relay'
+import { relayQuestions } from '../ws/session-socket'
 
 const bus = new EventEmitter()
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: bus }))
@@ -23,7 +23,7 @@ afterEach(() => {
 function fakeSocket(tabId: string) {
   const socket = Object.assign(new EventEmitter(), { readyState: 1, frames: [] as any[] })
   ;(socket as any).send = (frame: string) => socket.frames.push(JSON.parse(frame))
-  attachElicitationRelay(socket as unknown as WebSocket, tabId)
+  relayQuestions(socket as unknown as WebSocket, tabId)
   const serverSays = (frame: object) => socket.emit('message', Buffer.from(JSON.stringify(frame)))
   return { socket, serverSays, requests: () => socket.frames.filter(f => f.type === 'client-elicitation:request') }
 }
