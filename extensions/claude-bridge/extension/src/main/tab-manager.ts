@@ -2,6 +2,7 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/connection-manager'
+import { TabHooks } from './ws/tab-hooks'
 import { closeSessionEndTransports } from '@kamin/bridge-client/host'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData } from './sync/sync-client'
@@ -41,6 +42,8 @@ interface TabCreationOptions {
 }
 
 export class TabManager {
+  /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
+  readonly hooks = new TabHooks()
   private tabs = new Map<string, Tab>()
   // Foreground startup owns the initial connect until user/project sync settles.
   private pendingConnect = new Set<string>()
@@ -126,6 +129,7 @@ export class TabManager {
       resume?.conversationId,
       opts.workspacePermission,
       opts.permissionSelection,
+      this.hooks,
     )
 
     connection.prepareHookSnapshot = () => this.triggerSync(config, false)
@@ -287,7 +291,7 @@ export class TabManager {
     closeOwnedNotices(tabNoticeOwner(tabId))
     const closedCwd = tab.config.cwd
     this.tabs.delete(tabId)
-    if (!this.tabs.size) ConnectionManager.lastTree = null
+    if (!this.tabs.size) this.hooks.lastTree = null
     // If we closed the active tab, switch to another or null
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys())
@@ -625,7 +629,7 @@ export class TabManager {
     }
     this.tabs.clear()
     this.activeTabId = null
-    ConnectionManager.lastTree = null
+    this.hooks.lastTree = null
     closeSessionEndTransports()
   }
 

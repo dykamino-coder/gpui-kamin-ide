@@ -20,7 +20,6 @@ import { ipcMain } from "@kaminide/host-compat"
 import { workspaceLocation } from "./workspace-location"
 import type { TabManager } from "./main/tab-manager"
 import type { ConfigStore } from "./main/config/store"
-import { ConnectionManager } from "./main/ws/connection-manager"
 import { enrichTreeWithTabs } from "./main/tree-enrichment"
 import type { ServerFetchInit } from "./main/sync/request-auth"
 import { createServerHttp } from './server-http'
@@ -179,14 +178,14 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
  *  persistence, and elicitation/idle toasts. External-MCP-tool registration is
  *  deferred to a later phase. */
 export function wireConnectionCallbacks(tabManager: TabManager, configStore: ConfigStore): void {
-  ConnectionManager.lastTree = null
-  ConnectionManager.enrichTree = tree => enrichTreeWithTabs(tree, tabManager)
+  tabManager.hooks.lastTree = null
+  tabManager.hooks.enrichTree = tree => enrichTreeWithTabs(tree, tabManager)
 
-  ConnectionManager.onSessionInfo = (tabId, effort, model) => {
+  tabManager.hooks.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model)
   }
 
-  ConnectionManager.onSessionTitle = (tabId, title) => {
+  tabManager.hooks.onSessionTitle = (tabId, title) => {
     tabManager.updateTabSessionTitle(tabId, title)
     const tab = tabManager.getTab(tabId)
     // A held tab shows a temporary session: its title must not relabel the
@@ -201,7 +200,7 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
 
   // One chat is one history entry: an identity that continues the chat
   // (an engine switch, a successor journal) takes over its entry.
-  ConnectionManager.onConversationId = (tabId, conversationId, continues) => {
+  tabManager.hooks.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId)
     if (!tab) return
     confirmConversation(tab, conversationId)
@@ -220,7 +219,7 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
   // INC-2026-0070: a fresh conversation the server started while the tab kept
   // its stored identity. Listed in history so it is not lost, but the tab is
   // NOT rebound to it — that needs the user's explicit choice.
-  ConnectionManager.onDetachedConversation = (tabId, conversationId) => {
+  tabManager.hooks.onDetachedConversation = (tabId, conversationId) => {
     const tab = tabManager.getTab(tabId)
     if (!tab) return
     configStore.addSavedSession({
@@ -229,15 +228,15 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
     })
   }
 
-  ConnectionManager.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
+  tabManager.hooks.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
     spawnToast({ kind: "question", tabId, requestId, title: `${toolName} needs your answer`, message: (message || "").slice(0, 240), sticky: true })
   }
 
-  ConnectionManager.onElicitationResolved = (tabId, requestId) => {
+  tabManager.hooks.onElicitationResolved = (tabId, requestId) => {
     closeToastsMatching((o) => o.kind === "question" && o.requestId === requestId && o.tabId === tabId)
   }
 
-  ConnectionManager.onSessionIdle = (tabId, rawTitle) => {
+  tabManager.hooks.onSessionIdle = (tabId, rawTitle) => {
     // The user is LOOKING at this very chat (it is the active tab AND the
     // viewer confirmed it is what's on screen) — a "finished" toast tells them
     // nothing they aren't watching happen. Only notify about a session the

@@ -22,9 +22,8 @@ vi.mock('kaminide', () => ({
 }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: {} }))
 // The server's registry as the connection last heard it (agent:preferences).
-vi.mock('./main/ws/connection-manager', () => ({ ConnectionManager: { engines: [{ id: 'claude' }, { id: 'codex' }, { id: 'antigravity' }] } }))
+const hooks = { engines: [{ id: 'claude' }, { id: 'codex' }, { id: 'antigravity' }] as { id: string }[] }
 import { SessionsBridge } from './sessions-bridge'
-import { ConnectionManager } from './main/ws/connection-manager'
 import { agentForNewChat, bridgeMetaFor, readBridgeMeta } from './agent-session'
 
 function fixture(defaultEngine: 'claude' | 'codex' = 'claude') {
@@ -33,6 +32,7 @@ function fixture(defaultEngine: 'claude' | 'codex' = 'claude') {
     switchTab: vi.fn(),
     createTab: vi.fn(() => 'tab-new'),
     resumeSession: vi.fn(() => 'tab-resumed'),
+    hooks,
   }
   const host = {
     getTabManager: () => tm,
@@ -67,15 +67,15 @@ describe('sessions bridge: chat engine per KaminIDE session', () => {
   })
 
   it('W36: opens a chat on an engine the server registers even when this build never knew it', async () => {
-    const registry = ConnectionManager.engines
-    ;(ConnectionManager as { engines: unknown }).engines = [...registry, { id: 'nova' }]
+    const registry = hooks.engines
+    hooks.engines = [...registry, { id: 'nova' }]
     try {
       k.createSession.mockResolvedValueOnce({ id: 's-nova' })
       const f = fixture()
       await f.bridge.openAgentChat('nova', '')
       expect(k.updateSession).toHaveBeenCalledWith('s-nova', { metadata: { bridge: { conversationId: null, cwd: null, engine: 'nova' } } })
     } finally {
-      ;(ConnectionManager as { engines: unknown }).engines = registry
+      hooks.engines = registry
     }
   })
 
