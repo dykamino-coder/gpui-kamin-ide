@@ -2,7 +2,7 @@
 // into a clean project outside the repository with a home of its own, type-check
 // the headless example against the public entry only, then run it as a separate
 // process against a real Bridge server with a scripted ChatGPT engine.
-import { port } from './session-codex-fixture'
+import { port } from './session-codex-fixture.test-support'
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'

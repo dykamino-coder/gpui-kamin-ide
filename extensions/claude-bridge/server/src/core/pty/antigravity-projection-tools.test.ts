@@ -1,4 +1,4 @@
-import { root, stepLine, project } from './antigravity-test-env'
+import { root, stepLine, project } from './antigravity-test-env.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'

@@ -1,8 +1,8 @@
 // A tab without a conversation names its previous session when its socket comes
 // back (session:create previousSessionId): one server session per tab, so a
 // dropped connection never leaves an engine running for nobody.
-import './session-switch-fixture'
-import { port, createChat } from './session-codex-fixture'
+import './session-switch-fixture.test-support'
+import { port, createChat } from './session-codex-fixture.test-support'
 import { Client } from '../../../test-support/session-client'
 import { describe, expect, it } from 'vitest'
 

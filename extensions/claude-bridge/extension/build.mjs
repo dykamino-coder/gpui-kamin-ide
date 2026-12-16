@@ -5,6 +5,7 @@
 import esbuild from "esbuild"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { bridgeClientAlias, bridgePackages } from "./build-packages.mjs"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
@@ -21,14 +22,8 @@ await esbuild.build({
   target: "node18",
   outfile,
   external: ["vscode", "kaminide", "bufferutil", "utf-8-validate"],
-  // Use native resolution so package.json type metadata is always read.
-  // Returning absolute files from onResolve bypasses that package-scope lookup.
-  alias: {
-    "@kaminide/host-compat": hostCompat,
-    "@kamin/bridge-submissions": path.resolve(dir, "../packages/submission-contract"),
-    "@kamin/bridge-elicitation": path.resolve(dir, "../packages/elicitation-contract"),
-    "@kamin/bridge-client": path.resolve(dir, "../packages/client"),
-  },
+  alias: { "@kaminide/host-compat": hostCompat, ...bridgeClientAlias(dir) },
+  plugins: [bridgePackages(dir)],
   logLevel: "info",
 })
 

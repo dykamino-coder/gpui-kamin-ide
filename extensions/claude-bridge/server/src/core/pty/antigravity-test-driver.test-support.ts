@@ -1,4 +1,4 @@
-import { h, root, sessions, exits, servers } from './antigravity-test-env'
+import { h, root, sessions, exits, servers } from './antigravity-test-env.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'

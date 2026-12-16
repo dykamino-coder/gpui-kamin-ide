@@ -1,4 +1,4 @@
-import './antigravity-test-env'
+import './antigravity-test-env.test-support'
 import { describe, expect, it } from 'vitest'
 
 describe('Antigravity quota in the chat limits row', () => {

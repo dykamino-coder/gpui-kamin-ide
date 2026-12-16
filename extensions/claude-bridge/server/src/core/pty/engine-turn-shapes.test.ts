@@ -4,7 +4,7 @@
 // (webview/src/components/jsonl-viewer/__fixtures__/engine-turns.json); this
 // test keeps that file equal to what the projectors write today.
 // BRIDGE_UPDATE_ENGINE_TURNS=1 rewrites it.
-import { project, stepLine } from './antigravity-test-env'
+import { project, stepLine } from './antigravity-test-env.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
