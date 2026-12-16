@@ -16988,7 +16988,7 @@ function drain(access) {
     if (waiter.mode === "write") break;
   }
 }
-function wait(access, mode, signal) {
+function wait2(access, mode, signal) {
   return new Promise((resolve2) => {
     const waiter = {
       mode,
@@ -17016,7 +17016,7 @@ async function withPathAccess(file, mode, task, cancel) {
     active.set(key2, access);
   }
   if (access.writer || access.queue.size || mode === "write" && access.readers) {
-    if (!await wait(access, mode, signal)) return cancel.result();
+    if (!await wait2(access, mode, signal)) return cancel.result();
   } else acquire(access, mode);
   try {
     if (cancel?.signal.aborted) return cancel.result();
@@ -50310,6 +50310,52 @@ var SessionCore = class extends CoreBase {
   }
 };
 
+// ../packages/client/session/session-activity.ts
+var SessionActivity = class {
+  sessionId;
+  working;
+  ready;
+  read(frame) {
+    const hookDriven = frame.hookDriven === true;
+    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
+    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
+    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
+    if (this.sessionId !== frame.sessionId || hibernation) {
+      this.sessionId = frame.sessionId;
+      this.working = this.ready = void 0;
+    }
+    if (hookDriven && !hibernation && working !== void 0) {
+      this.working = working;
+      this.ready = ready;
+    }
+    const partial = hookDriven && !hibernation && working === void 0;
+    const isWorking = partial ? this.working : working;
+    const promptReady = partial ? ready ?? this.ready : ready;
+    return {
+      hookDriven,
+      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
+      ...isWorking !== void 0 ? { isWorking } : {},
+      ...promptReady !== void 0 ? { promptReady } : {},
+      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
+      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
+      ...hibernation ? { hibernation } : {}
+    };
+  }
+};
+
+// ../packages/client/session/streaming-delta.ts
+var STREAM_STUB_TTL_MS = 2e4;
+function appendStreamingText(entry, delta) {
+  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return false;
+  const block = content[delta.blockIdx];
+  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
+  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
+  else return false;
+  return true;
+}
+
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
 var CLOSE = "</bridge-context>";
@@ -51020,12 +51066,12 @@ var ConfigHandshake = class {
   }
   /** Upload now and answer the server when both the upload and its request are in. */
   await(sock) {
-    const wait2 = { sock };
-    this.wait = wait2;
+    const wait3 = { sock };
+    this.wait = wait3;
     void this.host.prepare().catch(() => false).then((ready) => {
-      if (this.wait !== wait2) return;
+      if (this.wait !== wait3) return;
       this.synced(ready);
-      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      wait3.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
       this.answer();
     });
   }
@@ -51041,20 +51087,20 @@ var ConfigHandshake = class {
     const socket = this.host.socket();
     const request = msg.type === "session:config-request";
     if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
-    const wait2 = this.wait;
-    if (wait2 && wait2.sock === socket && (request || msg.cliPending)) {
-      wait2.held = true;
-      if (request) wait2.attachId = msg.attachId;
+    const wait3 = this.wait;
+    if (wait3 && wait3.sock === socket && (request || msg.cliPending)) {
+      wait3.held = true;
+      if (request) wait3.attachId = msg.attachId;
       this.answer();
     } else if (!request && !msg.reattached) this.wait = null;
     return request;
   }
   answer() {
-    const wait2 = this.wait;
-    if (!wait2?.held || !wait2.result) return;
+    const wait3 = this.wait;
+    if (!wait3?.held || !wait3.result) return;
     this.wait = null;
-    if (!this.host.current(wait2.sock)) return;
-    this.host.send({ type: "session:config-ready", attachId: wait2.attachId, ...wait2.result });
+    if (!this.host.current(wait3.sock)) return;
+    this.host.send({ type: "session:config-ready", attachId: wait3.attachId, ...wait3.result });
   }
 };
 
@@ -51081,19 +51127,6 @@ var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
 ]);
 function isChatStoredEntry(entry) {
   return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
-}
-
-// ../packages/client/session/streaming-delta.ts
-var STREAM_STUB_TTL_MS = 2e4;
-function appendStreamingText(entry, delta) {
-  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return false;
-  const block = content[delta.blockIdx];
-  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
-  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
-  else return false;
-  return true;
 }
 
 // ../packages/client/session/jsonl-cache-order.ts
@@ -51618,7 +51651,7 @@ var SessionIdleTracker = class {
       return;
     }
     if (!this.wasWorking) return;
-    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
+    const wait3 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -51627,7 +51660,7 @@ var SessionIdleTracker = class {
       if (this.settleActive()) return;
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
       this.onIdle(rawTitle ?? "");
-    }, wait2);
+    }, wait3);
   }
   /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
    *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
@@ -51805,39 +51838,6 @@ var EntryKeyIndex = class {
     this.of = null;
     this.length = 0;
     this.keys = /* @__PURE__ */ new Set();
-  }
-};
-
-// ../packages/client/session/session-activity.ts
-var SessionActivity = class {
-  sessionId;
-  working;
-  ready;
-  read(frame) {
-    const hookDriven = frame.hookDriven === true;
-    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
-    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
-    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
-    if (this.sessionId !== frame.sessionId || hibernation) {
-      this.sessionId = frame.sessionId;
-      this.working = this.ready = void 0;
-    }
-    if (hookDriven && !hibernation && working !== void 0) {
-      this.working = working;
-      this.ready = ready;
-    }
-    const partial = hookDriven && !hibernation && working === void 0;
-    const isWorking = partial ? this.working : working;
-    const promptReady = partial ? ready ?? this.ready : ready;
-    return {
-      hookDriven,
-      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
-      ...isWorking !== void 0 ? { isWorking } : {},
-      ...promptReady !== void 0 ? { promptReady } : {},
-      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
-      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
-      ...hibernation ? { hibernation } : {}
-    };
   }
 };
 
@@ -68370,7 +68370,7 @@ var McpServerManager = class _McpServerManager {
   notifyChanged() {
     if (this.disposed || this.window.isDestroyed()) return;
     if (this.notifyTimer) return;
-    const wait2 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
+    const wait3 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
     this.notifyTimer = setTimeout(() => {
       this.notifyTimer = null;
       this.notifyLastAt = Date.now();
@@ -68378,7 +68378,7 @@ var McpServerManager = class _McpServerManager {
       if (this.window.isDestroyed()) return;
       this.window.webContents.send("mcp-servers-changed", this.getServers());
       this.publishToolsIfChanged();
-    }, wait2);
+    }, wait3);
   }
   // ─── Test log ───────────────────────────────────────
   /** Append a line to the per-server ring buffer AND broadcast it to the
