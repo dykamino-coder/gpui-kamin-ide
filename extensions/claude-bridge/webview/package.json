@@ -8,7 +8,7 @@
     "build:browser": "node build.mjs --browser",
     "dev": "vite build --watch",
     "typecheck": "tsc --noEmit",
-    "knip": "node ../../../scripts/ci/bridge-knip.mjs webview",
+    "knip": "node --test ../../../scripts/ci/bridge-knip.integration.mjs && node ../../../scripts/ci/bridge-knip.mjs webview",
     "knip:all": "knip",
     "knip:production": "node ../../../scripts/ci/bridge-knip.mjs webview",
     "test": "vitest run"

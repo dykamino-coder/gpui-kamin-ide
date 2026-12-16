@@ -7,7 +7,7 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.acceptance.json",
     "test": "vitest run",
-    "knip": "node ../../../scripts/ci/bridge-knip.mjs extension",
+    "knip": "node --test ../../../scripts/ci/bridge-knip.integration.mjs && node ../../../scripts/ci/bridge-knip.mjs extension",
     "knip:all": "knip",
     "knip:production": "node ../../../scripts/ci/bridge-knip.mjs extension"
   },
