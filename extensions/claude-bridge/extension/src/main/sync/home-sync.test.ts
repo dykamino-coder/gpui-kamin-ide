@@ -54,7 +54,7 @@ beforeEach(() => {
   }))
   resetSyncTimers()
   clearFileCache()
-  bindHomeSync({ configStore: store, getProjectPaths: () => [path.join(root, 'project')] })
+  bindHomeSync({ configStore: store, settings: store, getProjectPaths: () => [path.join(root, 'project')] })
 })
 
 afterEach(() => {
@@ -124,8 +124,18 @@ it('no upload under way when sync is turned off lands after the removal', async 
   expect(requests.filter(request => request.method === 'DELETE')).toHaveLength(1)
 })
 
+it('keeps the choice in the client storage across restarts', async () => {
+  const storageDir = path.join(root, 'storage')
+  bindHomeSync({ configStore: store, storageDir, getProjectPaths: () => [] })
+  await setHomeSync({ off: ['agents'] })
+  bindHomeSync(null)
+  expect(homeSyncSettings().off).toEqual([])
+  bindHomeSync({ configStore: store, storageDir, getProjectPaths: () => [] })
+  expect(homeSyncSettings()).toMatchObject({ enabled: true, off: ['agents'], noticeShown: true })
+})
+
 it('a workspace container uploading to its own server tells nobody, and the choice still holds', async () => {
-  bindHomeSync({ configStore: store, getProjectPaths: () => [], notices: false })
+  bindHomeSync({ configStore: store, settings: store, getProjectPaths: () => [], notices: false })
   status = 500
   await syncUserData('wss://bridge.example:8443', 'secret', { force: true })
   await setHomeSync({ enabled: false })

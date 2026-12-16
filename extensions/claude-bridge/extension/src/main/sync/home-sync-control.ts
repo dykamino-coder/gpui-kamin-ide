@@ -1,19 +1,21 @@
-// Changing the home-folder upload (Customize → Synced data). Turning it off stops every upload path at once and asks the
-// server to remove everything it keeps of this token's uploads
+// Changing the home-folder upload (Customize → Synced data). Turning it off
+// stops every upload path at once and asks the server to remove everything it keeps of this token's uploads
 // (`DELETE /api/sync/<token hash>`), so new chats start without the earlier
 // copy. Turning it on, or changing the categories, uploads at once with the
 // new choice, which replaces the server's copy.
 import type { ConnectionConfig } from '../../shared/types'
 import { forceSync, type ForceSyncContext } from './force-sync'
 import {
-  bindHomeSyncStore, HOME_SYNC_CATEGORIES, homeSyncSettings, saveHomeSyncSettings,
+  bindHomeSyncStore, fileHomeSyncStore, HOME_SYNC_CATEGORIES, homeSyncSettings, saveHomeSyncSettings,
   type HomeSyncCategory, type HomeSyncStore,
 } from './home-sync'
 import { reportSyncFailure, serverHost, setHomeSyncBound } from './home-sync-notices'
 import { resetSyncTimers, syncTarget, uploadsSettled } from './sync-publication'
 
 export interface HomeSyncContext extends ForceSyncContext {
-  configStore: ForceSyncContext['configStore'] & HomeSyncStore
+  /** Where the choice is kept: given, or a file in the client's storage. */
+  settings?: HomeSyncStore
+  storageDir?: string
   /** Tell the user about the upload: only where it leaves the user's own
    *  machine (KaminIDE), not from a workspace container to its own server. */
   notices?: boolean
@@ -33,7 +35,7 @@ let context: HomeSyncContext | null = null
 
 export function bindHomeSync(ctx: HomeSyncContext | null): void {
   context = ctx
-  bindHomeSyncStore(ctx?.configStore ?? null)
+  bindHomeSyncStore(ctx?.settings ?? (ctx?.storageDir ? fileHomeSyncStore(ctx.storageDir) : null))
   setHomeSyncBound(ctx !== null && ctx.notices !== false)
 }
 

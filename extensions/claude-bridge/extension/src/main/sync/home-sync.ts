@@ -4,6 +4,8 @@
 // publishSync, which reads this choice at the moment it collects the files. A
 // category that is off is sent empty (a map) or absent (a file), so the server
 // replaces its earlier copy instead of keeping it.
+import fs from 'node:fs'
+import path from 'node:path'
 import type { SyncProjectData, SyncUserData } from '../../shared/sync-types'
 
 export const HOME_SYNC_CATEGORIES = [
@@ -26,10 +28,30 @@ export interface HomeSyncSettings {
   noticeShown: boolean
 }
 
-/** Where the choice is kept: the client's config file (ConfigStore). */
+/** Where the choice is kept. */
 export interface HomeSyncStore {
   section(key: string): unknown
   setSection(key: string, value: unknown): void
+}
+
+/** The client's own file beside its config (`home-sync.json` in its storage). */
+export function fileHomeSyncStore(storageDir: string): HomeSyncStore {
+  const file = path.join(storageDir, 'home-sync.json')
+  const read = (): Record<string, unknown> => {
+    try {
+      const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+      return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
+  }
+  return {
+    section: key => read()[key],
+    setSection: (key, value) => {
+      fs.mkdirSync(storageDir, { recursive: true })
+      fs.writeFileSync(file, JSON.stringify({ ...read(), [key]: value }, null, 2))
+    },
+  }
 }
 
 const KEY = 'homeSync'

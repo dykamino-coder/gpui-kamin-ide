@@ -461,7 +461,7 @@ export class BridgeHost {
     this.cancelMarketplaceStartup = registerMarketplaceIPC(() => this.sink, reloadPlugins)
     this.releaseLogs = registerLogsIPC(this.sink)
     registerSyncIPC({
-      configStore: this.configStore, notices: !opts?.hostTraits, // the user's own machine only
+      configStore: this.configStore, storageDir: context.globalStorageUri.fsPath, notices: !opts?.hostTraits, // own machine only
       getProjectPaths: () => {
         const cwd = getUserCwd()
         return [...this.tabManager.getDistinctCwds(), ...(cwd ? [cwd] : [])]
