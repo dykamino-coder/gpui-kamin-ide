@@ -1,3 +1,4 @@
+import '../packages/test-support/setup.mjs'
 import { fileURLToPath } from 'node:url'
 
 export default {
@@ -15,6 +16,7 @@ export default {
   // Keep the same root when running outside a full workspace checkout.
   server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
   test: {
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',

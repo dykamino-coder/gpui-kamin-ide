@@ -1,4 +1,5 @@
 // One Linux browser run; repository input is read-only, outputs are copied out.
+import '../../packages/test-support/setup.mjs'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'

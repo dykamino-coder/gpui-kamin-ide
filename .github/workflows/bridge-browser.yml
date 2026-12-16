@@ -49,7 +49,8 @@ jobs:
           docker build --build-arg "SOURCE_REVISION=$GITHUB_SHA" -f "$workspace/Dockerfile" -t bridge-workspace:test .
           docker run --rm --network none --entrypoint node -e WORKSPACE_CONTAINER_SMOKE=1 \
             --mount "type=bind,source=$PWD/$workspace/acceptance/container-tools.test.mjs,target=/tmp/container-tools.test.mjs,readonly" \
-            bridge-workspace:test --test /tmp/container-tools.test.mjs
+            --mount "type=bind,source=$PWD/extensions/claude-bridge/packages/test-support,target=/tmp/bridge-test-support,readonly" \
+            bridge-workspace:test --import /tmp/bridge-test-support/setup.mjs --test /tmp/container-tools.test.mjs
 
   browser:
     name: Bridge browser startup and lifecycle

@@ -1,3 +1,4 @@
+import '../packages/test-support/setup.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -16,6 +17,7 @@ export default {
     },
   },
   test: {
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
     // The client library's own suite runs here: this host is its first consumer.
     include: ['src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],

@@ -7,6 +7,7 @@ import { chromium } from 'playwright'
 import { verifyLsp, verifyMonitors } from '../acceptance/plugin-checks.mjs'
 import { command, poll } from '../acceptance/resources.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
+import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
 
 test('composed plugin checks see real LSP documents and a monitor notification through the synthetic upstream',
   { timeout: 60000 }, async t => {
@@ -22,7 +23,10 @@ test('composed plugin checks see real LSP documents and a monitor notification t
         if (error.code !== 'ENOENT') throw error
         return ''
       }),
-      exec: (script, input) => command('env', ['HOME=' + join(root, 'home'), process.execPath, '-e', script], { input }),
+      exec: (script, input) => command('env', [
+        ...Object.entries(homeEnvironment(join(root, 'home'))).map(([key, value]) => `${key}=${value}`),
+        process.execPath, '-e', script,
+      ], { input }),
     }
     async function session() {
       const id = await page.evaluate(async cwd => {

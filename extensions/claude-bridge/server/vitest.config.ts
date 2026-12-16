@@ -1,3 +1,4 @@
+import '../packages/test-support/setup.mjs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { availableParallelism } from 'node:os'
@@ -19,6 +20,7 @@ export default defineConfig({
     },
   },
   test: {
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.
     maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),

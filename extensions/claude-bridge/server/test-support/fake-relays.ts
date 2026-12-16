@@ -4,15 +4,13 @@ import { expect } from 'vitest'
 
 /** Only children whose PID the fixture recorded in its unique home. */
 export async function stopRecordedRelays(root: string) {
-  const ledgers = fs.readdirSync(root, { recursive: true }).filter((name) => /fake-relay-\d+\.pid$/.test(String(name)))
+  const ledgers = fs
+    .readdirSync(root, { recursive: true })
+    .filter((name) => /^fake-relay-\d+\.pid$/.test(path.basename(String(name))))
   for (const name of ledgers) {
-    let pid: number
-    try {
-      pid = Number(fs.readFileSync(path.join(root, String(name)), 'utf8'))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
-      throw error
-    }
+    // writeFileSync exposes an empty file before its write completes. The
+    // filename already records the PID, even if teardown interrupts the writer.
+    const pid = Number(/^fake-relay-(\d+)\.pid$/.exec(path.basename(String(name)))![1])
     if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Invalid fake relay PID')
     try {
       process.kill(pid)
