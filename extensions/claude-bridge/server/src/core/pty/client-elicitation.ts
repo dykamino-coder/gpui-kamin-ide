@@ -28,11 +28,6 @@ export const SESSION_PROTOCOLS = {
   [CLIENT_ELICITATION_FEATURE]: CLIENT_ELICITATION_VERSION,
 } as const
 
-export const CLIENT_MESSAGE_TYPES: ReadonlySet<string> = new Set([
-  CLIENT_ELICITATION_REQUEST,
-  CLIENT_ELICITATION_CANCEL,
-])
-
 const CANCEL: McpElicitationAnswer = { action: 'cancel' }
 /** The questions each socket has open, by the client's id. */
 const open = new WeakMap<WS, Map<string, AbortController>>()
