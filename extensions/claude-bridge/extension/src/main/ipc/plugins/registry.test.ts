@@ -2,17 +2,29 @@ import { beforeEach, afterEach, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { registerInstallHandlers, installPluginCache } from './handlers-install'
+import { registerSourceHandlers } from './handlers-source'
+import { readPluginManifest } from '../../plugin-helpers'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<any>>())
 const git = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/git-async', () => ({ runGit: git }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<any>) => handlers.set(name, handler) },
-  dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [path.join(home, 'picked')] }) },
+  ipcMain: {
+    handle: (name: string, handler: (...args: any[]) => Promise<any>) => handlers.set(name, handler),
+  },
+  dialog: {
+    showOpenDialog: async () => ({
+      canceled: false,
+      filePaths: [path.join(home, 'picked')],
+    }),
+  },
   BrowserWindow: { getAllWindows: () => [] },
 }))
-vi.mock('../../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
+vi.mock('../../hooks/emit-bridge-event', () => ({
+  emitBridgeHookEvent: vi.fn(),
+}))
 
 let home: string, settings: string, installed: string
 const call = (name: string, ...args: unknown[]) => handlers.get('plugins:' + name)!({}, ...args)
@@ -23,17 +35,19 @@ function put(file: string, data: unknown) {
 }
 function fixture(name: string, dependencies: string[] = []) {
   const dir = path.join(home, 'market', name)
-  put(path.join(dir, '.claude-plugin', 'plugin.json'), { name, version: '1.0.0', dependencies })
+  put(path.join(dir, '.claude-plugin', 'plugin.json'), {
+    name,
+    version: '1.0.0',
+    dependencies,
+  })
   return dir
 }
 
-beforeEach(async () => {
+beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-registry-'))
   settings = path.join(home, '.claude/settings.json')
   installed = path.join(home, '.claude/plugins/installed_plugins.json')
   vi.spyOn(os, 'homedir').mockReturnValue(home)
-  vi.resetModules()
-  const { registerInstallHandlers } = await import('./handlers-install')
   registerInstallHandlers(async () => {})
   put(settings, { keep: 42 })
 })
@@ -44,30 +58,41 @@ afterEach(() => {
 })
 
 it('repairs once on an unchanged pull and keeps the last good revision when dependencies fail', async () => {
-  const { registerSourceHandlers } = await import('./handlers-source')
   const reload = vi.fn(async () => {})
   registerSourceHandlers(reload)
   const market = path.join(home, 'market')
   const dir = path.join(market, 'plugins', 'sample')
   const manifest = path.join(dir, '.claude-plugin/plugin.json')
   put(manifest, { name: 'sample', version: '1.0.0' })
-  put(path.join(market, '.claude-plugin/marketplace.json'), { plugins: [{ name: 'sample', source: './plugins/sample' }] })
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), { local: { installLocation: market } })
+  put(path.join(market, '.claude-plugin/marketplace.json'), {
+    plugins: [{ name: 'sample', source: './plugins/sample' }],
+  })
+  put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+    local: { installLocation: market },
+  })
   fs.mkdirSync(path.join(dir, '.git'))
   await call('install', 'sample', 'local', dir)
   let revision = 'a'.repeat(40)
-  git.mockImplementation(async args => ({ stdout: args[0] === 'pull' ? 'Already up to date.' : revision }))
+  git.mockImplementation(async (args) => ({
+    stdout: args[0] === 'pull' ? 'Already up to date.' : revision,
+  }))
   const update = () => call('refresh-plugin-source', 'sample', 'local')
   expect(await update()).toMatchObject({ ok: true, changed: true })
   const repaired = read(installed)
   expect(await update()).toMatchObject({ ok: true, changed: false })
   expect(reload).toHaveBeenCalledOnce()
   revision = 'b'.repeat(40)
-  put(manifest, { name: 'sample', version: '2.0.0', dependencies: ['missing'] })
+  put(manifest, {
+    name: 'sample',
+    version: '2.0.0',
+    dependencies: ['missing'],
+  })
   expect(await update()).toMatchObject({ ok: false })
   expect(read(installed)).toEqual(repaired)
   expect(reload).toHaveBeenCalledOnce()
-  expect(await call('retry-plugin-source', 'sample', 'local')).toEqual({ ok: true })
+  expect(await call('retry-plugin-source', 'sample', 'local')).toEqual({
+    ok: true,
+  })
   expect(read(manifest).version).toBe('2.0.0')
 })
 
@@ -95,8 +120,13 @@ it('keeps dependencies disabled on refresh of a disabled plugin', async () => {
   await call('install', 'root', 'local', root)
   const flags = { 'base@local': false, 'root@local': false }
   put(settings, { enabledPlugins: flags })
-  const { installPluginCache } = await import('./handlers-install')
-  await installPluginCache({ name: 'root', marketplace: 'local', version: '1.1.0', source: root, preserveEnabled: true })
+  await installPluginCache({
+    name: 'root',
+    marketplace: 'local',
+    version: '1.1.0',
+    source: root,
+    preserveEnabled: true,
+  })
   expect(read(settings).enabledPlugins).toEqual(flags)
 })
 
@@ -109,20 +139,27 @@ it('aborts refresh if the user disables the plugin while it is being copied', as
     put(settings, { enabledPlugins: { 'root@local': false } })
     await copy(...args)
   })
-  const { installPluginCache } = await import('./handlers-install')
-  await expect(installPluginCache({ name: 'root', marketplace: 'local', version: '1.1.0', source, preserveEnabled: true })).rejects.toThrow('state changed')
+  await expect(
+    installPluginCache({
+      name: 'root',
+      marketplace: 'local',
+      version: '1.1.0',
+      source,
+      preserveEnabled: true,
+    }),
+  ).rejects.toThrow('state changed')
   expect(read(installed)).toEqual(before)
   expect(read(settings).enabledPlugins['root@local']).toBe(false)
 })
 
 it('preserves both records when two clients install concurrently', async () => {
-  await Promise.all(['one', 'two'].map(name => call('install', name, 'local', fixture(name))))
+  await Promise.all(['one', 'two'].map((name) => call('install', name, 'local', fixture(name))))
   expect(Object.keys(read(installed).plugins).sort()).toEqual(['one@local', 'two@local'])
 })
 
 it('commits all dependency switches in one settings replacement', async () => {
   const names = Array.from({ length: 20 }, (_, i) => 'dep-' + i)
-  const plugins = Object.fromEntries(names.map(name => [name + '@local', [{ installPath: fixture(name) }]]))
+  const plugins = Object.fromEntries(names.map((name) => [name + '@local', [{ installPath: fixture(name) }]]))
   put(installed, { version: 2, plugins })
   const spy = vi.spyOn(fs, 'renameSync')
   await call('install', 'root', 'local', fixture('root', names))
@@ -137,7 +174,7 @@ it('reads each marketplace catalog once per dependency scan and observes the nex
   const known = path.join(home, '.claude/plugins/known_marketplaces.json')
   const catalog = path.join(market, '.claude-plugin/marketplace.json')
   const names = Array.from({ length: 40 }, (_, i) => 'dep-' + i)
-  const plugins = Object.fromEntries(names.map(name => [name + '@fixture', [{ installPath: fixture(name) }]]))
+  const plugins = Object.fromEntries(names.map((name) => [name + '@fixture', [{ installPath: fixture(name) }]]))
   put(installed, { version: 2, plugins })
   put(known, { fixture: { installLocation: market } })
   const source = fixture('root')
@@ -164,7 +201,10 @@ it('keeps a working version on a missing source and recovers from rejection', as
 
 it('unregisters an external plugin without deleting the working directory', async () => {
   const external = fixture('owned')
-  put(installed, { version: 2, plugins: { 'owned@local': [{ installPath: external }] } })
+  put(installed, {
+    version: 2,
+    plugins: { 'owned@local': [{ installPath: external }] },
+  })
   await call('uninstall', 'owned', 'local')
   expect(read(installed).plugins).toEqual({})
   expect(fs.existsSync(external)).toBe(true)
@@ -221,17 +261,22 @@ it('rejects marketplace folders and reads BOM-prefixed local metadata consistent
   fs.writeFileSync(path.join(dir, 'plugin.json'), '\uFEFF{"name":"picked-plugin","version":"2.1.0"}')
   const plugin = await call('install-local')
   expect(plugin).toMatchObject({ name: 'picked-plugin', version: '2.1.0' })
-  const { readPluginManifest } = await import('../../plugin-helpers')
-  expect(await readPluginManifest(plugin.installPath)).toEqual({ name: 'picked-plugin', version: '2.1.0' })
+  expect(await readPluginManifest(plugin.installPath)).toEqual({
+    name: 'picked-plugin',
+    version: '2.1.0',
+  })
 })
 
 it('keeps the existing cache when a declared source goes missing despite a same-name sibling', async () => {
-  const { registerSourceHandlers } = await import('./handlers-source')
   const reload = vi.fn(async () => {})
   registerSourceHandlers(reload)
   const market = path.join(home, 'market')
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), { test: { installLocation: market } })
-  put(path.join(market, '.claude-plugin/marketplace.json'), { plugins: [{ name: 'sample', source: './missing' }] })
+  put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+    test: { installLocation: market },
+  })
+  put(path.join(market, '.claude-plugin/marketplace.json'), {
+    plugins: [{ name: 'sample', source: './missing' }],
+  })
   await call('install', 'sample', 'test', fixture('sample'))
   const before = read(installed)
   expect(await call('get-source-path', 'sample', 'test')).toBeNull()
