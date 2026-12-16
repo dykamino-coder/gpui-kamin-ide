@@ -22,10 +22,18 @@ export const STABLE_RESET_MS = 10_000
  *  down so the close path retries, instead of "Reconnecting" forever. */
 export const SESSION_ESTABLISH_TIMEOUT_MS = 25_000
 
-/** Liveness watchdog: the server pings every 15 s; two missed cycles mean the
- *  socket is dead (laptop suspend, VPN drop, NAT timeout never surface a close). */
-export const HEARTBEAT_INTERVAL_MS = 15_000
-export const HEARTBEAT_DEAD_MS = 30_000
+/** Liveness: a link that has heard nothing (no frame, no pong) for
+ *  HEARTBEAT_DEAD_MS is dead and is dropped, so the reconnect resumes the
+ *  session and re-sends what was in flight. A laptop suspend, a VPN drop or a
+ *  NAT timeout never surface a close. An idle link is probed every
+ *  HEARTBEAT_INTERVAL_MS with an application ping (`session:ping`, answered
+ *  by `session:pong`). It works on every transport, including browsers, which
+ *  hide protocol pings. Only against a server that does not answer it does
+ *  the link fall back to protocol pings, where the transport has them. */
+export const HEARTBEAT_INTERVAL_MS = 10_000
+export const HEARTBEAT_DEAD_MS = 25_000
+export const PING_FRAME = { type: 'session:ping' } as const
+export const PONG_TYPE = 'session:pong'
 
 /** A socket that has not opened within this window is abandoned and retried
  *  (a stalled handshake may never report close). */

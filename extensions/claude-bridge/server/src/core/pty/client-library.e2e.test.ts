@@ -33,6 +33,7 @@ describe('@kamin/bridge-client examples', () => {
     expect(run.sessions[1]).toBe(run.sessions[0])
     expect(run.sessions[2]).not.toBe(run.sessions[0])
     expect(run.afterStartNew).not.toBe(run.conversationId)
+    expect(run.listenerErrors).toEqual([])
     expect(run.statuses).toEqual([
       'connecting',
       'connected',

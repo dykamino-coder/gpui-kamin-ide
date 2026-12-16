@@ -9,6 +9,21 @@ type Skills = Parameters<typeof skillCommands>[0]
 export class SessionHelpSnapshots {
   private cards = new Map<string, Promise<SubmissionUpdate>>()
 
+  /** A read `/help` receipt without its card: resolve the card, then hand the
+   *  receipt with it to `redispatch`. True when the receipt waits for it. */
+  intercept(
+    msg: { type: string },
+    info: (engine: string | undefined) => AgentEngineInfo,
+    read: () => Promise<Skills>,
+    redispatch: (receipt: SubmissionUpdate) => void,
+  ): boolean {
+    const receipt = msg as SubmissionUpdate & { type: string }
+    if (msg.type !== 'session:submission' || receipt.localResponseKind !== 'session-help') return false
+    if (receipt.state !== 'read' || receipt.localResponseTitle) return false
+    void this.resolve(receipt, info(receipt.localResponseEngine), read).then(redispatch)
+    return true
+  }
+
   resolve(receipt: SubmissionUpdate, info: AgentEngineInfo, read: () => Promise<Skills>): Promise<SubmissionUpdate> {
     const previous = this.cards.get(receipt.id)
     if (previous) return previous

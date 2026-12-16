@@ -205,14 +205,14 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
       internal.dispatchMessage({ type: 'session:exit', code: 1, sessionId: `s${i}` })
     }
     expect(m.getConversationId()).toBe(A)
-    expect(internal.resumeParked).toBe(true)
+    expect(internal.identity.parked).toBe(true)
     expect(m.getState().status).toBe('error')
     expect(h.warnings).toHaveLength(1)
     expect(h.warnings[0]!.items).toEqual(['Start new conversation', 'Retry'])
     const scheduled = internal.link.reconnectTimer
     h.warnings[0]!.answer('Retry')
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(internal.resumeParked).toBe(false)
+    expect(internal.identity.parked).toBe(false)
     expect(m.getConversationId()).toBe(A)
     expect(scheduled).toBeNull()
     expect(socket.terminate).toHaveBeenCalled()
@@ -265,7 +265,7 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     expect(m.getState()).toMatchObject({ status: 'error', resumeNotFound: true })
     expect(m.getState().sessionId).toBeUndefined()
     expect(internal.link.establishTimer).toBeNull()
-    expect(internal.resumeParked).toBe(true)
+    expect(internal.identity.parked).toBe(true)
     expect(m.getConversationId()).toBe(A)
     frames.length = 0
     m.sendInput('blocked')
