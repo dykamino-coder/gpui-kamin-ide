@@ -1,4 +1,5 @@
 import type { TerminalInputGrammar } from './terminal-input-screen'
+import { claudeModeIndicator } from './claude-mode-indicator'
 
 /** Claude's picker has its own upper rule (▔), unlike the
  * bordered editor (─). The text of the selected message is opaque. */
@@ -26,7 +27,12 @@ export const claudeInputGrammar: TerminalInputGrammar = {
     const footer = lines.filter((line) => line.trim())
     if (!footer.length) return 'composer'
     // These are native controls below the editor, never conversation text.
-    return footer.every((line) => /(?:\? for shortcuts|shift\+tab\s+to\s+\S+|esc to interrupt)/i.test(line))
+    // The mode indicator is one of them even when the width left no hint
+    // beside it ("⏸ manual mode on" alone in a narrow console).
+    return footer.every(
+      (line) =>
+        /(?:\? for shortcuts|shift\+tab\s+to\s+\S+|esc to interrupt)/i.test(line) || !!claudeModeIndicator(line),
+    )
       ? footer.some((line) => /esc to interrupt/i.test(line))
         ? 'busy'
         : 'composer'
