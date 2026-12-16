@@ -718,7 +718,7 @@ export class ConnectionManager {
       retrying: ({ delay, attempt, at }) =>
         this.setState({
           status: 'connecting',
-          error: `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1000)}s)`,
+          error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1000)}s)`,
           // The UI counts down to this instead of reprinting the delay: the text
           // above is already stale by the time anyone reads it, so a long backoff
           // was indistinguishable from a stalled one.

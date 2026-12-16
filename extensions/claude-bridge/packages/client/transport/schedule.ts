@@ -1,6 +1,7 @@
-// The one reconnect policy of every Bridge client: exponential backoff
-// (reconnectDelay) whose attempt count resets only after a connection has stayed
-// up STABLE_RESET_MS, so a link that opens and drops at once keeps backing off.
+// The one reconnect policy of every Bridge client: a fast first retry, then
+// jittered exponential backoff (reconnectDelay) whose attempt count resets only
+// after a connection has stayed up STABLE_RESET_MS, so a link that opens and
+// drops at once keeps backing off.
 import type { RetryPlan } from './link-host.js'
 import { reconnectDelay, STABLE_RESET_MS } from './policy.js'
 
@@ -11,11 +12,14 @@ export class ReconnectSchedule {
   timer: ReturnType<typeof setTimeout> | null = null
   private stability: ReturnType<typeof setTimeout> | null = null
 
+  /** `random`: the jitter source in [0, 1); tests pin it. */
+  constructor(private readonly random: () => number = () => Math.random()) {}
+
   /** Plan the next attempt, tell `announce` (before the timer starts) and run
    *  `due` when it is due. Null, and nothing changes, while one is pending. */
   schedule(due: () => void, announce?: (plan: RetryPlan) => void): RetryPlan | null {
     if (this.timer) return null
-    const delay = reconnectDelay(this.attempt)
+    const delay = reconnectDelay(this.attempt, this.random)
     this.attempt++
     const plan = { delay, attempt: this.attempt, at: Date.now() + delay }
     announce?.(plan)
