@@ -1,0 +1,35 @@
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import esbuild from "esbuild"
+import { expect, test } from "vitest"
+import { bridgePackageAliases } from "./build-packages.mjs"
+
+test("client aliases preserve the package's Node ESM default-import semantics", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bridge-package-build-"))
+  try {
+    const dir = path.join(root, "extension")
+    const client = path.join(root, "packages/client")
+    await mkdir(dir, { recursive: true })
+    await mkdir(path.join(client, "host"), { recursive: true })
+    await writeFile(path.join(client, "package.json"), '{"type":"module"}')
+    await writeFile(path.join(client, "host/transcript-file.ts"),
+      "import value from 'legacy-dependency'; export const selected = value;")
+    const result = await esbuild.build({
+      absWorkingDir: dir,
+      stdin: { contents: "export { selected } from '@kamin/bridge-client/host/transcript-file'", resolveDir: dir },
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      external: ["legacy-dependency"],
+      alias: bridgePackageAliases(dir),
+      write: false,
+    })
+    const legacy = { __esModule: true, default: "transpiler default", value: "Node default" }
+    const module = { exports: {} }
+    new Function("require", "module", result.outputFiles[0].text)(() => legacy, module)
+    expect(module.exports.selected).toBe(legacy)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

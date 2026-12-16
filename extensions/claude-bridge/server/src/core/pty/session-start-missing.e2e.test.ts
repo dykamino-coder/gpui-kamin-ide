@@ -4,7 +4,7 @@ import { collectHookResult } from '../../shared/hook-process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, expect, it, vi } from 'vitest'
-import { state, port, createChat, say, claudeMonitor } from './session-codex-fixture'
+import { state, port, createChat, say, claudeMonitor } from './session-codex-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
 
 vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'startup-sync'))

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { chat, success, upload } from './session-antigravity-fixture'
+import { chat, success, upload } from './session-antigravity-fixture.test-support'
 
 it('relays the synced Antigravity permission hook only when the workspace asks', async () => {
   await upload('tok-a', 'user', {

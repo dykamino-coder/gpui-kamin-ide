@@ -1,6 +1,6 @@
 import { afterAll, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { port, state, rpcCalls } from '../../server/src/core/pty/session-codex-fixture'
+import { port, state, rpcCalls } from '../../server/src/core/pty/session-codex-fixture.test-support'
 import { text } from '../../server/test-support/session-client'
 import { initBridgeState } from '../src/main/bridge-state'
 import { ConnectionManager } from '../src/main/ws/connection-manager'

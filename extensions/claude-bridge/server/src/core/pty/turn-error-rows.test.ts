@@ -2,7 +2,7 @@
 // with Claude's own vocabulary (Claude writes `error: 'rate_limit'` on its usage
 // limit message), so the chat shows a spent quota the same way for every engine.
 // The texts are the engines' real quota answers kept in this repo's tests.
-import { project, stepLine, root } from './antigravity-test-env'
+import { project, stepLine, root } from './antigravity-test-env.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'

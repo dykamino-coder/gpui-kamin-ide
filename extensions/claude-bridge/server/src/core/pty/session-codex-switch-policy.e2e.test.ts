@@ -1,5 +1,5 @@
-import { state, port, app, createChat, say } from './session-codex-fixture'
-import { switchTo } from './session-switch-fixture'
+import { state, port, app, createChat, say } from './session-codex-fixture.test-support'
+import { switchTo } from './session-switch-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'

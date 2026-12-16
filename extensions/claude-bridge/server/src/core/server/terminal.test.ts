@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { connect, mocks } from './terminal-fixture'
+import { connect, mocks } from './terminal-fixture.test-support'
 import { createServer } from 'node:http'
 import { WebSocket } from 'ws'
 import { attachTerminalWebSocket } from './terminal'

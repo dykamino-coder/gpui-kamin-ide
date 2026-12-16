@@ -1,4 +1,4 @@
-import { chat } from './session-antigravity-fixture'
+import { chat } from './session-antigravity-fixture.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'

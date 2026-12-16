@@ -9,7 +9,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { listen, shutdown, state } from './session-test-server'
+import { listen, shutdown, state } from './session-test-server.test-support'
 import { Client, type Frame } from '../../../test-support/session-client'
 import { stopRecordedRelays } from '../../../test-support/fake-relays'
 

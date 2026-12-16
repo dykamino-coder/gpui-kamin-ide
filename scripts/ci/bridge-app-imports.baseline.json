@@ -14,7 +14,7 @@
     ["test","extension/acceptance/mcp-transport-loopback.test.ts","server/src/core/pty/session-io.ts"],
     ["test","extension/acceptance/mcp-transport-loopback.test.ts","server/src/core/pty/session-mcp-call.ts"],
     ["test","extension/acceptance/mcp-transport-loopback.test.ts","server/src/core/types/pty.ts"],
-    ["test","extension/acceptance/model-loopback.test.ts","server/src/core/pty/session-codex-fixture.ts"],
+    ["test","extension/acceptance/model-loopback.test.ts","server/src/core/pty/session-codex-fixture.test-support.ts"],
     ["test","extension/acceptance/model-loopback.test.ts","server/test-support/session-client.ts"],
     ["test","extension/acceptance/subagent-conversation-owner.test.ts","server/src/core/conversation/conversation.ts"],
     ["test","extension/acceptance/subagent-conversation-owner.test.ts","server/src/core/logging/index.ts"],

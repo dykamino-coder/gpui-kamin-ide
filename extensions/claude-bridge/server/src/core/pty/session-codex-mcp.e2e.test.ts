@@ -1,4 +1,4 @@
-import { state, port, app, createChat, say } from './session-codex-fixture'
+import { state, port, app, createChat, say } from './session-codex-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
 import fs from 'node:fs'
 import { execFile } from 'node:child_process'

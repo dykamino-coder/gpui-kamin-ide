@@ -13,7 +13,7 @@ export {
   derivedProtoRequiredFields,
   derivedStepPayloadMap,
   isProtoDeprecated,
-} from './writer-audit-proto.js'
+} from './writer-audit-proto.test-support.js'
 
 interface ClaudeWriterSchema {
   requiredTop: string[]
