@@ -21,6 +21,7 @@ const predecessors = new WeakMap<PtySession, string>()
 
 /** `next` continues the chat `previous` held (an engine switch). */
 export function continueConversationIdentity(next: PtySession, previous: PtySession): void {
+  joining.set(next, previous.id)
   const id = identities.get(previous)?.conversationId ?? previous.cliConversationId
   if (id) predecessors.set(next, id)
 }
@@ -48,7 +49,37 @@ export function conversationIdentityStamp(session: PtySession) {
   return identity ? { sessionId: session.id, conversationId: identity.conversationId, revision: identity.revision } : {}
 }
 
+/** Chats whose engine switch is in flight. While it is, the chat's identity
+ *  is published by the switch's outcome only: neither the leaving engine's
+ *  retries nor the joining engine's declaration reach the client before the
+ *  switch commits, so a rolled-back target can never become the chat. */
+const switching = new Set<string>()
+/** A joining engine's session, by the id of the chat session it replaces. */
+const joining = new WeakMap<PtySession, string>()
+const switchHeld = (session: PtySession) =>
+  switching.has(session.id) || switching.has(joining.get(session) ?? session.id)
+
+export function holdConversationIdentity(source: PtySession): { finish(target: PtySession | null): void } {
+  if (switching.has(source.id)) throw new Error('A switch is already publishing this session')
+  switching.add(source.id)
+  let finished = false
+  return {
+    /** The committed target, or null when the source keeps the chat. */
+    finish(target) {
+      if (finished) return
+      finished = true
+      switching.delete(source.id)
+      const owner = target ?? source
+      if (owner.ws) socketOwners.set(owner.ws, owner)
+      const identity = identities.get(owner)
+      if (identity && (target || !identity.acknowledged) && canAnnounce(owner)) announce(owner, identity)
+    },
+  }
+}
+
 function announce(session: PtySession, identity: ConversationIdentity): void {
+  if (identity.retry) clearTimeout(identity.retry)
+  if (switchHeld(session)) return
   sendToClient(session.ws, {
     type: 'session:conversation-id',
     sessionId: session.id,
@@ -56,7 +87,6 @@ function announce(session: PtySession, identity: ConversationIdentity): void {
     revision: identity.revision,
     ...(identity.continues ? { continues: identity.continues } : {}),
   })
-  if (identity.retry) clearTimeout(identity.retry)
   if (!identity.acknowledged && canAnnounce(session)) {
     identity.retry = setTimeout(() => {
       if (identities.get(session) === identity && canAnnounce(session)) announce(session, identity)
