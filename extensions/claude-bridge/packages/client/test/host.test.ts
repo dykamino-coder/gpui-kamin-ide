@@ -7,6 +7,7 @@ import {
   TabElicitations,
   TabMcpCalls,
   sameData,
+  utf8Length,
   type McpCall,
   type McpCallsPort,
   type McpOutcome,
@@ -154,4 +155,9 @@ it('merges server tasks with local shells and publishes only changes', () => {
   view.dispose()
   expect(sameData({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] })).toBe(true)
   expect(sameData({ a: 1 }, { a: 1, b: undefined })).toBe(false)
+})
+
+it('measures UTF-8 like the runtime encoder, surrogate pairs included', () => {
+  for (const text of ['', 'ascii', 'Привет', '漢字', 'a😀b', '\ud800 lone', 'x\udc00'])
+    expect(utf8Length(text)).toBe(new TextEncoder().encode(text).length)
 })
