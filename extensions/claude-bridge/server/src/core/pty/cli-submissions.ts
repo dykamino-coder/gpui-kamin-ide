@@ -86,19 +86,16 @@ export class CliSubmissions {
     this.offActivity ??= onInputActivity(this.session, this.activity)
     const now = Date.now()
     const sent = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
-    const launch = launchPhaseOf(this.session)
-    const next = Math.min(
-      launch.phase === 'starting' && launch.deadline > now ? launch.deadline : Infinity,
-      submissionDeadline(
-        now,
-        sent,
-        this.busy(),
-        this.handOffAt,
-        sent ? (this.mod.progressAt?.(sent.id) ?? 0) : 0,
-        this.items.values(),
-        this.promptWaitSince,
-        this.promptBackSince,
-      ),
+    const next = submissionDeadline(
+      now,
+      sent,
+      this.busy(),
+      this.handOffAt,
+      sent ? (this.mod.progressAt?.(sent.id) ?? 0) : 0,
+      this.items.values(),
+      this.promptWaitSince,
+      this.promptBackSince,
+      launchPhaseOf(this.session),
     )
     if (next === Infinity) return
     this.timer = setTimeout(() => {

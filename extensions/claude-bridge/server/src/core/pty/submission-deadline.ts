@@ -1,4 +1,5 @@
 import { final, type Submission } from './cli-submission-state'
+import type { LaunchPhase } from './launch-phase'
 
 /** An accepted idle submit whose prompt row has not appeared this long after
  * the CLI went idle again, in a transcript read since then, is reported
@@ -20,11 +21,13 @@ export function submissionDeadline(
   items: Iterable<Submission>,
   promptWaitSince?: number,
   promptBackSince?: number,
+  launch?: LaunchPhase,
 ): number {
   let next = Infinity
   const consider = (at?: number) => {
     if (at !== undefined && at > now) next = Math.min(next, at)
   }
+  if (launch?.phase === 'starting') consider(launch.deadline)
   if (sent && !final(sent) && !busy) {
     if (sent.acceptedAt === undefined) consider(Math.max(handOffAt, progressAt) + 30_001)
     else consider(sent.idleSince === undefined ? undefined : sent.idleSince + UNMATCHED_MS + 1)
