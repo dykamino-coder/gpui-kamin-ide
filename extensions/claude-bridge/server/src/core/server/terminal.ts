@@ -10,6 +10,7 @@ import { warnLog } from '../logging'
 import { typeWhenReady } from './terminal-type-when-ready'
 import { OutputFlow } from './terminal-output-flow'
 import { terminalStop } from './terminal-stop'
+import { loadNodePty, ownPty } from '../pty/pty-lifetime'
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
 
 // A disconnected terminal still counts until its process exits.
@@ -62,15 +63,16 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       pendingType = launch.typeWhenReady
       if (cancelled()) return abandonLaunch()
       // Resolve the registry pair before loading the native PTY module.
-      const nodePty = await import('node-pty')
+      const nodePty = await loadNodePty()
       if (cancelled()) return abandonLaunch()
-      pty = nodePty.spawn(launch.file, launch.args, {
+      const options = {
         name: 'xterm-256color',
         cols: 80,
         rows: 24,
         cwd: os.homedir(),
         env: launch.env ?? terminalEnv(),
-      })
+      }
+      pty = ownPty(nodePty.spawn(launch.file, launch.args, options))
     } catch (err) {
       if (cancelled()) return abandonLaunch()
       await releaseAccount()

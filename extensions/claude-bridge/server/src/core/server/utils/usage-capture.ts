@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import headless from '@xterm/headless'
 import { devCli } from '../../pty/dev-cli'
+import { loadNodePty, ownPty } from '../../pty/pty-lifetime'
 import { injectProxyEnv } from '../../config/settings'
 import { emptyPlanUsage, combinePlanUsage, parseStatusline, parseUsageScreen } from './plan-usage'
 import { createUsageProbe, quoteCaptureArgument } from './usage-statusline'
@@ -46,18 +47,20 @@ async function captureSnapshot(): Promise<UsageData> {
   const terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
   let stop = () => {}
   try {
-    const pty = await import('node-pty')
+    const pty = await loadNodePty()
     // The guarded checkout-only path shares the capture pipeline. An invalid
     // fake configuration must fail closed, never fall back to an installed CLI.
     const command = `${quoteCaptureArgument(findClaude())} --dangerously-skip-permissions --settings ${quoteCaptureArgument(probe.settings)} /usage`
     const shell = process.platform === 'win32' ? 'cmd.exe' : 'bash'
     const args = process.platform === 'win32' ? ['/d', '/v:off', '/s', '/c', command] : ['-lc', `exec ${command}`]
-    const proc = pty.spawn(
-      developmentCli?.command ?? shell,
-      developmentCli
-        ? [...developmentCli.prefix, '--dangerously-skip-permissions', '--settings', probe.settings, '/usage']
-        : args,
-      { name: 'xterm-256color', cols: 120, rows: 80, cwd: os.homedir(), env },
+    const proc = ownPty(
+      pty.spawn(
+        developmentCli?.command ?? shell,
+        developmentCli
+          ? [...developmentCli.prefix, '--dangerously-skip-permissions', '--settings', probe.settings, '/usage']
+          : args,
+        { name: 'xterm-256color', cols: 120, rows: 80, cwd: os.homedir(), env },
+      ),
     )
     let stopped = false
     stop = () => {
