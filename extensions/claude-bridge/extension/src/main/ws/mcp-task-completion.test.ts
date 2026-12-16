@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionTodos } from '../../shared/session-todos'
-import { checkTaskChanges } from './mcp-task-completion'
+import { checkTaskChanges } from '@kamin/bridge-client/host'
 import type { PendingMcpExecution } from './mcp-call-pipeline'
 import { executeTool } from '../mcp/executor'
 

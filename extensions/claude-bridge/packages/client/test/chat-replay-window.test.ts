@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ChatReplayWindow, REPLAY_TAIL_MAX } from './chat-replay-window'
+import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 
 it('agrees with a full replay after out-of-order pages, old duplicates and untagged live turns', () => {
   const view = new ChatReplayWindow()

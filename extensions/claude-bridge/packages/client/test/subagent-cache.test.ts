@@ -2,7 +2,7 @@
 // replays them again, and a long session runs many subagents: the cache holds
 // each record once and stays inside a slot count and a total record budget.
 import { expect, it } from 'vitest'
-import { SubagentCache } from './subagent-cache'
+import { SubagentCache } from '../host/subagent-cache.js'
 
 const rows = (agent: string, from: number, n: number) =>
   Array.from({ length: n }, (_, i) => ({ uuid: `${agent}-${from + i}`, _pos: from + i }))

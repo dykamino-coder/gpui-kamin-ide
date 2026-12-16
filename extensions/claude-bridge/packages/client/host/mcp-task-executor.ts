@@ -1,15 +1,19 @@
-import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
-import { McpExecutorJournal } from './mcp-executor-journal'
-import type { McpOutcome } from './mcp-result-outbox'
+// The task executor a tab's durable calls run through (McpExecutor of TabMcpCalls).
+import type { ExecutionClaim, McpExecutorJournal } from './mcp-journal.js'
+import type { McpOutcome, McpTransport } from './mcp-types.js'
 
-type Offer = Extract<ServerMessage, { type: 'mcp:call' }>
-type Transport = {
-  owner: string | undefined
-  sessionId: string
-  current: () => boolean
-  send: (message: ClientMessage) => void
-  deliver: (outcome: McpOutcome) => Promise<McpOutcome>
+/** A durable mcp:call offer (the fields the executor reads). */
+export interface TaskOffer {
+  type?: string
+  requestId: string
+  taskOwner?: string
+  executorId?: string
+  cancelRequested?: boolean
 }
+/** mcp:task-status and mcp:receipt-ack name their owner; mcp:result-ack may not. */
+type Frame = { type?: string; sessionId?: string; requestId: string; taskOwner: string; executorId?: string; cancelRequested?: boolean }
+type Ack = { type?: string; sessionId?: string; requestId: string; taskOwner?: string; executorId?: string; accepted?: boolean }
+type Transport = McpTransport<McpOutcome>
 /** One profile-wide journal owns execution; connections only carry offers and
  * outcomes. Losing a tab/socket cannot grant another execution of the same ID. */
 export class McpTaskExecutor {
@@ -37,7 +41,7 @@ export class McpTaskExecutor {
         taskOwner: entry.owner, requestId: entry.requestId, executorId, state: 'acknowledged' })
     }
   }
-  async offer(msg: Offer, transport: Transport & { execute: (offer: Offer) => Promise<void> }): Promise<void> {
+  async offer<T extends TaskOffer>(msg: T, transport: Transport & { execute: (offer: T) => Promise<void> }): Promise<void> {
     if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return
     const claim = await this.journal.claim(msg.taskOwner, msg.requestId)
     this.announce(msg, claim, transport)
@@ -52,12 +56,12 @@ export class McpTaskExecutor {
       throw error
     }
   }
-  async status(msg: Extract<ServerMessage, { type: 'mcp:task-status' }>, transport: Transport): Promise<void> {
+  async status(msg: Frame, transport: Transport): Promise<void> {
     if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return
     this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport)
     if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId)
   }
-  private announce(msg: { taskOwner?: string; requestId: string; executorId?: string }, claim: import('./mcp-executor-journal').ExecutionClaim, transport: Transport): void {
+  private announce(msg: { taskOwner?: string; requestId: string; executorId?: string }, claim: ExecutionClaim, transport: Transport): void {
     if (claim.state === 'completed') {
       this.deliver(claim.outcome, transport)
       return
@@ -74,14 +78,14 @@ export class McpTaskExecutor {
     if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome)
     return this.journal.complete(outcome.taskOwner, outcome)
   }
-  async acknowledge(msg: Extract<ServerMessage, { type: 'mcp:result-ack' }>, owner: string | undefined): Promise<boolean> {
+  async acknowledge(msg: Ack, owner: string | undefined): Promise<boolean> {
     if (msg.accepted && msg.taskOwner && msg.taskOwner === owner && msg.executorId === await this.id()) {
       await this.journal.acknowledge(msg.taskOwner, msg.requestId)
       return true
     }
     return false
   }
-  async release(msg: Extract<ServerMessage, { type: 'mcp:receipt-ack' }>, owner: string | undefined): Promise<void> {
+  async release(msg: Frame, owner: string | undefined): Promise<void> {
     if (msg.taskOwner === owner && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId)
   }
 }

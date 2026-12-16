@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { mergeSegmentIndex } from './segment-index-cache'
+import { mergeSegmentIndex } from '../session/segment-index-cache.js'
 
 const child = { id: 'c', parent: null, state: 'running' }
 

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./host": "./host.ts",
     "./session/*": "./session/*.ts",
     "./host/*": "./host/*.ts"
   }

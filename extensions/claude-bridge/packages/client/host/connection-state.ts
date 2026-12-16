@@ -1,17 +1,63 @@
-import type { ConnectionState } from '../../shared/types'
-import { INVALID_TOKEN_CLOSE_CODE, stickyRefusal, type RetryPlan } from '@kamin/bridge-client'
+// A tab's connection state and the state its views see. F is the host's
+// transport failure label (an allowlisted code, never error text).
+import type { RetryPlan } from '../transport/link-host.js'
+import { INVALID_TOKEN_CLOSE_CODE, stickyRefusal, type ConnectionRefusal } from '../transport/policy.js'
 
-import type { ExtendedConnectionState } from '@kamin/bridge-client/session/tab-state'
-export type { ExtendedConnectionState, ExtendedStatus } from '@kamin/bridge-client/session/tab-state'
+/**
+ * Connection states:
+ * - disconnected: no active connection
+ * - connecting: WebSocket opening
+ * - connected: WebSocket open, session:create sent, waiting for session:created
+ * - authenticated: session:created received, sessionId stored — fully operational
+ * - error: connection failed or session error
+ */
+export type ExtendedStatus = 'disconnected' | 'connecting' | 'connected' | 'authenticated' | 'error'
+
+export interface ExtendedConnectionState<F = string> {
+  status: ExtendedStatus
+  sessionId?: string
+  error?: string
+  resumeNotFound?: boolean
+  /** Epoch ms of the scheduled reconnect + which attempt it will be. Forwarded
+   *  to the renderer so the status dot can count down to it instead of showing
+   *  a delay that was already stale when it was written. */
+  nextRetryAt?: number
+  retryAttempt?: number
+  refusal?: ConnectionRefusal
+  transportFailure?: F
+  closeCode?: number
+  /** The server's input budget for this chat (session:created), kept across
+   *  reconnects: the largest message it can take. */
+  inputBytes?: number
+}
+
+/** What the views see: connected only once the session is confirmed. */
+export interface RendererConnectionState<F = string> {
+  status: 'disconnected' | 'connecting' | 'connected' | 'error'
+  authority: string
+  authorityGeneration: number
+  authoritySequence: number
+  revision: number
+  sessionId?: string
+  error?: string
+  resumeNotFound?: boolean
+  nextRetryAt?: number
+  retryAttempt?: number
+  transportFailure?: F
+  refusal?: ConnectionRefusal
+  closeCode?: number
+  inputBytes?: number
+  workspaceSyncFailed?: boolean
+}
 
 /** The state a tab publishes: a held identity shows as not found, a refusal
  *  sticks until the user acts, the input budget survives reconnects. */
-export function nextState(
-  prev: ExtendedConnectionState,
-  state: ExtendedConnectionState,
+export function nextState<F>(
+  prev: ExtendedConnectionState<F>,
+  state: ExtendedConnectionState<F>,
   identityHeld: boolean,
   intentional: boolean,
-): ExtendedConnectionState {
+): ExtendedConnectionState<F> {
   if (identityHeld && state.status !== 'authenticated') state = { ...state, resumeNotFound: true }
   const refusal = stickyRefusal(prev.refusal, state, intentional)
   if (refusal !== state.refusal) state = { ...state, refusal }
@@ -20,7 +66,7 @@ export function nextState(
 }
 
 /** The peer or the network closed the socket; a 1006 keeps the transport cause. */
-export function peerClosedState(code: number, reason: string, prev: ExtendedConnectionState): ExtendedConnectionState {
+export function peerClosedState<F>(code: number, reason: string, prev: ExtendedConnectionState<F>): ExtendedConnectionState<F> {
   return {
     status: 'disconnected',
     error: reason ? `Connection closed (code ${code})` : undefined,
@@ -30,7 +76,7 @@ export function peerClosedState(code: number, reason: string, prev: ExtendedConn
 }
 
 /** A scheduled reconnect. The UI counts down to nextRetryAt: the text is already stale when read. */
-export function retryingState({ delay, attempt, at }: RetryPlan, prev: ExtendedConnectionState): ExtendedConnectionState {
+export function retryingState<F>({ delay, attempt, at }: RetryPlan, prev: ExtendedConnectionState<F>): ExtendedConnectionState<F> {
   return {
     status: 'connecting',
     error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1000)}s)`,
@@ -41,18 +87,18 @@ export function retryingState({ delay, attempt, at }: RetryPlan, prev: ExtendedC
 }
 /** Single mapper for live events and list snapshots. Keeping it pure prevents
  * status/session/retry fields from drifting between the two IPC paths. */
-export function toRendererConnectionState(
-  state: ExtendedConnectionState,
+export function toRendererConnectionState<F>(
+  state: ExtendedConnectionState<F>,
   authority: string,
   authorityGeneration: number,
   authoritySequence: number,
   revision: number,
   workspaceSyncFailed = false,
-): ConnectionState {
+): RendererConnectionState<F> {
   return {
     status: state.status === 'authenticated' ? 'connected'
       : state.status === 'connected' ? 'connecting'
-      : state.status as ConnectionState['status'],
+      : state.status,
     authority,
     authorityGeneration,
     authoritySequence,

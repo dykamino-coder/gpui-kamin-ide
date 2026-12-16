@@ -2,7 +2,7 @@
 // views can draw one tab's console (the KaminIDE console panel, browser pages):
 // the relay reports what the slowest view that draws it has drawn.
 import { expect, it } from 'vitest'
-import { DRAWN_REPORT_STEP, TerminalDrawnRelay } from './terminal-drawn-relay'
+import { DRAWN_REPORT_STEP, TerminalDrawnRelay } from '../host/terminal-drawn-relay.js'
 
 const STEP = DRAWN_REPORT_STEP
 function relay() {

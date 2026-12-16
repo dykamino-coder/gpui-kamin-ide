@@ -39,35 +39,35 @@
         "writer::mode::writer::object::IRr#0.entries#0": {
           "action": "process",
           "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
         },
         "writer::permission-mode::writer::object::IRr#0.entries#0": {
           "action": "process",
           "reason": "Feeds permissions dropdown sync without drawing a bubble",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
         },
         "reader::user": {
           "action": "show",
           "reason": "User prompt and tool_result turns rendered in chat",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry, webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry"
         },
         "reader::assistant": {
           "action": "show",
           "reason": "Assistant text, thinking, tool calls, model, stop_reason and usage rendered in chat",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES",
           "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
         },
         "reader::system": {
           "action": "show",
           "reason": "System notices, compact_boundary, api_error, model_fallback and init MCP errors rendered in chat",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
         },
         "reader::attachment": {
           "action": "show",
           "reason": "Visible queued_command and edited_text_file attachments rendered in chat; housekeeping subtypes dropped",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
         },
         "reader::summary": {
@@ -93,12 +93,12 @@
         "reader::mode": {
           "action": "process",
           "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
         },
         "reader::permission-mode": {
           "action": "process",
           "reason": "Feeds permissions dropdown sync without drawing a bubble",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
         },
         "reader::queue-operation": {
           "action": "process",
@@ -108,12 +108,12 @@
         "sample::native-history::mode": {
           "action": "process",
           "reason": "Observed mode record synced to chat store without drawing a bubble",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
         },
         "sample::native-history::permission-mode": {
           "action": "process",
           "reason": "Observed permission-mode record synced to permissions dropdown",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING"
         },
         "sample::native-history::queue-operation": {
           "action": "process",
@@ -144,7 +144,7 @@
             "type": {
               "action": "process",
               "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, packages/client/transcript/rows.ts:isChatStoredEntry"
             },
             "message": {
               "action": "show",
@@ -250,7 +250,7 @@
             "type": {
               "action": "process",
               "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, packages/client/transcript/rows.ts:isChatStoredEntry"
             },
             "uuid": {
               "action": "process",
@@ -405,7 +405,7 @@
         "sample::native-history::attachment": {
           "action": "show",
           "reason": "Observed Claude attachment JSONL entry rendered when visible subtype",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+          "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
           "defaultField": {
             "action": "skip",
@@ -426,19 +426,19 @@
             "attachment": {
               "action": "show",
               "reason": "Attachment payload rendered for queued_command and edited_text_file",
-              "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+              "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES",
               "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
             },
             "attachment.type": {
               "action": "show",
               "reason": "Dispatches visible queued_command and edited_text_file attachments; hides housekeeping subtypes",
-              "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+              "codeRef": "packages/client/transcript/rows.ts:CHAT_STORED_ENTRY_TYPES",
               "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
             },
             "type": {
               "action": "process",
               "reason": "Record type discriminator used by store allowlist and dispatcher",
-              "codeRef": "extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+              "codeRef": "packages/client/transcript/rows.ts:isChatStoredEntry"
             },
             "uuid": {
               "action": "process",
