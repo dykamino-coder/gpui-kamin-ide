@@ -73,18 +73,6 @@ pub fn find_in_files(
     .items_start()
     // 10vh реального вьюпорта БЕЗ клампа 600
     .pt(px(0.10 * viewport_h))
-    // Escape ловим в ФАЗЕ CAPTURE: фокус держит `Input` оверлея, он
-    // обрабатывает клавишу первым, и до bubble-обработчика скрима
-    // Escape не доходил — оверлей не закрывался (баг найден юзером)
-    .capture_key_down({
-        let tx = tx.clone();
-        move |ev: &gpui::KeyDownEvent, _, cx| {
-            if ev.keystroke.key.as_str() == "escape" {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::CloseFindInFiles);
-            }
-        }
-    })
     // Клик мимо коробки: ловим на СВОЁМ абсолютном слое, а не на скриме
     // (mouse-down скрима до него не доходил, баг найден юзером).
     .child(

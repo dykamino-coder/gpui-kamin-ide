@@ -163,12 +163,17 @@ pub fn quick_pick(
     // закрывает пикер, если расширение не запросило `ignoreFocusOut`.
     let tx_scrim = tx.clone();
     let ignore_focus_out = st.ignore_focus_out;
-    picker_frame::backdrop(Style::Modal)
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-            if !ignore_focus_out {
-                let _ = tx_scrim.try_send(ShellEvent::QuickPickResolve(req_id, None));
-            }
-        })
-        .child(boxx)
-        .into_any_element()
+    picker_frame::keys(
+        picker_frame::backdrop(Style::Modal),
+        tx,
+        ShellEvent::QuickPickResolve(req_id, None),
+        Vec::new(),
+    )
+    .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        if !ignore_focus_out {
+            let _ = tx_scrim.try_send(ShellEvent::QuickPickResolve(req_id, None));
+        }
+    })
+    .child(boxx)
+    .into_any_element()
 }
