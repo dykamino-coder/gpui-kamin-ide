@@ -497,23 +497,19 @@ export class ConnectionManager {
       conversationReset: (kind) => {
         // The new session's records must not land in the stored conversation's
         // mirror file. close(), not reset(): the stored local copy stays intact.
-        reset()
-        if (kind === 'not-found') return
+        if (kind === 'not-found') return reset()
         this.todos = this.todos.nextSession()
+        // The old transcript goes at once, before any early return (O4). An
+        // initially empty transcript may never emit a compacted status:
+        // the reset itself is the boundary, before deferred records.
+        this.history.resetForNewConversation()
         if (kind === 'started-new') {
           ConnectionManager.onConversationId?.(this.tabId, null)
-          this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
           this.window.webContents.send('bridge:console-reset', this.tabId)
           return
         }
         this.unsentEffort = undefined
         this.unsentPick = null
-        this.clearJsonlCache()
-        this.lastSegmentIndex = null
-        this.batcher.clear()
-        // An initially empty transcript may never emit a compacted status.
-        // Identity adoption is itself the boundary, before deferred records.
-        this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
       },
       adopted: () => this.ensureMirror(),
       detached: (id) => ConnectionManager.onDetachedConversation?.(this.tabId, id),

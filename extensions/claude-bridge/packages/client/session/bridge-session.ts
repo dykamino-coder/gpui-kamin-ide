@@ -222,7 +222,7 @@ export class BridgeSession {
       leavingConversation: () => {
         this.leaving = true
       },
-      conversationReset: () => {},
+      conversationReset: (kind) => kind !== 'not-found' && this.history.reset(), // the old history goes at once
       adopted: () => {},
       detached: () => {},
       disconnect: () => {

@@ -201,11 +201,19 @@ export class ChatHistoryStore {
   onSessionStarted(_frame?: unknown): void {
     if (this.selectedSubagent) this.host.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
   }
+  /** The tab left its conversation for another (a new one, or a changed id):
+   *  drop the old transcript at once. The mirror is closed, not reset (the
+   *  stored copy stays on disk); the records, pages, pending batch and segment
+   *  index go, and attached views hear the boundary before any new record. */
   resetForNewConversation(): void {
-    this.mirror?.close()
+    void this.mirror?.close()
     this.mirror = null
     this.mirrorHead = null
     this.clearJsonlCache()
+    this.lastSegmentIndex = null
+    this.batcher.clear()
+    if (!this.disposed && !this.window.isDestroyed())
+      this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
   }
 }
 export type { HistoryRange } from '../session/history-range'
