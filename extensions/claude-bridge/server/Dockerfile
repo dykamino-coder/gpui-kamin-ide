@@ -28,6 +28,10 @@ RUN npm ci --no-audit --no-fund
 RUN npm --prefix src/ui ci --no-audit --no-fund
 
 COPY . .
+# The dashboard build resolves the shared packages too (src/ui tsconfig paths
+# and Vite aliases ../../../packages from /app/src/ui), so they sit at
+# /packages here exactly as in the runtime stage.
+COPY --from=bridge-packages . /packages/
 
 RUN npm --prefix src/ui run build
 
