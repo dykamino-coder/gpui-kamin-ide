@@ -18,8 +18,9 @@ export interface SessionStart {
   conversationId?: string | null
   /** Paged history from the client's copy (historyStart); default: everything, paged. */
   history?: ReturnType<typeof historyStart>
-  /** A new chat replacing this server session of the same tab: the server may
-   *  reuse what it still holds of it. Sent with `session:create` only. */
+  /** The session this client had before its socket dropped. A create names it
+   *  so the server keeps one session per client: it continues that session or
+   *  ends it before starting another. Older servers ignore it. */
   previousSessionId?: string
   /** Further fields of the start frame (engine, model, permissions, host tools, history cursor). */
   fields?: Record<string, unknown>

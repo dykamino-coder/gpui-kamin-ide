@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import { SegmentIndexBuilder } from './segment-index'
+import { SegmentIndexBuilder } from './segment-index-builder'
 
 function add(index: SegmentIndexBuilder, type: string, content: unknown, extra = {}) {
   index.add({ type, message: { content }, ...extra } as JsonlEntry, 42)

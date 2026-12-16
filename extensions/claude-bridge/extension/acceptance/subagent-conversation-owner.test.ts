@@ -114,7 +114,8 @@ it.each([
     const boundary = publish.mock.calls.length
     release.resolve()
     if (phase === 'read') await closed.promise
-    await vi.waitFor(() => expect((watcher as any).scanningSubagents).toBe(false))
+    // Settles after the crossing scan and one more pass for the new owner.
+    await watcher.scanSubagents()
     const stale = (watcher as any).subagentWatchers.get(child(A))
     if (stale) await vi.waitFor(() => expect(stale.getLastOffset()).toBeGreaterThan(0))
     client.batcher.flushSubagent()

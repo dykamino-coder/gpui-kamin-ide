@@ -171,12 +171,10 @@ export class BridgeSession {
 
   private opened(): void {
     this.setState({ status: 'connected' })
-    const fields = {
-      ...(this.options.engine ? { engine: this.options.engine } : {}),
-      ...(this.options.model && !this.conversation ? { model: this.options.model } : {}),
-      ...this.options.start?.(),
-    }
-    this.link.send(sessionStartFrame({ token: this.options.token, cwd: this.options.cwd, conversationId: this.conversation, fields }))
+    const { conversation, lastSessionId: previousSessionId, options: { token, cwd, engine, model } } = this
+    const fields = { ...(engine ? { engine } : {}), ...(model && !conversation ? { model } : {}), ...this.options.start?.() }
+    // One server session per client: a create names the session this client had.
+    this.link.send(sessionStartFrame({ token, cwd, conversationId: conversation, previousSessionId, fields }))
     this.link.armEstablish()
   }
 

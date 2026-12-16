@@ -26,16 +26,14 @@ export interface ModelCatalog {
   [key: string]: unknown
 }
 
-/** Fields that select a built-in tool, and the value that removes it. */
+/** Fields that select a built-in tool, and the value that removes it. A model's
+ *  `multi_agent_version` is kept: it is the model's subagent capability, and its
+ *  children run under the same lockdown and Bridge endpoint as the parent
+ *  (subagents.codex.test.ts verifies this against the pinned binary). */
 export const CATALOG_TOOL_PATCH = {
   apply_patch_tool_type: null,
   shell_type: 'disabled',
   experimental_supported_tools: [] as string[],
-  // The config switch alone (`features.multi_agent = false` before 0.168,
-  // `agents.enabled = false` now) is not trusted to stop a catalog-declared v2
-  // runtime: code-mode models once got spawn_agent & co. in a `collaboration`
-  // namespace.
-  multi_agent_version: 'disabled',
 } as const
 
 /**
@@ -110,7 +108,6 @@ export function patchModelCatalog(catalog: ModelCatalog): ModelCatalog {
     model.apply_patch_tool_type = CATALOG_TOOL_PATCH.apply_patch_tool_type
     model.shell_type = CATALOG_TOOL_PATCH.shell_type
     model.experimental_supported_tools = [...CATALOG_TOOL_PATCH.experimental_supported_tools]
-    model.multi_agent_version = CATALOG_TOOL_PATCH.multi_agent_version
     model.use_responses_lite = CATALOG_REASONING_PATCH.use_responses_lite
     model.default_reasoning_summary = CATALOG_REASONING_PATCH.default_reasoning_summary
   }
@@ -123,7 +120,6 @@ export function isCatalogLockedDown(catalog: ModelCatalog): boolean {
     (m) =>
       m.apply_patch_tool_type === null &&
       m.shell_type === CATALOG_TOOL_PATCH.shell_type &&
-      m.multi_agent_version === CATALOG_TOOL_PATCH.multi_agent_version &&
       Array.isArray(m.experimental_supported_tools) &&
       m.experimental_supported_tools.length === 0,
   )

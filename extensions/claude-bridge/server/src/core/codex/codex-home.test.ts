@@ -100,19 +100,22 @@ describe('CODEX_HOME', () => {
     expect(fs.existsSync(path.join(legacy, 'auth.json'))).toBe(true)
   })
 
-  it('opts only the selected Bridge token into Astra agents and preserves the other tool restrictions', () => {
+  it('gives every chat the one catalog, with each model’s own subagent runtime', () => {
     const home = path.join(tmp(), 'codex-home')
-    const catalog = patchModelCatalog({ models: [{ slug: 'gpt-6.3-astra' }, { slug: 'gpt-5.5' }] })
-    expect(prepareCodexHome(home, catalog).subagents).toBeUndefined()
-    const { subagents, catalogPath } = prepareCodexHome(home, catalog, 'pilot')
-    expect(subagents?.('other')).toEqual({})
-    expect(subagents?.('')).toEqual({})
-    const overrides = subagents!('pilot')
-    expect(overrides.agents).toEqual({ enabled: true, max_threads: 2, max_depth: 1 })
-    expect(JSON.parse(fs.readFileSync(catalogPath, 'utf8'))).toEqual(catalog)
-    const alternate = JSON.parse(fs.readFileSync(String(overrides.model_catalog_json), 'utf8'))
-    expect(alternate.models).toEqual([{ ...catalog.models[0], multi_agent_version: 'v2' }, catalog.models[1]])
-    expect(prepareCodexHome(home, catalog).subagents).toBeUndefined()
+    const catalog = patchModelCatalog({
+      models: [
+        { slug: 'gpt-6.3-astra', multi_agent_version: 'v2' },
+        { slug: 'gpt-5.6-luna', multi_agent_version: 'v1' },
+      ],
+    })
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(path.join(home, 'astra-agents.json'), '{}')
+    const prepared = prepareCodexHome(home, catalog)
+    expect(prepared).not.toHaveProperty('subagents')
+    expect(fs.existsSync(path.join(home, 'astra-agents.json'))).toBe(false)
+    const written = JSON.parse(fs.readFileSync(prepared.catalogPath, 'utf8'))
+    expect(written.models.map((m: { multi_agent_version?: string }) => m.multi_agent_version)).toEqual(['v2', 'v1'])
+    expect(fs.readFileSync(prepared.configPath, 'utf8')).toMatch(/\[agents\]\nenabled = true/)
   })
 
   it('writes config.toml and catalog.json, and leaves auth.json alone', () => {

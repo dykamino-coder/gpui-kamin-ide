@@ -740,7 +740,7 @@ export class TabManager {
       resumeNotFound: connection.resumeNotFound,
       nextRetryAt: connection.nextRetryAt,
       retryAttempt: connection.retryAttempt,
-      refusal: connection.refusal, transportFailure: connection.transportFailure,
+      refusal: connection.refusal, transportFailure: connection.transportFailure, workspaceSyncFailed: connection.workspaceSyncFailed,
       effort: tab.effort,
       model: tab.model,
       dormant: this.dormant.has(tab.id) || undefined,
