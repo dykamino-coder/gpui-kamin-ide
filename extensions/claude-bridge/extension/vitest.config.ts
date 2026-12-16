@@ -1,9 +1,11 @@
+import '../packages/test-support/setup.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 
 export default {
+  cacheDir: `${process.env.HOME}/.vite`,
   resolve: {
     // Ordered: the first match wins, and a plain key also matches its key
     // followed by a path, so the package's sub-entries come first.
@@ -20,6 +22,8 @@ export default {
     ],
   },
   test: {
+    fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
     // The client library's own suite runs here: this host is its first consumer.
     include: ['build-packages.test.mjs', 'src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
