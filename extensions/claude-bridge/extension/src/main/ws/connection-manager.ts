@@ -956,7 +956,6 @@ export class ConnectionManager {
     this.publishState()
   }
 
-  /** The one place that tells the renderer about this tab's connection state. */
   private publishState(state = this.getState()): void {
     this.window.webContents.send('connection-state-changed', this.tabId, state)
     ConnectionManager.onStatus?.(this.tabId, state.status)
