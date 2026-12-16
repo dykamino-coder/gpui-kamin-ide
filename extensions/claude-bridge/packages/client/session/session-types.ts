@@ -4,11 +4,19 @@ import type { SocketFactory } from '../transport/socket.js'
 
 export type SessionStatus = 'disconnected' | 'connecting' | 'connected' | 'authenticated' | 'error'
 
+/** Why the session waits for the shell instead of reconnecting:
+ *  `invalid-token` → reauthenticate(); `session-taken` → connect() to take the
+ *  chat back; `not-found`/`parked` → conversation.startNew() or retry();
+ *  `rejected` → the server refused the start for good (its reason in `error`). */
+export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected'
+
 export interface SessionState {
   status: SessionStatus
   sessionId?: string
   /** Human-readable reason of `error`, or of the last disconnect. */
   error?: string
+  /** Set while the session waits for the shell (see SessionRefusal). */
+  refusal?: SessionRefusal
   closeCode?: number
   /** A scheduled reconnect: when (epoch ms) and which attempt. */
   nextRetryAt?: number
@@ -33,4 +41,7 @@ export interface BridgeSessionOptions {
   toolCall?: (call: ServerFrame) => Promise<unknown>
   /** Diagnostics prefix, never content. */
   label?: string
+  /** Liveness probe period and the silence that means the link is dead;
+   *  default 10 s / 25 s (HEARTBEAT_INTERVAL_MS, HEARTBEAT_DEAD_MS). */
+  heartbeat?: { intervalMs: number; deadMs: number }
 }

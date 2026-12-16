@@ -4,7 +4,8 @@
 // owner, which the link calls through LinkHost.
 import { describeLostFrame, LostFrames, readFrame, type ServerFrame } from './frames.js'
 import type { LinkHost } from './link-host.js'
-import { HEARTBEAT_DEAD_MS, HEARTBEAT_INTERVAL_MS, SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
+import { Liveness, type LinkLiveness } from './liveness.js'
+import { SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
 import { ReconnectSchedule } from './schedule.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN, type SessionSocket, type SocketFactory, type SocketListener } from './socket.js'
 
@@ -15,12 +16,11 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   intentional = false
   /** Consecutive sessions not confirmed in time. */
   establishFailures = 0
-  /** Last proof of life: a protocol ping/pong or any readable frame. */
-  lastHeartbeatAt = 0
   establishTimer: ReturnType<typeof setTimeout> | null = null
   /** The shared reconnect policy (backoff, stability reset). */
   readonly retry = new ReconnectSchedule()
-  private heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  /** Liveness of the owned socket (application ping, protocol ping fallback). */
+  private readonly liveness: Liveness
   /** Events of the owned socket go to `to`; a released socket is no longer heard. */
   private route: { to: SocketListener | null } | null = null
   private readonly lostFrames = new LostFrames()
@@ -28,7 +28,19 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   constructor(
     private readonly factory: SocketFactory<S>,
     private readonly host: LinkHost<S, M>,
-  ) {}
+    /** Liveness probe period and the silence that means dead (see HEARTBEAT_*). */
+    timing?: LinkLiveness,
+  ) {
+    this.liveness = new Liveness(timing)
+  }
+
+  /** Last proof of life of the owned socket. */
+  get lastHeartbeatAt(): number {
+    return this.liveness.lastHeardAt
+  }
+  set lastHeartbeatAt(at: number) {
+    this.liveness.lastHeardAt = at
+  }
 
   get open(): boolean {
     return this.socket?.readyState === SOCKET_OPEN
@@ -69,13 +81,17 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     this.route = route
     route.to = {
       open: () => {
-        this.startHeartbeat()
         this.host.opened(socket)
+        // After the start frame: the first probe asks whether the server answers pings.
+        this.liveness.start({
+          socket: () => this.socket,
+          send: (frame) => this.send(frame),
+          tick: () => this.host.tick?.(),
+          dead: () => this.terminate(),
+        })
       },
       message: (raw) => this.receive(raw),
-      alive: () => {
-        this.lastHeartbeatAt = Date.now()
-      },
+      alive: () => this.liveness.heard(),
       close: (code, reason) => this.closed(code, reason),
       error: (error) => this.host.failed(error),
     }
@@ -99,7 +115,7 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   halt(): void {
     this.intentional = true
     this.cancelReconnect()
-    this.stopHeartbeat()
+    this.liveness.stop()
     this.clearEstablish()
     this.retry.clearStability()
   }
@@ -144,8 +160,8 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
    *  session on a state the server already left: it is reported without its
    *  content and the socket is closed, so the reattach restores the session. */
   receive(raw: { toString(): string }): void {
-    const outcome = readFrame<M>(raw, (msg) => this.host.dispatch(msg))
-    if (outcome.kind !== 'malformed') this.lastHeartbeatAt = Date.now()
+    const outcome = readFrame<M>(raw, (msg) => this.deliver(msg))
+    if (outcome.kind !== 'malformed') this.liveness.heard()
     if (outcome.kind === 'ok') return
     const lost = describeLostFrame(outcome)
     const resync = this.lostFrames.shouldResync(Date.now())
@@ -153,6 +169,11 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     if (!resync || this.socket?.readyState !== SOCKET_OPEN) return
     const what = outcome.kind === 'failed' ? outcome.type : 'unreadable frame'
     this.socket.close(1011, `Lost server event: ${what}`.slice(0, 120))
+  }
+
+  /** A pong is the link's own business; everything else goes to the owner. */
+  private deliver(msg: M): void {
+    if (!this.liveness.pong(msg.type)) this.host.dispatch(msg)
   }
 
   /** Watchdog for a socket that opened but never got its session confirmed. */
@@ -200,38 +221,12 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   }
 
   private closed(code: number, reason: string): void {
-    this.stopHeartbeat()
+    this.liveness.stop()
     this.clearEstablish()
     // Dropped before proving stable: keep the escalating backoff.
     this.retry.clearStability()
     this.socket = null
     this.route = null
     this.host.closed(code, reason, this.intentional)
-  }
-
-  private startHeartbeat(): void {
-    this.stopHeartbeat()
-    this.lastHeartbeatAt = Date.now()
-    this.heartbeatTimer = setInterval(() => {
-      const socket = this.socket
-      if (!socket || socket.readyState !== SOCKET_OPEN) return
-      this.host.tick?.()
-      // Without protocol pings there is no proof of life between frames.
-      if (!socket.ping) return
-      if (Date.now() - this.lastHeartbeatAt > HEARTBEAT_DEAD_MS) {
-        this.terminate()
-        return
-      }
-      try {
-        socket.ping()
-      } catch {
-        /* the close path owns the failure */
-      }
-    }, HEARTBEAT_INTERVAL_MS)
-  }
-
-  private stopHeartbeat(): void {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
-    this.heartbeatTimer = null
   }
 }

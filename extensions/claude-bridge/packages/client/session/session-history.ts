@@ -10,17 +10,24 @@ import {
   type HistoryStatus,
   type SegmentIndex,
 } from './history.js'
-import { subscribe, type Unsubscribe } from './util.js'
+import { Channel, type Unsubscribe } from './util.js'
 
 export type HistoryAnswer = { kind: 'older' | 'segment'; page: HistoryPage }
 
 export class SessionHistory {
   private index: SegmentIndex | null = null
   private replayDone = false
-  private readonly pages = new Set<(answer: HistoryAnswer) => void>()
-  private readonly statuses = new Set<(status: HistoryStatus) => void>()
+  private readonly pages: Channel<HistoryAnswer>
+  private readonly statuses: Channel<HistoryStatus>
 
-  constructor(private readonly send: (frame: { type: string; [field: string]: unknown }) => boolean) {}
+  /** `fault`: where a listener's error goes (the session's listener-error channel). */
+  constructor(
+    private readonly send: (frame: { type: string; [field: string]: unknown }) => boolean,
+    fault?: (error: unknown) => void,
+  ) {
+    this.pages = new Channel(fault)
+    this.statuses = new Channel(fault)
+  }
 
   /** The compact-segment index the server sent with its last replay, if any. */
   get segmentIndex(): SegmentIndex | null {
@@ -41,17 +48,17 @@ export class SessionHistory {
   }
 
   onPage(listener: (answer: HistoryAnswer) => void): Unsubscribe {
-    return subscribe(this.pages, listener)
+    return this.pages.on(listener)
   }
   onStatus(listener: (status: HistoryStatus) => void): Unsubscribe {
-    return subscribe(this.statuses, listener)
+    return this.statuses.on(listener)
   }
 
   /** One server frame; true when it was a history frame. */
   receive(frame: { type: string; [field: string]: unknown }): boolean {
     if (frame.type === 'jsonl:segment-response') {
       const answer = historyPage(frame as { beforePos?: unknown })
-      for (const listener of [...this.pages]) listener(answer)
+      this.pages.emit(answer)
       return true
     }
     if (frame.type !== 'jsonl:status') return false
@@ -59,7 +66,7 @@ export class SessionHistory {
     if (status.compacted) this.index = null
     if (status.segmentIndex) this.index = status.segmentIndex
     if (status.replayComplete !== undefined) this.replayDone = status.replayComplete
-    for (const listener of [...this.statuses]) listener(status)
+    this.statuses.emit(status)
     return true
   }
 }
