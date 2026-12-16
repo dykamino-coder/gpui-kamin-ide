@@ -15,6 +15,7 @@ const bridgePackages = {
       path: path.resolve('../packages', folders[args.path.split('/')[1].slice('bridge-'.length)],
         args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
     }))
+    builder.onResolve({ filter: /^@kamin\/bridge-client$/ }, () => ({ path: path.resolve('../packages/client/index.ts') }))
   },
 }
 

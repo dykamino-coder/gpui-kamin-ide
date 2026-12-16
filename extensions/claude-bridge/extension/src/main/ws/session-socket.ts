@@ -1,14 +1,22 @@
 import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import WebSocket from 'ws'
-import { attachElicitationRelay } from './elicitation-relay'
+import type { SocketFactory } from '@kamin/bridge-client'
+// The tab's socket also carries its MCP question relay (elicitation-relay.ts).
+export { attachElicitationRelay as relayQuestions } from './elicitation-relay'
 
-/** Upgrade work may be slow. Probe HTTP independently to detect a relay that
- * accepts TCP but cannot carry responses, regardless of the URL's hostname.
- * The tab's socket also carries its MCP question relay (elicitation-relay.ts). */
-export function sessionSocket(url: string, tabId?: string): WebSocket {
+/** Node transport of the session link: `ws` with protocol pings (the link's
+ *  liveness watchdog runs on them). Upgrade work may be slow, so a relay that
+ *  accepts TCP but cannot carry responses is detected by an independent HTTP
+ *  probe, regardless of the URL's hostname. */
+export const sessionSocket: SocketFactory<WebSocket> = (url, listener) => {
   const socket = new WebSocket(url, { handshakeTimeout: 20_000 })
-  if (tabId) attachElicitationRelay(socket, tabId)
+  socket.on('open', () => listener.open())
+  socket.on('message', (raw) => listener.message(raw))
+  socket.on('pong', () => listener.alive())
+  socket.on('ping', () => listener.alive())
+  socket.on('close', (code, reason) => listener.close(code, reason?.toString() || ''))
+  socket.on('error', (error) => listener.error(error))
   const probeUrl = new URL(url)
   probeUrl.protocol = probeUrl.protocol === 'wss:' ? 'https:' : 'http:'
   probeUrl.pathname = '/health'

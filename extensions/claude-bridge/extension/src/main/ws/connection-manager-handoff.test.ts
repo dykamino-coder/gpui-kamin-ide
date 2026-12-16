@@ -62,7 +62,7 @@ it('settles a client-owned Unconfirmed ID after replacement when the new server 
   f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'replacement', id: 'client-only', state: 'cancelled', committed: true, receiptMissing: true })
   expect(f.rows().at(-1)).toMatchObject({ id: 'client-only', state: 'cancelled', committed: true, receiptMissing: true })
   f.publish.mockClear()
-  f.internal.submissions.replay()
+  f.internal.desk.handoff.replay()
   expect(f.rows()).toEqual([])
 })
 
@@ -181,7 +181,7 @@ it('reconnect() connects directly when the socket is already closed', () => {
 it('keeps configuration refusal visible on the open transport without an establish or reconnect loop', async () => {
   const f = fixture()
   const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
-  f.internal.armEstablishTimer()
+  f.internal.link.armEstablish()
   f.internal.dispatchMessage({ type: 'session:error', fatal: false, configurationRejected: true, error: 'Unsupported HTTP hook' })
   expect(f.manager.getState()).toMatchObject({ status: 'error', error: 'Unsupported HTTP hook' })
   await vi.advanceTimersByTimeAsync(120_000)
