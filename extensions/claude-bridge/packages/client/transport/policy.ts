@@ -69,7 +69,7 @@ export type ConnectionRefusal = 'session-limit'
  *  is disconnected on purpose (BR-05B). */
 export function stickyRefusal(
   previous: ConnectionRefusal | undefined,
-  next: { status: string; closeCode?: number },
+  next: { status: string; closeCode?: number | undefined },
   intentional: boolean,
 ): ConnectionRefusal | undefined {
   // A new admission decision supersedes the previous refusal. Losing the

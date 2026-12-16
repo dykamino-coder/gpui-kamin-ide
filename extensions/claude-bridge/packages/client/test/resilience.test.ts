@@ -10,7 +10,7 @@ import {
   type SubmissionUpdate,
   webSocketPort,
   type WebSocketLike,
-} from '../index.js'
+} from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())

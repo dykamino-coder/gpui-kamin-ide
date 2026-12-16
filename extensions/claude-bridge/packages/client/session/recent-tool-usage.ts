@@ -1,5 +1,5 @@
-import { stripMcpPrefix } from './mcp-tool-name'
-import { cacheReorderIfNeeded } from './jsonl-cache-order'
+import { stripMcpPrefix } from './mcp-tool-name.js'
+import { cacheReorderIfNeeded } from './jsonl-cache-order.js'
 
 interface Row {
   type?: string

@@ -48,7 +48,7 @@ export interface SubmissionUpdate {
     enqueuedAt: number
     consumed?: boolean
     dismissed?: boolean
-  }
+  } | undefined
   id: string
   text?: string
   state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
@@ -56,7 +56,7 @@ export interface SubmissionUpdate {
   cancelable?: boolean
   /** The old CLI was ended; an explicit retry may now submit to its replacement. */
   retryable?: boolean
-  warning?: string
+  warning?: string | undefined
   /** How the message was handled, for the view that sent it (a user command
    *  ran without settings this engine does not enforce). Never message text. */
   notice?: string

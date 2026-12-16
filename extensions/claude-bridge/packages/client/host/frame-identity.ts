@@ -1,7 +1,7 @@
 /** Diagnose incompatible/unbound stream frames without logging their payload,
  * tokens or session identifiers. Bound noise to one warning per type/reason. */
 export class FrameIdentity {
-  private sessionId?: string
+  private sessionId?: string | undefined
   private readonly warned = new Set<string>()
 
   accept(frame: { type: string; sessionId?: string }, state: { status: string; sessionId?: string }): boolean {

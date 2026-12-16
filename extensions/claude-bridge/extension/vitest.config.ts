@@ -16,7 +16,7 @@ export default {
       { find: '@kamin/bridge-elicitation', replacement: path.resolve(dir, '../packages/elicitation-contract/index.ts') },
       { find: '@kamin/bridge-submissions/fixtures', replacement: path.resolve(dir, '../packages/submission-contract/fixtures.ts') },
       { find: '@kamin/bridge-submissions', replacement: path.resolve(dir, '../packages/submission-contract/index.ts') },
-      { find: /^@kamin\/bridge-client\/host$/, replacement: path.resolve(dir, '../packages/client/host.ts') },
+      { find: /^@kamin\/bridge-client\/(host|node)$/, replacement: path.resolve(dir, '../packages/client') + '/$1.ts' },
       { find: /^@kamin\/bridge-client\/(session|host)\/(.+)$/, replacement: path.resolve(dir, '../packages/client') + '/$1/$2' },
       { find: /^@kamin\/bridge-client$/, replacement: path.resolve(dir, '../packages/client/index.ts') },
     ],

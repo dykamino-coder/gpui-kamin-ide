@@ -1,7 +1,7 @@
 import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import WebSocket from 'ws'
-import type { SocketFactory } from '@kamin/bridge-client'
+import type { SocketFactory } from '@kamin/bridge-client/host'
 import { ElicitationRelays, type RelayAnswer, type RelayQuestion } from '@kamin/bridge-client/host'
 
 export type { RelayAnswer, RelayQuestion }

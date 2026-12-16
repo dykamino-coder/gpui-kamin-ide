@@ -6,7 +6,7 @@ export type ElicitationAction = 'accept' | 'deny' | 'dismiss'
 
 export interface ElicitationPort {
   /** Sends `elicitation:response`; false when no open socket took it. */
-  send(frame: { type: 'elicitation:response'; requestId: string; action: ElicitationAction; content?: Record<string, unknown> }): boolean
+  send(frame: { type: 'elicitation:response'; requestId: string; action: ElicitationAction; content?: Record<string, unknown> | undefined }): boolean
   /** A question arrived (the host shows its card and may notify). */
   asked(question: { requestId: string; toolName: string; message: string }): void
   /** The question's card goes (answered here, or ended without an answer). */

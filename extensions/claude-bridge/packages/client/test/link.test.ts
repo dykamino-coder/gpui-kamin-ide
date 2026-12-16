@@ -1,6 +1,6 @@
 // SessionLink on its own: the parts a host relies on beyond BridgeSession.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { RECONNECT_FIRST_MS, SessionLink, sessionEndpoint, webSocketFactory, type LinkHost, type WebSocketLike } from '../index.js'
+import { RECONNECT_FIRST_MS, SessionLink, sessionEndpoint, webSocketFactory, type LinkHost, type WebSocketLike } from '../host.js'
 import { fakeSockets, type FakeSocket } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())

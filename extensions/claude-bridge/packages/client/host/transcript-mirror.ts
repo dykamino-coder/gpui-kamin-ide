@@ -1,7 +1,7 @@
-import fsp from 'fs/promises'
-import { MAX_APPEND_GAP_BYTES, contiguous, uuidProof } from './mirror-records'
-import { TranscriptMirrorIO } from './transcript-mirror-io'
-export type { MirrorCursor, MirrorState } from './mirror-records'
+import { byteLength, transcriptStorage } from './transcript-storage.js'
+import { MAX_APPEND_GAP_BYTES, contiguous, uuidProof } from './mirror-records.js'
+import { TranscriptMirrorIO } from './transcript-mirror-io.js'
+export type { MirrorCursor, MirrorState } from './mirror-records.js'
 
 export class TranscriptMirror extends TranscriptMirrorIO {
   /** Append records as they arrive. Never rewrites the file: an append-only
@@ -12,7 +12,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
     const lines = records
       .filter((r) => typeof r._pos === 'number')
       .map((r) => ({ r, line: JSON.stringify(r) }))
-    const bytes = lines.reduce((sum, { line }) => sum + Buffer.byteLength(line) + 1, 0)
+    const bytes = lines.reduce((sum, { line }) => sum + byteLength(line) + 1, 0)
     if (this.pendingBytes + bytes > this.maxPendingBytes) {
       // The disk is slower than the stream. Stop at the cursor instead of
       // queueing without limit; the next resume fetches the rest from it.
@@ -52,7 +52,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       for (const item of sorted) {
         if (item.r._pos! - end > MAX_APPEND_GAP_BYTES) break
         fresh.push(item)
-        end = item.r._posEnd ?? item.r._pos! + Buffer.byteLength(item.line) + 1
+        end = item.r._posEnd ?? item.r._pos! + byteLength(item.line) + 1
       }
       if (fresh.length === 0) return
       this.stream ??= this.openStream()
@@ -123,7 +123,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
         const fresh = contiguous(ordered.filter((r) => r._pos! >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos)
         if (fresh.length === 0) return
         await this.closeStream()
-        await fsp.appendFile(this.file, fresh.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8')
+        await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join('\n') + '\n')
         const last = fresh.at(-1)!
         this.cursor = { head, pos: last._posEnd ?? existing.pos, ...uuidProof(fresh, existing) }
         await this.writeSidecar()
@@ -131,7 +131,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       }
       await this.closeStream() // drop any append stream — we're initialising the file
       const payload = ordered.map((r) => JSON.stringify(r)).join('\n') + '\n'
-      await fsp.writeFile(this.file, payload, 'utf8') // fresh, in order
+      await transcriptStorage().writeText(this.file, payload) // fresh, in order
       const last = ordered[ordered.length - 1]!
       this.cursor = { head, pos: last._posEnd ?? 0, ...uuidProof(ordered) }
       await this.writeSidecar()

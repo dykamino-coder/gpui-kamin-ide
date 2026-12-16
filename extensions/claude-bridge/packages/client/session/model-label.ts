@@ -1,4 +1,4 @@
-import type { DashboardEngineId } from './engine-description'
+import type { DashboardEngineId } from './engine-description.js'
 
 interface ModelIdentity {
   model: string
