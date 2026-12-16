@@ -54,7 +54,9 @@ if (!process[key]) {
   process.env.BRIDGE_TEST_ISOLATED_ROOT = isolatedRoot
   // The Vitest coordinator loads and deletes a bundled config in node_modules.
   // Only workers execute product/test code; guard those before their imports.
-  const vitestCoordinator = process.argv.some((arg) => /[\\/]vitest[\\/]/.test(arg)) && !process.env.VITEST_WORKER_ID
+  // npm uses node_modules/.bin/vitest; direct launches use vitest/vitest.mjs.
+  const vitestCoordinator =
+    /[\\/]vitest(?:\.[cm]?js|\.cmd)?$/.test(process.argv[1] || '') && !process.env.VITEST_WORKER_ID
   if (!vitestCoordinator) {
     installHomeWriteGuard(realHome, isolatedRoot, (error) => {
       violation = error
