@@ -1,4 +1,4 @@
-import { Client, port, hookSettings, success, upload, chat } from './session-antigravity-fixture'
+import { Client, port, hookSettings, success, upload, chat } from './session-antigravity-fixture.test-support'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'

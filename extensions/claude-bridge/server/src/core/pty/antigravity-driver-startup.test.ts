@@ -1,7 +1,11 @@
-import { controlStartupDeadlines, expireStartupDeadlines, pendingStartupDeadlines } from './antigravity-test-clock'
-import { failMcpPanel } from './antigravity-test-panel'
-import { rows, chat } from './antigravity-test-env'
-import { start, exited, signIn } from './antigravity-test-driver'
+import {
+  controlStartupDeadlines,
+  expireStartupDeadlines,
+  pendingStartupDeadlines,
+} from './antigravity-test-clock.test-support'
+import { failMcpPanel } from './antigravity-test-panel.test-support'
+import { rows, chat } from './antigravity-test-env.test-support'
+import { start, exited, signIn } from './antigravity-test-driver.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'

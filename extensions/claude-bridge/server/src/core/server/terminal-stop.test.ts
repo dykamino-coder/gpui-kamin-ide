@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { connect, mocks } from './terminal-fixture'
+import { connect, mocks } from './terminal-fixture.test-support'
 import type { Server } from 'node:http'
 import { attachTerminalWebSocket, cleanupTerminal, getTerminalSessionCount, TERMINAL_STOP_GRACE_MS } from './terminal'
 import { terminalStop } from './terminal-stop'

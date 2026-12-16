@@ -3,7 +3,7 @@
 // client's frames, and what it sends a 1.0.179/1.0.180 client.
 import { expect, it, vi } from 'vitest'
 import { legacyReceiptKeys, legacyStates, refusedWireCases, wireCases } from '@kamin/bridge-submissions/fixtures'
-import { createChat, port, rpcCalls, say } from './session-codex-fixture'
+import { createChat, port, rpcCalls, say } from './session-codex-fixture.test-support'
 import { getSession } from './session-core'
 import { Client } from '../../../test-support/session-client'
 

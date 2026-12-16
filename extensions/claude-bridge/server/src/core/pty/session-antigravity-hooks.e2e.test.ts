@@ -1,4 +1,4 @@
-import { hookSettings, plugin, success, upload, chat } from './session-antigravity-fixture'
+import { hookSettings, plugin, success, upload, chat } from './session-antigravity-fixture.test-support'
 import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
 

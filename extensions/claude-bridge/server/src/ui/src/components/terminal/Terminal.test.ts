@@ -180,7 +180,7 @@ import { dashboardEngines } from '../../signals/engines'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 import { api } from '../../services/api-client'
 import { EngineCard } from '../dashboard/EngineCards'
-import { cases, snapshot, expectSnapshot } from '../../../test-fixtures/engine-snapshots'
+import { cases, snapshot, expectSnapshot } from '../../../test-fixtures/engine-snapshots.test-support'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 
 beforeEach(() => {
