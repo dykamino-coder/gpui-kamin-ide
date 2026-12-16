@@ -1,4 +1,4 @@
-import type { SubmissionUpdate } from '../../shared/types'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 /** Tab-owned outbox survives manual PTY replacement, unlike server receipts. */
 export class SubmissionHandoff {

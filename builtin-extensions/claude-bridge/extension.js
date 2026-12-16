@@ -49318,6 +49318,590 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
+// ../packages/client/transport/endpoint.ts
+function sessionEndpoint(serverUrl) {
+  const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+  return `${base}/ws/session`;
+}
+
+// ../packages/client/transport/frames.ts
+function readFrame(raw, dispatch) {
+  const text2 = raw.toString();
+  let msg;
+  try {
+    msg = JSON.parse(text2);
+  } catch (error) {
+    return { kind: "malformed", bytes: text2.length, error: error instanceof Error ? error.name : "Error" };
+  }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
+    return { kind: "malformed", bytes: text2.length, error: "Not a message" };
+  }
+  try {
+    dispatch(msg);
+    return { kind: "ok" };
+  } catch (error) {
+    return { kind: "failed", type: msg.type, bytes: text2.length, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+function describeLostFrame(outcome) {
+  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
+}
+var LOST_FRAME_RESYNC_MS = 6e4;
+var LostFrames = class {
+  lastResync = -Infinity;
+  shouldResync(now) {
+    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
+    this.lastResync = now;
+    return true;
+  }
+};
+
+// ../packages/client/transport/policy.ts
+var RECONNECT_BASE_MS = 1e3;
+var RECONNECT_MAX_MS = 3e4;
+var RECONNECT_MULTIPLIER = 2;
+var STABLE_RESET_MS = 1e4;
+var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
+var HEARTBEAT_INTERVAL_MS = 15e3;
+var HEARTBEAT_DEAD_MS = 3e4;
+function reconnectDelay(attempt) {
+  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt), RECONNECT_MAX_MS);
+}
+var INVALID_TOKEN_CLOSE_CODE = 4001;
+var SESSION_LIMIT_CLOSE_CODE = 4002;
+var SESSION_TAKEN_CLOSE_CODE = 4003;
+var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
+function stickyRefusal(previous, next, intentional) {
+  if (next.status === "authenticated" || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return void 0;
+  if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
+  return previous;
+}
+
+// ../packages/client/transport/socket.ts
+var SOCKET_CONNECTING = 0;
+var SOCKET_OPEN = 1;
+
+// ../packages/client/transport/link.ts
+var SessionLink = class {
+  constructor(factory, host) {
+    this.factory = factory;
+    this.host = host;
+  }
+  factory;
+  host;
+  /** The socket this link owns; null between connections. */
+  socket = null;
+  /** Set by an intentional disconnect, cleared by the next connect. */
+  intentional = false;
+  /** Reconnect attempts since the connection last proved stable. */
+  attempt = 0;
+  /** Consecutive sessions not confirmed in time. */
+  establishFailures = 0;
+  /** Last proof of life: a protocol ping/pong or any readable frame. */
+  lastHeartbeatAt = 0;
+  reconnectTimer = null;
+  establishTimer = null;
+  heartbeatTimer = null;
+  stabilityTimer = null;
+  /** Events of the owned socket go to `to`; a released socket is no longer heard. */
+  route = null;
+  lostFrames = new LostFrames();
+  get open() {
+    return this.socket?.readyState === SOCKET_OPEN;
+  }
+  /** Open a socket to `url`. The owner has torn down the previous one. */
+  connect(url) {
+    this.cancelReconnect();
+    this.intentional = false;
+    this.host.connecting();
+    const route2 = { to: null };
+    const listener = {
+      open: () => route2.to?.open(),
+      message: (raw) => route2.to?.message(raw),
+      alive: () => route2.to?.alive(),
+      close: (code, reason) => route2.to?.close(code, reason),
+      error: (error) => route2.to?.error(error)
+    };
+    let socket;
+    try {
+      socket = this.factory(url, listener);
+    } catch (error) {
+      this.host.unreachable(error);
+      this.scheduleReconnect();
+      return;
+    }
+    this.socket = socket;
+    this.route = route2;
+    route2.to = {
+      open: () => {
+        this.startHeartbeat();
+        this.host.opened(socket);
+      },
+      message: (raw) => this.receive(raw),
+      alive: () => {
+        this.lastHeartbeatAt = Date.now();
+      },
+      close: (code, reason) => this.closed(code, reason),
+      error: (error) => this.host.failed(error)
+    };
+  }
+  /** Take a socket that is already open (a handed-over transport, a test double). */
+  adopt(socket) {
+    if (this.route) this.route.to = null;
+    this.route = null;
+    this.socket = socket;
+  }
+  /** Stop hearing the owned socket and give it to the caller (it keeps it open). */
+  release() {
+    const socket = this.socket;
+    this.adopt(null);
+    return socket;
+  }
+  /** Intentional stop: no retry, no watchdog. The socket itself is closed by teardown(). */
+  halt() {
+    this.intentional = true;
+    this.cancelReconnect();
+    this.stopHeartbeat();
+    this.clearEstablish();
+    this.clearStability();
+  }
+  /** Release the socket and close it if it is still open or opening. */
+  teardown() {
+    const socket = this.release();
+    if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close();
+  }
+  /** Drop the socket at once; its close event drives the reconnect. */
+  terminate() {
+    const socket = this.socket;
+    try {
+      if (socket?.terminate) socket.terminate();
+      else socket?.close();
+    } catch {
+    }
+  }
+  /** Hand one frame to the open socket; throws when it is not open or refuses it. */
+  transmit(frame) {
+    const socket = this.socket;
+    if (socket?.readyState !== SOCKET_OPEN) throw new Error("The session socket is not open");
+    socket.send(JSON.stringify(frame));
+  }
+  /** Best effort: false when the frame did not reach an open socket. */
+  send(frame) {
+    try {
+      this.transmit(frame);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** One frame of the owned socket. Any readable frame proves the socket alive
+   *  (a busy stream must not look dead between pings). A lost event leaves the
+   *  session on a state the server already left: it is reported without its
+   *  content and the socket is closed, so the reattach restores the session. */
+  receive(raw) {
+    const outcome = readFrame(raw, (msg) => this.host.dispatch(msg));
+    if (outcome.kind !== "malformed") this.lastHeartbeatAt = Date.now();
+    if (outcome.kind === "ok") return;
+    const lost = describeLostFrame(outcome);
+    const resync = this.lostFrames.shouldResync(Date.now());
+    console.error(`[Bridge] ${this.host.label}: lost ${lost}${resync ? "; reattaching to restore the session" : ""}`);
+    if (!resync || this.socket?.readyState !== SOCKET_OPEN) return;
+    const what = outcome.kind === "failed" ? outcome.type : "unreadable frame";
+    this.socket.close(1011, `Lost server event: ${what}`.slice(0, 120));
+  }
+  /** Watchdog for a socket that opened but never got its session confirmed. */
+  armEstablish() {
+    this.clearEstablish();
+    this.establishTimer = setTimeout(() => {
+      this.establishTimer = null;
+      if (this.host.established()) return;
+      this.establishFailures += 1;
+      this.host.establishTimedOut?.(this.establishFailures);
+      this.terminate();
+    }, SESSION_ESTABLISH_TIMEOUT_MS);
+  }
+  clearEstablish() {
+    if (this.establishTimer) clearTimeout(this.establishTimer);
+    this.establishTimer = null;
+  }
+  /** The server confirmed the session. */
+  confirmed() {
+    this.clearEstablish();
+    this.establishFailures = 0;
+  }
+  /** Reset the backoff once the connection has stayed up STABLE_RESET_MS. */
+  armStability() {
+    this.clearStability();
+    this.stabilityTimer = setTimeout(() => {
+      this.stabilityTimer = null;
+      this.attempt = 0;
+    }, STABLE_RESET_MS);
+  }
+  /** Schedule the next attempt with exponential backoff. */
+  scheduleReconnect() {
+    if (this.intentional || this.reconnectTimer) return;
+    if (this.host.holds()) return;
+    const delay = reconnectDelay(this.attempt);
+    this.attempt++;
+    this.host.retrying({ delay, attempt: this.attempt, at: Date.now() + delay });
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.intentional) this.host.redial();
+    }, delay);
+  }
+  cancelReconnect() {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+  }
+  closed(code, reason) {
+    this.stopHeartbeat();
+    this.clearEstablish();
+    this.clearStability();
+    this.socket = null;
+    this.route = null;
+    this.host.closed(code, reason, this.intentional);
+  }
+  startHeartbeat() {
+    this.stopHeartbeat();
+    this.lastHeartbeatAt = Date.now();
+    this.heartbeatTimer = setInterval(() => {
+      const socket = this.socket;
+      if (!socket || socket.readyState !== SOCKET_OPEN) return;
+      this.host.tick?.();
+      if (!socket.ping) return;
+      if (Date.now() - this.lastHeartbeatAt > HEARTBEAT_DEAD_MS) {
+        this.terminate();
+        return;
+      }
+      try {
+        socket.ping();
+      } catch {
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+  stopHeartbeat() {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+  }
+  clearStability() {
+    if (this.stabilityTimer) clearTimeout(this.stabilityTimer);
+    this.stabilityTimer = null;
+  }
+};
+
+// ../packages/client/session/handoff.ts
+var SubmissionHandoff = class {
+  constructor(emit2) {
+    this.emit = emit2;
+  }
+  emit;
+  pending = /* @__PURE__ */ new Map();
+  ready = /* @__PURE__ */ new Set();
+  inFlight = /* @__PURE__ */ new Set();
+  /** Sent ids the server answered for; the rest may have died with their socket. */
+  confirmed = /* @__PURE__ */ new Set();
+  /** A message went out on the socket; it is in flight until the server answers. */
+  remember(id, text2, original) {
+    if (!this.pending.has(id)) this.pending.set(id, { id, text: text2, original, state: "queued" });
+    if (!this.confirmed.has(id)) this.inFlight.add(id);
+  }
+  /** The draft a remembered submission was sent from, while it is pending. */
+  original(id) {
+    const item = this.pending.get(id);
+    return item?.original ?? (item ? { text: item.text, attachments: [] } : void 0);
+  }
+  receive(update) {
+    if (!update.id) return;
+    this.inFlight.delete(update.id);
+    if (["read", "cancelled", "fallback"].includes(update.state ?? "")) {
+      this.pending.delete(update.id);
+      this.ready.delete(update.id);
+      this.confirmed.delete(update.id);
+      return;
+    }
+    this.confirmed.add(update.id);
+    const previous = this.pending.get(update.id);
+    if (previous || update.text) this.pending.set(update.id, {
+      ...previous,
+      ...update,
+      text: previous?.text ?? update.text,
+      retryable: false
+    });
+  }
+  end(transferable, confirmed) {
+    const safe = new Set(transferable);
+    for (const item of this.pending.values()) {
+      if (this.ready.has(item.id) || item.retryable) continue;
+      if (safe.has(item.id)) {
+        item.state = "queued";
+        item.cancelable = true;
+        item.warning = "Waiting to reconnect before delivering this message.";
+        this.ready.add(item.id);
+      } else {
+        item.state = "uncertain";
+        item.retryable = true;
+        item.cancelable = true;
+        item.warning = confirmed ? "The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel." : "The previous server did not confirm the handoff. Check the transcript, then retry or cancel.";
+      }
+      this.emit({ ...item });
+    }
+  }
+  /** A snapshot may race the new session's first receipts. */
+  tracked() {
+    return [...this.ready, ...this.inFlight];
+  }
+  replay() {
+    for (const item of this.pending.values()) this.emit({ ...item });
+  }
+  /**
+   * A new socket is authenticated. What went out on an earlier one without any
+   * answer may have died with it (the server had already closed it). The same
+   * server session keeps every id it took, so it gets them again under their
+   * ids and drops a repeat; another session may have run them, so the user
+   * checks the transcript and retries. Call before `resume`.
+   */
+  reattached(sameSession, send) {
+    for (const item of [...this.pending.values()]) {
+      if (this.ready.has(item.id) || item.retryable) continue;
+      if (this.confirmed.has(item.id)) {
+        if (sameSession || item.state !== "queued" || item.committed || item.uuid) continue;
+        this.confirmed.delete(item.id);
+      }
+      if (sameSession) {
+        this.inFlight.add(item.id);
+        send(item.text, item.id, item.original);
+        continue;
+      }
+      this.inFlight.delete(item.id);
+      item.state = "uncertain";
+      item.retryable = true;
+      item.cancelable = true;
+      item.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
+      this.emit({ ...item });
+    }
+  }
+  resume(send) {
+    for (const id of this.ready) {
+      this.ready.delete(id);
+      const item = this.pending.get(id);
+      if (!item) continue;
+      this.inFlight.add(id);
+      item.warning = void 0;
+      this.emit({ ...item });
+      send(item.text, id, item.original);
+    }
+  }
+  action(id, action, connected, send) {
+    const item = this.pending.get(id);
+    if (!item || !this.ready.has(id) && !item.retryable) return false;
+    if (action === "cancel") {
+      this.ready.delete(id);
+      this.pending.delete(id);
+      this.confirmed.delete(id);
+      this.inFlight.delete(id);
+      this.emit({ ...item, state: "cancelled", retryable: false, cancelable: false, warning: void 0 });
+    } else if (action === "push" && connected) {
+      this.confirmed.delete(id);
+      item.state = "queued";
+      item.retryable = false;
+      item.warning = void 0;
+      this.ready.delete(id);
+      this.inFlight.add(id);
+      this.emit({ ...item });
+      send(item.text, id, item.original);
+    } else if (action === "push") {
+      item.warning = "Reconnect this tab before retrying delivery.";
+      this.emit({ ...item });
+    }
+    return true;
+  }
+};
+
+// ../packages/client/session/outbox.ts
+var RECONNECT_HOLD_MS = 6e4;
+var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
+var EXPIRED_WARNING = "Message not delivered: the chat did not reconnect within a minute. Your text was returned to the composer.";
+var CHANGED_WARNING = "Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.";
+var CLOSED_WARNING = "Message not sent: the chat closed while reconnecting. Your text was returned to the composer.";
+var ReconnectOutbox = class {
+  constructor(emit2, expire, holdMs = RECONNECT_HOLD_MS) {
+    this.emit = emit2;
+    this.expire = expire;
+    this.holdMs = holdMs;
+  }
+  emit;
+  expire;
+  holdMs;
+  held = /* @__PURE__ */ new Map();
+  hold(message) {
+    if (this.held.has(message.id)) return;
+    const timer = setTimeout(() => {
+      if (this.held.delete(message.id)) this.expire(message);
+    }, this.holdMs);
+    this.held.set(message.id, { ...message, timer });
+    this.emit({ id: message.id, text: message.text, state: "queued", cancelable: true, warning: HOLD_WARNING });
+  }
+  has(id) {
+    return this.held.has(id);
+  }
+  steer(id) {
+    const item = this.held.get(id);
+    if (item) item.action = "steer";
+  }
+  /** All held messages in the order they were written; the outbox is empty after. */
+  take() {
+    const all = [...this.held.values()];
+    this.held.clear();
+    return all.map(({ timer, ...message }) => {
+      clearTimeout(timer);
+      return message;
+    });
+  }
+  cancel(id) {
+    const item = this.held.get(id);
+    if (!item) return void 0;
+    clearTimeout(item.timer);
+    this.held.delete(id);
+    const { timer: _timer, ...message } = item;
+    return message;
+  }
+};
+
+// ../packages/client/session/util.ts
+function newId() {
+  const crypto6 = globalThis.crypto;
+  if (crypto6?.randomUUID) return crypto6.randomUUID();
+  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// ../packages/client/session/desk.ts
+var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
+var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
+var SubmissionDesk = class {
+  constructor(host) {
+    this.host = host;
+    this.handoff = new SubmissionHandoff((update) => this.host.emit(update));
+    this.outbox = new ReconnectOutbox(
+      (update) => this.host.emit(update),
+      (held) => this.refuse(held.id, held.text, EXPIRED_WARNING, held.original)
+    );
+  }
+  host;
+  handoff;
+  outbox;
+  /** Send one message, hold it for its reconnecting conversation, or return it.
+   *  False when it was returned (or the desk is closed). */
+  submit(text2, id, original) {
+    if (this.host.closed()) return false;
+    const reject = () => this.refuse(id ?? newId(), text2, RECONNECTING_REFUSAL, original);
+    if (this.host.refusing()) {
+      reject();
+      return false;
+    }
+    if (!this.host.ready()) {
+      const conversationId = this.host.holdFor();
+      if (id && conversationId) {
+        this.outbox.hold({ id, text: text2, conversationId, original });
+        return true;
+      }
+      reject();
+      return false;
+    }
+    try {
+      this.host.transmit({
+        type: "session:submitText",
+        data: text2,
+        submissionId: id,
+        ...original === void 0 ? {} : { submissionContext: { original } }
+      });
+    } catch {
+      reject();
+      return false;
+    }
+    if (id) this.handoff.remember(id, text2, original);
+    return true;
+  }
+  /** Refuse a message: its draft waits for a composer, and the views say why. */
+  refuse(id, text2, warning, original) {
+    this.host.keep(id, text2, [original]);
+    const update = {
+      id,
+      text: text2,
+      state: "cancelled",
+      rejected: true,
+      cancelable: false,
+      retryable: false,
+      warning
+    };
+    this.handoff.receive(update);
+    this.host.emit(update);
+  }
+  /** Return every held message with `warning` (Escape, closed tab). */
+  returnHeld(warning) {
+    for (const held of this.outbox.take()) this.refuse(held.id, held.text, warning, held.original);
+  }
+  /** The session is back: send what waited, in order, into `conversationId` only. */
+  flush(conversationId) {
+    for (const held of this.outbox.take()) {
+      if (conversationId !== null && conversationId === held.conversationId) {
+        this.host.resubmit(held.text, held.id, held.original);
+        if (held.action) this.action(held.id, held.action);
+      } else this.refuse(held.id, held.text, CHANGED_WARNING, held.original);
+    }
+  }
+  /** A socket was confirmed: re-send what an earlier socket may have lost (same
+   *  session) or mark it uncertain (another session), then deliver handed-off messages. */
+  reattach(sameSession) {
+    const resend = (text2, id, original) => this.host.resubmit(text2, id, original);
+    this.handoff.reattached(sameSession, resend);
+    this.handoff.resume(resend);
+  }
+  /** A user action on a row; `connected` says whether a retry can go out now. */
+  action(id, action, connected = this.host.ready(), dialogEpoch) {
+    if (this.outbox.has(id)) {
+      if (action === "steer") this.outbox.steer(id);
+      const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
+      if (held) this.host.emit({ id, text: held.text, state: "cancelled", cancelable: false });
+      return;
+    }
+    if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text2, sid, original) => this.host.resubmit(text2, sid, original)))
+      return;
+    this.host.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} });
+  }
+  /** A server receipt: keep a live refusal's draft before anything forgets it,
+   *  record the state, and return the frame as views should see it. */
+  receipt(msg) {
+    if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
+      this.host.keep(msg.id, String(msg.text ?? ""), [msg.restore, this.handoff.original(msg.id)]);
+    if (!msg.actionRejected) this.handoff.receive(msg);
+    let view = { ...msg, retryable: false };
+    if (view.known) view = { ...view, known: [.../* @__PURE__ */ new Set([...view.known, ...this.handoff.tracked()])] };
+    return view;
+  }
+};
+
+// ../packages/client/session/start.ts
+var CLIENT_STREAM_PROTOCOL = 1;
+var START_COLUMNS = 120;
+var START_ROWS = 40;
+function sessionStartFrame(start) {
+  const common = {
+    token: start.token,
+    cwd: start.cwd,
+    cols: START_COLUMNS,
+    rows: START_ROWS,
+    protocolVersion: CLIENT_STREAM_PROTOCOL,
+    history: { mode: "paged" }
+  };
+  return start.conversationId ? {
+    type: "session:resume",
+    ...common,
+    noSpawnOnNotFound: true,
+    conversationId: start.conversationId,
+    ...start.fields
+  } : { type: "session:create", ...common, ...start.fields };
+}
+
 // ../webview/shared/transport-failure.ts
 var labels = {
   refused: "Connection refused. Check the Bridge address and port.",
@@ -49378,8 +49962,14 @@ function socketError(err) {
 // src/main/ws/session-socket.ts
 var import_node_http = require("node:http");
 var import_node_https = require("node:https");
-function sessionSocket(url) {
+var sessionSocket = (url, listener) => {
   const socket = new wrapper_default(url, { handshakeTimeout: 2e4 });
+  socket.on("open", () => listener.open());
+  socket.on("message", (raw) => listener.message(raw));
+  socket.on("pong", () => listener.alive());
+  socket.on("ping", () => listener.alive());
+  socket.on("close", (code, reason) => listener.close(code, reason?.toString() || ""));
+  socket.on("error", (error) => listener.error(error));
   const probeUrl = new URL(url);
   probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
   probeUrl.pathname = "/health";
@@ -49403,7 +49993,7 @@ function sessionSocket(url) {
   socket.once("error", cleanup);
   socket.once("close", cleanup);
   return socket;
-}
+};
 
 // src/main/ws/frame-identity.ts
 var FrameIdentity = class {
@@ -49498,6 +50088,12 @@ var CLAUDE = {
   autoAskStoredWithoutOrigin: false,
   reconcileEarlyEcho: false,
   guardPickerFocus: false,
+  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
+  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
+  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
+  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
+  // set_permission_mode is a control request of `claude -p` only.
+  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
   network: {
     trust: "node",
     caEnv: ["NODE_EXTRA_CA_CERTS"],
@@ -49517,6 +50113,9 @@ var CODEX = {
   autoAskStoredWithoutOrigin: false,
   reconcileEarlyEcho: true,
   guardPickerFocus: false,
+  // Its modes (collaboration, workspace permission) are turn settings of the
+  // live thread, not this chat mode selector (session-ws.ts).
+  modeSwitchInPlace: false,
   network: {
     trust: "native",
     caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
@@ -49539,6 +50138,9 @@ var ANTIGRAVITY = {
   autoAskStoredWithoutOrigin: true,
   reconcileEarlyEcho: false,
   guardPickerFocus: true,
+  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
+  // serves only gateway plan approval so far.
+  modeSwitchInPlace: false,
   network: {
     trust: "native",
     caEnv: ["AGY_CA_CERT"],
@@ -51387,134 +51989,6 @@ var ClientCommands = class {
   }
 };
 
-// src/main/ws/submission-handoff.ts
-var SubmissionHandoff = class {
-  constructor(emit2) {
-    this.emit = emit2;
-  }
-  emit;
-  pending = /* @__PURE__ */ new Map();
-  ready = /* @__PURE__ */ new Set();
-  inFlight = /* @__PURE__ */ new Set();
-  /** Sent ids the server answered for; the rest may have died with their socket. */
-  confirmed = /* @__PURE__ */ new Set();
-  /** A message went out on the socket; it is in flight until the server answers. */
-  remember(id, text2, original) {
-    if (!this.pending.has(id)) this.pending.set(id, { id, text: text2, original, state: "queued" });
-    if (!this.confirmed.has(id)) this.inFlight.add(id);
-  }
-  /** The draft a remembered submission was sent from, while it is pending. */
-  original(id) {
-    const item = this.pending.get(id);
-    return item?.original ?? (item ? { text: item.text, attachments: [] } : void 0);
-  }
-  receive(update) {
-    if (!update.id) return;
-    this.inFlight.delete(update.id);
-    if (["read", "cancelled", "fallback"].includes(update.state ?? "")) {
-      this.pending.delete(update.id);
-      this.ready.delete(update.id);
-      this.confirmed.delete(update.id);
-      return;
-    }
-    this.confirmed.add(update.id);
-    const previous = this.pending.get(update.id);
-    if (previous || update.text) this.pending.set(update.id, {
-      ...previous,
-      ...update,
-      text: previous?.text ?? update.text,
-      retryable: false
-    });
-  }
-  end(transferable, confirmed) {
-    const safe = new Set(transferable);
-    for (const item of this.pending.values()) {
-      if (this.ready.has(item.id) || item.retryable) continue;
-      if (safe.has(item.id)) {
-        item.state = "queued";
-        item.cancelable = true;
-        item.warning = "Waiting to reconnect before delivering this message.";
-        this.ready.add(item.id);
-      } else {
-        item.state = "uncertain";
-        item.retryable = true;
-        item.cancelable = true;
-        item.warning = confirmed ? "The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel." : "The previous server did not confirm the handoff. Check the transcript, then retry or cancel.";
-      }
-      this.emit({ ...item });
-    }
-  }
-  /** A snapshot may race the new session's first receipts. */
-  tracked() {
-    return [...this.ready, ...this.inFlight];
-  }
-  replay() {
-    for (const item of this.pending.values()) this.emit({ ...item });
-  }
-  /**
-   * A new socket is authenticated. What went out on an earlier one without any
-   * answer may have died with it (the server had already closed it). The same
-   * server session keeps every id it took, so it gets them again under their
-   * ids and drops a repeat; another session may have run them, so the user
-   * checks the transcript and retries. Call before `resume`.
-   */
-  reattached(sameSession, send) {
-    for (const item of [...this.pending.values()]) {
-      if (this.ready.has(item.id) || item.retryable) continue;
-      if (this.confirmed.has(item.id)) {
-        if (sameSession || item.state !== "queued" || item.committed || item.uuid) continue;
-        this.confirmed.delete(item.id);
-      }
-      if (sameSession) {
-        this.inFlight.add(item.id);
-        send(item.text, item.id, item.original);
-        continue;
-      }
-      this.inFlight.delete(item.id);
-      item.state = "uncertain";
-      item.retryable = true;
-      item.cancelable = true;
-      item.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
-      this.emit({ ...item });
-    }
-  }
-  resume(send) {
-    for (const id of this.ready) {
-      this.ready.delete(id);
-      const item = this.pending.get(id);
-      if (!item) continue;
-      this.inFlight.add(id);
-      item.warning = void 0;
-      this.emit({ ...item });
-      send(item.text, id, item.original);
-    }
-  }
-  action(id, action, connected, send) {
-    const item = this.pending.get(id);
-    if (!item || !this.ready.has(id) && !item.retryable) return false;
-    if (action === "cancel") {
-      this.ready.delete(id);
-      this.pending.delete(id);
-      this.confirmed.delete(id);
-      this.inFlight.delete(id);
-      this.emit({ ...item, state: "cancelled", retryable: false, cancelable: false, warning: void 0 });
-    } else if (action === "push" && connected) {
-      this.confirmed.delete(id);
-      item.state = "queued";
-      item.retryable = false;
-      item.warning = void 0;
-      this.ready.delete(id);
-      this.inFlight.add(id);
-      this.emit({ ...item });
-      send(item.text, id, item.original);
-    } else if (action === "push") {
-      item.warning = "Reconnect this tab before retrying delivery.";
-      this.emit({ ...item });
-    }
-    return true;
-  }
-};
-
 // src/main/ws/refusal-restores.ts
 var MAX_REFUSAL_RESTORES = 64;
 var RefusalRestores = class {
@@ -51779,56 +52253,6 @@ function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboratio
 function syncWorkspacePermission(sessionId, mode, send) {
   if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
 }
-
-// src/main/ws/reconnect-outbox.ts
-var RECONNECT_HOLD_MS = 6e4;
-var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
-var EXPIRED_WARNING = "Message not delivered: the chat did not reconnect within a minute. Your text was returned to the composer.";
-var CHANGED_WARNING = "Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.";
-var CLOSED_WARNING = "Message not sent: the chat closed while reconnecting. Your text was returned to the composer.";
-var ReconnectOutbox = class {
-  constructor(emit2, expire, holdMs = RECONNECT_HOLD_MS) {
-    this.emit = emit2;
-    this.expire = expire;
-    this.holdMs = holdMs;
-  }
-  emit;
-  expire;
-  holdMs;
-  held = /* @__PURE__ */ new Map();
-  hold(message) {
-    if (this.held.has(message.id)) return;
-    const timer = setTimeout(() => {
-      if (this.held.delete(message.id)) this.expire(message);
-    }, this.holdMs);
-    this.held.set(message.id, { ...message, timer });
-    this.emit({ id: message.id, text: message.text, state: "queued", cancelable: true, warning: HOLD_WARNING });
-  }
-  has(id) {
-    return this.held.has(id);
-  }
-  steer(id) {
-    const item = this.held.get(id);
-    if (item) item.action = "steer";
-  }
-  /** All held messages in the order they were written; the outbox is empty after. */
-  take() {
-    const all = [...this.held.values()];
-    this.held.clear();
-    return all.map(({ timer, ...message }) => {
-      clearTimeout(timer);
-      return message;
-    });
-  }
-  cancel(id) {
-    const item = this.held.get(id);
-    if (!item) return void 0;
-    clearTimeout(item.timer);
-    this.held.delete(id);
-    const { timer: _timer, ...message } = item;
-    return message;
-  }
-};
 
 // src/main/ws/transcript-mirror.ts
 var import_fs6 = require("fs");
@@ -52612,7 +53036,7 @@ function recordRendererSample(raw, now = Date.now()) {
   }
   emit(record2);
 }
-function installIncidentDiagnostics(logDir, subscribe) {
+function installIncidentDiagnostics(logDir, subscribe2) {
   if (installed) return;
   installed = true;
   dropMarked = false;
@@ -52625,7 +53049,7 @@ function installIncidentDiagnostics(logDir, subscribe) {
     });
   } catch {
   }
-  subscribe((sample) => recordRendererSample(sample));
+  subscribe2((sample) => recordRendererSample(sample));
 }
 
 // src/shared/chat-stored-entries.ts
@@ -53732,38 +54156,6 @@ var SubagentCache = class {
   }
 };
 
-// src/main/ws/inbound-frames.ts
-function readFrame(raw, dispatch) {
-  const text2 = raw.toString();
-  let msg;
-  try {
-    msg = JSON.parse(text2);
-  } catch (error) {
-    return { kind: "malformed", bytes: text2.length, error: error instanceof Error ? error.name : "Error" };
-  }
-  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
-    return { kind: "malformed", bytes: text2.length, error: "Not a message" };
-  }
-  try {
-    dispatch(msg);
-    return { kind: "ok" };
-  } catch (error) {
-    return { kind: "failed", type: msg.type, bytes: text2.length, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-function describeLostFrame(outcome) {
-  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
-}
-var LOST_FRAME_RESYNC_MS = 6e4;
-var LostFrames = class {
-  lastResync = -Infinity;
-  shouldResync(now) {
-    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
-    this.lastResync = now;
-    return true;
-  }
-};
-
 // src/main/ws/terminal-drawn-relay.ts
 var DRAWN_REPORT_STEP = 32 * 1024;
 var TerminalDrawnRelay = class {
@@ -53829,26 +54221,10 @@ var TerminalDrawnRelay = class {
 };
 
 // src/main/ws/connection-manager.ts
-var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_FRAME_ENTRIES = 150;
-var CLIENT_STREAM_PROTOCOL = 1;
-var SESSION_LIMIT_CLOSE_CODE = 4002;
-var INVALID_TOKEN_CLOSE_CODE = 4001;
-var SESSION_TAKEN_CLOSE_CODE = 4003;
-var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
-function stickyRefusal(previous, next, intentional) {
-  if (next.status === "authenticated" || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return void 0;
-  if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
-  return previous;
-}
-var RECONNECT_BASE_MS = 1e3;
-var RECONNECT_MAX_MS = 3e4;
-var RECONNECT_MULTIPLIER = 2;
-var STABLE_RESET_MS = 1e4;
 var RECONNECT_RELOAD_GRACE_MS = 3e4;
 var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
-var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
 var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
 var RESUME_LOOP_ALIVE_MS = 8e3;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
@@ -53859,17 +54235,26 @@ var ConnectionManager = class _ConnectionManager {
   frameIdentity = new FrameIdentity();
   disposed = false;
   helpSnapshots = new SessionHelpSnapshots();
-  submissions = new SubmissionHandoff(
-    (update) => this.window.webContents.send("session:submission", this.tabId, update)
-  );
-  outbox = new ReconnectOutbox(
-    (update) => this.window.webContents.send("session:submission", this.tabId, update),
-    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original)
-  );
   restores = new RefusalRestores();
+  /** The session socket, its watchdogs and its reconnect (@kamin/bridge-client). */
+  link = new SessionLink(sessionSocket, this.linkHost());
+  /** One user message from send to its final receipt (@kamin/bridge-client). */
+  desk = new SubmissionDesk({
+    emit: (update) => this.window.webContents.send("session:submission", this.tabId, update),
+    keep: (id, text2, drafts) => this.restores.note(
+      id,
+      drafts.map((draft) => draftOf(draft)).find(Boolean) ?? { draft: { text: text2, attachments: [] }, unrestored: [] }
+    ),
+    transmit: (frame) => this.link.transmit(frame),
+    send: (frame) => this.send(frame),
+    resubmit: (text2, id, original) => void this.submitText(text2, id, original),
+    closed: () => this.disposed,
+    refusing: () => !!this.identityHold || !!this.handoffWait,
+    ready: () => this.state.status === "authenticated" && this.ws?.readyState === wrapper_default.OPEN,
+    holdFor: () => this.conversationId && !this.pendingNewConversation && !this.resumeParked && !this.link.intentional ? this.conversationId : null
+  });
   /** The server session the last authenticated socket belonged to. */
   authenticatedSessionId;
-  lostFrames = new LostFrames();
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
   drawnRelay = new TerminalDrawnRelay((total) => this.send({ type: "session:drawn", total }));
@@ -53926,7 +54311,13 @@ var ConnectionManager = class _ConnectionManager {
   // KaminIDE session's metadata (status dot) by SessionsBridge.
   static onStatus = null;
   static onActivity = null;
-  ws = null;
+  /** The link's socket; assigning adopts an already open socket (handover, tests). */
+  get ws() {
+    return this.link.socket;
+  }
+  set ws(socket) {
+    this.link.adopt(socket);
+  }
   state = { status: "disconnected" };
   stateAuthority = (0, import_node_crypto14.randomUUID)();
   stateAuthorityGeneration = CONNECTION_AUTHORITY_GENERATION;
@@ -53937,20 +54328,7 @@ var ConnectionManager = class _ConnectionManager {
   hookSyncFailed = false;
   config;
   window;
-  // Reconnect
-  reconnectTimer = null;
-  // Heartbeat watchdog. Server sends ping every 15s; we listen for the implicit
-  // pong responses through ws.on('pong') AND for any inbound traffic. If 30s
-  // pass with neither, we tear the socket down ourselves — half-open
-  // connections (laptop suspend, VPN drop, NAT timeout) never surface a
-  // 'close' event from the OS otherwise.
   executorAnnouncement;
-  heartbeatTimer = null;
-  lastHeartbeatAt = 0;
-  // Session-establishment watchdog: armed after session:create/resume is sent,
-  // cleared when the server confirms (state → authenticated). See close-storm note.
-  establishTimer = null;
-  establishFailures = 0;
   // Ghost-resume loop breaker (see RESUME_LOOP_ALIVE_MS). Tracks when the last
   // session:created landed and how many resumes authenticated-then-died fast.
   lastSessionCreatedAt = 0;
@@ -53970,18 +54348,6 @@ var ConnectionManager = class _ConnectionManager {
    *  explicit connect or retry. */
   heldRefusal = null;
   identityNoticeShown = false;
-  reconnectAttempt = 0;
-  // Stability gate for the backoff reset. The server confirming the session
-  // (authenticated) does NOT immediately zero reconnectAttempt — a socket that
-  // authenticates then drops seconds later (flaky prod link, a server that
-  // closes right after resume) would otherwise reset the backoff on every cycle
-  // and reconnect every base-delay (~1s), showing as a fast "Reconnecting…"
-  // blink. We only reset once the connection has STAYED authenticated for
-  // STABLE_RESET_MS; a close before then keeps the backoff escalating so a
-  // flapping link settles instead of hammering. A genuine one-off blip still
-  // recovers fast (its prior stable period already reset the counter).
-  stabilityTimer = null;
-  intentionalDisconnect = false;
   // True once the socket has opened at least once. A SECOND+ open is a
   // reconnect (server/container restart, network blip): we send `bridge:reconnected`
   // so the webview cleanly RE-SUBSCRIBES its event handlers (bridge-shim bumps a
@@ -54313,69 +54679,79 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     if (this.disposed) return;
-    this.cancelReconnect();
+    this.link.cancelReconnect();
     if (this.ws) this.disconnect();
-    this.intentionalDisconnect = false;
-    this.heldRefusal = null;
-    this.setState({ status: "connecting", transportFailure: this.state.transportFailure });
-    const base = this.config.serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-    const wsUrl = `${base}/ws/session`;
-    try {
-      this.ws = sessionSocket(wsUrl);
-    } catch (err) {
-      this.setState(socketError(err));
-      this.scheduleReconnect();
-      return;
-    }
-    this.ws.on("open", () => {
-      this.drawnRelay.reset();
-      this.setState({ status: "connected" });
-      this.startHeartbeat();
-      this.idleTracker.armSettle();
-      const now = Date.now();
-      const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
-      this.lastOpenAt = now;
-      const isReconnect = this.hasOpenedBefore;
-      this.hasOpenedBefore = true;
-      if (isReconnect && sinceLastOpen > RECONNECT_RELOAD_GRACE_MS && now - this.lastReloadAt > RECONNECT_RELOAD_DEBOUNCE_MS) {
-        this.lastReloadAt = now;
-        try {
-          this.window.webContents.send("bridge:reconnected");
-        } catch {
+    this.link.connect(sessionEndpoint(this.config.serverUrl));
+  }
+  /** This tab's side of the session link. */
+  linkHost() {
+    const manager = this;
+    return {
+      get label() {
+        return `tab ${manager.tabId}`;
+      },
+      connecting: () => {
+        this.heldRefusal = null;
+        this.setState({ status: "connecting", transportFailure: this.state.transportFailure });
+      },
+      unreachable: (error) => this.setState(socketError(error)),
+      opened: (sock) => this.socketOpened(sock),
+      dispatch: (msg) => this.dispatchMessage(msg),
+      // The close that follows an error owns the reconnect.
+      failed: (error) => this.setState(socketError(error)),
+      closed: (code, reason, intentional) => {
+        this.download.dispose();
+        if (this.handoffWait) {
+          this.handoffWait.finish();
+          return;
         }
+        if (!intentional) this.closedByPeer(code, reason);
+        else this.setState({ status: "disconnected" });
+      },
+      established: () => this.state.status === "authenticated",
+      holds: () => this.reconnectHeld(),
+      retrying: ({ delay, attempt, at }) => this.setState({
+        status: "connecting",
+        error: `Reconnecting... (attempt ${attempt}, ${Math.round(delay / 1e3)}s)`,
+        // The UI counts down to this instead of reprinting the delay: the text
+        // above is already stale by the time anyone reads it, so a long backoff
+        // was indistinguishable from a stalled one.
+        nextRetryAt: at,
+        retryAttempt: attempt,
+        transportFailure: this.state.transportFailure
+      }),
+      redial: () => {
+        if (this.config.token) this.connect();
+      },
+      // Repeated failures while RESUMING keep the stored id — the next attempt
+      // resumes it again — and only offer a fresh conversation (INC-2026-0070).
+      establishTimedOut: (failures) => {
+        this.logIdentity("establish-timeout", { count: failures });
+        if (this.conversationId && failures >= MAX_RESUME_FAILURES_BEFORE_FRESH) this.offerIdentityChoice("establish");
+      },
+      tick: () => this.announceExecutor()
+    };
+  }
+  socketOpened(sock) {
+    this.drawnRelay.reset();
+    this.setState({ status: "connected" });
+    this.idleTracker.armSettle();
+    const now = Date.now();
+    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
+    this.lastOpenAt = now;
+    const isReconnect = this.hasOpenedBefore;
+    this.hasOpenedBefore = true;
+    if (isReconnect && sinceLastOpen > RECONNECT_RELOAD_GRACE_MS && now - this.lastReloadAt > RECONNECT_RELOAD_DEBOUNCE_MS) {
+      this.lastReloadAt = now;
+      try {
+        this.window.webContents.send("bridge:reconnected");
+      } catch {
       }
-      const sock = this.ws;
-      if (sock) void this.startSession(sock);
-      if (sock) void Promise.resolve().then(() => (init_shell_prewarm(), shell_prewarm_exports)).then((m) => {
-        if (this.ws === sock) return m.prewarmShellTools();
-      }).catch(() => {
-      });
-    });
-    this.ws.on("message", (raw) => this.receiveFrame(raw));
-    this.ws.on("pong", () => {
-      this.lastHeartbeatAt = Date.now();
-    });
-    this.ws.on("ping", () => {
-      this.lastHeartbeatAt = Date.now();
-    });
-    this.ws.on("close", (code, reason) => {
-      this.download.dispose();
-      this.stopHeartbeat();
-      this.clearEstablishTimer();
-      this.clearStabilityTimer();
-      this.ws = null;
-      if (this.handoffWait) {
-        this.handoffWait.finish();
-        return;
-      }
-      if (!this.intentionalDisconnect) {
-        this.closedByPeer(code, reason?.toString() || "");
-      } else {
-        this.setState({ status: "disconnected" });
-      }
-    });
-    this.ws.on("error", (err) => {
-      this.setState(socketError(err));
+    }
+    void this.startSession(sock);
+    void Promise.resolve().then(() => (init_shell_prewarm(), shell_prewarm_exports)).then((m) => {
+      if (this.ws === sock) return m.prewarmShellTools();
+    }).catch(() => {
     });
   }
   /** Send the initial session:create/resume once external MCP tools are ready,
@@ -54410,27 +54786,23 @@ var ConnectionManager = class _ConnectionManager {
     const transcriptMirrorDir = cacheDir ? import_path8.default.join(cacheDir, "transcripts") : void 0;
     const effort = this.unsentEffort || this.lastEffort || this.config.effort;
     this.logIdentity(this.conversationId && !this.pendingNewConversation ? "send-resume" : "send-create");
+    const shared2 = {
+      ...basePrompt ? { basePrompt } : {},
+      ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
+      ...externalTools.length > 0 ? { externalTools } : {},
+      ...host ? { host } : {}
+    };
+    const { token, cwd } = this.config;
     if (this.conversationId && !this.pendingNewConversation) {
-      this.sendRaw({
-        type: "session:resume",
+      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: this.conversationId, fields: {
         workspacePermission: this.permissionMode,
         ...effort ? { effort } : {},
         ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
-        noSpawnOnNotFound: true,
-        token: this.config.token,
-        conversationId: this.conversationId,
-        cwd: this.config.cwd,
-        cols: 120,
-        rows: 40,
-        protocolVersion: CLIENT_STREAM_PROTOCOL,
         history: { mode: "paged", ...!cursor ? {} : needsPage ? { pageProof: cursor } : { cursor } },
-        ...basePrompt ? { basePrompt } : {},
-        ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
-        ...externalTools.length > 0 ? { externalTools } : {},
-        ...host ? { host } : {},
+        ...shared2,
         // Hint only: the server resumes a chat on the engine of its transcript.
         ...this.engine ? { engine: this.engine } : {}
-      });
+      } }));
     } else {
       const pick = this.unsentPick;
       const engine = pick?.picked ?? this.config.engine ?? this.engine;
@@ -54440,29 +54812,16 @@ var ConnectionManager = class _ConnectionManager {
         this.unsentPick = null;
       }
       const model = this.chosenModel ?? this.pendingModel;
-      this.sendRaw({
-        type: "session:create",
+      this.sendRaw(sessionStartFrame({ token, cwd, fields: {
         workspacePermission: this.permissionMode,
         ...model ? { model } : {},
         ...effort && engine === this.engine ? { effort } : {},
-        ...this.prepareHookSnapshot ? {
-          codexHookProtocol: 1,
-          hookSyncFailed: this.hookSyncFailed
-        } : {},
-        token: this.config.token,
-        cwd: this.config.cwd,
-        cols: 120,
-        rows: 40,
-        protocolVersion: CLIENT_STREAM_PROTOCOL,
-        history: { mode: "paged" },
-        ...basePrompt ? { basePrompt } : {},
-        ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
-        ...externalTools.length > 0 ? { externalTools } : {},
-        ...host ? { host } : {},
+        ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
+        ...shared2,
         ...engine ? { engine } : {}
-      });
+      } }));
     }
-    this.armEstablishTimer();
+    this.link.armEstablish();
   }
   /** A cold start holds the CLI. A live attach requests the same upload by ID. */
   configWait = null;
@@ -54482,32 +54841,6 @@ var ConnectionManager = class _ConnectionManager {
     this.configWait = null;
     if (this.ws !== wait2.sock || wait2.sock.readyState !== wrapper_default.OPEN) return;
     this.sendRaw({ type: "session:config-ready", attachId: wait2.attachId, ...wait2.result });
-  }
-  /** Watchdog for a socket that opened but never got its session confirmed.
-   *  Tears the socket down (→ close → scheduleReconnect). Repeated failures
-   *  while RESUMING keep the stored id — the next attempt resumes it again — and
-   *  only offer the user a fresh conversation (INC-2026-0070). */
-  armEstablishTimer() {
-    this.clearEstablishTimer();
-    this.establishTimer = setTimeout(() => {
-      this.establishTimer = null;
-      if (this.state.status === "authenticated") return;
-      this.establishFailures += 1;
-      this.logIdentity("establish-timeout", { count: this.establishFailures });
-      if (this.conversationId && this.establishFailures >= MAX_RESUME_FAILURES_BEFORE_FRESH) {
-        this.offerIdentityChoice("establish");
-      }
-      try {
-        this.ws?.terminate();
-      } catch {
-      }
-    }, SESSION_ESTABLISH_TIMEOUT_MS);
-  }
-  clearEstablishTimer() {
-    if (this.establishTimer) {
-      clearTimeout(this.establishTimer);
-      this.establishTimer = null;
-    }
   }
   /** session:created arrived — mark the moment so a fast following session:exit is
    *  recognisable as a ghost-resume blink. */
@@ -54529,7 +54862,7 @@ var ConnectionManager = class _ConnectionManager {
         this.rapidResumeExits = 0;
         this.resumeParked = true;
         this.logIdentity("resume-parked", { reason: "rapid-exit" });
-        this.cancelReconnect();
+        this.link.cancelReconnect();
         this.offerIdentityChoice("rapid-exit");
       }
     } else {
@@ -54546,8 +54879,8 @@ var ConnectionManager = class _ConnectionManager {
     if (this.mirror) void this.mirror.close();
     this.mirror = null;
     this.mirrorHead = null;
-    this.clearEstablishTimer();
-    this.cancelReconnect();
+    this.link.clearEstablish();
+    this.link.cancelReconnect();
     this.resumeParked = true;
     this.setState({
       status: "error",
@@ -54657,10 +54990,10 @@ var ConnectionManager = class _ConnectionManager {
     this.resumeParked = false;
     this.heldRefusal = null;
     this.endIdentityEpisode();
-    this.establishFailures = 0;
+    this.link.establishFailures = 0;
     this.rapidResumeExits = 0;
-    this.reconnectAttempt = 0;
-    this.cancelReconnect();
+    this.link.attempt = 0;
+    this.link.cancelReconnect();
     if (this.ws?.readyState === wrapper_default.OPEN) void this.startSession(this.ws);
     else this.reconnectNow();
   }
@@ -54670,39 +55003,17 @@ var ConnectionManager = class _ConnectionManager {
     this.pendingNewConversation = false;
     this.resumeParked = false;
     this.endIdentityEpisode();
-    this.establishFailures = 0;
+    this.link.establishFailures = 0;
     this.rapidResumeExits = 0;
-    this.reconnectAttempt = 0;
+    this.link.attempt = 0;
     this.reconnectNow();
   }
   reconnectNow() {
-    if (this.intentionalDisconnect) return;
+    if (this.link.intentional) return;
     this.heldRefusal = null;
-    this.cancelReconnect();
-    if (this.ws) {
-      try {
-        this.ws.terminate();
-      } catch {
-      }
-      return;
-    }
-    this.connect();
-  }
-  /** Arm the stability-gated backoff reset: only zero reconnectAttempt after the
-   *  connection has stayed up STABLE_RESET_MS. Cleared on close, so a socket that
-   *  drops before then keeps the escalating backoff (no fast reconnect blink). */
-  armStabilityReset() {
-    this.clearStabilityTimer();
-    this.stabilityTimer = setTimeout(() => {
-      this.stabilityTimer = null;
-      this.reconnectAttempt = 0;
-    }, STABLE_RESET_MS);
-  }
-  clearStabilityTimer() {
-    if (this.stabilityTimer) {
-      clearTimeout(this.stabilityTimer);
-      this.stabilityTimer = null;
-    }
+    this.link.cancelReconnect();
+    if (this.ws) this.link.terminate();
+    else this.connect();
   }
   announceExecutor() {
     if (this.hibernating || this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
@@ -54727,32 +55038,6 @@ var ConnectionManager = class _ConnectionManager {
     }).finally(() => {
       this.executorAnnouncement = void 0;
     });
-  }
-  startHeartbeat() {
-    this.stopHeartbeat();
-    this.lastHeartbeatAt = Date.now();
-    this.heartbeatTimer = setInterval(() => {
-      if (!this.ws || this.ws.readyState !== wrapper_default.OPEN) return;
-      this.announceExecutor();
-      const elapsed = Date.now() - this.lastHeartbeatAt;
-      if (elapsed > 3e4) {
-        try {
-          this.ws.terminate();
-        } catch {
-        }
-        return;
-      }
-      try {
-        this.ws.ping();
-      } catch {
-      }
-    }, 15e3);
-  }
-  stopHeartbeat() {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
   }
   /**
    * Manual Reconnect: if a live session is still open, hand off its queued
@@ -54783,18 +55068,18 @@ var ConnectionManager = class _ConnectionManager {
    */
   disconnectForRebind() {
     if (this.handoffWait) return;
-    this.intentionalDisconnect = true;
+    this.link.intentional = true;
     this.hibernating = false;
-    this.cancelReconnect();
+    this.link.cancelReconnect();
     if (this.ws?.readyState !== wrapper_default.OPEN) {
-      this.submissions.end([], false);
+      this.desk.handoff.end([], false);
       this.disconnect({ endSession: true });
       return;
     }
     const finish = (transferable, acknowledged = false) => {
       if (!this.handoffWait) return;
       this.handoffWait = void 0;
-      this.submissions.end(transferable ?? [], transferable !== void 0);
+      this.desk.handoff.end(transferable ?? [], transferable !== void 0);
       this.disconnect({ endSession: true, linger: false, acknowledged });
       const reconnect = this.reconnectAfterHandoff;
       this.reconnectAfterHandoff = false;
@@ -54811,12 +55096,8 @@ var ConnectionManager = class _ConnectionManager {
     this.download.dispose();
     const terminal = opts.endSession || this.disposed;
     let waitingForClose = false;
-    this.intentionalDisconnect = true;
+    this.link.halt();
     this.hibernating = false;
-    this.cancelReconnect();
-    this.stopHeartbeat();
-    this.clearEstablishTimer();
-    this.clearStabilityTimer();
     if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === wrapper_default.OPEN) {
       let sent = true;
       try {
@@ -54830,7 +55111,7 @@ var ConnectionManager = class _ConnectionManager {
         const mirrorHead = this.mirrorHead;
         waitingForClose = true;
         waitForSessionClosed(
-          this.ws,
+          this.link.release(),
           (msg, send) => handleHookExecute({ ...ctx, send }, msg),
           (msg) => {
             const entry = msg;
@@ -54841,18 +55122,9 @@ var ConnectionManager = class _ConnectionManager {
           },
           this.handoffWait?.sessionId
         );
-        this.ws = null;
       }
     }
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.on("error", () => {
-      });
-      if (this.ws.readyState === wrapper_default.OPEN || this.ws.readyState === wrapper_default.CONNECTING) {
-        this.ws.close();
-      }
-      this.ws = null;
-    }
+    this.link.teardown();
     if (this.disposed && opts.endSession) this.batcher.clear();
     else {
       this.batcher.flushMain();
@@ -54869,15 +55141,15 @@ var ConnectionManager = class _ConnectionManager {
       this.recentMcpCalls.clear();
       for (const id of this.pendingMcpCalls.keys()) this.abandonMcpCall(id);
     }
-    if (opts.endSession) this.reconnectAttempt = 0;
+    if (opts.endSession) this.link.attempt = 0;
     this.setState({ status: "disconnected" });
   }
   /** Final teardown. Only an explicit tab close ends the server CLI. */
   dispose(opts = {}) {
     if (this.disposed) return;
     this.disposed = true;
-    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original);
-    if (this.handoffWait) this.submissions.end([], false);
+    this.desk.returnHeld(CLOSED_WARNING);
+    if (this.handoffWait) this.desk.handoff.end([], false);
     this.commands.dispose();
     this.disconnect(opts);
     this.handoffWait = void 0;
@@ -54920,7 +55192,7 @@ var ConnectionManager = class _ConnectionManager {
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession() {
-    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE, held.original);
+    this.desk.returnHeld(RETURNED_BY_ESCAPE);
     this.send({ type: "session:interrupt", returnQueue: true });
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
@@ -54932,7 +55204,7 @@ var ConnectionManager = class _ConnectionManager {
    *  paste+retry dance. */
   submitText(text2, submissionId, original) {
     if (/^\s*\//.test(text2)) this.refreshComponentsInBackground();
-    return this.submitTextNow(text2, submissionId, original);
+    return this.desk.submit(text2, submissionId, original);
   }
   refreshComponentsInBackground() {
     const config = this.config;
@@ -54940,94 +55212,8 @@ var ConnectionManager = class _ConnectionManager {
       (error) => console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`)
     );
   }
-  submitTextNow(text2, submissionId, original) {
-    if (this.disposed) return false;
-    const reject = () => this.returnToComposer(
-      submissionId ?? (0, import_node_crypto14.randomUUID)(),
-      text2,
-      "Message not sent: the chat is reconnecting. Your text was returned to the composer.",
-      original
-    );
-    if (this.identityHold || this.handoffWait) {
-      reject();
-      return false;
-    }
-    if (this.state.status !== "authenticated" || this.ws?.readyState !== wrapper_default.OPEN) {
-      const conversationId = this.conversationId;
-      if (submissionId && conversationId && !this.pendingNewConversation && !this.resumeParked && !this.intentionalDisconnect) {
-        this.outbox.hold({ id: submissionId, text: text2, conversationId, original });
-        return true;
-      }
-      reject();
-      return false;
-    }
-    try {
-      this.ws.send(
-        JSON.stringify({
-          type: "session:submitText",
-          data: text2,
-          submissionId,
-          ...original === void 0 ? {} : { submissionContext: { original } }
-        })
-      );
-    } catch {
-      reject();
-      return false;
-    }
-    if (submissionId) this.submissions.remember(submissionId, text2, original);
-    return true;
-  }
-  /** Refuse a prompt: its draft waits for a composer to claim it, and the
-   *  webview says why. */
-  returnToComposer(id, text2, warning, original) {
-    this.restores.note(id, draftOf(original) ?? { draft: { text: text2, attachments: [] }, unrestored: [] });
-    const update = {
-      id,
-      text: text2,
-      state: "cancelled",
-      rejected: true,
-      cancelable: false,
-      retryable: false,
-      warning
-    };
-    this.submissions.receive(update);
-    this.window.webContents.send("session:submission", this.tabId, update);
-  }
-  /** The chat is back: send what waited for it, in order, into the same conversation only. */
-  flushOutbox() {
-    for (const held of this.outbox.take()) {
-      if (!this.identityHold && this.conversationId === held.conversationId) {
-        this.submitText(held.text, held.id, held.original);
-        if (held.action) this.submissionAction(held.id, held.action);
-      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING, held.original);
-    }
-  }
   submissionAction(id, action, dialogEpoch) {
-    if (this.outbox.has(id)) {
-      if (action === "steer") this.outbox.steer(id);
-      const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
-      if (held)
-        this.window.webContents.send("session:submission", this.tabId, {
-          id,
-          text: held.text,
-          state: "cancelled",
-          cancelable: false
-        });
-      return;
-    }
-    if (action !== "close-dialog" && action !== "dismiss" && this.submissions.action(
-      id,
-      action,
-      this.state.status === "authenticated",
-      (text2, id2, original) => this.submitText(text2, id2, original)
-    ))
-      return;
-    this.send({
-      type: "session:submission-action",
-      id,
-      action,
-      ...dialogEpoch ? { dialogEpoch } : {}
-    });
+    this.desk.action(id, action, this.state.status === "authenticated", dialogEpoch);
   }
   resize(cols, rows) {
     this.send({ type: "session:resize", cols, rows });
@@ -55204,7 +55390,7 @@ var ConnectionManager = class _ConnectionManager {
    *  mirror, so the renderer already shows the chat's history. */
   replayJsonlToRenderer(opts = {}) {
     const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
-    this.submissions.replay();
+    this.desk.handoff.replay();
     this.batcher.flushMain();
     this.batcher.flushSubagent();
     const replayStreams = () => {
@@ -55428,21 +55614,13 @@ var ConnectionManager = class _ConnectionManager {
   resume(conversationId) {
     const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd) ?? "";
     const host = this.sessionHost ??= _ConnectionManager.hostTools?.current;
-    this.send({
-      type: "session:resume",
+    const { token, cwd } = this.config;
+    this.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...this.config.engine ? { engine: this.config.engine } : {},
       ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
-      noSpawnOnNotFound: true,
-      token: this.config.token,
-      conversationId,
-      cwd: this.config.cwd,
-      cols: 120,
-      rows: 40,
-      protocolVersion: CLIENT_STREAM_PROTOCOL,
-      history: { mode: "paged" },
       ...basePrompt ? { basePrompt } : {},
       ...host ? { host } : {}
-    });
+    } }));
   }
   /** Point the mirror at this conversation's file. Cheap and idempotent — the
    *  conversation id can be learned more than once (resume, restart). */
@@ -55568,23 +55746,7 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     if (msg.type === "session:closing") return;
-    if (msg.type === "session:submission") {
-      if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
-        this.restores.note(
-          msg.id,
-          draftOf(msg.restore) ?? draftOf(this.submissions.original(msg.id)) ?? {
-            draft: { text: String(msg.text ?? ""), attachments: [] },
-            unrestored: []
-          }
-        );
-      if (!msg.actionRejected) this.submissions.receive(msg);
-      msg = { ...msg, retryable: false };
-      if (msg.known)
-        msg = {
-          ...msg,
-          known: [.../* @__PURE__ */ new Set([...msg.known, ...this.submissions.tracked()])]
-        };
-    }
+    if (msg.type === "session:submission") msg = this.desk.receipt(msg);
     if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
       if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
       this.pendingNewConversation = false;
@@ -55729,12 +55891,12 @@ var ConnectionManager = class _ConnectionManager {
         this.heldRefusal = error;
       },
       rejectConfiguration: (error) => {
-        this.clearEstablishTimer();
+        this.link.clearEstablish();
         if (this.hookSyncFailed) {
-          this.scheduleReconnect();
+          this.link.scheduleReconnect();
           return;
         }
-        this.cancelReconnect();
+        this.link.cancelReconnect();
         this.setState({
           ...this.state,
           status: "error",
@@ -55766,9 +55928,9 @@ var ConnectionManager = class _ConnectionManager {
         }
         return this.adoptConversationId(id);
       },
-      scheduleReconnect: () => this.scheduleReconnect(),
+      scheduleReconnect: () => this.link.scheduleReconnect(),
       resetReconnectAttempt: () => {
-        this.armStabilityReset();
+        this.link.armStability();
       },
       noteSessionCreated: () => {
         this.noteSessionCreated();
@@ -55820,7 +55982,7 @@ var ConnectionManager = class _ConnectionManager {
       setSegmentIndex: (index) => {
         this.lastSegmentIndex = index && this.lastSegmentIndex?.agentRows ? { agentRows: this.lastSegmentIndex.agentRows, ...index } : index;
       },
-      isIntentionallyDisconnected: () => this.intentionalDisconnect,
+      isIntentionallyDisconnected: () => this.link.intentional,
       notifyAuthenticated: () => {
         syncWorkspacePermission(this.getSessionId(), this.permissionMode, (msg2) => this.sendRaw(msg2));
         if (this.permissionChoice) _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
@@ -55828,11 +55990,10 @@ var ConnectionManager = class _ConnectionManager {
         const sessionId = this.state.sessionId;
         const sameSession = sessionId !== void 0 && sessionId === this.authenticatedSessionId;
         if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId);
-        this.submissions.reattached(sameSession, (text2, id, original) => this.submitText(text2, id, original));
+        this.desk.reattach(sameSession);
         this.authenticatedSessionId = sessionId;
-        this.submissions.resume((text2, id, original) => this.submitText(text2, id, original));
         if (this.selectedSubagent) this.sendRaw({ type: "jsonl:subagent-select", agentId: this.selectedSubagent });
-        this.flushOutbox();
+        this.desk.flush(this.identityHold ? null : this.conversationId);
         _ConnectionManager.onAuthenticated?.(this);
       },
       noteUsage: (usage) => {
@@ -55967,13 +56128,7 @@ var ConnectionManager = class _ConnectionManager {
   /** Whether the message was handed to an open socket of this session. */
   trySend(msg) {
     if (this.identityHold && msg.type !== "session:resume") return false;
-    if (this.ws?.readyState !== wrapper_default.OPEN) return false;
-    try {
-      this.ws.send(JSON.stringify(msg));
-      return true;
-    } catch {
-      return false;
-    }
+    return this.link.send(msg);
   }
   pendingDeletions = /* @__PURE__ */ new Map();
   /** Deletes a conversation's server data and waits for the server's outcome
@@ -56016,15 +56171,14 @@ var ConnectionManager = class _ConnectionManager {
   /** Update internal state and notify renderer via IPC. */
   setState(state) {
     if (this.identityHold && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
-    const refusal = stickyRefusal(this.state.refusal, state, this.intentionalDisconnect);
+    const refusal = stickyRefusal(this.state.refusal, state, this.link.intentional);
     if (refusal !== state.refusal) state = { ...state, refusal };
     if (state.inputBytes === void 0 && this.state.inputBytes !== void 0) state = { ...state, inputBytes: this.state.inputBytes };
     if (state.status !== "authenticated" || state.sessionId !== this.state.sessionId) this.stopImageProgress();
     this.state = state;
     this.stateRevision++;
     if (state.status === "authenticated") {
-      this.clearEstablishTimer();
-      this.establishFailures = 0;
+      this.link.confirmed();
       if (state.sessionId) {
         if (this.mcpSessionId && this.mcpSessionId !== state.sessionId) {
           for (const [id, call] of this.pendingMcpCalls) {
@@ -56052,22 +56206,6 @@ var ConnectionManager = class _ConnectionManager {
     this.window.webContents.send("connection-state-changed", this.tabId, rendererState);
     _ConnectionManager.onStatus?.(this.tabId, rendererState.status);
   }
-  /** One frame of the session socket. Any message the server sent counts as
-   *  proof of life (a busy stream must not look dead between pings); a frame
-   *  that cannot be read does not. A lost event leaves this chat on a state
-   *  the server already left: it is reported without its content and the
-   *  socket is closed, so the reattach restores the session from the server. */
-  receiveFrame(raw) {
-    const outcome = readFrame(raw, (msg) => this.dispatchMessage(msg));
-    if (outcome.kind !== "malformed") this.lastHeartbeatAt = Date.now();
-    if (outcome.kind === "ok") return;
-    const lost = describeLostFrame(outcome);
-    const resync = this.lostFrames.shouldResync(Date.now());
-    console.error(`[Bridge] tab ${this.tabId}: lost ${lost}${resync ? "; reattaching to restore the session" : ""}`);
-    if (!resync || this.ws?.readyState !== wrapper_default.OPEN) return;
-    const what = outcome.kind === "failed" ? outcome.type : "unreadable frame";
-    this.ws.close(1011, `Lost server event: ${what}`.slice(0, 120));
-  }
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
    * frame but forgot to close; the normal close path schedules reattach. */
@@ -56076,20 +56214,19 @@ var ConnectionManager = class _ConnectionManager {
     if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === wrapper_default.OPEN) {
       const ctx = this.mcpCallCtx();
       waitForSessionClosed(
-        this.ws,
+        this.link.release(),
         (msg, send) => handleHookExecute({ ...ctx, send }, msg),
         () => {
         },
-        () => this.scheduleReconnect()
+        () => this.link.scheduleReconnect()
       );
-      this.ws = null;
       return;
     }
     if (this.ws && (this.ws.readyState === wrapper_default.OPEN || this.ws.readyState === wrapper_default.CONNECTING)) {
       this.ws.close(1011, "Session error");
       return;
     }
-    this.scheduleReconnect();
+    this.link.scheduleReconnect();
   }
   /** The socket closed without this side asking. A chat taken by another
    *  window is not reconnected by itself: the reconnect would take the session
@@ -56103,15 +56240,13 @@ var ConnectionManager = class _ConnectionManager {
       closeCode: code,
       transportFailure: code === 1006 ? this.state.transportFailure : void 0
     });
-    this.scheduleReconnect();
+    this.link.scheduleReconnect();
   }
-  /** Schedule reconnect with exponential backoff. 1s, 2s, 4s, 8s, 16s, 30s. */
-  scheduleReconnect() {
-    if (this.intentionalDisconnect) return;
-    if (this.reconnectTimer) return;
+  /** Whether the next reconnect waits for the user instead of being scheduled. */
+  reconnectHeld() {
     if (this.heldRefusal !== null) {
       this.setState({ status: "error", error: this.heldRefusal });
-      return;
+      return true;
     }
     if (this.resumeParked) {
       this.setState({
@@ -56119,32 +56254,9 @@ var ConnectionManager = class _ConnectionManager {
         resumeNotFound: this.identityHold !== null,
         error: "Resume keeps failing \u2014 choose Retry or Start new conversation"
       });
-      return;
+      return true;
     }
-    const delay = Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, this.reconnectAttempt), RECONNECT_MAX_MS);
-    this.reconnectAttempt++;
-    this.setState({
-      status: "connecting",
-      error: `Reconnecting... (attempt ${this.reconnectAttempt}, ${Math.round(delay / 1e3)}s)`,
-      // The UI counts down to this instead of reprinting the delay: the text
-      // above is already stale by the time anyone reads it, so a long backoff
-      // was indistinguishable from a stalled one.
-      nextRetryAt: Date.now() + delay,
-      retryAttempt: this.reconnectAttempt,
-      transportFailure: this.state.transportFailure
-    });
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      if (!this.intentionalDisconnect && this.config.token) {
-        this.connect();
-      }
-    }, delay);
-  }
-  cancelReconnect() {
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
+    return false;
   }
 };
 

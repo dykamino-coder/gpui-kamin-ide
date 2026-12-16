@@ -1,0 +1,56 @@
+// The library and its examples run in any JavaScript runtime: they bundle for
+// the browser platform (no Node built-in imported anywhere) and type-check with
+// neither Node nor DOM types (no runtime global beyond runtime.d.ts).
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, it } from 'vitest'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const packages = path.resolve(root, '..')
+// The runner of this suite (the extension) provides the tools; the package has
+// no dependencies of its own.
+const runner = createRequire(path.join(packages, '..', 'extension', 'package.json'))
+const { build } = runner('esbuild') as typeof import('esbuild')
+const ts = runner('typescript') as typeof import('typescript')
+
+it('bundles the entry and both examples for the browser without a Node built-in', async () => {
+  const result = await build({
+    entryPoints: ['index.ts', 'examples/browser.ts', 'examples/headless.ts'].map((file) => path.join(root, file)),
+    bundle: true,
+    write: false,
+    outdir: 'out',
+    format: 'esm',
+    platform: 'browser',
+    logLevel: 'silent',
+    metafile: true,
+    plugins: [
+      {
+        name: 'bridge-packages',
+        setup(builder) {
+          builder.onResolve({ filter: /^@kamin\/bridge-client$/ }, () => ({ path: path.join(root, 'index.ts') }))
+          builder.onResolve({ filter: /^@kamin\/bridge-submissions$/ }, () => ({
+            path: path.join(packages, 'submission-contract', 'index.ts'),
+          }))
+        },
+      },
+    ],
+  })
+  expect(result.errors).toEqual([])
+  const inputs = Object.keys(result.metafile!.inputs)
+  // Only the two packages: nothing of an app, nothing from node_modules.
+  expect(inputs.filter((file) => !/(^|\/)packages\/(client|submission-contract)\//.test(file))).toEqual([])
+  const entry = result.outputFiles.find((file) => file.path.endsWith(`${path.sep}index.js`))!
+  expect(entry.text.length).toBeLessThan(80_000)
+}, 30_000)
+
+it('type-checks with neither Node nor DOM types', () => {
+  const file = path.join(root, 'tsconfig.json')
+  const config = ts.readConfigFile(file, (name) => ts.sys.readFile(name))
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root)
+  const program = ts.createProgram(parsed.fileNames, parsed.options)
+  const problems = ts
+    .getPreEmitDiagnostics(program)
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'))
+  expect(problems).toEqual([])
+}, 60_000)

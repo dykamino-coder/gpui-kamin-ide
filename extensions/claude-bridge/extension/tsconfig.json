@@ -14,7 +14,8 @@
     "paths": {
       "@kaminide/host-compat": ["./src/shim/host-compat.ts"],
       "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
-      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"]
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"],
+      "@kamin/bridge-client": ["../packages/client/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "bench/**/*.ts", "build.mjs"]
