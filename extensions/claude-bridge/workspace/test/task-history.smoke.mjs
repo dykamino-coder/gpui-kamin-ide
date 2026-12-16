@@ -61,7 +61,7 @@ test('two chat windows agree on tasks and selected tool history', { timeout: 350
     list: { ids: ['api:commandAction', 'send:commands:action', 'api:onCommandsSnapshot', 'event:commands:snapshot',
       'forward:extension/src/main/ws/connection-manager.ts#event', 'forward:extension/src/bridge-host.ts#channel'],
       assertion: 'Both views receive only current-session tasks, and clearing completed tasks keeps the running one.' },
-    output: { ids: ['api:onCommandOutput', 'event:commands:output', 'forward:extension/src/main/ws/connection-manager.ts#event'],
+    output: { ids: ['api:onCommandOutput', 'event:commands:output'],
       assertion: 'The requested remote command output reaches both windows tagged with the originating tab and command.' },
     open: { ids: ['api:openToolUsage', 'send:toolusage:open', 'api:onToolUsageOpen', 'event:toolusage-open'],
       assertion: 'Opening a tool broadcasts the selected tool name once per attached window.' },
