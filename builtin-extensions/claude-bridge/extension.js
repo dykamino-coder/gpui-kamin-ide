@@ -57246,10 +57246,10 @@ var ConfigStore = class {
     this.data.terminal = { ...this.getTerminalPrefs(), ...patch };
     this.persist();
   }
-  /** A preference its own module owns (sync/home-sync.ts), stored as given. */
   section(key2) {
     return this.data[key2];
   }
+  // sync/home-sync.ts
   setSection(key2, value2) {
     this.data[key2] = value2;
     this.persist();
