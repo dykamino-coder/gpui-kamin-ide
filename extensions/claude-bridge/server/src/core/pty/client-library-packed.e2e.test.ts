@@ -18,12 +18,20 @@ afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 it('runs the headless example from a clean folder with only the packed package', async () => {
   const home = path.join(root, 'home')
-  const isolated = { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '', HOME: home, USERPROFILE: home }
+  const isolated = {
+    PATH: process.env.PATH ?? '',
+    SystemRoot: process.env.SystemRoot ?? '',
+    HOME: home,
+    USERPROFILE: home,
+  }
   const packed = await run(process.execPath, [packScript, path.join(root, 'out')], {
     env: { ...isolated, ...(process.env.npm_execpath ? { npm_execpath: process.env.npm_execpath } : {}) },
     maxBuffer: 16 * 1024 * 1024,
   })
-  const { consumer, runner } = JSON.parse(packed.stdout.trim().split('\n').at(-1)!) as { consumer: string; runner: string }
+  const { consumer, runner } = JSON.parse(packed.stdout.trim().split('\n').at(-1)!) as {
+    consumer: string
+    runner: string
+  }
   const result = await run(process.execPath, [runner, `http://127.0.0.1:${port}`, 'tok-a', '/work/project', 'codex'], {
     cwd: consumer,
     env: isolated,
