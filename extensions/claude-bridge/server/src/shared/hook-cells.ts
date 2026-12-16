@@ -63,6 +63,12 @@ export const OBSERVED_EXPANSION =
 export const ELICITATION_FIELDS = 'mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema'
 export const ELICITATION_DECIDES =
   'accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines'
+/** The Bridge client relays the question of an MCP server it runs (the tools
+ *  behind the Bridge gateway) when one chat has a tool call to that server in flight. */
+export const CLIENT_ELICITATION_SOURCE =
+  "the Bridge client's relay: an MCP server the client runs (the tools behind the Bridge gateway) asks while this chat's tool call to it is in flight"
+export const CLIENT_ELICITATION_LIMIT =
+  "a question is relayed only when exactly one chat of the client has a tool call to that server in flight; with none or several it is asked in the client's own dialog and runs no hook; a client or server older than the relay also asks in the client's dialog"
 export const RESULT_FIELDS = 'mcp_server_name, action, content, mode, elicitation_id'
 export const RESULT_DECIDES =
   "replaces the person's action and content, or declines (exit 2, decision:block); not run for a request withdrawn before an answer"

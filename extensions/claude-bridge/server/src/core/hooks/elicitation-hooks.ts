@@ -9,10 +9,30 @@
 // Hooks run in declaration order and the first decision stands. A request the
 // engine withdrew stops waiting at once and starts no further hook; the one in
 // flight is never started a second time.
+// A request the Bridge client relays (an MCP server the client runs) reaches
+// no engine's CLI, so for it Bridge also runs the declarations the CLI would
+// run natively, as far as it can execute them (command and http handlers).
 import type { PtySession } from '../types/pty'
 import type { McpElicitation, McpElicitationAnswer } from '../types/elicitation'
 import { basePayload, bridgeHooks, hookJsonOutput, isRecord, noticeHookFailure, runBridgeHook } from './bridge-hook-run'
+import { listSession, registeredBy } from './registry'
+import { matcherAccepts } from './tool-names'
 import type { HookExecutionResult, RegisteredHook } from './types'
+
+/** Where the question came from: an engine's own MCP client, or the Bridge client. */
+export type ElicitationSource = 'engine' | 'client'
+
+/** The declarations a question of this source runs. */
+function selectHooks(session: PtySession, event: ElicitationEvent, serverName: string, source: ElicitationSource) {
+  if (source === 'engine') return bridgeHooks(session, event, serverName)
+  return listSession(session.id).filter(
+    (hook) =>
+      hook.event === event &&
+      (hook.bridgeHook || hook.handler.type === 'command' || hook.handler.type === 'http') &&
+      registeredBy(session, hook) &&
+      matcherAccepts(hook.matcher, serverName),
+  )
+}
 
 type ElicitationEvent = 'Elicitation' | 'ElicitationResult'
 
@@ -61,9 +81,10 @@ async function decide(
   request: McpElicitation,
   input: Record<string, unknown>,
   signal: AbortSignal,
+  source: ElicitationSource,
   content?: Record<string, unknown>,
 ): Promise<McpElicitationAnswer | typeof WITHDRAWN | undefined> {
-  const hooks = bridgeHooks(session, event, request.serverName)
+  const hooks = selectHooks(session, event, request.serverName, source)
   if (!hooks.length) return undefined
   const payload = {
     ...basePayload(session, event),
@@ -89,7 +110,12 @@ async function decide(
 }
 
 /** Before the card: a hook's answer, or undefined to ask the person. */
-export function elicitationHook(session: PtySession, request: McpElicitation, signal: AbortSignal) {
+export function elicitationHook(
+  session: PtySession,
+  request: McpElicitation,
+  signal: AbortSignal,
+  source: ElicitationSource = 'engine',
+) {
   return decide(
     session,
     'Elicitation',
@@ -100,6 +126,7 @@ export function elicitationHook(session: PtySession, request: McpElicitation, si
       ...(request.requestedSchema ? { requested_schema: request.requestedSchema } : {}),
     },
     signal,
+    source,
   )
 }
 
@@ -109,7 +136,8 @@ export async function elicitationResultHook(
   request: McpElicitation,
   answer: McpElicitationAnswer,
   signal: AbortSignal,
+  source: ElicitationSource = 'engine',
 ): Promise<McpElicitationAnswer | typeof WITHDRAWN> {
   const input = { action: answer.action, ...(answer.content ? { content: answer.content } : {}) }
-  return (await decide(session, 'ElicitationResult', request, input, signal, answer.content)) ?? answer
+  return (await decide(session, 'ElicitationResult', request, input, signal, source, answer.content)) ?? answer
 }

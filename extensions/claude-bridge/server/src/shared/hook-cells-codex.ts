@@ -73,11 +73,11 @@ export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
   PermissionDenied: unavailable(c.NO_CLASSIFIER),
   MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'no', c.UNIT_PENDING, c.DISPLAY_LIMIT),
   Elicitation: bridge(
-    "codex's mcpServer/elicitation/request: an MCP server or app that codex runs asks the person",
+    `codex's mcpServer/elicitation/request (an MCP server or app that codex runs asks the person), and ${c.CLIENT_ELICITATION_SOURCE}`,
     c.ELICITATION_FIELDS,
     c.ELICITATION_DECIDES,
     c.REAL_PENDING,
-    "only a server or app codex runs itself: a server the Bridge client runs (the tools behind the Bridge gateway) asks in the client's own dialog and does not reach the server; codex's device verification requests are declined without a hook",
+    `client relay: ${c.CLIENT_ELICITATION_LIMIT}; codex's device verification requests are declined without a hook`,
   ),
   ElicitationResult: bridge(
     "the person's answer on the chat card of that request",

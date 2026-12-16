@@ -96,6 +96,7 @@ export const serviceContracts: Contract[] = [
     z.object({ user: s.object.nullable(), projects: z.array(s.object) }),
     sync,
   ),
+  op('DELETE', '/api/sync/:tokenId', 'Remove synced snapshots', z.object({ ok: s.bool, removed: s.num }), sync),
   op('GET', '/api/sync/:tokenId/tree', 'Synced file tree', z.looseObject({ projects: z.array(s.object) }), sync),
   op(
     'GET',

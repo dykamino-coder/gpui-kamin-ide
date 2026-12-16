@@ -24,6 +24,8 @@
   {"id":"invoke:get-machine-id","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/config.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:get-tab-model","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:get-version","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/core-ipc.ts":1,"webview/src/bridge-shim.ts":1}},
+  {"id":"invoke:home-sync:get","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sync.ts":1}},
+  {"id":"invoke:home-sync:set","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sync.ts":1}},
   {"id":"invoke:hooks:active","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/hooks.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:hooks:clear-log","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/hooks.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:hooks:delete","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/hooks.ts":1,"webview/src/lib/bridge-channels.ts":1}},
