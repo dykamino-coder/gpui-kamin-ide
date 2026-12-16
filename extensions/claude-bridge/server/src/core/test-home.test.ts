@@ -19,6 +19,11 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
 })
 
+test('server cwd-derived state stays inside its isolated home before imports', () => {
+  expect(process.cwd()).toBe(os.homedir())
+  expect(path.isAbsolute(process.cwd())).toBe(true)
+})
+
 test('home sentinel detects additions, changes and removals using metadata', () => {
   const home = temporary()
   const dir = path.join(home, '.claude')

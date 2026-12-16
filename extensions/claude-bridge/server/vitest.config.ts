@@ -22,7 +22,7 @@ export default defineConfig({
   },
   test: {
     fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
-    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
+    setupFiles: [fileURLToPath(new URL('./test-support/setup.mjs', import.meta.url))],
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.
     maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),

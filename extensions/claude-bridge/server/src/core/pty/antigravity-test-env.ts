@@ -9,7 +9,8 @@ import { AntigravityTranscript } from './antigravity-transcript'
 import { stopRecordedRelays } from '../../../test-support/fake-relays'
 
 const h = vi.hoisted(() => ({
-  root: '',
+  // Import-time MCP paths must already be absolute, before beforeEach runs.
+  root: process.env.USERPROFILE || process.env.HOME || '',
   port: 0,
   watches: [] as string[],
   apiErrors: vi.fn(async () => {}),
