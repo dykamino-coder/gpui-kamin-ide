@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect } from 'vitest'
@@ -27,8 +28,7 @@ export async function verifyWorkspaceIo(
       env: {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
-        HOME: home,
-        USERPROFILE: home,
+        ...homeEnvironment(home),
         GIT_CONFIG_NOSYSTEM: '1',
       },
     }).trim()

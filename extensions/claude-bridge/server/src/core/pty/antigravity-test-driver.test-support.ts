@@ -3,6 +3,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
 import { expect } from 'vitest'
+import { Hono } from 'hono'
+// Load the runtime while Vitest imports this fixture. A scenario's deadline
+// measures PTY and relay behavior, rather than a cold transform of the server.
+import { antigravityDriver } from './antigravity-launch'
+import * as gateway from './session-mcp-call'
+import * as core from './session-core'
+import { handleMcpRequest } from './mcp-http-handler'
+import { startMcpTaskDelivery } from './mcp-tasks'
+import { createHooksRoutes } from '../hooks/routes'
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
 
@@ -26,14 +35,10 @@ interface StartOptions {
  *  hooks reach through the relay. */
 async function bridgeServer() {
   if (servers.length) return
-  const { Hono } = await import('hono')
-  const { handleMcpRequest } = await import('./mcp-http-handler')
-  const { startMcpTaskDelivery } = await import('./mcp-tasks')
-  const core = await import('./session-core')
   startMcpTaskDelivery(() => [...core.sessions.values()])
   const app = new Hono()
   app.post('/mcp/:sessionId', handleMcpRequest)
-  app.route('/', (await import('../hooks/routes')).createHooksRoutes())
+  app.route('/', createHooksRoutes())
   const server = http.createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
@@ -53,9 +58,6 @@ async function bridgeServer() {
 }
 async function start(options: StartOptions = {}) {
   const { resume, deferred = false } = options
-  const { antigravityDriver } = await import('./antigravity-launch')
-  const gateway = await import('./session-mcp-call')
-  const core = await import('./session-core')
   await bridgeServer()
   const messages: Record<string, any>[] = []
   let session!: PtySession
