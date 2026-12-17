@@ -20,7 +20,7 @@ files and handler context it uses. What only the host can do (its tools, shells,
 hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
 events through `WindowPort` and `TabPort`. The package never imports an application.
 
-Every Bridge client uses it: the KaminIDE extension (`extension/src/main/ws/kaminide-tab.ts`),
+Every Bridge client uses it: the KaminIDE extension (through `packages/host/main/ws/kaminide-tab.ts`),
 the browser workspace host (`workspace/src/runtime.ts`, through the same
 connection manager), and the browser client of a workspace host
 (`browser-client/src/socket.ts`, published as `@kaminide/bridge-browser-client`

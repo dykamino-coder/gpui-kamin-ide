@@ -1,6 +1,6 @@
 import { taskWindow } from './task-window'
-import { parseTodos, todoCounts, type TodoItem } from '../../shared/todos'
-export type { TodoItem, TodoStatus } from '../../shared/todos'
+import { parseTodos, todoCounts, type TodoItem } from '@kamin/bridge-contracts/todo-view'
+export type { TodoItem, TodoStatus } from '@kamin/bridge-contracts/todo-view'
 
 export interface TodoSnapshot {
   items: TodoItem[]

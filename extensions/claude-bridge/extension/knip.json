@@ -9,7 +9,7 @@
   ],
   "project": ["src/**/*.{ts,mts}", "bench/**/*.{ts,mjs}", "acceptance/**/*.ts"],
   "paths": {
-    "@kaminide/host-compat": ["./src/shim/host-compat.ts"]
+    "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"]
   },
   "ignoreExportsUsedInFile": true,
   "tags": ["-lintignore"],

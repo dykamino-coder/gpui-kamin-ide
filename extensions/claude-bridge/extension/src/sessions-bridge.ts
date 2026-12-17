@@ -1,22 +1,22 @@
 // Bind native sessions to Bridge conversations and mirror the active chat's title and settings.
 import { SessionIndicators } from './session-indicators'
 import { sessionMenu } from './session-menu'
-import type { SessionMenuResult } from '../../webview/shared/session-menu'
+import type { SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import * as kaminide from 'kaminide'
 import type { KaminSession } from 'kaminide'
 import type { BridgeHost } from './bridge-host'
 import type * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
 import { deleteNativeSession } from './delete-native-session'
-import { setSessionActivateHandler } from './session-activation'
-import { getDisplayedTab, onDisplayedTabChange } from './displayed-tab'
+import { setSessionActivateHandler } from '@kamin/bridge-host/session-activation'
+import { getDisplayedTab, onDisplayedTabChange } from '@kamin/bridge-host/displayed-tab'
 import { agentForNewChat, bridgeMetaFor, readBridgeMeta, type AgentChoice, type BridgeMeta } from './agent-session'
-import { isAgentEngine } from './shared/types'
+import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
-import type { NativeDrafts } from './main/ipc/drafts'
-import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from './session-record'
-import { catchUp, resyncParts } from './catch-up'
+import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
+import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host/session-record'
+import { catchUp, resyncParts } from '@kamin/bridge-host/catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
 // in the background, and how many at most. The delay keeps the boot bandwidth
@@ -274,7 +274,7 @@ export class SessionsBridge {
     const tab = this.host.getTabManager().getTab(tabId)
     if (!tab || tab.connection.isIdentityHeld()) return
     if (kaminId) void kaminide.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } })
-    this.host.cmdRegenerateTitle(tabId)
+    this.host.regenerateTitle(tabId)
   }
   /** From the native session context menu (host renderer → command). */
   regenerateTitleByKamin(kaminId: string): void {

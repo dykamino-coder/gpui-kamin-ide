@@ -1,7 +1,7 @@
 import * as kaminide from 'kaminide'
 import type { BridgeHost } from './bridge-host'
 import { readBridgeMeta } from './agent-session'
-import { deleteConversationWithTabs } from './main/conversation-delete'
+import { deleteConversationWithTabs } from '@kamin/bridge-host/main/conversation-delete'
 
 /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
  *  conversation on the Bridge server FIRST, by the client's token and with

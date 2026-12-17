@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { availableParallelism } from 'node:os'
 import { expect } from 'vitest'
-import { ripgrepArgs, grepOptions } from '../grep-tool'
-import { globQuery, ripgrepListArgs } from '../glob-tool'
-import { localGrep } from './local-grep'
-import { localGlobFiles } from './local-glob'
+import { ripgrepArgs, grepOptions } from '@kamin/bridge-host/main/mcp/tools/grep-tool'
+import { globQuery, ripgrepListArgs } from '@kamin/bridge-host/main/mcp/tools/glob-tool'
+import { localGrep } from '@kamin/bridge-host/main/mcp/tools/local-search/local-grep'
+import { localGlobFiles } from '@kamin/bridge-host/main/mcp/tools/local-search/local-glob'
 
 const VCS = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
 const unlimited = () => ({ entries: 1e9, bytes: 1e12, deadline: Infinity })

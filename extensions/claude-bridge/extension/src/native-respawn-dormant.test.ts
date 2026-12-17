@@ -21,7 +21,7 @@ vi.mock('fs', () => ({
     appendFileSync: () => undefined,
   },
 }))
-vi.mock('./main/ws/kaminide-tab', () => ({
+vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     connect = vi.fn()
@@ -33,13 +33,13 @@ vi.mock('./main/ws/kaminide-tab', () => ({
     getEngine = () => 'claude' as const
   },
 }))
-vi.mock('./main/sync/sync-client', () => ({
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({
   syncUserData: vi.fn(),
   syncProjectData: vi.fn(),
   resetSyncTimers: vi.fn(),
 }))
 import { NativeRespawnState } from './native-respawn-state'
-import { TabManager } from './main/tab-manager'
+import { TabManager } from '@kamin/bridge-host/main/tab-manager'
 
 afterEach(() => {
   delete process.env.KAMIN_EXTHOST_GENERATION

@@ -1,5 +1,5 @@
-import { withPathAccess, withRenameAccess } from '../../server/src/shared/file-access.js'
-import { READ_FLAGS, readAtMost, sameRevision, writeRange } from '../../server/src/shared/bounded-file.js'
+import { withPathAccess, withRenameAccess } from '@kamin/bridge-host/file-access'
+import { READ_FLAGS, readAtMost, sameRevision, writeRange } from '@kamin/bridge-host/bounded-file'
 import { constants, stat as statEntry } from 'node:fs'
 import { mkdir, open, opendir, rename, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'

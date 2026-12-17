@@ -8,9 +8,9 @@ import { fakeSockets } from '../../../../packages/client/test/fake-socket'
 import { manager } from './connection-test-manager'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-vi.mock('../mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
 
 const A = '00000000-0000-4000-8000-00000000000a'
 const B = '00000000-0000-4000-8000-00000000000b'
