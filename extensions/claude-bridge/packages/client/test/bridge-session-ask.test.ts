@@ -33,6 +33,56 @@ it('an ask() whose signal is already aborted sends nothing', async () => {
   chat.close()
 })
 
+const assistant = (id: string, text: string) => ({ type: 'assistant', uuid: `u-${id}`, message: { id, role: 'assistant', content: [{ type: 'text', text }] } })
+const activity = (sessionId: string, isWorking: boolean) => ({ type: 'session:activity', sessionId, isWorking })
+const conversationId = (sessionId: string, id: string, revision = 1) => ({ type: 'session:conversation-id', sessionId, conversationId: id, revision })
+
+it('an ask() of a conversation the session left fails with `changed`, never with the next one\'s reply', async () => {
+  const { chat, server } = session()
+  server(conversationId('s1', 'c1'))
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  const answer = code(chat.ask('question', { id: 'q1' }))
+  server({ type: 'session:submission', id: 'q1', state: 'read', text: 'question' })
+  server(activity('s1', true))
+  chat.conversation.startNew()
+  server({ type: 'session:created', sessionId: 's2' })
+  server(conversationId('s2', 'c2'))
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  server(activity('s2', true))
+  server({ type: 'jsonl:entries', entries: [assistant('b1', 'an answer in c2')] })
+  server(activity('s2', false))
+  expect(await answer).toBe('changed')
+  chat.close()
+})
+
+it('an ask() survives the first naming of a new conversation and a reconnect to the same one', async () => {
+  const { chat, net, server } = session()
+  const answer = chat.ask('question', { id: 'q1' })
+  server({ type: 'session:submission', id: 'q1', state: 'read', text: 'question' })
+  server(activity('s1', true))
+  server(conversationId('s1', 'c1')) // the first id of a new conversation
+  net.latest().drop()
+  await vi.advanceTimersByTimeAsync(1000)
+  net.latest().open()
+  expect(net.latest().sent[0]).toMatchObject({ type: 'session:resume', conversationId: 'c1' })
+  server({ type: 'session:created', sessionId: 's1' })
+  server(conversationId('s1', 'c1', 2))
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  server({ type: 'jsonl:entries', entries: [assistant('a1', 'the answer')] })
+  server(activity('s1', false))
+  await expect(answer).resolves.toMatchObject({ text: 'the answer', conversationId: 'c1' })
+  chat.close()
+})
+
+it('a local answer names the conversation the session is bound to', async () => {
+  const { chat, server } = session()
+  server(conversationId('s1', 'c1'))
+  const answer = chat.ask('/cost', { id: 'q1' })
+  server({ type: 'session:submission', id: 'q1', state: 'read', text: '/cost', localResponse: 'Total cost: $0' })
+  await expect(answer).resolves.toMatchObject({ text: 'Total cost: $0', conversationId: 'c1', final: true })
+  chat.close()
+})
+
 it('an ask() after close() fails with `closed` and sends nothing', async () => {
   const { chat, submitted } = session()
   const receipts: unknown[] = []

@@ -20,7 +20,7 @@ import { closedState, failedState, heldState, INVALID_TOKEN_NOTICE, NOT_FOUND_NO
 import { SessionHistory, type SessionHistoryView } from './session-history.js'
 import { untilAnswer, untilReady } from './session-waits.js'
 import { SessionToolCalls } from './tool-calls.js'
-import { describe, newId } from './util.js'
+import { Channel, describe, newId } from './util.js'
 import { Lifetime, type WaitOptions } from './wait.js'
 
 export class BridgeSession extends SessionEvents {
@@ -40,6 +40,9 @@ export class BridgeSession extends SessionEvents {
   private readonly bond: SessionConversation
   protected readonly replies: SessionReplies
   private readonly target: FrameTarget
+  /** The session left its conversation: the user chose a new one, or the server
+   *  moved the session to another. Waits of the old conversation end here. */
+  private readonly leaves = new Channel<void>(this.fault)
 
   constructor(private readonly options: BridgeSessionOptions) {
     super()
@@ -102,8 +105,18 @@ export class BridgeSession extends SessionEvents {
    *  stops only the wait; the engine still answers it (escape() stops the turn). */
   ask(text: string, options: WaitOptions & { id?: string } = {}): Promise<AssistantReply> {
     const id = options.id ?? newId()
-    const send = () => void this.submit(text, { id })
-    return untilAnswer(id, { onReceipt: this.onReceipt.bind(this), replies: this.replies, send }, this.life, options)
+    return untilAnswer(
+      id,
+      {
+        onReceipt: this.onReceipt.bind(this),
+        onLeave: (listener) => this.leaves.on(listener),
+        replies: this.replies,
+        conversationId: () => this.conversation.id,
+        send: () => void this.submit(text, { id }),
+      },
+      this.life,
+      options,
+    )
   }
 
   /** Send one message. Returns its id, or null when it was returned at once:
@@ -214,10 +227,13 @@ export class BridgeSession extends SessionEvents {
       closeChoice: () => {},
       leavingConversation: () => {
         this.leaving = true
+        this.leaves.emit()
       },
       conversationReset: (kind) => { // the old history and replies go at once
         this.replies.reset()
         if (kind !== 'not-found') this.pager.reset()
+        // 'started-new' confirms the leave the user chose (announced above).
+        if (kind === 'changed') this.leaves.emit()
       },
       adopted: () => {},
       detached: () => {},

@@ -27,16 +27,25 @@ export function untilReady(
   })
 }
 
+/** What an answer wait listens to: receipts, replies, and the session leaving
+ *  its conversation (the user chose a new one, or the server moved the session
+ *  to another). `send` sends the message. */
+export interface AnswerEvents {
+  onReceipt(listener: (update: SubmissionUpdate) => void): Unsubscribe
+  onLeave(listener: () => void): Unsubscribe
+  replies: SessionReplies
+  conversationId(): string | null
+  send(): void
+}
+
 /** The answer to the message `id`: the last committed assistant reply of the
  *  turn that took it: replies after the engine read the message, until no turn
- *  runs. A message returned before that fails with `returned`. `send` sends the
- *  message: called once the wait listens, never for a wait that ended first. */
-export function untilAnswer(
-  id: string,
-  events: { onReceipt(listener: (update: SubmissionUpdate) => void): Unsubscribe; replies: SessionReplies; send(): void },
-  life: Lifetime,
-  options: WaitOptions,
-): Promise<AssistantReply> {
+ *  runs. A message returned before that fails with `returned`; leaving the
+ *  conversation fails it with `changed` (the next conversation's reply is not
+ *  its answer). The first naming of a new conversation and a reconnect to the
+ *  same one are not a change. `send` is called once the wait listens, never for
+ *  a wait that ended first. */
+export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, options: WaitOptions): Promise<AssistantReply> {
   return wait('answer', life, options, ASK_WAIT_MS, (resolve, fail) => {
     let taken = false
     let answer: AssistantReply | null = null
@@ -49,8 +58,8 @@ export function untilAnswer(
       if (update.rejected || update.state === 'cancelled') {
         fail(new SessionError('returned', update.warning ?? 'The message was returned'))
       } else if (update.localResponse !== undefined) {
-        const { conversationId } = answer ?? { conversationId: null }
-        resolve({ messageId: id, text: update.localResponse, thinking: '', final: true, replayed: false, conversationId })
+        // The server answered the command itself: in the conversation it was sent in.
+        resolve({ messageId: id, text: update.localResponse, thinking: '', final: true, replayed: false, conversationId: events.conversationId() })
       } else {
         taken = true
       }
@@ -61,11 +70,13 @@ export function untilAnswer(
       finish()
     })
     const offTurn = events.replies.onTurn(finish)
+    const offLeave = events.onLeave(() => fail(new SessionError('changed', 'The session left the conversation before the answer came')))
     events.send()
     return () => {
       offReceipt()
       offReply()
       offTurn()
+      offLeave()
     }
   })
 }
