@@ -1,7 +1,7 @@
 // Live system + per-process resource sampling for the dashboard.
 //
 // - System CPU% is an aggregate over `os.cpus()` idle/total deltas between two
-//   background samples (a single-shot read has no delta → 0). RAM% is host
+//   requested samples (a single-shot read has no delta → 0). RAM% is host
 //   free/total (in a container this reflects the host, which is what "server
 //   load" means for this dashboard).
 // - Per-session CPU%/RSS walks the PROCESS TREE rooted at the session's PTY pid

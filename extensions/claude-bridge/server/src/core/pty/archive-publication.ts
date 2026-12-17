@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Stats } from 'node:fs'
 import type { ArchiveMeta } from './transcript-archive'
+import { copyBounded } from '../utils/bounded-copy'
 
 const MAX_VERSIONS = 3
 
@@ -45,7 +46,8 @@ export async function publishTranscript(
   const metadata = path.join(dir, 'meta.json')
   await fsp.mkdir(dir, { recursive: true })
   try {
-    await fsp.copyFile(live, tmp)
+    // The live file may shrink under the copy (a resume repair): utils/bounded-copy.md.
+    await copyBounded(live, tmp, { limit: before.size })
     const after = await fsp.stat(live)
     if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ino !== before.ino) {
       await fsp.unlink(tmp)
