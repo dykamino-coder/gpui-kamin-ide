@@ -8,14 +8,20 @@ import { Hono } from 'hono'
 // simulated server restart. Initial loading happens outside scenario watchdogs.
 async function loadRuntime() {
   const [driver, gateway, core, http, tasks, hooks, input] = await Promise.all([
-    import('./antigravity-launch'), import('./session-mcp-call'), import('./session-core'),
-    import('./mcp-http-handler'), import('./mcp-tasks'), import('../hooks/routes'),
+    import('./antigravity-launch'),
+    import('./session-mcp-call'),
+    import('./session-core'),
+    import('./mcp-http-handler'),
+    import('./mcp-tasks'),
+    import('../hooks/routes'),
     import('./session-input-coordinator'),
   ])
   return { driver, gateway, core, http, tasks, hooks, input }
 }
 let runtime = await loadRuntime()
-export async function reloadRuntime() { runtime = await loadRuntime() }
+export async function reloadRuntime() {
+  runtime = await loadRuntime()
+}
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
 
@@ -73,9 +79,12 @@ async function start(options: StartOptions = {}) {
       messages.push(message)
       if (message.type === 'mcp:call')
         queueMicrotask(() => {
-          if (message.input.file_path === 'denied.txt') runtime.gateway.handleMcpDenied(message.requestId, 'Denied on client')
+          if (message.input.file_path === 'denied.txt')
+            runtime.gateway.handleMcpDenied(message.requestId, 'Denied on client')
           else
-            runtime.gateway.handleMcpResponse(message.requestId, { content: [{ type: 'text', text: 'Client file content' }] })
+            runtime.gateway.handleMcpResponse(message.requestId, {
+              content: [{ type: 'text', text: 'Client file content' }],
+            })
         })
     },
   }

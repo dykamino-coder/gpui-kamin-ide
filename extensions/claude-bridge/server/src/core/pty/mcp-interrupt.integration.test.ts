@@ -146,7 +146,8 @@ beforeAll(async () => {
   } as unknown as PtySession
   mock.sessions = [session]
   host = createInterruptHost(tasks, calls, session, (command, shell, timeout, flags, env, signal, output) =>
-    runForegroundCommand(command, shell, timeout, flags, { ...env, ...treeEnv() }, signal, output))
+    runForegroundCommand(command, shell, timeout, flags, { ...env, ...treeEnv() }, signal, output),
+  )
   mock.send.mockImplementation((_ws: unknown, frame: Frame) => host.onFrame(frame))
   mock.call.mockImplementation((_id: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal) =>
     calls.sendMcpCall(session, tool, input, signal),

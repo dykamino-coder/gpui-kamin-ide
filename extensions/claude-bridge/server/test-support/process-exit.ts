@@ -7,13 +7,22 @@ import { createInterface } from 'node:readline'
  * for every cancellation. Readiness means all handles are open before the kill;
  * PID reuse therefore cannot satisfy an exit assertion. */
 export function createProcessExitObserver() {
-  if (process.platform !== 'win32') return {
-    observe: async (pids: number[]) => ({ exited: (async () => {
-      for (const pid of pids) while (await running(pid)) await setImmediate()
-    })() }),
-    close: async () => {},
-  }
-  const watcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+  if (process.platform !== 'win32')
+    return {
+      observe: async (pids: number[]) => ({
+        exited: (async () => {
+          for (const pid of pids) while (await running(pid)) await setImmediate()
+        })(),
+      }),
+      close: async () => {},
+    }
+  const watcher = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `
     $ErrorActionPreference='Stop'
     while($null -ne ($line=[Console]::ReadLine())) {
       $ids=$line.Split(','); $targets=@()
@@ -24,20 +33,34 @@ export function createProcessExitObserver() {
         [Console]::Out.WriteLine('exited')
       } finally {foreach($target in $targets){$target.Dispose()}}
     }
-  `], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  `,
+    ],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
+  )
   const closed = Promise.withResolvers<void>()
   void closed.promise.catch(() => {})
   let stderr = ''
-  let pending: { ready: ReturnType<typeof Promise.withResolvers<void>>; exited: ReturnType<typeof Promise.withResolvers<void>> } | undefined
+  let pending:
+    | { ready: ReturnType<typeof Promise.withResolvers<void>>; exited: ReturnType<typeof Promise.withResolvers<void>> }
+    | undefined
   const lines = createInterface({ input: watcher.stdout })
-  lines.on('line', line => {
+  lines.on('line', (line) => {
     if (line === 'ready') pending?.ready.resolve()
-    if (line === 'exited') { pending?.exited.resolve(); pending = undefined }
+    if (line === 'exited') {
+      pending?.exited.resolve()
+      pending = undefined
+    }
   })
-  watcher.stderr.on('data', chunk => { stderr += String(chunk) })
-  const fail = (error: Error) => { pending?.ready.reject(error); pending?.exited.reject(error); closed.reject(error) }
+  watcher.stderr.on('data', (chunk) => {
+    stderr += String(chunk)
+  })
+  const fail = (error: Error) => {
+    pending?.ready.reject(error)
+    pending?.exited.reject(error)
+    closed.reject(error)
+  }
   watcher.once('error', fail)
-  watcher.once('close', code => {
+  watcher.once('close', (code) => {
     lines.close()
     if (code === 0 && !pending) closed.resolve()
     else fail(new Error(`Process observer exited ${code}: ${stderr}`))
@@ -52,7 +75,10 @@ export function createProcessExitObserver() {
       await group.ready.promise
       return { exited: group.exited.promise }
     },
-    close: async () => { watcher.stdin.end(); await closed.promise },
+    close: async () => {
+      watcher.stdin.end()
+      await closed.promise
+    },
   }
 }
 
