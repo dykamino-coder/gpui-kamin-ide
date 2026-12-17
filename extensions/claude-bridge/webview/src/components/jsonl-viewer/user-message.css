@@ -7,6 +7,15 @@
   margin-bottom: 8px;
 }
 .user-message .msg-actions { order: -1; margin: 0; }
+.user-attachment-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-panel-border, var(--border-color));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--vscode-input-background, var(--bg-base));
+  overflow-wrap: anywhere;
+}
 .user-bubble {
   box-sizing: border-box;
   width: fit-content;

@@ -9,6 +9,7 @@
 
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { withoutPasteWrapper } from '@kamin/bridge-submissions'
 import { isMainChatUserEntry, userText } from '../../shared/transcript-roles'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'
@@ -140,13 +141,12 @@ export function carrySessionTitle(
 }
 
 function stripNoise(text: string): string {
-  return text
+  return withoutPasteWrapper(text)
     .replace(/<bridge_session_context>[\s\S]*?<\/bridge_session_context>/g, ' ')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/\s+/g, ' ')
     .trim()
 }
 
