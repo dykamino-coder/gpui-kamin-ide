@@ -4,9 +4,15 @@ import { expect } from 'vitest'
 
 /** Only children whose PID the fixture recorded in its unique home. */
 export async function stopRecordedRelays(root: string) {
-  const ledgers = fs
-    .readdirSync(root, { recursive: true })
-    .filter((name) => /^fake-relay-\d+\.pid$/.test(path.basename(String(name))))
+  let ledgers: string[]
+  try {
+    ledgers = fs
+      .readdirSync(root, { recursive: true })
+      .filter((name) => /^fake-relay-\d+\.pid$/.test(path.basename(String(name))))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
   for (const name of ledgers) {
     // writeFileSync exposes an empty file before its write completes. The
     // filename already records the PID, even if teardown interrupts the writer.
