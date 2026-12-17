@@ -108,6 +108,11 @@ import {
   forgetSessionHooks,
 } from '../hooks/session-end'
 import { registeredTimers } from '../utils/registered-timers'
+import {
+  assertConversationAvailable,
+  sessionConversationIds,
+  withConversationOwner,
+} from './session-conversation-owner'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
 // Re-export the per-session MCP-call helpers so callers that historically
@@ -195,16 +200,23 @@ export async function createSession(
   let registered: PtySession | undefined
   // The opening mark is held from here: a refused admission takes it back too.
   try {
-    release = admission.reserve(tokenId, replacing)
-    // Over the running-CLI bound: the least recently used idle chat sleeps
-    // first. Only for an admitted start: a refused one costs nobody their CLI.
-    if (!config.isSubAgent) makeRoomForOneMore()
+    assertConversationAvailable(
+      sessions.values(),
+      tokenId,
+      [config.resumeConversationId, config.conversation?.id].filter((id): id is string => !!id),
+      replacing ? predecessor : undefined,
+    )
     signal?.throwIfAborted()
     return await createAdmittedSession(
       ws,
       userName,
       tokenId,
       config,
+      () => {
+        release = admission.reserve(tokenId, replacing)
+        // Only the conversation's owner reserves capacity or evicts an idle CLI.
+        if (!config.isSubAgent) makeRoomForOneMore()
+      },
       (session) => {
         registered = session
         release?.()
@@ -241,6 +253,7 @@ async function createAdmittedSession(
   userName: string,
   tokenId: string,
   config: SessionConfig,
+  admit: () => void,
   registered: (session: PtySession) => void,
   signal?: AbortSignal,
   opening?: SessionOpening,
@@ -354,97 +367,127 @@ async function createAdmittedSession(
     config.effort = undefined
   }
   config.engine = engine
-  // The opening shows the chat now: its history comes from the file the
-  // session's watcher will tail, while preparation and the engine start go on.
-  if (opening && !config.segmentStart) {
-    opening.placed({
-      sessionId,
-      conversationId: manifest?.id ?? resumeId,
-      engine,
-      nativeTranscript: current ? nativeTranscriptPath(current) : null,
-      transcript: manifest
-        ? unifiedLogPath({ id: manifest.id, dir: manifest.dir })
-        : resumeId
-          ? transcriptPathOf(settingsDir, resumeId)
-          : null,
-      conversation: !!manifest,
-      resumeNotFound,
-    })
-  }
-  if (manifest && current) {
-    let segment = current
-    if (!engineEnabled(segment.engine)) throw new EngineDisabledError(segment.engine)
-    config.conversation = { id: manifest.id, dir: manifest.dir }
-    // The segment's engine readies its native transcript; one that is gone
-    // continues in a new session that gets the whole conversation.
-    // Through the session's write queue: a write into it never meets the repair.
-    const continuationDriver = withWorkspaceAttachments(
-      engineDriver(segment.engine),
-      preparationWorkspaceAttachments(ws),
-    )
-    const prepare = continuationDriver.prepareSegmentResume
-    const ready = (nativeId: string) =>
-      nativeSerialized({ engine: segment.engine, nativeId }, () => prepare!(segment, config))
-    if (segment.nativeId && prepare && !(await ready(segment.nativeId))) segment = await restartSegmentFresh(manifest)
-    await retryNativeDelivery(manifest, continuationDriver.continuation)
-    settingsDir = segment.settingsDir
-    fs.mkdirSync(settingsDir, { recursive: true })
-    config.resumeConversationId = segment.nativeId ?? undefined
-    if (!segment.nativeId && !config.model && segment.model) config.model = segment.model
-    resumeNotFound = false
-    settingsDirSource = 'reuse'
-  }
-
-  if (!engineEnabled(engine)) throw new EngineDisabledError(engine)
-  const driver = engineDriver(engine)
-  // An engine without native resume is never handed a native id to continue:
-  // an empty chat under the old id would look like a lost conversation.
-  if (config.resumeConversationId && driver.resume === 'unsupported') throw new EngineResumeUnsupportedError(engine)
-  if (config.resumeConversationId && !manifest)
-    await driver.prepareNativeResume?.(settingsDir, config.resumeConversationId)
-  // The id the chain led to may be one a deletion is removing.
-  if (config.resumeConversationId && deletingConversations.has(conversationKey(tokenId, config.resumeConversationId)))
-    throw new Error(CONVERSATION_BEING_DELETED)
-  // A Codex/Antigravity CLI reads its hooks at start: they are on the server
-  // only once the client's upload finished.
-  if (opening) await opening.ready()
-  signal?.throwIfAborted()
-
-  return driver.launch({
-    ws,
-    userName,
+  return withConversationOwner(
+    () => sessions.values(),
     tokenId,
-    config,
-    sessionId,
-    settingsDir,
-    settingsDirSource,
-    // Every branch above that adopts an existing folder (found, reused, a
-    // segment's) has it on disk by now; a new session's folder does not exist yet.
-    ownsSettingsDir: !fs.existsSync(settingsDir),
-    requestedResumeId,
-    resumeNotFound,
-    manifest,
+    [
+      resumeNotFound ? undefined : requestedResumeId,
+      resumeId,
+      manifest?.id,
+      current?.nativeId ?? undefined,
+      config.conversation?.id,
+    ],
+    config.replaces,
     signal,
-    host: {
-      register: (session) => {
-        // The core names the engine; a switched chat's identity takes over the one it replaces.
-        session.engine = driver.id
-        if (config.replaces) continueConversationIdentity(session, config.replaces)
-        sessions.set(session.id, session)
-        startMcpTaskDelivery(() => [...sessions.values()])
-        registered(session)
-        flushHookNotices(session)
-        // A new session of a known conversation (its CLI was killed or
-        // restarted) keeps the conversation's title until a newer one comes.
-        const title = recallConversationTitle(session, [requestedResumeId, config.resumeConversationId])
-        if (title) publishSessionTitle(session, title.title, title.source)
-      },
-      finalizeExit: (id, exitCode) => finalizeSessionTeardown(id, 'pty-exit', exitCode),
-      recordCompactLink,
-      followCompactLinks,
-      cleanupSessionDir,
+    async () => {
+      admit()
+      // The opening shows the chat now: its history comes from the file the
+      // session's watcher will tail, while preparation and the engine start go on.
+      if (opening && !config.segmentStart) {
+        opening.placed({
+          sessionId,
+          conversationId: manifest?.id ?? resumeId,
+          engine,
+          nativeTranscript: current ? nativeTranscriptPath(current) : null,
+          transcript: manifest
+            ? unifiedLogPath({ id: manifest.id, dir: manifest.dir })
+            : resumeId
+              ? transcriptPathOf(settingsDir, resumeId)
+              : null,
+          conversation: !!manifest,
+          resumeNotFound,
+        })
+      }
+      if (manifest && current) {
+        let segment = current
+        if (!engineEnabled(segment.engine)) throw new EngineDisabledError(segment.engine)
+        config.conversation = { id: manifest.id, dir: manifest.dir }
+        // The segment's engine readies its native transcript; one that is gone
+        // continues in a new session that gets the whole conversation.
+        // Through the session's write queue: a write into it never meets the repair.
+        const continuationDriver = withWorkspaceAttachments(
+          engineDriver(segment.engine),
+          preparationWorkspaceAttachments(ws),
+        )
+        const prepare = continuationDriver.prepareSegmentResume
+        const ready = (nativeId: string) =>
+          nativeSerialized({ engine: segment.engine, nativeId }, () => prepare!(segment, config))
+        if (segment.nativeId && prepare && !(await ready(segment.nativeId)))
+          segment = await restartSegmentFresh(manifest)
+        await retryNativeDelivery(manifest, continuationDriver.continuation)
+        settingsDir = segment.settingsDir
+        fs.mkdirSync(settingsDir, { recursive: true })
+        config.resumeConversationId = segment.nativeId ?? undefined
+        if (!segment.nativeId && !config.model && segment.model) config.model = segment.model
+        resumeNotFound = false
+        settingsDirSource = 'reuse'
+      }
+
+      if (!engineEnabled(engine)) throw new EngineDisabledError(engine)
+      const driver = engineDriver(engine)
+      // An engine without native resume is never handed a native id to continue:
+      // an empty chat under the old id would look like a lost conversation.
+      if (config.resumeConversationId && driver.resume === 'unsupported') throw new EngineResumeUnsupportedError(engine)
+      if (config.resumeConversationId && !manifest)
+        await driver.prepareNativeResume?.(settingsDir, config.resumeConversationId)
+      // The id the chain led to may be one a deletion is removing.
+      if (
+        config.resumeConversationId &&
+        deletingConversations.has(conversationKey(tokenId, config.resumeConversationId))
+      )
+        throw new Error(CONVERSATION_BEING_DELETED)
+      // A Codex/Antigravity CLI reads its hooks at start: they are on the server
+      // only once the client's upload finished.
+      if (opening) await opening.ready()
+      signal?.throwIfAborted()
+
+      return driver.launch({
+        ws,
+        userName,
+        tokenId,
+        config,
+        sessionId,
+        settingsDir,
+        settingsDirSource,
+        // Every branch above that adopts an existing folder (found, reused, a
+        // segment's) has it on disk by now; a new session's folder does not exist yet.
+        ownsSettingsDir: !fs.existsSync(settingsDir),
+        requestedResumeId,
+        resumeNotFound,
+        manifest,
+        signal,
+        host: {
+          register: (session) => {
+            // The core names the engine; a switched chat's identity takes over the one it replaces.
+            session.engine = driver.id
+            if (config.replaces) continueConversationIdentity(session, config.replaces)
+            session.conversationAliases = [
+              ...new Set(
+                [
+                  ...(session.conversationAliases ?? []),
+                  ...(resumeNotFound ? [] : [requestedResumeId]),
+                  config.resumeConversationId,
+                  config.conversation?.id,
+                ].filter((id): id is string => !!id),
+              ),
+            ]
+            sessions.set(session.id, session)
+            startMcpTaskDelivery(() => [...sessions.values()])
+            registered(session)
+            flushHookNotices(session)
+            // A new session of a known conversation (its CLI was killed or
+            // restarted) keeps the conversation's title until a newer one comes.
+            const title = recallConversationTitle(session, [requestedResumeId, config.resumeConversationId])
+            if (title) publishSessionTitle(session, title.title, title.source)
+          },
+          finalizeExit: (id, exitCode) => finalizeSessionTeardown(id, 'pty-exit', exitCode),
+          recordCompactLink,
+          followCompactLinks,
+          cleanupSessionDir,
+        },
+      })
     },
-  })
+  )
 }
 
 /** Engine of the transcript a resume continues; null when there is none. A
@@ -543,7 +586,7 @@ export function findSessionByConversation(tokenId: string, conversationId: strin
     // Матч и по ПРЕЖНИМ id (авто-compact сменил файл, клиент мог перезапуститься
     // со старым id из metadata — живую сессию нельзя терять: холодный резюм
     // старого id воскрешал скомпакченный файл, «откат чата»).
-    if (s.cliConversationId === conversationId || s.conversationAliases?.includes(conversationId)) return s
+    if (sessionConversationIds(s).includes(conversationId)) return s
   }
   return undefined
 }
