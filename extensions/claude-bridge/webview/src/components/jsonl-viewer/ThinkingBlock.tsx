@@ -21,10 +21,13 @@ export function thoughtLabel(durationMs?: number): string {
  *  have arrived yet, so it draws nothing. `redacted_thinking` keeps its own
  *  compact fallback in ContentBlocks. */
 export function ThinkingBlock(
-  { thinking, isStreaming, durationMs, expanded }: { thinking: string; isStreaming?: boolean; durationMs?: number; expanded?: boolean },
+  { thinking, isStreaming, durationMs, expanded, stepExpansion }: {
+    thinking: string; isStreaming?: boolean; durationMs?: number; expanded?: boolean
+    stepExpansion?: { expanded: boolean; onToggle: (open: boolean) => void }
+  },
 ): JSX.Element | null {
   const tabId = activeTabId.value
-  const open = (tabId ? thinkingExpandedByTab.value.get(tabId) : undefined) ?? expanded
+  const open = stepExpansion?.expanded ?? (tabId ? thinkingExpandedByTab.value.get(tabId) : undefined) ?? expanded
   if (!thinking || !thinking.trim()) {
     if (isStreaming) return null
     const label = thoughtLabel(durationMs)
@@ -36,7 +39,10 @@ export function ThinkingBlock(
     )
   }
   return (
-    <details class="block-thinking thinking-fold" open={open}>
+    <details class="block-thinking thinking-fold" open={open} onToggle={event => {
+      const next = event.currentTarget.open
+      if (stepExpansion && next !== open) stepExpansion.onToggle(next)
+    }}>
       <summary class="thinking-summary" title="Show or hide the model's thinking">
         <i class="fas fa-brain thinking-mark" role="img" aria-label="Thinking" />
         <span class="thinking-note">{isStreaming ? 'thinking…' : thoughtLabel(durationMs)}</span>
