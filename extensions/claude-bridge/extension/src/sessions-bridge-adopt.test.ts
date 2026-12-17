@@ -68,15 +68,17 @@ vi.mock('./main/ws/connection-manager', () => ({
 vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 import * as kaminide from 'kaminide'
 import { ipcMain } from '@kaminide/host-compat'
-import { ConnectionManager } from './main/ws/connection-manager'
 import { activateSessionForTab } from './session-activation'
 import { TabManager } from './main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 let bridge: SessionsBridge
+let current: TabManager
+const bridgeHooks = () => current.hooks
 function host() {
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
+  current = tm
   const h = { getTabManager: () => tm, getConfigStore: () => ({ get: () => cfg, getDefaultEngine: () => 'claude' }) }
   bridge = new SessionsBridge(h as unknown as BridgeHost, vi.fn())
   bridge.install()
@@ -99,31 +101,31 @@ it('coalesces native status broadcasts and gives hooks precedence over spinner n
   const id = host().getActiveTabId()!
   const update = vi.mocked(kaminide.sessions.updateSession)
   update.mockClear()
-  ConnectionManager.onStatus!(id, 'connected')
-  ConnectionManager.onActivity!(id, true, true)
-  ConnectionManager.onActivity!(id, false, false)
+  bridgeHooks().onStatus!(id, 'connected')
+  bridgeHooks().onActivity!(id, true, true)
+  bridgeHooks().onActivity!(id, false, false)
   await settle()
   expect(update).toHaveBeenCalledExactlyOnceWith('native-a', {
     metadata: { bridgeWorking: true, bridgeStatus: 'connected' },
   })
-  ConnectionManager.onStatus!(id, 'connected')
-  ConnectionManager.onActivity!(id, true, true)
+  bridgeHooks().onStatus!(id, 'connected')
+  bridgeHooks().onActivity!(id, true, true)
   await settle()
   expect(update).toHaveBeenCalledTimes(1)
 })
 
 it('forgets closed tab indicators, ignores late hooks and publishes to a new owner', async () => {
   const id = host().getActiveTabId()!
-  ConnectionManager.onStatus!(id, 'connected')
-  ConnectionManager.onActivity!(id, true, true)
+  bridgeHooks().onStatus!(id, 'connected')
+  bridgeHooks().onActivity!(id, true, true)
   await settle()
   bridge.noteTabClosed(id)
-  ConnectionManager.onActivity!(id, false, true)
+  bridgeHooks().onActivity!(id, false, true)
   const update = vi.mocked(kaminide.sessions.updateSession)
   ;(bridge as any).bind('native-b', id)
   update.mockClear()
-  ConnectionManager.onStatus!(id, 'connected')
-  ConnectionManager.onActivity!(id, true, false)
+  bridgeHooks().onStatus!(id, 'connected')
+  bridgeHooks().onActivity!(id, true, false)
   await settle()
   expect(update).toHaveBeenCalledExactlyOnceWith('native-b', {
     metadata: { bridgeWorking: true, bridgeStatus: 'connected' },
@@ -131,7 +133,7 @@ it('forgets closed tab indicators, ignores late hooks and publishes to a new own
 })
 
 it('detaches native listeners and drops queued adoptions on disposal', async () => {
-  const previous = ConnectionManager.onSessionTitle
+  const previous = bridgeHooks().onSessionTitle
   const tm = host()
   const id = tm.getActiveTabId()!
   tm.createTab({ ...cfg })
@@ -141,18 +143,18 @@ it('detaches native listeners and drops queued adoptions on disposal', async () 
   expect(activateSessionForTab(id)).toBe(false)
   expect(ipcMain.listenerCount('set-config')).toBe(0)
   expect(ipcMain.listenerCount('agent:new-session')).toBe(0)
-  expect(ConnectionManager.onSessionTitle).toBe(previous)
+  expect(bridgeHooks().onSessionTitle).toBe(previous)
   expect(tm.onTabCreated).toBeNull()
   expect(tm.onTabClosing).toBeNull()
 })
 
 it('clears working state on close even if a pending idle update never ran', async () => {
   const id = host().getActiveTabId()!
-  ConnectionManager.onStatus!(id, 'connected')
-  ConnectionManager.onActivity!(id, true, true)
+  bridgeHooks().onStatus!(id, 'connected')
+  bridgeHooks().onActivity!(id, true, true)
   await settle()
   expect(k.active.metadata.bridgeWorking).toBe(true)
-  ConnectionManager.onActivity!(id, false, true)
+  bridgeHooks().onActivity!(id, false, true)
   bridge.noteTabClosed(id)
   await settle()
   expect(k.active.metadata).toMatchObject({ bridgeWorking: false, bridgeStatus: 'disconnected' })
@@ -164,9 +166,9 @@ it('retries an unchanged indicator after a rejected native update', async () => 
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     update.mockRejectedValueOnce(new Error('busy'))
-    ConnectionManager.onStatus!(id, 'connected')
+    bridgeHooks().onStatus!(id, 'connected')
     await settle()
-    ConnectionManager.onStatus!(id, 'connected')
+    bridgeHooks().onStatus!(id, 'connected')
     await settle()
     expect(k.active.metadata.bridgeStatus).toBe('connected')
   } finally { warn.mockRestore() }

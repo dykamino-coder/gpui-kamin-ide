@@ -273,7 +273,7 @@ describe('account-wide limits (CLI has no rate_limits before its first response)
       const active = { id: 'active', ws: {} } as unknown as PtySession
       const other = path.join(tmp, 'other.json')
       fs.writeFileSync(other, JSON.stringify({ ...ctxOnly(3), rate_limits: PAYLOAD.rate_limits }))
-      readSessionStatus(active, other, { own: null, key: '' })
+      readSessionStatus(active, other, { own: null })
       const update = sent.find(
         (m) => m.sessionId === 'resumed' && (m.usage as { windows: unknown[] }).windows.length === 2,
       )

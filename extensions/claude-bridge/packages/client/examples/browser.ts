@@ -15,8 +15,8 @@ export interface ChatView {
   status(state: SessionState): void
   /** One message row: shown on send, updated by every receipt. */
   row(update: SubmissionUpdate): void
-  /** One line of the engine's answer stream (any server frame with text). */
-  frame(type: string): void
+  /** The engine's reply as it streams; `final` once it is committed. */
+  reply(messageId: string, text: string, final: boolean): void
 }
 
 export interface ChatOptions {
@@ -37,7 +37,7 @@ export function startChat(view: ChatView, options: ChatOptions): Chat {
   const session = new BridgeSession({ ...options, label: 'browser example' })
   session.onState((state) => view.status(state))
   session.onReceipt((update) => view.row(update))
-  session.onMessage((frame) => view.frame(frame.type))
+  session.onReply((reply) => !reply.replayed && view.reply(reply.messageId, reply.text, reply.final))
   session.connect()
   return {
     session,

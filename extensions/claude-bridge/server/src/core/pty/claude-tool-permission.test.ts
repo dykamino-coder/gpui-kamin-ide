@@ -17,6 +17,7 @@ vi.mock('./claude-permissions', () => ({
   isClaudeMode: () => true,
   launchedClaudeMode: () => undefined,
   noteClaudeModeSet: vi.fn(),
+  nativeClaudePermissions: vi.fn(),
 }))
 
 type Frame = { type: string; requestId?: string; toolName?: string; message?: string; permission?: unknown }

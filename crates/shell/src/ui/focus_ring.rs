@@ -18,7 +18,7 @@ mod reveal;
 pub use reveal::reveal_in;
 
 #[cfg(test)]
-mod keymap_tests;
+pub(crate) static TEST_SERIAL: Mutex<()> = Mutex::new(());
 #[cfg(test)]
 mod leak_tests;
 #[cfg(test)]

@@ -9,8 +9,7 @@ vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
 import { catchUp, type CatchUpHost } from '../../catch-up'
-import { ConnectionManager } from './connection-manager'
-import { manager } from './connection-test-manager'
+import { manager, tabHooks } from './connection-test-manager'
 
 describe('tab model', () => {
   it('stops at the newest live model even when older pages arrive afterwards', () => {
@@ -194,7 +193,7 @@ describe('collaboration receipts belong to an authenticated engine session', () 
 
   it('supports a registry without mode metadata and never submits on a reconnecting socket', () => {
     const { m, internal, frames, socket } = manager({ engine: 'codex' })
-    const previous = ConnectionManager.engines
+    const previous = tabHooks.engines
     try {
       internal.ws = socket
       internal.dispatchMessage({ type: 'agent:preferences', engines: [{ id: 'codex', name: 'ChatGPT' }] })
@@ -203,7 +202,7 @@ describe('collaboration receipts belong to an authenticated engine session', () 
       internal.setState({ status: 'connected', sessionId: 'chat' })
       m.changeCodexCollaboration('plan', 'chat')
       expect(frames.filter(f => f.type === 'session:codex-collaboration').map(f => f.mode)).toEqual(['default'])
-    } finally { ConnectionManager.engines = previous }
+    } finally { tabHooks.engines = previous }
   })
 })
 

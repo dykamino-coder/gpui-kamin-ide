@@ -56,6 +56,7 @@ function setup(opts: { answer?: Answer; connected?: boolean; openTab?: OpenTab }
   if (opts.openTab) tabs.set('tab-open', { conversationId: opts.openTab.conversationId })
   const closeTab = vi.fn((id: string) => void tabs.delete(id))
   const tm = {
+    hooks: {} as Record<string, unknown>,
     onTabClosing: undefined as any,
     onDidChangeTabs: () => () => {},
     getActiveTabId: () => null,

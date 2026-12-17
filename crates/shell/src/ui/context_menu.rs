@@ -62,14 +62,12 @@ pub fn session_menu(
         crate::probe::registry::bounds_of("session-menu").unwrap_or([0.0, 0.0, 0.0, 0.0]);
     let menu_w = if meas_w > 1.0 { meas_w } else { MENU_W };
     let est_h = if meas_h > 1.0 { meas_h } else { 260.0 };
-    let x = menu
-        .x
-        .min(viewport_w - menu_w - MENU_MARGIN)
-        .max(MENU_MARGIN);
-    let y = menu
-        .y
-        .min(viewport_h - est_h - MENU_MARGIN)
-        .max(MENU_MARGIN);
+    let [x, y] = crate::ui::popover::placement::place(
+        [menu.x, menu.y],
+        [menu_w, est_h],
+        [viewport_w, viewport_h],
+        MENU_MARGIN,
+    );
 
     let mut col = div()
         .absolute()

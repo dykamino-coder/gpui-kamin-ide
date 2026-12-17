@@ -44,12 +44,12 @@ pub(super) fn tool_tab_menu(
     // `side: "bottom"` → меню центрируется по курсору `left = x − w/2`
     // (`ActivityContextMenu.tsx:100-105` + `clamp-popup.ts:100`);
     // у нас левый край стоял НА курсоре — расхождение до 90px
-    let x = (x - MENU_W / 2.0).clamp(8.0, (vw - MENU_W - 8.0).max(8.0));
+    let x = crate::ui::popover::placement::axis(x - MENU_W / 2.0, MENU_W, vw, 8.0);
     // Флип вверх, если снизу не помещается, а сверху помещается
     let y = if y + est_h > vh - 8.0 && y - est_h >= 8.0 {
         y - est_h
     } else {
-        y.min(vh - est_h - 8.0).max(8.0)
+        crate::ui::popover::placement::axis(y, est_h, vh, 8.0)
     };
     let tint = |mut c: gpui::Rgba, a: f32| {
         c.a = a;

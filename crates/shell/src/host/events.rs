@@ -57,6 +57,8 @@ pub enum ShellEvent {
     #[cfg(debug_assertions)]
     NativeAcceptance(crate::native_acceptance::Action),
     HostReady(HostEndpoint),
+    /// UI просит выполнить RPC; необязательное событие следует за ответом.
+    HostRpc(&'static str, Vec<Value>, Option<Box<ShellEvent>>),
     /// Контекст-меню веб-страницы: показать (Some) или закрыть (None).
     WebMenu(Option<crate::ui::web_menu::WebMenuState>),
     /// Клик по пункту меню страницы: (вью, команда CEF).

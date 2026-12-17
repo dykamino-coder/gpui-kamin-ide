@@ -24,10 +24,14 @@ declare const console: {
 declare class URL {
   constructor(url: string, base?: string)
   readonly protocol: string
+  readonly href: string
+  readonly origin: string
+  readonly username: string
+  readonly password: string
 }
 declare class TextEncoder {
   encode(input?: string): Uint8Array
 }
 declare class TextDecoder {
-  decode(input?: ArrayBuffer | ArrayBufferView): string
+  decode(input?: ArrayBuffer | ArrayBufferView, options?: { stream?: boolean }): string
 }

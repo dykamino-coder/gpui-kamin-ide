@@ -52,12 +52,7 @@ pub(crate) fn pin_btn(
             move |_, _, cx| {
                 cx.stop_propagation();
                 let id = id.clone();
-                std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        let _ =
-                            c.request("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
-                    }
-                });
+                host_link::send_rpc("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
             }
         })
         .child(
@@ -181,9 +176,12 @@ pub fn overlay_pill(
             (vw - pill_w - GUTTER).max(GUTTER)
         };
     }
-    let top = (anchor[1] + anchor[3] / 2.0 - PILL_H / 2.0)
-        .min(vh - PILL_H - GUTTER)
-        .max(GUTTER);
+    let top = crate::ui::popover::placement::axis(
+        anchor[1] + anchor[3] / 2.0 - PILL_H / 2.0,
+        PILL_H,
+        vh,
+        GUTTER,
+    );
     // При flip мост справа; inner остаётся на прежнем panel_left.
     let hover_left = if on_right {
         panel_left - HOVER_BRIDGE
