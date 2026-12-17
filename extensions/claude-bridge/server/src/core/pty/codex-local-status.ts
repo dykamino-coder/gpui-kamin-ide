@@ -1,5 +1,5 @@
 export function showCodexStatus(
-  account: { checkFailed?: boolean; loggedIn?: boolean } | undefined,
+  account: { checkFailed?: boolean; loggedIn?: boolean } | null | undefined,
   agent: { model?: string; reasoningEffort?: string },
   reply: (status: string) => void,
 ): void {

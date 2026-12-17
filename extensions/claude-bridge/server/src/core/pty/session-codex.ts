@@ -1288,11 +1288,7 @@ export class CodexSessionBinding {
 
   /** Ctrl+C, or Escape typed in the console (as a CLI console stops its turn). */
   input(data: string): boolean {
-    return interruptCodexInput(
-      data,
-      () => this.agent.interrupt(),
-      () => this.activity(false),
-    )
+    return interruptCodexInput(data, this.agent.interrupt.bind(this.agent), () => this.activity(false))
   }
 
   /** Receipts carry `userText`: the client's identity of this submission. */
