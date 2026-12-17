@@ -32,7 +32,7 @@
 
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { accountingEventsSelect, type IndexedFilter } from './accounting-schema'
-import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
+import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 import { type BuildBatch, BUILD_CHUNKS, planRollupBuild, readProgress, saveBuildProgress } from './rollup-build'
 import { rollupTransaction } from './rollup-transaction'
 import { withStatsWrite } from './write-lock'
