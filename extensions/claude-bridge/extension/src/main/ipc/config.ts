@@ -1,8 +1,8 @@
 import { ipcMain, type IpcMainEvent } from '@kaminide/host-compat'
 import os from 'os'
-import type { ConfigStore } from '../config/store'
+import type { ConfigStore } from '@kamin/bridge-host/main/config/store'
 import type { TabManager } from '../tab-manager'
-import { spawnToast } from '../notifications/toast-window'
+import { spawnToast } from '@kamin/bridge-host/main/notifications/toast-window'
 import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 export interface ConfigIpcContext {
@@ -43,13 +43,13 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
   // Layout persistence (sidebar width, etc.) — written through ConfigStore.
   ipcMain.handle('layout:get', () => ctx.configStore.getLayout())
   ipcMain.on('layout:set', (_event: IpcMainEvent, patch: Record<string, unknown>) => {
-    ctx.configStore.setLayout(patch as Partial<import('../config/store').LayoutState>)
+    ctx.configStore.setLayout(patch as Partial<import('@kamin/bridge-host/main/config/store').LayoutState>)
   })
 
   // Notification preferences — which background toasts we spawn.
   ipcMain.handle('notifications:get', () => ctx.configStore.getNotifications())
   ipcMain.on('notifications:set', (_event: IpcMainEvent, patch: Record<string, unknown>) => {
-    ctx.configStore.setNotifications(patch as Partial<import('../config/store').NotificationsConfig>)
+    ctx.configStore.setNotifications(patch as Partial<import('@kamin/bridge-host/main/config/store').NotificationsConfig>)
   })
   // Test button: spawn a demo finished-toast immediately, bypassing both the
   // "main window is focused" and the "enabled" gates.

@@ -6,7 +6,7 @@ import { runGit } from '@kamin/bridge-host/main/lib/git-async'
 import { refreshAllMarketplaces } from './refresh'
 const fixture=vi.hoisted(() => ({home:''}))
 vi.mock('os', async original => ({...(await original<typeof import('node:os')>()),default:{...(await original<typeof import('node:os')>()),homedir:()=>fixture.home}}))
-vi.mock('../hooks/emit-bridge-event', () => ({emitBridgeHookEvent:vi.fn()}))
+vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({emitBridgeHookEvent:vi.fn()}))
 let root=''
 async function git(args:string[],cwd:string) {return runGit(['-c',`core.hooksPath=${path.join(root,'empty-hooks')}`, ...args],{cwd,timeoutMs:10000})}
 async function origin(name:string,payload:Record<string,string>):Promise<string> {

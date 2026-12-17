@@ -4,7 +4,7 @@ export type { PluginContentCounts, PluginContents as PluginContentList } from '@
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { extractFrontmatter, parseFrontmatter } from '../../plugin-helpers'
+import { extractFrontmatter, parseFrontmatter } from '@kamin/bridge-host/main/plugin-helpers'
 
 
 /** Plugin content counts — .md files in commands/agents/skills + LSP count.

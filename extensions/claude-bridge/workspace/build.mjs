@@ -72,7 +72,7 @@ const result = await build({
   packages: 'external',
   alias: {
     vscode: path.resolve('src/environment.ts'),
-    '@kaminide/host-compat': path.resolve('../extension/src/shim/host-compat.ts'),
+    '@kaminide/host-compat': path.resolve('../packages/host/shim/host-compat.ts'),
   },
   plugins: [sharedComposition, bridgePackages],
   logOverride: { 'import-is-undefined': 'error' },

@@ -2,9 +2,9 @@ import { readJsonObject } from '@kamin/bridge-host/main/json-settings'
 import fs from 'fs'
 import path from 'path'
 import semver from 'semver'
-import { assertUniqueEnabledPluginNames, listEnabledInstalledPlugins, readPluginManifest } from '../plugin-helpers'
-import { resolvePluginSource } from './source'
-import type { PluginRegistry } from './registry'
+import { assertUniqueEnabledPluginNames, listEnabledInstalledPlugins, readPluginManifest } from '@kamin/bridge-host/main/plugin-helpers'
+import { resolvePluginSource } from '@kamin/bridge-host/main/plugins/source'
+import type { PluginRegistry } from '@kamin/bridge-host/main/plugins/registry'
 
 interface PluginDependency { id: string; version?: string }
 

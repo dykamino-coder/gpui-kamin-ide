@@ -4,9 +4,9 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
-import { PluginCatalog } from '../../plugins/catalog'
-import { readKnownMarketplaces } from '../../marketplace/known-store'
-import { resolvePluginSource } from '../../plugins/source'
+import { PluginCatalog } from '@kamin/bridge-host/main/plugins/catalog'
+import { readKnownMarketplaces } from '@kamin/bridge-host/main/marketplace/known-store'
+import { resolvePluginSource } from '@kamin/bridge-host/main/plugins/source'
 import { pullSubClone, syncPluginCacheFromSubClone } from '../../plugins/sub-clone'
 import { installPluginCache, reviewPublication } from './handlers-install'
 

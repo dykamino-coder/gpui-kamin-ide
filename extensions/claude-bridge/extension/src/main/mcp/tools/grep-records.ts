@@ -1,5 +1,5 @@
 import { setImmediate as yieldLoop } from 'node:timers/promises'
-import { newestPaths } from './file-order'
+import { newestPaths } from '@kamin/bridge-host/main/mcp/tools/file-order'
 import type { GrepOptions } from './grep-tool'
 
 // Splitting megabytes of paths creates a second, unbounded array even for a

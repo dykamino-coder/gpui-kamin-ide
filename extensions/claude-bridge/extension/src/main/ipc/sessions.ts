@@ -5,12 +5,12 @@ import fs from 'fs'
 import { exportTranscripts } from '@kamin/bridge-host/main/export-transcripts'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '@kamin/bridge-host/main/tab-id'
-import type { ConfigStore } from '../config/store'
+import type { ConfigStore } from '@kamin/bridge-host/main/config/store'
 import { deleteConversationWithTabs } from '@kamin/bridge-host/main/conversation-delete'
 import { activateSessionForTab } from '@kamin/bridge-host/session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '@kamin/bridge-host/displayed-tab'
 import { isAgentEngine, type ConnectionConfig, type PermissionDecision, type PersistedTabState, type StartState } from '@kamin/bridge-host/shared/types'
-import { loadTabsState } from '../tabs-state-store'
+import { loadTabsState } from '@kamin/bridge-host/main/tabs-state-store'
 
 export interface SessionsIpcContext {
   configStore: ConfigStore

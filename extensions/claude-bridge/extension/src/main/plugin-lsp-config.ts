@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from './plugin-helpers'
+import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '@kamin/bridge-host/main/plugin-helpers'
 
 export interface PluginLspConfig {
   id: string

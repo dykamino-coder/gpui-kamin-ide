@@ -71,7 +71,7 @@ vi.mock('./main/ws/kaminide-tab', () => ({
 vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 import { TabManager } from './main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
-import { registerDraftsIPC } from './main/ipc/drafts'
+import { registerDraftsIPC } from '@kamin/bridge-host/main/ipc/drafts'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 let dir: string

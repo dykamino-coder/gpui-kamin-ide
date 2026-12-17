@@ -1,5 +1,5 @@
 import fsp from 'node:fs/promises'
-import { matchFile } from '../grep-fallback-file'
+import { matchFile } from '@kamin/bridge-host/main/mcp/tools/grep-fallback-file'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { grepSearch } from '../grep-tool'
 import { spawnRipgrep } from '../grep-ripgrep'
 
-vi.mock('../ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
 vi.mock('../grep-ripgrep', () => ({ spawnRipgrep: vi.fn(async () => ({
   stdout: '', stderr: '', code: 1, timedOut: false, truncated: false,
 })) }))

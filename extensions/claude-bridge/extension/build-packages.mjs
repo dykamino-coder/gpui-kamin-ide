@@ -18,9 +18,12 @@ export function bridgePackageAliases(dir) {
  *  application's own dependencies, as the files did before they moved there. */
 export function bridgeHostDependencies(dir) {
   const manifest = JSON.parse(fs.readFileSync(path.resolve(dir, "../packages/host/package.json"), "utf8"))
-  // An optional peer (vitest) serves only the tests there; the runner resolves it itself.
+  // An optional peer (vitest) serves only the tests there, and a peer this
+  // application does not install (vscode) is its host environment: the runner
+  // and the build's externals provide those.
   const optional = (name) => manifest.peerDependenciesMeta?.[name]?.optional === true
-  return Object.fromEntries(Object.keys(manifest.peerDependencies ?? {}).filter((name) => !optional(name))
+  return Object.fromEntries(Object.keys(manifest.peerDependencies ?? {})
+    .filter((name) => !optional(name) && fs.existsSync(path.resolve(dir, "node_modules", name, "package.json")))
     .map((name) => [name, path.resolve(dir, "node_modules", name)]))
 }
 

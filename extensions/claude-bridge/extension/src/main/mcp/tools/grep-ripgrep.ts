@@ -1,11 +1,11 @@
 import type { GrepOptions } from './grep-tool'
 import type { ToolCallContext } from '../executor'
-import { watchSearch } from './search-progress'
+import { watchSearch } from '@kamin/bridge-host/main/mcp/tools/search-progress'
 import { StringDecoder } from 'node:string_decoder'
 import { spawn } from 'node:child_process'
-import { ripgrepPath } from './ripgrep-path'
-import { warmSearch } from './warm-search'
-import { MAX_GREP_BYTES } from './fs-shared'
+import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import { warmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
+import { MAX_GREP_BYTES } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 
 // Same diagnostic budget as kamin-search, regardless of pipe chunk size.
 const MAX_DIAGNOSTIC_BYTES = 64 * 1024

@@ -11,7 +11,7 @@ vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionMan
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
 import { ConnectionManager } from './kaminide-tab'
-import { ConfigStore } from '../config/store'
+import { ConfigStore } from '@kamin/bridge-host/main/config/store'
 import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { readJsonObject } from '@kamin/bridge-host/main/json-settings'
 import path from 'path'
-import { changePlugins } from './registry'
+import { changePlugins } from '@kamin/bridge-host/main/plugins/registry'
 import { ownedCache } from '@kamin/bridge-host/main/plugins/cache-paths'
 import { assertCanEnablePlugins, ensureDependencyClosure, pluginDefaultEnabled } from './dependencies'
 

@@ -7,7 +7,7 @@ vi.mock('./plugin-snapshot', () => ({
   scopedToolHookPlugins: async () => [],
 }))
 import { readEntrypointMd, syncUserData, resetSyncTimers } from './sync-client'
-import { componentResources } from './component-resources'
+import { componentResources } from '@kamin/bridge-host/main/sync/component-resources'
 import {
   createResourceBudget,
   COMPONENT_MAX_BYTES,

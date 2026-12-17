@@ -7,8 +7,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 // Stopping a monitor reports "stopped" only after its process really ended.
 
 const fixture = vi.hoisted(() => ({ root: '', programPid: 0, shellPid: 0, treeKill: 'works' as 'works' | 'fails' }))
-vi.mock('./plugin-helpers', async importOriginal => ({
-  ...await importOriginal<typeof import('./plugin-helpers')>(),
+vi.mock('@kamin/bridge-host/main/plugin-helpers', async importOriginal => ({
+  ...await importOriginal<typeof import('@kamin/bridge-host/main/plugin-helpers')>(),
   listEnabledInstalledPlugins: async () => [{ key: 'watch@local', name: 'watch', marketplace: 'local', installPath: fixture.root }],
   readEffectivePluginManifest: async () => ({}),
 }))

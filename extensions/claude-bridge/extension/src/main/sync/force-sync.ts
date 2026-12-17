@@ -1,4 +1,4 @@
-import type { ConfigStore } from '../config/store'
+import type { ConfigStore } from '@kamin/bridge-host/main/config/store'
 import { resetSyncTimers, syncProjectData, syncUserData } from './sync-client'
 
 export interface ForceSyncContext {

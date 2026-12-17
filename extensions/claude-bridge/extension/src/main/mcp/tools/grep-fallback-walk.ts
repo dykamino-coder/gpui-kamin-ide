@@ -1,14 +1,14 @@
-import { searchDirectories } from './search-progress'
+import { searchDirectories } from '@kamin/bridge-host/main/mcp/tools/search-progress'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import fg from 'fast-glob'
-import { literalSlices, rankSmallTree } from './grep-fallback-small'
+import { literalSlices, rankSmallTree } from '@kamin/bridge-host/main/mcp/tools/grep-fallback-small'
 import { excludedDirectory, requestsDependencies } from '@kamin/bridge-host/main/mcp/tools/grep-globs'
-import { fastGlobPattern, orderedFilter } from './grep-fallback-globs'
-import { VCS_DIRECTORIES } from './fs-shared'
-import { NewestFiles } from './file-order'
+import { fastGlobPattern, orderedFilter } from '@kamin/bridge-host/main/mcp/tools/grep-fallback-globs'
+import { VCS_DIRECTORIES } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
+import { NewestFiles } from '@kamin/bridge-host/main/mcp/tools/file-order'
 import { isLiteral } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-regex'
-import { matchFile } from './grep-fallback-file'
+import { matchFile } from '@kamin/bridge-host/main/mcp/tools/grep-fallback-file'
 
 function fallbackEntries(searchPath: string, globs: string[], singleFile: boolean, ordered: ReturnType<typeof orderedFilter>, signal: AbortSignal, onProgress?: () => void): Readable {
   if (singleFile) return Readable.from([searchPath])

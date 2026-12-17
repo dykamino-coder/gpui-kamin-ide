@@ -8,8 +8,8 @@ vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: Function) => fixture.handlers.set(name, handler) },
   shell: {},
 }))
-vi.mock('../plugin-helpers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../plugin-helpers')>()),
+vi.mock('@kamin/bridge-host/main/plugin-helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@kamin/bridge-host/main/plugin-helpers')>()),
   listEnabledInstalledPlugins: fixture.plugins,
 }))
 import { registerSkillsAgentsIPC } from './skills-agents'

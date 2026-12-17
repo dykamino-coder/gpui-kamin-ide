@@ -3,20 +3,20 @@ import type fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { notebookRead } from './notebook'
-import { MAX_CACHEABLE_FILE_BYTES, readTextCached, rememberRange, streamTail } from '../../utils/file-read-cache'
+import { MAX_CACHEABLE_FILE_BYTES, readTextCached, rememberRange, streamTail } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { formatKb, formatRead } from './read-format'
 import { readImage } from './read-image'
 import { lineWindow, readLineWindow } from './read-range'
 import { invalidUnicode, pathError } from '@kamin/bridge-host/main/mcp/tools/file-input'
-import { withFileAccess } from './file-access'
+import { withFileAccess } from '@kamin/bridge-host/main/mcp/tools/file-access'
 import { EDIT_SIZE_ERROR } from '@kamin/bridge-host/main/mcp/tools/edit-text'
-import { createFile, editExistingFile, writeContents } from './file-mutation'
+import { createFile, editExistingFile, writeContents } from '@kamin/bridge-host/main/mcp/tools/file-mutation'
 import { searchPathDisplay } from '@kamin/bridge-host/main/mcp/tools/search-paths'
-import { newestPaths } from './file-order'
+import { newestPaths } from '@kamin/bridge-host/main/mcp/tools/file-order'
 import { globQuery, listGlob, MAX_GLOB_LISTED } from './glob-tool'
 import { resolveToolPath, resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
 import type { ToolCallContext } from '../executor'
-import { userReadDenyFilter } from '../user-deny-rules'
+import { userReadDenyFilter } from '@kamin/bridge-host/main/mcp/user-deny-rules'
 import {
   type McpResult,
   textResult,
@@ -25,9 +25,9 @@ import {
   WARN_READ_BYTES,
   IMAGE_EXTENSIONS,
   isBlockedDevicePath,
-} from './fs-shared'
+} from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 
-export type { McpResult } from './fs-shared'
+export type { McpResult } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 export { grepSearch } from './grep-tool'
 
 // Only join callers queued before stat starts. A later Read must always see

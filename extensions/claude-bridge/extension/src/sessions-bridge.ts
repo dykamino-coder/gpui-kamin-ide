@@ -14,7 +14,7 @@ import { agentForNewChat, bridgeMetaFor, readBridgeMeta, type AgentChoice, type 
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
-import type { NativeDrafts } from './main/ipc/drafts'
+import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host/session-record'
 import { catchUp, resyncParts } from './catch-up'
 

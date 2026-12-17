@@ -10,14 +10,14 @@ import { BG_FINISHED_RETAIN_MS, MAX_BG_RUNNING, bashExecute, powerShellExecute, 
 const mock = vi.hoisted(() => ({ spawn: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: mock.spawn }))
 vi.mock('./shell-foreground', () => ({ runForegroundCommand: vi.fn() }))
-vi.mock('./shell-snapshot', () => ({
+vi.mock('@kamin/bridge-host/main/mcp/tools/shell-snapshot', () => ({
   getOrCreateSnapshot: async () => null,
   wrapCommandWithSnapshot: (s: string) => s,
   shouldUseLoginShell: () => false,
 }))
-vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
-vi.mock('../../utils/command-runtime', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../utils/command-runtime')>()),
+vi.mock('@kamin/bridge-host/main/plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
+vi.mock('@kamin/bridge-host/main/utils/command-runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@kamin/bridge-host/main/utils/command-runtime')>()),
   findBashExecutable: async () => 'bash',
   findPowerShellExecutable: async () => 'pwsh',
 }))

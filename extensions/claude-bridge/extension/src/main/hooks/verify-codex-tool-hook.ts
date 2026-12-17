@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
-import { listEnabledInstalledPlugins, readEffectivePluginManifest } from '../plugin-helpers'
+import { listEnabledInstalledPlugins, readEffectivePluginManifest } from '@kamin/bridge-host/main/plugin-helpers'
 import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-snapshot'
 import type { HookExecuteRequest } from './executor'
 

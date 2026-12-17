@@ -1,15 +1,15 @@
 import { expect, it, vi } from 'vitest'
-import { findBashExecutable } from '../../utils/command-runtime'
+import { findBashExecutable } from '@kamin/bridge-host/main/utils/command-runtime'
 import { disposeShellTools, prewarmShellTools } from './shell-prewarm'
-import { disposeShellSnapshot, getOrCreateSnapshot } from './shell-snapshot'
-import { warmSearch } from './warm-search'
-import { disposeWarmShells } from './warm-shell'
+import { disposeShellSnapshot, getOrCreateSnapshot } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
+import { warmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
+import { disposeWarmShells } from '@kamin/bridge-host/main/mcp/tools/warm-shell'
 
-vi.mock('./warm-shell', () => ({ disposeWarmShells: vi.fn() }))
-vi.mock('./shell-snapshot', () => ({ disposeShellSnapshot: vi.fn(), getOrCreateSnapshot: vi.fn() }))
-vi.mock('./ripgrep-path', () => ({ ripgrepPath: vi.fn() }))
-vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: vi.fn() }))
-vi.mock('../../utils/command-runtime', () => ({ findBashExecutable: vi.fn(), findPowerShellExecutable: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/warm-shell', () => ({ disposeWarmShells: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/shell-snapshot', () => ({ disposeShellSnapshot: vi.fn(), getOrCreateSnapshot: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', () => ({ ripgrepPath: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/plugin-helpers', () => ({ listEnabledPluginBinDirs: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/utils/command-runtime', () => ({ findBashExecutable: vi.fn(), findPowerShellExecutable: vi.fn() }))
 
 it('drops late shell discovery on unload and shares one new probe on reactivation', async () => {
   let finish!: (path: string) => void

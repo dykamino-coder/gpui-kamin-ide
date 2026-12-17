@@ -632,7 +632,7 @@
     "id": "api:getTerminalPrefs",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "extension/src/main/config/store.ts",
+    "evidence": "packages/host/main/config/store.ts",
     "routes": [
       "invoke:terminal:get-prefs"
     ],
@@ -2637,7 +2637,7 @@
     "id": "api:setTerminalPrefs",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "extension/src/main/config/store.ts",
+    "evidence": "packages/host/main/config/store.ts",
     "routes": [
       "invoke:terminal:set-prefs"
     ],

@@ -12,7 +12,7 @@ import {
 } from './request-deadline'
 
 // ws.ts reads OAuth tokens through the VS Code host; requests here need none.
-vi.mock('../oauth-store', () => ({ loadTokens: () => null }))
+vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({ loadTokens: () => null }))
 
 const MIN = 60_000
 

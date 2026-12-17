@@ -16,7 +16,9 @@
       // declarations: a bundler finds no code here and resolves the package itself.
       "*": ["./node_modules/@types/*"],
       "vitest": ["./node_modules/vitest/dist/index.d.ts"],
-      "@kaminide/host-compat": ["./src/shim/host-compat.ts"],
+      "yaml": ["./node_modules/yaml/dist/index.d.ts"],
+      "fast-glob": ["./node_modules/fast-glob/out/index.d.ts"],
+      "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],
       "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],

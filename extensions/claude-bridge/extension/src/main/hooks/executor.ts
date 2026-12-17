@@ -7,17 +7,17 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadInstalledPluginsMap, loadPluginOptions, substituteUserConfig } from '../plugin-helpers'
+import { loadInstalledPluginsMap, loadPluginOptions, substituteUserConfig } from '@kamin/bridge-host/main/plugin-helpers'
 import {
   powerShellSingleQuote,
   resolveHookShell,
   shellSingleQuote,
   toPosixShellPath,
   type ResolvedShell,
-} from '../utils/command-runtime'
+} from '@kamin/bridge-host/main/utils/command-runtime'
 import { resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
-import { scriptInvocation, type ScriptInvocation } from '../utils/script-file'
-import { tryWarmShell, warmKey } from '../mcp/tools/warm-shell'
+import { scriptInvocation, type ScriptInvocation } from '@kamin/bridge-host/main/utils/script-file'
+import { tryWarmShell, warmKey } from '@kamin/bridge-host/main/mcp/tools/warm-shell'
 import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from '@kamin/bridge-host/main/hooks/direct-node'
 import { collectHookResult, type HookProcessResult } from '@kamin/bridge-host/hook-process'
 export { HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'

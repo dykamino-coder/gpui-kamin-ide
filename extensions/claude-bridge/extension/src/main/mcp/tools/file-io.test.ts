@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { clearFileCache, invalidateFileCache, readTextCached } from '../../utils/file-read-cache'
+import { clearFileCache, invalidateFileCache, readTextCached } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { editFile, readFile, writeFile } from './file-system'
 
 let dir: string

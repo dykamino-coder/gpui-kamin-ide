@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, it } from 'vitest'
-import { NewestFiles, newestPaths } from './file-order'
+import { NewestFiles, newestPaths } from '@kamin/bridge-host/main/mcp/tools/file-order'
 import { globSearch } from './file-system'
 import { grepSearch } from './grep-tool'
 

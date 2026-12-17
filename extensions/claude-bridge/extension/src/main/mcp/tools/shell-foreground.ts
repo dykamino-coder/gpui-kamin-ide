@@ -4,7 +4,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import type { McpResult } from './shell'
 import { windowsJobRunner } from '@kamin/bridge-host/main/mcp/tools/windows-job-runner'
-import { StreamCapture } from './shell-output'
+import { StreamCapture } from '@kamin/bridge-host/main/mcp/tools/shell-output'
 import { endProcessTree } from '@kamin/bridge-host/process-tree'
 
 const TERMINATION_GRACE_MS = 1000

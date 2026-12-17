@@ -5,7 +5,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { resolvePluginSource } from '../../plugins/source'
+import { resolvePluginSource } from '@kamin/bridge-host/main/plugins/source'
 import { countPluginContents } from './content-scan'
 
 export function registerBrowseHandlers(): void {

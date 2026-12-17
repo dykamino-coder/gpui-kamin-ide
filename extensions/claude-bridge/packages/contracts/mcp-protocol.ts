@@ -334,7 +334,7 @@ export type ServerMessage =
       model?: string
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
-      engineSwitch?: import('@kamin/bridge-contracts/engine-switch-timing').EngineSwitchTiming
+      engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }

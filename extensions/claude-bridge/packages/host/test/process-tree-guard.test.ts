@@ -64,7 +64,7 @@ describe('stopping a process tree', () => {
       'utf8',
     )
     expect(shell).toMatch(
-      /import \{[^}]*\bdisposeBackgroundProcess\b[^}]*\bstopBackgroundProcess\b[^}]*\} from '\.\/shell-stop'/,
+      /import \{[^}]*\bdisposeBackgroundProcess\b[^}]*\bstopBackgroundProcess\b[^}]*\} from '(?:\.\/|@kamin\/bridge-host\/main\/mcp\/tools\/)shell-stop'/,
     )
     expect(shell).toMatch(/\bawait stopBackgroundProcess\(child\)/)
     expect(shell).toMatch(/\bdisposeBackgroundProcess\(child\)/)
@@ -85,7 +85,7 @@ describe('stopping a process tree', () => {
   it.each([
     'extensions/claude-bridge/server/src/core/codex/app-server.ts',
     'extensions/claude-bridge/extension/src/main/plugin-monitors.ts',
-    'extensions/claude-bridge/extension/src/main/mcp/tools/shell-stop.ts',
+    'extensions/claude-bridge/packages/host/main/mcp/tools/shell-stop.ts',
     'extensions/claude-bridge/extension/src/main/mcp/tools/shell-foreground.ts',
     'src/kamin-host/exthost-bridge/parent.ts',
     'src/kamin-host/services/pty-sessions.ts',
@@ -95,9 +95,13 @@ describe('stopping a process tree', () => {
     'extensions/claude-bridge/workspace/test/terminal-fixture.ts',
   ])('%s stops its trees through the shared mechanism', (file) => {
     const text = fs.readFileSync(path.join(repo, file), 'utf8')
-    expect(text).toMatch(
-      /import \{[^}]*\bendProcessTree(Sync)?\b[^}]*\} from '(?:@kamin\/bridge-host\/process-tree|[./]+[^']*packages\/host\/process-tree(\.js)?)'|from "[./]+[^"]*packages\/host\/process-tree\.js"/,
-    )
+    // The import names the one mechanism, by package name or by a path to it.
+    const named = [...text.matchAll(/import \{[^}]*\bendProcessTree(?:Sync)?\b[^}]*\} from (['"])([^'"]+)\1/g)]
+      .map((match) => match[2] ?? '')
+      .map((specifier) => specifier === '@kamin/bridge-host/process-tree' ? MECHANISM
+        : path.relative(repo, path.resolve(path.dirname(path.join(repo, file)), specifier))
+          .split(path.sep).join('/').replace(/(\.js|\.ts)?$/, '.ts'))
+    expect(named).toContain(MECHANISM)
     expect(text).toMatch(/\bendProcessTree(Sync)?\(/)
   })
 })

@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe('known marketplaces file', () => {
   it('an unreadable file is an error, never an empty list that the next write would save', async () => {
-    const { readKnownMarketplaces } = await import('./known-store')
+    const { readKnownMarketplaces } = await import('@kamin/bridge-host/main/marketplace/known-store')
     expect(readKnownMarketplaces()).toEqual({})
     mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
     writeFileSync(file(), '{ half written')
@@ -47,7 +47,7 @@ describe('known marketplaces file', () => {
   })
 
   it('is replaced whole: no temporary file is left and a failed write keeps the previous file', async () => {
-    const { writeKnownMarketplaces } = await import('./known-store')
+    const { writeKnownMarketplaces } = await import('@kamin/bridge-host/main/marketplace/known-store')
     write({ kept: entry('kept') })
     const previous = readFileSync(file(), 'utf8')
     const fs = await import('node:fs')

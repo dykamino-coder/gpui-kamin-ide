@@ -45,7 +45,7 @@ export function sessionListeners(call: ts.CallExpression): ts.CallExpression[] {
 
 export function inventoryFiles(base: string, source: (file: string) => ts.SourceFile) {
   function resolve(from: string, specifier: string) {
-    const stem = specifier === '@kaminide/host-compat' ? path.join(base, 'extension/src/shim/host-compat')
+    const stem = specifier === '@kaminide/host-compat' ? path.join(base, 'packages/host/shim/host-compat')
       : specifier.startsWith('@kamin/bridge-client/') ? path.join(base, 'packages/client', specifier.slice('@kamin/bridge-client/'.length))
       : specifier.startsWith('@kamin/bridge-host/') ? path.join(base, 'packages/host', specifier.slice('@kamin/bridge-host/'.length))
       : specifier.startsWith('.') ? path.resolve(path.dirname(from), specifier).replace(/\.(js|mjs)$/, '') : undefined

@@ -4,7 +4,7 @@ import os from 'node:os'
 import { grepSearch } from '../grep-tool'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { localGrep, type LocalGrepOptions } from './local-grep'
+import { localGrep, type LocalGrepOptions } from '@kamin/bridge-host/main/mcp/tools/local-search/local-grep'
 
 let dir: string
 beforeEach(() => {

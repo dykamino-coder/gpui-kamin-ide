@@ -5,14 +5,14 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { publishSync, syncTarget, type SyncResult } from './sync-publication'
+import { publishSync, syncTarget, type SyncResult } from '@kamin/bridge-host/main/sync/sync-publication'
 import type { SyncUserData, SyncProjectData } from '@kamin/bridge-host/shared/sync-types'
 import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
 import { orderedFiles, walkComponentTree } from './component-walk'
-import { attachSkillResources, componentText } from './component-resources'
+import { attachSkillResources, componentText } from '@kamin/bridge-host/main/sync/component-resources'
 import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
 
-export { resetSyncTimers, type SyncResult } from './sync-publication'
+export { resetSyncTimers, type SyncResult } from '@kamin/bridge-host/main/sync/sync-publication'
 
 /**
  * Append a "lives on the client" note at the end of a synced entrypoint file.

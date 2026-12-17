@@ -24,12 +24,12 @@ import path from 'path'
 import { spawn, type ChildProcess } from 'child_process'
 import { resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
 import { endProcessTree } from '@kamin/bridge-host/process-tree'
-import { assertCmdLineFits } from './utils/script-file'
+import { assertCmdLineFits } from '@kamin/bridge-host/main/utils/script-file'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import {
   listEnabledInstalledPlugins,
   readEffectivePluginManifest,
-} from './plugin-helpers'
+} from '@kamin/bridge-host/main/plugin-helpers'
 import { MonitorLog, type MonitorLine } from '@kamin/bridge-contracts/monitor-log'
 
 let nextLine = 0

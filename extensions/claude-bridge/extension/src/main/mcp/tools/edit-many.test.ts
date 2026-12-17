@@ -5,8 +5,8 @@ import { afterAll, expect, it, vi } from 'vitest'
 import { editFile } from './file-system'
 import { encodeText } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
-vi.mock('./fs-shared', async original => ({
-  ...await original<typeof import('./fs-shared')>(), MAX_READ_BYTES: 64 * 1024,
+vi.mock('@kamin/bridge-host/main/mcp/tools/fs-shared', async original => ({
+  ...await original<typeof import('@kamin/bridge-host/main/mcp/tools/fs-shared')>(), MAX_READ_BYTES: 64 * 1024,
 }))
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edit-many-'))

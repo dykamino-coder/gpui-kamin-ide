@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('vscode', () => ({}))
 import { executeTool, setExternalMcpManager } from './executor'
 import { getRegisteredTools, toolRegistry } from './tool-registry'
-import { probeHostDeclaration, USER_MACHINE_TRAITS } from './host-declaration'
+import { probeHostDeclaration, USER_MACHINE_TRAITS } from '@kamin/bridge-host/main/mcp/host-declaration'
 
 afterEach(() => { setExternalMcpManager(null); toolRegistry.delete('SyntheticFailure') })
 it('advertises only executable capabilities and returns structured failures for every dispatch class', async () => {

@@ -13,7 +13,7 @@ vi.mock('./request-deadline', async (original) => ({
     ? { idleMs: 400, maxMs: 1_500 }
     : { idleMs: 250, maxMs: 250 },
 }))
-vi.mock('../oauth-store', () => ({ loadTokens: () => null }))
+vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({ loadTokens: () => null }))
 
 const { callHttpTool, httpJsonRpcAuth } = await import('./http')
 

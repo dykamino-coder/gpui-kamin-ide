@@ -10,17 +10,17 @@ const notices = vi.hoisted(() => ({
   showInformationMessage: vi.fn(async (..._args: unknown[]): Promise<string | undefined> => undefined),
   showWarningMessage: vi.fn(async (..._args: unknown[]) => undefined),
 }))
-vi.mock('../../human-window', () => ({ humanWindow: notices }))
+vi.mock('@kamin/bridge-host/human-window', () => ({ humanWindow: notices }))
 vi.mock('./plugin-snapshot', () => ({
   buildPluginSnapshots: async () => ({ demo: { files: {} } }),
   scopedToolHookPlugins: async () => [{ id: 'demo' }],
 }))
 
-import { clearFileCache } from '../utils/file-read-cache'
-import { homeSyncSettings, type HomeSyncStore } from './home-sync'
+import { clearFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
+import { homeSyncSettings, type HomeSyncStore } from '@kamin/bridge-host/main/sync/home-sync'
 import { bindHomeSync, homeSyncView, setHomeSync } from './home-sync-control'
 import { resetSyncTimers, syncProjectData, syncUserData } from './sync-client'
-import { syncTarget } from './sync-publication'
+import { syncTarget } from '@kamin/bridge-host/main/sync/sync-publication'
 
 const base = syncTarget('wss://bridge.example:8443', 'secret').base
 

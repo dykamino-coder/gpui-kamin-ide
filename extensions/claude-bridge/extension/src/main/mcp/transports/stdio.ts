@@ -10,9 +10,9 @@ import { type McpResult, errorResult, externalToolResult } from '@kamin/bridge-h
 import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
-import { stdioLaunch } from './stdio-launch'
-import { stdioWorkingDirectory } from './stdio-cwd'
-export { stdioWorkingDirectory } from './stdio-cwd'
+import { stdioLaunch } from '@kamin/bridge-host/main/mcp/transports/stdio-launch'
+import { stdioWorkingDirectory } from '@kamin/bridge-host/main/mcp/transports/stdio-cwd'
+export { stdioWorkingDirectory } from '@kamin/bridge-host/main/mcp/transports/stdio-cwd'
 
 /** MCP peers use stderr for ordinary logging as well as transport failures. */
 function stderrFailure(line: string): boolean {

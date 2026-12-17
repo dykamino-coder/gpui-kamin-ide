@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest'
-import { findBashExecutable, findPowerShellExecutable } from '../../utils/command-runtime'
+import { findBashExecutable, findPowerShellExecutable } from '@kamin/bridge-host/main/utils/command-runtime'
 import { bashExecute, powerShellExecute } from './shell'
 
-vi.mock('../../utils/command-runtime', () => ({
+vi.mock('@kamin/bridge-host/main/utils/command-runtime', () => ({
   findBashExecutable: vi.fn(),
   findPowerShellExecutable: vi.fn(),
 }))

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { clearFileCache } from '../../utils/file-read-cache'
+import { clearFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { readFile } from './file-system'
 import { lineWindow } from './read-range'
 

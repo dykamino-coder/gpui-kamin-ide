@@ -2,12 +2,12 @@
 // session connects instead of inside that call: the shell snapshot (an
 // interactive login bash, ~1 s on Windows), the bash/pwsh/rg lookups and the
 // plugin PATH. The first tool call then costs what every later one costs.
-import { disposeWarmShells } from './warm-shell'
-import { disposeShellSnapshot, getOrCreateSnapshot } from './shell-snapshot'
-import { ripgrepPath } from './ripgrep-path'
-import { listEnabledPluginBinDirs } from '../../plugin-helpers'
-import { findBashExecutable, findPowerShellExecutable } from '../../utils/command-runtime'
-import { disposeWarmSearch } from './warm-search'
+import { disposeWarmShells } from '@kamin/bridge-host/main/mcp/tools/warm-shell'
+import { disposeShellSnapshot, getOrCreateSnapshot } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
+import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import { listEnabledPluginBinDirs } from '@kamin/bridge-host/main/plugin-helpers'
+import { findBashExecutable, findPowerShellExecutable } from '@kamin/bridge-host/main/utils/command-runtime'
+import { disposeWarmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
 
 let started: Promise<void> | null = null
 let generation = 0

@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { grepSearch } from './grep-tool'
-import { warmSearch } from './warm-search'
+import { warmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
 
-vi.mock('./ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
 
 it.each(['files_with_matches', 'content'])('stops %s when the client cancels an active search', async (output_mode) => {
   const owner = new AbortController()

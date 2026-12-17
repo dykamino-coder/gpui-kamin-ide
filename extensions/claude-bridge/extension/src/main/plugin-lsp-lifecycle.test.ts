@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({ root: '', spawn: vi.fn(), plugins: vi.fn() }
 vi.mock('node:child_process', () => ({ spawn: fixture.spawn }))
 // The spawned server is a mock: its command exists for this test.
 vi.mock('@kamin/bridge-host/main/plugin-lsp-command', () => ({ lspCommandExists: () => true }))
-vi.mock('./plugin-helpers', () => ({
+vi.mock('@kamin/bridge-host/main/plugin-helpers', () => ({
   listEnabledInstalledPlugins: fixture.plugins,
   readEffectivePluginManifest: async () => ({
     lspServers: { test: { command: 'fixture', extensionToLanguage: { '.proof': 'test' } } },

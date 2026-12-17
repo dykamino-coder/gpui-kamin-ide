@@ -2,9 +2,9 @@
 // the user's deny rules, the shared tool catalog and the shell output tail.
 import type { McpToolsPort } from '@kamin/bridge-client/host'
 import { mcpDiagnostic } from '@kamin/bridge-client/node'
-import { isCatalogRelay, unavailableClientTool } from '../mcp/host-declaration'
+import { isCatalogRelay, unavailableClientTool } from '@kamin/bridge-host/main/mcp/host-declaration'
 import { OutputTail, PREVIEW_LIMIT } from '@kamin/bridge-host/main/mcp/tools/shell-output-tail'
-import { findMatchingUserDenyRule } from '../mcp/user-deny-rules'
+import { findMatchingUserDenyRule } from '@kamin/bridge-host/main/mcp/user-deny-rules'
 
 export const hostTools: McpToolsPort = {
   catalogRelay: isCatalogRelay,

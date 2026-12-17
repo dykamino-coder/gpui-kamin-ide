@@ -8,12 +8,12 @@ import { McpServerManager } from './manager'
 
 // Keep operator files and real connector processes out of this lifecycle test.
 vi.mock('vscode', () => ({}))
-vi.mock('./state-persistence', () => ({
+vi.mock('@kamin/bridge-host/main/mcp/state-persistence', () => ({
   getMcpStore: () => ({ get: () => [] }),
   loadToolSchemaCache: () => ({}),
   saveToolSchemaCache: vi.fn(),
 }))
-vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0 }))
+vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({ migrateLegacyStore: () => 0 }))
 vi.mock('./discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
   discoverFromClaudeJsonAsync: vi.fn(async () => []),

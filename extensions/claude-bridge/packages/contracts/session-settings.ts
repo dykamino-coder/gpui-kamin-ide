@@ -1,4 +1,4 @@
-import { LEGACY_ENGINE, type AgentEngine } from '@kamin/bridge-contracts/types'
+import { LEGACY_ENGINE, type AgentEngine } from './types'
 
 interface Settings {
   engine?: AgentEngine

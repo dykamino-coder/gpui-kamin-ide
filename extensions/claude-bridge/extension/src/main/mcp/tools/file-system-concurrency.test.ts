@@ -3,9 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { notebookEdit } from './notebook'
-import { withFileAccess } from './file-access'
+import { withFileAccess } from '@kamin/bridge-host/main/mcp/tools/file-access'
 import { editFile, readFile, writeFile } from './file-system'
-import { clearFileCache } from '../../utils/file-read-cache'
+import { clearFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 
 let dir: string
 let file: string

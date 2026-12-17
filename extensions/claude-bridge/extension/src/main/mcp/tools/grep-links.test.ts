@@ -3,10 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { grepSearch } from './grep-tool'
-import { warmSearch } from './warm-search'
+import { warmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
 
-vi.mock('./ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
-vi.mock('./local-search/local-grep', () => ({ localGrep: () => null }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/local-search/local-grep', () => ({ localGrep: () => null }))
 
 afterEach(() => { vi.restoreAllMocks() })
 

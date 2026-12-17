@@ -6,7 +6,7 @@
 
 import WebSocket from 'ws'
 import { resolveEnvVars } from '../discovery'
-import { loadTokens } from '../oauth-store'
+import { loadTokens } from '@kamin/bridge-host/main/mcp/oauth-store'
 import { type McpResult, errorResult, externalToolResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 import type { TransportContext } from './context'

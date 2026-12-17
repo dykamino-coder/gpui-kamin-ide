@@ -12,8 +12,8 @@ vi.mock('os', async importOriginal => {
   return { ...original, default: { ...original, homedir: () => fixture.home }, homedir: () => fixture.home }
 })
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => fixture.handlers.set(name, handler) } }))
-vi.mock('./plugin-helpers', async importOriginal => ({
-  ...await importOriginal<typeof import('./plugin-helpers')>(),
+vi.mock('@kamin/bridge-host/main/plugin-helpers', async importOriginal => ({
+  ...await importOriginal<typeof import('@kamin/bridge-host/main/plugin-helpers')>(),
   listEnabledInstalledPlugins: async () => [{ key: 'sample@local', name: 'sample', marketplace: 'local', installPath: fixture.pluginRoot }],
   readEffectivePluginManifest: async () => ({ hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'synthetic-guard' }] }] } }),
 }))
@@ -21,12 +21,12 @@ vi.mock('./plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({})
 vi.mock('./sync/sync-client', () => ({ resetSyncTimers: vi.fn(), syncUserData: vi.fn() }))
 
 import { initBridgeState, bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
-import { saveTabsState, loadTabsState, type PersistedTab } from './tabs-state-store'
-import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache } from './mcp/state-persistence'
+import { saveTabsState, loadTabsState, type PersistedTab } from '@kamin/bridge-host/main/tabs-state-store'
+import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache } from '@kamin/bridge-host/main/mcp/state-persistence'
 import { registerHooksIPC } from './ipc/hooks'
 import { getPendingHookApproval } from './ipc/plugins/handlers-install'
 import { buildPluginSnapshots, hashPluginHook } from './sync/plugin-snapshot'
-import { ConfigStore } from './config/store'
+import { ConfigStore } from '@kamin/bridge-host/main/config/store'
 
 const legacy = path.join(fixture.home, '.claude', 'open-claude-bridge')
 const profile = (name: string) => path.join(fixture.home, 'profiles', name, 'globalStorage', 'bridge')

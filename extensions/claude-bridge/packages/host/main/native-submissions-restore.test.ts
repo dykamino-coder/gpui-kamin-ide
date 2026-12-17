@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { NativeSubmissions } from './native-submissions'
-import { WorkspaceDrafts } from '@kamin/bridge-host/draft-state'
+import { WorkspaceDrafts } from '../draft-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
 
 // After a restart, a message that was on its way when KaminIDE stopped comes

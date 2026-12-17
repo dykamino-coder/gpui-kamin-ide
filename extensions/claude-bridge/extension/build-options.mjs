@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { bridgeContractEntries, bridgeHostDependencies, bridgePackageAliases } from "./build-packages.mjs"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
-const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
+const hostCompat = path.resolve(dir, "../packages/host/shim/host-compat.ts")
 const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/extension.js")
 
 export const extensionBuildOptions = {

@@ -10,11 +10,11 @@ import {
   pluginSkillRefs,
   readEffectivePluginManifest,
   substituteUserConfig,
-} from '../plugin-helpers'
+} from '@kamin/bridge-host/main/plugin-helpers'
 import { buildMonitorTriggerHooks } from '../plugin-monitors'
-import { collectPluginModuleTree } from './plugin-modules'
+import { collectPluginModuleTree } from '@kamin/bridge-host/main/sync/plugin-modules'
 import { orderedFiles, walkComponentTree } from './component-walk'
-import { attachSkillResources, componentText, skippedComponent } from './component-resources'
+import { attachSkillResources, componentText, skippedComponent } from '@kamin/bridge-host/main/sync/component-resources'
 import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
 
 const MAX_TEXT_FILE_BYTES = 100_000

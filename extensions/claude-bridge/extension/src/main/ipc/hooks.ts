@@ -10,8 +10,8 @@ import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '@kamin/bridge-host/main/json-settings'
 import { bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
 import { getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
-import { readEffectivePluginManifestSync } from '../plugin-helpers'
-import type { ConfigStore } from '../config/store'
+import { readEffectivePluginManifestSync } from '@kamin/bridge-host/main/plugin-helpers'
+import type { ConfigStore } from '@kamin/bridge-host/main/config/store'
 import { resetSyncTimers, syncUserData } from '../sync/sync-client'
 
 export interface HooksIpcContext {

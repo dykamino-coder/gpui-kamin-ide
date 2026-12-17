@@ -4,15 +4,15 @@
 import { ipcMain, BrowserWindow, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { publishPlugin, type PluginInstall, type PluginPublication } from '../../plugins/publish'
 import { enabledDependants, assertCanEnablePlugins, resolveDependencyClosure } from '../../plugins/dependencies'
-import type { PluginCatalog } from '../../plugins/catalog'
-import { changePlugins, type PluginRegistry } from '../../plugins/registry'
+import type { PluginCatalog } from '@kamin/bridge-host/main/plugins/catalog'
+import { changePlugins, type PluginRegistry } from '@kamin/bridge-host/main/plugins/registry'
 import fs from 'fs'
 import { bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
 import { collectPluginHooks, hashPluginHook } from '../../sync/plugin-snapshot'
 import {
   listEnabledInstalledPlugins,
   readEffectivePluginManifest,
-} from '../../plugin-helpers'
+} from '@kamin/bridge-host/main/plugin-helpers'
 import crypto from 'crypto'
 
 export interface PendingPluginHookApproval {
@@ -107,7 +107,7 @@ export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
     await reloadMcp()
     // Fire bridge-emit event so user-registered hooks can react to the install.
     try {
-      const { emitBridgeHookEvent } = await import('../../hooks/emit-bridge-event')
+      const { emitBridgeHookEvent } = await import('@kamin/bridge-host/main/hooks/emit-bridge-event')
       emitBridgeHookEvent('PluginInstalled', { pluginId: key, version, installPath: cacheDir })
     } catch { /* ignore */ }
   })
@@ -137,7 +137,7 @@ export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
     // Drop plugin-sourced MCP entries immediately after uninstall.
     await reloadMcp()
     try {
-      const { emitBridgeHookEvent } = await import('../../hooks/emit-bridge-event')
+      const { emitBridgeHookEvent } = await import('@kamin/bridge-host/main/hooks/emit-bridge-event')
       emitBridgeHookEvent('PluginUninstalled', { pluginId: `${pluginName}@${marketplace}` })
     } catch { /* ignore */ }
   })

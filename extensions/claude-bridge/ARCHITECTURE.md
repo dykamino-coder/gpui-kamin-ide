@@ -23,7 +23,7 @@ The remaining Electron names are legacy or compatibility boundaries, not
 runtime claims:
 
 - current extension source imports `@kaminide/host-compat`, implemented by
-  `extension/src/shim/host-compat.ts`;
+  `packages/host/shim/host-compat.ts`;
 - Electron-shaped members exposed by that facade are local VSIX adapters, not
   an Electron package dependency;
 - the standalone renderer, window chrome, updater and `window.electronBridge` /

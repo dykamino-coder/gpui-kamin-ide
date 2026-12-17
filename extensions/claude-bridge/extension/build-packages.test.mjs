@@ -78,9 +78,10 @@ test("the host package's npm imports bundle this application's installed copy", 
     await install(root, "other copy")
     await mkdir(host, { recursive: true })
     await writeFile(path.join(host, "package.json"), JSON.stringify({
-      type: "module", peerDependencies: { dep: "^1", vitest: "^5" }, peerDependenciesMeta: { vitest: { optional: true } },
+      type: "module", peerDependencies: { dep: "^1", environment: "^1", vitest: "^5" }, peerDependenciesMeta: { vitest: { optional: true } },
     }))
     await writeFile(path.join(host, "use.ts"), "import dep from 'dep'; export const used = dep;")
+    // The runner provides vitest and "environment" is not installed: neither is aliased.
     expect(Object.keys(bridgeHostDependencies(dir))).toEqual(["dep"])
     const result = await esbuild.build({
       absWorkingDir: dir,

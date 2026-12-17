@@ -1,4 +1,4 @@
-import { clearFileCache } from '../utils/file-read-cache'
+import { clearFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

@@ -8,9 +8,9 @@ import { forceSync, type ForceSyncContext } from './force-sync'
 import {
   bindHomeSyncStore, fileHomeSyncStore, HOME_SYNC_CATEGORIES, homeSyncSettings, saveHomeSyncSettings,
   type HomeSyncCategory, type HomeSyncStore,
-} from './home-sync'
-import { reportSyncFailure, serverHost, setHomeSyncBound } from './home-sync-notices'
-import { removeSnapshots, resetSyncTimers, syncTarget, uploadsSettled } from './sync-publication'
+} from '@kamin/bridge-host/main/sync/home-sync'
+import { reportSyncFailure, serverHost, setHomeSyncBound } from '@kamin/bridge-host/main/sync/home-sync-notices'
+import { removeSnapshots, resetSyncTimers, syncTarget, uploadsSettled } from '@kamin/bridge-host/main/sync/sync-publication'
 
 export interface HomeSyncContext extends ForceSyncContext {
   /** Where the choice is kept: given, or a file in the client's storage. */

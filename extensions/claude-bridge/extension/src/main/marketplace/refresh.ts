@@ -2,7 +2,7 @@ import fs from 'fs'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { assertValidName, assertAbsolutePath } from '@kamin/bridge-host/main/validators'
 import { redactUrlsInText } from '@kamin/bridge-host/main/marketplace/url-auth'
-import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces } from './known-store'
+import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces } from '@kamin/bridge-host/main/marketplace/known-store'
 import type { PluginPublication } from '../plugins/publish'
 import { pullAllSubClones, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '@kamin/bridge-host/main/lib/git-async'
@@ -164,7 +164,7 @@ export async function refreshAllMarketplaces(
     // значит и сообщать о нём нечего.
     if (!outcome.ok) continue
     try {
-      const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
+      const { emitBridgeHookEvent } = await import('@kamin/bridge-host/main/hooks/emit-bridge-event')
       emitBridgeHookEvent('MarketplaceUpdated', { name })
     } catch { /* ignore */ }
   }

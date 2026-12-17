@@ -4,11 +4,11 @@ import { resolveToolPath } from '@kamin/bridge-host/main/utils/working-directory
 import type { ToolCallContext } from '../executor'
 import { isUtf8 } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { readNotebookCached, sameRevision } from '../../utils/file-read-cache'
-import { withFileAccess } from './file-access'
+import { readNotebookCached, sameRevision } from '@kamin/bridge-host/main/utils/file-read-cache'
+import { withFileAccess } from '@kamin/bridge-host/main/mcp/tools/file-access'
 import { readVersion } from '@kamin/bridge-host/bounded-file'
-import { commitFileChange } from './file-mutation'
-import { errorResult, textResult, type McpResult, MAX_READ_BYTES, isBlockedDevicePath } from './fs-shared'
+import { commitFileChange } from '@kamin/bridge-host/main/mcp/tools/file-mutation'
+import { errorResult, textResult, type McpResult, MAX_READ_BYTES, isBlockedDevicePath } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 import { decodeText } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 async function notebookStat(file: string) {

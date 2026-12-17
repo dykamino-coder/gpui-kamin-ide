@@ -24,7 +24,7 @@
     "state": "implemented",
     "owner": "bridgeweb/lead",
     "reason": "Finished notification Open uses the existing browser route when no native activation hook exists; native activation remains unchanged.",
-    "file": "extension/src/main/notifications/toast-window.ts",
-    "test": "extension/src/main/notifications/toast-window.test.ts"
+    "file": "packages/host/main/notifications/toast-window.ts",
+    "test": "packages/host/main/notifications/toast-window.test.ts"
   }
 }

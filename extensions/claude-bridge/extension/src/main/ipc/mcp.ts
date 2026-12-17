@@ -1,7 +1,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { McpServerManager } from '../mcp/manager'
 import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
-import { listMcpRegistry } from '../mcp/registry'
+import { listMcpRegistry } from '@kamin/bridge-host/main/mcp/registry'
 
 export interface McpIpcContext {
   getMcpServerManager: () => McpServerManager | null

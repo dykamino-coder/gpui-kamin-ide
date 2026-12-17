@@ -4,7 +4,7 @@
 // so capture lasts for the host lifetime.
 
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
-import { getLogs, clearLogs, installConsoleCapture } from '../error-log'
+import { getLogs, clearLogs, installConsoleCapture } from '@kamin/bridge-host/main/error-log'
 
 export function registerLogsIPC(win: BrowserWindow): () => void {
   ipcMain.handle('logs:list', () => getLogs())

@@ -11,7 +11,7 @@ export default {
     // Ordered: the first match wins, and a plain key also matches its key
     // followed by a path, so the package's sub-entries come first.
     alias: [
-      { find: '@kaminide/host-compat', replacement: path.resolve(dir, 'src/shim/host-compat.ts') },
+      { find: '@kaminide/host-compat', replacement: path.resolve(dir, '../packages/host/shim/host-compat.ts') },
       // The host package's npm imports, from this application's dependencies.
       ...Object.entries(bridgeHostDependencies(dir)).map(([find, replacement]) => ({ find, replacement })),
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.

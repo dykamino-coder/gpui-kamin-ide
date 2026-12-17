@@ -6,14 +6,14 @@ import { OutputTail, shellPreview, type BackgroundOutput } from '@kamin/bridge-h
 import { runForegroundCommand } from './shell-foreground'
 import path from 'node:path'
 import type { ToolCallContext } from '../executor'
-import { getOrCreateSnapshot, wrapCommandWithSnapshot, shouldUseLoginShell } from './shell-snapshot'
-import { listEnabledPluginBinDirs } from '../../plugin-helpers'
-import { findBashExecutable, findPowerShellExecutable, toPosixShellPath } from '../../utils/command-runtime'
-import { scriptInvocation, type ScriptInvocation } from '../../utils/script-file'
-import { powerShellStandby, tryWarmShell } from './warm-shell'
+import { getOrCreateSnapshot, wrapCommandWithSnapshot, shouldUseLoginShell } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
+import { listEnabledPluginBinDirs } from '@kamin/bridge-host/main/plugin-helpers'
+import { findBashExecutable, findPowerShellExecutable, toPosixShellPath } from '@kamin/bridge-host/main/utils/command-runtime'
+import { scriptInvocation, type ScriptInvocation } from '@kamin/bridge-host/main/utils/script-file'
+import { powerShellStandby, tryWarmShell } from '@kamin/bridge-host/main/mcp/tools/warm-shell'
 import { bufferedOutputRunner, POWERSHELL_ENCODING } from '@kamin/bridge-host/main/mcp/tools/powershell-output'
 import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
-import { afterBackgroundDrain, disposeBackgroundProcess, spawnBackground, stopBackgroundProcess } from './shell-stop'
+import { afterBackgroundDrain, disposeBackgroundProcess, spawnBackground, stopBackgroundProcess } from '@kamin/bridge-host/main/mcp/tools/shell-stop'
 async function shellEnv(): Promise<NodeJS.ProcessEnv> {
   const binDirs = await listEnabledPluginBinDirs()
   return {

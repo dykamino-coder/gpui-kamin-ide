@@ -27,12 +27,12 @@ import {
   loadToolSchemaCache,
   saveToolSchemaCache,
   type CachedToolSchema,
-} from './state-persistence'
+} from '@kamin/bridge-host/main/mcp/state-persistence'
 import type { McpResult } from './tool-registry'
 import {
   type OAuthServerMetadata,
 } from '@kamin/bridge-host/main/mcp/oauth-flow'
-import { loadTokens, deleteTokens, migrateLegacyStore, type StoredTokens } from './oauth-store'
+import { loadTokens, deleteTokens, migrateLegacyStore, type StoredTokens } from '@kamin/bridge-host/main/mcp/oauth-store'
 import * as oauthBridge from './oauth-bridge'
 import { teardownServer, dispatchRpcRequest } from './connection-lifecycle'
 import { handleServerMessage as handleServerMessageImpl, type MessageHandlerCtx } from './server-message-handlers'
@@ -47,7 +47,7 @@ import {
   clearTestLog as clearTestLogShared,
   getTestLog as getTestLogShared,
   type McpTestLogEntry,
-} from './test-log'
+} from '@kamin/bridge-host/main/mcp/test-log'
 import { connectStdio, callStdioTool, stdioWorkingDirectory } from './transports/stdio'
 import { retryableHttpHandshake, connectHttp, callHttpTool } from './transports/http'
 import { connectSseLegacy, sseJsonRpcRequest } from './transports/sse-legacy'
@@ -56,7 +56,7 @@ import type { McpServerState, TransportContext } from './transports/context'
 import { errorResult, externalToolResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 
-export type { McpTestLogEntry } from './test-log'
+export type { McpTestLogEntry } from '@kamin/bridge-host/main/mcp/test-log'
 
 /** Tool schema returned by getExternalToolSchemas() */
 export interface ExternalToolSchema {
@@ -933,7 +933,7 @@ export class McpServerManager {
       // actually LASTED — see STABLE_CONNECTION_MS.
       state.connectedAt = Date.now()
       try {
-        const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
+        const { emitBridgeHookEvent } = await import('@kamin/bridge-host/main/hooks/emit-bridge-event')
         if (signal.aborted || this.disposed) return
         emitBridgeHookEvent('ConnectorStatusChanged', { name: state.config.name, status: 'connected' })
       } catch { /* ignore */ }
@@ -953,7 +953,7 @@ export class McpServerManager {
       if (state.process || state.config.type === 'ws' || state.config.type === 'sse') teardownServer(state)
       state.status = 'error'
       try {
-        const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
+        const { emitBridgeHookEvent } = await import('@kamin/bridge-host/main/hooks/emit-bridge-event')
         if (signal.aborted || this.disposed) return
         emitBridgeHookEvent('ConnectorStatusChanged', { name: state.config.name, status: 'error', error: err instanceof Error ? err.message : String(err) })
       } catch { /* ignore */ }

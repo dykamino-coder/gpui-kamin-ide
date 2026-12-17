@@ -25,8 +25,8 @@ vi.mock('vscode', () => ({
 }))
 vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-vi.mock('../../incident-diagnostics', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../incident-diagnostics')>()
+vi.mock('@kamin/bridge-host/incident-diagnostics', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@kamin/bridge-host/incident-diagnostics')>()
   return {
     ...real,
     recordConversationIdentity: (tabId: string, fields: unknown) => {
@@ -40,8 +40,8 @@ import { ConnectionManager } from './kaminide-tab'
 import { conversationRef } from '@kamin/bridge-client/node'
 import '@kamin/bridge-client/node'
 import { TranscriptMirror } from '@kamin/bridge-client/host/transcript-mirror'
-import { configureOwnedNotices } from '../notifications/toast-window'
-import { formatIncidentLine, normalizeConversationIdentity } from '../../incident-diagnostics'
+import { configureOwnedNotices } from '@kamin/bridge-host/main/notifications/toast-window'
+import { formatIncidentLine, normalizeConversationIdentity } from '@kamin/bridge-host/incident-diagnostics'
 import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'

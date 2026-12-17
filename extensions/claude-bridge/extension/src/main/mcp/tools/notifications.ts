@@ -3,7 +3,7 @@
 // so the focus-tracker decides whether to render in-window (when the main
 // window is focused) or as a separate OS-level toast window (when it isn't).
 
-import { spawnToast } from '../../notifications/toast-window'
+import { spawnToast } from '@kamin/bridge-host/main/notifications/toast-window'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { parseTodos, serializeTodos } from '@kamin/bridge-contracts/todo-view'

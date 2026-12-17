@@ -3,12 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./ripgrep-path', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./ripgrep-path')>()),
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@kamin/bridge-host/main/mcp/tools/ripgrep-path')>()),
   ripgrepPath: vi.fn(async () => null),
 }))
-import { findRipgrep, ripgrepPath } from './ripgrep-path'
-import { NewestFiles } from './file-order'
+import { findRipgrep, ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import { NewestFiles } from '@kamin/bridge-host/main/mcp/tools/file-order'
 import { grepOptions, grepSearch, presentMatches, ripgrepArgs, splitGlobs } from './grep-tool'
 
 const text = (r: { content: Array<{ text?: string }> }): string => r.content.map((c) => c.text ?? '').join('')

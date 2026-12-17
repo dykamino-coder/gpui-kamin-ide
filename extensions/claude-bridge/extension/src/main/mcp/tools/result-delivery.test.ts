@@ -4,8 +4,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFile } from './file-system'
 import { fallbackResult, grepSearch, paginationNotice } from './grep-tool'
-import { HEAD_BYTES, INLINE_BYTES, STALE_MS, StreamCapture, TAIL_BYTES, outputDirectory, sweepOutputDirectory } from './shell-output'
-import { clearFileCache } from '../../utils/file-read-cache'
+import { HEAD_BYTES, INLINE_BYTES, STALE_MS, StreamCapture, TAIL_BYTES, outputDirectory, sweepOutputDirectory } from '@kamin/bridge-host/main/mcp/tools/shell-output'
+import { clearFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 
 // INC-2026-0121: a result the model cannot use whole must say so and keep the
 // rest reachable on this machine — never a silent cut, never a file the

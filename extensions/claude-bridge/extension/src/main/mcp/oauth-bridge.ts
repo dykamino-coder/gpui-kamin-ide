@@ -13,7 +13,7 @@ import {
   refreshAccessToken,
   type OAuthServerMetadata,
 } from '@kamin/bridge-host/main/mcp/oauth-flow'
-import { loadTokens, saveTokens, deleteTokens, type StoredTokens } from './oauth-store'
+import { loadTokens, saveTokens, deleteTokens, type StoredTokens } from '@kamin/bridge-host/main/mcp/oauth-store'
 import type { McpServerState } from './transports/context'
 
 export interface TokenCtx {

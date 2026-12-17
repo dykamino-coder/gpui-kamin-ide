@@ -14,7 +14,7 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
-import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
+import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '@kamin/bridge-host/main/plugin-helpers'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.
  *  The `:-default` form matches POSIX `${var:-default}` expansion: when the

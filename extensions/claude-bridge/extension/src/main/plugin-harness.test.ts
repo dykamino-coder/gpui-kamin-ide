@@ -16,7 +16,7 @@ import {
   mergePluginDeclarations,
   selectPluginNamespaceWinners,
   type InstalledPlugin,
-} from './plugin-helpers'
+} from '@kamin/bridge-host/main/plugin-helpers'
 
 const tempDirs: string[] = []
 

@@ -3,15 +3,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./ripgrep-path', async (importOriginal) => {
-  const original = await importOriginal<typeof import('./ripgrep-path')>()
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@kamin/bridge-host/main/mcp/tools/ripgrep-path')>()
   return { ...original, ripgrepPath: vi.fn(original.ripgrepPath) }
 })
-import { ripgrepPath } from './ripgrep-path'
-import { newestPaths } from './file-order'
+import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import { newestPaths } from '@kamin/bridge-host/main/mcp/tools/file-order'
 import { globQuery, listGlob, ripgrepListArgs } from './glob-tool'
-import * as local from './local-search/local-glob'
-import { warmSearch } from './warm-search'
+import * as local from '@kamin/bridge-host/main/mcp/tools/local-search/local-glob'
+import { warmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
 import { globSearch } from './file-system'
 
 const text = (r: { content: Array<{ text?: string }> }): string => r.content.map((c) => c.text ?? '').join('')

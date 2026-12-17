@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { registerInstallHandlers, installPluginCache } from './handlers-install'
 import { registerSourceHandlers } from './handlers-source'
-import { readPluginManifest } from '../../plugin-helpers'
+import { readPluginManifest } from '@kamin/bridge-host/main/plugin-helpers'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<any>>())
 const git = vi.hoisted(() => vi.fn())
@@ -22,7 +22,7 @@ vi.mock('@kaminide/host-compat', () => ({
   },
   BrowserWindow: { getAllWindows: () => [] },
 }))
-vi.mock('../../hooks/emit-bridge-event', () => ({
+vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({
   emitBridgeHookEvent: vi.fn(),
 }))
 

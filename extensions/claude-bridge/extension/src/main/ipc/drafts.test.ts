@@ -12,7 +12,7 @@ vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
 }))
 
-import { registerDraftsIPC } from './drafts'
+import { registerDraftsIPC } from '@kamin/bridge-host/main/ipc/drafts'
 import { acceptSent } from '../sent-draft'
 
 let dir: string

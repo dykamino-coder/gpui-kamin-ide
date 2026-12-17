@@ -15,15 +15,15 @@ const fingerprint = (c: ExternalMcpServerConfig) =>
 const cachedTool = { name: 'lookup', description: 'cached lookup', inputSchema: { type: 'object', properties: {} } }
 
 const hoisted = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }))
-vi.mock('./state-persistence', () => ({
+vi.mock('@kamin/bridge-host/main/mcp/state-persistence', () => ({
   getMcpStore: () => ({ get: () => [], set: () => {} }),
   loadToolSchemaCache: () => hoisted.cache,
   saveToolSchemaCache: vi.fn(),
   mutateClaudeJson: vi.fn(async () => {}),
   configToClaudeJsonEntry: (c: unknown) => c,
 }))
-vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
-vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
+vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 vi.mock('./discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
   discoverFromClaudeJsonAsync: vi.fn(async () => []),

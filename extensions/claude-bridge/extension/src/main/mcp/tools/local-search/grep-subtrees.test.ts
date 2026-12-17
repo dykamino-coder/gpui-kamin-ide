@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { grepOptions, ripgrepArgs, splitGlobs } from '../grep-tool'
-import { localGrep } from './local-grep'
+import { localGrep } from '@kamin/bridge-host/main/mcp/tools/local-search/local-grep'
 
 const input = { pattern: 'synthetic', glob: '!**/node_modules/**' }
 afterEach(() => {

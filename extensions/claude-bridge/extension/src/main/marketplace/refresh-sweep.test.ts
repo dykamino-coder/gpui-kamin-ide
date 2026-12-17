@@ -24,7 +24,7 @@ vi.mock('@kamin/bridge-host/main/lib/git-async', () => ({
 }))
 
 const hookCalls: { event: string; payload: unknown }[] = []
-vi.mock('../hooks/emit-bridge-event', () => ({
+vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({
   emitBridgeHookEvent: (event: string, payload: unknown) => { hookCalls.push({ event, payload }) },
 }))
 
@@ -93,7 +93,7 @@ afterEach(() => {
 describe('INC-2026-0041: исход обновления маркетплейса доезжает до вызывающего', () => {
   it('песочница теста действительно подменяет домашний каталог', async () => {
     // Иначе весь файл тихо работал бы с настоящим `~/.claude` пользователя.
-    const { knownMarketplacesPath } = await import('./known-store')
+    const { knownMarketplacesPath } = await import('@kamin/bridge-host/main/marketplace/known-store')
     expect(knownMarketplacesPath().startsWith(home)).toBe(true)
   })
 

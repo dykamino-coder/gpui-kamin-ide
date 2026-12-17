@@ -6,11 +6,11 @@ import os from 'node:os'
 import YAML from 'yaml'
 import { PluginScan } from '@kamin/bridge-host/main/plugins/scan'
 import { textResult } from '@kamin/bridge-host/main/mcp/tool-result'
-import { SkillMetadata, rememberLeaf } from './skill-metadata'
-import { readTextCached, type CachedText } from '../../utils/file-read-cache'
-import { componentContent, skipComponentDirectory } from '../../sync/component-resources'
+import { SkillMetadata, rememberLeaf } from '@kamin/bridge-host/main/mcp/tools/skill-metadata'
+import { readTextCached, type CachedText } from '@kamin/bridge-host/main/utils/file-read-cache'
+import { componentContent, skipComponentDirectory } from '@kamin/bridge-host/main/sync/component-resources'
 import type { ToolCallContext } from '../executor'
-import { extractFrontmatter, listEnabledInstalledPlugins, parseYamlBool, pluginSkillRefs, readEffectivePluginManifest } from '../../plugin-helpers'
+import { extractFrontmatter, listEnabledInstalledPlugins, parseYamlBool, pluginSkillRefs, readEffectivePluginManifest } from '@kamin/bridge-host/main/plugin-helpers'
 
 interface Entry {
   name: string

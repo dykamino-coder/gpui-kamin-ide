@@ -15,7 +15,7 @@ import {
   firstBodyLine,
   matchYamlField,
   readEffectivePluginManifest,
-} from '../plugin-helpers'
+} from '@kamin/bridge-host/main/plugin-helpers'
 import type { TabManager } from '../tab-manager'
 import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
 

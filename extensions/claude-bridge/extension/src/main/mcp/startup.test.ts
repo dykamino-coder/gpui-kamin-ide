@@ -14,8 +14,8 @@ const tabHooks = new TabHooks()
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
-vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, loadTokens: () => null }))
+vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({ migrateLegacyStore: () => 0, loadTokens: () => null }))
 
 const window = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow
 let home: string

@@ -14,7 +14,7 @@ import type {
   McpResourceTemplateInfo,
   McpPromptInfo,
 } from '@kamin/bridge-host/shared/types'
-import type { McpTestLogEntry } from '../test-log'
+import type { McpTestLogEntry } from '@kamin/bridge-host/main/mcp/test-log'
 
 /** One of our JSON-RPC requests awaiting the server's reply. */
 export interface McpPendingRequest {

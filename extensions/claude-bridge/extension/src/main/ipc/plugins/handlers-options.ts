@@ -6,7 +6,7 @@ import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '@kamin/bridge-host/main/json-settings'
 import fs from 'fs'
 import os from 'os'
-import { readEffectivePluginManifest } from '../../plugin-helpers'
+import { readEffectivePluginManifest } from '@kamin/bridge-host/main/plugin-helpers'
 
 function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
   if (value === undefined || value === null || value === '') return

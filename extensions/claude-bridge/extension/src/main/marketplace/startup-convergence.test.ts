@@ -9,7 +9,7 @@ vi.mock('@kamin/bridge-host/main/lib/git-async', () => ({runGit: async (args: st
  if (fixture.failingPull) throw new Error('Synthetic offline failure')
  return {stdout: args[0] === 'rev-parse' ? 'a'.repeat(40) + '\n' : 'Already up to date.', stderr:'', code:0}
 }}))
-vi.mock('../hooks/emit-bridge-event', () => ({emitBridgeHookEvent: vi.fn()}))
+vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({emitBridgeHookEvent: vi.fn()}))
 let root = ''
 let plugins = ''
 let source = ''

@@ -3,9 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { bashExecute, powerShellExecute } from './shell'
-import { disposeShellSnapshot } from './shell-snapshot'
-import { disposeWarmShells } from './warm-shell'
-import { findPowerShellExecutable } from '../../utils/command-runtime'
+import { disposeShellSnapshot } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
+import { disposeWarmShells } from '@kamin/bridge-host/main/mcp/tools/warm-shell'
+import { findPowerShellExecutable } from '@kamin/bridge-host/main/utils/command-runtime'
 import { executeHook } from '../../hooks/executor'
 
 // A pre-started shell must be indistinguishable from a cold one: same folder,

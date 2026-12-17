@@ -6,13 +6,13 @@
 // the same pattern meaning. The literal import keeps the fallback bundled.
 import { GLOB_LIST_LIMIT as MAX_GLOB_LISTED } from '@kamin/bridge-contracts/file-tool-contract'
 import { addAbortSignal, type Readable } from 'node:stream'
-import { searchDirectories, watchSearch } from './search-progress'
+import { searchDirectories, watchSearch } from '@kamin/bridge-host/main/mcp/tools/search-progress'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import { VCS_DIRECTORIES } from './fs-shared'
-import { ripgrepPath } from './ripgrep-path'
-import { localGlobFiles } from './local-search/local-glob'
-import { warmSearch } from './warm-search'
+import { VCS_DIRECTORIES } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
+import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import { localGlobFiles } from '@kamin/bridge-host/main/mcp/tools/local-search/local-glob'
+import { warmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
 import { GlobOutput, GLOB_BYTES } from '@kamin/bridge-host/main/mcp/tools/glob-output'
 
 const GLOB_TIMEOUT_MS = 540_000

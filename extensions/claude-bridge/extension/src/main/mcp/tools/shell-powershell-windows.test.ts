@@ -4,10 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 
-vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
+vi.mock('@kamin/bridge-host/main/plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
 const fixture = vi.hoisted(() => ({ executable: '' }))
-vi.mock('../../utils/command-runtime', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../utils/command-runtime')>()),
+vi.mock('@kamin/bridge-host/main/utils/command-runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@kamin/bridge-host/main/utils/command-runtime')>()),
   findPowerShellExecutable: async () => fixture.executable,
 }))
 const directories: string[] = []

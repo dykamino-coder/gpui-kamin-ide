@@ -4,12 +4,12 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { findBashExecutable, findPowerShellExecutable } from '../../utils/command-runtime'
-import { disposeShellSnapshot } from './shell-snapshot'
-import { scriptDirectory } from '../../utils/script-file'
+import { findBashExecutable, findPowerShellExecutable } from '@kamin/bridge-host/main/utils/command-runtime'
+import { disposeShellSnapshot } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
+import { scriptDirectory } from '@kamin/bridge-host/main/utils/script-file'
 
 afterAll(disposeShellSnapshot)
-vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
+vi.mock('@kamin/bridge-host/main/plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
 
 const { bashExecute, powerShellExecute, localBackgroundShellSnapshot, readBackgroundOutput } = await import('./shell')
 

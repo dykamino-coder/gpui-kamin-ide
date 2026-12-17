@@ -71,7 +71,7 @@ vi.mock('./main/ws/kaminide-tab', () => ({
 vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 import { TabManager } from './main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
-import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
+import { registerDraftsIPC, type NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
 import { acceptSent, bindSentDrafts } from './main/sent-draft'
 

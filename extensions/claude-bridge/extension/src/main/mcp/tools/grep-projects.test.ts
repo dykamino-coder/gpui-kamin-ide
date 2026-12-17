@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { grepSearch } from './grep-tool'
 import { walkFallback } from './grep-fallback-walk'
 
-vi.mock('./local-search/local-grep', () => ({ localGrep: () => null }))
-vi.mock('./ripgrep-path', () => ({ ripgrepPath: async () => null }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/local-search/local-grep', () => ({ localGrep: () => null }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', () => ({ ripgrepPath: async () => null }))
 
 const marker = 'TRACKER_NOT_LOADED'
 let root: string

@@ -1,4 +1,4 @@
-import { WARN_READ_BYTES, errorResult, textResult, type McpResult } from './fs-shared'
+import { WARN_READ_BYTES, errorResult, textResult, type McpResult } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 import { MAX_LINE_LENGTH, type LineWindow } from './read-range'
 
 /** Native Read's size format: one decimal, a trailing `.0` dropped. */

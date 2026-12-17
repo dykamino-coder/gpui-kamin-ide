@@ -2,13 +2,13 @@ import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
 import { grepSearch } from './grep-tool'
 import { spawnRipgrep } from './grep-ripgrep'
-import { MAX_GREP_BYTES } from './fs-shared'
+import { MAX_GREP_BYTES } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 
 const spawn = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', async (original) => ({ ...await original<typeof import('node:child_process')>(), spawn }))
-vi.mock('./ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
-vi.mock('./warm-search', () => ({ warmSearch: () => ({ run: async () => null }) }))
-vi.mock('./local-search/local-grep', () => ({ localGrep: () => null }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', () => ({ ripgrepPath: async () => 'rg' }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/warm-search', () => ({ warmSearch: () => ({ run: async () => null }) }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/local-search/local-grep', () => ({ localGrep: () => null }))
 
 afterEach(() => { spawn.mockReset(); vi.useRealTimers() })
 

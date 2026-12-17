@@ -1,4 +1,4 @@
-import { HostToolCatalog } from '../mcp/host-declaration'
+import { HostToolCatalog } from '@kamin/bridge-host/main/mcp/host-declaration'
 import { afterEach, expect, it, vi } from 'vitest'
 
 // A chat the user reopens shows its history before the hook upload ends: the

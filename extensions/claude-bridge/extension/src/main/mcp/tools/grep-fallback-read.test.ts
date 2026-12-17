@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { matchFile } from './grep-fallback-file'
+import { matchFile } from '@kamin/bridge-host/main/mcp/tools/grep-fallback-file'
 import { walkFallback } from './grep-fallback-walk'
 
 let dir: string

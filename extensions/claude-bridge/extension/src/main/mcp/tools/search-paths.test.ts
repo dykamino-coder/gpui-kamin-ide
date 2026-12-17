@@ -4,8 +4,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { globSearch, grepSearch, readFile } from './file-system'
 import { fallbackResult } from './grep-tool'
-import * as rg from './ripgrep-path'
-import * as local from './local-search/local-grep'
+import * as rg from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import * as local from '@kamin/bridge-host/main/mcp/tools/local-search/local-grep'
 
 let root: string
 let cwd: string

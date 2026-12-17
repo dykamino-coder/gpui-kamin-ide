@@ -15,7 +15,7 @@ const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknow
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => handlers.set(channel, fn) },
 }))
-import { registerDraftsIPC, type NativeDrafts } from './ipc/drafts'
+import { registerDraftsIPC, type NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
 import { acceptSent, bindSentDrafts } from './sent-draft'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'

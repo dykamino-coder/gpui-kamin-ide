@@ -3,16 +3,16 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GlobOutput, GLOB_BYTES } from "@kamin/bridge-host/main/mcp/tools/glob-output";
 import { globQuery, listGlob } from "./glob-tool";
 import { globSearch } from "./file-system";
-import { warmSearch } from "./warm-search";
-import * as local from "./local-search/local-glob";
+import { warmSearch } from "@kamin/bridge-host/main/mcp/tools/warm-search";
+import * as local from "@kamin/bridge-host/main/mcp/tools/local-search/local-glob";
 
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", async (original) => ({
   ...(await original<typeof import("node:child_process")>()),
   spawn,
 }));
-vi.mock("./ripgrep-path", () => ({ ripgrepPath: async () => "rg" }));
-vi.mock("../user-deny-rules", () => ({
+vi.mock("@kamin/bridge-host/main/mcp/tools/ripgrep-path", () => ({ ripgrepPath: async () => "rg" }));
+vi.mock("@kamin/bridge-host/main/mcp/user-deny-rules", () => ({
   userReadDenyFilter: () => (file: string) => file.includes("private"),
 }));
 

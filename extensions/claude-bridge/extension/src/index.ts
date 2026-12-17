@@ -17,8 +17,8 @@ import { installMcpStatusBar } from "./mcp-status-bar"
 import { SessionsBridge } from "./sessions-bridge"
 import type { SESSION_MENU } from '@kamin/bridge-contracts/session-menu'
 import { ipcMain } from "@kaminide/host-compat"
-import { configureOwnedNotices, configureTransientNotice } from "./main/notifications/toast-window"
-import { sweepOutputDirectory } from "./main/mcp/tools/shell-output"
+import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-host/main/notifications/toast-window"
+import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"

@@ -1,11 +1,11 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { reviewPublication } from './plugins/handlers-install'
-import { listMarketplaces } from '../marketplace/list'
-import { cloneMarketplace } from '../marketplace/clone'
+import { listMarketplaces } from '@kamin/bridge-host/main/marketplace/list'
+import { cloneMarketplace } from '@kamin/bridge-host/main/marketplace/clone'
 import { refreshMarketplaceOnce, refreshAllMarketplaces } from '../marketplace/refresh'
-import { setMarketplaceAuth } from '../marketplace/auth'
-import { removeMarketplace } from '../marketplace/remove'
-import { setMarketplaceAutoUpdate } from '../marketplace/autoupdate'
+import { setMarketplaceAuth } from '@kamin/bridge-host/main/marketplace/auth'
+import { removeMarketplace } from '@kamin/bridge-host/main/marketplace/remove'
+import { setMarketplaceAutoUpdate } from '@kamin/bridge-host/main/marketplace/autoupdate'
 
 /** Get main window reference lazily — caller passes a getter because
  *  mainWindow may be recreated (e.g. after macOS dock re-open). */

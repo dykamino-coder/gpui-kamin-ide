@@ -4,8 +4,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('vscode', () => ({}))
-vi.mock('../../plugin-helpers', async importOriginal => ({
-  ...await importOriginal<typeof import('../../plugin-helpers')>(),
+vi.mock('@kamin/bridge-host/main/plugin-helpers', async importOriginal => ({
+  ...await importOriginal<typeof import('@kamin/bridge-host/main/plugin-helpers')>(),
   readEffectivePluginManifest: async () => ({
     hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'echo synthetic-review' }] }] },
   }),

@@ -8,7 +8,7 @@ import { executeHook, type HookExecuteRequest } from './executor'
 
 const profile = vi.hoisted(() => ({ home: '', enabled: true }))
 vi.mock('@kamin/bridge-host/main/bridge-state', () => ({ bridgeStatePath: (name: string) => path.join(profile.home, name) }))
-vi.mock('../plugin-helpers', () => ({
+vi.mock('@kamin/bridge-host/main/plugin-helpers', () => ({
   listEnabledInstalledPlugins: async ({cwd}:{cwd?:string}) =>
     profile.enabled && cwd !== 'other' ? [{ key: 'sample@local', installPath: profile.home, name: 'sample', marketplace: 'local' }] : [],
   readEffectivePluginManifest: async () => ({}),

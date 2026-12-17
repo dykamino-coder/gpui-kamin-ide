@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ConnectionConfig, PermissionDecision } from '@kamin/bridge-host/shared/types'
-import { clearUserDenyRuleCache } from '../mcp/user-deny-rules'
+import { clearUserDenyRuleCache } from '@kamin/bridge-host/main/mcp/user-deny-rules'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))

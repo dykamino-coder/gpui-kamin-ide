@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { skipComponentDirectory, skippedComponent } from './component-resources'
+import { skipComponentDirectory, skippedComponent } from '@kamin/bridge-host/main/sync/component-resources'
 
 // The limit applies to the whole tree, including nested command directories.
 // Separate directory and entry batches avoid holding a worker while waiting

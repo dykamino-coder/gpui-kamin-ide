@@ -3,9 +3,9 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, expect, it, vi } from 'vitest'
-import { clearFileCache, invalidateFileCache } from '../../utils/file-read-cache'
+import { clearFileCache, invalidateFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { readFile } from './file-system'
-import { MAX_READ_BYTES } from './fs-shared'
+import { MAX_READ_BYTES } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 import { encodeText } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-page-'))

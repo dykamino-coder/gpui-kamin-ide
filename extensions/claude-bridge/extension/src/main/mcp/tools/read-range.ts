@@ -2,11 +2,11 @@ import { READ_FLAGS, readInto, sameRevision, type Revision } from '@kamin/bridge
 // Line numbering matches split('\n'), including an empty final line.
 // Explicit pages stop after the last requested line. An implicit limit
 // also counts the unread tail for the continuation notice.
-import type { CachedText } from '../../utils/file-read-cache'
-import { seekLine } from './read-seek'
+import type { CachedText } from '@kamin/bridge-host/main/utils/file-read-cache'
+import { seekLine } from '@kamin/bridge-host/main/mcp/tools/read-seek'
 import fsp from 'node:fs/promises'
-import { lastStreamPage, rememberStreamPage, type LinePosition } from '../../utils/file-read-cache'
-import { MAX_READ_BYTES, WARN_READ_BYTES } from './fs-shared'
+import { lastStreamPage, rememberStreamPage, type LinePosition } from '@kamin/bridge-host/main/utils/file-read-cache'
+import { MAX_READ_BYTES, WARN_READ_BYTES } from '@kamin/bridge-host/main/mcp/tools/fs-shared'
 import { detectEncoding, looksBinary } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 import { READ_LINE_LENGTH as MAX_LINE_LENGTH } from '@kamin/bridge-contracts/file-tool-contract'

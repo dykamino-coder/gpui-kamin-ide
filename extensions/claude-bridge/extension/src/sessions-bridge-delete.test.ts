@@ -23,7 +23,7 @@ vi.mock('kaminide', () => ({
   },
 }))
 
-vi.mock('./shim/host-compat', () => ({
+vi.mock('@kamin/bridge-host/shim/host-compat', () => ({
   ipcMain: { on: vi.fn(), handle: vi.fn(), removeListener: vi.fn() },
   getDisplayedTab: () => null,
   onDisplayedTabChange: () => () => {},

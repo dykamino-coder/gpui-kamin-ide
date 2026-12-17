@@ -6,7 +6,7 @@ import type { McpServerState, TransportContext } from './context'
 import { callWsTool, connectWs, wsJsonRpc } from './ws'
 import { rejectPendingMcpRequests } from './request-deadline'
 
-vi.mock('../oauth-store', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({}))
 vi.mock('../discovery', () => ({}))
 
 it.each([false, true])('handles a closed WebSocket only for its owner, replaced %s', async replaced => {

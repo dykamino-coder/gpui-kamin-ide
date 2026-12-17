@@ -4,7 +4,7 @@
 // two writes is settled when the chat comes back: the ledger wins, and a
 // draft still holding exactly that revision is cleared then. A newer revision
 // is the user's next text and stays.
-import { sentSource, type NativeDrafts } from './ipc/drafts'
+import { sentSource, type NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import type { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
 
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */

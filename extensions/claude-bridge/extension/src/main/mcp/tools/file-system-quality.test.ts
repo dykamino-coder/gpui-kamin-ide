@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { editFile, globSearch, readFile, writeFile } from './file-system'
-import { clearFileCache } from '../../utils/file-read-cache'
+import { clearFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 
 // Read/Write/Edit must never distort a file silently: ambiguous edits fail like
 // native Edit, encodings and line endings survive, failures are MCP errors.

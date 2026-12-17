@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import YAML from 'yaml'
-import { SkillMetadata } from './skill-metadata'
+import { SkillMetadata } from '@kamin/bridge-host/main/mcp/tools/skill-metadata'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { executeTool } from '../executor'

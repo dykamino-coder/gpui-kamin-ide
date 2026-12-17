@@ -7,23 +7,23 @@ type Engine = 'local' | 'ripgrep' | 'fallback'
 const engine = vi.hoisted(() => ({ current: 'local' as Engine }))
 
 // Each Grep engine (in-process, ripgrep, fast-glob fallback) is forced in turn.
-vi.mock('./local-search/local-grep', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./local-search/local-grep')>()
+vi.mock('@kamin/bridge-host/main/mcp/tools/local-search/local-grep', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@kamin/bridge-host/main/mcp/tools/local-search/local-grep')>()
   return {
     ...actual,
     localGrep: (...args: Parameters<typeof actual.localGrep>) =>
       engine.current === 'local' ? actual.localGrep(...args) : null,
   }
 })
-vi.mock('./ripgrep-path', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./ripgrep-path')>()
+vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@kamin/bridge-host/main/mcp/tools/ripgrep-path')>()
   return { ...actual, ripgrepPath: async () => (engine.current === 'fallback' ? null : actual.ripgrepPath()) }
 })
 
-import { ripgrepPath } from './ripgrep-path'
+import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
 import { deniedLineFilter, grepOptions, grepSearch } from './grep-tool'
 import { globSearch } from './file-system'
-import { clearUserDenyRuleCache } from '../user-deny-rules'
+import { clearUserDenyRuleCache } from '@kamin/bridge-host/main/mcp/user-deny-rules'
 
 const text = (r: { content: Array<{ text?: string }> }): string => r.content.map((c) => c.text ?? '').join('')
 

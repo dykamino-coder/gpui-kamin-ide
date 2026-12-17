@@ -4,14 +4,14 @@ import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ enabled: vi.fn(), manifest: vi.fn() }))
-vi.mock('../plugin-helpers', () => ({
+vi.mock('@kamin/bridge-host/main/plugin-helpers', () => ({
   listEnabledInstalledPlugins: mocks.enabled,
   readEffectivePluginManifest: mocks.manifest,
   pluginSkillRefs: () => ['skills'],
   substituteUserConfig: (text: string) => text,
 }))
 vi.mock('../plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
-vi.mock('./plugin-modules', () => ({ collectPluginModuleTree: async () => undefined }))
+vi.mock('@kamin/bridge-host/main/sync/plugin-modules', () => ({ collectPluginModuleTree: async () => undefined }))
 
 import { createResourceBudget } from '@kamin/bridge-contracts/component-limits'
 import { buildPluginSnapshots } from './plugin-snapshot'
@@ -95,7 +95,7 @@ it('uses actual project enablement and the installation selected for that projec
   )
   fs.mkdirSync(path.join(b, '.claude'), { recursive: true })
   fs.writeFileSync(path.join(b, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'review@local': false } }))
-  const actual = await vi.importActual<typeof import('../plugin-helpers')>('../plugin-helpers')
+  const actual = await vi.importActual<typeof import('@kamin/bridge-host/main/plugin-helpers')>('@kamin/bridge-host/main/plugin-helpers')
   mocks.enabled.mockImplementation(actual.listEnabledInstalledPlugins)
   mocks.manifest.mockResolvedValue({ name: 'review' })
   expect((await buildPluginSnapshots(a))['review@local']?.rules?.['review.md']).toContain('PROJECT_RULE')
