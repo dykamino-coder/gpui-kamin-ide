@@ -35,7 +35,12 @@
           if (!item) rows.set(update.id, (item = list.appendChild(document.createElement('li'))))
           item.textContent = `${update.text ?? ''} — ${update.state}${update.warning ? ' (' + update.warning + ')' : ''}`
         },
-        frame: () => {},
+        reply: (messageId, text, final) => {
+          const key = 'reply:' + messageId
+          let item = rows.get(key)
+          if (!item) rows.set(key, (item = list.appendChild(document.createElement('li'))))
+          item.textContent = text + (final ? '' : ' …')
+        },
       }
       let chat = null
       document.getElementById('connect').addEventListener('submit', (event) => {

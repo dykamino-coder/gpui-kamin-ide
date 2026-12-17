@@ -1,6 +1,4 @@
-// ============================================================================
-// Codex engine driver: a thread on the shared codex app-server
-// (session-codex.ts), behind a virtual PTY.
+import { codexReattached } from './engine-reattached'
 // ============================================================================
 
 import fs from 'node:fs'
@@ -46,6 +44,7 @@ import {
 
 export const codexDriver: EngineDriver = {
   id: 'codex',
+  reattached: codexReattached,
   // `launch` resolves once the app-server answered: no message waits for a prompt.
   firstPrompt: null,
   modelSwitch: codexModelSwitch,

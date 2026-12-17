@@ -68,10 +68,4 @@ pub(crate) fn group_key(g: &str) -> (String, i64) {
     )
 }
 /// Имя файла из пути (для seed переименования).
-pub(crate) fn base_name(path: &str) -> String {
-    path.replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-        .to_string()
-}
+pub(crate) use crate::file_names::base_name;

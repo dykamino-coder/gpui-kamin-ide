@@ -47,6 +47,9 @@ impl RootView {
         let _ = cx;
         match event {
             ShellEvent::HostReady(ep) => self.host_port = Some(ep.port),
+            ShellEvent::HostRpc(method, args, completion) => {
+                crate::host::rpc::fire_then(method, args, self.tx.clone(), completion);
+            }
             ShellEvent::WsConnected => {
                 self.ws_connected = true;
                 self.push_syslog("info", "shell", "Connected to kamin-host");

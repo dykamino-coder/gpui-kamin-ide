@@ -1,7 +1,7 @@
 //! The eye button of a panel: one click hides a shown panel, the next shows it.
 
 use crate::activity::PanelSlot;
-use crate::state::layout_flags::{hide_flag, set_flags, slot_flags};
+use crate::layout_visibility::{hide_flag, set_flags, slot_flags};
 use kamin_model::LayoutSnapshot;
 
 /// Whether the slot's card is on screen: every flag it needs is on.
@@ -29,7 +29,7 @@ pub(crate) fn toggle_slot(l: &mut LayoutSnapshot, slot: PanelSlot) -> Option<ser
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::layout_flags::flag_mut;
+    use crate::layout_visibility::flag_mut;
 
     const KEYS: [&str; 8] = [
         "main",

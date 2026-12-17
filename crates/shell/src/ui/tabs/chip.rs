@@ -164,14 +164,11 @@ pub(crate) fn chip(
                     move || {
                         let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
                         let id = id.clone();
-                        std::thread::spawn(move || {
-                            if let Some(c) = crate::host_link::client() {
-                                let _ = c.request(
-                                    "kamin:sessions:deactivate",
-                                    vec![serde_json::json!(id)],
-                                );
-                            }
-                        });
+                        let _ = tx.try_send(ShellEvent::HostRpc(
+                            "kamin:sessions:deactivate",
+                            vec![serde_json::json!(id)],
+                            None,
+                        ));
                     }
                 },
                 // Активный чип: disconnect ВСЕГДА виден (оригинал)

@@ -50,7 +50,7 @@ pub fn tooltip_box_at(
     // Над элементом (курсор ~центр) + clamp к вьюпорту, как оригинал
     let vw = f32::from(window.viewport_size().width);
     // `VIEWPORT_GUTTER_PX = 8` (`clamp-popup.ts:18`) — было 4
-    let left = (x - half).clamp(8.0, (vw - 2.0 * half - 8.0).max(8.0));
+    let left = crate::ui::popover::placement::axis(x - half, 2.0 * half, vw, 8.0);
     // Над курсором; если сверху не влезает (титлбар — самый верх окна),
     // ПЕРЕВОРАЧИВАЕМ вниз, а не прижимаем к краю: прижатый тултип ложился
     // прямо на кнопку и закрывал её (баг найден юзером). У оригинала это
@@ -223,7 +223,7 @@ pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) 
     let text: SharedString = text.into();
     move |_, cx| {
         // Во время драга ручек тултипы молчат (флаг вместо блокера ввода).
-        let text = if crate::state::drag_flag::active() {
+        let text = if crate::drag_flag::active() {
             SharedString::default()
         } else {
             text.clone()

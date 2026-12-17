@@ -85,7 +85,7 @@ it('takes live stream frames only for the session it confirmed', () => {
 
 it('does not confirm a session from a frame without a session id', async () => {
   const { chat, net, heard } = session()
-  const ready = chat.ready(1000)
+  const ready = chat.ready({ timeoutMs: 1000 })
   net.latest().frame({ type: 'session:created' })
   net.latest().frame({ type: 'session:created', sessionId: 42 })
   expect(chat.state.status).toBe('connected')

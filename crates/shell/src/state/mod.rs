@@ -9,7 +9,6 @@ pub mod chrome;
 pub mod columns;
 pub mod consts;
 pub mod drag;
-pub(crate) mod drag_flag;
 pub mod drop_hints;
 mod editor_close;
 pub(crate) mod editor_minimap_sync;
@@ -53,7 +52,6 @@ pub(crate) mod rename_transition;
 mod reveal_slot;
 pub(crate) mod session_select;
 pub(crate) mod session_stash;
-pub(crate) mod slot_toggle;
 pub mod splitters;
 pub mod term_grid;
 pub mod terminal_body;
@@ -63,3 +61,6 @@ pub mod tools;
 mod editor_panels;
 mod sync_web_visibility;
 mod webview_visibility;
+
+#[cfg(test)]
+mod focus_keymap_tests;

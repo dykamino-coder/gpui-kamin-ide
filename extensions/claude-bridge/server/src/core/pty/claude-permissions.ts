@@ -16,7 +16,7 @@ import { sendToClient } from './session-io'
 import { activeSegment, loadManifest } from '../conversation/manifest'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/conversation'
 import type { HookInputPayload } from '../hooks/types'
-import { modeChangeIdle, publishEngineModes } from './permission-modes'
+import { modeChangeIdle } from './permission-modes'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
 import { notePlanMode } from './plan-approval'
@@ -81,33 +81,24 @@ export function observedClaudeMode(session: PtySession): string | undefined {
 export function bypassBeforePlan(session: PtySession, mode: string): boolean {
   return mode === 'plan' && (observedClaudeMode(session) ?? launched.get(session)) === 'bypassPermissions'
 }
-export function publishClaudePermissions(session: PtySession, reason?: string) {
-  // The driver declares how its engine changes modes (engine-driver.ts).
-  const change = engineDriver(engineOrLegacy(session.engine)).permissionModeChange
-  if (change === 'launch')
-    return session.permissionModes ? publishEngineModes(session, session.permissionModes, reason) : undefined
-  if (change !== 'native') return
+export function publishClaudePermissions(session: PtySession, reason?: string): void {
+  const state = engineDriver(engineOrLegacy(session.engine)).permissionModes?.list(session, reason)
+  if (state) sendToClient(session.ws, { type: 'session:claude-permissions', sessionId: session.id, ...state })
+}
+export function nativeClaudePermissions(session: PtySession, reason?: string) {
   const selected = observedClaudeMode(session) ?? launched.get(session)
   const supported =
     selected !== undefined || pristineIds.has(session) || sessionCliControl(session)?.pinnedModReady() === true
-  sendToClient(session.ws, {
-    type: 'session:claude-permissions',
-    sessionId: session.id,
+  return {
     available: supported ? selectableClaudeModes : [],
     selected,
     requested: session.launchConfig?.claudePermissionMode,
     reason: reason ?? (supported ? undefined : 'Open the native Console to see the available Claude modes.'),
-  })
+  }
 }
 
 export function observeClaudePermission(session: PtySession, payload: HookInputPayload): void {
-  if (
-    engineDriver(engineOrLegacy(session.engine)).permissionModeChange !== 'native' ||
-    session.teardown ||
-    session.isSubAgent ||
-    payload.agent_id
-  )
-    return
+  if (engineOrLegacy(session.engine) !== 'claude' || session.teardown || session.isSubAgent || payload.agent_id) return
   if (
     payload.hook_event_name === 'SessionStart' &&
     payload.source === 'startup' &&

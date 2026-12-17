@@ -58,6 +58,22 @@ pub(crate) fn basename_of(p: &str) -> String {
         .unwrap_or_else(|| p.to_string())
 }
 
+/// Имя для интерфейса: пути принимают оба разделителя.
+pub fn base_name(path: &str) -> String {
+    path.replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .to_string()
+}
+
+pub(crate) fn dir_name(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    normalized
+        .rsplit_once('/')
+        .map_or_else(String::new, |(dir, _)| dir.to_string())
+}
+
 /// Язык подсветки редактора по расширению файла (реестр gpui-component).
 pub(crate) fn editor_lang(path: &str) -> &'static str {
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
@@ -76,6 +92,20 @@ pub(crate) fn editor_lang(path: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn displayed_paths_accept_both_separators() {
+        for (path, name, dir) in [
+            ("a/b.txt", "b.txt", "a"),
+            (r"C:\a\b.txt", "b.txt", "C:/a"),
+            ("b.txt", "b.txt", ""),
+            ("a/", "", "a"),
+            ("", "", ""),
+        ] {
+            assert_eq!(super::base_name(path), name);
+            assert_eq!(super::dir_name(path), dir);
+        }
+    }
+
     #[test]
     fn workspace_children_match_whole_path_components() {
         let root = "/ws/project";

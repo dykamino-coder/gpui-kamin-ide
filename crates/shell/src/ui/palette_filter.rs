@@ -43,7 +43,7 @@ pub fn filter_gated(
 }
 /// Отфильтровать по подстроке (title/id/category), выкинуть внутренние (`_`).
 pub fn filter(commands: &[CommandItem], query: &str) -> Vec<CommandItem> {
-    let q = query.trim().to_lowercase();
+    let q = crate::text_filter::Query::new(query.trim());
     commands
         .iter()
         // `isInternalCommand` (`state.ts:52-56`): множество `INTERNAL_COMMANDS`
@@ -52,14 +52,11 @@ pub fn filter(commands: &[CommandItem], query: &str) -> Vec<CommandItem> {
         // заголовка рисуется пустым ряом с одним id
         .filter(|c| !c.id.starts_with('_') && c.id != "setContext")
         .filter(|c| {
-            q.is_empty()
-                || c.title.to_lowercase().contains(&q)
-                || c.id.to_lowercase().contains(&q)
-                || c.category
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains(&q)
+            q.matches([
+                c.title.as_str(),
+                c.id.as_str(),
+                c.category.as_deref().unwrap_or(""),
+            ])
         })
         .cloned()
         .collect()

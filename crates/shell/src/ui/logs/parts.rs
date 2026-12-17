@@ -85,7 +85,7 @@ pub fn tool_btn(
 }
 /// Матч строки фильтру (case-insensitive; пустой фильтр = всё).
 pub fn matches(line: &str, filter: &str) -> bool {
-    filter.is_empty() || line.to_lowercase().contains(&filter.to_lowercase())
+    crate::text_filter::Query::new(filter).matches([line])
 }
 /// «all» → «All» (аналог `text-transform: capitalize`).
 pub fn capitalize(s: &str) -> String {
