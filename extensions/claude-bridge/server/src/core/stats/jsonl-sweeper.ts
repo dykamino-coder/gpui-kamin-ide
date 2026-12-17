@@ -52,10 +52,10 @@ import {
   isServiceUsage,
   isUsagelessItemLine,
   lineEngine,
-} from '../../shared/engine-accounting'
+} from '@kamin/bridge-contracts/engine-accounting'
 import { insertEngineCostsSql, insertUsageGroupsSql, insertCostGroupsSql } from './database/engine-costs'
-import { EngineCostProjection, type CostState } from '../../shared/engine-cost-projection'
-import { legacyServiceUsage } from '../../shared/legacy-usage'
+import { EngineCostProjection, type CostState } from '@kamin/bridge-contracts/engine-cost-projection'
+import { legacyServiceUsage } from '@kamin/bridge-contracts/legacy-usage'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 import { sweepCache, type JsonlFileInfo } from './sweep-cache'
 import { projectsDir } from '../conversation/native-paths'
