@@ -6,6 +6,7 @@
 
 pub use crate::ui::tool_picker_items::picker_anchor_id;
 
+use crate::ui::popover::placement::{Side, fit};
 use crate::ui::tool_picker_items::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -16,8 +17,6 @@ use smol::channel::Sender;
 use crate::activity::{ActivityModel, BUILTIN_ACTIVITIES, PanelSlot};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-
-pub(crate) const MARGIN: f32 = 8.0;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
@@ -87,69 +86,21 @@ pub fn tool_picker(
     // первая строка), остальные N−1 забыли — на двенадцати тулах кламп
     // промахивался на 11px
     let est_h = HEAD_H + rows_h + (all.len().saturating_sub(1)) as f32;
-    let menu_w = (content_w + m::SPACE_1 * 2.0 + 2.0)
-        .max(PICKER_W)
-        .min((viewport_w - 16.0).max(PICKER_W));
-    // `clampToViewport` якорится РЕКТОМ триггера и центрирует меню по его
-    // кросс-оси (`clamp-popup.ts:97-112`); точка клика давала смещение до
-    // 108px. Флип — только если на выбранной стороне не хватает
-    // места, а на противоположной хватает.
-    let (px_x, px_y) = match crate::probe::registry::bounds_of(picker_anchor_id(slot)) {
-        Some([ax, ay, aw, ah]) => {
-            let above = ay - 6.0 - est_h;
-            let below = ay + ah + 6.0;
-            let top = if up {
-                if above < MARGIN && viewport_h - (ay + ah) - 6.0 - est_h >= MARGIN {
-                    below
-                } else {
-                    above
-                }
-            } else if below + est_h > viewport_h - MARGIN && above >= MARGIN {
-                above
-            } else {
-                below
-            };
-            (
-                crate::ui::popover::placement::axis(
-                    ax + aw / 2.0 - menu_w / 2.0,
-                    menu_w,
-                    viewport_w,
-                    MARGIN,
-                ),
-                top,
-            )
-        }
-        // Фолбэк до первого замера триггера — прежняя точка клика
-        None => (
-            crate::ui::popover::placement::axis(x, menu_w, viewport_w, MARGIN),
-            crate::ui::popover::placement::axis(
-                if up {
-                    (y - est_h - 6.0).max(MARGIN)
-                } else {
-                    y + 6.0
-                },
-                est_h,
-                viewport_h,
-                MARGIN,
-            ),
-        ),
-    };
+    let menu_w = (content_w + m::SPACE_1 * 2.0 + 2.0).max(PICKER_W);
+    let anchor =
+        crate::probe::registry::bounds_of(picker_anchor_id(slot)).unwrap_or([x, y, 0.0, 0.0]);
+    let frame = fit(
+        anchor,
+        [menu_w, est_h],
+        [viewport_w, viewport_h],
+        if up { Side::Above } else { Side::Below },
+        6.0,
+    );
 
     let mut col = div()
         .id("tool-picker")
         .occlude()
-        .absolute()
-        .left(px(px_x))
-        .top(px(px_y))
-        // `.menu` — min-width 220 (ширина тянется под длинные названия),
-        // gap 1; `.menuPortal` — max-height 100vh − 16 со своим скроллом
-        .min_w(px(PICKER_W))
-        // `.menuPortal { max-width: calc(100vw − 16px) }` — длинное имя
-        // contributed-тула иначе уводит меню за правый край
-        .max_w(px((viewport_w - 16.0).max(PICKER_W)))
-        .max_h(px((viewport_h - 16.0).max(80.0)))
-        // `.menuPortal { overflow-y: auto }` — длинный список скроллится
-        .overflow_y_scroll()
+        .map(|d| frame.apply(d, [0.0; 2]))
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -161,6 +112,7 @@ pub fn tool_picker(
         .shadow(crate::ui::shadows::dropdown())
         .child(
             div()
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_between()
@@ -188,6 +140,7 @@ pub fn tool_picker(
         col = col.child(
             div()
                 .id(SharedString::from(format!("tp-{item_id}")))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))

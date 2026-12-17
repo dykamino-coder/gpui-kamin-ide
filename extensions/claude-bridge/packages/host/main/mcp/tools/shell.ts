@@ -24,7 +24,7 @@ async function shellEnv(): Promise<NodeJS.ProcessEnv> {
   }
 }
 
-export type McpResult = ReturnType<typeof textResult> & { exitCode?: number | null; cancelled?: boolean }
+export type McpResult = ReturnType<typeof textResult> & { exitCode?: number | null; stderr?: string; cancelled?: boolean }
 
 /**
  * Shim functions prepended to every bash command on Windows. Certain CLI
