@@ -24,7 +24,7 @@ export interface CoreCtx {
 /** Host callbacks that remain in CM: renderer state, statics, MCP and elicitation bookkeeping. */
 export type HandlerEvents = Pick<HandlerCtx,
   | 'activity' | 'markConsoleFrame' | 'setSettingsDir' | 'isRendererMuted'
-  | 'notifyElicitationRequest' | 'settleElicitation' | 'notifySessionTitle'
+  | 'notifyElicitationRequest' | 'settleElicitation' | 'reconcileOpenRequests' | 'notifySessionTitle'
   | 'notifyConversationId' | 'settleDeletion' | 'notifyAgentPreferences'
   | 'noteEngines' | 'notifyTreeUpdate' | 'trackActivityForIdle'
   | 'noteReplayCompleteForIdle' | 'notifyActivity' | 'handleMcpCall' | 'handleHookExecute'
