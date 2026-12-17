@@ -23,14 +23,14 @@ vi.mock('kaminide', () => ({
   },
 }))
 
-vi.mock('./shim/host-compat', () => ({
+vi.mock('@kamin/bridge-host/shim/host-compat', () => ({
   ipcMain: { on: vi.fn(), handle: vi.fn(), removeListener: vi.fn() },
   getDisplayedTab: () => null,
   onDisplayedTabChange: () => () => {},
   setSessionActivateHandler: vi.fn(),
 }))
 
-vi.mock('./main/ws/kaminide-tab', () => ({
+vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {},
 }))
 
@@ -107,8 +107,8 @@ describe('SessionsBridge explicit conversation deletion', () => {
     async (engine) => {
       const order: string[] = []
       const { bridge, fetch, removeSavedSession } = setup()
-      fetch.mockImplementation(async () => {
-        order.push('server')
+      fetch.mockImplementation(async (url: string) => {
+        if (url.includes('/api/conversations/')) order.push('server')
         return Response.json({ ok: true })
       })
       removeSavedSession.mockImplementation(() => order.push('saved'))
@@ -123,10 +123,15 @@ describe('SessionsBridge explicit conversation deletion', () => {
 
       const res = await bridge.deleteSession(`kamin-${engine}`)
       expect(res).toEqual({ ok: true })
-      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      expect(fetch.mock.calls[0]).toEqual([
         `http://127.0.0.1:3456/api/conversations/conv-${engine}`,
         expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer synthetic-token' } }),
-      )
+      ])
+      // The other request is the conversation's statistics, after the confirmation.
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        `http://127.0.0.1:3456/api/conversations/conv-${engine}`,
+        `http://127.0.0.1:3456/api/dashboard/sessions/conv-${engine}?rmFile=1`,
+      ])
       expect(removeSavedSession).toHaveBeenCalledExactlyOnceWith(`conv-${engine}`)
       expect(kaminState.deleteSession).toHaveBeenCalledExactlyOnceWith(`kamin-${engine}`)
       expect(order).toEqual(['server', 'saved', 'kamin'])
@@ -210,7 +215,12 @@ describe('SessionsBridge explicit conversation deletion', () => {
     expect(removeSavedSession).not.toHaveBeenCalled()
     expect(kaminState.deleteSession).not.toHaveBeenCalled()
     expect(await bridge.deleteSession('retry')).toEqual({ ok: true })
-    expect(fetch).toHaveBeenCalledTimes(2)
+    // Two deletions; only the confirmed one is followed by the statistics request.
+    expect(fetch.mock.calls.map(([url]) => url.replace(/^.*\/api\//, ''))).toEqual([
+      'conversations/conv-retry',
+      'conversations/conv-retry',
+      'dashboard/sessions/conv-retry?rmFile=1',
+    ])
     expect(closeTab).toHaveBeenCalledExactlyOnceWith('tab-open')
     expect(removeSavedSession).toHaveBeenCalledExactlyOnceWith('conv-retry')
     bridge.dispose()

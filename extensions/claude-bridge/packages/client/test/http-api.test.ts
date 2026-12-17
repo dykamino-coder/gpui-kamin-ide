@@ -4,7 +4,7 @@
 // bounds the body too, two different 404s, and an export that never calls an
 // incomplete transcript done.
 import { afterEach, expect, it, vi } from 'vitest'
-import { BridgeHttp, deleteConversationOnServer, exportTranscripts, type HttpFetch, type HttpRequest, type HttpResponse } from '../http.js'
+import { BridgeHttp, deleteConversationOnServer, exportTranscripts, HttpError, type HttpFetch, type HttpRequest, type HttpResponse } from '../http.js'
 
 afterEach(() => vi.useRealTimers())
 
@@ -53,6 +53,86 @@ it('refuses a body past its limit and bounds the body read by the deadline', asy
   expect(aborted).toBe(true)
 })
 
+it('keeps the request\'s own signal and redirect, joined with the caller\'s signal and the deadline', async () => {
+  const seen: HttpRequest[] = []
+  const fetch: HttpFetch = async (_url, init) => {
+    seen.push(init)
+    return response('{}')
+  }
+  const cancelled = new AbortController()
+  cancelled.abort()
+  const open = new BridgeHttp('http://127.0.0.1:1', undefined, { fetch })
+  await open.fetchResponse('/x', { signal: cancelled.signal, redirect: 'error' })
+  expect(seen[0]!.signal?.aborted).toBe(true)
+  expect(seen[0]!.redirect).toBe('error')
+  const caller = new AbortController()
+  await open.fetchResponse('/x', {}, 8000, caller.signal)
+  caller.abort()
+  expect(seen[1]!.signal?.aborted).toBe(true)
+  expect(seen[1]!.redirect).toBeUndefined()
+  // Pinned: no redirect whatever the request says.
+  await new BridgeHttp('http://127.0.0.1:1', undefined, { fetch, pinned: true }).fetchResponse('/x', {})
+  expect(seen[2]!.redirect).toBe('error')
+})
+
+it('releases the deadline once the body is read, failed or cancelled', async () => {
+  vi.useFakeTimers()
+  const listening = (controller: AbortController) => {
+    let count = 0
+    const add = controller.signal.addEventListener.bind(controller.signal)
+    const remove = controller.signal.removeEventListener.bind(controller.signal)
+    controller.signal.addEventListener = ((...args: Parameters<typeof add>) => (count++, add(...args))) as typeof add
+    controller.signal.removeEventListener = ((...args: Parameters<typeof remove>) => (count--, remove(...args))) as typeof remove
+    return () => count
+  }
+  const http = new BridgeHttp('http://127.0.0.1:1', undefined, { fetch: async () => response('{"a":1}') })
+  for (const read of [
+    (r: HttpResponse) => r.text(),
+    async (r: HttpResponse) => {
+      const reader = r.body!.getReader()
+      while (!(await reader.read()).done);
+    },
+    (r: HttpResponse) => r.body!.getReader().cancel(),
+  ]) {
+    const caller = new AbortController()
+    const count = listening(caller)
+    const own = new AbortController()
+    const ownCount = listening(own)
+    await read(await http.fetchResponse('/x', { signal: own.signal }, 8000, caller.signal))
+    expect([count(), ownCount(), vi.getTimerCount()]).toEqual([0, 0, 0])
+  }
+  const caller = new AbortController()
+  const count = listening(caller)
+  expect(await http.request('/x', undefined, caller.signal)).toMatchObject({ ok: true, data: { a: 1 } })
+  expect([count(), vi.getTimerCount()]).toEqual([0, 0])
+})
+
+it('answers createToken and serverVersion with typed results and tells why a request failed', async () => {
+  const answer = (route: string): HttpResponse => {
+    if (route.endsWith('/tokens')) return response(JSON.stringify({ id: 't1', name: 'me', token: 'secret', createdAt: '2026-12-17T00:00:00Z' }), { status: 201 })
+    if (route.endsWith('/bridge-version')) return response('Not Found', { status: 404 })
+    return response(JSON.stringify({ status: 'ok', version: '6.3.258' }))
+  }
+  const http = new BridgeHttp('https://bridge.example', undefined, { fetch: async (url) => answer(url) })
+  expect(await http.createToken('me')).toEqual({ id: 't1', name: 'me', token: 'secret', createdAt: '2026-12-17T00:00:00Z' })
+  expect(await http.serverVersion()).toEqual({ version: '6.3.258' }) // the legacy /health answer
+  const failure = async (fetch: HttpFetch, signal?: AbortSignal) =>
+    new BridgeHttp('https://bridge.example', undefined, { fetch }).createToken('me', signal).then(() => null, (error: unknown) => error)
+  expect(await failure(async () => response('{"error":"name is required"}', { status: 400 }))).toMatchObject({
+    name: 'HttpError', reason: 'status', status: 400, message: 'name is required', body: { error: 'name is required' },
+  })
+  expect(await failure(async () => response('{"id":1}'))).toMatchObject({ reason: 'invalid-answer', status: 200 })
+  expect(await failure(async () => { throw new TypeError('fetch failed') })).toMatchObject({ reason: 'transport', message: 'fetch failed' })
+  const cancelled = new AbortController()
+  cancelled.abort()
+  const aborting: HttpFetch = async (_url, init) => {
+    if (init.signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+    return response('{}')
+  }
+  expect(await failure(aborting, cancelled.signal)).toMatchObject({ reason: 'aborted' })
+  expect(await failure(async () => response('{}', { status: 500 }))).toBeInstanceOf(HttpError)
+})
+
 it('deletes through a chat only on a server without the route, not on one that lost the conversation', async () => {
   const connection = { deleteConversationData: vi.fn(async () => ({ ok: true })) }
   const server = { serverUrl: 'wss://bridge.example/ws/session', token: 'synthetic' }
@@ -63,6 +143,46 @@ it('deletes through a chat only on a server without the route, not on one that l
   expect(await deleteConversationOnServer(server, 'c1', () => connection, old)).toEqual({ ok: true })
   expect(connection.deleteConversationData).toHaveBeenCalledWith('c1')
   expect(await deleteConversationOnServer(server, 'c1', () => null, old)).toMatchObject({ ok: false, error: expect.stringContaining('open chat') })
+})
+
+it('isolates a transcript whose range or sink fails, and counts only transcripts read to their end', async () => {
+  const bytes = (text: string) => new TextEncoder().encode(text)
+  let cancelled = 0
+  const listed = (ids: string[]) => response(JSON.stringify({ transcripts: ids.map((conversationId) => ({ conversationId, size: 2 })) }))
+  const body = (url: string): HttpResponse => {
+    const chunks = url.includes('/short?') ? [bytes('a')] : [bytes('o'), bytes('k')]
+    const base = response(chunks, { headers: { 'x-total-size': '2' } })
+    return { ...base, body: { getReader: () => ({ ...base.body!.getReader(), cancel: async () => void (cancelled += 1) }) } }
+  }
+  const server = (ids: string[]): HttpFetch => async (url) => (url.endsWith('/transcripts') ? listed(ids) : body(url))
+  const http = (ids: string[]) => new BridgeHttp('https://bridge.example', 'tok', { fetch: server(ids) })
+  // A plain sink that lets the range error through: the next transcript is still exported.
+  const saved: string[] = []
+  const plain = async (state: { conversationId: string }, ranges: AsyncIterable<Uint8Array>) => {
+    for await (const _chunk of ranges) void _chunk
+    saved.push(state.conversationId)
+    return {}
+  }
+  const broken = await exportTranscripts(http(['short', 'whole']), 'tok', plain, () => {})
+  expect(saved).toEqual(['whole'])
+  expect(broken).toMatchObject({ success: false, count: 1, error: expect.stringContaining('short: Incomplete transcript range') })
+  // A sink that reads nothing, or stops early, has not exported the transcript.
+  const lazy = await exportTranscripts(http(['whole']), 'tok', async () => ({}), () => {})
+  expect(lazy).toMatchObject({ success: false, count: 0, error: expect.stringContaining('whole: ') })
+  cancelled = 0
+  const early = await exportTranscripts(http(['whole']), 'tok', async (_state, ranges) => {
+    for await (const _chunk of ranges) break
+    return {}
+  }, () => {})
+  expect(early).toMatchObject({ success: false, count: 0 })
+  expect(cancelled).toBe(1) // the open range is released
+  // A sink that throws fails its transcript only.
+  const throwing = await exportTranscripts(http(['whole', 'whole2']), 'tok', async (state, ranges) => {
+    if (state.conversationId === 'whole') throw new Error('disk full')
+    for await (const _chunk of ranges) void _chunk
+    return {}
+  }, () => {})
+  expect(throwing).toEqual({ success: false, count: 1, error: '1/2 failed: whole: disk full' })
 })
 
 it('exports into any sink and never reports an incomplete transcript as done', async () => {

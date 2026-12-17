@@ -5,7 +5,7 @@
     "src/**/*.{ts,mts}",
     "!**/*.{test,test-support,difftest}.{ts,mts}"
   ],
-  "paths": { "@kaminide/host-compat": ["./src/shim/host-compat.ts"] },
+  "paths": { "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"] },
   "ignoreExportsUsedInFile": true,
   "include": ["files", "exports", "types", "duplicates"],
   "vitest": false

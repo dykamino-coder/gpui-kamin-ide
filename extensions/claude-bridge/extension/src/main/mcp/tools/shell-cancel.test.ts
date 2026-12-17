@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runForegroundCommand } from './shell-foreground'
+import { runForegroundCommand } from '@kamin/bridge-host/main/mcp/tools/shell-foreground'
 import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
 
 // The Windows tree killer is replaced by a double with its contract: its

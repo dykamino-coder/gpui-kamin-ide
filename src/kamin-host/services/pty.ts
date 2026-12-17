@@ -1,15 +1,16 @@
 // Native host facade; the browser host uses the same PTY implementation.
+import { PtySessions, type PtyCreateOpts, type PtyEvents } from "../../../extensions/claude-bridge/packages/host/pty-sessions.js"
 import { getAppPrefs } from "./app-prefs.js"
 import { applyEnvCollections } from "./env-collection.js"
-import { PtySessions, type PtyCreateOpts, type PtyEvents } from "./pty-sessions.js"
 
-export type { PtyCreateOpts, PtyEvents } from "./pty-sessions.js"
+export type { PtyCreateOpts, PtyEvents } from "../../../extensions/claude-bridge/packages/host/pty-sessions.js"
 
 let events: PtyEvents | null = null
 const sessions = new PtySessions({
   onData: (id, data) => events?.onData(id, data),
   onExit: (id, code, signal) => events?.onExit(id, code, signal),
-}, () => applyEnvCollections(process.env), () => getAppPrefs().useConptyDll)
+}, () => import("@homebridge/node-pty-prebuilt-multiarch"),
+() => applyEnvCollections(process.env), () => getAppPrefs().useConptyDll)
 
 /** Called once at host boot — data/exit fan out to the shell transport. */
 export function initPtyEvents(ev: PtyEvents): void { events = ev }

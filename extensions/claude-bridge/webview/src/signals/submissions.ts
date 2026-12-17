@@ -1,9 +1,10 @@
-import { confirmedReceiptIds } from '@kamin/bridge-submissions'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
-// transcript matcher, bounded by a position watermark and the server's time.
-import { endSubmission, isFinal, obsoleteSubmission } from '@kamin/bridge-submissions'
+// transcript matcher, bounded by a position watermark and the server's time. The
+// transitions themselves are @kamin/bridge-submissions' (transcript-settle.ts):
+// this view keeps its signals and what a settled send releases here.
+import { endSubmission, isFinal, obsoleteSubmission, settleFromTranscript as settleReceipts, transcriptHasUuid } from '@kamin/bridge-submissions'
 import { signal } from '@preact/signals'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
@@ -12,11 +13,8 @@ import type { AgentEngine, SubmissionUpdate } from '@kamin/bridge-contracts/type
 import {
   LOST_RECEIPT_WARNING,
   lostAfterSnapshot,
-  matchReceiptsToTranscript,
   retainDeliveryProgress,
-  queueRowIdentity,
   queueWatermark,
-  needsTextMatch,
 } from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
@@ -179,14 +177,7 @@ function updateSubmission(
   } else if (item.state === 'read' && !item.uuid && modCapabilities.peek().get(tabId) !== true) item.committed = true
   // History can arrive before the UUID. Resolve it before deciding whether
   // to enqueue a fallback, and stop at the first match from the newest end.
-  if (item.uuid && !item.committed) {
-    const rows = jsonlEntriesByTab.peek().get(tabId) ?? []
-    for (let i = rows.length - 1; i >= 0; i--) {
-      if (rows[i]!.uuid !== item.uuid) continue
-      item.committed = true
-      break
-    }
-  }
+  if (item.uuid && !item.committed && transcriptHasUuid(jsonlEntriesByTab.peek().get(tabId) ?? [], item.uuid)) item.committed = true
   if (
     item.committed ||
     item.rejected ||
@@ -290,42 +281,22 @@ export function optimisticSubmission(tabId: string, text: string, draft?: Worksp
 
 export { pendingSubmissionRows, mergeSubmissionRows } from './submission-rows'
 
-/** The transcript settled the submission without a final host update. */
-function confirmedSubmission(tabId: string, item: Submission, matchedRow?: string): Submission {
-  if (item.state === 'fallback') removeLocalQueueItem(tabId, item.id)
-  optimisticPrompts.delete(item.id)
-  const { draft: _draft, ...rest } = item
-  return matchedRow ? { ...rest, committed: true, matchedRow } : { ...rest, committed: true }
+/** The transcript settled these sends without a final host update: a fallback
+ *  leaves the local queue and the prompt this view held for it is released. */
+function settleFromTranscript(tabId: string, list: Submission[], arrived?: JsonlEntryData[]): Submission[] {
+  const { list: next, settled } = settleReceipts(list, jsonlEntriesByTab.peek().get(tabId) ?? [], arrived)
+  for (const item of settled) {
+    if (item.state === 'fallback') removeLocalQueueItem(tabId, item.id)
+    optimisticPrompts.delete(item.id)
+  }
+  return next as Submission[]
 }
 
 export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): void {
   const current = submissions.peek().get(tabId)
   if (!current) return
-  const ids = confirmedReceiptIds(entries, current)
-  const confirmed = (item: Submission) => ids.has(item.id)
-  const byUuid = ids.size && current.some(confirmed)
-    ? current.map(item => confirmed(item) ? confirmedSubmission(tabId, item) : item)
-    : current
-  const next = settleFromTranscript(tabId, byUuid)
+  const next = settleFromTranscript(tabId, current, entries)
   if (next !== current) submissions.value = new Map(submissions.peek()).set(tabId, next)
-}
-
-/** Commit receipts the transcript already answers (see submission-queue.ts). */
-function settleFromTranscript(tabId: string, list: Submission[]): Submission[] {
-  if (!list.some(item => needsTextMatch(item, 'view'))) return list
-  const entries = jsonlEntriesByTab.peek().get(tabId) ?? []
-  if (entries.length === 0) return list
-  const consumed = new Set<string>()
-  for (const item of list) {
-    if (item.uuid) consumed.add(`uuid:${item.uuid}`)
-    if (item.matchedRow) consumed.add(item.matchedRow)
-  }
-  const matches = matchReceiptsToTranscript(list, entries, consumed, 'view')
-  if (matches.length === 0) return list
-  const rowById = new Map(matches.map(({ id, entry }) => [id, queueRowIdentity(entry)]))
-  return list.map((item) =>
-    rowById.has(item.id) ? confirmedSubmission(tabId, item, rowById.get(item.id)) : item,
-  )
 }
 
 /** Reattach snapshot: pending receipts the server no longer tracks will never

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { replaceState } from './atomic-state.js'
+import { replaceState } from '@kamin/bridge-host/atomic-state'
 import { applyShellOperation, defaultShellState, validateShellState } from '../../webview/shared/workspace-shell.js'
 import type { WorkspaceBackend, ClientView } from './protocol.js'
 

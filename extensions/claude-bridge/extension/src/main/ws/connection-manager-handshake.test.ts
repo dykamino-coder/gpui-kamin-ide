@@ -6,9 +6,9 @@ import { WebSocketServer } from 'ws'
 import { manager } from './connection-test-manager'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-vi.mock('../mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
 
 // This peer is a server without the liveness probe: it ignores session:ping.
 function keepFrame(frames: unknown[], bytes: { toString(): string }): void {
