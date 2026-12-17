@@ -5,7 +5,7 @@
 // ============================================================================
 
 import os from 'node:os'
-import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '../../shared/shell-limits'
+import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
 import { engineNetworkEnvironment } from '../network/environment'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'

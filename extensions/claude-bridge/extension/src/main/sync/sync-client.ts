@@ -10,7 +10,7 @@ import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
 import { orderedFiles, walkComponentTree } from './component-walk'
 import { attachSkillResources, componentText } from './component-resources'
-import { createResourceBudget, type ResourceBudget } from '../../../../server/src/shared/component-limits'
+import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
 
 export { resetSyncTimers, type SyncResult } from './sync-publication'
 

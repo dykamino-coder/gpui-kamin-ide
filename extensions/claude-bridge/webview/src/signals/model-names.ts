@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import { isAgentEngine, type AgentEngine, type CodexModelInfo } from '../../shared/types'
+import { isAgentEngine, type AgentEngine, type CodexModelInfo } from '@kamin/bridge-contracts/types'
 
 // The names of models are their engine's: its list (engine:models). The last
 // list each engine reported is kept — through a read that fails, and across a

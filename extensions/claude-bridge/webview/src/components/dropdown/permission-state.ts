@@ -1,4 +1,4 @@
-import type { TabInfo } from "../../../shared/types";
+import type { TabInfo } from "@kamin/bridge-contracts/types";
 import { jsonlEntriesByTab } from "../../signals/jsonl";
 import { engineInfo } from "../../signals/agent";
 import {
@@ -7,7 +7,7 @@ import {
   effectivePermission,
   workspacePermission,
   type ChatPermissionPolicy,
-} from "../../../../server/src/shared/permission-policy";
+} from "@kamin/bridge-contracts/permission-policy";
 
 export type PermissionDisplayPolicy = ChatPermissionPolicy | "auto";
 

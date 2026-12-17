@@ -1,4 +1,4 @@
-import { antigravityCommandOperation } from '../../shared/antigravity-chat-commands'
+import { antigravityCommandOperation } from '@kamin/bridge-contracts/antigravity-chat-commands'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 
 /** A delivered navigation command authorizes one parent, never an observed child. */

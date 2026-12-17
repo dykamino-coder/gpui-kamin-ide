@@ -1,7 +1,6 @@
 import { tokenHash } from '../../server/src/shared/sync-namespace.js'
 import { createWorkspaceRedactor, WORKSPACE_CREDENTIAL } from './workspace-credentials.js'
-import { createServerHttp } from '../../extension/src/server-http.js'
-import type { ServerFetchInit } from '../../extension/src/main/sync/request-auth.js'
+import { BridgeHttp, type HttpRequest as ServerFetchInit } from '@kamin/bridge-client/http'
 import type { WorkspaceBackend } from './protocol.js'
 
 /** Browser API callers cannot choose the HTTP destination or recover host credentials. */
@@ -11,7 +10,7 @@ export function withBrowserServer(backend: WorkspaceBackend, options: { serverUr
   const url = new URL(serverUrl)
   url.protocol = url.protocol === 'wss:' ? 'https:' : url.protocol === 'ws:' ? 'http:' : url.protocol
   url.pathname = '/'; url.search = ''; url.hash = ''
-  const http = createServerHttp(url.href, token, { pinned: true, maxBytes: 8 * 1024 * 1024 })
+  const http = new BridgeHttp(url.href, token, { pinned: true, maxBytes: 8 * 1024 * 1024 })
   // The shared sync UI hashes its config token. Browser config contains only a
   // placeholder; translate that namespace here without exposing the credential.
   const browserSync = `/api/sync/${tokenHash(WORKSPACE_CREDENTIAL)}/`

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import type { Terminal as BrowserTerminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))

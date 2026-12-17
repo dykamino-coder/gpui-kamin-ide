@@ -1,3 +1,4 @@
+import { readClientFrame } from './session-wire'
 import { changePermissionMode } from './permission-mode-change'
 import type { SocketContext } from './session-ws-context'
 import { dispatchSocketMessage } from './session-ws-dispatch'
@@ -544,13 +545,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
     ws.on('message', async (raw: Buffer | string) => {
       if (socketGone || ws.readyState !== WS.OPEN) return
-      let msg: ClientToServerMsg
-      try {
-        msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
-      } catch {
-        sendError(ws, 'Invalid JSON')
-        return
-      }
+      // A refused submission is answered for its message only; unparseable input ends the binding.
+      const msg = readClientFrame(ws, raw, authenticatedSessionId, sendToClient)
+      if (msg === 'unparseable') return sendError(ws, 'Invalid JSON')
+      if (!msg) return
       // Never waits behind the start: the start waits for it.
       if (msg.type === 'session:config-ready') {
         configMailbox.deliver(

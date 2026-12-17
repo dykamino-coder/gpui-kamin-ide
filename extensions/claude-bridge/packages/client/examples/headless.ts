@@ -6,14 +6,14 @@
 //
 // The CI runs runHeadless() against a real Bridge server with a scripted engine
 // (server/src/core/pty/client-library.e2e.test.ts).
-import { BridgeSession, type SubmissionUpdate } from '@kamin/bridge-client'
+import { BridgeSession, type SubmissionUpdate, type TranscriptRecord } from '@kamin/bridge-client'
 
 export interface HeadlessOptions {
   serverUrl: string
   token: string
   cwd: string
   engine?: string | undefined
-  /** Each message gets its final receipt; the transport is dropped once between them. */
+  /** Each message is asked and answered; the transport is dropped once between them. */
   messages: string[]
   timeoutMs?: number
 }
@@ -23,10 +23,12 @@ export interface HeadlessRun {
   /** Session id after the first connect and after each reconnect. */
   sessions: string[]
   receipts: SubmissionUpdate[]
+  /** The engine's answer to each message. */
+  answers: string[]
   /** Every connection status the session went through, in order. */
   statuses: string[]
   /** The newest page of the whole conversation, read back from the server. */
-  history: unknown[]
+  history: TranscriptRecord[]
   /** The conversation after conversation.startNew(): none until the engine names one. */
   afterStartNew?: string | null
   /** Errors thrown by this script's own listeners (the session went on). */
@@ -34,7 +36,7 @@ export interface HeadlessRun {
 }
 
 export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun> {
-  const timeoutMs = options.timeoutMs ?? 30_000
+  const wait = { timeoutMs: options.timeoutMs ?? 30_000 }
   const session = new BridgeSession({
     serverUrl: options.serverUrl,
     token: options.token,
@@ -42,7 +44,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun
     engine: options.engine,
     label: 'headless example',
   })
-  const run: HeadlessRun = { conversationId: null, sessions: [], receipts: [], statuses: [], history: [], listenerErrors: [] }
+  const run: HeadlessRun = { conversationId: null, sessions: [], receipts: [], answers: [], statuses: [], history: [], listenerErrors: [] }
   // A bug in one of this script's listeners is reported here; the session goes on.
   session.onListenerError((error) => run.listenerErrors.push(error instanceof Error ? error.message : String(error)))
   session.onState((state) => {
@@ -58,32 +60,25 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun
   })
   try {
     session.connect()
-    run.sessions.push((await session.ready(timeoutMs)).sessionId)
+    run.sessions.push((await session.ready(wait)).sessionId)
     for (const [index, text] of options.messages.entries()) {
       if (index > 0) {
         await identified
         // A network fault: the session reconnects and resumes the same conversation.
         session.drop()
-        run.sessions.push((await session.ready(timeoutMs)).sessionId)
+        run.sessions.push((await session.ready(wait)).sessionId)
       }
-      const id = session.submit(text)
-      if (id === null) throw new Error(`"${text}" was returned at once`)
-      run.receipts.push(await session.settled(id, timeoutMs))
+      // ask() rejects with a SessionError when the message comes back unsent.
+      const id = `headless-${index}`
+      run.answers.push((await session.ask(text, { ...wait, id })).text)
+      run.receipts.push(await session.settled(id, wait))
     }
     run.conversationId = session.conversationId
     // Read the conversation back page by page: the newest page of the whole range.
-    const page = new Promise<unknown[]>((resolve) => {
-      const off = session.history.onPage(({ kind, page }) => {
-        if (kind !== 'segment') return
-        off()
-        resolve(page.records)
-      })
-    })
-    if (!session.history.segment('', '')) throw new Error('The session closed before its history was read')
-    run.history = await page
+    run.history = (await session.history.segmentPage('', '', wait)).records
     // Leave the conversation for a new one, as a shell does when resuming fails.
     session.conversation.startNew()
-    run.sessions.push((await session.ready(timeoutMs)).sessionId)
+    run.sessions.push((await session.ready(wait)).sessionId)
     run.afterStartNew = session.conversationId
     return run
   } finally {

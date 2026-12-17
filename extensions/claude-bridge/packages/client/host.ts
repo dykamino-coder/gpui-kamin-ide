@@ -39,7 +39,15 @@ export { ConfigHandshake, type ConfigHost, type ConfigResult } from './session/c
 export type { CoreHost, IdentityChoice } from './session/core-host.js'
 export { ReconnectSchedule } from './transport/schedule.js'
 export type { LinkHost, RetryPlan } from './transport/link-host.js'
-export { readFrame, describeLostFrame, LostFrames, LOST_FRAME_RESYNC_MS, type FrameOutcome } from './transport/frames.js'
+export {
+  readFrame,
+  describeLostFrame,
+  statedSubmissionWire,
+  DegradedFrames,
+  LostFrames,
+  LOST_FRAME_RESYNC_MS,
+  type FrameOutcome,
+} from './transport/frames.js'
 export {
   reconnectDelay,
   reconnectStep,
@@ -77,6 +85,8 @@ export {
   SubmissionDesk,
   RECONNECTING_REFUSAL,
   RETURNED_BY_ESCAPE,
+  UNREADABLE_REFUSAL,
+  ACTION_NOT_SENT,
   type DeskHost,
   type ReceiptFrame,
   type SubmitFrame,
@@ -141,3 +151,8 @@ export { closeSessionEndTransports, waitForSessionClosed, type ClosingSocket } f
 export { MAX_REFUSAL_RESTORES, RefusalRestores, type CheckedDraft, type RefusalRestore } from './host/refusal-restores.js'
 export { hostStartFields } from './host/session-start-fields.js'
 export { SessionHelpSnapshots, type HelpCard } from './host/session-help-snapshots.js'
+
+// HTTP operations on a Bridge server and its conversations (also in the public entry).
+export { BridgeHttp, bridgeHttpBase, deadline, responseText, runtimeFetch, withSyncAuthorization, type BridgeHttpOptions, type HttpAnswer, type HttpBody, type HttpFetch, type HttpRequest, type HttpResponse } from './transport/http.js'
+export { deleteConversationOnServer, HTTP_DELETION_TIMEOUT_MS, type DeletionConnection, type DeletionServer } from './session/conversation-delete.js'
+export { exportTranscripts, transcriptRanges, validTranscript, TRANSCRIPTS_ROUTE, TRANSCRIPT_RANGE_BYTES, type ExportResult, type FetchRange, type Transcript, type TranscriptProgress, type TranscriptSink } from './session/transcript-export.js'

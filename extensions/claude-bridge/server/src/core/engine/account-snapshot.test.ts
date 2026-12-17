@@ -3,7 +3,7 @@ import { antigravitySnapshot, claudeSnapshot, codexSnapshot } from './account-sn
 import { parseUsageScreen } from '../server/utils/plan-usage'
 import { agyResetTime } from '../pty/antigravity-usage'
 import { parseControlUsage } from '../server/utils/usage-control'
-import { normalizeAccountSnapshot } from '../../shared/engine-account-snapshot'
+import { normalizeAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
 import { parseCodexRateLimits } from '../codex/codex-rate-limits'
 import { codexPlanUsage } from '../pty/session-codex'
 

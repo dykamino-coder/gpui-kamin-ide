@@ -1,11 +1,12 @@
 import path from 'path'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { ConnectionManager } from './ws/connection-manager'
+import { ConnectionManager } from './ws/kaminide-tab'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 import { closeSessionEndTransports } from '@kamin/bridge-client/host'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData } from './sync/sync-client'
-import { uniqueQuestionOwner } from '../../../webview/shared/question-ledger'
+import { uniqueQuestionOwner } from '@kamin/bridge-client/session/question-ledger'
 import { rememberResume, matchesResume } from './resume-identity'
 import { hostGeneration } from './host-generation'
 import { sessionSettings } from '../../../webview/shared/session-settings'
@@ -41,6 +42,8 @@ interface TabCreationOptions {
 }
 
 export class TabManager {
+  /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
+  readonly hooks = new TabHooks<ConnectionManager>()
   private tabs = new Map<string, Tab>()
   // Foreground startup owns the initial connect until user/project sync settles.
   private pendingConnect = new Set<string>()
@@ -119,14 +122,8 @@ export class TabManager {
 
     const label = this.labelFor(opts.restored?.label)
 
-    const connection = new ConnectionManager(
-      config,
-      this.window,
-      tabId,
-      resume?.conversationId,
-      opts.workspacePermission,
-      opts.permissionSelection,
-    )
+    const connection = new ConnectionManager(config, this.window, tabId, resume?.conversationId,
+      opts.workspacePermission, opts.permissionSelection, this.hooks)
 
     connection.prepareHookSnapshot = () => this.triggerSync(config, false)
     const tab: Tab = {
@@ -287,7 +284,7 @@ export class TabManager {
     closeOwnedNotices(tabNoticeOwner(tabId))
     const closedCwd = tab.config.cwd
     this.tabs.delete(tabId)
-    if (!this.tabs.size) ConnectionManager.lastTree = null
+    if (!this.tabs.size) this.hooks.lastTree = null
     // If we closed the active tab, switch to another or null
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys())
@@ -625,7 +622,7 @@ export class TabManager {
     }
     this.tabs.clear()
     this.activeTabId = null
-    ConnectionManager.lastTree = null
+    this.hooks.lastTree = null
     closeSessionEndTransports()
   }
 

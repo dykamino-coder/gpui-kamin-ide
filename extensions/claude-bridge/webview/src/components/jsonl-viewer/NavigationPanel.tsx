@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { NavigationPanel as Panel } from '../../../shared/navigation'
+import type { NavigationPanel as Panel } from '@kamin/bridge-submissions/navigation'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId } from '../../signals/tabs'
 import { restoreOwnedDraft } from '../../lib/draft-owner'

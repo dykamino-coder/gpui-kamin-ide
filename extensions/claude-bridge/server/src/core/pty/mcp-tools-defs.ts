@@ -1,6 +1,6 @@
 // Canonical tools/list schemas. Keep these pure data for CLI and server consumers.
 import { COMMAND_LIMITS, SHELL_INPUT } from './shell-contract.js'
-import { TODO_STATUSES, toolsForRoute } from '../../shared/client-tools.js'
+import { TODO_STATUSES, toolsForRoute } from '@kamin/bridge-contracts/client-tools'
 import { TODO_ID } from '../../shared/todos.js'
 
 import {
@@ -12,7 +12,7 @@ import {
   READ_LINE_LENGTH,
   READ_LINE_LIMIT,
   READ_TEXT_BYTES,
-} from '../../shared/file-tool-contract.js'
+} from '@kamin/bridge-contracts/file-tool-contract'
 
 /** MCP tool annotation (spec 2025-03-26): the tool does not modify its
  *  environment — no files, processes or repository state. An engine's plan

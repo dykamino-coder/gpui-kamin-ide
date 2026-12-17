@@ -1,0 +1,107 @@
+/** Claude hooks: list, library, log, edit, test and plugin hook approval. */
+export interface HooksApi {
+  // Hooks
+  hooksList(): Promise<{
+    hooks: Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>>
+  }>
+  hooksListAll(cwd?: string): Promise<{
+    hooks: Array<{
+      event: string
+      matcherIdx: number
+      matcher?: string
+      handler: Record<string, unknown>
+      source: {
+        kind: string
+        pluginId?: string
+        manifestPath?: string
+        projectPath?: string
+      }
+    }>
+  }>
+  hooksGetLibrary(): Promise<{
+    templates: Array<{
+      id: string
+      title: string
+      description: string
+      event: string
+      matcher?: string
+      handler: Record<string, unknown>
+      rationale: string
+      category: string
+      recommendedHost?: string
+    }>
+  }>
+  hooksGetLog(limit?: number): Promise<{
+    entries: Array<{
+      ts: number
+      sessionId: string
+      hookId: string
+      event: string
+      matcher?: string
+      source: { kind: string; pluginId?: string; projectPath?: string }
+      effectiveHost: string
+      outcome: string
+      exitCode: number
+      durationMs: number
+      stdoutPreview?: string
+      stderrPreview?: string
+    }>
+  }>
+  hooksClearLog(): Promise<{ ok: boolean; error?: string }>
+  hooksActive(sessionId: string): Promise<{ hooks: Array<Record<string, unknown>> }>
+  hooksInstallTemplate(templateId: string): Promise<{ ok: boolean; error?: string }>
+  hooksDelete(event: string, matcherIdx: number, handlerIdx: number): Promise<{ ok: boolean; error?: string }>
+  hooksSave(draft: {
+    original?: { event: string; matcher?: string; handler: Record<string, unknown> }
+    event: string
+    matcher?: string
+    handler: Record<string, unknown>
+    index?: { matcherIdx: number; handlerIdx: number }
+  }): Promise<{ ok: boolean; error?: string }>
+  hooksTest(draft: {
+    event: string
+    matcher?: string
+    handler: Record<string, unknown>
+    mockPayload?: Record<string, unknown>
+  }): Promise<{
+    ok: boolean
+    error?: string
+    result?: {
+      stdout: string
+      stderr: string
+      exitCode: number
+      outcome: string
+      durationMs: number
+    }
+    effectiveHost?: string
+  }>
+  hooksGetPluginApproval(pluginId: string): Promise<{ approved: boolean; hashes: string[] }>
+  hooksListPendingPluginApprovals(): Promise<
+    Array<{
+      pluginId: string
+      hooks: Array<{
+        event: string
+        matcher?: string
+        handler: Record<string, unknown>
+        hash: string
+      }>
+      approvedHashes: string[]
+    }>
+  >
+  hooksSetPluginApproval(
+    pluginId: string,
+    hashes: string[],
+  ): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }>
+  onPluginHooksAwaitingApproval(
+    cb: (data: {
+      pluginId: string
+      hooks: Array<{
+        event: string
+        matcher?: string
+        handler: Record<string, unknown>
+        hash: string
+      }>
+      approvedHashes?: string[]
+    }) => void,
+  ): () => void
+}

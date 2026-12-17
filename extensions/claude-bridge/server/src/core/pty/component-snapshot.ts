@@ -14,7 +14,7 @@ import {
   COMPONENT_MAX_ENTRIES,
   COMPONENT_MAX_FILE_BYTES,
   SYNC_MAX_NODES,
-} from '../../shared/component-limits'
+} from '@kamin/bridge-contracts/component-limits'
 
 export const COMPONENT_URI = 'bridge-component://'
 export interface Component {

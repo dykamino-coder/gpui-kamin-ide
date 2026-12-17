@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ConnectionConfig } from '../../shared/types'
 import { initBridgeState } from '../bridge-state'
-import { ConnectionManager } from '../ws/connection-manager'
+import { ConnectionManager } from '../ws/kaminide-tab'
 import { McpServerManager } from './manager'
 import { mcpStartup } from './startup'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
+const tabHooks = new TabHooks()
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('./permission-manager', () => ({ PermissionManager: class {} }))
@@ -59,8 +61,8 @@ beforeEach(async () => {
   })
   manager = new McpServerManager(window)
   startup = mcpStartup(() => manager.initAll())
-  ConnectionManager.whenExternalToolsReady = startup.beforeAdmission
-  ConnectionManager.getExternalToolSchemas = () => manager.getExternalToolSchemas()
+  tabHooks.whenExternalToolsReady = startup.beforeAdmission
+  tabHooks.getExternalToolSchemas = () => manager.getExternalToolSchemas()
 })
 afterEach(async () => {
   client?.disconnect({ endSession: true })
@@ -75,8 +77,8 @@ afterEach(async () => {
   startup.dispose()
   manager.dispose()
   await Promise.all(exited)
-  ConnectionManager.whenExternalToolsReady = null
-  ConnectionManager.getExternalToolSchemas = null
+  tabHooks.whenExternalToolsReady = null
+  tabHooks.getExternalToolSchemas = null
   calls.length = 0
   firstStatus.clear()
   pendingHandshakes.clear()
@@ -117,7 +119,7 @@ describe('cold MCP startup', () => {
     const frames: Array<{ type: string; engine: string; externalTools: { name: string }[] }> = []
     const socket = { readyState: 1, bufferedAmount: 0, send: (f: string) => frames.push(JSON.parse(f)),
       removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() }
-    client = new ConnectionManager({ serverUrl: 'ws://fixture.invalid', token: 'fixture', engine } as ConnectionConfig, window, 'tab')
+    client = new ConnectionManager({ serverUrl: 'ws://fixture.invalid', token: 'fixture', engine } as ConnectionConfig, window, 'tab', undefined, undefined, undefined, tabHooks)
     const connection = client as any
     connection.ws = socket
     await connection.startSession(socket)

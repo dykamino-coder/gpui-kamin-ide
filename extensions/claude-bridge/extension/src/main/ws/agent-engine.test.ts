@@ -8,10 +8,13 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
-import { ConnectionManager } from './connection-manager'
-import { handleServerMessage, type HandlerCtx } from './handle-server-message'
+import { ConnectionManager } from './kaminide-tab'
+import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
+import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
+const tabHooks = new TabHooks()
 
 const managers: ConnectionManager[] = []
 
@@ -19,7 +22,7 @@ function manager(config: Partial<ConnectionConfig>, stored?: string) {
   const sent: Array<{ channel: string; args: unknown[] }> = []
   const window = { webContents: { send: (channel: string, ...args: unknown[]) => sent.push({ channel, args }) } }
   const m = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic', ...config } as ConnectionConfig,
-    window as unknown as BrowserWindow, 'tab', stored)
+    window as unknown as BrowserWindow, 'tab', stored, undefined, undefined, tabHooks)
   managers.push(m)
   const frames: Array<Record<string, unknown>> = []
   const socket = {
@@ -34,7 +37,7 @@ function manager(config: Partial<ConnectionConfig>, stored?: string) {
 
 afterEach(() => {
   for (const m of managers.splice(0)) m.disconnect({ endSession: true })
-  ConnectionManager.onAgentPreferences = null
+  tabHooks.onAgentPreferences = null
 })
 
 describe('agent engine on the client connection', () => {
@@ -268,7 +271,7 @@ describe('agent engine on the client connection', () => {
 
   it('reports the main agent to the host callback', () => {
     const seen: string[] = []
-    ConnectionManager.onAgentPreferences = (_tab, engine) => { seen.push(engine) }
+    tabHooks.onAgentPreferences = (_tab, engine) => { seen.push(engine) }
     const { internal, sent } = manager({})
     internal.dispatchMessage({ type: 'agent:preferences', defaultEngine: 'codex' })
     internal.dispatchMessage({ type: 'agent:preferences', error: 'Unknown engine' })

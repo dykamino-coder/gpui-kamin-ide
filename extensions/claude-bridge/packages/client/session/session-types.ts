@@ -10,9 +10,7 @@ export type SessionStatus = 'disconnected' | 'connecting' | 'connected' | 'authe
  *  `rejected` → the server refused the start for good (its reason in `error`). */
 export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected'
 
-export interface SessionState {
-  status: SessionStatus
-  sessionId?: string
+interface StateDetails {
   /** Human-readable reason of `error`, or of the last disconnect. */
   error?: string | undefined
   /** Set while the session waits for the shell (see SessionRefusal). */
@@ -22,6 +20,11 @@ export interface SessionState {
   nextRetryAt?: number
   retryAttempt?: number
 }
+
+/** The session's state; a confirmed session always names its server session. */
+export type SessionState =
+  | (StateDetails & { status: 'authenticated'; sessionId: string })
+  | (StateDetails & { status: Exclude<SessionStatus, 'authenticated'>; sessionId?: undefined })
 
 export interface BridgeSessionOptions {
   /** Bridge server origin or /ws/session URL (http, https, ws or wss). */

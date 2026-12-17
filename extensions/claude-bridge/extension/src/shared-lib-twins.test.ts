@@ -18,7 +18,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
     owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/drafts.ts'] },
   { what: 'the question ledger', pattern: /\bnew QuestionLedger\(|\bclass QuestionLedger\b/,
-    owners: ['workspace/src/presentation.ts', 'webview/shared/question-ledger.ts'] },
+    owners: ['workspace/src/presentation.ts', 'packages/client/session/question-ledger.ts'] },
   { what: 'the draft store', pattern: /\bnew WorkspaceDrafts\(|\bclass WorkspaceDrafts\b/,
     owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/draft-state.ts'] },
   { what: 'refusal to draft', pattern: /\bnew WorkspaceRefusalRestores\(|\bclass WorkspaceRefusalRestores\b/,
@@ -39,7 +39,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'a remembered chat reopened beside the session opener', pattern: /\.(resumeSession|createTab)\(/,
     owners: ['extension/src/session-record.ts', 'extension/src/main/ipc/sessions.ts'], hostsOnly: true },
   { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
-    owners: ['webview/shared/workspace-draft.ts'] },
+    owners: ['packages/contracts/workspace-draft.ts'] },
   // How a submission ends and how it meets its draft again is one rule for
   // the page and both hosts; so is the ledger that applies a return once.
   { what: 'a submission ending or a draft return beside the library one',
@@ -49,7 +49,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
     owners: ['workspace/src/refusal-restores.ts', 'webview/src/lib/draft-owner.ts'] },
   // Both clients classify inline images through the same draft contract.
   { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
-    owners: ['webview/shared/workspace-draft.ts'] },
+    owners: ['packages/contracts/workspace-draft.ts'] },
   // A view that missed frames is caught up by one composer, whatever the host.
   { what: 'a catch-up composed beside the library one',
     pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,

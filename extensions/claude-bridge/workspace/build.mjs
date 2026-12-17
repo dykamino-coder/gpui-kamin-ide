@@ -6,16 +6,26 @@ import { readFile } from 'node:fs/promises'
 
 // The shared Bridge packages (extensions/claude-bridge/packages) are source,
 // not runtime dependencies: bundle them (by name, from files of any
-// application) instead of leaving them to `packages: 'external'`.
+// application) instead of leaving them to `packages: 'external'`. A contracts
+// name resolves only through an entry that package exports.
+const contracts = JSON.parse(fs.readFileSync('../packages/contracts/package.json', 'utf8')).exports
 const bridgePackages = {
   name: 'bridge-packages',
   setup(builder) {
+    builder.onResolve({ filter: /^@kamin\/bridge-contracts\// }, (args) => {
+      const entry = contracts['.' + args.path.slice('@kamin/bridge-contracts'.length)]
+      if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-contracts` }] }
+      return { path: path.resolve('../packages/contracts', entry) }
+    })
+    builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
+      path: path.resolve("../packages/submission-contract/navigation.ts"),
+    }))
     const folders = { submissions: 'submission-contract', elicitation: 'elicitation-contract' }
     builder.onResolve({ filter: /^@kamin\/bridge-(submissions|elicitation)(?:\/fixtures)?$/ }, args => ({
       path: path.resolve('../packages', folders[args.path.split('/')[1].slice('bridge-'.length)],
         args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
     }))
-    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/host|\/node|\/(?:session|host)\/[^/]+)?$/ }, args => ({
+    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/host|\/node|\/http|\/(?:session|host)\/[^/]+)?$/ }, args => ({
       path: path.resolve('../packages/client', args.path === '@kamin/bridge-client' ? 'index.ts' : args.path.slice('@kamin/bridge-client/'.length) + '.ts'),
     }))
   },

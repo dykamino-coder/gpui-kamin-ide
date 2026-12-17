@@ -1,4 +1,4 @@
-import { imageMime, MAX_REOPEN_IMAGE_BYTES } from '../../../extension/src/shared/attachment-formats'
+import { imageMime, MAX_REOPEN_IMAGE_BYTES } from '@kamin/bridge-contracts/attachment-formats'
 
 // Shape only. readUploadImage verifies the location, manifest and contents.
 export function isUploadPath(file: string): boolean {

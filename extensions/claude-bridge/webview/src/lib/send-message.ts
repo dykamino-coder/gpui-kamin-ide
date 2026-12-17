@@ -2,10 +2,10 @@
 // `useTabSend` so the composer and the command API (`lib/command-api.ts`) cannot
 // drift: a scripted send must exercise exactly what a click does, or testing it
 // proves nothing about the button.
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { tabPromptReady, lastSendAt } from '../signals/connection'
 import { optimisticSubmission } from '../signals/submissions'
-import { sentAttachment, type WorkspaceDraft } from '../../shared/workspace-draft'
+import { sentAttachment, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { sendSizeRefusal } from './send-size'
 
 const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()

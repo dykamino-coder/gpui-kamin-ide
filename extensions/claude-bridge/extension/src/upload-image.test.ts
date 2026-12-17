@@ -1,4 +1,4 @@
-import { clipboardImageName, imageFileName, imageMime } from './shared/attachment-formats'
+import { clipboardImageName, imageFileName, imageMime } from '@kamin/bridge-contracts/attachment-formats'
 import { afterEach, expect, it } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'

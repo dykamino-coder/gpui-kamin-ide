@@ -3,7 +3,7 @@ import { useRef, useEffect, useState } from 'preact/hooks'
 import { tabPromptReady, mcpLoading } from '../../signals/connection'
 import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
-import type { ConnectionRefusal } from '../../../shared/types'
+import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
 
 interface PromptTextareaProps {
   textareaRef?: RefObject<HTMLTextAreaElement | null>

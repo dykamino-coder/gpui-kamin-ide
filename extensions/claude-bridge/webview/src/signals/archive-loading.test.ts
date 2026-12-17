@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
 import { appendJsonlEntries, applyStreamingEntry, clearJsonlEntries, jsonlEntriesByTab, replaceWindowWithSegment, setArchivedView } from './jsonl'
-import { orderEntries } from './order-entries'
+import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 import type { JsonlEntryData } from '../types/jsonl'
 
 const row = (uuid: string, _pos: number, timestamp?: string) => ({ type: 'assistant', uuid, _pos, timestamp, message: { role: 'assistant', content: [{ type: 'text', text: uuid }] } }) as JsonlEntryData

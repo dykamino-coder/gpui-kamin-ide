@@ -1,4 +1,5 @@
 // The first frame of every session socket: create a chat or resume one.
+import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
 import { historyStart } from './history.js'
 
 /** Streaming protocol this client speaks. >=1 tells the server to send
@@ -13,7 +14,7 @@ export const START_ROWS = 40
 export interface SessionStart {
   token: string
   /** Working folder of the chat; absent lets the server choose its default. */
-  cwd?: string
+  cwd?: string | undefined
   /** Resume this conversation; absent or null creates a new chat. */
   conversationId?: string | null
   /** Paged history from the client's copy (historyStart); default: everything, paged. */
@@ -48,6 +49,8 @@ export function sessionStartFrame(start: SessionStart): SessionStartFrame {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
+    // Newest submission format this client reads; the server answers with its own.
+    submissionWire: SUBMISSION_WIRE,
     history: start.history ?? historyStart(),
   }
   return start.conversationId

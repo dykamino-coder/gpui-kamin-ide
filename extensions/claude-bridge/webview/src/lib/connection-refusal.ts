@@ -1,4 +1,4 @@
-import type { ConnectionRefusal } from '../../shared/types'
+import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
 
 /** What the user is told about a refusal. Client-owned text: the server's own
  *  close reason is never shown (see `closeCode`). */

@@ -11,7 +11,7 @@
 // `notifications/progress` for it restarts the idle clock; the total cap still
 // bounds a server that reports progress forever.
 
-import { EXTERNAL_CALL_MAX_MS } from '../../../../../server/src/shared/client-tools'
+import { EXTERNAL_CALL_MAX_MS } from '@kamin/bridge-contracts/client-tools'
 import type { McpPendingRequest, McpServerState, TransportContext } from './context'
 
 /** How long an `elicitation/create` dialog waits for the person. */

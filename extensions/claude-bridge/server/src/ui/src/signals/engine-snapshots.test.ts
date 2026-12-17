@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ADMIN_ENGINES } from '../../../core/engine/engines'
-import type { DashboardEngine } from '../../../shared/dashboard-engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { api } from '../services/api-client'
 import { dashboardEngines, refreshEngineSnapshots } from './engines'
 

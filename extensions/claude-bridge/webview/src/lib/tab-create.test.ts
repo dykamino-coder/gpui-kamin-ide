@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTabExplicit } from './tab-create'
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-contracts/types'
 
 const config = { serverUrl: 'ws://synthetic', token: 'synthetic-token', cwd: '/p' } as ConnectionConfig
 

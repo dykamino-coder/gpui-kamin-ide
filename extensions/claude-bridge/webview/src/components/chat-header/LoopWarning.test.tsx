@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
-import type { KaminBridgeApi } from '../../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { LiveLoopWarning, LoopWarning } from './LoopWarning'
 
 const fixture = vi.hoisted(() => ({

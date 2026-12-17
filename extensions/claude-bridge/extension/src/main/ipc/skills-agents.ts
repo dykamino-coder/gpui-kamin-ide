@@ -1,4 +1,4 @@
-import type { SkillItem } from '../../../../webview/shared/skill-item'
+import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import { readCatalogText } from './catalog-read'

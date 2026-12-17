@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest'
-import type { DashboardEngine } from '../../../../shared/dashboard-engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import type { CostSeries, EngineSpend, UserSummary } from '../../services/api-client'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 import { dashboardEngines } from '../../signals/engines'

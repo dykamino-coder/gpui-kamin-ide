@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { HistoryPage, HistoryTurn } from './codex-session'
 import { JsonRpcError } from './jsonrpc'
 import { NavigationStore, type NavigationChoice } from './navigation-store'
-import type { NavigationPanel } from '../../shared/navigation'
+import type { NavigationPanel } from '@kamin/bridge-submissions/navigation'
 
 interface HistoryApi {
   history(cursor?: string): Promise<HistoryPage>

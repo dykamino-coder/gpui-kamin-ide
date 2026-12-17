@@ -1,4 +1,4 @@
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { deferUntilConfigured } from './session-configuration-gate'
 import { sessionInputAllowed, clearSessionInputGuard } from './session-input-guard'
 export { sessionInputAllowed, setSessionInputGuard } from './session-input-guard'

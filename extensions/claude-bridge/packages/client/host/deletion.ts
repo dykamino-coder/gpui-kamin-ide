@@ -2,10 +2,8 @@
 // by the server's `session:delete-result`. A server without the reply, or none
 // within the limit, is reported as unknown, never as success.
 
-export interface DeletionResult {
-  ok: boolean
-  error?: string
-}
+import type { DeletionResult } from '../session/conversation-delete.js'
+export type { DeletionResult }
 
 export const DELETION_TIMEOUT_MS = 60_000
 

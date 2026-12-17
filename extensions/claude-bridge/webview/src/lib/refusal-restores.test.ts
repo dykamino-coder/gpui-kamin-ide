@@ -7,8 +7,8 @@ import { storage } from './storage'
 import { rememberOriginal, sendMessageToTab } from './send-message'
 import { installRefusalRestores } from './refusal-restores'
 import { forgetSubmissions, receiveSubmission } from '../signals/submissions'
-import type { KaminBridgeApi } from '../../shared/types'
-import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 const file = { path: 'C:/work/screen.png', name: 'screen.png', ext: 'png' }
 let serial = 0
