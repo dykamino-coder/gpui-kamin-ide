@@ -4,7 +4,7 @@
 // was found; both continue it here instead of starting another engine.
 import { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
-import type { WsMsgSessionCreate } from '../types/session-create-message'
+import type { SessionCreateMessage as WsMsgSessionCreate } from '@kamin/bridge-contracts/session-create-message'
 import type { WsMsgSessionResume } from '../types/ws'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { lifecycleLog } from '../logging/lifecycle'
