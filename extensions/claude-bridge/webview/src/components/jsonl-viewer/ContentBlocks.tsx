@@ -4,7 +4,7 @@ import type { ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
 import { JsonlTextBlock } from './JsonlTextBlock'
 import { JsonlToolUse } from './JsonlToolUse'
-import { ThinkingBlock } from './ThinkingBlock'
+import { StepThinkingBlock } from './step-expansion'
 import { ToolResultBlock } from './ToolResultBlock'
 import { ToolUseGroup } from './ToolUseGroup'
 import { WidgetBlock } from './WidgetBlock'
@@ -70,7 +70,7 @@ export function renderContentBlocks(
     }
     switch (block.type) {
       case 'thinking':
-        out.push(<ThinkingBlock key={i} thinking={block.thinking || ''} isStreaming={streamingActiveBlock === i} durationMs={block.durationMs} expanded={block.thinkingExpanded} />)
+        out.push(<StepThinkingBlock key={i} blockKey={i} thinking={block.thinking || ''} isStreaming={streamingActiveBlock === i} durationMs={block.durationMs} expanded={block.thinkingExpanded} />)
         break
       case 'text':
         out.push(<JsonlTextBlock key={i} text={block.text || ''} isStreaming={streamingActiveBlock === i} />)
