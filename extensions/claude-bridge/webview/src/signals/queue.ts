@@ -1,7 +1,7 @@
 import { signal, computed } from '@preact/signals'
 import { activeTabId } from './tabs'
 import { jsonlEntriesByTab } from './jsonl-store'
-import { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueueItem } from '@kamin/bridge-submissions'
+import { QueueRowClaims, queueWatermark, type LocalQueueItem } from '@kamin/bridge-submissions'
 
 // Claude CLI writes queue-operation entries in JSONL but *without* `content`
 // in recent versions (2.1.116+). We can't reconstruct the queue text from
@@ -10,24 +10,13 @@ import { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueue
 // message). The queue-operation stream is only a fallback for counts.
 
 export type { LocalQueueItem } from '@kamin/bridge-submissions'
-// Rows that already answered an item, by identity, with their `_ord` (untagged
-// rows: +Infinity). A row can only answer an item queued before it
-// (row._ord > item.afterOrd), so once no pending item is older than a row, the
-// row is forgotten: the set holds what can still match, not every delivery.
-const consumedRows = new Map<string, Map<string, number>>()
+// Rows that already answered an item (QueueRowClaims: bounded by the oldest
+// pending item, shared with every client of @kamin/bridge-submissions).
+const claims = new QueueRowClaims()
 
 /** Rows remembered as consumed for a tab (diagnostics and tests). */
 export function consumedRowCount(tabId: string): number {
-  return consumedRows.get(tabId)?.size ?? 0
-}
-
-function pruneConsumed(tabId: string, pending: readonly LocalQueueItem[]): void {
-  const used = consumedRows.get(tabId)
-  if (!used) return
-  let oldest = Number.POSITIVE_INFINITY
-  for (const item of pending) if (!item.hostOwned) oldest = Math.min(oldest, item.afterOrd)
-  for (const [key, ord] of used) if (ord <= oldest && Number.isFinite(ord)) used.delete(key)
-  if (used.size === 0) consumedRows.delete(tabId)
+  return claims.count(tabId)
 }
 export const localQueue = signal<Map<string, LocalQueueItem[]>>(new Map())
 
@@ -50,12 +39,12 @@ export function removeLocalQueueItem(tabId: string, id: string): void {
   const kept = list.filter(item => item.id !== id)
   if (kept.length) next.set(tabId, kept)
   else next.delete(tabId)
-  pruneConsumed(tabId, kept)
+  claims.prune(tabId, kept)
   localQueue.value = next
 }
 
 export function clearLocalQueue(tabId: string): void {
-  consumedRows.delete(tabId)
+  claims.forget(tabId)
   if (!localQueue.peek().has(tabId)) return
   const next = new Map(localQueue.peek())
   next.delete(tabId)
@@ -68,7 +57,7 @@ export function clearLocalQueue(tabId: string): void {
  *  (they stayed "pending" until the 10-minute sweep). Items the host decides
  *  on (browser host) keep following its receipts. */
 export function dropQueueOnEngineSwitch(tabId: string): void {
-  consumedRows.delete(tabId)
+  claims.forget(tabId)
   const list = localQueue.peek().get(tabId)
   if (!list?.some(item => !item.hostOwned)) return
   const kept = list.filter(item => item.hostOwned)
@@ -90,27 +79,16 @@ export function scheduleQueueReconciliation(tabId: string): void {
   })
 }
 
-// Стабильные UUID/_ord не дают одной строке принять два одинаковых prompt
-// при отдельных JSONL batches. Matcher также используется headless host.
+// The shared matcher (also the headless host's) settles the items; this view
+// publishes one queue change for the whole replay batch.
 export function reconcileQueueWithEntries(tabId: string): void {
   const list = localQueue.peek().get(tabId)
   if (!list?.length) return
-  const used = consumedRows.get(tabId) ?? new Map<string, number>()
-  const matches = matchSubmissionQueue(list.filter(item => !item.hostOwned), jsonlEntriesByTab.peek().get(tabId) ?? [], used)
-  if (!matches.length) return
-  consumedRows.set(tabId, used)
-  const accepted = new Set<string>()
-  for (const { item, entry } of matches) {
-    const key = queueRowIdentity(entry)
-    if (key) used.set(key, typeof entry._ord === 'number' ? entry._ord : Number.POSITIVE_INFINITY)
-    accepted.add(item.id)
-  }
-  // Publish one queue change for the entire replay batch.
+  const remaining = claims.settle(tabId, list, jsonlEntriesByTab.peek().get(tabId) ?? [])
+  if (!remaining) return
   const next = new Map(localQueue.peek())
-  const remaining = list.filter(item => !accepted.has(item.id))
   if (remaining.length) next.set(tabId, remaining)
   else next.delete(tabId)
-  pruneConsumed(tabId, remaining)
   localQueue.value = next
 }
 
@@ -125,7 +103,7 @@ export function sweepStaleQueue(): void {
     const fresh = list.filter(i => i.hostOwned || now - i.enqueuedAt < QUEUE_TTL_MS)
     if (fresh.length === list.length) continue
     changed = true
-    pruneConsumed(tabId, fresh)
+    claims.prune(tabId, fresh)
     if (fresh.length === 0) next.delete(tabId)
     else next.set(tabId, fresh)
   }
