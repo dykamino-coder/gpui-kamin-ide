@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { mainPromptText, normalizePrompt } from '@kamin/bridge-submissions'
 
 const row = (content: string) =>

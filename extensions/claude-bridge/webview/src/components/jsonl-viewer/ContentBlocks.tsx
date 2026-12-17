@@ -80,6 +80,8 @@ export function renderContentBlocks(
         break
       case 'image':
       case 'attachment':
+      case 'tool_reference':
+        // Media and tool references render as in a tool result: picture, chip, tool name.
         out.push(<ToolResultBlock key={i} block={{ type: 'tool_result', content: [block] }} />)
         break
       default: {

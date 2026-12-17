@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildSegmentIndex, isVisibleEntry } from './segment-index'
 import { SegmentIndexBuilder } from './segment-index-builder'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 const ts = (i: number): string => `2026-07-${String(10 + i).padStart(2, '0')}T00:00:00.000Z`
 const user = (i: number, text = 'hi'): JsonlEntry =>

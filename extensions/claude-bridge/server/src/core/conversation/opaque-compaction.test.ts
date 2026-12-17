@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { CodexTranscriptProjector } from '../codex/transcript'
 import { prepareDelivery } from './continuation'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { LogItem } from './unified-log'
 
 // Codex 0.170.0 exposes only a contextCompaction item. The corresponding

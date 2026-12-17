@@ -17,7 +17,7 @@
 // the log already holds.
 
 import crypto from 'node:crypto'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export interface LineAnchor {
   /** Byte length of the line, its newline included. */
