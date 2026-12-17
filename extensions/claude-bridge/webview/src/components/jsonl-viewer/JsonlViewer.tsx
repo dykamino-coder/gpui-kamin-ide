@@ -558,12 +558,9 @@ export function JsonlViewer(): JSX.Element {
             // output changes when its immutable entry changes (including older-page
             // fusion under the same UUID), or when tool results/flags change.
             const cache = rowCacheRef.current
-            // The in-flight turn — last assistant + any trailing attachment/system
-            // rows the CLI appends after it — churns through the stub→canonical
-            // hand-off and must never be cached. Keep a generous uncached tail that
-            // comfortably exceeds the trailing-metadata a single turn appends.
-            const LIVE_TAIL_UNCACHED = 12
-            const liveCutoff = total - LIVE_TAIL_UNCACHED
+            // Неизменённые записи хвоста сохраняют draw: передача stub → canonical
+            // меняет entry, а новые результаты инструментов меняют ver. Только
+            // потоковый объект может менять содержимое без новой ссылки.
             const usedCacheKeys = new Set<string>()
 
             const renderRow = (e: JsonlEntryData, i: number): JSX.Element | null => {
@@ -572,7 +569,7 @@ export function JsonlViewer(): JSX.Element {
               // ones are pure noise during rate-limit back-off storms.
               if (isApiErrorEntry(e) && i + 1 < total && isApiErrorEntry(displayedEntries[i + 1]!)) return null
               const cacheKey = e.uuid ?? e.message?.id
-              const cacheable = cacheKey != null && i < liveCutoff && !e.__streaming
+              const cacheable = cacheKey != null && !e.__streaming
               let draw: ReturnType<typeof prepareJsonlRow>
               if (cacheable && cacheKey != null) {
                 usedCacheKeys.add(cacheKey)
