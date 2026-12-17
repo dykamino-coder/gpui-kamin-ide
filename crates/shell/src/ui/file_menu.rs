@@ -4,8 +4,8 @@
 //! (Open In-каскад и contributed explorer/context — фаза расширений.)
 //! Рендерится в overlay-слое главного окна.
 
-use crate::host::events::EdEvent;
-use crate::host::events::ShellEvent;
+use crate::events::EdEvent;
+use crate::events::ShellEvent;
 pub use crate::ui::fmenu::model::{ContribMenuItem, FileMenu};
 
 use crate::ui::fmenu::items::{FA_OPEN_IN, MARGIN, MENU_W, divider, icon_slot};
@@ -108,7 +108,7 @@ pub fn file_menu(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow());
+        .shadow(crate::ui::shadows::dropdown());
 
     // ── Open In ▸ (первым, group "open"; каскад по ховеру)
     {

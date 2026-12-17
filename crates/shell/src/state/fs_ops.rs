@@ -1,6 +1,6 @@
 //! Файловые операции и утилиты состояния: ответ на QuickPick, проверка имён (зарезервированные имена Windows), нормализация путей, восстановление из корзины, язык редактора по расширению, запрос списка расширений, копирование и перенос файлов.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::{self, ShellEvent};
 
 /// Ответ хосту на shell.showQuickPick по билету: indices или null (cancel).

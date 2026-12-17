@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { checkToolPermission, handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
+import { checkToolPermission, handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('../mcp/executor', () => ({ executeTool: execute }))

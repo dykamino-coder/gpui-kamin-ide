@@ -1,8 +1,7 @@
 //! Регрессии регистрации владельца и UI при переходе между проектами.
-use super::{
-    events::{ShellEvent, TermEvent},
-    webview_html as html, webview_owner as owner,
-};
+
+use super::{webview_html as html, webview_owner as owner};
+use crate::events::{ShellEvent, TermEvent};
 use gpui::{AppContext as _, Context, Entity, IntoElement, Render, TestAppContext};
 use serde_json::json;
 

@@ -1,7 +1,7 @@
 //! Семплы выпадающих меню и чекбокс-меню.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::design_samples::COLOR_MODE;
 use crate::ui::design_samples::DEVICE_DESKTOP;

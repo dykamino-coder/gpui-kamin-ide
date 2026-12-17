@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { cancelMcpCall, handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
+import { cancelMcpCall, handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
 import { PermissionManager } from '../mcp/permission-manager'
 
 vi.mock('vscode', () => ({}))

@@ -11,7 +11,7 @@ vi.mock('@kaminide/host-compat', () => ({
     on: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn),
   },
 }))
-vi.mock('../ws/connection-manager', () => ({ ConnectionManager: class {} }))
+vi.mock('../ws/kaminide-tab', () => ({ ConnectionManager: class {} }))
 vi.mock('../../session-activation', () => ({ activateSessionForTab: vi.fn() }))
 vi.mock('../../displayed-tab', () => ({ reportDisplayedTab: vi.fn(), forgetDisplayedTab: vi.fn() }))
 

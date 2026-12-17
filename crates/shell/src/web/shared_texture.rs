@@ -1,14 +1,4 @@
-//! Кадры страниц как GPU-текстуры (шаг B).
-//!
-//! CEF отдаёт кадр общей текстурой D3D11 (`on_accelerated_paint`). Мы открываем
-//! её в устройстве gpui, копируем в свою и кладём в атлас — дальше кадр рисует
-//! тот же шейдер, что и обычные картинки, вместе со скруглением углов. Через
-//! оперативную память кадр не проходит вовсе, поэтому ресайз догоняется без
-//! растяжения.
-//!
-//! Все текстуры хранятся владеющими ссылками (`gpu_texture.rs`): ручной учёт
-//! ссылок здесь уже приводил к падениям — то кадр брался из освобождённой
-//! текстуры, то лишнее освобождение рушило устройство.
+//! Кадры CEF копируются в атлас без RAM-readback; владеющие ссылки живут до отрисовки.
 
 use super::d3d_device::Device;
 use super::gpu_texture::GpuTexture;
@@ -19,7 +9,17 @@ use std::sync::{LazyLock, Mutex};
 use super::device_cache::sync_device;
 pub(crate) use super::device_cache::{device, remember_device, with_current_device};
 
+#[cfg(feature = "probe")]
+pub(crate) fn resource_counts() -> [Option<usize>; 2] {
+    [
+        SLOTS.lock().ok().map(|m| m.len()),
+        DEAD_TILES.lock().ok().map(|m| m.len()),
+    ]
+}
+
 mod incoming;
+#[cfg(feature = "probe")]
+pub(crate) use incoming::resource_counts as incoming_counts;
 pub(crate) use incoming::{bounding, get, put};
 
 /// Слот атласа на вью: заводится один раз и живёт до закрытия вью, дальше в нём

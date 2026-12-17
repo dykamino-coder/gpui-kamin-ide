@@ -156,11 +156,11 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
             })
             .await
         });
-        if matches!(event, Ok(super::events::ShellEvent::WsDisconnected)) {
+        if matches!(event, Ok(crate::events::ShellEvent::WsDisconnected)) {
             already_disconnected = true;
             break;
         }
-        if let Ok(super::events::ShellEvent::Term(super::events::TermEvent::WebviewHtml(
+        if let Ok(crate::events::ShellEvent::Term(crate::events::TermEvent::WebviewHtml(
             key,
             html,
         ))) = event
@@ -207,7 +207,7 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
             smol::future::or(
                 async {
                     while let Ok(event) = rx.recv().await {
-                        if matches!(event, super::events::ShellEvent::WsDisconnected) {
+                        if matches!(event, crate::events::ShellEvent::WsDisconnected) {
                             return true;
                         }
                     }

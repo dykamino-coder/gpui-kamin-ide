@@ -18,7 +18,7 @@ impl RootView {
         let profiles_tx = tx.clone();
         crate::term::profiles::start_discovery(move || {
             let _ = profiles_tx.try_send(ShellEvent::Term(
-                crate::host::events::TermEvent::TermProfilesChanged,
+                crate::events::TermEvent::TermProfilesChanged,
             ));
         });
         crate::updater::check_in_background(tx);

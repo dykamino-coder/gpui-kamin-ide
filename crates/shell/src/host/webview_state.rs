@@ -20,6 +20,11 @@ pub(crate) struct Snapshot {
     state: Option<Arc<Value>>,
     dirty: bool,
 }
+#[cfg(feature = "probe")]
+pub(crate) fn resource_counts() -> [Option<usize>; 1] {
+    [STATES.lock().ok().map(|m| m.len())]
+}
+
 static STATES: LazyLock<Mutex<HashMap<String, Snapshot>>> = LazyLock::new(Default::default);
 static DOCUMENTS: AtomicU64 = AtomicU64::new(1);
 pub(crate) const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;

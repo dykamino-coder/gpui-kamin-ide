@@ -1,7 +1,7 @@
 //! Строки панели Problems: заголовок файла и одна диагностика.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -11,8 +11,8 @@ use smol::channel::Sender;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
+use crate::ui::problem_filters::dir_name;
 use crate::ui::problems_diag::Diag;
-use crate::ui::problems_parts::dir_name;
 
 /// `.fileRow`: h24 gap6 px8, chevron 13/w16, TreeIcon 16, имя primary,
 /// dirname flex1 muted fs-xs (+tooltip uri), пилюля-счётчик.

@@ -4,7 +4,7 @@
 //! видимой строки = цепочка вышестоящих строк со строго меньшим отступом.
 //! Скролл-оффсет — из vendored-патча gpui-component (pub scroll_handle).
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;

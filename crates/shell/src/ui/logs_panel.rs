@@ -2,7 +2,7 @@
 //! справа + тулбар (Clear). (Фильтр-инпут и copy — следующая итерация.)
 //! И System-панель: диагностика newest-first (level + source + message).
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 pub use crate::ui::logs::system::system_panel;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};

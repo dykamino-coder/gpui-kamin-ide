@@ -117,7 +117,7 @@ impl RootView {
                             let tx = self.tx.clone();
                             move || {
                                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                                    crate::host::events::EdEvent::EditorFind,
+                                    crate::events::EdEvent::EditorFind,
                                 ));
                             }
                         },
@@ -132,7 +132,7 @@ impl RootView {
                             let tx = self.tx.clone();
                             move || {
                                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                                    crate::host::events::EdEvent::LocateSelectedFile,
+                                    crate::events::EdEvent::LocateSelectedFile,
                                 ));
                             }
                         },

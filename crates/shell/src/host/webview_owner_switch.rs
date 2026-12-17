@@ -1,8 +1,8 @@
 //! Смена открытой папки: забываются и публикуются заново только ключи папки.
 //! Вью окна (`"kaminScope": "window"`) не несут проекта в ключе, поэтому их
 //! страница переживает смену папки, а данные папки она перечитывает сама.
-use super::super::events::{ShellEvent, TermEvent};
 use super::{OWNERS, ViewOwnerKey};
+use crate::events::{ShellEvent, TermEvent};
 use smol::channel::Sender;
 
 pub(in crate::host) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {

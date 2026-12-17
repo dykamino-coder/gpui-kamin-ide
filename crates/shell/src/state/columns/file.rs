@@ -1,6 +1,6 @@
 //! Файловая колонка: дерево, редактор, веб-режим, нижняя карта.
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;

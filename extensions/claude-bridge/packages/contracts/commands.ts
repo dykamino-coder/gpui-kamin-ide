@@ -2,13 +2,13 @@ export interface RunningCommand {
   id: string
   tool: string
   command: string
-  description?: string
+  description?: string | undefined
   background: boolean
   status: 'running' | 'stopping' | 'disconnected' | 'indeterminate' | 'completed' | 'failed' | 'stopped'
   startedAt: number
-  finishedAt?: number
-  exitCode?: number | null
-  exitSignal?: string
+  finishedAt?: number | undefined
+  exitCode?: number | null | undefined
+  exitSignal?: string | undefined
   pipesOpen?: boolean
 }
 export interface CommandSnapshot {

@@ -7,7 +7,7 @@
 //! от старого остались только подпись ожидания (после трёх секунд — какой
 //! ретрай идёт) и карточка ошибки с Retry.
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
