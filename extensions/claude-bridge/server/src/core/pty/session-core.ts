@@ -164,8 +164,7 @@ function reclaimUnattachedSessions(tokenId: string): number {
 
 /** Where an opening session will be, before its engine starts. */
 export interface SessionPlacement {
-  settingsDir?: string
-  sessionId: string
+  settingsDir?: string; sessionId: string
   /** Logical owner of the preview, before the driver adopts its native segment. */
   conversationId?: string
   engine: AgentEngineId
@@ -392,8 +391,7 @@ async function createAdmittedSession(
       // session's watcher will tail, while preparation and the engine start go on.
       if (opening && !config.segmentStart) {
         opening.placed({
-          settingsDir: manifest?.dir ?? settingsDir,
-          sessionId,
+          settingsDir: manifest?.dir ?? settingsDir, sessionId,
           conversationId: manifest?.id ?? resumeId,
           engine,
           nativeTranscript: current ? nativeTranscriptPath(current) : null,
