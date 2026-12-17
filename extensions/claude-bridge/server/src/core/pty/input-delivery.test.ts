@@ -11,12 +11,19 @@ function fixture() {
     inputEvents: [] as any[],
     inputObservations: [] as any[],
   }
+  // Claude 2.1.336 drains only entersTurn prompts at an in-turn step.
+  // Native prompt.submit sets entersTurn only for wait:false.
+  const currentTurn: string[] = [],
+    nextTurn: string[] = []
   const delivery = createInputDelivery()
   const sdk = {
     clock: { now: async () => now },
     prompt: {
       fill: vi.fn(async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true })),
-      submit: vi.fn(async () => ({})),
+      submit: vi.fn(async (prompt: { text: string; wait?: boolean }) => {
+        ;(state.turnId && prompt.wait !== false ? nextTurn : currentTurn).push(prompt.text)
+        return {}
+      }),
     },
     command: {
       run: vi.fn(async () => {
@@ -26,6 +33,8 @@ function fixture() {
   }
   return {
     state,
+    currentTurn,
+    nextTurn,
     delivery,
     sdk,
     step: () => advanceInput(sdk, delivery, state),
@@ -47,7 +56,9 @@ describe('input ownership and fresh readiness', () => {
     await f.step()
     enqueueInput(f.delivery, command)
     await f.step()
-    expect(f.sdk.prompt.submit).toHaveBeenCalledExactlyOnceWith({ text: command.text, asUser: true })
+    expect(f.currentTurn).toEqual([command.text])
+    expect(f.nextTurn).toEqual([])
+    expect(f.sdk.prompt.submit).toHaveBeenCalledExactlyOnceWith({ text: command.text, asUser: true, wait: false })
     expect(f.state.turnId).toBe('ongoing')
     expect(f.state.acks).toEqual([{ id: 9 }])
     expect(f.state.inputEvents.some((event) => event.state === 'ready')).toBe(false)

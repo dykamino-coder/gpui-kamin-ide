@@ -66,10 +66,12 @@ export async function advanceInput($, delivery, state) {
         // Turn-start may take time; heartbeat/abort must keep working meanwhile.
         delivery.jobs.delete(id)
         remember(delivery, id)
-        void $.prompt.submit({ text: job.command.text, asUser: true }).then(
-          (result) => state.acks.push({ id, ...(result.drop !== undefined ? { rejected: true } : {}) }),
-          () => state.acks.push({ id, rejected: true }),
-        )
+        void $.prompt
+          .submit({ text: job.command.text, asUser: true, ...(job.command.kind === 'steer' ? { wait: false } : {}) })
+          .then(
+            (result) => state.acks.push({ id, ...(result.drop !== undefined ? { rejected: true } : {}) }),
+            () => state.acks.push({ id, rejected: true }),
+          )
       }
     }
   } finally {

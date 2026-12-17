@@ -1,3 +1,4 @@
+import { showCodexStatus } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
@@ -1222,9 +1223,7 @@ export class CodexSessionBinding {
 
   /** Server-advertised actions on an addressed waiting message. */
   action(id: string, action: string): void {
-    if (action === 'push' || action === 'steer') this.held.push(id)
-    else if (action === 'cancel') this.held.cancel(id)
-    else if (action === 'interrupt') this.held.interrupt(id)
+    this.held.action(id, action)
   }
 
   /** Escape: the messages that still wait go back to their senders. */
@@ -1233,13 +1232,10 @@ export class CodexSessionBinding {
   }
 
   showStatus(text: string, submissionId?: string): void {
-    const account = this.runtime.knownAccount()
-    const auth = !account || account.checkFailed ? 'unknown' : account.loggedIn ? 'signed in' : 'signed out'
-    const status = `ChatGPT status · account: ${auth} · model: ${this.agent.model ?? 'default'} · next-turn effort: ${this.agent.reasoningEffort ?? 'engine default'}`
-    // Answered in place, like /cost: a receipt without the answer leaves the
-    // chat waiting for a turn that never starts.
-    this.receipt(text, submissionId, 'read', undefined, status)
-    this.appendSystem(status, 'info')
+    showCodexStatus(this.runtime.knownAccount(), this.agent, (status) => {
+      this.receipt(text, submissionId, 'read', undefined, status)
+      this.appendSystem(status, 'info')
+    })
   }
 
   /** Messages handed to the thread whose delivery has not settled yet. */

@@ -74,6 +74,12 @@ export class CodexHeldSubmissions {
     this.push(id)
   }
 
+  action(id: string, action: string): void {
+    if (action === 'push' || action === 'steer') this.push(id)
+    else if (action === 'cancel') this.cancel(id)
+    else if (action === 'interrupt') this.interrupt(id)
+  }
+
   interrupt(id: string): void {
     const item = this.held.get(id)
     if (!item || !this.actions(item).includes('interrupt')) return

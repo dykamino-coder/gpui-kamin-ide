@@ -11,7 +11,7 @@ import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
-import type { Command, Pending } from './cli-mod-command'
+import { promptCommand, type Command, type Pending } from './cli-mod-command'
 export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
 /** The module files of the entry with hook handler conditions (hooks/bridge-conditions.js and what it imports). */
 const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js', 'input-delivery.js', 'version.js']
@@ -336,16 +336,23 @@ export class CliModTransport {
         fallback,
       )
     }
-    const command: Command = { id: ++this.sequence, kind: 'submit', text, ...(submissionId ? { submissionId } : {}) }
-    this.pending.set(command.id, { command, claimed: false, fallback, accepted })
-    this.answerHeld()
-    return true
+    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId)
   }
 
   steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string): boolean {
+    return this.enqueuePrompt('steer', text, dropped, accepted, submissionId)
+  }
+
+  private enqueuePrompt(
+    kind: 'submit' | 'steer',
+    text: string,
+    fallback: () => void,
+    accepted?: () => void,
+    submissionId?: string,
+  ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    const command: Command = { id: ++this.sequence, kind: 'steer', text, ...(submissionId ? { submissionId } : {}) }
-    this.pending.set(command.id, { command, claimed: false, fallback: dropped, accepted })
+    const pending = promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId)
+    this.pending.set(pending.command.id, pending)
     this.answerHeld()
     return true
   }

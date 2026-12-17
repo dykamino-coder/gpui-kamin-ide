@@ -1,3 +1,4 @@
+import { bindModReadiness } from './cli-mod-readiness'
 import type { CliControlOptions } from './cli-control-options'
 import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
@@ -159,13 +160,11 @@ export class SessionCliControl {
           )
         },
       }
-      mod.steerWait = () => (this.osc === 'blocked' ? 'CLI is waiting for your action.' : undefined)
-      mod.promptWait = () =>
-        this.osc === 'blocked'
-          ? 'CLI is waiting for your action. Open the terminal to continue.'
-          : this.busy()
-            ? 'Waiting for the CLI to finish its current turn.'
-            : undefined
+      bindModReadiness(
+        mod,
+        () => this.osc,
+        () => this.busy(),
+      )
       mod.onInputState = (state) => {
         if (!ownsTerminal()) return
         const next = state === 'dialog' ? 'blocked' : state === 'turn' ? 'working' : 'idle'
