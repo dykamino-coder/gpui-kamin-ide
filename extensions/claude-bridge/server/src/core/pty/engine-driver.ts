@@ -126,16 +126,13 @@ export interface EngineDriver {
     /** True when discoverable commands/skills/agents changed. */
     refresh(session: PtySession): boolean | void
   }
-  /** How the chat changes this engine's permission mode: 'native' - the CLI's
-   *  own modes, observed from its hooks and applied by resuming the
-   *  conversation (claude-permissions.ts); 'launch' - the modes the driver
-   *  puts in `session.permissionModes` at launch, applied by restarting
-   *  (permission-modes.ts). Absent: the chat answers a change as unavailable. */
-  readonly permissionModeChange?: 'native' | 'launch'
+  readonly permissionModes?: import('./permission-mode-change').PermissionModes
   /** Brings a live session up to the configuration of a host reattaching to
    *  it, after `userConfiguration.verifyAttach`. Failures retry in the background
    *  while the stream stays attached and the next turn waits. */
   reattach?(session: PtySession, config: SessionConfig): Promise<void>
+  /** Bound transport replay precedes ready-state publication after configuration. */
+  reattached?(session: PtySession, phase: 'bound' | 'ready'): void
   /** Launch-phase contract (launch-phase.ts): how long a held message waits
    *  for the CLI's first prompt and what its sender is told then. null: no
    *  message is held for a prompt of this engine (it has its own bounded hand-off). */

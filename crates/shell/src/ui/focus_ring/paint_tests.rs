@@ -76,9 +76,7 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 fn assert_rings_survive_clip(cx: &mut TestAppContext, chips: bool) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
     reset_for_tests();
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();

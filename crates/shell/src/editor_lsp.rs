@@ -50,7 +50,7 @@ impl HostLsp {
         });
         std::thread::spawn(move || {
             if let Some(client) = crate::host_link::client() {
-                let _ = client.request("kamin:doc:open", vec![payload]);
+                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![payload]);
             }
         });
     }
@@ -60,7 +60,7 @@ impl HostLsp {
         std::thread::spawn(move || {
             if let Some(client) = crate::host_link::client() {
                 for path in paths {
-                    let _ = client.request("kamin:doc:close", vec![json!(path)]);
+                    crate::host::rpc::request_on(&client, "kamin:doc:close", vec![json!(path)]);
                 }
             }
         });
@@ -114,7 +114,7 @@ impl gpui_component::input::HoverProvider for HostLsp {
                 return Ok(None);
             };
             if let Some(doc) = sync {
-                let _ = client.request("kamin:doc:open", vec![doc]);
+                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![doc]);
             }
             let v = client
                 .request(
@@ -166,7 +166,7 @@ impl gpui_component::input::DefinitionProvider for HostLsp {
                 return Ok(Vec::new());
             };
             if let Some(doc) = sync {
-                let _ = client.request("kamin:doc:open", vec![doc]);
+                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![doc]);
             }
             let v = client
                 .request(

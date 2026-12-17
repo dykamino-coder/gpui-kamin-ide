@@ -19,6 +19,7 @@ impl RootView {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),
             ShellEvent::HostReady { .. }
+            | ShellEvent::HostRpc { .. }
             | ShellEvent::WsConnected
             | ShellEvent::WsDisconnected
             | ShellEvent::HostEvent { .. } => self.apply_connection(event, cx),

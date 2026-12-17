@@ -88,6 +88,15 @@ A chat client that never imports it does not carry it.
 | `deleteConversationOnServer`, `DeletionResult`, `DeletionServer`, `DeletionConnection` | Delete a conversation by the token. A `not-found` answer counts as deleted. A server older than the route also answers 404, and only there is the chat connection used. |
 | `exportTranscripts`, `Transcript`, `TranscriptProgress`, `TranscriptSink`, `ExportResult` | Every transcript of the token, in byte ranges into the caller's sink. The size is frozen at the first range. A range that is longer than asked, ends early or shrinks fails that transcript, never the export. |
 
+The second public entry, `@kamin/bridge-client/http`, is the server's HTTP API.
+A chat client that never imports it does not carry it.
+
+| Export | What it is |
+| --- | --- |
+| `BridgeHttp`, `BridgeHttpOptions`, `HttpFetch`, `HttpRequest`, `HttpResponse`, `HttpBody`, `HttpAnswer` | The server at an origin. `pinned` keeps every route on that origin, with no redirects. The token goes only to `/api/sync/` routes. `maxBytes` bounds a body. A deadline also covers reading the body. `fetch` defaults to the runtime's. Methods: `request`, `serverFetch` (never throws), `fetchResponse`, `createToken`, `serverVersion`. |
+| `deleteConversationOnServer`, `DeletionResult`, `DeletionServer`, `DeletionConnection` | Delete a conversation by the token. A `not-found` answer counts as deleted. A server older than the route also answers 404, and only there is the chat connection used. |
+| `exportTranscripts`, `Transcript`, `TranscriptProgress`, `TranscriptSink`, `ExportResult` | Every transcript of the token, in byte ranges into the caller's sink. The size is frozen at the first range. A range that is longer than asked, ends early or shrinks fails that transcript, never the export. |
+
 Internal entries, for this repository only and not covered by
 `CLIENT_API_VERSION`: `@kamin/bridge-client/host` (everything above plus the
 session machine — `SessionCore`, `SessionLink`, `SubmissionDesk`, its queues,

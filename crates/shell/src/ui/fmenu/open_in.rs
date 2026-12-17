@@ -55,9 +55,12 @@ pub(crate) fn open_in(
         let sub_h = crate::probe::registry::bounds_of("file-submenu")
             .map(|[_, _, _, h]| h + 2.0)
             .unwrap_or(120.0);
-        let sub_y = (row_y + row_h / 2.0 - sub_h / 2.0)
-            .min(viewport_h - sub_h - MARGIN)
-            .max(MARGIN);
+        let sub_y = crate::ui::popover::placement::axis(
+            row_y + row_h / 2.0 - sub_h / 2.0,
+            sub_h,
+            viewport_h,
+            MARGIN,
+        );
         let term_dir = if is_dir {
             menu.path.clone()
         } else {
