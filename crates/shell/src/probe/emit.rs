@@ -1,9 +1,9 @@
 //! Инъекция UI-события probe: разбор kind → ShellEvent.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
-use crate::host::events::TermEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
+use crate::events::TermEvent;
+use crate::events::TreeEvent;
 use serde_json::{Value, json};
 
 /// Инъекция оверлей-события в UI-канал (dev-верификация без клик-инъекции).

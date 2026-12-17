@@ -1,4 +1,4 @@
-//! Вариантты `ShellEvent` домена `events_tree`
+//! События дерева файлов и contributed-представлений.
 
 use crate::ui::file_list::DirEntry;
 use serde_json::Value;

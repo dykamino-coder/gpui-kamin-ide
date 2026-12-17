@@ -12,6 +12,6 @@ pub mod header;
 pub mod model;
 pub mod root_row;
 pub mod row;
+pub mod row_content;
 pub mod row_menu;
-pub mod row_parts;
 pub mod rows;

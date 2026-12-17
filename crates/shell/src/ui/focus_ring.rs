@@ -33,19 +33,27 @@ const RING: f32 = 2.0;
 /// Отступ внутрь элемента: кольцо остаётся внутри его overflow-клипа.
 const OFFSET: f32 = 2.0;
 
-/// Кадровый снимок: (клавиатурная модальность, id сфокусированного элемента).
-static FRAME: LazyLock<Mutex<(bool, Option<String>)>> = LazyLock::new(|| Mutex::new((false, None)));
+/// Кадр: клавиатурная модальность, id фокуса и длительность begin_frame в ns.
+type Frame = (bool, Option<String>, Option<u64>);
+static FRAME: LazyLock<Mutex<Frame>> = LazyLock::new(|| Mutex::new((false, None, None)));
 
 /// Начать рендер корня и снять состояние фокуса на кадр. Вызывать в начале
 /// `RootView::render`.
 pub fn begin_frame(window: &Window, cx: &App) {
+    #[cfg(feature = "probe")]
+    let started = std::time::Instant::now();
     let visible = window.focus_visible();
     let focused = registry::focused(window, cx);
     let mut frame = FRAME.lock().unwrap();
     if frame.1 != focused {
         reveal::focus_changed(visible, focused.as_deref());
     }
-    *frame = (visible, focused);
+    frame.0 = visible;
+    frame.1 = focused;
+    #[cfg(feature = "probe")]
+    {
+        frame.2 = Some(started.elapsed().as_nanos().min(u64::MAX as u128) as u64);
+    }
 }
 
 /// Сделать элемент фокусируемым (tab-стоп) и надеть кольцо, когда фокус
@@ -115,11 +123,17 @@ pub fn debug_counts() -> (usize, usize) {
     registry::counts()
 }
 
+/// Длительность последнего begin_frame; до первого кадра измерения нет.
+#[cfg(feature = "probe")]
+pub(crate) fn begin_frame_ns() -> Option<u64> {
+    FRAME.lock().ok()?.2
+}
+
 /// Сбросить реестр между тестами (статики общие для потоков теста).
 #[cfg(test)]
 pub(crate) fn reset_for_tests() {
     registry::reset();
-    *FRAME.lock().unwrap() = (false, None);
+    *FRAME.lock().unwrap() = (false, None, None);
 }
 
 /// Тот же `focusable`, но методом — чтобы вешать кольцо ВНУТРИ цепочки

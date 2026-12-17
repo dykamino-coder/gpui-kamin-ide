@@ -1,8 +1,7 @@
-//! Связь с хостом kamin-host: типы событий и запросы по WS.
+//! Связь с хостом kamin-host: ввод-вывод и запросы по WS.
 //!
 //! Раскладка:
 //!
-//! * `events` — типы событий UI (`ShellEvent` и спутники), без ввода-вывода;
 //! * `connect` — старт сайдкара, WS-подключение, реконнект, ре-резолв вебвью;
 //! * `requests_tree` / `requests_search` — запросы данных для дерева и поиска;
 //! * `status`, `customize_snapshot`, `customize_manifests` — сбор счётчиков
@@ -19,11 +18,6 @@ pub mod customize_manifests;
 pub mod customize_snapshot;
 pub(crate) mod deferred;
 pub mod dialogs;
-pub mod events;
-pub mod events_cz;
-pub mod events_editor;
-pub mod events_term;
-pub mod events_tree;
 pub mod migrate_prod;
 pub mod paths;
 pub mod prefs;
@@ -38,6 +32,7 @@ mod status_refresh;
 pub(crate) mod view_resolution;
 pub(crate) mod webview_acks;
 pub(crate) mod webview_delivery;
+pub(crate) mod webview_documents;
 pub(crate) mod webview_editor;
 pub(crate) mod webview_html;
 pub(crate) mod webview_inbound;

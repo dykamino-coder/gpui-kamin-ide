@@ -1,8 +1,8 @@
 //! Меню новой сессии и переполнения табов.
 
 use crate::host_link::ShellEvent;
-use crate::overlay::dropdown_shadow;
 use crate::root::RootView;
+use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 
 use crate::ui::overlay_cover::OverlayLayer;
@@ -80,7 +80,7 @@ pub(crate) fn add_menus_session(
                     c.a = 0.06;
                     c
                 })
-                .shadow(dropdown_shadow())
+                .shadow(dropdown())
                 .child(item(
                     "ns-folder",
                     "\u{eaf7}", // codicon-folder-opened

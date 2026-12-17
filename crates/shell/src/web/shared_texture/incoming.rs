@@ -41,6 +41,14 @@ struct Views {
 
 static VIEWS: LazyLock<Mutex<Views>> = LazyLock::new(Default::default);
 
+#[cfg(feature = "probe")]
+pub(crate) fn resource_counts() -> [Option<usize>; 2] {
+    match VIEWS.lock() {
+        Ok(views) => [Some(views.latest.len()), Some(views.damage.len())],
+        Err(_) => [None, None],
+    }
+}
+
 /// Принять кадр (зовётся с потока CEF).
 ///
 /// Номер буфера ОТКРЫВАЕМ ЗДЕСЬ: у CEF он живёт только на время вызова, и

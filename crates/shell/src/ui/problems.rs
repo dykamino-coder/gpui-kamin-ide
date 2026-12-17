@@ -3,9 +3,9 @@
 //! dirname, пилюля-счётчик), строки min-h22 pl26 (sev 14 + message + origin +
 //! [Ln, Col]), капы 100 файлов / 200 строк + «Show more».
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
+use crate::ui::problem_filters::{FILE_CAP_STEP, ROW_CAP};
 pub use crate::ui::problems_diag::Diag;
-use crate::ui::problems_parts::{FILE_CAP_STEP, ROW_CAP};
 use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::*;

@@ -5,7 +5,7 @@
 //! иконки — крошечные плоские SVG, которые дешевле разово растеризовать самим
 //! и рисовать как готовую текстуру (`ImageSource::Render`).
 
-use std::collections::HashMap;
+use crate::bounded_cache::BoundedCache;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use gpui::RenderImage;
@@ -13,8 +13,13 @@ use gpui::RenderImage;
 /// Сторона растра: иконки дерева 16 лог.px, максимум hidpi ×2.
 const SIZE: u32 = 32;
 
-static CACHE: LazyLock<Mutex<HashMap<String, Option<Arc<RenderImage>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static CACHE: LazyLock<Mutex<BoundedCache<Option<Arc<RenderImage>>>>> = LazyLock::new(|| {
+    // Оба варианта builtin-набора и ограниченный запас для тем расширений.
+    Mutex::new(BoundedCache::new(
+        crate::ui::icons::CAT_ICONS.len() * 2 + 256,
+        4096,
+    ))
+});
 
 /// Растровая иконка по ключу; `load` зовётся только при промахе кэша.
 /// `None` кэшируется тоже — битый SVG не перечитывается на каждый кадр.
@@ -31,7 +36,7 @@ pub fn raster_svg(
         return hit.clone();
     }
     let out = load().and_then(|bytes| rasterize(&bytes, light));
-    CACHE.lock().unwrap().insert(key.to_string(), out.clone());
+    CACHE.lock().unwrap().insert(key, out.clone());
     out
 }
 

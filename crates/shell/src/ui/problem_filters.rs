@@ -1,7 +1,7 @@
-//! Части панели Problems: имя папки и кнопка-счётчик.
+//! Фильтры серьёзности и лимиты строк панели Problems.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;

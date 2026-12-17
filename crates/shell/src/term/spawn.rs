@@ -1,6 +1,6 @@
 //! Запуск PTY-сессии терминала.
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::term::profiles::ShellProfile;
 use crate::term::{Dims, Proxy, TermSession};

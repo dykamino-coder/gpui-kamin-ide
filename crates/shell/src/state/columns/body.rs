@@ -1,6 +1,6 @@
 //! Frame body: a row of columns and splitter handles.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;

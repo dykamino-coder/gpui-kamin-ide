@@ -11,7 +11,7 @@
 //!   изменений;
 //! * подписка на стор ставится один раз в конструкторе.
 
-use crate::host::events::{EdEvent, TreeEvent};
+use crate::events::{EdEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 use crate::ui::file_list::TreeState;
 use gpui::{Context, Entity, IntoElement, Render, Window};

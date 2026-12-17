@@ -1,8 +1,7 @@
 //! Сценарии владения через штатные workspace, inventory и WS handlers.
-use super::{
-    events::{ShellEvent, TermEvent},
-    webview_html as html, webview_state as state,
-};
+
+use super::{webview_html as html, webview_state as state};
+use crate::events::{ShellEvent, TermEvent};
 use serde_json::json;
 use smol::channel::Sender;
 use std::time::{Duration, Instant};

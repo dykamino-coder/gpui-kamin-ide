@@ -1,6 +1,6 @@
 //! RPC без возвращаемого значения: единый журнал ошибок и порядок завершения.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::{self, ShellEvent};
 use serde_json::Value;
 use smol::channel::Sender;
@@ -132,7 +132,7 @@ mod tests {
         client.disconnect();
         server.join().unwrap();
         assert!(matches!(event,
-            Some(ShellEvent::Cz(crate::host::events::CzEvent::SystemLog("error", source, message)))
+            Some(ShellEvent::Cz(crate::events::CzEvent::SystemLog("error", source, message)))
             if source == "host RPC" && message.contains("fixture:menu") && message.contains("fixture host failure")
         ));
         assert!(matches!(completion, Some(ShellEvent::CloseSessionMenu)));

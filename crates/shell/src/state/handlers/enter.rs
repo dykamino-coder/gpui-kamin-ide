@@ -1,7 +1,7 @@
 //! Enter корня: приоритет оверлеев и подтверждение inline rename.
 
 use crate::actions::PressEnter;
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use gpui::{Context, Window};

@@ -31,13 +31,13 @@ pub(crate) fn panel_overlay() -> gpui::Div {
 pub fn webview_body_dyn(
     id: String,
     alive: bool,
+    has_html: bool,
     placeholder: (&'static str, crate::ui::panel_placeholder::SlotIcon),
     // Ожидание resolve: (секунды, попытка, бюджет исчерпан). None = вью жив.
     load: Option<(u64, u32, bool)>,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let has_html = crate::ui::chat_webview::has_html(&id);
     // Вью моста на CEF: страница живёт в кадре, без дырки в фоне и без
     // отдельного окна.
     #[cfg(windows)]

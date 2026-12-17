@@ -21,7 +21,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let owner = crate::host::webview_owner::key(&d.id);
-        let alive = crate::ui::chat_webview::has_html(&d.id);
+        let alive = crate::host::webview_documents::has_html(&d.id);
         // Оригинал (`ContributedContainerBody.tsx:25-28`): backoff
         // 350ms × 1.5 до 3s, до 45 попыток (~2 мин). Плоские 5s давали
         // «Connecting to session…» на полминуты — шесть пустых кругов.
@@ -75,7 +75,7 @@ impl RootView {
             },
             COVER_FADE_MS,
         );
-        let covers_chat = d.id == crate::ui::chat_webview::CHAT_VIEW_ID;
+        let covers_chat = d.id == crate::host::webview_documents::CHAT_VIEW_ID;
         #[cfg(debug_assertions)]
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
         // Крышка: непрозрачна до готовности, потом фейд 180 мс
@@ -85,7 +85,7 @@ impl RootView {
         // карточка Retry (`WebviewPanelView.tsx:26-31`)
         const LOAD_WATCHDOG_MS: u128 = 20_000;
         let mut stalled = false;
-        let cover = if crate::ui::chat_webview::has_html(&d.id) {
+        let cover = if crate::host::webview_documents::has_html(&d.id) {
             let pinged = crate::web::ready(&d.id);
             let e = self
                 .webview_cover
@@ -128,6 +128,7 @@ impl RootView {
                     .min_h(px(0.))
                     .child(webview_body_dyn(
                         d.id.clone(),
+                        alive,
                         alive,
                         ("Tool", crate::ui::panel_placeholder::SlotIcon::RightTop),
                         load,

@@ -5,7 +5,7 @@
 
 pub use crate::ui::ws_row::SymbolHit;
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::ui::ws_row::symbol_row;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, div, px};

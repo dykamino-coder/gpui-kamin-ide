@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { SessionHelpSnapshots } from '@kamin/bridge-client/host'
-import { sessionHelpCard } from '../../../../webview/shared/session-commands'
+import { sessionHelpCard } from '@kamin/bridge-contracts/session-commands'
 import { KNOWN_ENGINES } from '../../shared/types'
 
 const claude = KNOWN_ENGINES.find(info => info.id === 'claude')!

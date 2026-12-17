@@ -1,7 +1,7 @@
 //! Запросы поиска и чтения: find-in-files, символы воркспейса, файл, команды.
 
-use crate::host::events::EdEvent;
-pub use crate::host::events::ShellEvent;
+use crate::events::EdEvent;
+pub use crate::events::ShellEvent;
 use crate::host_link::client;
 use serde_json::Value;
 use smol::channel::Sender;

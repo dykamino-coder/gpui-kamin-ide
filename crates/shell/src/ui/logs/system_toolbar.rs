@@ -1,7 +1,7 @@
 //! Тулбар панели System log: поиск, фильтр уровней, «очистить».
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 use crate::ui::logs::parts::capitalize;
