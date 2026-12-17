@@ -44,6 +44,45 @@ export function choiceUpdate(kid: string | undefined, tab: Pick<SessionRecord, '
   return { key, ...choice }
 }
 
+/** A chat as a host's store saved it (the browser workspace's open set, the
+ *  native journal of a replaced child). Any field may be missing in an older
+ *  record. */
+export interface SavedSession {
+  cwd?: string | undefined
+  conversationId?: string | null | undefined
+  sessionTitle?: string | undefined
+  engine?: AgentEngine | undefined
+  model?: unknown
+  effort?: unknown
+  workspacePermission?: unknown
+  permissionSelection?: unknown
+}
+
+/** How a saved chat's engine and model meet the profile's: `inherit` keeps the
+ *  profile's where the store holds none (the browser workspace saves only what
+ *  was chosen); `replace` takes the store's even when unset (the native journal
+ *  records every tab's choice, so an unset one means the tab ran without one).
+ *  The effort is kept only when the store holds one, in both. */
+export type SavedChoice = 'inherit' | 'replace'
+
+/** The one projection of a saved chat to what it reopens as. `cwd` is the
+ *  host's own check of the folder (the browser host keeps it inside its root). */
+export function sessionRecordOf(saved: SavedSession, choice: SavedChoice, cwd: (saved: string | undefined) => string | undefined = (dir) => dir): SessionRecord {
+  const chosen = sessionChoice(saved)
+  return {
+    cwd: cwd(saved.cwd),
+    conversationId: saved.conversationId ?? undefined,
+    title: saved.sessionTitle,
+    ...(choice === 'replace' ? { engine: saved.engine, model: chosen.model } : {
+      ...(saved.engine ? { engine: saved.engine } : {}),
+      ...(chosen.model ? { model: chosen.model } : {}),
+    }),
+    ...(chosen.effort ? { effort: chosen.effort } : {}),
+    workspacePermission: saved.workspacePermission,
+    permissionSelection: saved.permissionSelection,
+  }
+}
+
 /** The tab a remembered chat reopens as: its conversation resumed, or a new
  *  chat in its folder when it never had one. */
 export function openSessionRecord(
