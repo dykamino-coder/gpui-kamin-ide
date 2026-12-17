@@ -5,7 +5,7 @@ import { resultOwner, toolResults, type PendingCall } from './antigravity-result
 import { antigravityMedia } from './antigravity-media'
 import { noteToolOverflow } from './antigravity-overflow'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
+import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '@kamin/bridge-contracts/engine-accounting'
 import {
   HIDDEN_STATUSES,
   canonicalAntigravityToolUses,

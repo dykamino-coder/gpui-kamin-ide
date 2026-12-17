@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { openSessionRecord } from '../host/session-record.js'
+import { openSessionRecord, sessionRecordOf } from '../host/session-record.js'
 
 const base = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential', engine: 'claude', model: 'profile-model' } as const
 function tabs() {
@@ -29,4 +29,30 @@ it('a field the record names replaces the base even when unset; an absent one ke
   expect(t.createTab.mock.calls[0][0]).toEqual({ ...base, cwd: '/w', engine: undefined, model: undefined })
   openSessionRecord(t, base, { cwd: '/w' })
   expect(t.createTab.mock.calls[1][0]).toEqual({ ...base, cwd: '/w' })
+})
+
+it('projects a saved chat one way, the choice mode deciding whether an unset engine and model clear the profile', () => {
+  const saved = { cwd: '/w', conversationId: 'c1', sessionTitle: 'T', engine: 'codex' as const, model: 'gpt-x', effort: 'high',
+    workspacePermission: 'ask', permissionSelection: { mode: 'ask' } }
+  const whole = { cwd: '/w', conversationId: 'c1', title: 'T', engine: 'codex', model: 'gpt-x', effort: 'high',
+    workspacePermission: 'ask', permissionSelection: { mode: 'ask' } }
+  expect(sessionRecordOf(saved, 'inherit')).toEqual(whole)
+  expect(sessionRecordOf(saved, 'replace')).toEqual(whole)
+  // An older record: no engine, model or effort, a null conversation.
+  const old = { cwd: '/w', conversationId: null }
+  const inherit = sessionRecordOf(old, 'inherit')
+  const replace = sessionRecordOf(old, 'replace')
+  expect('engine' in inherit || 'model' in inherit || 'effort' in inherit).toBe(false)
+  expect('engine' in replace && 'model' in replace).toBe(true)
+  expect('effort' in replace).toBe(false)
+  const t = tabs()
+  openSessionRecord(t, base, inherit)
+  openSessionRecord(t, base, replace)
+  expect(t.createTab.mock.calls.map(([config]) => config)).toEqual([
+    { ...base, cwd: '/w' },
+    { ...base, cwd: '/w', engine: undefined, model: undefined },
+  ])
+  // A choice too long or empty is not a choice; the host checks the folder.
+  expect(sessionRecordOf({ cwd: 'rel', model: 'x'.repeat(257), effort: '' }, 'inherit', (dir) => `/root/${dir}`))
+    .toEqual({ cwd: '/root/rel', conversationId: undefined, title: undefined, workspacePermission: undefined, permissionSelection: undefined })
 })

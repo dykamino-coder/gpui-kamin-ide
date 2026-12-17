@@ -11,7 +11,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { lineEngine } from '../../shared/engine-accounting'
+import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { engineDisplayName, isAgentEngineId } from '../engine/engines'
 
 export const ENGINE_SWITCH_SUBTYPE = 'engine_switch'

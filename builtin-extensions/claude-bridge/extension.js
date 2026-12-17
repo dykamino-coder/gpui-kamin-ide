@@ -57296,7 +57296,7 @@ var import_node_crypto7 = require("node:crypto");
 var import_node_fs15 = require("node:fs");
 var import_node_path15 = require("node:path");
 
-// ../../../src/kamin-host/rolling-log.ts
+// ../packages/host/rolling-log.ts
 var import_node_fs14 = require("node:fs");
 function removeIfPresent(path93) {
   try {
@@ -71111,6 +71111,21 @@ function choiceUpdate(kid, tab, previous) {
   if (previous === key2 || !previous && !Object.keys(choice).length) return;
   return { key: key2, ...choice };
 }
+function sessionRecordOf(saved, choice, cwd = (dir) => dir) {
+  const chosen = sessionChoice(saved);
+  return {
+    cwd: cwd(saved.cwd),
+    conversationId: saved.conversationId ?? void 0,
+    title: saved.sessionTitle,
+    ...choice === "replace" ? { engine: saved.engine, model: chosen.model } : {
+      ...saved.engine ? { engine: saved.engine } : {},
+      ...chosen.model ? { model: chosen.model } : {}
+    },
+    ...chosen.effort ? { effort: chosen.effort } : {},
+    workspacePermission: saved.workspacePermission,
+    permissionSelection: saved.permissionSelection
+  };
+}
 function openSessionRecord(tabs, base, record3, creation = {}) {
   const config = { ...base, cwd: record3.cwd };
   for (const key2 of ["engine", "model", "effort"]) if (key2 in record3) Object.assign(config, { [key2]: record3[key2] });
@@ -71175,16 +71190,7 @@ var NativeRespawnState = class {
       openSessionRecord(
         this.tm,
         cfg,
-        {
-          cwd: tab.cwd,
-          conversationId: tab.conversationId ?? void 0,
-          title: tab.sessionTitle,
-          engine: tab.engine,
-          model: tab.model,
-          ...sessionChoice({ effort: tab.effort }),
-          workspacePermission: tab.workspacePermission,
-          permissionSelection: tab.permissionSelection
-        },
+        sessionRecordOf(tab, "replace"),
         {
           background: true,
           dormant: tab.dormant === true,
