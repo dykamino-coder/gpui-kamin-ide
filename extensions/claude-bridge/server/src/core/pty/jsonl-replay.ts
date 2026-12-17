@@ -19,7 +19,7 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 // stops on cancellation.
 // ============================================================================
 
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readRange } from './jsonl-lines'
 
 /** Upper bound of source bytes in one replay frame. Well under the 16 MiB

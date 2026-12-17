@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 /** Parse transcript records without confusing nested payloads with bookkeeping. */
 export function parseJsonlLine(line: string): JsonlEntry | null {

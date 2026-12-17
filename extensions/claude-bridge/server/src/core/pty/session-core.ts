@@ -1,3 +1,5 @@
+import { repaintReattachedPty } from './reconnect-repaint'
+import { disposePtyWork } from './pty-work'
 import { replayReattachedSession } from './session-reattach-replay'
 // ============================================================================
 // Session manager core — places, registers and tears down agent sessions.
@@ -526,21 +528,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
     sendToClient(ws, { type: 'session:output', data: session.outputBuffer.join('\n') })
   }
 
-  try {
-    const { cols, rows } = session.pty
-    if (cols > 2) {
-      session.pty.resize(cols - 1, rows)
-      setTimeout(() => {
-        try {
-          session.pty.resize(cols, rows)
-        } catch {
-          /* exited */
-        }
-      }, 150)
-    }
-  } catch {
-    /* exited */
-  }
+  repaintReattachedPty(session)
 
   debugLog('Session reattached to new client WS', { sessionId: session.id })
 }
@@ -1703,6 +1691,7 @@ function cleanupSession(sessionId: string): void {
   const session = sessions.get(sessionId)
   if (!session) return
 
+  disposePtyWork(session.pty)
   session.outputDebounce?.dispose()
   session.jsonlWatcher?.stop()
   session.segmentPump?.stop()

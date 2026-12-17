@@ -1,19 +1,21 @@
-export interface ContentBlock {
-  type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'image' | 'attachment' | 'tool_reference'
-  source?: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string }
-  text?: string
-  thinking?: string
+import type { ContentBlock as ModelBlock } from '@kamin/bridge-contracts/jsonl-types'
+
+type AnyKey<U> = U extends unknown ? keyof U : never
+type FieldOf<U, K extends PropertyKey> = U extends unknown ? (K extends keyof U ? U[K] : never) : never
+
+/** The transcript model's block (@kamin/bridge-contracts/jsonl-types) as the
+ *  renderer reads it: any of its kinds, each field of any kind optional, so a
+ *  view reads a block without narrowing it first. Only the render annotations
+ *  below are the renderer's own; every block kind and field comes from the model. */
+export type ContentBlock = { type: ModelBlock['type'] } & {
+  [K in Exclude<AnyKey<ModelBlock>, 'type' | 'input' | 'content'>]?: FieldOf<ModelBlock, K>
+} & {
+  input?: any
+  content?: string | ContentBlock[]
   /** Render copy only: how long the model thought for this block (its row's
    *  `thinkingDurationMs`), carried onto the block when rows are merged. */
   durationMs?: number
   thinkingExpanded?: boolean
-  name?: string
-  id?: string
-  input?: any
-  content?: string | ContentBlock[]
-  is_error?: boolean
-  tool_use_id?: string
-  tool_name?: string
   /** Set by trimHeavyToolResults when a fat tool_result body was truncated
    *  in-memory: the ORIGINAL char count, so the "N chars" label stays honest
    *  even though `content` now holds only a prefix. Absent = untrimmed. */

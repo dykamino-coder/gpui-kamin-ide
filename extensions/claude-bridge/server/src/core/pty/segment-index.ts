@@ -1,4 +1,4 @@
-import type { JsonlEntry, ContentBlock } from '../../shared/jsonl-types'
+import type { JsonlEntry, ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { ChildAgentRecord } from './child-agent-index'
 // The streaming builder lives beside; existing importers keep this path.
 export { SegmentIndexBuilder } from './segment-index-builder'

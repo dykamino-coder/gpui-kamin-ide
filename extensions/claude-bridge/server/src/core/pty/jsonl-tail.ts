@@ -21,7 +21,7 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 // ============================================================================
 
 import fsp, { type FileHandle } from 'fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export interface TailPass {
   /** Parsed records, each tagged with `_pos`/`_posEnd`. */
