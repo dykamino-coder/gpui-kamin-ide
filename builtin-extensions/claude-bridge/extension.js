@@ -49437,6 +49437,52 @@ var McpResultOutbox = class {
   }
 };
 
+// ../packages/client/host/elicitations.ts
+var CONNECTION_LOST = "connection-lost";
+var TabElicitations = class {
+  constructor(port) {
+    this.port = port;
+  }
+  port;
+  pending = /* @__PURE__ */ new Set();
+  has(requestId) {
+    return this.pending.has(requestId);
+  }
+  asked(question) {
+    this.pending.add(question.requestId);
+    this.port.asked(question);
+  }
+  /** The question ended without an answer from this chat: its card goes. */
+  settle(requestId) {
+    if (this.pending.delete(requestId)) this.port.resolved(requestId);
+  }
+  /** A new server session: the old session's questions can no longer be answered. */
+  withdrawAll() {
+    for (const requestId of [...this.pending]) this.close(requestId);
+  }
+  /** After a reattach: `open` are the questions the server still asks. Any
+   *  other was ended while the socket was away and can no longer be answered. */
+  reconcile(open) {
+    const asked = new Set(open);
+    for (const requestId of [...this.pending]) if (!asked.has(requestId)) this.close(requestId);
+  }
+  /** Ended by the connection, not answered: the card says so. */
+  close(requestId) {
+    if (this.pending.delete(requestId)) this.port.resolved(requestId, CONNECTION_LOST);
+  }
+  /** Answer a question this session asked ('unknown' otherwise). An answer the
+   *  socket cannot carry now keeps the request open and offers its card again. */
+  respond(requestId, action, content) {
+    if (!this.pending.has(requestId)) return "unknown";
+    if (!this.port.send({ type: "elicitation:response", requestId, action, content })) {
+      this.port.undelivered(requestId);
+      return "undelivered";
+    }
+    this.settle(requestId);
+    return "answered";
+  }
+};
+
 // ../packages/client/host/mcp-permission.ts
 function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
   if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
@@ -49488,19 +49534,20 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
   }
   if (call) call.askedAt = performance.now();
   return new Promise((resolve2) => {
-    const settle = (outcome) => {
+    const settle = (outcome, closed) => {
       if (ctx.pendingPermissions.get(requestId) !== respond) return false;
       ctx.pendingPermissions.delete(requestId);
       resolve2(outcome);
       try {
-        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId });
+        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
       return true;
     };
     const respond = (decision2) => {
       const reason = decision2 === "deny" ? "User denied permission" : decision2 === "cancelled" ? "Permission request cancelled" : decision2 === "disconnected" ? "Permission request cancelled: connection disconnected" : decision2 === "allow_once" || decision2 === "allow_session" || decision2 === "always" ? void 0 : "Invalid permission decision";
-      if (!settle(reason ? { allowed: false, reason } : { allowed: true })) return;
+      const closed = decision2 === "disconnected" ? CONNECTION_LOST : void 0;
+      if (!settle(reason ? { allowed: false, reason } : { allowed: true }, closed)) return;
       if (decision2 === "allow_session" || decision2 === "always") {
         ctx.permissionManager.setSessionPermission(toolName, "allow");
       }
@@ -54282,41 +54329,6 @@ var ConversationDeletion = class {
   }
 };
 
-// ../packages/client/host/elicitations.ts
-var TabElicitations = class {
-  constructor(port) {
-    this.port = port;
-  }
-  port;
-  pending = /* @__PURE__ */ new Set();
-  has(requestId) {
-    return this.pending.has(requestId);
-  }
-  asked(question) {
-    this.pending.add(question.requestId);
-    this.port.asked(question);
-  }
-  /** The question ended without an answer from this chat: its card goes. */
-  settle(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId);
-  }
-  /** A new server session: the old session's questions can no longer be answered. */
-  withdrawAll() {
-    for (const requestId of [...this.pending]) this.settle(requestId);
-  }
-  /** Answer a question this session asked ('unknown' otherwise). An answer the
-   *  socket cannot carry now keeps the request open and offers its card again. */
-  respond(requestId, action, content) {
-    if (!this.pending.has(requestId)) return "unknown";
-    if (!this.port.send({ type: "elicitation:response", requestId, action, content })) {
-      this.port.undelivered(requestId);
-      return "undelivered";
-    }
-    this.settle(requestId);
-    return "answered";
-  }
-};
-
 // ../packages/client/host/frame-identity.ts
 var FrameIdentity = class {
   sessionId;
@@ -54688,7 +54700,7 @@ var TabMcpCalls = class {
     const call = this.calls.get(requestId);
     if (!call) return;
     call.controller?.abort();
-    this.permissions.get(requestId)?.("cancelled");
+    this.permissions.get(requestId)?.("disconnected");
     if (call.executorId) return;
     this.calls.delete(requestId);
     this.port.commandsChanged?.();
@@ -54720,12 +54732,31 @@ var TabMcpCalls = class {
     this.port.results.attach(sessionId, this.owner);
     this.port.announce();
   }
-  /** The session is not confirmed any more. Both an explicit disconnect and a
-   *  transport loss cancel unanswered asks; a reattach may deliver the denial,
-   *  but cannot reopen the old approval. */
+  /** The session is not confirmed any more (a transport loss, a reconnect). The
+   *  server keeps the session's calls while its client is away and does not
+   *  offer them again (the reattach reports them), so a card the person has not
+   *  answered stays open: its answer runs once and its outcome goes out through
+   *  the results outbox when the session is back. Another session (confirmed)
+   *  or the end of this one (detached) cancels it. A check that waits on the
+   *  server's own answer (a permission or task hook) cannot get it over the
+   *  lost socket and ends now. */
   lost() {
     this.port.results.detach();
-    this.withdrawAsks("Permission request disconnected", "disconnected");
+    for (const call of this.calls.values()) {
+      call.finishPermissionHook?.(false, "Permission request disconnected");
+      call.finishTaskHook?.(false, "Permission request disconnected");
+    }
+  }
+  /** After a reattach: `held` are the calls the server still waits on for this
+   *  session. An open question of any other call cannot be answered any more
+   *  (the server timed it out or ended it while the socket was away): it closes
+   *  with the connection's reason. Task-owned calls reconcile through their journal. */
+  reconcile(held) {
+    const open = new Set(held);
+    for (const [id, resolve2] of [...this.permissions]) {
+      const call = this.calls.get(id);
+      if (!open.has(id) && !call?.taskOwner) resolve2("disconnected");
+    }
   }
   /** The socket went away (`terminal`: the session ended for good). */
   detached(terminal) {
@@ -54871,6 +54902,13 @@ function infoFrame(msg, ctx) {
     case "elicitation:resolved": {
       const requestId = msg.requestId;
       if (typeof requestId === "string") ctx.settleElicitation(requestId);
+      break;
+    }
+    case "session:open-requests": {
+      const ids = (list) => Array.isArray(list) ? list.filter((id) => typeof id === "string") : null;
+      const elicitations = ids(msg.elicitations);
+      const mcpCalls = ids(msg.mcpCalls);
+      if (elicitations && mcpCalls) ctx.reconcileOpenRequests({ elicitations, mcpCalls });
       break;
     }
     case "session:agent-spawned":
@@ -55713,10 +55751,10 @@ var SessionTab = class {
   elicitations = new TabElicitations({
     send: (frame) => this.trySend(frame),
     asked: (question) => this.tabHooks.onElicitationRequest?.(this.tabId, question),
-    resolved: (requestId) => {
+    resolved: (requestId, closed) => {
       this.tabHooks.onElicitationResolved?.(this.tabId, requestId);
       try {
-        this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
+        this.window.webContents.send("elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
     },
@@ -56519,6 +56557,10 @@ var SessionTab = class {
         isRendererMuted: () => this.rendererMuted,
         notifyElicitationRequest: (p) => this.elicitations.asked(p),
         settleElicitation: (requestId) => this.elicitations.settle(requestId),
+        reconcileOpenRequests: (open) => {
+          this.elicitations.reconcile(open.elicitations);
+          this.mcp.reconcile(open.mcpCalls);
+        },
         notifySessionTitle: (t) => this.tabHooks.onSessionTitle?.(this.tabId, t),
         notifyConversationId: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
         settleDeletion: (id, ok, error) => this.deletion.settle(id, ok, error),

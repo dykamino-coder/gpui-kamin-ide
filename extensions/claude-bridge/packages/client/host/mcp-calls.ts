@@ -136,7 +136,8 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
     const call = this.calls.get(requestId)
     if (!call) return
     call.controller?.abort()
-    this.permissions.get(requestId)?.('cancelled')
+    // Closed by the connection, not by the person: an automatic reason.
+    this.permissions.get(requestId)?.('disconnected')
     // The executor must still save the actual outcome after its process exits.
     if (call.executorId) return
     this.calls.delete(requestId)
@@ -173,12 +174,32 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
     this.port.announce()
   }
 
-  /** The session is not confirmed any more. Both an explicit disconnect and a
-   *  transport loss cancel unanswered asks; a reattach may deliver the denial,
-   *  but cannot reopen the old approval. */
+  /** The session is not confirmed any more (a transport loss, a reconnect). The
+   *  server keeps the session's calls while its client is away and does not
+   *  offer them again (the reattach reports them), so a card the person has not
+   *  answered stays open: its answer runs once and its outcome goes out through
+   *  the results outbox when the session is back. Another session (confirmed)
+   *  or the end of this one (detached) cancels it. A check that waits on the
+   *  server's own answer (a permission or task hook) cannot get it over the
+   *  lost socket and ends now. */
   lost(): void {
     this.port.results.detach()
-    this.withdrawAsks('Permission request disconnected', 'disconnected')
+    for (const call of this.calls.values()) {
+      call.finishPermissionHook?.(false, 'Permission request disconnected')
+      call.finishTaskHook?.(false, 'Permission request disconnected')
+    }
+  }
+
+  /** After a reattach: `held` are the calls the server still waits on for this
+   *  session. An open question of any other call cannot be answered any more
+   *  (the server timed it out or ended it while the socket was away): it closes
+   *  with the connection's reason. Task-owned calls reconcile through their journal. */
+  reconcile(held: readonly string[]): void {
+    const open = new Set(held)
+    for (const [id, resolve] of [...this.permissions]) {
+      const call = this.calls.get(id)
+      if (!open.has(id) && !call?.taskOwner) resolve('disconnected')
+    }
   }
 
   /** The socket went away (`terminal`: the session ended for good). */
