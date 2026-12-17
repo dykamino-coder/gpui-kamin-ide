@@ -6,6 +6,7 @@ import { removeTabValue } from './tab-value'
 import { clearTabLoad } from './tab-load'
 import { resetOpenTimeline } from './open-timeline'
 import { clearLocalQueue } from './queue'
+import { keptRefusals } from './kept-refusals'
 import { setTabUsage } from './session-usage'
 import { pickedEffortByTab, tabActivity, tabHibernation, tabWaiting } from './ui'
 
@@ -15,6 +16,7 @@ export function forgetTabSignals(id: string): void {
     clearTabLoad(id)
     resetOpenTimeline(id)
     clearLocalQueue(id)
+    removeTabValue(keptRefusals, id)
     forgetFileContext(id)
     dropSegmentIndex(id)
     forgetCompactSegments(id)

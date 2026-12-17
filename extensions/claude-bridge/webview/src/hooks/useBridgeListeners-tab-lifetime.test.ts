@@ -20,8 +20,8 @@ import { usageByTab } from '../signals/session-usage'
 import { enqueueLocal, localQueue, consumedRowCount, reconcileQueueWithEntries } from '../signals/queue'
 import { tabScrollMemory } from '../signals/scroll-memory'
 import { isAgentReplayStaging } from '../signals/agent-replay'
+import { keptRefusals, noteKept } from '../signals/kept-refusals'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
-
 it('a pending completion cannot report a cleared engine history as ready', async () => {
   vi.useFakeTimers()
   const emit = listen()
@@ -52,12 +52,8 @@ it('a pending completion cannot report a cleared engine history as ready', async
     mcpLoading.value = loading
   }
 })
-
-// What the webview keeps for a tab ends with the tab, and an open replay ends
-// with the connection that was sending it.
-
+// Tab state ends with the tab; an open replay ends with its connection.
 afterEach(() => { vi.useRealTimers(); for (const cleanup of effects.splice(0)) cleanup() })
-
 function listen(timers = new Map<string, ReturnType<typeof setTimeout>>()) {
   const listeners = new Map<string, Array<(...args: any[]) => void>>()
   const bridge = new Proxy({}, { get: (_, name: string) => {
@@ -68,7 +64,6 @@ function listen(timers = new Map<string, ReturnType<typeof setTimeout>>()) {
   return (name: string, ...args: unknown[]) => listeners.get(name)!.forEach(fn => fn(...args))
 }
 const tab = (id: string): TabInfo => ({ id, label: id, cwd: '/p', folderName: 'p', createdAt: '2026-12-09', status: 'connected' } as TabInfo)
-
 it('clears model and effort on engine change and drops tab-local picks on close', () => {
   const emit = listen()
   const id = 'level-owner'
@@ -81,7 +76,6 @@ it('clears model and effort on engine change and drops tab-local picks on close'
   emit('onTabClosed', id)
   expect(pickedEffortByTab.peek().has(id)).toBe(false)
 })
-
 it('ignores an old MCP status when the host reconnects or emits a newer state', async () => {
   const previous = mcpLoading.value
   try {
@@ -100,7 +94,6 @@ it('ignores an old MCP status when the host reconnects or emits a newer state', 
     mcpLoading.value = previous
   }
 })
-
 it('a closed tab leaves no paging generation, refill mark or scroll position behind', () => {
   const emit = listen()
   emit('onTabCreated', tab('gone'))
@@ -111,11 +104,11 @@ it('a closed tab leaves no paging generation, refill mark or scroll position beh
   expect(getJsonlGeneration('gone')).toBe(0)
   expect(tabScrollMemory.has('gone')).toBe(false)
 })
-
 it.each(['close', 'snapshot'])('releases only the removed tab on %s, including host-owned queue entries', mode => {
   const emit = listen()
   for (const id of ['gone', 'kept']) {
     emit('onTabCreated', tab(id))
+    noteKept(id, { id: 'refused', bytes: 100, warning: 'Saved message' })
     enqueueLocal(id, 'a saved message with an attachment', { hostOwned: true })
     enqueueLocal(id, 'still waiting for another delivery')
     enqueueLocal(id, 'already accepted message')
@@ -132,7 +125,7 @@ it.each(['close', 'snapshot'])('releases only the removed tab on %s, including h
     emit('onSessionRestarted', id, { engineSwitch: { prepareMs: 3, startMs: 40 } })
   }
   const stores = { tabLoadFailures, localQueue, tabActivity, tabWaiting, tabPromptReady, tabPromptVisible, lastSendAt,
-    tabHibernation, usageByTab, segmentIndexByTab, activeSegmentTsByTab }
+    tabHibernation, usageByTab, segmentIndexByTab, activeSegmentTsByTab, keptRefusals }
   const retained = (id: string) => Object.keys(stores).filter(key => stores[key as keyof typeof stores].peek().has(id))
   expect(consumedRowCount('gone')).toBe(1)
   expect(retained('gone')).toEqual(Object.keys(stores))
@@ -147,8 +140,17 @@ it.each(['close', 'snapshot'])('releases only the removed tab on %s, including h
   expect(retained('kept')).toEqual(Object.keys(stores))
   expect(consumedRowCount('kept')).toBe(1)
   emit('onTabClosed', 'kept')
+  const baseline = keptRefusals.peek().size
+  for (let round = 0; round < 6; round++) {
+    for (let n = 0; n < 50; n++) {
+      const id = `refusal-lifetime-${round}-${n}`
+      emit('onTabCreated', tab(id))
+      noteKept(id, { id: 'refused', bytes: 100, warning: 'Saved message' })
+      emit('onTabClosed', id)
+    }
+    expect(keptRefusals.peek().size).toBe(baseline)
+  }
 })
-
 it.each(['close', 'disconnect', 'hook', 'restart', 'dispose'])('cancels a pending terminal prompt on %s', mode => {
   vi.useFakeTimers()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -168,7 +170,6 @@ it.each(['close', 'disconnect', 'hook', 'restart', 'dispose'])('cancels a pendin
   expect(tabPromptReady.peek().get(id)).toBe(ready)
   emit('onTabClosed', id)
 })
-
 it('drops late history, streaming and activity for closed tabs, then accepts deliberate reuse', async () => {
   vi.useFakeTimers()
   const emit = listen()
@@ -197,7 +198,6 @@ it('drops late history, streaming and activity for closed tabs, then accepts del
   expect(jsonlEntriesByTab.peek().get(id)?.map(entry => entry.uuid)).toEqual(['new'])
   emit('onTabClosed', id)
 })
-
 it('an unknown tab cannot publish a staged agent tree or report live history', async () => {
   vi.useFakeTimers()
   const emit = listen()
@@ -216,7 +216,6 @@ it('an unknown tab cannot publish a staged agent tree or report live history', a
   expect(tabJsonlLive.peek().has(id)).toBe(false)
   emit('onTabClosed', id)
 })
-
 it('does not reactivate a closed tab on a delayed switch', () => {
   const emit = listen()
   const id = 'closed-switch'
@@ -226,7 +225,6 @@ it('does not reactivate a closed tab on a delayed switch', () => {
   emit('onTabSwitched', id, 1, 42)
   expect(activeTabId.peek()).toBe(selected)
 })
-
 it('disconnect cancels the delayed completion before the next agent replay', async () => {
   vi.useFakeTimers()
   const emit = listen()
@@ -242,7 +240,6 @@ it('disconnect cancels the delayed completion before the next agent replay', asy
   expect(tabJsonlLive.peek().has(id)).toBe(true)
   emit('onTabClosed', id)
 })
-
 it('a replay whose connection drops is ended; the published tree stays', () => {
   const emit = listen()
   emit('onTabCreated', tab('dropped'))
