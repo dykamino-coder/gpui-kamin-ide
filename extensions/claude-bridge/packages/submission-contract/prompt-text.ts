@@ -19,7 +19,7 @@ export function withoutPasteWrapper(text: string): string {
 // the engine; a person reads their names. Shape only, never an authority.
 const ATTACHMENT =
   /^(?:[a-z]:[\\/]|\/).*[/\\](?:bridge-upload-[a-z0-9]+[/\\]payload|chat-folders[/\\][0-9a-f-]{36})[/\\]([^/\\\r\n]+?)[/\\]?$/i
-const PASTE_TAG = /<\/?pasted_content id="[^"]*">/g
+const PASTE_TAG = /<\/?pasted_content\b[^>]*>/gi
 
 /** A user prompt as a person reads it outside the chat (a title, a
  *  notification): without the context Bridge adds and the CLI's paste

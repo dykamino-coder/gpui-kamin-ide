@@ -34,14 +34,10 @@ interface TitleState {
 
 const titleStates = new WeakMap<PtySession, TitleState>()
 
-function withoutTitleWrappers(text: string): string {
-  return text.replace(/<\/?pasted_content\b[^>]*>/gi, ' ')
-}
-
 /** Strip control characters, collapse whitespace and bound length. */
 export function sanitizeSessionTitle(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
-  const cleaned = withoutTitleWrappers(raw)
+  const cleaned = promptDisplayText(raw)
     .replace(/[\x00-\x1f\x7f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -55,7 +51,7 @@ export function sanitizeSessionTitle(raw: unknown): string | null {
  * filtering out default "Claude Code" status titles and leading spinner glyphs.
  */
 export function parseOscSessionTitle(rawOscTitle: string): string | null {
-  const trimmed = withoutTitleWrappers(rawOscTitle).trim()
+  const trimmed = promptDisplayText(rawOscTitle)
   if (!trimmed) return null
   // Default status title: only "Claude Code" plus non-letter/non-number glyphs.
   const withoutBrand = trimmed.replace(/Claude Code/g, '').replace(/[^\p{L}\p{N}]/gu, '')
@@ -148,7 +144,7 @@ export function carrySessionTitle(
 }
 
 function stripNoise(text: string): string {
-  return withoutTitleWrappers(text)
+  return promptDisplayText(text)
     .replace(/<bridge_session_context>[\s\S]*?<\/bridge_session_context>/g, ' ')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -161,7 +157,7 @@ function stripNoise(text: string): string {
 /** A short title from free text as a person reads it (promptDisplayText): its first
  *  sentence or clause, about 60 characters on a word boundary. Null for a command (`/name`) or no text. */
 export function titleSnippet(raw: string): string | null {
-  const cleaned = stripNoise(promptDisplayText(raw))
+  const cleaned = stripNoise(raw)
   if (!cleaned || cleaned.startsWith('/')) return null
   const firstLine = cleaned.split(/[\r\n.!?]+/)[0]?.trim() ?? cleaned
   const words = firstLine.split(/\s+/).filter(Boolean)
