@@ -1,9 +1,9 @@
 // ChatGPT (codex) under Bridge: codex's own hook transport is not connected,
 // so every event here is a fact Bridge has itself — the tool gateway, the
 // app-server's notifications and requests, or Bridge's own action.
-import type { CliHookEvent } from './hook-events'
-import * as c from './hook-cells'
-import { bridge, unavailable, UNIT, type HookCell } from './hook-cells'
+import type { CliHookEvent } from './hook-events.js'
+import * as c from './hook-cells.js'
+import { bridge, unavailable, UNIT, type HookCell } from './hook-cells.js'
 
 const TOOL = 'tool_name, tool_input, tool_use_id (from the MCP call)'
 const GATE = 'a tool call at the Bridge MCP gateway'

@@ -23,7 +23,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'extensions/claude-br
 
 const packages = [
   { directory: 'extensions/claude-bridge/workspace', build: true, pack: 'pack-headless.mjs', asset: `kaminide-bridge-workspace-host-${version}.tgz` },
-  { directory: 'extensions/claude-bridge/browser-client', build: true, pack: 'pack.mjs', asset: `kaminide-bridge-browser-client-${version}.tgz` },
+  { directory: 'extensions/claude-bridge/packages/browser-client', build: true, pack: 'pack.mjs', asset: `kaminide-bridge-browser-client-${version}.tgz` },
   // Its pack script builds, stages, packs and checks in a scratch folder of
   // its own, and names the tarball in its last JSON line.
   { directory: 'extensions/claude-bridge/packages/client', pack: 'scripts/pack.mjs', scratch: true, asset: `kaminide-bridge-client-${version}.tgz` },

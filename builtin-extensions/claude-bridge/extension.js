@@ -69842,6 +69842,10 @@ var InvokeDiagnostics = class {
 // ../packages/host/bridge-host.ts
 init_bridge_state();
 
+// ../packages/contracts/socket-limits.ts
+var MAX_FRAME = 16 * 1024 * 1024;
+var MAX_BUFFER = 32 * 1024 * 1024;
+
 // ../packages/contracts/message-parts.ts
 var PART_CHARS = 256 * 1024;
 var MAX_PARTS = 512;

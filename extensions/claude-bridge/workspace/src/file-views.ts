@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { FileWatches } from './file-watches.js'
 import { SharedWatches } from './shared-watches.js'
 import type { ClientView } from './protocol.js'
-import type { FilePanelState } from '../../webview/shared/file-panel-state.js'
+import type { FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 
 interface FileView {
   id: string

@@ -6,13 +6,10 @@
   "extensions/claude-bridge/extension",
   "extensions/claude-bridge/workspace",
   "extensions/claude-bridge/webview",
-  "extensions/claude-bridge/browser-client/src",
   "extensions/claude-bridge/server/package.json",
   "extensions/claude-bridge/packages",
   "extensions/claude-bridge/server/src/core/pty/mcp-tools-defs.ts",
   "extensions/claude-bridge/server/src/core/pty/shell-contract.ts",
   "extensions/claude-bridge/server/src/core/pty/session-env.ts",
-  "extensions/claude-bridge/server/src/shared",
-  "extensions/claude-bridge/server/src/ui/src/lib/escape-router.ts",
-  "extensions/claude-bridge/server/src/ui/src/lib/terminal-console"
+  "extensions/claude-bridge/server/src/shared"
 ]

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { EngineCostProjection } from '@kamin/bridge-contracts/engine-cost-projection'
+import { EngineCostProjection } from '../engine-cost-projection'
 
 const usage = (uuid: string) => ({
   uuid,

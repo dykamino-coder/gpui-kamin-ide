@@ -1,10 +1,10 @@
 // Only the panel chrome lives here. The host owns mount/props and dev-server
 // availability and pushes `workspace:preview-state` over /bridge; the shared
 // preview view (browser-client) follows it and renders the remote.
-import type { HostPort } from '../../../browser-client/src/socket'
-import type { PreviewState } from '../../../browser-client/src/types'
-import { createPreviewView } from '../../../browser-client/src/preview/view'
-import type { RenderRemote } from '../../../browser-client/src/preview/renderer'
+import type { HostPort } from '@kamin/bridge-browser-client/socket'
+import type { PreviewState } from '@kamin/bridge-browser-client/types'
+import { createPreviewView } from '@kamin/bridge-browser-client/preview/view'
+import type { RenderRemote } from '@kamin/bridge-browser-client/preview/renderer'
 
 /** Host event frames from the installed socket; this module must not import the
  * shared transport, which binds to the API only after authentication. */

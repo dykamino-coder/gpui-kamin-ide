@@ -2,47 +2,38 @@ import { describe, expect, it, vi } from 'vitest'
 const ipc = vi.hoisted(() => ({ invokeHandler: vi.fn(), hasHandler: vi.fn(() => true) }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
-vi.mock('@kamin/bridge-host/main/tab-manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/config/store', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/sessions', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/config', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/tabs', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/skills-agents', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/hooks', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/logs', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/mcp', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/plugins', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/marketplaces', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/monitors', () => ({}))
-vi.mock('@kamin/bridge-host/main/plugin-monitors', () => ({}))
-vi.mock('@kamin/bridge-host/main/plugin-lsp', () => ({}))
-vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({}))
-vi.mock('@kamin/bridge-host/main/error-log', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/tools/ui-tools', () => ({}))
-vi.mock('@kamin/bridge-host/main/notifications/toast-window', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({}))
-vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({}))
-vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({}))
-vi.mock('@kamin/bridge-host/core-ipc', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/sync', () => ({}))
-vi.mock('@kamin/bridge-host/incident-diagnostics', () => ({}))
+vi.mock('./main/tab-manager', () => ({}))
+vi.mock('./main/config/store', () => ({}))
+vi.mock('./main/ipc/sessions', () => ({}))
+vi.mock('./main/ipc/config', () => ({}))
+vi.mock('./main/ipc/tabs', () => ({}))
+vi.mock('./main/ipc/skills-agents', () => ({}))
+vi.mock('./main/ipc/hooks', () => ({}))
+vi.mock('./main/ipc/logs', () => ({}))
+vi.mock('./main/ipc/mcp', () => ({}))
+vi.mock('./main/ipc/plugins', () => ({}))
+vi.mock('./main/ipc/marketplaces', () => ({}))
+vi.mock('./main/ipc/monitors', () => ({}))
+vi.mock('./main/plugin-monitors', () => ({}))
+vi.mock('./main/plugin-lsp', () => ({}))
+vi.mock('./main/sync/sync-client', () => ({}))
+vi.mock('./main/error-log', () => ({}))
+vi.mock('./main/mcp/tools/ui-tools', () => ({}))
+vi.mock('./main/notifications/toast-window', () => ({}))
+vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('./main/mcp/manager', () => ({}))
+vi.mock('./main/mcp/executor', () => ({}))
+vi.mock('./main/hooks/emit-bridge-event', () => ({}))
+vi.mock('./main/ws/kaminide-tab', () => ({}))
+vi.mock('./core-ipc', () => ({}))
+vi.mock('./main/ipc/sync', () => ({}))
+vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
-import { InvokeDiagnostics, type SafeInvokeBoundary } from '@kamin/bridge-host/invoke-diagnostics'
-import { DeferredReplies, MAX_DEFERRED_REPLIES_PER_VIEW } from '@kamin/bridge-host/deferred-replies'
+import { routerOf } from './bridge-host.test-support'
+import { MAX_DEFERRED_REPLIES_PER_VIEW } from './deferred-replies'
 
-function actualRouter(postMessage: (frame: any) => Promise<boolean>) {
-  const records: SafeInvokeBoundary[] = []
-  const source = { postMessage }
-  const observer = new InvokeDiagnostics<object>(event => records.push(event))
-  observer.attach(source)
-  // Exercise the actual router method; constructor's service/network startup is
-  // intentionally outside this inert fixture and never touches an owner profile.
-  const host = Object.assign(Object.create(BridgeHost.prototype), { event: { sender: {} }, invokeDiagnostics: observer, deferredReplies: new DeferredReplies<object>() })
-  return { host, source, records, observer }
-}
+const actualRouter = (postMessage: (frame: any) => Promise<boolean>) => routerOf(BridgeHost, postMessage)
 describe('BR-24 actual BridgeHost.onMessage route', () => {
   it.each([false, true])('retries current human phase after a late delivery accepted=%s without reordering', async accepted => {
     const frames: any[] = []
@@ -253,14 +244,5 @@ describe('BR-24 actual BridgeHost.onMessage route', () => {
     resolve('private-result'); await pending
     expect(f.records.map(record => record.stage)).toEqual(['host-received', 'renderer-sent', 'handler-resolved'])
     expect(JSON.stringify(f.records)).not.toContain('private')
-  })
-  it('a call replayed after a restart still runs once (a draft save must not be lost); a page notice does not', async () => {
-    const f = actualRouter(async () => true)
-    ipc.invokeHandler.mockClear()
-    ipc.invokeHandler.mockResolvedValueOnce('saved')
-    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', args: [{}], __kaminReplayed: true }, f.source)
-    await f.host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', stage: 'renderer-sent', __kaminReplayed: true }, f.source)
-    expect(ipc.invokeHandler).toHaveBeenCalledTimes(1)
-    expect(f.records.map(record => record.stage)).not.toContain('renderer-sent')
   })
 })

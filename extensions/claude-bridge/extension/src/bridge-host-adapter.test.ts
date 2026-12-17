@@ -1,5 +1,5 @@
-import { expect, it, vi } from 'vitest'
-const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }))
+import { describe, expect, it, vi } from 'vitest'
+const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {}, invokeHandler: vi.fn(), hasHandler: vi.fn(() => true) }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 vi.mock('@kamin/bridge-host/main/tab-manager', () => ({}))
@@ -29,12 +29,14 @@ vi.mock('@kamin/bridge-host/core-ipc', () => ({}))
 vi.mock('@kamin/bridge-host/main/ipc/sync', () => ({}))
 vi.mock('@kamin/bridge-host/incident-diagnostics', () => ({}))
 
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { afterEach, beforeEach } from 'vitest'
+// What only the KaminIDE adapter adds to the core: the palette commands and
+// the frames its shell gives again after a restart. The core's own routing
+// is tested beside it (packages/host/bridge-host-*.test.ts).
 import { BridgeHost } from './bridge-host'
-import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
+import { filingHostOf, routerOf } from '@kamin/bridge-host/bridge-host.test-support'
+
+const actualRouter = (postMessage: (frame: any) => Promise<boolean>) => routerOf(BridgeHost, postMessage)
+const filingHost = (dir: string) => filingHostOf<Pick<BridgeHost, 'setReplayedTabResolver'>>(BridgeHost, dir)
 
 it('exposes the missing conversation to native callers and refuses sends before submission', () => {
   const conn = {
@@ -104,85 +106,59 @@ it.each(['previous', '', null, 0, {}, 'active', undefined])('guards direct comma
   expect(invoke).toHaveBeenCalledTimes(allowed ? 6 : 0)
 })
 
-// A KaminIDE chat panel opened or reloaded after the fact gets the latest
-// state of every chat back, as a browser view does at workspace:sync: what
-// it is doing, its usage, its title, MCP calls still waiting, whether it can
-// take a message. Before, only the list, the transcript and the questions came
-// back; "working", limits and the title stayed wrong until the next event.
-
-type Frame = { channel: string; args: unknown[] }
-let dir: string
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-latest-'))
+describe('BR-24 actual BridgeHost.onMessage route', () => {
+  it('a call replayed after a restart still runs once (a draft save must not be lost); a page notice does not', async () => {
+    const f = actualRouter(async () => true)
+    ipc.invokeHandler.mockClear()
+    ipc.invokeHandler.mockResolvedValueOnce('saved')
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', args: [{}], __kaminReplayed: true }, f.source)
+    await f.host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', stage: 'renderer-sent', __kaminReplayed: true }, f.source)
+    expect(ipc.invokeHandler).toHaveBeenCalledTimes(1)
+    expect(f.records.map(record => record.stage)).not.toContain('renderer-sent')
+  })
 })
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-function chatHost() {
-  const seen: Frame[] = []
-  const view = {
-    postMessage: async (frame: Frame) => {
-      seen.push(frame)
-      return true
-    },
+it('sends a frame replayed after a restart to the tab that shows its chat now, and drops one whose chat is closed', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    const { host } = await filingHost(dir)
+    host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : tabId === 'old-closed' ? null : undefined))
+    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-tab', 'sent before the close', 'r1'], __kaminReplayed: true }, {})
+    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-closed', 'chat closed since', 'r2'], __kaminReplayed: true }, {})
+    await host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'x', generation: 'old', stage: 'renderer-sent', __kaminReplayed: true }, {})
+    const sent = emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.slice(2)).toEqual(['tab-1', 'sent before the close', 'r1'])
+  } finally {
+    emit.mockRestore()
+    fs.rmSync(dir, { recursive: true, force: true })
   }
-  const host = Object.assign(Object.create(BridgeHost.prototype), {
-    webviews: new Set([view]),
-    webviewRoles: new Map([[view, 'chat']]),
-    resync: {
-      isHidden: () => false,
-      markStale: vi.fn(),
-      setVisible: () => false,
-    },
-    tabManager: { forgetTerminalView: vi.fn() },
-    event: { sender: 'sink' },
-  }) as unknown as Pick<BridgeHost, 'broadcast'> & {
-    onMessage(msg: unknown, source: unknown): Promise<void>
-    submissions: NativeSubmissions
+})
+// Live: a model change journaled before KaminIDE closed was carried out, its
+// answer lost with the closing app, and replayed on the next start as a live
+// `/model`, which Claude Code saved as the user's default model.
+it('does not repeat an action from before a restart: model, effort, interrupt', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    const { host } = await filingHost(dir)
+    host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : undefined))
+    for (const [channel, args] of [
+      ['change-model', ['old-tab', 'claude-opus-5-5', 'claude']],
+      ['change-effort', ['old-tab', 'low']],
+      ['session:interrupt', ['old-tab', []]],
+    ] as const)
+      await host.onMessage({ kind: 'send', channel, args: [...args], __kaminReplayed: true }, {})
+    expect(emit.mock.calls.map(([channel]) => channel)).toEqual([])
+  } finally {
+    emit.mockRestore()
+    fs.rmSync(dir, { recursive: true, force: true })
   }
-  host.submissions = new NativeSubmissions({
-    storageDir: () => dir,
-    config: () => ({
-      serverUrl: 'ws://synthetic.invalid',
-      token: 'synthetic-not-a-credential',
-    }),
-    publish: (channel, ...args) => host.broadcast(channel, ...args),
-    entries: () => [],
-    chat: (id) => id,
-  })
-  const reload = async () => {
-    seen.length = 0
-    await host.onMessage({ kind: 'send', channel: 'jsonl:request-replay', args: [] }, view)
-    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-  }
-  return { host, seen, reload }
-}
-
-it('a reloaded chat gets back the latest activity, usage, title and waiting MCP calls', async () => {
-  const f = chatHost()
-  f.host.broadcast('session:activity', 'tab', { state: 'idle' })
-  f.host.broadcast('session:activity', 'tab', { state: 'working' })
-  f.host.broadcast('session:usage', 'tab', { contextPercent: 40 })
-  f.host.broadcast('session:title', 'tab', 'Fix the parser')
-  f.host.broadcast('mcp-activity', 'tab', {
-    requestId: 'r1',
-    status: 'pending',
-  })
-  f.host.broadcast('mcp-activity', 'tab', {
-    requestId: 'r2',
-    status: 'pending',
-  })
-  f.host.broadcast('mcp-activity', 'tab', { requestId: 'r2', status: 'done' })
-  await f.reload()
-  const of = (channel: string) => f.seen.filter((frame) => frame.channel === channel).map((frame) => frame.args)
-  expect(of('session:activity')).toEqual([['tab', { state: 'working' }]])
-  expect(of('session:usage')).toEqual([['tab', { contextPercent: 40 }]])
-  expect(of('session:title')).toEqual([['tab', 'Fix the parser']])
-  expect(of('mcp-activity')).toEqual([['tab', { requestId: 'r1', status: 'pending' }]])
-
-  f.host.broadcast('tab:closed', 'tab')
-  await f.reload()
-  expect(
-    f.seen.filter((frame) => frame.args[0] === 'tab' && frame.channel.startsWith('session:')),
-    'a closed chat has no state left',
-  ).toEqual([])
 })

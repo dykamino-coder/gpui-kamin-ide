@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { applyShellOperation, defaultShellState, validateShellState } from '../../webview/shared/workspace-shell.js'
+import { applyShellOperation, defaultShellState, validateShellState } from '@kamin/bridge-contracts/workspace-shell'
 import { withWorkspaceShell } from '../src/shell-state.js'
 import type { ClientFrame, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 

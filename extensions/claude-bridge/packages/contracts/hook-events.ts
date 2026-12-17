@@ -1,11 +1,11 @@
 // Hook event names and the capability table (hook-cells*.ts) that says what
 // each engine does with each of them. Event availability only: the server
 // separately checks handler and source policy.
-import type { AgentEngineId } from './agent-events'
-import { BRIDGE_EVENT, NO_PRODUCER, unavailable, type HookCell, type HookMode } from './hook-cells'
-import { CLAUDE_CLI_CELLS } from './hook-cells-claude'
-import { CODEX_CLI_CELLS } from './hook-cells-codex'
-import { ANTIGRAVITY_CLI_CELLS } from './hook-cells-antigravity'
+import type { AgentEngineId } from './agent-events.js'
+import { BRIDGE_EVENT, NO_PRODUCER, unavailable, type HookCell, type HookMode } from './hook-cells.js'
+import { CLAUDE_CLI_CELLS } from './hook-cells-claude.js'
+import { CODEX_CLI_CELLS } from './hook-cells-codex.js'
+import { ANTIGRAVITY_CLI_CELLS } from './hook-cells-antigravity.js'
 
 export const CLI_HOOK_EVENTS = [
   'PreToolUse',

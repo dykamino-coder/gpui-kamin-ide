@@ -3,7 +3,7 @@ vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 import { onUndelivered, resendUndelivered } from './undelivered'
 import { forgetSubmissions, receiveSubmission, submissions } from '../signals/submissions'
 import { showToast } from '../signals/toasts'
-import { createBridgeTransport } from '../../../browser-client/src/transport'
+import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 
 beforeEach(() => {
   submissions.value = new Map()

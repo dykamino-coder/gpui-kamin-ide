@@ -1,7 +1,13 @@
 // Execution support, not just names supported by a CLI. See HOOK-CAPABILITIES.md
 // for the installed-client evidence and deliberately unconnected transports.
-import type { AgentEngineId } from '../../shared/agent-events'
-import { hookSupport, isHookEvent, TOOL_HOOK_EVENTS, type HookCell, type HookMode } from '../../shared/hook-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import {
+  hookSupport,
+  isHookEvent,
+  TOOL_HOOK_EVENTS,
+  type HookCell,
+  type HookMode,
+} from '@kamin/bridge-contracts/hook-events'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource } from './types'
 import { parseRule, supportsArguments } from './hook-condition'
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexHost } from './codex-host'
 import { CodexAgentSession, COMPLETED_TURNS_KEPT } from './codex-session'
 import { bridgeMcpThreadConfig } from './config-toml'

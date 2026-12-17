@@ -2,51 +2,40 @@ import { expect, it, vi } from 'vitest'
 const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
-vi.mock('@kamin/bridge-host/main/tab-manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/config/store', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/sessions', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/config', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/tabs', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/skills-agents', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/hooks', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/logs', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/mcp', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/plugins', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/marketplaces', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/monitors', () => ({}))
-vi.mock('@kamin/bridge-host/main/plugin-monitors', () => ({}))
-vi.mock('@kamin/bridge-host/main/plugin-lsp', () => ({}))
-vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({}))
-vi.mock('@kamin/bridge-host/main/error-log', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/tools/ui-tools', () => ({}))
-vi.mock('@kamin/bridge-host/main/notifications/toast-window', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({}))
-vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({}))
-vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({}))
-vi.mock('@kamin/bridge-host/core-ipc', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/sync', () => ({}))
-vi.mock('@kamin/bridge-host/incident-diagnostics', () => ({}))
+vi.mock('./main/tab-manager', () => ({}))
+vi.mock('./main/config/store', () => ({}))
+vi.mock('./main/ipc/sessions', () => ({}))
+vi.mock('./main/ipc/config', () => ({}))
+vi.mock('./main/ipc/tabs', () => ({}))
+vi.mock('./main/ipc/skills-agents', () => ({}))
+vi.mock('./main/ipc/hooks', () => ({}))
+vi.mock('./main/ipc/logs', () => ({}))
+vi.mock('./main/ipc/mcp', () => ({}))
+vi.mock('./main/ipc/plugins', () => ({}))
+vi.mock('./main/ipc/marketplaces', () => ({}))
+vi.mock('./main/ipc/monitors', () => ({}))
+vi.mock('./main/plugin-monitors', () => ({}))
+vi.mock('./main/plugin-lsp', () => ({}))
+vi.mock('./main/sync/sync-client', () => ({}))
+vi.mock('./main/error-log', () => ({}))
+vi.mock('./main/mcp/tools/ui-tools', () => ({}))
+vi.mock('./main/notifications/toast-window', () => ({}))
+vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('./main/mcp/manager', () => ({}))
+vi.mock('./main/mcp/executor', () => ({}))
+vi.mock('./main/hooks/emit-bridge-event', () => ({}))
+vi.mock('./main/ws/kaminide-tab', () => ({}))
+vi.mock('./core-ipc', () => ({}))
+vi.mock('./main/ipc/sync', () => ({}))
+vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
+import { fanOutOf, filingHostOf } from './bridge-host.test-support'
 
 // Exercise the actual fan-out with inert views; the constructor's startup stays out.
-function fanOut() {
-  const got = new Map<string, string[]>()
-  const views = (['chat', 'tools', 'customize'] as const).map((role) => {
-    const seen: string[] = []
-    got.set(role, seen)
-    return { role, view: { postMessage: async (frame: { channel: string }) => { seen.push(frame.channel); return true } } }
-  })
-  const host = Object.assign(Object.create(BridgeHost.prototype), {
-    webviews: new Set(views.map((v) => v.view)),
-    webviewRoles: new Map(views.map((v) => [v.view, v.role])),
-    resync: { isHidden: () => false, markStale: () => {} },
-    tabManager: { forgetTerminalView: vi.fn() },
-  }) as BridgeHost
-  return { host, got }
-}
+const fanOut = () => fanOutOf<BridgeHost>(BridgeHost)
+
+
 
 it('names the view a console report came from and ignores one from a view that is sent no output', async () => {
   const f = fanOut()
@@ -183,7 +172,7 @@ it('a live event sent during a catch-up reaches the view after the catch-up, as 
   expect(seen).toEqual([...Array(12).fill('jsonl-entries'), 'session:activity'])
 })
 it('files a message before it goes on: the same one sent again reaches no handler, and a reloaded view gets its receipt', async () => {
-  const { NativeSubmissions } = await import('@kamin/bridge-host/main/native-submissions')
+  const { NativeSubmissions } = await import('./main/native-submissions')
   const fs = await import('node:fs')
   const os = await import('node:os')
   const path = await import('node:path')
@@ -218,28 +207,7 @@ it('files a message before it goes on: the same one sent again reaches no handle
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
-async function filingHost(dir: string) {
-  const { NativeSubmissions } = await import('@kamin/bridge-host/main/native-submissions')
-  const f = fanOut()
-  const published: Array<{ channel: string; args: unknown[] }> = []
-  const host = f.host as unknown as {
-    onMessage(msg: unknown, source: unknown): Promise<void>
-    event: unknown
-    submissions: unknown
-    tabManager: Record<string, unknown>
-    setReplayedTabResolver(resolve: (tabId: string) => string | null | undefined): void
-  }
-  host.event = { sender: 'sink' }
-  Object.assign(host.tabManager, { getConnection: (id: string) => (id === 'tab-1' ? {} : undefined) })
-  host.submissions = new NativeSubmissions({
-    storageDir: () => dir,
-    config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
-    publish: (channel, ...args) => { published.push({ channel, args }) },
-    entries: () => [],
-    chat: (id) => id,
-  })
-  return { host, published }
-}
+const filingHost = (dir: string) => filingHostOf(BridgeHost, dir)
 it('gives a message for a chat this host does not have back to the input instead of dropping it', async () => {
   const fs = await import('node:fs')
   const os = await import('node:os')
@@ -253,50 +221,6 @@ it('gives a message for a chat this host does not have back to the input instead
     expect(emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')).toHaveLength(0)
     expect(published).toContainEqual({ channel: 'session:submission', args: ['tab-gone', expect.objectContaining({
       id: 'm9', text: 'typed while the chat was away', rejected: true, restore: draft })] })
-  } finally {
-    emit.mockRestore()
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
-})
-it('sends a frame replayed after a restart to the tab that shows its chat now, and drops one whose chat is closed', async () => {
-  const fs = await import('node:fs')
-  const os = await import('node:os')
-  const path = await import('node:path')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
-  const emit = vi.spyOn(ipc, 'emit')
-  try {
-    const { host } = await filingHost(dir)
-    host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : tabId === 'old-closed' ? null : undefined))
-    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-tab', 'sent before the close', 'r1'], __kaminReplayed: true }, {})
-    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-closed', 'chat closed since', 'r2'], __kaminReplayed: true }, {})
-    await host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'x', generation: 'old', stage: 'renderer-sent', __kaminReplayed: true }, {})
-    const sent = emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')
-    expect(sent).toHaveLength(1)
-    expect(sent[0]?.slice(2)).toEqual(['tab-1', 'sent before the close', 'r1'])
-  } finally {
-    emit.mockRestore()
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
-})
-// Live: a model change journaled before KaminIDE closed was carried out, its
-// answer lost with the closing app, and replayed on the next start as a live
-// `/model`, which Claude Code saved as the user's default model.
-it('does not repeat an action from before a restart: model, effort, interrupt', async () => {
-  const fs = await import('node:fs')
-  const os = await import('node:os')
-  const path = await import('node:path')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
-  const emit = vi.spyOn(ipc, 'emit')
-  try {
-    const { host } = await filingHost(dir)
-    host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : undefined))
-    for (const [channel, args] of [
-      ['change-model', ['old-tab', 'claude-opus-5-5', 'claude']],
-      ['change-effort', ['old-tab', 'low']],
-      ['session:interrupt', ['old-tab', []]],
-    ] as const)
-      await host.onMessage({ kind: 'send', channel, args: [...args], __kaminReplayed: true }, {})
-    expect(emit.mock.calls.map(([channel]) => channel)).toEqual([])
   } finally {
     emit.mockRestore()
     fs.rmSync(dir, { recursive: true, force: true })

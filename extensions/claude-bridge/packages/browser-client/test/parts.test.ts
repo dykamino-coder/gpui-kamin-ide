@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_PARTS, PART_CHARS, partsOf, postsFor } from '@kamin/bridge-contracts/message-parts'
-import { joinParts } from '../src/parts'
-import { MAX_BUFFER } from '../src/socket-limits'
+import { joinParts, MAX_PARTS, PART_CHARS, partsOf, postsFor } from '@kamin/bridge-contracts/message-parts'
+import { MAX_BUFFER } from '@kamin/bridge-contracts/socket-limits'
 
 test('the encoder and both receivers agree on Unicode, split surrogate pairs and the last accepted part', () => {
   const text = '🚀'.repeat((MAX_PARTS - 2) / 2)

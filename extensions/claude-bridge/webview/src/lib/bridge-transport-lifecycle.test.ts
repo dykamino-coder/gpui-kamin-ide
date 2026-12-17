@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { createBridgeTransport } from '../../../browser-client/src/transport'
+import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 import { MAX_PENDING_INVOKES } from '@kamin/bridge-contracts/invoke-policy'
 
 afterEach(() => vi.useRealTimers())

@@ -9,7 +9,6 @@ on:
       - extensions/claude-bridge/server/src/shared/**
       - extensions/claude-bridge/packages/**
       - extensions/claude-bridge/webview/**
-      - extensions/claude-bridge/browser-client/**
       - extensions/claude-bridge/workspace/**
       - .github/workflows/bridge-browser.yml
   push:
@@ -20,7 +19,6 @@ on:
       - extensions/claude-bridge/server/src/shared/**
       - extensions/claude-bridge/packages/**
       - extensions/claude-bridge/webview/**
-      - extensions/claude-bridge/browser-client/**
       - extensions/claude-bridge/workspace/**
       - .github/workflows/bridge-browser.yml
   workflow_dispatch:
