@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { unifiedLogPath } from '../conversation/conversation'
 import { computeProjectSlug } from '../conversation/native-paths'
 import { promptTitle, sanitizeSessionTitle, titleSnippet } from './session-title'

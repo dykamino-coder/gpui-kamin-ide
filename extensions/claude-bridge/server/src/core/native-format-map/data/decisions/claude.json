@@ -129,7 +129,7 @@
     "reader::agent-name": {
       "action": "process",
       "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::agent-setting": {
@@ -140,7 +140,7 @@
     "reader::ai-title": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::api-request": {
@@ -220,7 +220,7 @@
     "reader::custom-title": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::data-flow-incomplete": {
@@ -344,7 +344,7 @@
     "reader::summary": {
       "action": "process",
       "reason": "Session summary metadata indexed server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::system": {
@@ -463,7 +463,7 @@
         "isAbortedMidStream": {
           "action": "show",
           "reason": "Rendered as aborted mid-stream notice in assistant card",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
         },
         "isSidechain": {
@@ -507,7 +507,7 @@
         "requestId": {
           "action": "process",
           "reason": "Anthropic API request id typed on JsonlEntry for diagnostics",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "requestRef": {
           "action": "skip",
@@ -525,12 +525,12 @@
         "thinkingDisplay": {
           "action": "process",
           "reason": "Controls CLI thinking narration display mode",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "thinkingDurationMs": {
           "action": "show",
           "reason": "Displayed as thought N s label on collapsed thinking block",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
         },
         "timestamp": {
@@ -611,28 +611,28 @@
         "cwd": {
           "action": "process",
           "reason": "Working directory envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "entrypoint": {
           "action": "process",
           "reason": "CLI entrypoint envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "gitBranch": {
           "action": "process",
           "reason": "Git branch envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "isSidechain": {
           "action": "show",
           "reason": "Marks sidechain attachment records",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
         },
         "parentUuid": {
           "action": "process",
           "reason": "Active-branch chain link across rewind/fork",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "rendered": {
           "action": "skip",
@@ -649,12 +649,12 @@
         "sessionId": {
           "action": "process",
           "reason": "Native Claude session envelope id",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "timestamp": {
           "action": "show",
           "reason": "Displayed as message timestamp",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
         },
         "type": {
@@ -665,17 +665,17 @@
         "userType": {
           "action": "process",
           "reason": "Claude CLI envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "uuid": {
           "action": "process",
           "reason": "Unique entry id for deduplication and chaining",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "version": {
           "action": "process",
           "reason": "CLI version envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         }
       }
     },
@@ -759,17 +759,17 @@
         "cwd": {
           "action": "process",
           "reason": "Working directory envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "durationMs": {
           "action": "process",
           "reason": "Typed on system turn_duration rows; hidden by SystemEntry as timing bookkeeping",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "entrypoint": {
           "action": "process",
           "reason": "CLI entrypoint envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "failedHookErrorIndexes": {
           "action": "skip",
@@ -778,7 +778,7 @@
         "gitBranch": {
           "action": "process",
           "reason": "Git branch envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "hasOutput": {
           "action": "skip",
@@ -803,18 +803,18 @@
         "isMeta": {
           "action": "process",
           "reason": "Hides CLI meta/context injections",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "isSidechain": {
           "action": "show",
           "reason": "Marks sidechain system records",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
         },
         "level": {
           "action": "process",
           "reason": "System message severity level preserved on transcript entries",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "messageCount": {
           "action": "skip",
@@ -823,7 +823,7 @@
         "parentUuid": {
           "action": "process",
           "reason": "Active-branch chain link across rewind/fork",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "preventedContinuation": {
           "action": "skip",
@@ -836,7 +836,7 @@
         "sessionId": {
           "action": "process",
           "reason": "Native Claude session envelope id",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "stopReason": {
           "action": "skip",
@@ -845,13 +845,13 @@
         "subtype": {
           "action": "show",
           "reason": "Routes compact_boundary, api_error, away_summary, model_fallback, hook_summary and init in SystemEntry",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
         },
         "timestamp": {
           "action": "show",
           "reason": "Displayed as message timestamp in system card",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
         },
         "toolUseID": {
@@ -866,17 +866,17 @@
         "userType": {
           "action": "process",
           "reason": "Claude CLI envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "uuid": {
           "action": "process",
           "reason": "Unique entry id for deduplication and chaining",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "version": {
           "action": "process",
           "reason": "CLI version envelope metadata",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         }
       }
     },
@@ -913,7 +913,7 @@
         "isMeta": {
           "action": "process",
           "reason": "Hides CLI meta/context injections and marks imported turns",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "isSidechain": {
           "action": "show",
@@ -951,7 +951,7 @@
         "permissionMode": {
           "action": "process",
           "reason": "Tracks permission mode on user turns",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+          "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "promptId": {
           "action": "skip",
@@ -1047,7 +1047,7 @@
     "writer::agent-name::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "agentName": null,
         "sessionId": null,
@@ -1066,7 +1066,7 @@
     "writer::ai-title::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "aiTitle": null,
         "sessionId": null,
@@ -1100,7 +1100,7 @@
     "writer::custom-title::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "customTitle": null,
         "sessionId": null,

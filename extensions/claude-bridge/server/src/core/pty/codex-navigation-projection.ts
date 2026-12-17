@@ -8,7 +8,7 @@ import { serialized } from '../conversation/continuation'
 import { forgetDigest } from '../engine/transcript-digest'
 import { holdConversationSync, scheduleConversationSync } from './conversation-sync'
 import { buildHandoff } from '../engine/handoff'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
 
 interface Row {

@@ -1,7 +1,6 @@
 {
   "version": 1,
   "pairs": [
-    ["type-only","browser-client/src/types.ts","webview/shared/jsonl-types.ts"],
     ["test","extension/acceptance/client-fallback-registry.test.ts","server/src/core/engine/engines.ts"],
     ["test","extension/acceptance/client-fallback-registry.test.ts","server/src/core/pty/claude-models.ts"],
     ["test","extension/acceptance/client-fallback-registry.test.ts","server/src/core/pty/session-ws-agent.ts"],

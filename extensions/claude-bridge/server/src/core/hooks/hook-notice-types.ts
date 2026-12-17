@@ -1,5 +1,5 @@
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export interface HookSummaryItem {
   /** `session-end`: a user SessionEnd hook of the engine that just stopped

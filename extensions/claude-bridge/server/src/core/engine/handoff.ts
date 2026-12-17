@@ -22,7 +22,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHmac, randomBytes } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import {
   formatSwitchCompact,
   formatSwitchNotice,
