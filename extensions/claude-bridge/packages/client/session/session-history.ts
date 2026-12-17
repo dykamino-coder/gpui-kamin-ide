@@ -8,12 +8,15 @@ import {
   segmentRequest,
   type HistoryPage,
   type HistoryStatus,
+  type InvalidPage,
   type SegmentIndex,
 } from './history.js'
 import { Channel, type Unsubscribe } from './util.js'
 import { SessionError, wait, type Lifetime, type WaitOptions } from './wait.js'
 
 export type HistoryAnswer = { kind: 'older' | 'segment'; page: HistoryPage }
+/** What names the request an answer belongs to: its kind and range. */
+type PageKey = { kind: 'older' | 'segment'; page: Pick<HistoryPage, 'fromTs' | 'toTs' | 'beforePos'> }
 
 /** How long a page request waits for its answer by default. */
 export const HISTORY_REQUEST_MS = 30_000
@@ -25,7 +28,7 @@ export interface SessionHistoryView {
   /** The server finished replaying the history of this session. */
   readonly replayComplete: boolean
   /** The page of records just older than `beforePos` (within [fromTs, toTs)).
-   *  Rejects with a SessionError: `unsent` (no open session), `timeout`,
+   *  Rejects with a SessionError: `unsent` (no open session), `invalid` (a malformed answer), `timeout`,
    *  `aborted`, `changed` (the conversation changed) or `closed`. The same
    *  request while one is open shares its answer and its deadline. */
   olderPage(beforePos: number, options?: WaitOptions & { range?: { fromTs?: string; toTs?: string } }): Promise<HistoryPage>
@@ -44,6 +47,7 @@ export class SessionHistory implements SessionHistoryView {
   private readonly pages: Channel<HistoryAnswer>
   private readonly statuses: Channel<HistoryStatus>
   private readonly resets = new Channel<void>()
+  private readonly invalid = new Channel<{ kind: 'older' | 'segment'; page: InvalidPage }>()
   private readonly open = new Map<string, Promise<HistoryPage>>()
 
   /** `fault`: where a listener's error goes (the session's listener-error channel). */
@@ -73,12 +77,12 @@ export class SessionHistory implements SessionHistoryView {
   olderPage(beforePos: number, options: WaitOptions & { range?: { fromTs?: string; toTs?: string } } = {}): Promise<HistoryPage> {
     const fromTs = options.range?.fromTs ?? ''
     const toTs = options.range?.toTs ?? ''
-    const matches = ({ kind, page }: HistoryAnswer) => kind === 'older' && page.beforePos === beforePos && page.fromTs === fromTs && page.toTs === toTs
+    const matches = ({ kind, page }: PageKey) => kind === 'older' && page.beforePos === beforePos && page.fromTs === fromTs && page.toTs === toTs
     return this.request(`older|${beforePos}|${fromTs}|${toTs}`, matches, () => this.older(beforePos, options.range), options)
   }
 
   segmentPage(fromTs: string, toTs: string, options: WaitOptions = {}): Promise<HistoryPage> {
-    const matches = ({ kind, page }: HistoryAnswer) => kind === 'segment' && page.fromTs === fromTs && page.toTs === toTs
+    const matches = ({ kind, page }: PageKey) => kind === 'segment' && page.fromTs === fromTs && page.toTs === toTs
     return this.request(`segment|${fromTs}|${toTs}`, matches, () => this.segment(fromTs, toTs), options)
   }
 
@@ -103,7 +107,9 @@ export class SessionHistory implements SessionHistoryView {
   receive(frame: { type: string; [field: string]: unknown }): boolean {
     if (frame.type === 'jsonl:segment-response') {
       const answer = historyPage(frame as { beforePos?: unknown })
-      this.pages.emit(answer)
+      // A malformed answer fails the request it names; listeners hear only pages.
+      if (answer.kind === 'invalid') this.invalid.emit({ kind: answer.older ? 'older' : 'segment', page: answer.page })
+      else this.pages.emit(answer)
       return true
     }
     if (frame.type !== 'jsonl:status') return false
@@ -117,15 +123,17 @@ export class SessionHistory implements SessionHistoryView {
 
   /** One request and its answer; an identical open request shares it (the
    *  protocol cannot tell their answers apart). */
-  private request(key: string, matches: (answer: HistoryAnswer) => boolean, ask: () => boolean, options: WaitOptions): Promise<HistoryPage> {
+  private request(key: string, matches: (answer: PageKey) => boolean, ask: () => boolean, options: WaitOptions): Promise<HistoryPage> {
     const open = this.open.get(key)
     if (open) return open
     const page = wait<HistoryPage>('history page', this.life, options, HISTORY_REQUEST_MS, (resolve, fail) => {
       const offPage = this.pages.on((answer) => matches(answer) && resolve(answer.page))
+      const offInvalid = this.invalid.on((answer) => matches(answer) && fail(new SessionError('invalid', answer.page.reason)))
       const offReset = this.resets.on(() => fail(new SessionError('changed', 'The conversation changed before the page came')))
       if (!ask()) fail(new SessionError('unsent', 'The history request could not be sent: no open session'))
       return () => {
         offPage()
+        offInvalid()
         offReset()
       }
     })
