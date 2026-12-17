@@ -1,4 +1,5 @@
 import { publishQueueSubmission } from './submission-publication'
+import { submissionActions } from './submission-actions'
 // Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import type { PtySession } from '../types/pty'
 import {
@@ -64,6 +65,7 @@ export class CliSubmissions {
   private matchedRows = new Set<string>()
   /** The chat moved to another engine (retire). */
   private retired = false
+  private advertised = new Map<string, string>()
 
   constructor(
     private session: PtySession,
@@ -112,7 +114,9 @@ export class CliSubmissions {
 
   private emit(item: Submission, snapshot = false): void {
     if (this.retired) return
-    publishQueueSubmission(this.session, item, snapshot)
+    const actions = submissionActions(this.session, item, this.mod, this.busy(), this.dispatching)
+    this.advertised.set(item.id, actions.join(','))
+    publishQueueSubmission(this.session, item, snapshot, actions)
   }
 
   /** The transport dropped the text before it reached the CLI (a Ctrl+C while
@@ -158,8 +162,10 @@ export class CliSubmissions {
     for (const item of this.items.values()) {
       if (final(item)) continue
       const epoch = this.dialogEpoch()
-      if (item.dialogEpoch === epoch && !warning) continue
+      const previousEpoch = item.dialogEpoch
       item.dialogEpoch = epoch
+      const actions = submissionActions(this.session, item, this.mod, this.busy(), this.dispatching)
+      if (previousEpoch === epoch && !warning && this.advertised.get(item.id) === actions.join(',')) continue
       if (warning) item.warning = warning
       this.emit(item)
     }
@@ -344,6 +350,8 @@ export class CliSubmissions {
   }
 
   private act(id: string, action: string): void {
+    // Legacy immediate-clarification clients share the Send now execution path.
+    if (action === 'steer') action = 'push'
     const item = this.items.get(id)
     if (!item) return
     if (action === 'dismiss' && item.state === 'uncertain') {
@@ -360,24 +368,16 @@ export class CliSubmissions {
       releasePrepared(item)
       item.state = 'cancelled'
       this.emit(item)
-    } else if (action === 'steer' && item.state === 'queued') {
-      if (!this.mod.steer || SLASH_COMMAND.test(item.userText)) {
-        item.warning = 'Immediate clarification is unavailable for this message; it remains queued for the next turn.'
-        this.emit(item)
-        return
+    } else if (action === 'push' && item.state === 'queued') {
+      if (this.busy()) {
+        if (!submissionActions(this.session, item, this.mod, true, this.dispatching).includes('push')) return
+        item.steer = true
       }
-      item.steer = true
+      item.prioritized = true
       this.drain()
-    } else if (action === 'push') {
-      if (item.state === 'queued') item.prioritized = true
-      this.drain()
-      if (item.state === 'queued' && this.mod.holdsWhileBusy && this.busy() && !item.warning) {
-        item.warning = 'Waiting for the current turn to finish; use Interrupt and send to run now.'
-        this.emit(item)
-      }
     } else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) {
       if (item.state === 'queued') item.prioritized = true
-      if (sessionInputPanelOpen(this.session)) {
+      if (sessionInputPanelOpen(this.session) || this.session.pendingElicitations?.size) {
         this.drain()
         return
       }
@@ -631,7 +631,7 @@ export class CliSubmissions {
       wait('Waiting for the CLI to finish starting up.')
       return
     }
-    if (sessionInputPanelOpen(this.session)) {
+    if (sessionInputPanelOpen(this.session) || this.session.pendingElicitations?.size) {
       wait('The native console picker owns input; close it before sending.')
       return
     }
@@ -720,7 +720,7 @@ export class CliSubmissions {
       if (steering) {
         // The coordinator owns paste + the driver's immediate-submit key as
         // one transaction. Only a native prompt row marks this message read.
-        if (!this.mod.steer!(item.text, accepted, () => this.dropped(item)))
+        if (!this.mod.steer!(item.text, accepted, () => this.dropped(item), item.id))
           this.dropped(item, 'Not sent: the CLI could not accept the immediate clarification.')
         return
       }

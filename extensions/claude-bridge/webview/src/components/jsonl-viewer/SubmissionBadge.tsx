@@ -30,6 +30,11 @@ export function SubmissionBadge({ entry, part = 'all' }: { entry: JsonlEntryData
   if (!item || !tabId) return null
   const read = item.state === 'read'
   const uncertain = item.state === 'uncertain'
+  const allows = (name: NonNullable<typeof item.actions>[number]) => item.actions?.includes(name)
+  const warning =
+    allows('push') && item.warning === 'Waiting for the CLI to finish its current turn.'
+      ? 'Queued for the next turn. Send now adds it to the current turn.'
+      : item.warning
   // A delivered message needs no caption: the bubble is dimmed until the CLI has it (module CSS).
   // A wait reason left on the receipt from before delivery no longer applies.
   const hidden = (read && item.localResponse === undefined) || item.state === 'cancelled'
@@ -37,7 +42,6 @@ export function SubmissionBadge({ entry, part = 'all' }: { entry: JsonlEntryData
   const words = queueLabels()
   const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
   const position = queue.findIndex(i => i.id === item.id) + 1
-  const available = (item as typeof item & { actions?: readonly string[] }).actions ?? []
   const label =
     item.localResponse !== undefined
       ? 'Local'
@@ -51,7 +55,7 @@ export function SubmissionBadge({ entry, part = 'all' }: { entry: JsonlEntryData
               ? 'Sent'
               : words.queued
   const explanation =
-    item.warning ||
+    warning ||
     (item.localResponse !== undefined
       ? 'Local CLI information; no model turn was started.'
       : read
@@ -71,15 +75,15 @@ export function SubmissionBadge({ entry, part = 'all' }: { entry: JsonlEntryData
       </span>}
       {part !== 'caption' && <span class={`submission-actions ${styles.actions}`} style={reserved !== undefined ? { minWidth: `${reserved}px` } : undefined}>
       {!hidden && <>
-      {(item.state === 'queued' || item.state === 'sending' || uncertain) && item.warning && (
+      {(item.state === 'queued' || item.state === 'sending' || uncertain) && warning && (
         <span class={styles.warning} role="status">
-          {item.warning}
+          {warning}
         </span>
       )}
       {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && (
         <OpenTerminalButton primary class={styles.action} />
       )}
-      {uncertain && !item.retryable && (
+      {allows('dismiss') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -89,7 +93,7 @@ export function SubmissionBadge({ entry, part = 'all' }: { entry: JsonlEntryData
           Dismiss
         </Button>
       )}
-      {uncertain && item.retryable && (
+      {uncertain && item.retryable && allows('push') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -102,26 +106,17 @@ export function SubmissionBadge({ entry, part = 'all' }: { entry: JsonlEntryData
           Retry
         </Button>
       )}
-      {!queued && item.cancelable && (
+      {allows('close-dialog') && item.dialogEpoch && (
         <Button
           variant="ghost"
           class={styles.action}
-          title="Cancel this message before CLI delivery"
-          onClick={() => action('cancel')}
-        >
-          Cancel
-        </Button>
-      )}
-      {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && (
-        <Button
-          variant="ghost"
-          class={styles.action}
+          title="Close the terminal input panel by sending Escape"
           onClick={() => bridge.submissionAction(tabId, item.id, 'close-dialog', item.dialogEpoch)}
         >
           Close panel in terminal (Esc)
         </Button>
       )}
-      {queued && (['push', 'interrupt', 'cancel'] as const).filter(name => available.includes(name)).map(name => (
+      {(['push', 'interrupt', 'cancel'] as const).filter(name => allows(name) && (name !== 'push' || !uncertain)).map(name => (
         <Button key={name} variant={name === 'push' ? 'primary' : 'ghost'} class={styles.action}
           title={words[`${name}Hint`]} onClick={() => action(name)}>{words[name]}</Button>
       ))}
