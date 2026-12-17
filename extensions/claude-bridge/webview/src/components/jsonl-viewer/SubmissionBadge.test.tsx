@@ -20,14 +20,15 @@ it('sends Dismiss to the receipt owner instead of deleting local state', () => {
   expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'old', 'dismiss')
   expect(submissions.value.get('tab')![0].state).toBe('uncertain')
 })
-it('renders the original message before its status, reason and actions', () => {
+it('keeps the queue caption above the message and the reason and actions below', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', { id: 'order', text: 'My original question', state: 'queued',
     dialogEpoch: 'session:4', warning: 'CLI is waiting for your action' })
   act(() => render(<UserEntry entry={{ submissionId: 'order', message: { role: 'user', content: 'My original question' } } as JsonlEntryData} />, root))
   const text = root.querySelector('.entry-text')!
   const status = root.querySelector('[role="status"]')!
-  expect(text.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(status.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(text.compareDocumentPosition(root.querySelector('.submission-actions')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(root.textContent!.indexOf('CLI is waiting')).toBeLessThan(root.textContent!.indexOf('Open terminal'))
 })
 it('shows the dialog action with its epoch and removes it when that state ends', () => {
@@ -60,14 +61,14 @@ afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); 
 it('shows why delivery is waiting without hovering and preserves the addressed actions', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', { id: 'waiting', text: 'message', state: 'queued', cancelable: true,
-    warning: 'Waiting for the current terminal input transaction to finish.' })
+    warning: 'Waiting for the current terminal input transaction to finish.', actions: ['push', 'interrupt', 'cancel'] } as never)
   act(() => render(<SubmissionBadge entry={{ submissionId: 'waiting' } as JsonlEntryData} />, root))
   expect(root.textContent).toContain('Waiting for the current terminal input transaction to finish.')
   const buttons = [...root.querySelectorAll('button')]
   buttons.find(button => button.textContent === 'Send now')!.click()
   buttons.find(button => button.textContent === 'Interrupt and send')!.click()
   expect(action.mock.calls).toEqual([['tab', 'waiting', 'push'], ['tab', 'waiting', 'interrupt']])
-  act(() => receiveSubmission('tab', { id: 'waiting', state: 'native', cancelable: false }))
+  act(() => receiveSubmission('tab', { id: 'waiting', state: 'native', cancelable: false, actions: ['interrupt'] } as never))
   expect(root.textContent).not.toContain('Waiting for the current terminal')
   expect([...root.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Interrupt and send'])
 })

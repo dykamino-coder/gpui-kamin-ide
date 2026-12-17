@@ -10,6 +10,7 @@ import { MessageActions } from './MessageActions'
 import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
 import { ToolResultBlock } from './ToolResultBlock'
 import { BoundedUserText, USER_TEXT_PREVIEW_CHARS } from './BoundedUserText'
+import { activeTabId } from '../../signals/tabs'
 
 interface EditorContext {
   openedFile?: string
@@ -90,13 +91,10 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
 
   return (
     <div class="jsonl-entry jsonl-entry-user user-message">
-      <div class="entry-role">
-        <svg width="18" height="18" viewBox="0 0 24 24" role="img" aria-label="User" fill="currentColor">
-          <circle cx="12" cy="12" r="11" opacity=".18" />
-          <circle cx="12" cy="9" r="3.5" />
-          <path d="M5.6 18a6.9 6.9 0 0 1 12.8 0 8.8 8.8 0 0 1-12.8 0Z" />
-        </svg>
+      <div class="user-bubble">
+      <div class="user-message-meta">
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
+        <SubmissionBadge entry={entry} part="caption" />
         {ctxFile && (
           <span
             class="user-editor-context-badge"
@@ -137,13 +135,14 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         </div>
       )}
       {displayText && (
-        <div class="user-bubble">
+        <div class="user-message-body">
           {displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
             ? <CliXmlContent text={displayText} />
-            : <BoundedUserText text={displayText} />}
+            : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
         </div>
       )}
-      <SubmissionBadge entry={entry} />
+      <SubmissionBadge entry={entry} part="actions" />
+      </div>
     </div>
   )
 }

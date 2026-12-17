@@ -1,0 +1,21 @@
+// Локаль берётся из настроек страницы, как у остальных подписей webview.
+export function queueLabels() {
+  const ru = (document.documentElement.lang || navigator.language).toLowerCase().startsWith('ru')
+  return ru ? {
+    queued: 'В очереди', sending: 'Отправляется',
+    position: (n: number, total: number) => `${n} из ${total}${n === 1 ? ' · первым' : ''}`,
+    push: 'Отправить сейчас', interrupt: 'Прервать и отправить', cancel: 'Отменить',
+    pushHint: 'Передать сообщение в текущий ход, не прерывая его',
+    interruptHint: 'Прервать текущий ход и отправить это сообщение',
+    cancelHint: 'Убрать это сообщение из очереди до доставки агенту',
+    expand: (n?: number) => n === undefined ? 'Развернуть' : `Развернуть (${n} строк)`, collapse: 'Свернуть',
+  } : {
+    queued: 'Queued', sending: 'Sending',
+    position: (n: number, total: number) => `${n} of ${total}${n === 1 ? ' · next' : ''}`,
+    push: 'Send now', interrupt: 'Interrupt and send', cancel: 'Cancel',
+    pushHint: 'Deliver this message into the current turn without interrupting it',
+    interruptHint: 'Interrupt the current turn and send this message',
+    cancelHint: 'Remove this message from the queue before delivery to the agent',
+    expand: (n?: number) => n === undefined ? 'Expand' : `Expand (${n} lines)`, collapse: 'Collapse',
+  }
+}
