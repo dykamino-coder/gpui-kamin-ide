@@ -12,6 +12,9 @@
 // Both samplers run on a shared 2s interval started lazily on first import.
 import * as os from 'os'
 import { readdir, readFile } from 'fs/promises'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { setInterval } = registeredTimers('core.dashboard.system-stats')
 
 const SAMPLE_INTERVAL_MS = 2000
 // Linux clock ticks/sec (getconf CLK_TCK) — 100 on effectively every modern

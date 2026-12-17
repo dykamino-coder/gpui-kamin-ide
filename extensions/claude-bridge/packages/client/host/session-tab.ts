@@ -5,6 +5,8 @@
 // through SessionTabPorts; the view is any `(channel, tabId, payload)` sink.
 import { isAgentEngine } from '@kamin/bridge-contracts/agent-preferences'
 import { isCollaborationState } from '@kamin/bridge-contracts/collaboration'
+import { CommandReporter } from './command-reporter.js'
+import { commandSnapshot, mcpActivity } from './tab-command-events.js'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { switchTimingFields, type EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
 import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
@@ -44,11 +46,11 @@ import { FrameIdentity } from './frame-identity.js'
 import { createHandlerCtx, type HandlerCtxHost } from './handler-ctx.js'
 import { historyStart, type HistoryCursor } from '../session/history.js'
 import { LiveStreamCache } from './live-stream-cache.js'
-import { handleMcpCall as runMcpCall, outcomeActivity } from './mcp-pipeline.js'
+import { handleMcpCall as runMcpCall } from './mcp-pipeline.js'
 import type { McpCallCtx, McpPermissionPolicy, PendingMcpExecution } from './mcp-pipeline-types.js'
 import { McpTaskExecutor } from './mcp-task-executor.js'
 import { TabMcpCalls } from './mcp-calls.js'
-import type { McpCallsPort, McpEnding } from './mcp-types.js'
+import type { McpCallsPort } from './mcp-types.js'
 import { ReconnectResync } from './reconnect-resync.js'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores.js'
 import { handleServerMessage } from './server-frames.js'
@@ -310,10 +312,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.commands = ports.commands(
       tabId,
       (event, value) => window.webContents.send(event, tabId, value),
-      // The server's snapshot went stale without a new round: ask once.
-      () => {
-        if (this.commands.needsServerList(this.state.sessionId ?? '')) this.send({ type: 'commands:list' })
-      },
+      () => this.commandReporter.changed(),
     )
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) =>
       ports.recordIdentity?.(this.tabId, entry))
@@ -418,7 +417,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
       mayRedial: () => !!this.config.token,
       terminal: terminalClose,
-      tick: () => this.announceExecutor(),
+      tick: () => this.mcp.announce(),
       showHeld: (error) => this.setState({ status: 'error', error }),
       showParked: (identityHeld) =>
         this.setState({ status: 'error', resumeNotFound: identityHeld, error: 'Resume keeps failing — choose Retry or Start new conversation' }),
@@ -569,21 +568,15 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.core.retryStoredConversation()
   }
 
-  private announceExecutor(): void {
-    this.mcp.announce()
-  }
+  private readonly commandReporter = new CommandReporter(
+    () => !this.disposed && this.state.status === 'authenticated' ? this.state.sessionId : undefined,
+    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner)),
+    report => this.send({ type: 'commands:report', report }),
+  )
 
   /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */
   private mcpPort(): McpCallsPort<PendingMcpExecution, McpOutcome> {
     const manager = this
-    const activity = (requestId: string, call: PendingMcpExecution, ending: McpEnding<McpOutcome>) =>
-      this.window.webContents.send('mcp-activity', this.tabId, {
-        requestId,
-        toolName: call.toolName,
-        input: call.input,
-        timestamp: Date.now(),
-        ...('type' in ending ? outcomeActivity(ending) : ending),
-      })
     return {
       send: (frame) => this.send(frame as ClientMessage),
       sendNow: (frame) => {
@@ -599,9 +592,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       },
       executor: () => this.taskExecutor,
       existingExecutor: () => this.executor,
-      announce: () => this.announceExecutor(),
+      announce: () => this.mcp.announce(),
       run: (offer) => runMcpCall(this.mcpCallCtx(), offer as Parameters<typeof runMcpCall>[1]),
-      activity,
+      activity: (id, call, ending) => this.window.webContents.send('mcp-activity', this.tabId, mcpActivity(id, call, ending)),
+      commandsChanged: () => this.commandReporter.changed(),
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
         this.todos = this.todos.nextSession()
@@ -900,6 +894,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
+    if (msg.type === 'commands:request') { this.commandReporter.report(true); return }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
     handleTabFrame(msg as ServerFrame, createHandlerCtx(this.ctxHost(msg)))
     if (msg.type === 'session:conversation-id') this.core.releaseHistory((frame) => this.dispatchMessage(frame))
@@ -1024,6 +1019,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       tools: this.ports.tools,
       workingDirectory: () => this.ports.workingDirectory(this.config.cwd),
       commandOwner: () => this.mcpTaskOwner,
+      commandsChanged: () => this.commandReporter.changed(),
       todos: this.todos,
       availableTools: this.sessionHost?.tools,
       window: this.window,
@@ -1069,7 +1065,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.stateRevision++
     if (state.status === 'authenticated') {
       this.link.confirmed()
-      if (state.sessionId) this.mcp.confirmed(state.sessionId)
+      if (state.sessionId) {
+        this.mcp.confirmed(state.sessionId)
+        this.commandReporter.report()
+      }
     } else {
       this.commands.reset()
       this.mcp.lost()

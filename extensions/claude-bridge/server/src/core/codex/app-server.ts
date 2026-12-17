@@ -16,6 +16,9 @@ import type { CodexCommand } from './binary'
 import { JsonRpcClosedError, JsonRpcConnection, JsonRpcTimeoutError } from './jsonrpc'
 import type { ClientInfo, InitializeParams, InitializeResponse } from './protocol'
 import { endProcessTree } from '../../shared/process-tree'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.app-server')
 
 export interface CodexExit {
   code: number | null

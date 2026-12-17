@@ -23,7 +23,7 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 const outcome = (requestId = 'task'): Extract<McpOutcome, { type: 'mcp:response' }> => ({ type: 'mcp:response', requestId, result: { exitCode: 0, content: [{ type: 'text', text: 'effect committed' }] } })
-
+const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done }); return { promise, resolve } }
 it('allows exactly one independent process to execute the same receipt key', async () => {
   const fixture = path.join(directory, 'journal.mjs')
   const effect = path.join(directory, 'effect.txt')
@@ -227,11 +227,11 @@ it('loads independent receipts concurrently within a bounded read budget and pre
   const names = (await fs.readdir(directory)).filter(name => /^[a-f0-9]{64}\.json$/.test(name))
   const expected = await Promise.all(names.map(async name => JSON.parse(await fs.readFile(path.join(directory, name), 'utf8')).requestId))
   let active = 0, peak = 0
-  const read = fs.readFile.bind(fs)
+  const read = fs.readFile.bind(fs), firstRead = deferred()
   vi.spyOn(fs, 'readFile').mockImplementation(async (...args: Parameters<typeof fs.readFile>) => {
     peak = Math.max(peak, ++active)
     try {
-      if (String(args[0]).endsWith(names[0]!)) await new Promise(resolve => setTimeout(resolve, 10))
+      if (String(args[0]).endsWith(names[0]!)) await firstRead.promise; else if (String(args[0]).endsWith(names[1]!)) firstRead.resolve()
       return await read(...args)
     } finally { active-- }
   })
@@ -302,18 +302,18 @@ it.each(Array.from({ length: 12 }, (_, seed) => seed + 1))(
     const executorId = await executor.id()
     const offer = { type: 'mcp:call' as const, requestId: 'task', taskOwner: 'owner', executorId, toolName: 'Bash', input: {} }
     let current = true
-    let finish!: () => void
-    const finished = new Promise<void>(resolve => { finish = resolve })
+    const finished = deferred(), started = deferred()
     const cancel = vi.fn()
     const deliver = vi.fn(async (value: McpOutcome) => value)
     const execute = vi.fn(async () => {
       executor.attachCancellation('owner', 'task', cancel)
-      await finished
+      started.resolve()
+      await finished.promise
       await executor.complete({ ...outcome(), taskOwner: 'owner', executorId })
     })
     const transport = { owner: 'owner', sessionId: 's', current: () => current, send: vi.fn(), execute, deliver }
     const first = executor.offer(offer, transport)
-    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce())
+    await started.promise
     const events = ['offer', 'cancel', 'disconnect', 'reconnect', 'offer', 'offer']
     let random = seed
     for (let i = events.length - 1; i > 0; i--) {
@@ -327,7 +327,7 @@ it.each(Array.from({ length: 12 }, (_, seed) => seed + 1))(
       else if (event === 'reconnect') current = true
       else await executor.offer(offer, transport)
     }
-    finish()
+    finished.resolve()
     await first
     current = true
     // Server restart/ACK loss replays the immutable result to the new session.

@@ -34,7 +34,9 @@ import { fetchModelList, type CodexModelOption, type ModelObservation } from './
 import { parseCodexRateLimits } from './codex-rate-limits'
 import { observationTime } from '../engine/observation'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.codex-runtime')
 export interface CodexAccountStatus {
   observedAt?: string
   loggedIn: boolean
@@ -50,14 +52,12 @@ export interface CodexAccountStatus {
    *  unknown, not a sign-out, and `error` says why. */
   checkFailed?: boolean
 }
-
 export interface CodexDeviceLogin {
   loginId: string
   verificationUrl: string
   userCode: string
   startedAt: number
 }
-
 /** Whether this server can run codex at all (the image ships a pinned binary). */
 export interface CodexAvailability {
   observedAt?: string

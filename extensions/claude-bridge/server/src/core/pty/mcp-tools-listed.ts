@@ -2,6 +2,9 @@
 // (mcp-http-handler.ts, tools/list). A driver that makes its CLI connect to the
 // gateway waits for it instead of guessing how long the connection takes.
 import type { PtySession } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-tools-listed')
 
 const waiters = new WeakMap<PtySession, Set<() => void>>()
 const listedSessions = new WeakSet<PtySession>()

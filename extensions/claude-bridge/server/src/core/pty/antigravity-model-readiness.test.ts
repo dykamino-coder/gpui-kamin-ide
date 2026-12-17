@@ -44,6 +44,7 @@ it('retries a cold failure at a bounded rate and accepts the same rendered frame
     readiness.poll(refresh)
     expect(refresh).toHaveBeenCalledTimes(1)
   } finally {
+    readiness.close()
     footer.dispose()
   }
 })
@@ -56,4 +57,21 @@ it('uses a previous successful catalog without issuing another command', () => {
   readiness.poll(refresh)
   expect(refresh).toHaveBeenCalledTimes(1)
   expect(catalog.load).not.toHaveBeenCalled()
+  readiness.close()
+})
+
+it('shares one failed catalog request and one concrete retry deadline across waiting sessions', async () => {
+  vi.useFakeTimers()
+  catalog.load.mockRejectedValue(new Error('signed out'))
+  const readers = Array.from({ length: 20 }, () => new AntigravityModelReadiness())
+  try {
+    for (const reader of readers) reader.poll(vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(catalog.load).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(1)
+  } finally {
+    for (const reader of readers) reader.close()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
+  }
 })

@@ -30,6 +30,9 @@ import { legacyContextReceipts } from '../conversation/legacy-context'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { withWorkspaceAttachments, workspaceAttachments } from './conversation-media'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.conversation-sync')
 
 /** Quiet time after the last copied entry before the sync runs (ms). */
 export const SYNC_QUIET_MS = 2_000

@@ -66,6 +66,7 @@ import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
 import { getSession, sendMcpCall } from './session-manager'
 import { McpCallInterrupted } from './session-mcp-call'
 
+import { periodic, type Periodic } from '../utils/periodic-timers'
 export { truncateMcpResult, withResultSize } from './mcp-result-size'
 export { MCP_TOOLS } from './mcp-tools-defs' // keep last N entries per session
 
@@ -205,12 +206,10 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
 
     // Hoisted so cancel() (client disconnect) can stop the keepalive too.
     let closed = false
-    let heartbeat: ReturnType<typeof setInterval> | null = null
+    let heartbeat: Periodic | null = null
     const clearHeartbeat = (): void => {
-      if (heartbeat) {
-        clearInterval(heartbeat)
-        heartbeat = null
-      }
+      heartbeat?.clear()
+      heartbeat = null
     }
 
     const stream = new ReadableStream<DeliveryFrame>({
@@ -248,12 +247,12 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           body.method === 'tools/call' && body.id != null
             ? mcpProgress((body.params as ToolsCallRequest['params'])?._meta?.progressToken)
             : undefined
-        heartbeat = setInterval(() => {
+        heartbeat = periodic('mcp-http.sse-heartbeat', HEARTBEAT_MS, () => {
           const update = progress?.take()
           safeEnqueue(
             encoder.encode(update ? `event: message\ndata: ${JSON.stringify(update)}\n\n` : ': keepalive\n\n'),
           )
-        }, HEARTBEAT_MS)
+        })
 
         try {
           const payload = await work(progress?.update)

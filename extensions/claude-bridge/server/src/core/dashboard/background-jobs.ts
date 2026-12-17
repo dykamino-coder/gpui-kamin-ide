@@ -6,10 +6,13 @@
 import { config } from '../config'
 import { eventBus } from '../events/bus'
 import { debugLog, warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
 
-const HEALTH_INTERVAL = 5 * 60 * 1000  // 5 minutes
+const { clearInterval, setInterval } = registeredTimers('core.dashboard.background-jobs')
+
+const HEALTH_INTERVAL = 5 * 60 * 1000 // 5 minutes
 const ACCOUNT_INTERVAL = 5 * 60 * 1000 // 5 minutes
-const USAGE_INTERVAL = 2 * 60 * 1000   // 2 minutes
+const USAGE_INTERVAL = 2 * 60 * 1000 // 2 minutes
 
 let healthTimer: ReturnType<typeof setInterval> | null = null
 let accountTimer: ReturnType<typeof setInterval> | null = null
@@ -62,7 +65,16 @@ export function startBackgroundJobs(): void {
 }
 
 export function stopBackgroundJobs(): void {
-  if (healthTimer) { clearInterval(healthTimer); healthTimer = null }
-  if (accountTimer) { clearInterval(accountTimer); accountTimer = null }
-  if (usageTimer) { clearInterval(usageTimer); usageTimer = null }
+  if (healthTimer) {
+    clearInterval(healthTimer)
+    healthTimer = null
+  }
+  if (accountTimer) {
+    clearInterval(accountTimer)
+    accountTimer = null
+  }
+  if (usageTimer) {
+    clearInterval(usageTimer)
+    usageTimer = null
+  }
 }
