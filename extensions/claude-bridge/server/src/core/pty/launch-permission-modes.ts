@@ -2,6 +2,7 @@ import type { PermissionModes } from './permission-mode-change'
 import { engineModeChangeBlocker, retainEngineMode, selectedEngineMode } from './permission-modes'
 import { notifyAfterPreparation } from './session-input-coordinator'
 import { publishClaudePermissions } from './claude-permissions'
+import { modeRequiresRestart } from './mode-restart'
 export const launchPermissionModes: PermissionModes = {
   list(session, reason) {
     return session.permissionModes
@@ -34,6 +35,7 @@ export const launchPermissionModes: PermissionModes = {
     }
     session.launchConfig = { ...session.launchConfig, permissionMode: mode }
     publishClaudePermissions(session)
+    modeRequiresRestart(session, mode, 'mode is selected at launch')
     await host.restart()
     return { kind: 'applied' }
   },

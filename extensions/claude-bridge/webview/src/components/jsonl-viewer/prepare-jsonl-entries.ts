@@ -57,9 +57,8 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     // surfacing the stub is a ghost bubble: it becomes the chat's visible
     // "last message" while the console (no terminal output for it) still shows
     // the real prior reply, and the two panels disagree. `isInvisibleAssistantEntry`
-    // returns FALSE while `__streaming === true` (utils.ts:173), so a live stream
-    // is never hidden mid-flight — only the settled (`__streaming === false`)
-    // synthetic/empty stub is.
+    // also recognizes exact service responses while streaming, but keeps
+    // live empty stubs visible until their content arrives.
     if (e.type === 'assistant' && isInvisibleAssistantEntry(e)) return false
     return true
   }

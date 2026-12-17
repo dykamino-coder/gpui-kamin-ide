@@ -25,7 +25,8 @@ const predecessors = new WeakMap<PtySession, string>()
 /** `next` continues the chat `previous` held (an engine switch). */
 export function continueConversationIdentity(next: PtySession, previous: PtySession): void {
   joining.set(next, previous.id)
-  const id = identities.get(previous)?.conversationId ?? previous.cliConversationId
+  const identity = identities.get(previous)
+  const id = (!identity?.acknowledged && identity?.continues) || identity?.conversationId || previous.cliConversationId
   if (id) predecessors.set(next, id)
 }
 /** The session that last declared an identity on each client socket. An
