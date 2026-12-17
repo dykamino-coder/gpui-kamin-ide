@@ -1,8 +1,8 @@
 import path from 'path'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { ConnectionManager } from './ws/connection-manager'
-import { TabHooks } from './ws/tab-hooks'
+import { ConnectionManager } from './ws/kaminide-tab'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 import { closeSessionEndTransports } from '@kamin/bridge-client/host'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData } from './sync/sync-client'
@@ -43,7 +43,7 @@ interface TabCreationOptions {
 
 export class TabManager {
   /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
-  readonly hooks = new TabHooks()
+  readonly hooks = new TabHooks<ConnectionManager>()
   private tabs = new Map<string, Tab>()
   // Foreground startup owns the initial connect until user/project sync settles.
   private pendingConnect = new Set<string>()

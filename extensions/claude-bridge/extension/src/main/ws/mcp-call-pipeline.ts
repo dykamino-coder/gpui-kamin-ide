@@ -17,16 +17,15 @@ import {
 import type { PermissionDecision } from '../../shared/types'
 import { OutputTail, PREVIEW_LIMIT } from '../mcp/tools/shell-output-tail'
 import { mcpDiagnostic } from '@kamin/bridge-client/node'
-import type { McpOutcome } from './mcp-result-outbox'
+import type { McpOutcome } from '@kamin/bridge-client/host'
 import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type { ToolCallContext } from '../mcp/tool-context'
 import type { PermissionManager } from '../mcp/permission-manager'
 import { isCatalogRelay, unavailableClientTool } from '../mcp/host-declaration'
-import type { PermissionMode } from './connection-manager'
+import type { PermissionMode } from './kaminide-tab'
 import { findMatchingUserDenyRule } from '../mcp/user-deny-rules'
 
 export { callTiming, outcomeActivity, withUserWait, type PendingMcpExecution, type PermissionOutcome }
-export { resolveWorkingDirectory as tabWorkingDirectory } from '../utils/working-directory'
 
 export type PendingPermissionDecision = HostDecision<PermissionDecision>
 
@@ -85,49 +84,4 @@ export function handleMcpCall(
   publishSkills?: () => Promise<void>,
 ): Promise<void> {
   return runHostCall(host(ctx), msg, publishSkills)
-}
-
-/** Run the user's hook command on the host with full PATH/env, send result
- *  back over the WS. Errors caught into a hook:response with stderr +
- *  exitCode 1 + outcome:error. */
-export async function handleHookExecute(ctx: McpCallCtx, msg: any): Promise<void> {
-  try {
-    let verifiedPluginRoot: string | undefined
-    if (msg.codexToolHook) {
-      const { verifyCodexToolHook } = await import('../hooks/verify-codex-tool-hook')
-      const cwd = ctx.workingDirectory?.()
-      verifiedPluginRoot = await verifyCodexToolHook(msg, msg.codexToolHook,cwd)
-      msg = { ...msg, cwd, payload: { ...msg.payload, cwd }, env: { CLAUDE_BRIDGE_HOOK: '1' } }
-    }
-    const { handleMonitorTriggerCommand } = await import('../plugin-monitors')
-    if (await handleMonitorTriggerCommand(ctx.tabId, String(msg.command ?? ''), msg.payload ?? {}, msg.pluginId)) {
-      ctx.send({
-        type: 'hook:response',
-        requestId: msg.requestId,
-        result: {
-          stdout: '',
-          stderr: '',
-          exitCode: 0,
-          outcome: 'success',
-          durationMs: 0,
-        },
-      })
-      return
-    }
-    const { executeHook } = await import('../hooks/executor')
-    const result = await executeHook(msg, ctx.workingDirectory?.(), {verifiedPluginRoot})
-    ctx.send({ type: 'hook:response', requestId: msg.requestId, result })
-  } catch (err) {
-    ctx.send({
-      type: 'hook:response',
-      requestId: msg.requestId,
-      result: {
-        stdout: '',
-        stderr: err instanceof Error ? err.message : String(err),
-        exitCode: 1,
-        outcome: 'error',
-        durationMs: 0,
-      },
-    })
-  }
 }

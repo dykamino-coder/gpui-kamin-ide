@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ConnectionConfig } from '../../shared/types'
 import { initBridgeState } from '../bridge-state'
-import { ConnectionManager } from '../ws/connection-manager'
+import { ConnectionManager } from '../ws/kaminide-tab'
 import { McpServerManager } from './manager'
 import { mcpStartup } from './startup'
-import { TabHooks } from '../ws/tab-hooks'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))

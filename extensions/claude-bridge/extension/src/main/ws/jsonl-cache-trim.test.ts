@@ -7,7 +7,7 @@
 // past the cap — a real one measured at 30 971 entries — would reload into old
 // history with today's turns gone.
 import { describe, it, expect } from "vitest"
-import { trimJsonlCache } from "./handle-server-message"
+import { trimJsonlCache } from "@kamin/bridge-client/host"
 
 const CAP = 20_000
 

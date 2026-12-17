@@ -22,7 +22,7 @@ vi.mock('kaminide', () => ({
   },
 }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: {} }))
-vi.mock('./main/ws/connection-manager', () => ({ ConnectionManager: {} }))
+vi.mock('./main/ws/kaminide-tab', () => ({ ConnectionManager: {} }))
 import { SessionsBridge } from './sessions-bridge'
 
 function fixture() {
