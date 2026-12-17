@@ -68,7 +68,19 @@ function which(exe: string): Promise<string | null> {
   return process.platform === "win32" ? whichWindows(exe) : whichUnix(exe)
 }
 
-async function discoverWindows(): Promise<ShellProfile[]> {
+/** The WSL distributions (`wsl.exe -l -q`); a test injects its own list. */
+export type WslProbe = (wslExe: string) => Promise<string[]>
+
+const listWsl: WslProbe = async (wslExe) => {
+  const { stdout: raw } = await execFileAsync(wslExe, ["-l", "-q"], {
+    encoding: "utf16le",
+    timeout: WSL_LIST_TIMEOUT_MS,
+    windowsHide: true,
+  })
+  return raw.split(/\r?\n/).map((s) => s.replace(/ /g, "").trim()).filter(Boolean)
+}
+
+async function discoverWindows(wsl: WslProbe): Promise<ShellProfile[]> {
   const out: ShellProfile[] = []
   const sysRoot = process.env.SystemRoot ?? "C:\\Windows"
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files"
@@ -104,13 +116,7 @@ async function discoverWindows(): Promise<ShellProfile[]> {
   const wslExe = path.join(sysRoot, "System32", "wsl.exe")
   if (safeExists(wslExe)) {
     try {
-      const { stdout: raw } = await execFileAsync(wslExe, ["-l", "-q"], {
-        encoding: "utf16le",
-        timeout: WSL_LIST_TIMEOUT_MS,
-        windowsHide: true,
-      })
-      const distros = raw.split(/\r?\n/).map((s) => s.replace(/ /g, "").trim()).filter(Boolean)
-      for (const d of distros) {
+      for (const d of await wsl(wslExe)) {
         out.push({ id: `wsl-${d}`, label: d, command: wslExe, args: ["-d", d], icon: "terminal-linux" })
       }
     } catch { /* WSL not installed or no distros */ }
@@ -149,7 +155,10 @@ async function discoverPosix(): Promise<ShellProfile[]> {
 // their own child processes.
 let cached: Promise<ShellProfile[]> | null = null
 
-export function discoverShells(): Promise<ShellProfile[]> {
-  cached ??= (process.platform === "win32" ? discoverWindows() : discoverPosix())
+/** The shells of this machine. `probe` replaces the system probes (a test's
+ *  fake WSL list) and is not cached. */
+export function discoverShells(probe?: { wsl?: WslProbe }): Promise<ShellProfile[]> {
+  if (probe) return process.platform === "win32" ? discoverWindows(probe.wsl ?? listWsl) : discoverPosix()
+  cached ??= (process.platform === "win32" ? discoverWindows(listWsl) : discoverPosix())
   return cached
 }

@@ -51,26 +51,53 @@ it('honors explicit Codex mode before stale keys and reports unknown modes', () 
     { tokens: {} },
     { tokens: { access_token: ' ' } },
   ])
-    expect(codexEndpoints(state)).toMatchObject([{ notice: 'Account mode not determined' }])
+    expect(codexEndpoints(state)).toHaveLength(5)
 })
+const models = ['daily-cloudcode-pa.googleapis.com', 'cloudcode-pa.googleapis.com']
+const model = (rows: ReturnType<typeof antigravityEndpoints>, host: string) =>
+  rows.find((row) => row.url && new URL(row.url).host === host)
 it.each([
-  ['consumer', 'daily-cloudcode-pa.googleapis.com'],
-  ['business', 'cloudcode-pa.googleapis.com'],
-])('selects the Antigravity %s model backend and marks browser-only operations', (mode, model) => {
+  ['consumer', models[0]!, models[1]!],
+  ['business', models[1]!, models[0]!],
+])('marks the Antigravity %s model backend in use and keeps the other one listed', (mode, used, other) => {
   const rows = antigravityEndpoints({ auth_method: mode }, '')
   expect(hosts(rows.filter((row) => row.actor === 'server'))).toEqual([
     'oauth2.googleapis.com',
     'www.googleapis.com',
-    model,
+    ...models,
   ])
+  expect(model(rows, used)).toMatchObject({ required: true, displayLabel: 'In use' })
+  expect(model(rows, other)).toMatchObject({ required: false, displayLabel: 'Other account type' })
   expect(rows.find((row) => row.actor === 'admin-browser')?.url).toBe('https://accounts.google.com/o/oauth2/auth')
 })
-it('selects Gemini key mode first and makes unknown Antigravity modes visible', () => {
+it('lists both Antigravity model backends before sign-in, each probed, and Gemini key mode alone', () => {
   expect(hosts(antigravityEndpoints({ auth_method: 'consumer' }, 'fixture'))).toEqual([
     'generativelanguage.googleapis.com',
   ])
-  for (const state of [{}, { token: {} }, { auth_method: 'unknown' }])
-    expect(antigravityEndpoints(state, '').at(-1)?.notice).toBe('Account mode not determined')
+  for (const state of [{}, { token: {} }, { auth_method: 'unknown' }]) {
+    const rows = antigravityEndpoints(state, '')
+    expect(rows.some((row) => row.notice)).toBe(false)
+    expect(model(rows, models[0]!)).toMatchObject({ required: true, displayLabel: 'Personal accounts', method: 'POST' })
+    expect(model(rows, models[1]!)).toMatchObject({ required: true, displayLabel: 'Business accounts', method: 'POST' })
+  }
+})
+it('lists every Codex and Claude sign-in and model host before sign-in', () => {
+  for (const state of [{}, { auth_mode: 'unknown' }, { tokens: {} }]) {
+    const rows = codexEndpoints(state)
+    expect(rows.some((row) => row.notice)).toBe(false)
+    expect(hosts(rows)).toEqual([
+      'api.openai.com',
+      'auth.openai.com',
+      'auth.openai.com',
+      'auth.openai.com',
+      'chatgpt.com',
+    ])
+    expect(rows.every((row) => row.required && /accounts$/.test(row.purpose))).toBe(true)
+  }
+  const claude = claudeEndpoints({}, '')
+  expect(claude.some((row) => row.notice)).toBe(false)
+  expect(hosts(claude.filter((row) => row.actor === 'server'))).toEqual(['api.anthropic.com', 'platform.claude.com'])
+  expect(claude.find((row) => row.actor === 'admin-browser')?.url).toContain('claude.com/cai/oauth/authorize')
 })
 it('limits Claude cloud connectors to the CLI scope gate and separates browser login', () => {
   const oauth = (scopes: string[]) => claudeEndpoints({ claudeAiOauth: { scopes } }, '')
@@ -81,7 +108,6 @@ it('limits Claude cloud connectors to the CLI scope gate and separates browser l
   expect(oauth([]).find((row) => row.actor === 'admin-browser')?.url).toContain('claude.com')
   const connectors = oauth(['user:mcp_servers']).find((row) => row.url.includes('mcp-proxy'))
   expect(connectors).toMatchObject({ required: false, actor: 'server', purpose: 'Cloud connector authentication' })
-  expect(claudeEndpoints({}, '').at(-1)?.notice).toBe('Account mode not determined')
   expect(hosts(claudeEndpoints({}, 'fixture'))).toEqual(['api.anthropic.com'])
 })
 it('declares credential-free working paths and expected statuses for all server addresses', () => {
@@ -120,29 +146,32 @@ it('reads configured homes and reports missing, invalid or rotating account file
       file: path.join(home, 'codex/auth.json'),
       state: { auth_mode: 'apikey' },
       host: 'api.openai.com',
+      unknown: codexEndpoints({}),
     },
     {
       driver: antigravityNetwork,
       file: path.join(home, 'agy/.gemini/antigravity-cli/antigravity-oauth-token'),
       state: { auth_method: 'business' },
       host: 'cloudcode-pa.googleapis.com',
+      unknown: antigravityEndpoints({}, ''),
     },
     {
       driver: claudeNetwork,
       file: path.join(home, 'claude/.credentials.json'),
       state: { claudeAiOauth: { scopes: ['user:mcp_servers'] } },
       host: 'mcp-proxy.anthropic.com',
+      unknown: claudeEndpoints({}, ''),
     },
   ]
   try {
-    for (const { driver, file, state, host } of fixtures) {
-      expect((await driver.endpoints()).some((row) => row.notice)).toBe(true)
+    for (const { driver, file, state, host, unknown } of fixtures) {
+      expect(await driver.endpoints()).toEqual(unknown)
       await mkdir(path.dirname(file), { recursive: true })
       await writeFile(file, JSON.stringify(state))
       expect(hosts(await driver.endpoints())).toContain(host)
       for (const invalid of ['{', '[]', 'null', '42']) {
         await writeFile(file, invalid)
-        expect((await driver.endpoints()).some((row) => row.notice)).toBe(true)
+        expect(await driver.endpoints()).toEqual(unknown)
       }
     }
   } finally {
