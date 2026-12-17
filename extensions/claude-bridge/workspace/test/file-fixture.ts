@@ -28,7 +28,8 @@ export async function fileFixture(t: TestContext, onMutation?: (path: string) =>
     const target = resolve(root)
     assert.equal(dirname(target), resolve(tmpdir()))
     assert.ok(basename(target).startsWith('bridgeweb-files-'))
-    await rm(target, { recursive: true, force: true })
+    // Windows releases a closed handle late; rm retries ENOTEMPTY, EBUSY and EPERM itself.
+    await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   })
   function client() {
     const frames: HostFrame[] = []
