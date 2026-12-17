@@ -5,7 +5,7 @@ import 'reflect-metadata'
 import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * INC-2026-0078: replay used to re-insert one request row per historical user
@@ -14,24 +14,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * nothing else. Real DuckDB in an isolated directory.
  */
 
-let dir = ''
-let lc: typeof import('./lifecycle')
-let crud: typeof import('./crud')
-let dd: typeof import('./requests-dedupe')
+vi.mock('../../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
+vi.mock('../../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
+
+// A file owns one database. Re-importing the application and rebuilding every
+// schema for each case tested startup speed rather than dedupe correctness.
+const dir = testDirectorySync(join(tmpdir(), 'inc-0078-dedupe-'))
+const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir)
+const lc = await import('./lifecycle')
+const crud = await import('./crud')
+const dd = await import('./requests-dedupe')
+await lc.initStatsDb()
 
 beforeEach(async () => {
-  dir = testDirectorySync(join(tmpdir(), 'inc-0078-dedupe-'))
-  vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  vi.resetModules()
-  lc = await import('./lifecycle')
-  crud = await import('./crud')
-  dd = await import('./requests-dedupe')
-  await lc.initStatsDb()
+  const db = await lc.getDb()
+  await db.run('DELETE FROM requests')
+  await db.run('DELETE FROM settings WHERE key IN (?, ?)', [
+    dd.REQUESTS_DEDUPE_FLAG,
+    'requests_replay_dedupe_v1_attempts',
+  ])
+  for (const name of backupFiles()) rmSync(join(dir, 'data', name))
 })
 
-afterEach(async () => {
-  await lc.closeDb()
+afterEach(() => {
   vi.restoreAllMocks()
+})
+
+afterAll(async () => {
+  await lc.closeDb()
+  cwd.mockRestore()
   rmSync(dir, { recursive: true, force: true })
 })
 

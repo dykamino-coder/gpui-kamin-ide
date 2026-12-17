@@ -23,6 +23,24 @@ export function createInterruptHost(
   session: PtySession,
   runForegroundCommand: RunForeground,
 ) {
+  const changes = new Set<() => void>()
+  const completions = new Map<string, Promise<void>>()
+  function changed(): void {
+    for (const notify of changes) notify()
+  }
+  function waitForOutput(predicate: (id: string, text: string) => boolean): Promise<[string, string]> {
+    return new Promise((resolve) => {
+      const check = () => {
+        const entry = [...host.output].find(([id, text]) => predicate(id, text))
+        if (entry) {
+          changes.delete(check)
+          resolve(entry)
+        }
+      }
+      changes.add(check)
+      check()
+    })
+  }
   /** The client host: runs every `mcp:call` through the extension's own Bash
    *  executor and obeys `mcp:cancel` exactly as the connection manager does. */
   const host = {
@@ -61,7 +79,10 @@ export function createInterruptHost(
           ['-e'],
           process.env,
           controller.signal,
-          (chunk) => host.output.set(frame.requestId, (host.output.get(frame.requestId) ?? '') + chunk),
+          (chunk) => {
+            host.output.set(frame.requestId, (host.output.get(frame.requestId) ?? '') + chunk)
+            changed()
+          },
         ),
       )
       .then(async (result) => {
@@ -82,10 +103,20 @@ export function createInterruptHost(
         host.pending.delete(completion)
       })
     host.pending.add(completion)
+    completions.set(frame.requestId, completion)
     return true
   }
 
-  return { ...host, onFrame }
+  return {
+    ...host,
+    onFrame,
+    waitForOutput,
+    waitForCompletion: (id: string) => {
+      const completion = completions.get(id)
+      if (!completion) throw new Error(`Unknown host call: ${id}`)
+      return completion
+    },
+  }
 }
 
 export type { Frame, RunForeground }

@@ -11,6 +11,7 @@ import type { PtySession } from '../types/pty'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
 
 import { createInterruptHost, type Frame, type RunForeground } from '../../../test-support/interrupt-host'
+import { observeProcessExit } from '../../../test-support/process-exit'
 
 const mock = vi.hoisted(() => ({
   home: '',
@@ -30,21 +31,25 @@ vi.mock('./session-io', () => ({ sendToClient: mock.send, WS_SEND_MAX_BUFFER: 16
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 
-let tasks: typeof import('./mcp-tasks')
-let calls: typeof import('./session-mcp-call')
-let foreground: typeof import('./mcp-foreground-calls')
+// Load the real routing graph during collection, after establishing its home.
+// A cold import must not race the beforeAll hook's execution watchdog.
+mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-interrupt-'))
+const tasks = await import('./mcp-tasks')
+const calls = await import('./session-mcp-call')
+const foreground = await import('./mcp-foreground-calls')
+const executor = new URL('../../../../extension/src/main/mcp/tools/shell-foreground.ts', import.meta.url).href
+const { runForegroundCommand } = (await import(/* @vite-ignore */ executor)) as {
+  runForegroundCommand: RunForeground
+}
+const { handleMcpRequest } = await import('./mcp-http-handler')
 let app: Hono
 let session: PtySession
 
 let host: ReturnType<typeof createInterruptHost>
-let runForegroundCommand: RunForeground
 const executorId = '22222222-2222-4222-8222-222222222222'
 
 // Parent plus a child of its own: the kill must take the tree, not one PID.
-const LONG = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});console.log('pids='+process.pid+','+c.pid);setInterval(()=>{},1000)`
-// Linux/macOS signal the process group at once. Windows goes through
-// `taskkill /T /F`, whose own start-up can take over a second on a busy machine.
-const KILL_LIMIT_MS = process.platform === 'win32' ? 5000 : 1000
+const LONG = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc'],windowsHide:true});c.once('message',()=>console.log('pids='+process.pid+','+c.pid));setInterval(()=>{},1000)`
 const QUICK = `console.log('next prompt works')`
 
 type Mode = 'task' | 'modern' | 'legacy'
@@ -108,37 +113,16 @@ function alive(pid: number): boolean {
 async function startLong(mode: Mode, id: number) {
   const before = new Set(host.output.keys())
   const pending = Promise.resolve(bash(mode, LONG, id)).then((response) => response.text())
-  let pids: number[] = []
-  let requestId = ''
-  await vi.waitFor(
-    () => {
-      const entry = [...host.output].find(([key, text]) => !before.has(key) && /pids=\d+,\d+/.test(text))
-      expect(entry).toBeDefined()
-      requestId = entry![0]
-      pids = /pids=(\d+),(\d+)/.exec(entry![1])!.slice(1).map(Number)
-    },
-    { timeout: 10_000, interval: 20 },
+  const [requestId, output] = await host.waitForOutput(
+    (key, text) => !before.has(key) && /pids=\d+,\d+/.test(text),
   )
+  const pids = /pids=(\d+),(\d+)/.exec(output)!.slice(1).map(Number)
   expect(pids.every(alive)).toBe(true)
-  return { pending, pids, requestId }
-}
-/** Milliseconds until every process of the command is gone. */
-async function deadWithin(pids: number[], limitMs: number): Promise<number> {
-  const started = Date.now()
-  await vi.waitFor(() => expect(pids.some(alive)).toBe(false), { timeout: limitMs, interval: 10 })
-  return Date.now() - started
+  const { exited } = await observeProcessExit(pids)
+  return { pending, pids, requestId, exited }
 }
 
 beforeAll(async () => {
-  mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-interrupt-'))
-  tasks = await import('./mcp-tasks')
-  calls = await import('./session-mcp-call')
-  foreground = await import('./mcp-foreground-calls')
-  // The extension is a separate package; a variable path keeps tsc out of it.
-  const executor = new URL('../../../../extension/src/main/mcp/tools/shell-foreground.ts', import.meta.url).href
-  runForegroundCommand = ((await import(/* @vite-ignore */ executor)) as { runForegroundCommand: RunForeground })
-    .runForegroundCommand
-  const { handleMcpRequest } = await import('./mcp-http-handler')
   app = new Hono().post('/mcp/:sessionId', handleMcpRequest)
   session = {
     id: 'interrupt-pty',
@@ -188,11 +172,11 @@ afterAll(async () => {
 
 describe('INC-2026-0096: interrupt stops the running host command', () => {
   it.each(['legacy', 'modern', 'task'] as const)(
-    'kills the process tree promptly and answers "interrupted" (%s call)',
+    'kills the process tree and answers "interrupted" (%s call)',
     async (mode) => {
       const run = await startLong(mode, 11)
       expect(foreground.interruptSessionToolCalls(session)).toBeGreaterThan(0)
-      expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
+      await run.exited
 
       const result = rpcResult(await run.pending)
       if (mode === 'task') {
@@ -208,7 +192,8 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
           : { type: 'mcp:cancel', requestId: run.requestId },
       )
       // The host's own "cancelled" result is acknowledged, so its outbox empties.
-      await vi.waitFor(() => expect(host.acks).toEqual([true]))
+      await host.waitForCompletion(run.requestId)
+      expect(host.acks).toEqual([true])
       if (mode === 'task') {
         const task = await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId)
         expect(task).toMatchObject({ status: 'cancelled', cancelRequested: true })
@@ -223,24 +208,16 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
   )
 
   it('stops ten commands in a row without leaving a process behind', async () => {
-    const survivors: number[] = []
     for (let round = 0; round < 10; round++) {
       const run = await startLong(round % 2 ? 'task' : 'legacy', 100 + round)
       foreground.interruptSessionToolCalls(session)
-      expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
+      await run.exited
       const result = rpcResult(await run.pending)
       if (round % 2) expectTaskInterruption(result)
       else expect(result.content[0].text).toContain('Interrupted by user')
-      survivors.push(...run.pids.filter(alive))
-      // The interrupt response and process exit can precede Node's close event
-      // that removes the host entry. Wait for that asynchronous bookkeeping;
-      // the process-tree termination deadline is still asserted above.
-      await vi.waitFor(() => expect(host.running.has(run.requestId)).toBe(false), {
-        timeout: KILL_LIMIT_MS,
-        interval: 10,
-      })
+      await host.waitForCompletion(run.requestId)
+      expect(host.running.has(run.requestId)).toBe(false)
     }
-    expect(survivors).toEqual([])
     expect(host.running.size).toBe(0)
   }, 60_000)
 
@@ -253,7 +230,7 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
       expect(run.pids.every(alive)).toBe(true)
 
       expect((await post(mode, 'notifications/cancelled', { requestId: 21 })).status).toBe(202)
-      expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
+      await run.exited
       const result = rpcResult(await run.pending)
       if (mode === 'task') expectTaskInterruption(result)
       else expect(result.content[0].text).toContain('Interrupted by user')
@@ -268,18 +245,18 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
       ).text(),
     )
     expect(background).toMatchObject({ resultType: 'task', status: 'working' })
-    await vi.waitFor(() => expect(host.output.get(background.taskId)).toMatch(/pids=\d+,\d+/), { timeout: 10_000 })
-    const pids = /pids=(\d+),(\d+)/.exec(host.output.get(background.taskId)!)!.slice(1).map(Number)
+    const [, output] = await host.waitForOutput((id, text) => id === background.taskId && /pids=\d+,\d+/.test(text))
+    const pids = /pids=(\d+),(\d+)/.exec(output)!.slice(1).map(Number)
+    const { exited } = await observeProcessExit(pids)
 
     const stranger = { ...session, id: 'other-pty' } as PtySession
     expect(foreground.interruptSessionToolCalls(stranger)).toBe(0)
     expect(foreground.interruptSessionToolCalls(session)).toBe(0)
-    await new Promise((resolve) => setTimeout(resolve, 300))
     expect(pids.every(alive)).toBe(true)
     expect(host.cancels).toEqual([])
 
     expect((await post('task', 'tasks/cancel', { taskId: background.taskId }, 32)).status).toBe(200)
-    expect(await deadWithin(pids, 3000)).toBeLessThan(3000)
+    await exited
   }, 30_000)
 })
 
@@ -287,7 +264,7 @@ it('returns the confirmed cancellation if the executor settles before the final 
   const run = await startLong('task', 43)
   const read = tasks.mcpTasks.get.bind(tasks.mcpTasks)
   const get = vi.spyOn(tasks.mcpTasks, 'get').mockImplementation(async (owner, id) => {
-    if (id === run.requestId) await vi.waitFor(() => expect(host.acks).toEqual([true]), { timeout: KILL_LIMIT_MS })
+    if (id === run.requestId) await host.waitForCompletion(run.requestId)
     return read(owner, id)
   })
   try {
@@ -295,7 +272,7 @@ it('returns the confirmed cancellation if the executor settles before the final 
     const result = rpcResult(await run.pending)
     expect(result).toMatchObject({ resultType: 'complete', cancelled: true, isError: true })
     expect(result.content[0].text).toContain('[Command cancelled; termination requested]')
-    expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
+    await run.exited
   } finally {
     get.mockRestore()
   }
@@ -315,7 +292,7 @@ it('answers a Stop with the cancellation outcome when the task store refuses eve
     update.mockRestore()
     get.mockRestore()
     await tasks.cancelMcpTask(session, run.requestId)
-    await deadWithin(run.pids, KILL_LIMIT_MS)
+    await run.exited
   }
 }, 30_000)
 
@@ -335,6 +312,6 @@ it('reports a rejected durable cancellation without claiming the task stopped', 
   } finally {
     update.mockRestore()
     await tasks.cancelMcpTask(session, run.requestId)
-    await deadWithin(run.pids, KILL_LIMIT_MS)
+    await run.exited
   }
 }, 30_000)

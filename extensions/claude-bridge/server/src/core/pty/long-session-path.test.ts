@@ -18,6 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
+// These tests exercise transcript paths, not settings assembly or the proxy's
+// logging transport. Keep their cold import graphs outside each test's clock.
+vi.mock('./session-settings', () => import('./session-paths'))
+vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
 
 const TOKEN = '8a07ae2d-9d0f-4c1e-9a55-000000000001'
 const SESSION = '00000000-0000-4000-8000-0000000000aa'
