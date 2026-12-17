@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from './client-frames.js'
 // The hook-configuration handshake of a session start. A reopened chat does
 // not wait for the client's hook upload: the server shows its history at once
 // and holds the CLI until `session:config-ready`. A cold start holds the CLI;

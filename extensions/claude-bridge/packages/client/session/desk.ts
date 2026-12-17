@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from './client-frames.js'
 import type { SubmitFrame } from '../transport/frames.js'
 // SubmissionDesk: one user message from send to its final receipt. It owns the
 // two queues of a session (sent-but-unconfirmed, held-while-reconnecting) and

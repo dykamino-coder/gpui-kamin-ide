@@ -1,5 +1,5 @@
 import { peerSubmissionWire, readSubmissionFrame, serializeSubmissionFrame, type SubmissionRequest, type SubmissionWireVersion } from '@kamin/bridge-submissions'
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 // Reading one frame of the session socket. A frame that cannot be read and a
 // frame whose handling throws are different faults, and neither may vanish:
 // the chat would stay on a state the server has already left. Both are

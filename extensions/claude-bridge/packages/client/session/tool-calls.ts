@@ -1,5 +1,5 @@
 import type { EncodedFrame } from '../transport/frames.js'
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from './client-frames.js'
 // The client tool calls (`mcp:call`) of a BridgeSession. Each request id runs
 // the handler once: a redelivered call (a new socket, a server that did not
 // hear the answer) never repeats the tool's effect. The outcome is bound to the

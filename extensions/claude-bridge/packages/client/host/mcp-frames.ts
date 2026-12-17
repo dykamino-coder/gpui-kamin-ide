@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 // The server frames about this tab's tool calls, read by TabMcpCalls.
 import type { TabMcpCalls } from './mcp-calls.js'
 import type { McpCall, McpOutcome } from './mcp-types.js'

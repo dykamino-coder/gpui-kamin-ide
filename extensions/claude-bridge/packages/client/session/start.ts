@@ -1,6 +1,6 @@
 // The first frame of every session socket: create a chat or resume one.
 import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
-import type { SessionCreateMessage, SessionResumeFrame } from '@kamin/bridge-contracts/client-frames'
+import type { SessionCreateMessage, SessionResumeFrame } from './client-frames.js'
 import { historyStart } from './history.js'
 
 /** Streaming protocol this client speaks. >=1 tells the server to send

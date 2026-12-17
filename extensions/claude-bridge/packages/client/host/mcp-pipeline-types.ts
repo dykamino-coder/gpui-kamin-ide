@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 // The shapes one MCP tool call runs with: the call a tab keeps while it runs,
 // and the port to the host's tools, permission policy and views.
 import type { McpOutcome } from './mcp-types.js'

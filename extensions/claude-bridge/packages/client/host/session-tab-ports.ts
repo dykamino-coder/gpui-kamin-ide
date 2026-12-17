@@ -29,7 +29,7 @@ export interface TabTodos extends HistoryTodos {
 
 /** The result of a hook command, sent back as `hook:response`. */
 /** What a hook run answers, as the server reads it in `hook:response`. */
-export type HookResult = import('@kamin/bridge-contracts/client-frames-transfer').HookResponseFrame['result']
+export type HookResult = import('../session/client-frames-transfer.js').HookResponseFrame['result']
 
 /** A notice choice the user makes in the host's own notice. */
 export interface TabNotices {

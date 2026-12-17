@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 import { byteLength, transcriptStorage, type DownloadFile } from './transcript-storage.js'
 
 export interface DownloadResult { error?: string }

@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 import {
   segmentRequest,
   type HistoryCursor

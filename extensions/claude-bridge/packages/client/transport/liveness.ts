@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 // Liveness of one session socket (HEARTBEAT_* in policy.ts). Any readable
 // frame proves it alive. A quiet socket is probed with an application ping,
 // which every transport carries, browsers included. Only against a server that

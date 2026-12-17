@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 // The shapes TabMcpCalls keeps and the ports a host gives it. The host's own
 // types (its pending call, outcome and permission decision) extend these.
 

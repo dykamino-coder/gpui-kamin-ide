@@ -1,5 +1,5 @@
 import { parseFrame, writeFrame } from '../transport/frames.js'
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
 
 const closing = new Set<() => void>()

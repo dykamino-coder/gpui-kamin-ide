@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from './client-frames.js'
 // The history side of a BridgeSession: ask for pages, hear them and the replay
 // status. Holds the segment index only, never records: each page goes to the
 // listeners once and is not kept here.

@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from '../session/client-frames.js'
 // The tab's Commands view: the server's tasks merged with the tab's own local
 // shells (authoritative for what runs on this machine). Every change is
 // published, so the view never polls.

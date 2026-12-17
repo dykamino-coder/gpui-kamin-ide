@@ -1,5 +1,5 @@
 import { writeFrame, type EncodedFrame } from '../transport/frames.js'
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from './client-frames.js'
 // The lifecycle half of SessionCore: the link, the desk, the conversation
 // identity and the refusals that hold a reconnect; connect, rebind, the
 // user's way out of a failing resume, and what a close means.

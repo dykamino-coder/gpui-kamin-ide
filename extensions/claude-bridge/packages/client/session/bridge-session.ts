@@ -1,4 +1,4 @@
-import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
+import type { ClientMessage } from './client-frames.js'
 // BridgeSession: one chat on a Bridge server for any shell (script, service, page).
 // It runs the same SessionCore as a KaminIDE tab, with the simplest policy:
 // resume the known conversation after every reconnect, deny unanswered tool
