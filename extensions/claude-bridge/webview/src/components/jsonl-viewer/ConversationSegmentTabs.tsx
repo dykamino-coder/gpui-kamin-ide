@@ -4,6 +4,8 @@ import { displaySegments, activeSegmentTsByTab, type DisplaySegment } from '../.
 import { archivedViewTs } from '../../signals/jsonl'
 import { activeTabId } from '../../signals/tabs'
 import { replayProgressByTab } from '../../signals/replay-progress'
+import { clearTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
+import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { useBridge } from '../../hooks/useBridge'
 import { openDisplaySegment, retrySegmentNav } from '../../lib/open-segment'
 import { segmentNavByTab } from '../../signals/segment-nav'
@@ -78,6 +80,19 @@ export function ConversationSegmentTabs(): JSX.Element | null {
       <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-disabled)">
         <i class="fas fa-spinner fa-spin" style="font-size:11px" />
         <span>Loading conversations…</span>
+      </div>
+    )
+  }
+
+  // A replay that stalled over a chat already drawn: said in the loader's place,
+  // with the act that fetches the rest (an empty chat shows it in the viewer).
+  if (tabId && tabLoadFailures.value.get(tabId) === STALLED_REASON && jsonlEntriesByTab.value.get(tabId)?.length) {
+    return (
+      <div role="status" style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-secondary)">
+        <span>{STALLED_REASON}</span>
+        <Button variant="secondary" icon="fa-rotate-right" onClick={() => { clearTabLoad(tabId); bridge.reconnectTab(tabId) }}>
+          Reconnect
+        </Button>
       </div>
     )
   }
