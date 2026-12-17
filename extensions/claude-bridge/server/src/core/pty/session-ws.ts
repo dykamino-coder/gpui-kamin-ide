@@ -19,6 +19,7 @@ import { debugLog, errorLog, warnLog } from '../logging'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { registerWsRoute } from '../server/ws'
 import type { PtySession, SessionConfig } from '../types/pty'
+import { continueFrom } from './session-history-preview'
 import type { ClientToServerMsg } from '../types/ws'
 import { flushedPristineTranscript, publishClaudePermissions } from './claude-permissions'
 import { onCommandsChanged } from './commands-change'
@@ -98,9 +99,6 @@ const pushAgentAuth = (): void => {
 eventBus.on('claude:account-updated', pushAgentAuth)
 eventBus.on('codex:account-updated', pushAgentAuth)
 
-/**
- * Get the WS client for a session (used by mcp-http-handler).
- */
 /** What a message does to a chat whose CLI hibernates: `wake` respawns it
  *  first, `pass` needs no CLI, `ignore` has nothing to act on (its effect, if
  *  any, is kept for the wake), `release` drops the sleeping chat from this
@@ -125,7 +123,7 @@ type SleepingChat = Pick<
   | 'registeredResources'
   | 'registeredResourceTemplates'
   | 'registeredPrompts'
->
+> & { history?: SessionConfig['history'] }
 
 function sleepingChat(s: PtySession): SleepingChat {
   return {
@@ -145,6 +143,7 @@ function sleepingChat(s: PtySession): SleepingChat {
     registeredResources: s.registeredResources,
     registeredResourceTemplates: s.registeredResourceTemplates,
     registeredPrompts: s.registeredPrompts,
+    history: continueFrom(s.jsonlWatcher?.historyEnd?.()), // the woken chat goes on from what the client shows
   }
 }
 // Twenty CLIs booting at once on a small server can take well over ten seconds;
@@ -449,7 +448,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             host: old.host,
             bearerHash: old.bearerHash,
             carryRegistrations: old,
-            history: undefined,
+            history: old.history,
             noSpawnOnNotFound: launch.claudePermissionMode && resumeId ? true : undefined,
             segmentStart: undefined,
             deferTranscript: undefined,
