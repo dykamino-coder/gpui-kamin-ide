@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import '@xterm/xterm/css/xterm.css'
-import { CONSOLE_OPTIONS, configureConsole, createOsc52ClipboardProvider } from '@kamin/bridge-ui/terminal-console/index'
+import {
+  CONSOLE_OPTIONS,
+  configureConsole,
+  createOsc52ClipboardProvider,
+} from '@kamin/bridge-ui/terminal-console/index'
 import '@kamin/bridge-ui/terminal-console/console.css'
 import styles from './Terminal.module.css'
 import { api } from '../../services/api-client'
