@@ -1,4 +1,5 @@
 import { bindModReadiness } from './cli-mod-readiness'
+import { bindSessionInputReadiness } from './session-input-guard'
 import type { CliControlOptions } from './cli-control-options'
 import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
@@ -8,7 +9,6 @@ import { needsTerminalDelivery } from './terminal-delivery-policy'
 import { terminalDelivery } from './terminal-delivery'
 import {
   getSessionInputSnapshot,
-  setSessionInputGuard,
   sessionInputAllowed,
   isTerminalResponseInput,
   reconcileSessionInputSurface,
@@ -101,12 +101,7 @@ export class SessionCliControl {
     }
     const promptWait =
       options.promptWait && ((since: number) => options.promptWait!(since, this.osc === 'done' || this.osc === 'error'))
-    setSessionInputGuard(
-      session,
-      ({ ownsComposer, steering }) =>
-        this.osc !== 'blocked' &&
-        (ownsComposer || (steering ? !!options.steering && !options.steering.wait() : !promptWait?.(0))),
-    )
+    bindSessionInputReadiness(session, options, () => this.osc)
 
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),

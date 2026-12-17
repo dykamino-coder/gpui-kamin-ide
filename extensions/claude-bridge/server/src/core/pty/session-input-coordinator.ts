@@ -51,7 +51,6 @@ function dropQueue(state: SessionInputState): void {
 }
 
 interface ActiveSubmission extends QueuedSubmission {
-  steering?: boolean
   onPrepared?: () => void
   /** Only this transaction may finish the composer it has already pasted into. */
   ownsComposer: boolean
@@ -479,7 +478,6 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       : undefined
   const active: ActiveSubmission = {
     ...queued,
-    steering: !!queued.submitKey,
     guard: observe ? () => observe()?.panel === boundary?.panel && queued.guard?.() !== false : queued.guard,
     ownsComposer: false,
     clearTimer: null,
