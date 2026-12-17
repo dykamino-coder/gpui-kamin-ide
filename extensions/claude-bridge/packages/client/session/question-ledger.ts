@@ -46,8 +46,9 @@ export class QuestionLedger {
     const data = args[1] as { requestId?: unknown; kind?: unknown; status?: unknown } | undefined
     const tab = typeof args[0] === 'string' ? args[0] : null
     if (RECEIPTS[channel] && typeof data?.requestId === 'string') this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId))
-    if (channel === 'question-undelivered' && typeof data?.requestId === 'string' && typeof data.kind === 'string' && UNDELIVERED[data.kind]) {
-      const question = this.questions.get(questionKey(UNDELIVERED[data.kind], tab, data.requestId))
+    const reopens = channel === 'question-undelivered' && typeof data?.kind === 'string' ? UNDELIVERED[data.kind] : undefined
+    if (reopens && typeof data?.requestId === 'string') {
+      const question = this.questions.get(questionKey(reopens, tab, data.requestId))
       if (question) question.answered = false
     }
     if (channel === 'mcp-activity' && typeof data?.requestId === 'string' && data.status !== 'pending'

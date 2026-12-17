@@ -1,4 +1,3 @@
-import { PendingHistory } from './pending-history'
 import { effect } from '@preact/signals'
 // Loading an archived (out-of-window) compact segment: the window is REPLACED
 // with the segment's records, and while that snapshot is on screen live entries
@@ -100,16 +99,6 @@ it('updates live indicators immediately when entering and leaving the first arch
     setArchivedView(TAB, null)
     expect(seen).toEqual([undefined, '', undefined])
   } finally { stop() }
-})
-
-it('keeps a bounded suffix in arrival order across wraps and oversized batches', () => {
-  const pending = new PendingHistory(3)
-  const rows = Array.from({ length: 10 }, (_, i) => rec(String(i), i))
-  expect(pending.append(rows.slice(0, 3))).toBe(false)
-  expect(pending.append(rows.slice(3, 5))).toBe(true)
-  expect(pending.ordered()).toEqual(rows.slice(2, 5))
-  expect(pending.append(rows.slice(5))).toBe(true)
-  expect(pending.ordered()).toEqual(rows.slice(-3))
 })
 
 it('releases large tool output while still reading the archive', () => {

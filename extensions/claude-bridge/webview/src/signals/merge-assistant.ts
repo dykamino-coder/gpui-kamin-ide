@@ -1,6 +1,6 @@
 import type { JsonlEntryData } from '../types/jsonl'
 import { contentWithThinkingDuration } from '../components/jsonl-viewer/thinking-duration'
-import { orderEntries } from './order-entries'
+import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 
 /** A CLI message is persisted as one UUID-bearing row per content block.
  * Keep those source rows: reverse replay and older pages can deliver the
