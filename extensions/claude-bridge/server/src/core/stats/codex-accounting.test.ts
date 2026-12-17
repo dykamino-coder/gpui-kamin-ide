@@ -31,36 +31,42 @@ async function drain(): Promise<void> {
   await (await import('./database/rollup')).drainRollup(() => lc.getDb())
 }
 
-beforeAll(() => prepare(async () => {
-  dir = testDirectorySync(join(tmpdir(), 'bridge-codex-accounting-'))
-  vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  // sweepAll lists ~/.claude/projects.
-  vi.spyOn(os, 'homedir').mockReturnValue(dir)
-  vi.resetModules()
-  lc = await import('./database/lifecycle')
-  sweep = await import('./jsonl-sweeper')
-  rescan = await import('./codex-rescan')
-}))
+beforeAll(() =>
+  prepare(async () => {
+    dir = testDirectorySync(join(tmpdir(), 'bridge-codex-accounting-'))
+    vi.spyOn(process, 'cwd').mockReturnValue(dir)
+    // sweepAll lists ~/.claude/projects.
+    vi.spyOn(os, 'homedir').mockReturnValue(dir)
+    vi.resetModules()
+    lc = await import('./database/lifecycle')
+    sweep = await import('./jsonl-sweeper')
+    rescan = await import('./codex-rescan')
+  }),
+)
 
 // Cold module loading, native schema setup and route composition are separate
 // preparation phases, each retaining Vitest's default hook deadline.
-beforeAll(() => prepare(async () => {
-  await lc.initStatsDb()
-  const db = await lc.getDb()
-  for (const id of ['mixed', 'codex-only', 'legacy']) {
-    await db.run(
-      `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted) VALUES (?, ?, ?, ?, 0)`,
-      [id, 'alice-token', user, ts],
-    )
-  }
-  await (await import('./database/rollup')).startRollupBuild(() => lc.getDb())
-}))
+beforeAll(() =>
+  prepare(async () => {
+    await lc.initStatsDb()
+    const db = await lc.getDb()
+    for (const id of ['mixed', 'codex-only', 'legacy']) {
+      await db.run(
+        `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted) VALUES (?, ?, ?, ?, 0)`,
+        [id, 'alice-token', user, ts],
+      )
+    }
+    await (await import('./database/rollup')).startRollupBuild(() => lc.getDb())
+  }),
+)
 
-beforeAll(() => prepare(async () => {
-  app = new Hono()
-  ;(await import('../dashboard/controllers/users')).registerUserRoutes(app)
-  ;(await import('../dashboard/controllers/stats')).registerStatsRoutes(app)
-}))
+beforeAll(() =>
+  prepare(async () => {
+    app = new Hono()
+    ;(await import('../dashboard/controllers/users')).registerUserRoutes(app)
+    ;(await import('../dashboard/controllers/stats')).registerStatsRoutes(app)
+  }),
+)
 
 afterAll(async () => {
   try {
@@ -68,7 +74,9 @@ afterAll(async () => {
     await preparation
     await drain()
   } finally {
-    try { await lc?.closeDb() } finally {
+    try {
+      await lc?.closeDb()
+    } finally {
       vi.restoreAllMocks()
       if (dir) rmSync(dir, { recursive: true, force: true })
     }
@@ -272,26 +280,32 @@ describe('codex in Bridge accounting', () => {
   })
 
   describe('Antigravity and unknown engine accounting', () => {
-    beforeAll(() => prepare(async () => {
-      const db = await lc.getDb()
-      for (const engine of ['antigravity', 'future-engine']) {
-        await db.run('INSERT INTO api_errors (timestamp, engine, error_type) VALUES (?, ?, ?)', [ts, engine, 'Synthetic'])
-        await db.run(
-          `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
+    beforeAll(() =>
+      prepare(async () => {
+        const db = await lc.getDb()
+        for (const engine of ['antigravity', 'future-engine']) {
+          await db.run('INSERT INTO api_errors (timestamp, engine, error_type) VALUES (?, ?, ?)', [
+            ts,
+            engine,
+            'Synthetic',
+          ])
+          await db.run(
+            `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
           VALUES (?, 'third-token', 'third-user', ?, 0)`,
-          [engine, ts],
-        )
-        await sweep.sweepOneByPath(
-          write(engine, [
-            { ...claudeUser(`${engine}-u`, engine), engine },
-            { ...codexUsage(`${engine}-usage`, engine, 'unpriced-third-model', 120, 0, 30), engine },
-          ]),
-        )
-      }
-      await drain()
-    }))
+            [engine, ts],
+          )
+          await sweep.sweepOneByPath(
+            write(engine, [
+              { ...claudeUser(`${engine}-u`, engine), engine },
+              { ...codexUsage(`${engine}-usage`, engine, 'unpriced-third-model', 120, 0, 30), engine },
+            ]),
+          )
+        }
+        await drain()
+      }),
+    )
 
-    it.each(['antigravity', 'future-engine'])('stores %s under its own engine', async engine => {
+    it.each(['antigravity', 'future-engine'])('stores %s under its own engine', async (engine) => {
       const stored = await rows(engine)
       expect(stored.every((row) => row.engine === engine)).toBe(true)
       expect(stored.find((row) => row.type === 'assistant')?.input_tokens).toBe(120)
@@ -342,28 +356,30 @@ describe('codex in Bridge accounting', () => {
 
   // Last: its rows belong to a user no earlier test counts.
   describe('Antigravity registry pricing', () => {
-    beforeAll(() => prepare(async () => {
-      const session = 'agy-priced'
-      const db = await lc.getDb()
-      await db.run(
-        `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
+    beforeAll(() =>
+      prepare(async () => {
+        const session = 'agy-priced'
+        const db = await lc.getDb()
+        await db.run(
+          `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
         VALUES (?, 'fourth-token', 'fourth-user', ?, 0)`,
-        [session, ts],
-      )
-      const agy = (uuid: string, model: string, input: number, cached: number, output: number) => ({
-        ...codexUsage(uuid, session, model, input, cached, output),
-        engine: 'antigravity',
-      })
-      await sweep.sweepOneByPath(
-        write(session, [
-          { ...claudeUser('g-u1', session), engine: 'antigravity' },
-          agy('g:1', 'gemini-4-carbon-medium', 1_000_000, 1_000_000, 100_000),
-          agy('g:2', 'claude-opus-5-5-high', 1_000_000, 0, 0),
-          agy('g:3', 'gemini-pro-orchestrator', 400, 0, 100),
-        ]),
-      )
-      await drain()
-    }))
+          [session, ts],
+        )
+        const agy = (uuid: string, model: string, input: number, cached: number, output: number) => ({
+          ...codexUsage(uuid, session, model, input, cached, output),
+          engine: 'antigravity',
+        })
+        await sweep.sweepOneByPath(
+          write(session, [
+            { ...claudeUser('g-u1', session), engine: 'antigravity' },
+            agy('g:1', 'gemini-4-carbon-medium', 1_000_000, 1_000_000, 100_000),
+            agy('g:2', 'claude-opus-5-5-high', 1_000_000, 0, 0),
+            agy('g:3', 'gemini-pro-orchestrator', 400, 0, 100),
+          ]),
+        )
+        await drain()
+      }),
+    )
 
     it('prices Gemini and Claude by the registry, keeping unknown models as tokens', async () => {
       const users = (await json('/api/dashboard/users?engine=antigravity')) as Array<any>
