@@ -81,15 +81,30 @@ describe('submission transcript identity', () => {
       expect(writes).toEqual(local && !snapshot ? ['/compact'] : [])
     },
   )
-  it.each(KNOWN_ENGINES)('keeps the $name identity on local help after switching engines', info => {
+  it.each(KNOWN_ENGINES)('keeps the $name identity on local help after switching engines', (info) => {
     const previous = tabs.value
     try {
       tabs.value = [{ id: 'tab', engine: info.id } as TabInfo]
-      receiveSubmission('tab', { id: 'help', text: '/help', state: 'queued' })
-      tabs.value = [{ id: 'tab', engine: KNOWN_ENGINES.find(other => other.id !== info.id)!.id } as TabInfo]
-      receiveSubmission('tab', { id: 'help', state: 'read', localResponse: 'Help' })
+      receiveSubmission('tab', {
+        id: 'help',
+        text: '/help',
+        state: 'queued',
+      })
+      tabs.value = [
+        {
+          id: 'tab',
+          engine: KNOWN_ENGINES.find((other) => other.id !== info.id)!.id,
+        } as TabInfo,
+      ]
+      receiveSubmission('tab', {
+        id: 'help',
+        state: 'read',
+        localResponse: 'Help',
+      })
       expect(pendingSubmissionRows([], submissions.value.get('tab')!)[1].engine).toBe(info.id)
-    } finally { tabs.value = previous }
+    } finally {
+      tabs.value = previous
+    }
   })
   it('removes a client-only Unconfirmed row after a definitive missing-receipt reply', () => {
     receiveSubmission('tab', {
@@ -164,8 +179,18 @@ describe('submission transcript identity', () => {
   })
 
   it('shows an unconfirmed message where it was sent, not below newer stored rows', () => {
-    receiveSubmission('tab', { id: 'old', text: 'sent four hours ago', state: 'uncertain', createdAt: 1000 })
-    receiveSubmission('tab', { id: 'waiting', text: 'still queued', state: 'queued', createdAt: 1500 })
+    receiveSubmission('tab', {
+      id: 'old',
+      text: 'sent four hours ago',
+      state: 'uncertain',
+      createdAt: 1000,
+    })
+    receiveSubmission('tab', {
+      id: 'waiting',
+      text: 'still queued',
+      state: 'queued',
+      createdAt: 1500,
+    })
     const rows = pendingSubmissionRows([], submissions.value.get('tab')!)
     const stored = [
       { uuid: 'before', timestamp: new Date(0).toISOString() },
@@ -306,7 +331,11 @@ describe('submission transcript identity', () => {
   })
   it('keeps identical queued prose separate and collapses only the acknowledged UUID', () => {
     for (const id of ['one', 'two', 'three']) receiveSubmission('tab', { id, text: 'same', state: 'queued' })
-    const row = { type: 'user', uuid: 'stored-two', message: { content: 'same' } } as JsonlEntryData
+    const row = {
+      type: 'user',
+      uuid: 'stored-two',
+      message: { content: 'same' },
+    } as JsonlEntryData
     receiveSubmission('tab', { id: 'two', state: 'read', uuid: row.uuid })
     const items = submissions.value.get('tab')!
     expect(pendingSubmissionRows([row], items).map((row) => row.submissionId)).toEqual(['one', 'three'])
@@ -319,29 +348,49 @@ describe('submission transcript identity', () => {
       state: 'read',
       uuid: 'stored',
     })
-    noteSubmissionRows('tab', [{ type: 'user', uuid: 'stored', message: { content: 'sent' } } as JsonlEntryData])
+    noteSubmissionRows('tab', [
+      {
+        type: 'user',
+        uuid: 'stored',
+        message: { content: 'sent' },
+      } as JsonlEntryData,
+    ])
     expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
   })
   it('matches early Codex rows one-to-one while waiting for the authoritative UUID', () => {
     const previous = tabs.value
     tabs.value = [{ id: 'tab', engine: 'codex' } as TabInfo]
     try {
-      const row = (uuid: string, _ord: number): JsonlEntryData =>
-        ({ type: 'user', message: { role: 'user', content: 'same' }, uuid, _ord })
+      const row = (uuid: string, _ord: number): JsonlEntryData => ({
+        type: 'user',
+        message: { role: 'user', content: 'same' },
+        uuid,
+        _ord,
+      })
       const entries = [row('old', 10)]
       jsonlEntriesByTab.value = new Map([['tab', entries]])
       const ids = [optimisticSubmission('tab', 'same'), optimisticSubmission('tab', 'same')]
       for (const id of ids) receiveSubmission('tab', { id, state: 'read' })
-      const pending = () => pendingSubmissionRows(entries, submissions.value.get('tab')!).map(r => r.submissionId)
+      const pending = () => pendingSubmissionRows(entries, submissions.value.get('tab')!).map((r) => r.submissionId)
       expect(pending()).toEqual(ids)
       entries.push(row('first', 11))
       noteSubmissionRows('tab', entries)
       expect(pending()).toEqual([ids[1]])
-      receiveSubmission('tab', { id: ids[0]!, state: 'read', uuid: 'first', committed: true })
+      receiveSubmission('tab', {
+        id: ids[0]!,
+        state: 'read',
+        uuid: 'first',
+        committed: true,
+      })
       expect(pending()).toEqual([ids[1]])
       entries.push(row('second', 12))
       expect(pending()).toEqual([])
-      receiveSubmission('tab', { id: ids[1]!, state: 'read', uuid: 'second', committed: true })
+      receiveSubmission('tab', {
+        id: ids[1]!,
+        state: 'read',
+        uuid: 'second',
+        committed: true,
+      })
       entries.length = 0
       expect(pending()).toEqual([])
     } finally {
@@ -692,15 +741,25 @@ describe('stale pending receipts settle from the transcript', () => {
   const t0 = Date.parse('2026-11-10T10:00:00Z')
 
   it.each(['receipt', 'transcript'])('removes a confirmed fallback regardless of which arrived first: %s', (first) => {
-    const id = optimisticSubmission('tab', 'repeat', { text: 'repeat', attachments: [] })
+    const id = optimisticSubmission('tab', 'repeat', {
+      text: 'repeat',
+      attachments: [],
+    })
     const receipt = {
-      id, uuid: 'confirmed', state: 'fallback' as const,
+      id,
+      uuid: 'confirmed',
+      state: 'fallback' as const,
       fallbackQueue: { afterOrd: 0, enqueuedAt: t0 },
     }
     if (first === 'transcript') append(user('confirmed', 'repeat', { _ord: 1 }))
     receiveSubmission('tab', receipt)
     if (first === 'receipt') {
-      expect(localQueue.peek().get('tab')?.map(item => item.id)).toEqual([id])
+      expect(
+        localQueue
+          .peek()
+          .get('tab')
+          ?.map((item) => item.id),
+      ).toEqual([id])
       append(user('confirmed', 'repeat', { _ord: 1 }))
     }
     const item = submissions.peek().get('tab')![0]!
@@ -711,11 +770,19 @@ describe('stale pending receipts settle from the transcript', () => {
 
   it('releases the attachment draft on transcript confirmation and ignores a late refusal', () => {
     storage.removeItem('input-draft:tab')
-    const draft = { text: 'receipt after reconnect', attachments: [{ path: '/workspace/image.png', name: 'image.png', ext: 'png' }] }
+    const draft = {
+      text: 'receipt after reconnect',
+      attachments: [{ path: '/workspace/image.png', name: 'image.png', ext: 'png' }],
+    }
     const id = optimisticSubmission('tab', draft.text, draft)
     receiveSubmission('tab', { id, state: 'uncertain', createdAt: t0 })
     expect(submissions.peek().get('tab')![0]!.draft).toEqual(draft)
-    append(user('confirmed', draft.text, { _ord: 1, timestamp: new Date(t0 + 500).toISOString() }))
+    append(
+      user('confirmed', draft.text, {
+        _ord: 1,
+        timestamp: new Date(t0 + 500).toISOString(),
+      }),
+    )
     expect(submissions.peek().get('tab')![0]!.committed).toBe(true)
     expect(submissions.peek().get('tab')![0]!.draft).toBeUndefined()
     const late = { id, state: 'cancelled' as const, rejected: true }
@@ -728,7 +795,11 @@ describe('stale pending receipts settle from the transcript', () => {
   it('checks the newest transcript row first when a UUID arrives late', () => {
     const id = optimisticSubmission('tab', 'recent')
     const old = user('old', 'old')
-    Object.defineProperty(old, 'uuid', { get() { throw new Error('visited older row') } })
+    Object.defineProperty(old, 'uuid', {
+      get() {
+        throw new Error('visited older row')
+      },
+    })
     jsonlEntriesByTab.value = new Map([['tab', [old, user('recent', 'recent')]]])
     receiveSubmission('tab', { id, state: 'read', uuid: 'recent' })
     expect(submissions.peek().get('tab')![0]!.committed).toBe(true)
@@ -736,11 +807,25 @@ describe('stale pending receipts settle from the transcript', () => {
 
   it('leaves an identical replay row claimed by the host out of a second receipt', () => {
     const queue = { afterOrd: 0, enqueuedAt: t0 }
-    receiveSubmission('tab', { id: 'one', state: 'fallback', text: 'again', fallbackQueue: { ...queue, consumed: true } })
-    receiveSubmission('tab', { id: 'two', state: 'uncertain', text: 'again', fallbackQueue: queue })
+    receiveSubmission('tab', {
+      id: 'one',
+      state: 'fallback',
+      text: 'again',
+      fallbackQueue: { ...queue, consumed: true },
+    })
+    receiveSubmission('tab', {
+      id: 'two',
+      state: 'uncertain',
+      text: 'again',
+      fallbackQueue: queue,
+    })
     append(user('first', 'again', { _ord: 1 }))
     expect(pending()).toEqual(['two'])
-    receiveSubmission('tab', { id: 'two', state: 'uncertain', committed: true })
+    receiveSubmission('tab', {
+      id: 'two',
+      state: 'uncertain',
+      committed: true,
+    })
     expect(pending()).toEqual([])
   })
 
@@ -820,8 +905,18 @@ describe('stale pending receipts settle from the transcript', () => {
 
   it('uses submission order when only the later identical receipt has a server time', () => {
     receiveSubmission('tab', { id: 'first', text: 'same', state: 'uncertain' })
-    receiveSubmission('tab', { id: 'second', text: 'same', state: 'uncertain', createdAt: t0 })
-    append(user('stored', 'same', { _ord: 1, timestamp: new Date(t0).toISOString() }))
+    receiveSubmission('tab', {
+      id: 'second',
+      text: 'same',
+      state: 'uncertain',
+      createdAt: t0,
+    })
+    append(
+      user('stored', 'same', {
+        _ord: 1,
+        timestamp: new Date(t0).toISOString(),
+      }),
+    )
     expect(pending()).toEqual(['second'])
   })
 
@@ -865,4 +960,18 @@ it('shows an addressed action rejection without reviving a completed submission'
       warning: rejection.warning,
     }),
   ])
+})
+
+it('replaces queue actions on every receipt and never retains stale Send now capability', () => {
+  const receipt = {
+    id: 'capabilities',
+    text: 'clarification',
+    state: 'queued' as const,
+  }
+  receiveSubmission('tab', { ...receipt, actions: ['cancel', 'push'] })
+  expect(submissions.value.get('tab')![0].actions).toEqual(['cancel', 'push'])
+  receiveSubmission('tab', { ...receipt, actions: ['cancel'] })
+  expect(submissions.value.get('tab')![0].actions).toEqual(['cancel'])
+  receiveSubmission('tab', receipt)
+  expect(submissions.value.get('tab')![0].actions).toEqual([])
 })
