@@ -9794,7 +9794,7 @@ ${decodeTail(tail3)}
   }
 });
 
-// src/main/mcp/tools/shell-foreground.ts
+// ../packages/host/main/mcp/tools/shell-foreground.ts
 function normalizeOutput(text4) {
   return text4.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
 }
@@ -9935,7 +9935,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
 }
 var import_node_child_process5, import_node_string_decoder2, TERMINATION_GRACE_MS, EXIT_PIPE_IDLE_MS, TREE_KILL_CEILING_MS;
 var init_shell_foreground = __esm({
-  "src/main/mcp/tools/shell-foreground.ts"() {
+  "../packages/host/main/mcp/tools/shell-foreground.ts"() {
     "use strict";
     import_node_child_process5 = require("node:child_process");
     import_node_string_decoder2 = require("node:string_decoder");
@@ -10045,7 +10045,7 @@ var init_shell_stop = __esm({
   }
 });
 
-// src/main/mcp/tools/shell.ts
+// ../packages/host/main/mcp/tools/shell.ts
 async function shellEnv() {
   const binDirs = await listEnabledPluginBinDirs();
   return {
@@ -10384,7 +10384,7 @@ async function stopBackgroundShellForOwner(tabId, owner2, id) {
 }
 var import_node_path18, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, shellChangeListeners, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, finished, appendOutput, lateClose, expiredTask, BG_OUTPUT_CAP;
 var init_shell = __esm({
-  "src/main/mcp/tools/shell.ts"() {
+  "../packages/host/main/mcp/tools/shell.ts"() {
     "use strict";
     init_commands();
     init_shell_limits();
@@ -13622,7 +13622,7 @@ var init_file_mutation = __esm({
   }
 });
 
-// src/main/mcp/tools/notebook.ts
+// ../packages/host/main/mcp/tools/notebook.ts
 async function notebookStat(file) {
   const stat2 = await import_promises7.default.stat(file);
   if (!stat2.isFile()) throw new Error("Not a file: " + file);
@@ -13780,7 +13780,7 @@ async function notebookEdit(input, context3) {
 }
 var import_promises7, import_node_buffer2, import_node_crypto10;
 var init_notebook = __esm({
-  "src/main/mcp/tools/notebook.ts"() {
+  "../packages/host/main/mcp/tools/notebook.ts"() {
     "use strict";
     import_promises7 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
@@ -20946,7 +20946,7 @@ var init_grep_links = __esm({
   }
 });
 
-// src/main/mcp/tools/grep-ripgrep.ts
+// ../packages/host/main/mcp/tools/grep-ripgrep.ts
 async function rgBinary() {
   const rg = await ripgrepPath();
   if (!rg) throw Object.assign(new Error("ripgrep not found"), { code: "ENOENT" });
@@ -21060,7 +21060,7 @@ async function spawnRipgrep(args, timeoutMs, { signal, onProgress } = {}, single
 }
 var import_node_string_decoder3, import_node_child_process9, MAX_DIAGNOSTIC_BYTES;
 var init_grep_ripgrep = __esm({
-  "src/main/mcp/tools/grep-ripgrep.ts"() {
+  "../packages/host/main/mcp/tools/grep-ripgrep.ts"() {
     "use strict";
     init_search_progress();
     import_node_string_decoder3 = require("node:string_decoder");
@@ -21072,7 +21072,7 @@ var init_grep_ripgrep = __esm({
   }
 });
 
-// src/main/mcp/tools/grep-records.ts
+// ../packages/host/main/mcp/tools/grep-records.ts
 function* records(stdout, partial) {
   for (let start = 0; start < stdout.length; ) {
     const lf = stdout.indexOf("\n", start);
@@ -21108,7 +21108,7 @@ async function grepPage(stdout, partial, options, signal) {
 }
 var import_promises12;
 var init_grep_records = __esm({
-  "src/main/mcp/tools/grep-records.ts"() {
+  "../packages/host/main/mcp/tools/grep-records.ts"() {
     "use strict";
     import_promises12 = require("node:timers/promises");
     init_file_order();
@@ -21869,7 +21869,7 @@ var init_grep_fallback_walk = __esm({
   }
 });
 
-// src/main/mcp/tools/grep-tool.ts
+// ../packages/host/main/mcp/tools/grep-tool.ts
 function grepOptions(input, cwd) {
   const problem = pathError(input.path, "path") ?? rangeError(input, GREP_RANGES);
   if (problem) return problem;
@@ -22089,7 +22089,7 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 }
 var import_node_fs34, import_promises15, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
 var init_grep_tool = __esm({
-  "src/main/mcp/tools/grep-tool.ts"() {
+  "../packages/host/main/mcp/tools/grep-tool.ts"() {
     "use strict";
     init_file_tool_contract();
     import_node_fs34 = __toESM(require("node:fs"), 1);
@@ -22115,7 +22115,7 @@ var init_grep_tool = __esm({
   }
 });
 
-// src/main/mcp/tools/file-system.ts
+// ../packages/host/main/mcp/tools/file-system.ts
 function readStat(file) {
   const existing = queuedStats.get(file);
   if (existing) return existing;
@@ -22283,7 +22283,7 @@ async function globSearch(input, context3) {
 }
 var import_promises16, import_node_path40, queuedStats, GLOB_SHOWN;
 var init_file_system = __esm({
-  "src/main/mcp/tools/file-system.ts"() {
+  "../packages/host/main/mcp/tools/file-system.ts"() {
     "use strict";
     init_file_tool_contract();
     import_promises16 = __toESM(require("node:fs/promises"), 1);
@@ -39984,7 +39984,7 @@ var init_web = __esm({
   }
 });
 
-// src/main/mcp/tools/git.ts
+// ../packages/host/main/mcp/tools/git.ts
 async function runGitLocal(args, cwd, timeout = 3e4) {
   const env4 = { ...process.env };
   for (const key2 of Object.keys(env4)) {
@@ -40090,7 +40090,7 @@ Based on: HEAD`
 }
 var import_node_util, import_node_child_process10, import_node_path41, import_promises19, import_node_crypto11, git, validName;
 var init_git = __esm({
-  "src/main/mcp/tools/git.ts"() {
+  "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
     import_node_util = require("node:util");
     import_node_child_process10 = require("node:child_process");
@@ -40113,7 +40113,7 @@ var init_plan_approval = __esm({
   }
 });
 
-// src/main/mcp/tools/ui-tools.ts
+// ../packages/host/main/mcp/tools/ui-tools.ts
 function planApprovalFor(current2) {
   const connection = current2();
   const before = connection?.getPermissionSelection()?.beforePlan;
@@ -40286,7 +40286,7 @@ Remain in plan mode and revise the plan.`);
 }
 var import_crypto2, pendingQuestions, mainWindow2, activeTab, captureApproval, enterPlan, STOPPED;
 var init_ui_tools = __esm({
-  "src/main/mcp/tools/ui-tools.ts"() {
+  "../packages/host/main/mcp/tools/ui-tools.ts"() {
     "use strict";
     init_host_compat();
     init_tool_result();
@@ -40298,7 +40298,7 @@ var init_ui_tools = __esm({
   }
 });
 
-// src/main/mcp/tools/notifications.ts
+// ../packages/host/main/mcp/tools/notifications.ts
 async function pushNotification(input, context3) {
   const message = typeof input.message === "string" ? input.message : "";
   if (!message) {
@@ -40357,7 +40357,7 @@ async function todoList(_input, context3) {
   return textResult(context3.todos.json ?? "No todos.");
 }
 var init_notifications = __esm({
-  "src/main/mcp/tools/notifications.ts"() {
+  "../packages/host/main/mcp/tools/notifications.ts"() {
     "use strict";
     init_toast_window();
     init_tool_result();
@@ -40365,7 +40365,7 @@ var init_notifications = __esm({
   }
 });
 
-// src/main/mcp/tools/widget.ts
+// ../packages/host/main/mcp/tools/widget.ts
 async function showWidget(input) {
   const html = typeof input.html === "string" ? input.html : "";
   if (!html.trim()) {
@@ -40374,20 +40374,20 @@ async function showWidget(input) {
   return textResult("Widget rendered inline in the chat.");
 }
 var init_widget = __esm({
-  "src/main/mcp/tools/widget.ts"() {
+  "../packages/host/main/mcp/tools/widget.ts"() {
     "use strict";
     init_tool_result();
   }
 });
 
-// src/main/mcp/tools/preview.ts
+// ../packages/host/main/mcp/tools/preview.ts
 async function run(operation, input) {
   const result = await import_vscode.commands.executeCommand(`kaminBridge.preview.${operation}`, input);
   return textResult(JSON.stringify(result ?? { mounted: false }));
 }
 var import_vscode, previewMount, previewUpdate, previewUnmount;
 var init_preview = __esm({
-  "src/main/mcp/tools/preview.ts"() {
+  "../packages/host/main/mcp/tools/preview.ts"() {
     "use strict";
     import_vscode = require("vscode");
     init_tool_result();
@@ -40495,7 +40495,7 @@ var init_skill_metadata = __esm({
   }
 });
 
-// src/main/mcp/tools/workspace-skills.ts
+// ../packages/host/main/mcp/tools/workspace-skills.ts
 function contained(root, target) {
   const rel = import_node_path42.default.relative(root, target);
   return !import_node_path42.default.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + import_node_path42.default.sep);
@@ -40661,7 +40661,7 @@ async function listWorkspaceSkills(input, context3) {
 }
 var import_promises22, import_node_path42, import_node_os11, import_yaml2, MAX_DEPTH3, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
-  "src/main/mcp/tools/workspace-skills.ts"() {
+  "../packages/host/main/mcp/tools/workspace-skills.ts"() {
     "use strict";
     import_promises22 = __toESM(require("node:fs/promises"), 1);
     import_node_path42 = __toESM(require("node:path"), 1);
@@ -40679,7 +40679,7 @@ var init_workspace_skills = __esm({
   }
 });
 
-// src/main/mcp/tools/search-tools.ts
+// ../packages/host/main/mcp/tools/search-tools.ts
 async function toolSearch(input, context3) {
   const { query: raw = "", max_results: limit = 5 } = input;
   if (typeof raw !== "string") return errorResult("query must be a string");
@@ -40697,7 +40697,7 @@ ${tools.join(", ")}`);
 ${matches.join("\n")}`);
 }
 var init_search_tools = __esm({
-  "src/main/mcp/tools/search-tools.ts"() {
+  "../packages/host/main/mcp/tools/search-tools.ts"() {
     "use strict";
     init_tool_registry();
     init_tool_result();
@@ -41513,7 +41513,7 @@ var init_plugin_lsp = __esm({
   }
 });
 
-// src/main/mcp/tools/lsp.ts
+// ../packages/host/main/mcp/tools/lsp.ts
 function requireAbsolutePath(input, key2 = "file") {
   const raw = input[key2];
   if (typeof raw !== "string" || !raw) return null;
@@ -41693,7 +41693,7 @@ async function lspReferences(input, context3) {
 }
 var import_path6, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
-  "src/main/mcp/tools/lsp.ts"() {
+  "../packages/host/main/mcp/tools/lsp.ts"() {
     "use strict";
     import_path6 = __toESM(require("path"), 1);
     vscode3 = __toESM(require("vscode"), 1);
@@ -41704,7 +41704,7 @@ var init_lsp = __esm({
   }
 });
 
-// src/main/mcp/tool-registry.ts
+// ../packages/host/main/mcp/tool-registry.ts
 var tool_registry_exports = {};
 __export(tool_registry_exports, {
   getRegisteredTools: () => getRegisteredTools,
@@ -41715,7 +41715,7 @@ function getRegisteredTools() {
 }
 var toolRegistry;
 var init_tool_registry = __esm({
-  "src/main/mcp/tool-registry.ts"() {
+  "../packages/host/main/mcp/tool-registry.ts"() {
     "use strict";
     init_file_system();
     init_shell();
@@ -41815,7 +41815,7 @@ var init_elicitation_callers = __esm({
   }
 });
 
-// src/main/mcp/executor.ts
+// ../packages/host/main/mcp/executor.ts
 var executor_exports = {};
 __export(executor_exports, {
   executeTool: () => executeTool,
@@ -41862,7 +41862,7 @@ async function executeTool(toolName, input, context3) {
 }
 var externalManager;
 var init_executor = __esm({
-  "src/main/mcp/executor.ts"() {
+  "../packages/host/main/mcp/executor.ts"() {
     "use strict";
     init_client_tools();
     init_tool_registry();
@@ -49166,11 +49166,11 @@ function questionKey(channel, tabId, requestId) {
 // src/bridge-host.ts
 init_host_compat();
 
-// src/main/tab-manager.ts
+// ../packages/host/main/tab-manager.ts
 var import_path7 = __toESM(require("path"), 1);
 var import_crypto3 = require("crypto");
 
-// src/main/ws/kaminide-tab.ts
+// ../packages/host/main/ws/kaminide-tab.ts
 init_host_compat();
 
 // ../packages/contracts/model-id.ts
@@ -58303,7 +58303,7 @@ var PermissionManager = class {
   }
 };
 
-// src/main/ws/kaminide-tab.ts
+// ../packages/host/main/ws/kaminide-tab.ts
 init_shell();
 init_toast_window();
 
@@ -58680,13 +58680,13 @@ async function refreshComponents(serverUrl, token, cwd) {
   }
 }
 
-// src/main/ws/kaminide-tab.ts
+// ../packages/host/main/ws/kaminide-tab.ts
 init_working_directory();
 
 // ../packages/host/shared/commands.ts
 init_commands();
 
-// src/main/ws/client-commands.ts
+// ../packages/host/main/ws/client-commands.ts
 init_shell();
 var ClientCommands = class extends TabCommands {
   constructor(tabId, publish2, ask = () => {
@@ -58754,7 +58754,7 @@ var HostToolCatalog = class {
   }
 };
 
-// src/main/ws/host-tools.ts
+// ../packages/host/main/ws/host-tools.ts
 init_shell_output_tail();
 init_user_deny_rules();
 var hostTools = {
@@ -58819,7 +58819,7 @@ function relayToTab(tabId, question, signal) {
   return relays.relay(tabId, question, signal);
 }
 
-// src/main/ws/kaminide-tab.ts
+// ../packages/host/main/ws/kaminide-tab.ts
 var parsedGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
 var GENERATION = Number.isSafeInteger(parsedGeneration) && parsedGeneration >= 0 ? parsedGeneration : 0;
 async function runHook(msg, cwd, tabId) {
@@ -58873,10 +58873,10 @@ var ConnectionManager = class extends SessionTab {
   }
 };
 
-// src/main/tab-manager.ts
+// ../packages/host/main/tab-manager.ts
 init_owned_notices();
 
-// src/main/resume-identity.ts
+// ../packages/host/main/resume-identity.ts
 var resumes = /* @__PURE__ */ new WeakMap();
 function rememberResume(tab, requested) {
   resumes.set(tab, { requested });
@@ -58913,7 +58913,7 @@ function sessionSettings(current2, report) {
   };
 }
 
-// src/main/tab-manager.ts
+// ../packages/host/main/tab-manager.ts
 var TabManager = class {
   /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
   hooks = new TabHooks();
@@ -59677,7 +59677,7 @@ var ConfigStore = class {
   }
 };
 
-// src/main/ipc/sessions.ts
+// ../packages/host/main/ipc/sessions.ts
 init_host_compat();
 var import_fs8 = __toESM(require("fs"), 1);
 
@@ -59725,7 +59725,7 @@ async function deleteConversationWithTabs(server, conversationId, tabs, ownerId)
   return result;
 }
 
-// src/main/ipc/sessions.ts
+// ../packages/host/main/ipc/sessions.ts
 init_session_activation();
 
 // ../packages/host/displayed-tab.ts
@@ -59851,7 +59851,7 @@ function loadTabsState(token) {
   return parsed.tabs;
 }
 
-// src/main/ipc/sessions.ts
+// ../packages/host/main/ipc/sessions.ts
 function tabConfigProblem(config) {
   if (!config || typeof config !== "object") return "a connection config is required";
   const { serverUrl, token } = config;
@@ -60191,7 +60191,7 @@ function registerSessionsIPC(ctx) {
   });
 }
 
-// src/main/ipc/config.ts
+// ../packages/host/main/ipc/config.ts
 init_host_compat();
 var import_os5 = __toESM(require("os"), 1);
 init_toast_window();
@@ -62064,7 +62064,7 @@ var ViewFrames = class {
   }
 };
 
-// src/catch-up.ts
+// ../packages/host/catch-up.ts
 function receiptChat(frame) {
   const receipt = frame.args[1];
   return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
@@ -62172,7 +62172,7 @@ function projectForChat(rows) {
 // src/bridge-host.ts
 init_bridge_state();
 
-// src/main/ipc/skills-agents.ts
+// ../packages/host/main/ipc/skills-agents.ts
 init_host_compat();
 var import_path11 = __toESM(require("path"), 1);
 
@@ -62195,7 +62195,7 @@ async function readCatalogText(file) {
   }
 }
 
-// src/main/ipc/skills-agents.ts
+// ../packages/host/main/ipc/skills-agents.ts
 var import_fs10 = __toESM(require("fs"), 1);
 var import_os6 = __toESM(require("os"), 1);
 init_plugin_helpers();
@@ -62272,7 +62272,7 @@ function deleteSkillFile(roots, skillPath) {
   throw new Error("Only project or user skills can be deleted");
 }
 
-// src/main/ipc/skills-agents.ts
+// ../packages/host/main/ipc/skills-agents.ts
 var skillsCache;
 function invalidateSkillsCache() {
   skillsCache = void 0;
@@ -64061,7 +64061,7 @@ function registerLogsIPC(win) {
   return installConsoleCapture(win);
 }
 
-// src/main/ipc/mcp.ts
+// ../packages/host/main/ipc/mcp.ts
 init_host_compat();
 
 // ../packages/host/main/mcp/registry.ts
@@ -64147,7 +64147,7 @@ async function listMcpRegistry(fetchPage = fetch) {
   }
 }
 
-// src/main/ipc/mcp.ts
+// ../packages/host/main/ipc/mcp.ts
 function registerMcpIPC(ctx) {
   const mgr = () => ctx.getMcpServerManager();
   ipcMain.handle("mcp:get-servers", () => {
@@ -65258,7 +65258,7 @@ function registerSourceHandlers(reloadMcp) {
   });
 }
 
-// src/main/ipc/plugins.ts
+// ../packages/host/main/ipc/plugins.ts
 function registerPluginsIPC(ctx = {}) {
   async function reloadRuntime() {
     invalidateSkillsCache();
@@ -65768,7 +65768,7 @@ function publishedPrompt(servers, name) {
   }
 }
 
-// src/main/mcp/manager.ts
+// ../packages/host/main/mcp/manager.ts
 var import_crypto11 = require("crypto");
 var import_path35 = __toESM(require("path"), 1);
 var import_os22 = __toESM(require("os"), 1);
@@ -67798,7 +67798,7 @@ function clearTestLog(window8, state, id) {
   }
 }
 
-// src/main/mcp/manager.ts
+// ../packages/host/main/mcp/manager.ts
 init_tool_result();
 var MAX_RECONNECT_ATTEMPTS = 10;
 function mcpConnectionFingerprint(c) {
@@ -68801,7 +68801,7 @@ init_executor();
 init_host_compat();
 init_emit_bridge_event();
 
-// src/core-ipc.ts
+// ../packages/host/core-ipc.ts
 var vscode4 = __toESM(require("vscode"), 1);
 init_human_window();
 var import_fs33 = __toESM(require("fs"), 1);
@@ -68916,7 +68916,7 @@ function folderReceiver(storage) {
   };
 }
 
-// src/core-ipc.ts
+// ../packages/host/core-ipc.ts
 var import_node_crypto24 = require("node:crypto");
 
 // ../packages/contracts/attachment-formats.ts
@@ -69144,7 +69144,7 @@ async function transcribeAudio(config, base64, mimeType) {
   }
 }
 
-// src/core-ipc.ts
+// ../packages/host/core-ipc.ts
 init_host_compat();
 
 // ../packages/host/workspace-location.ts
@@ -69193,7 +69193,7 @@ async function workspaceLocation(root, destination) {
   return target ? { ...location, path: target } : null;
 }
 
-// src/main/tree-enrichment.ts
+// ../packages/host/main/tree-enrichment.ts
 function enrichTreeWithTabs(tree, tabManager) {
   const sessionMap = tabManager.getSessionTabMap();
   const mappedTabIds = /* @__PURE__ */ new Set();
@@ -69238,7 +69238,7 @@ function enrichTreeWithTabs(tree, tabManager) {
   return enriched;
 }
 
-// src/core-ipc.ts
+// ../packages/host/core-ipc.ts
 init_toast_window();
 function registerCoreIpc(context3, configStore, tabs) {
   ipcMain.handle("get-version", () => String(context3.extension.packageJSON.version ?? ""));
@@ -69427,7 +69427,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
   };
 }
 
-// src/main/ipc/sync.ts
+// ../packages/host/main/ipc/sync.ts
 init_host_compat();
 
 // ../packages/host/main/sync/force-sync.ts
@@ -69489,7 +69489,7 @@ async function setHomeSync(patch) {
   return homeSyncView(error);
 }
 
-// src/main/ipc/sync.ts
+// ../packages/host/main/ipc/sync.ts
 function registerSyncIPC(ctx) {
   bindHomeSync(ctx);
   ipcMain.handle("sync:force", () => forceSync(ctx));
