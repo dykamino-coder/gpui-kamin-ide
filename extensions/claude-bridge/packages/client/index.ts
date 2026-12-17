@@ -7,7 +7,7 @@
 
 /** Version of this API contract. Additive changes keep it; removing or renaming
  *  an export, or changing a documented result or error, raises it. */
-export const CLIENT_API_VERSION = 5
+export const CLIENT_API_VERSION = 6
 
 // A chat on a Bridge server, for any shell.
 export { BridgeSession } from './session/bridge-session.js'

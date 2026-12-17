@@ -25,7 +25,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { warnLog } from '../logging'
 import {
   HANDOFF_BUDGET_BYTES,
@@ -36,7 +36,9 @@ import {
   type Handoff,
   type HandoffSource,
 } from './handoff'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.engine.transcript-digest')
 export const DIGEST_SUFFIX = '.idx'
 const VERSION = 2
 /** Line index stride (one offset per STRIDE lines). */
@@ -47,7 +49,6 @@ const READ_CHUNK = 1024 * 1024
 const REQUEST_CHARS = 200
 const CACHE_LIMIT = 32
 const APPEND_DELAY_MS = 1_000
-
 export interface Pointer {
   /** Line number in the log (the index every chat tool uses). */
   line: number
@@ -78,7 +79,6 @@ export interface PeriodCount {
   line: number
   offset: number
 }
-
 type Rec =
   | { k: 'h'; v: number; budget: number; stride: number }
   | { k: 'l'; n: number; o: number }

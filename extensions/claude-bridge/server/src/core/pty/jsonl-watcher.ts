@@ -19,7 +19,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import type { HistoryRequest } from '../types/history'
-import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { SubagentFiles } from './subagent-files'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { replacedTranscript, transcriptStat, type TranscriptStat } from './subagent-revision'
@@ -46,22 +46,19 @@ import {
   type Tagged,
 } from './jsonl-replay'
 import { debugLog } from '../logging'
+import { watchActivity, type ActivityWatch } from '../utils/file-activity'
+import { ActivityGroup } from '../utils/activity-group'
 import { projectsDir, slugDirOf } from '../conversation/native-paths'
 import { noteAppended } from '../engine/transcript-digest'
 import { bornBefore, parseJsonlLine } from './jsonl-line'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.jsonl-watcher')
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
 const PROJECTS_DIR = projectsDir()
-const DISCOVERY_POLL_MS = 1000
-const DISCOVERY_TIMEOUT_MS = 300_000 // 5 min — then slow-poll instead of error
-const TAIL_POLL_MS = 200
-// Safety-net poll cadence WHEN fs.watch is live — it's pure backup for the rare
-// FS that drops inotify events, so it can be slow. (Without fs.watch we fall to
-// the aggressive TAIL_POLL_MS for streaming responsiveness.)
-const WATCH_SAFETY_POLL_MS = 10_000
+const DISCOVERY_TIMEOUT_MS = 300_000 // 5 min — repeat the empty-history status
 /** Longest delay of a live segment-count update (see announceIndexSoon). */
 const INDEX_ANNOUNCE_MS = 500
 // Live tail: complete records read per pass (a longer single record is read
@@ -87,7 +84,6 @@ const SUBAGENT_RETIRE_MS = 5 * 60_000
 // Bound retired-file stats to once per minute per path, rather than every 4s
 // scan across hundreds of open sessions. A resumed subagent may wait up to 60s.
 const RETIRED_SUBAGENT_CHECK_MS = 60_000
-
 interface RetiredSubagent {
   offset: number
   stat: TranscriptStat
@@ -154,10 +150,11 @@ export class JsonlWatcher {
    *  consumers (read receipts) do not stall while no client is attached. A
    *  retried or split delivery repeats records here. */
   onEntries?: (entries: readonly JsonlEntry[]) => void
+  onRead?: () => void
 
-  private discoveryTimer: ReturnType<typeof setInterval> | null = null
+  private discoveryTimer: ActivityWatch | null = null
   private discoveryTimeout: ReturnType<typeof setTimeout> | null = null
-  private tailTimer: ReturnType<typeof setInterval> | null = null
+  private tailTimer: ActivityWatch | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   /** Optional native fs.watch handle — used when available to avoid polling. */
   private tailWatcher: fs.FSWatcher | null = null
@@ -206,7 +203,7 @@ export class JsonlWatcher {
   private readonly subagentScans = new OwedRun(() => this.scanSubagentsOnce())
   // A file switch invalidates discoveries as well as already running readers.
   private subagentGeneration = 0
-  private subagentScanTimer: ReturnType<typeof setInterval> | null = null
+  private subagentScanTimer = new ActivityGroup(() => this.scanSubagents())
   private loggedScanSkip = false
 
   /**
@@ -302,6 +299,7 @@ export class JsonlWatcher {
 
   private async scanSubagentFiles(live: () => boolean, send: SubagentSender): Promise<void> {
     const dirs = this.childDirsOf?.() ?? [this.childDir()] // paged readers learn of every child here
+    this.subagentScanTimer.sync(dirs)
     if (this.history?.mode === 'paged' && (await this.children.scan(dirs, live))) this.announceIndexSoon()
     if (this.history?.mode === 'paged' && !this.activeSubagentId) return
     // Retire watchers for subagents that finished (JSONL is append-only +
@@ -435,15 +433,10 @@ export class JsonlWatcher {
     }
   }
 
-  /** Start periodic scanning of subagents directory */
+  /** Observe child journal creation and writes. */
   private startSubagentScanning(): void {
     if (!this.sendSubagentEntries) return
-    // Scan immediately, then every 4s (also retires idle watchers each pass).
     void this.scanSubagents()
-    this.subagentScanTimer = setInterval(() => {
-      if (this.stopped) return
-      void this.scanSubagents()
-    }, 4000)
   }
 
   /** `subagents/` beside the transcript, where every engine's child journals live. */
@@ -569,7 +562,7 @@ export class JsonlWatcher {
     this.tail = null
     this.cancelReplay() // cancel any in-flight replay, including its reads
     if (this.discoveryTimer) {
-      clearInterval(this.discoveryTimer)
+      this.discoveryTimer.clear()
       this.discoveryTimer = null
     }
     if (this.discoveryTimeout) {
@@ -577,7 +570,7 @@ export class JsonlWatcher {
       this.discoveryTimeout = null
     }
     if (this.tailTimer) {
-      clearInterval(this.tailTimer)
+      this.tailTimer.clear()
       this.tailTimer = null
     }
     if (this.tailRetryTimer) {
@@ -596,10 +589,7 @@ export class JsonlWatcher {
       this.compactionSub = null
     }
     // Stop subagent scanning
-    if (this.subagentScanTimer) {
-      clearInterval(this.subagentScanTimer)
-      this.subagentScanTimer = null
-    }
+    this.subagentScanTimer.clear()
     // Stop all subagent watchers
     this.stopSubagentWatchers()
   }
@@ -609,61 +599,56 @@ export class JsonlWatcher {
   // -------------------------------------------------------------------------
 
   private startDiscovery(): void {
-    let discovering = false
     let announcedNothingToReplay = false
-    const tick = async (): Promise<void> => {
-      if (this.stopped || discovering) return
-      discovering = true
-      try {
-        const found = await this.scanForJsonl()
-        this.timing('discovery.tick', found ? 'FOUND' : 'no-file')
-        if (found && !this.stopped) {
-          if (this.discoveryTimer) {
-            clearInterval(this.discoveryTimer)
-            this.discoveryTimer = null
-          }
-          if (this.discoveryTimeout) {
-            clearTimeout(this.discoveryTimeout)
-            this.discoveryTimeout = null
-          }
-          this.filePath = found
-          this.startTailing()
-        } else if (!this.stopped && !announcedNothingToReplay) {
-          // No transcript yet — the case for EVERY brand-new chat, since the CLI
-          // writes its JSONL only once the first turn happens. `replayComplete`
-          // is the client's sole "the chat is loaded" signal (it binds the tab,
-          // drops the load-cover and enables the composer), so staying quiet
-          // parked every new chat under the cover for the client's full 20s
-          // give-up watchdog. There is nothing to replay, which is an ANSWER.
-          // Discovery keeps polling; when the file appears the normal replay
-          // sends the entries and its own replayComplete.
-          announcedNothingToReplay = true
-          this.sendStatus({ status: 'searching', replayComplete: true })
+    const discovery = new OwedRun(async () => {
+      if (this.stopped || this.filePath) return false
+      const found = await this.scanForJsonl()
+      this.timing('discovery.tick', found ? 'FOUND' : 'no-file')
+      if (found && !this.stopped) {
+        if (this.discoveryTimer) {
+          this.discoveryTimer.clear()
+          this.discoveryTimer = null
         }
-      } finally {
-        discovering = false
+        if (this.discoveryTimeout) {
+          clearTimeout(this.discoveryTimeout)
+          this.discoveryTimeout = null
+        }
+        this.filePath = found
+        this.startTailing()
+      } else if (!this.stopped && !announcedNothingToReplay) {
+        // No transcript yet — the case for EVERY brand-new chat, since the CLI
+        // writes its JSONL only once the first turn happens. `replayComplete`
+        // is the client's sole "the chat is loaded" signal (it binds the tab,
+        // drops the load-cover and enables the composer), so staying quiet
+        // parked every new chat under the cover for the client's full 20s
+        // give-up watchdog. There is nothing to replay, which is an ANSWER.
+        // Discovery keeps listening; when the file appears the normal replay
+        // sends the entries and its own replayComplete.
+        announcedNothingToReplay = true
+        this.sendStatus({ status: 'searching', replayComplete: true })
       }
-    }
+      return false
+    })
+    // A write during an awaited scan still owes a scan begun after that write.
+    const tick = () => discovery.request()
 
     // Scan immediately: waiting a poll interval delayed every session's open by
     // that much, and delayed the "nothing to replay" answer above with it.
     this.discoveryPoke = () => void tick()
+    this.discoveryTimer = watchActivity(
+      this.fixedTranscript ? path.dirname(this.fixedTranscript) : (this.slugDir ?? PROJECTS_DIR),
+      this.discoveryPoke,
+      tick,
+    )
     void tick()
-    this.discoveryTimer = setInterval(() => {
-      void tick()
-    }, DISCOVERY_POLL_MS)
 
     this.discoveryTimeout = setTimeout(() => {
       if (this.stopped || this.filePath) return
-      if (this.discoveryTimer) clearInterval(this.discoveryTimer)
       // Still nothing to replay. The client caches the last lifecycle status and
       // re-sends it on every reveal; a bare `searching` here replaced the earlier
       // completion and turned the next reveal of this empty chat into a replay
       // that never completes.
       this.sendStatus({ status: 'searching', replayComplete: true })
-      this.discoveryTimer = setInterval(() => {
-        void tick()
-      }, 5000)
     }, DISCOVERY_TIMEOUT_MS)
   }
 
@@ -836,7 +821,7 @@ export class JsonlWatcher {
     this.stopSubagentWatchers()
     // Stop current polling + native watcher
     if (this.tailTimer) {
-      clearInterval(this.tailTimer)
+      this.tailTimer.clear()
       this.tailTimer = null
     }
     if (this.tailWatcher) {
@@ -1338,7 +1323,7 @@ export class JsonlWatcher {
     // the live stat counters. readInitialContent → startPolling re-arms the tail
     // from the fresh offset once it's known.
     if (this.tailTimer) {
-      clearInterval(this.tailTimer)
+      this.tailTimer.clear()
       this.tailTimer = null
     }
     if (this.tailWatcher) {
@@ -1412,7 +1397,7 @@ export class JsonlWatcher {
     this.cancelDebounce()
     // Clear previous timers/watchers if any (from switchToFile)
     if (this.tailTimer) {
-      clearInterval(this.tailTimer)
+      this.tailTimer.clear()
       this.tailTimer = null
     }
     if (this.tailWatcher) {
@@ -1423,14 +1408,7 @@ export class JsonlWatcher {
     }
     if (!this.filePath) return
 
-    const poll = (interval: number) => {
-      if (this.tailTimer) clearInterval(this.tailTimer)
-      this.tailTimer = setInterval(() => {
-        if (!this.stopped && !this.reading) void this.checkForNewContent()
-      }, interval)
-    }
-    // The first event sets the deadline. Restarting the timer on every write
-    // can starve a continuously growing transcript until the safety poll.
+    // Bound latency from the first event even during continuous writes.
     const schedule = () => {
       if (this.debounceTimer) return
       this.debounceTimer = setTimeout(() => {
@@ -1438,31 +1416,7 @@ export class JsonlWatcher {
         if (!this.stopped) void this.checkForNewContent()
       }, 20)
     }
-    try {
-      const source = fs.watch(this.filePath, { persistent: false }, (eventType) => {
-        if (this.stopped || this.tailWatcher !== source) return
-        if (eventType === 'rename') {
-          this.tail?.close()
-          fallback()
-        } else schedule()
-      })
-      this.tailWatcher = source
-      // A retired watcher can still report an error after a file switch.
-      const fallback = () => {
-        if (this.stopped || this.tailWatcher !== source) return
-        this.tailWatcher = null
-        try {
-          source.close()
-        } catch {}
-        poll(TAIL_POLL_MS)
-        schedule()
-      }
-      source.on('error', fallback)
-      poll(WATCH_SAFETY_POLL_MS)
-    } catch {
-      this.tailWatcher = null
-      poll(TAIL_POLL_MS)
-    }
+    this.tailTimer = watchActivity(path.dirname(this.filePath), schedule, () => this.checkForNewContent())
   }
 
   /** Start of the latest tail pass that found nothing past the delivered end. */
@@ -1576,6 +1530,7 @@ export class JsonlWatcher {
     } finally {
       if (live()) {
         this.reading = false
+        this.onRead?.()
         if (more || this.rescanRequested) {
           this.rescanRequested = false
           setImmediate(() => void this.checkForNewContent())
@@ -1633,8 +1588,6 @@ export class JsonlWatcher {
     else if (this.tailTimer) void this.checkForNewContent()
   }
 }
-
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Helpers

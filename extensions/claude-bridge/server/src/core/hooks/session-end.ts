@@ -6,6 +6,9 @@ import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
 import { flushHookNotices, queueSessionEndItem } from './hook-notices'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { matcherAccepts } from './tool-names'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.hooks.session-end')
 
 export type SessionEndOutcome = 'success' | 'error' | 'unacknowledged'
 interface Closing {

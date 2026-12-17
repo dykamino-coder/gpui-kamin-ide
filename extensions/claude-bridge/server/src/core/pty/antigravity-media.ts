@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mediaData } from '../conversation/media'
-import type { ContentBlock } from '../../shared/jsonl-types'
+import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 
 /** Native media are offloaded beneath this conversation, never arbitrary file URIs. */
 export function antigravityMedia(

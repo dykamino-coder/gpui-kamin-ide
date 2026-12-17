@@ -20,7 +20,7 @@ import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession, SessionConfig } from '../types/pty'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { hookNoticeEntries, flushHookNotices } from '../hooks/hook-notices'
 import { noteDisplayedMessages } from '../hooks/message-display'
@@ -215,6 +215,7 @@ function startJsonlWatcher(
   }
   // Read receipts: the server finds the stored prompt row itself.
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
+  jsonlWatcher.onRead = () => sessionCliControl(session)?.output()
   session.jsonlWatcher = jsonlWatcher
   jsonlWatcher.start(conversation ? undefined : hooks.fixedTranscript)
   // The Agents reader may have opened a subagent before this watcher existed.

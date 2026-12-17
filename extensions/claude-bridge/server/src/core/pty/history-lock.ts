@@ -7,6 +7,9 @@
 // append lands between its read and its replacement.
 
 import fsp from 'node:fs/promises'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearInterval, setInterval, setTimeout } = registeredTimers('core.pty.history-lock')
 
 export const HISTORY_LOCK_STALE_MS = 10_000
 const WAIT_MS = 5_000

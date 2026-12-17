@@ -2,7 +2,7 @@ import { WebSocketServer, WebSocket as WS } from 'ws'
 import type { Server as HttpServer } from 'http'
 import os from 'os'
 import { registerWsRoute } from './ws'
-import { eventBus } from '../events/bus'
+import { TerminalSessions } from './terminal-sessions'
 import { terminalEnv } from './terminal-env'
 import { launchEngineCommand } from '../engine/admin-commands'
 import type { EngineTerminalLaunch } from '../engine/admin-driver'
@@ -11,16 +11,12 @@ import { typeWhenReady } from './terminal-type-when-ready'
 import { OutputFlow } from './terminal-output-flow'
 import { terminalStop } from './terminal-stop'
 import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
+import { registeredTimers } from '../utils/registered-timers'
+import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
-
-// A disconnected terminal still counts until its process exits.
-const sessions = new Set<() => Promise<void>>()
-let shutdownGeneration = 0
-
-function broadcastSessionCount(): void {
-  eventBus.emit('terminal:sessions', { count: getTerminalSessionCount() })
-}
-
+const sessions = new TerminalSessions()
 /**
  * Attach a WebSocket server on `/ws/terminal` for interactive PTY sessions.
  * Codex sessions exclusively lease the shared account home until process exit.
@@ -29,15 +25,15 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
   const wss = new WebSocketServer({ noServer: true })
 
   registerWsRoute('/ws/terminal', wss)
-  const generation = shutdownGeneration
+  const generation = sessions.generation
 
   wss.on('connection', async (ws: WS, request) => {
-    if (generation !== shutdownGeneration) return ws.close()
+    if (generation !== sessions.generation) return ws.close()
     let pty: ReturnType<typeof import('node-pty').spawn>
     let pendingType: EngineTerminalLaunch['typeWhenReady']
     let release: (() => Promise<void>) | undefined
     let disconnected = false
-    const cancelled = () => disconnected || generation !== shutdownGeneration
+    const cancelled = () => disconnected || generation !== sessions.generation
     let onDisconnect: (() => void) | undefined
     function disconnectedOnce() {
       if (disconnected) return
@@ -90,6 +86,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     // The CLI waits while the page has not taken what was already sent.
     const flow = new OutputFlow({
       buffered: () => ws.bufferedAmount,
+      onWritable: (listener) => onSocketWritable(ws, listener),
       pause: () => pty.pause(),
       resume: () => {
         if (!exited && !disconnected) pty.resume()
@@ -105,7 +102,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       const data = outputBuffer
       outputBuffer = ''
       if (data && !disconnected && ws.readyState === WS.OPEN) {
-        ws.send(JSON.stringify({ type: 'output', data }))
+        ws.send(JSON.stringify({ type: 'output', data }), socketWriteCompleted(ws))
         flow.noteSent(data.length)
       }
     }
@@ -143,7 +140,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       autoType?.dispose()
       // kill() is asynchronous: keep the lease until the CLI actually exits.
       void releaseAccount()
-      if (sessions.delete(shutdown)) broadcastSessionCount()
+      if (sessions.delete(shutdown)) sessions.broadcast()
       // Flush the pending tail before the final exit frame.
       flushOutput()
       if (!disconnected && ws.readyState === WS.OPEN) {
@@ -233,7 +230,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     }
 
     sessions.add(shutdown)
-    broadcastSessionCount()
+    sessions.broadcast()
   })
 }
 
@@ -243,8 +240,5 @@ export function getTerminalSessionCount(): number {
 
 /** Stop every terminal; resolves once their PTYs' owners have ended (bounded). */
 export async function cleanupTerminal(): Promise<void> {
-  shutdownGeneration++
-  const ends = [...sessions].map((shutdown) => shutdown())
-  sessions.clear()
-  await Promise.all(ends)
+  await sessions.shutdown()
 }

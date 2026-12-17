@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { receiptCases, receiptTime } from '@kamin/bridge-submissions/fixtures'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
 import type { PtySession } from '../types/pty'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 vi.mock('./session-input-coordinator', () => ({
   getSessionInputSnapshot: () => ({ rawInputDirty: false, activeKind: null, queuedSubmissions: 0 }),

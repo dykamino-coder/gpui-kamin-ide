@@ -25,14 +25,14 @@ import type { HealthCheck } from './core'
 import { errorLog } from './core/logging'
 import { getSetting, injectProxyEnv } from './core/config/settings'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
+import { registeredTimers } from './core/utils/registered-timers'
 
+const { setTimeout } = registeredTimers('index')
 // --help
 if (args.help) {
   console.log(`
 ${SERVICE_NAME} v${VERSION}
-
 Usage: open-claude-bridge [options]
-
 Options:
   -p, --port <port>       Server port (default: 3456)
   -H, --host <host>       Server host (default: 127.0.0.1)

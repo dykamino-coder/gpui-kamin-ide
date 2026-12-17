@@ -10,6 +10,9 @@
 // computation.
 
 import { warnLog } from '../../logging'
+import { registeredTimers } from '../../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.revision-cache')
 
 export interface Revisioned<T> {
   revision: string

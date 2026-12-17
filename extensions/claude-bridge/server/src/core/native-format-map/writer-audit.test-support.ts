@@ -4,7 +4,7 @@
 // against the pinned managed-cli.json snapshot (no hardcoded schema maps).
 import type { Capture } from './model.js'
 import type { LogItem } from '../conversation/unified-log.js'
-import type { JsonlEntry } from '../../shared/jsonl-types.js'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { CodexItem } from '../pty/codex-continuation.js'
 export {
   auditAntigravityWrittenDb,

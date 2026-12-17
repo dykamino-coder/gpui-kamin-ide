@@ -10,7 +10,9 @@
 import { StringDecoder } from 'node:string_decoder'
 import type { Readable, Writable } from 'node:stream'
 import type { RequestId } from './protocol'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.jsonrpc')
 export class JsonRpcError extends Error {
   constructor(
     readonly code: number,
@@ -21,14 +23,12 @@ export class JsonRpcError extends Error {
     this.name = 'JsonRpcError'
   }
 }
-
 export class JsonRpcClosedError extends Error {
   constructor(reason?: string) {
     super(reason ? `JSON-RPC connection closed: ${reason}` : 'JSON-RPC connection closed')
     this.name = 'JsonRpcClosedError'
   }
 }
-
 export class JsonRpcTimeoutError extends Error {
   constructor(
     readonly method: string,

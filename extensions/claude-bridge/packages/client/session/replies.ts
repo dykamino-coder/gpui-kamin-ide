@@ -33,9 +33,14 @@ export function recordText(record: Pick<TranscriptRecord, 'message'>): { text: s
   const content = record.message?.content
   if (typeof content === 'string') return { text: content, thinking: '' }
   const blocks = Array.isArray(content) ? content : []
-  const join = (kind: 'text' | 'thinking') =>
-    blocks.flatMap((block) => (block?.type === kind && typeof block[kind] === 'string' ? [block[kind] as string] : [])).join('\n')
-  return { text: join('text'), thinking: join('thinking') }
+  const text: string[] = []
+  const thinking: string[] = []
+  // A record off the wire is unchecked: a block may lack its field.
+  for (const block of blocks) {
+    if (block?.type === 'text' && typeof block.text === 'string') text.push(block.text)
+    else if (block?.type === 'thinking' && typeof block.thinking === 'string') thinking.push(block.thinking)
+  }
+  return { text: text.join('\n'), thinking: thinking.join('\n') }
 }
 
 const STREAMING_LIMIT = 64

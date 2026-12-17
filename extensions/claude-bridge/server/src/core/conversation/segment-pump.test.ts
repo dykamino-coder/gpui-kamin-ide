@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { SegmentPump } from './segment-pump'
 import { UnifiedLog, seedUnifiedLog } from './unified-log'
 
@@ -50,7 +50,7 @@ describe('segment pump faults (audit A1)', () => {
     const append = vi.spyOn(log, 'append').mockImplementation(() => {
       throw Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' })
     })
-    const pump = new SegmentPump({ dir: root, log, from: { file: null, pos: 0 }, since: 0, pollMs: 10 })
+    const pump = new SegmentPump({ dir: root, log, from: { file: null, pos: 0 }, since: 0 })
     expect(() => pump.start()).not.toThrow()
     expect(() => vi.advanceTimersByTime(2_000)).not.toThrow()
     const faults = vi.mocked(logging.warnLog).mock.calls.filter(([m]) => String(m).includes('copy failed'))
