@@ -50372,6 +50372,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
     if (command !== void 0) commands8.set(command, []);
     return { item, text: text4, command };
   });
+  const textLengths = new Set([...rows.keys()].map((text4) => text4.length));
   const identities = /* @__PURE__ */ new Map();
   for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
   const textFallback = items.some((item) => !item.uuid);
@@ -50411,9 +50412,9 @@ function matchSubmissionQueue(items, entries2, consumed) {
         repeated = normalizePrompt(content[0].text);
       }
     } else continue;
-    const exact = rows.get(text4);
+    const exact = textLengths.has(text4.length) ? rows.get(text4) : void 0;
     const echo = command && commands8.get(command);
-    const duplicate = repeated && rows.get(repeated);
+    const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated);
     const image = !command && IMAGE_PLACEHOLDER.test(text4);
     if (!exact && !echo && !duplicate && !image) continue;
     const row = { entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
