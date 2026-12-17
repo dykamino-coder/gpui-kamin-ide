@@ -1,25 +1,28 @@
 import type { JsonlEntryData } from '../../types/jsonl'
+import { contentWithThinkingDuration } from './thinking-duration'
 
 const splitRows = new WeakMap<JsonlEntryData, JsonlEntryData[]>()
-const summaryOnly = new WeakSet<JsonlEntryData>()
 
-/** A journal message may contain both its reasoning and its final answer.
- * Count its reasoning as work while keeping the original thinking fold and
- * answer together. The accounting row must not render a duplicate thought. */
+/** Partition after visibility/chain filtering: prose stays in the tape, while
+ * reasoning and calls fold independently, in their original order. Render-only
+ * keys never change the journal or its chain membership. */
 export function separateThinkingRows(entries: JsonlEntryData[]): JsonlEntryData[] {
   let changed = false
   const out = entries.flatMap((entry) => {
     const content = entry.message?.content
-    if (entry.type !== 'assistant' || entry.__streaming !== undefined || !Array.isArray(content)) return [entry]
-    if (!content.some(b => b.type === 'thinking') || !content.some(b => b.type === 'text') || content.some(b => b.type === 'tool_use')) return [entry]
+    if (entry.type !== 'assistant' || entry.__streaming !== undefined || !Array.isArray(content) || content.length < 2) return [entry]
     changed = true
     let rows = splitRows.get(entry)
     if (!rows) {
-      rows = [
-        { ...entry, uuid: `${entry.uuid}:thinking`, message: { ...entry.message!, content: content.filter(b => b.type === 'thinking') } },
-        entry,
-      ]
-      summaryOnly.add(rows[0]!)
+      rows = contentWithThinkingDuration(entry).map((block, index) => {
+        const part: JsonlEntryData = {
+          ...entry, uuid: `${entry.message?.id ?? entry.uuid}:part-${index}`,
+          message: { ...entry.message!, content: [block] },
+        }
+        return block.type === 'tool_use'
+          ? { type: 'tool_group', uuid: `tool-group-${part.uuid}`, timestamp: part.timestamp, _groupEntries: [part] }
+          : part
+      })
       splitRows.set(entry, rows)
     }
     return rows
@@ -27,7 +30,7 @@ export function separateThinkingRows(entries: JsonlEntryData[]): JsonlEntryData[
   return changed ? out : entries
 }
 
-/** Mixed-message reasoning is already expandable beside its answer. */
+/** Every folded row is real content, including mixed-message reasoning. */
 export function visibleStepEntries(entries: JsonlEntryData[]): JsonlEntryData[] {
-  return entries.filter(entry => !summaryOnly.has(entry))
+  return entries
 }

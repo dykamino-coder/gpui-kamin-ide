@@ -15,6 +15,7 @@ afterEach(() => {
 })
 
 it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete prose through streaming and replay', (engine) => {
+  setTurnStepsMode('folded')
   const content: ContentBlock[] = [
     { type: 'thinking', thinking: 'Inspect then verify.' },
     ...['OPENING', 'PROJECT', 'SERVER'].map((label) => ({
@@ -40,7 +41,7 @@ it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete 
       turnStartAt: () => undefined,
     })
     act(() => render(<>{shown.rows.map((entry) => <JsonlEntry key={entry.uuid} entry={entry} />)}</>, root))
-    expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking .fa-brain')).toHaveLength(1)
+    expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking .fa-brain')).toHaveLength(index === 2 ? 0 : 1)
     const prose = root.querySelectorAll('.jsonl-entry-assistant > .block-text')
     expect(prose).toHaveLength(3)
     for (const [i, block] of [...prose].entries()) {
@@ -48,11 +49,13 @@ it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete 
     }
     if (index === 2) {
       expect(root.querySelector('.turn-steps-summary')?.textContent).toContain('1 step · worked 2 s')
-      expect(root.querySelector('.turn-steps-summary')?.tagName).toBe('DIV')
-      expect(root.querySelector('.block-thinking')?.textContent).toContain('Inspect then verify.')
+      expect(root.querySelector('.turn-steps-summary')?.tagName).toBe('BUTTON')
+      expect(root.querySelector('.block-thinking')).toBeNull()
       act(() => setTurnStepsMode('expanded'))
-      expect(root.querySelector('.turn-steps-body')).toBeNull()
+      expect(root.querySelector('.turn-steps-body')).not.toBeNull()
       expect(root.querySelectorAll('.block-thinking')).toHaveLength(1)
+      expect(root.querySelector<HTMLDetailsElement>('.thinking-fold')?.open).toBe(true)
+      expect(root.querySelector('.block-thinking')?.textContent).toContain('Inspect then verify.')
     }
   }
   expect(JSON.stringify(snapshots)).toBe(original)

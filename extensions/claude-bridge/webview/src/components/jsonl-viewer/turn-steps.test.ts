@@ -39,11 +39,11 @@ describe('turn steps fold', () => {
     }
   })
 
-  it('folds everything between the prompt and the answer into one row with its worked time', () => {
+  it('keeps intermediate prose visible and folds calls with their worked time', () => {
     const rows = [prompt('p', 0), say('n1', 2, 'Looking.'), tools('a', 3), tools('b', 10), say('ans', 192, 'Done.')]
     const { rows: out } = foldTurnSteps(rows, { working: false })
-    expect(keys(out)).toEqual(['p', '[n1,tool-group-a,tool-group-b]', 'ans'])
-    const fold = out[1] as TurnStepsEntry
+    expect(keys(out)).toEqual(['p', 'n1', '[tool-group-a,tool-group-b]', 'ans'])
+    const fold = out[2] as TurnStepsEntry
     expect(fold._turnSteps).toMatchObject({ steps: 2, failed: 0, running: false, startMs: Date.parse(at(0)), endMs: Date.parse(at(192)) })
     expect(workedText(fold._turnSteps.endMs! - fold._turnSteps.startMs!)).toBe('3 min 12 s')
   })
@@ -65,9 +65,9 @@ describe('turn steps fold', () => {
     const [first, live] = out.filter(isTurnSteps)
     expect(first!._turnSteps.running).toBe(false)
     expect(live!._turnSteps).toMatchObject({ running: true, failed: 1, current: 'Bash npm test' })
-    // A note after the latest call of the running turn stays inside its row.
+    // Progress prose stays visible even while the turn is running.
     const more = foldTurnSteps([...rows, say('note', 13, 'Now step 3.')], { working: true }).rows
-    expect(keys(more).slice(-1)).toEqual(['[tool-group-a,tool-group-b,note]'])
+    expect(keys(more).slice(-2)).toEqual(['[tool-group-a,tool-group-b]', 'note'])
     // When the turn ends the same note is the answer and stands alone.
     expect(keys(foldTurnSteps([...rows, say('note', 13, 'Done.')], { working: false }).rows).slice(-2)).toEqual(['[tool-group-a,tool-group-b]', 'note'])
   })
@@ -114,8 +114,8 @@ describe('turn steps fold', () => {
   it('folds the thinking of a turn without tool calls, live while it runs, and keeps its prose out', () => {
     const rows = [prompt('p', 0), think('t1', 3), say('n', 4, 'Let me see.'), think('t2', 9), say('ans', 20, 'Answer.')]
     const done = foldTurnSteps(rows, { working: false }).rows
-    expect(keys(done)).toEqual(['p', '[t1,n,t2]', 'ans'])
-    expect((done[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 2, running: false, endMs: Date.parse(at(20)) })
+    expect(keys(done)).toEqual(['p', '[t1]', 'n', '[t2]', 'ans'])
+    expect((done[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 1, running: false, endMs: Date.parse(at(20)) })
     const live = foldTurnSteps(rows.slice(0, 2), { working: true }).rows
     expect(keys(live)).toEqual(['p', '[t1]'])
     expect((live[1] as TurnStepsEntry)._turnSteps).toMatchObject({ running: true, current: 'thinking' })
