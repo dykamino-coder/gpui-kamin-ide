@@ -21,7 +21,7 @@ import {
   terminalTextDelivered,
   untrackTerminalCommand,
 } from './terminal-command-receipts'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
 import type { SubmissionTransport } from './submission-transport'

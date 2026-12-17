@@ -12,7 +12,7 @@ import path from 'node:path'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { AgentHistoryIndex, type AgentLink } from './agent-history-index'
 import { readJsonlLines } from './jsonl-lines'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { childJournalModel } from '../../../../packages/agent-journal/model'
 
 /** Journals followed per session; older ones beyond it are retired by id. */

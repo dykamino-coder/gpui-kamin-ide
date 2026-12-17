@@ -1,6 +1,6 @@
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 import fsp from 'fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { Tagged } from './jsonl-replay'
 
 export const HISTORY_PAGE_BYTES = 512 * 1024

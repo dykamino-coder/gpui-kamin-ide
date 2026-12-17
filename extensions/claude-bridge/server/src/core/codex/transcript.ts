@@ -16,7 +16,7 @@ import {
   engineContextFact,
   type EngineContextFact,
 } from '../../shared/engine-accounting'
-import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { projectActivity, spawnedAgent } from './agent-activity'
 import { codexImageBlock } from './codex-media'
 import { noteRowFields } from '../hooks/turn-end'

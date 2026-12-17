@@ -27,6 +27,7 @@
     "./file-tool-contract": "./file-tool-contract.ts",
     "./folder-transfer": "./folder-transfer.ts",
     "./history-range": "./history-range.ts",
+    "./jsonl-types": "./jsonl-types.ts",
     "./mcp-protocol": "./mcp-protocol.ts",
     "./mcp-timing": "./mcp-timing.ts",
     "./model-id": "./model-id.ts",

@@ -18,7 +18,7 @@ import {
   type TranscriptStat,
 } from './subagent-revision'
 import fsp from 'fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { subagentRecord } from './subagent-record'
 import { readJsonlLines } from './jsonl-lines'
 import { readHistoryPage } from './jsonl-page'
