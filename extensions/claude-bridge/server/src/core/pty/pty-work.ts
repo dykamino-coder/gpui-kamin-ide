@@ -8,6 +8,15 @@ interface Work {
 }
 const work = new WeakMap<IPty, Work>()
 
+/** Read only on a diagnostic request; never traverse work on an output chunk. */
+export function ptyWorkDiagnostics(pty: IPty) {
+  const owned = work.get(pty)
+  return {
+    kinds: Object.fromEntries([...(owned?.kinds.keys() ?? [])].map((kind) => [kind, 1])),
+    exitListeners: owned?.exit ? 1 : 0,
+  }
+}
+
 export function disposePtyWork(pty: IPty): void {
   const owned = work.get(pty)
   if (!owned) return

@@ -53,4 +53,10 @@ describe('promptDisplayText', () => {
   it('keeps a path the person typed that is not an attachment', () => {
     expect(promptDisplayText('open C:\\work\\notes.txt\n/etc/hosts')).toBe('open C:\\work\\notes.txt\n/etc/hosts')
   })
+
+  it('hides paste identifiers with an ordinary closing tag in titles and notifications', () => {
+    expect(promptDisplayText('<pasted_content id="private-identifier">В6 Matrix</pasted_content>')).toBe('В6 Matrix')
+    expect(promptDisplayText('<pasted_content id="private-identifier"></pasted_content>')).toBe('')
+    expect(promptDisplayText('hello </pasted_content>')).toBe('hello')
+  })
 })

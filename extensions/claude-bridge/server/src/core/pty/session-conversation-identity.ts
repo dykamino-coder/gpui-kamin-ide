@@ -36,6 +36,17 @@ export function continueConversationIdentity(next: PtySession, previous: PtySess
  *  then announced the retired chat id on the socket after the replacement's. */
 const socketOwners = new WeakMap<object, PtySession>()
 
+/** Retired PTYs may never emit an exit; finalization owns retry disposal. */
+export function closeConversationIdentity(session: PtySession): void {
+  const identity = identities.get(session)
+  if (identity?.retry) clearTimeout(identity.retry)
+  identities.delete(session)
+  predecessors.delete(session)
+  joining.delete(session)
+  switching.delete(session.id)
+  if (session.ws && socketOwners.get(session.ws) === session) socketOwners.delete(session.ws)
+}
+
 /** Retries belong to the running session that owns its socket. */
 function canAnnounce(session: PtySession): boolean {
   if (session.state !== 'running') return false
