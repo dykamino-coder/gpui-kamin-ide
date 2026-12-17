@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { agentEngineInfos } from '../../server/src/core/pty/session-ws-agent'
 import { CLAUDE_MODELS } from '../../server/src/core/pty/claude-models'
 import { ADMIN_ENGINES, LEGACY_AGENT_ENGINE } from '../../server/src/core/engine/engines'
-import { KNOWN_ENGINES, LEGACY_ENGINE } from '../src/shared/types'
+import { KNOWN_ENGINES, LEGACY_ENGINE } from '@kamin/bridge-host/shared/types'
 import { KNOWN_ENGINES as SHARED_ENGINES, LEGACY_ENGINE as SHARED_LEGACY_ENGINE } from '@kamin/bridge-contracts/engine-types'
 
 // The chat clients keep a copy of the server's registry and of the Claude

@@ -2,7 +2,7 @@
 // Both stream the whole transcript once and keep only bounded aggregates:
 // capped maps, a ring of recent turns and the latest compact summary.
 
-import { isEngineUsageLine, isUsagelessItemLine } from '../../shared/engine-accounting'
+import { isEngineUsageLine, isUsagelessItemLine } from '@kamin/bridge-contracts/engine-accounting'
 import { logMap } from './log-map'
 import { digestOf } from '../engine/transcript-digest'
 import { intArg } from './args'

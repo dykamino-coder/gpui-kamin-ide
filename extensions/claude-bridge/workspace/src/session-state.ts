@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { permissionSelection, type PermissionSelection } from '@kamin/bridge-contracts/permission-policy'
-import { workspaceScope } from './workspace-credentials.js'
+import { workspaceScope } from '@kamin/bridge-host/workspace-credentials'
 
 export interface OpenSession {
   id: string

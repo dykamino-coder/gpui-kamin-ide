@@ -16,6 +16,7 @@ interface DirtyRows {
  */
 export class TerminalScreenRows {
   readonly dirty = new Set<number>()
+  private printed = new Set<number>()
   readonly text = new ViewportRows<string>()
   private index = new LineIndex(this.text.values)
   private rawRows = new ViewportRows<string>()
@@ -74,7 +75,10 @@ export class TerminalScreenRows {
         try {
           return original.apply(handler, args)
         } finally {
-          for (let row = range.start; row <= range.end; row++) this.dirty.add(row)
+          for (let row = range.start; row <= range.end; row++) {
+            this.dirty.add(row)
+            if (name === 'print') this.printed.add(row)
+          }
           this.range = outer
         }
       }
@@ -120,7 +124,7 @@ export class TerminalScreenRows {
   }
 
   /** Updates the one cached viewport. Only actual damage translates rows. */
-  read(lines: string[], changed: { add(row: number): unknown }): number {
+  read(lines: string[], changed: { add(row: number): unknown }, painted?: { add(row: number): unknown }): number {
     const buffer = this.terminal.buffer.active
     lines.length = this.terminal.rows
     this.index.resize()
@@ -144,6 +148,13 @@ export class TerminalScreenRows {
       reads++
     }
     this.dirty.clear()
+    // Повторная печать подтверждает свежесть поверхности даже без изменения текста.
+    // Инвалидация кэша при resize и перемещение курсора таким доказательством не служат.
+    for (const absolute of this.printed) {
+      const row = absolute - this.origin
+      if (row >= 0 && row < this.terminal.rows) painted?.add(row)
+    }
+    this.printed.clear()
     return reads
   }
 
@@ -151,5 +162,6 @@ export class TerminalScreenRows {
     Object.assign(this.tracker, this.original)
     for (const restore of this.restore) restore()
     this.dirty.clear()
+    this.printed.clear()
   }
 }

@@ -37,7 +37,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { tabActivity } from '../../signals/ui'
-import { setReplayProgress } from '../../signals/replay-progress'
+import { REPLAY_STALL_MS, setReplayProgress } from '../../signals/replay-progress'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 
 let root: HTMLDivElement
@@ -141,6 +141,26 @@ describe('Enter while the chat still loads', () => {
       expect(notice()).toBeNull()
       expect(f.sent).not.toHaveBeenCalled()
       expect(field().value).toBe('never connects')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // NOT-LOADED: the replay sent progress and never its completion; the chat
+  // was connected and drawn, yet the message waited for good.
+  it('sends a held message once a replay that never completes is given up', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      await type('sent after the stall')
+      await act(() => setReplayProgress(id, 40))
+      await enter()
+      expect(notice()?.textContent).toContain(HELD_SEND_NOTICE)
+      await act(() => {
+        vi.advanceTimersByTime(REPLAY_STALL_MS + 1)
+      })
+      await tick()
+      expect(f.sent).toHaveBeenCalledOnce()
+      expect(JSON.stringify(f.sent.mock.calls[0])).toContain('sent after the stall')
     } finally {
       vi.useRealTimers()
     }

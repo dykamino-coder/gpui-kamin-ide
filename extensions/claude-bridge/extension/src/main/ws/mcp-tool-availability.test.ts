@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { checkToolPermission, handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
 
 const execute = vi.hoisted(() => vi.fn())
-vi.mock('../mcp/executor', () => ({ executeTool: execute }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: execute }))
 
 it.each(['bypassPermissions', 'default'])('refuses a stale call before asking or running in %s', async mode => {
   const send = vi.fn()

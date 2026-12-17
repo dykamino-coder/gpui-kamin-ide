@@ -1,7 +1,7 @@
 // Canonical tools/list schemas. Keep these pure data for CLI and server consumers.
 import { COMMAND_LIMITS, SHELL_INPUT } from './shell-contract.js'
 import { TODO_STATUSES, toolsForRoute } from '@kamin/bridge-contracts/client-tools'
-import { TODO_ID } from '../../shared/todos.js'
+import { TODO_ID } from '@kamin/bridge-contracts/todos'
 
 import {
   GLOB_DISPLAY_LIMIT,

@@ -1,5 +1,5 @@
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
-import { tokenHash } from '../../shared/sync-namespace'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
 import { codexRuntime } from '../codex/codex-runtime'
 import { chooseEngineForNewChat } from '../engine/engine-auth'

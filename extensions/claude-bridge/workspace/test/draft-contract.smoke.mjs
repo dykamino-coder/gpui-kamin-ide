@@ -12,7 +12,7 @@ test('draft revisions, queue limits and workspace layout stay consistent across 
   const proof = fixtureEvidence('draft-contract', {
     draft: { ids: ['api:invoke', 'invoke:*', 'invoke:workspace:draft:get', 'invoke:workspace:draft:update', 'event:workspace:draft:state'],
       assertion: 'The generic bridge accepts a revision, rejects stale and unknown sessions, and broadcasts text-only edits without resending the attachment list.' },
-    full: { ids: ['event:workspace:draft:notice', 'forward:extension/src/main/sent-draft.ts#channel'],
+    full: { ids: ['event:workspace:draft:notice', 'forward:packages/host/main/sent-draft.ts#channel'],
       assertion: 'Returning a 33rd attachment on Escape produces a visible notice in both windows, preserving the queued item and the saved draft.' },
     dismiss: { ids: ['invoke:workspace:queue-dismiss'],
       assertion: 'An invalid batch dismisses nothing. Duplicated IDs dismiss only the requested queued item on both pages without changing the draft.' },
