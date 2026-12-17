@@ -7,7 +7,7 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import type { DisplaySegment } from '../signals/compact-segments'
 import { setActiveSegment } from '../signals/compact-segments'
-import { setArchivedView, archivedViewTs, archivedRange } from '../signals/jsonl'
+import { setArchivedView, archivedViewTs, archivedRange, isHistoryDetached } from '../signals/jsonl'
 import { activeTabId } from '../signals/tabs'
 import { beginSegmentNav, failSegmentNav, segmentNavByTab, settleSegmentNav } from '../signals/segment-nav'
 
@@ -60,7 +60,7 @@ export function openDisplaySegment(
   const previous = pending?.status === 'loading' ? pending.previous : archivedRange(id)
   if (seg.isLatest) {
     settleSegmentNav(id)
-    if (wasArchived) {
+    if (wasArchived || isHistoryDetached(id)) {
       setArchivedView(id, null)
       askCurrent(bridge, id)
     }

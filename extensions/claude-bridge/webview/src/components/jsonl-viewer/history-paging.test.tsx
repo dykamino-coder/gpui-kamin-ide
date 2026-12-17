@@ -36,6 +36,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { clearTabLoad } from '../../signals/tab-load'
 import { boundTabId } from '../../signals/session-binding'
+import { segmentIndexByTab } from '../../signals/all-segments'
 
 const TAB = 'tab-paging'
 const panel = document.createElement('div')
@@ -56,6 +57,7 @@ beforeEach(() => {
   boundTabId.value = null
   tabs.value = [{ id: TAB, label: 'Session', status: 'connected' } as never]
   jsonlEntriesByTab.value = new Map()
+  segmentIndexByTab.value = new Map()
   bridgeMock.requestJsonlReplay.mockClear()
   bridgeMock.loadOlderPage.mockClear()
 })
@@ -114,4 +116,19 @@ it('a lost older page is asked for again instead of blocking every later approac
   act(() => { vi.advanceTimersByTime(50) })
   expect(bridgeMock.loadOlderPage.mock.calls.length).toBeGreaterThanOrEqual(2)
   expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 1000, expect.any(Number), undefined)
+})
+
+it('pages only the current conversation when the authoritative index includes older segments', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500)
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500)
+  const fromTs = '2026-12-01T00:00:00Z'
+  segmentIndexByTab.value = new Map([[TAB, { boundaries: [{ ts: fromTs }], counts: [2000, 100] } as never]])
+  jsonlEntriesByTab.value = new Map([[TAB, [
+    { type: 'user', uuid: 'latest', _pos: 1000, timestamp: fromTs, message: { role: 'user', content: 'latest' } },
+  ] as never]])
+  activeTabId.value = TAB
+  act(() => render(<JsonlViewer />, root))
+  hostSays({ replayComplete: true })
+  act(() => { vi.advanceTimersByTime(50) })
+  expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 1000, expect.any(Number), { fromTs, toTs: '' })
 })

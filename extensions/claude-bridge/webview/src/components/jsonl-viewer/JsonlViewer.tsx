@@ -1,8 +1,6 @@
-import { matchesRange } from '@kamin/bridge-contracts/history-range'
-import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
 import type { JSX } from 'preact'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { chatOpened, renderCommitted } from '../../lib/chat-perf'
 import { firstScreenShown } from '../../lib/first-screen'
 import { compactSegments, activeSegmentIdx, activeSegmentTsByTab } from '../../signals/compact-segments'
@@ -11,12 +9,7 @@ import {
   jsonlEntriesByTab,
   getJsonlGeneration,
   getJsonlStructureVersion,
-  prependJsonlEntries,
-  trimTabToWindow,
   archivedRange,
-  STORE_WINDOW,
-  STORE_SLACK,
-  SCROLL_UP_MAX,
 } from '../../signals/jsonl'
 import { boundTabId } from '../../signals/session-binding'
 import { ImageProgress } from './ImageProgress'
@@ -25,13 +18,13 @@ import { useBridge } from '../../hooks/useBridge'
 import { PreparedJsonlRow, prepareJsonlRow } from './JsonlEntry'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
-import { anchorWindowCap, rowKey } from './scroll-anchor'
-import { tabScrollMemory } from '../../signals/scroll-memory'
-import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
+import { rowKey } from './scroll-anchor'
+import { viewportUnfilled } from './fill-viewport'
 import { getRenderModel } from './derived-cache'
 import { isApiErrorEntry } from './prepare-jsonl-entries'
-import { shouldShrinkWindow } from './shrink-window'
-import { INITIAL_RENDER_CAP, selectDrawableWindow } from './render-window'
+import { useHistoryPaging } from './useHistoryPaging'
+import { useMovingWindow, MAX_DRAWN_ROWS } from './useMovingWindow'
+import { selectDrawableWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
@@ -49,33 +42,6 @@ import { HistoryLoadState } from './HistoryLoadState'
 import { clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, STALLED_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import styles from './JsonlViewer.module.css'
 
-// Cap how many (visible) entries actually mount as DOM. A large session has
-// thousands of entries; mounting them all in one synchronous render pass froze
-// the shared renderer thread for seconds (content-visibility skips paint, not
-// the vnode/DOM build). We mount the most-recent `renderCap` and offer a "show
-// earlier" affordance — the chat is pinned to the bottom, so the recent turns +
-// any live stream are always in the window. Bumped in chunks on demand.
-const RENDER_CAP_STEP = 96
-// How many older records to pull from disk per scroll-up page, once the store's
-// own window is exhausted (the windowed-store scroll-up — see onNearTop).
-const OLDER_PAGE = 400
-// STORE_WINDOW / STORE_SLACK / SCROLL_UP_MAX — the resident-store bounds. They
-// live in signals/jsonl (the layer that owns the store and now enforces the same
-// cap on background tabs the viewer never mounts); imported so the reader-aware
-// bottom-trim below and the signal-layer backstop share one policy.
-// The cap only ever grew. Reading back through a long session raises it 400 at a
-// time and nothing ever lowered it, so after a few minutes of scrolling the chat
-// held thousands of mounted rows — with their markdown, highlighting and tool
-// blocks — until the tab was switched. Returning to the bottom is the one moment
-// where dropping the excess is invisible: the rows being unmounted are far above
-// the viewport, and the view is pinned to an end that does not move. Anywhere
-// else it would yank the reader, which is exactly the bug the anchor logic in
-// useChatScrollPin exists to prevent.
-//
-// The delay is not cosmetic: `chatAtBottom` flips true the instant a snap lands,
-// including the snaps a streaming burst fires, and re-rendering the window on
-// each of those would be worse than the leak.
-const CAP_SHRINK_DELAY_MS = 3000
 // Pure SAFETY fallback: only drop "Loading conversation…" if replay-complete
 // never arrives (host stall / a session that didn't re-emit). Real sessions
 // clear it the instant their first entry lands (the replay sends current-dialog
@@ -84,19 +50,12 @@ const CAP_SHRINK_DELAY_MS = 3000
 // BEFORE the first batch and flash the "empty session" placeholder mid-replay
 // (the same premature-drop the console overlay had) — give it real headroom.
 const REPLAY_WATCHDOG_MS = 20_000
-// An older page whose reply does not come within this long is given up: the
-// lock is released and the same cursor is asked for again (by the next approach
-// to the top, or at once when the page was asked for to fill the viewport).
-const OLDER_PAGE_TIMEOUT_MS = 15_000
-
 export function JsonlViewer(): JSX.Element {
   const renderStart = performance.now()
   const drawnRowsRef = useRef(0)
   const bridge = useBridge()
   const currentTabId = activeTabId.value
   const missing = activeResumeMissing.value
-  const fillFloor = useRef(INITIAL_RENDER_CAP)
-  const [renderCap, setRenderCap] = useState(INITIAL_RENDER_CAP)
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
   const rowCacheRef = useRef(new Map<string, { entry: JsonlEntryData; draw: ReturnType<typeof prepareJsonlRow>; ver: string }>())
@@ -107,225 +66,35 @@ export function JsonlViewer(): JSX.Element {
   const [replayingTab, setReplayingTab] = useState<string | null>(currentTabId)
   const currentEntries = currentTabId ? (jsonlEntriesByTab.value.get(currentTabId) ?? []) : []
 
-  // Infinite scroll-up: `hiddenCountRef` (set during render) = how many older
-  // entries are windowed off; `loadingMoreRef` is a one-shot lock so a burst of
-  // scroll events can't double-grow the window before the render commits.
-  // Viewport stability on prepend is left to the browser's native CSS scroll
-  // anchoring (overflow-anchor:auto, on by default) — a manual scrollHeight-delta
-  // fights it AND mis-measures, because newly-mounted off-screen rows report
-  // content-visibility's 80px placeholder height until they scroll into view.
-  const hiddenCountRef = useRef(0)
-  const loadingMoreRef = useRef(false)
-  // Scroll-up beyond the held window: a fetch of the preceding disk page is in
-  // flight (olderLoading), or the start of the transcript has been reached
-  // (reachedStart) so there is nothing more to ask for. Per active tab; reset on
-  // switch below.
-  const olderLoadingRef = useRef(false)
-  const reachedStartRef = useRef(false)
-  const pageCursorRef = useRef<number | null>(null)
-  const pendingPageRef = useRef<{
-    tab: string
-    segment: ReturnType<typeof archivedRange>
-    generation: number
-    before: number
-    fill: boolean
-  } | null>(null)
-  // Bumped when an older-page request expires, so the viewport-fill check runs
-  // again (a scroll-up asks again by itself on the next approach to the top).
-  const [pageRetry, setPageRetry] = useState(0)
-  const pageTimerRef = useRef<number | undefined>(undefined)
-  const requestOlderPage = useCallback(
-    (page: NonNullable<typeof pendingPageRef.current>) => {
-      olderLoadingRef.current = true
-      pendingPageRef.current = page
-      window.clearTimeout(pageTimerRef.current)
-      pageTimerRef.current = window.setTimeout(() => {
-        if (pendingPageRef.current !== page) return
-        olderLoadingRef.current = false
-        pendingPageRef.current = null
-        setPageRetry((n) => n + 1)
-      }, OLDER_PAGE_TIMEOUT_MS)
-      bridge.loadOlderPage(page.tab, page.before, OLDER_PAGE, page.segment)
-    },
-    [bridge],
-  )
-  useEffect(() => () => window.clearTimeout(pageTimerRef.current), [])
   const segment = currentTabId ? archivedRange(currentTabId) : null
-  // A transcript replaced in the same tab (compact → new file, reseed) is a new
-  // history: its paging starts over, even when the previous one had already
-  // reached its start (a short old generation left the new one cut at a page).
   const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
-  useEffect(() => {
-    pageCursorRef.current = null
-    pendingPageRef.current = null
-    olderLoadingRef.current = false
-    reachedStartRef.current = false
-  }, [currentTabId, segment, generation])
-
-  // `fill`: asked for by the viewport-fill effect below, not by a scroll-up.
-  const onNearTop = useCallback(
-    (fill = false) => {
-      if (loadingMoreRef.current || olderLoadingRef.current) return
-      // First mount more of the rows already HELD (cheap — no fetch).
-      if (hiddenCountRef.current > 0) {
-        loadingMoreRef.current = true
-        if (fill) fillFloor.current = Math.max(fillFloor.current, drawnRowsRef.current + RENDER_CAP_STEP)
-        setRenderCap((c) => c + RENDER_CAP_STEP)
-        return
-      }
-      // The whole held window is on screen — pull the PRECEDING page from the disk
-      // mirror (the windowed store grows upward on demand instead of holding the
-      // entire marathon transcript, which is what drove the renderer to OOM).
-      if (reachedStartRef.current || !currentTabId || segmentNavByTab.peek().get(currentTabId)?.status === 'loading') return
-      const store = jsonlEntriesByTab.value.get(currentTabId) ?? []
-      // Don't grow the store past the scroll-up ceiling (would re-OOM — the trim
-      // only fires at the bottom). Stop asking for older pages here.
-      if (store.length >= SCROLL_UP_MAX) {
-        reachedStartRef.current = true
-        return
-      }
-      const oldestPos = pageCursorRef.current ?? (store[0] as { _pos?: number } | undefined)?._pos
-      if (typeof oldestPos !== 'number' || oldestPos <= 0) {
-        reachedStartRef.current = true
-        return
-      }
-      requestOlderPage({
-        tab: currentTabId,
-        segment: archivedRange(currentTabId),
-        generation: getJsonlGeneration(currentTabId),
-        before: oldestPos,
-        fill,
-      })
-    },
-    [currentTabId, requestOlderPage],
-  )
-
-  // The older page requested above. Prepend it and grow the DOM window to show
-  // it; an empty page means the start of the transcript was reached.
-  useEffect(() => {
-    const unsub = bridge.onOlderPage(
-      (
-        tabId: string,
-        p: {
-          records: any[]
-          fromTs?: string
-          toTs?: string
-          beforePos?: number
-          nextPos?: number
-          unavailable?: boolean
-        },
-      ) => {
-        if (tabId !== activeTabId.value) return
-        const pending = pendingPageRef.current
-        if (!pending || pending.tab !== tabId || pending.segment !== archivedRange(tabId)) return
-        // A late page of the transcript this tab held before its replacement.
-        if (pending.generation !== getJsonlGeneration(tabId)) return
-        if (p.beforePos !== pending.before || !matchesRange(pending.segment, p)) return
-        olderLoadingRef.current = false
-        pendingPageRef.current = null
-        window.clearTimeout(pageTimerRef.current)
-        // If the reader scrolled back to the bottom while this was in flight, don't
-        // prepend rows they're no longer looking at (and don't grow the cap the
-        // bottom-trim is about to shrink) — the request is stale.
-        // …unless the page was asked for to FILL a window shorter than the
-        // viewport, which is always "at the bottom" (see fill-viewport.ts).
-        if (olderPageIsStale(chatAtBottom.peek(), pending.fill)) return
-        // Not served (offline, not held locally): the history goes on; the next
-        // approach to the top asks for the same page again.
-        if (p.unavailable) return
-        pageCursorRef.current = p.nextPos ?? null
-        // A page that adds nothing — empty, or every row already held — is not the
-        // start of history while the cursor still moves: keep walking back, or the
-        // window would stop growing with history left above it.
-        const added = !!p?.records && p.records.length > 0 && prependJsonlEntries(tabId, p.records)
-        if (added) {
-          setRenderCap((c) => c + p.records.length)
-          return
-        }
-        reachedStartRef.current = olderPageOutcome(p, pending.before) === 'start'
-        if (!reachedStartRef.current) requestOlderPage({ ...pending, before: p.nextPos! })
-      },
-    )
-    return unsub
-  }, [])
-
-  // Cap the resident store. Only at the bottom, so the trimmed (oldest) rows are
-  // far above the viewport; slack keeps it from trimming — and re-running the
-  // render model — on every single live append. Scroll-up brings the older pages
-  // back from disk, so reachedStart is cleared: there is history above again.
-  const atBottomForTrim = chatAtBottom.value
-  useEffect(() => {
-    if (!currentTabId || !atBottomForTrim) return
-    if (currentEntries.length > STORE_WINDOW + STORE_SLACK) {
-      if (trimTabToWindow(currentTabId, STORE_WINDOW)) reachedStartRef.current = false
-    }
-  }, [currentTabId, atBottomForTrim, currentEntries.length])
-
   // An archived view of the first segment has an EMPTY start timestamp, so
   // 'archived or not' is part of the key, not implied by it.
   const shownSegment =
     (segment == null ? 'live' : 'archived:' + segment.fromTs + ':' + segment.toTs) +
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
-  const { containerRef } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
+  const moving = useMovingWindow(currentTabId, shownSegment, generation)
+  const paging = useHistoryPaging(bridge, currentTabId, shownSegment, generation, {
+    ...moving, hasNewer: () => moving.hasNewer,
+  })
+  const { containerRef } = useChatScrollPin(currentTabId ?? undefined, currentEntries, paging.older, shownSegment, {
+    onNearBottom: paging.newer, onJumpEnd: paging.jumpToEnd, hasNewer: paging.hasNewer,
+  })
+  const attachContainer = (el: HTMLDivElement | null): void => {
+    containerRef.current = el
+    moving.container.current = el
+  }
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
     renderCommitted(renderStart, drawnRowsRef.current)
     if (drawnRowsRef.current > 0) firstScreenShown()
   })
 
-  // Keep auto-filled rows on tall screens to avoid a grow/shrink loop.
-  const atBottom = chatAtBottom.value
-  useEffect(() => {
-    if (
-      !shouldShrinkWindow({
-        atBottom,
-        cap: renderCap,
-        initialCap: fillFloor.current,
-        loadingMore: loadingMoreRef.current,
-      })
-    )
-      return
-    const t = setTimeout(() => {
-      // Re-check rather than trust the 3s-old snapshot: the reader may have
-      // scrolled back up, or a scroll-up load may have started, in the meantime.
-      if (
-        !shouldShrinkWindow({
-          atBottom: chatAtBottom.peek(),
-          cap: renderCap,
-          initialCap: fillFloor.current,
-          loadingMore: loadingMoreRef.current,
-        })
-      )
-        return
-      setRenderCap(fillFloor.current)
-    }, CAP_SHRINK_DELAY_MS)
-    return () => {
-      clearTimeout(t)
-    }
-  }, [atBottom, renderCap])
-
-  // Release the load lock once the enlarged window has rendered.
-  useEffect(() => {
-    loadingMoreRef.current = false
-  }, [renderCap])
-
   useEffect(() => {
     if (!currentTabId) return
     chatOpened()
-    fillFloor.current = INITIAL_RENDER_CAP
-    const saved = tabScrollMemory.get(currentTabId)
-    setRenderCap(
-      saved && !saved.atBottom && saved.anchor
-        ? anchorWindowCap(jsonlEntriesByTab.peek().get(currentTabId) ?? [], saved.anchor.key, INITIAL_RENDER_CAP)
-        : INITIAL_RENDER_CAP,
-    )
     rowCacheRef.current.clear()
-    loadingMoreRef.current = false // drop any in-flight scroll-up load from the old tab
-    olderLoadingRef.current = false // …and any in-flight older-page fetch
-    reachedStartRef.current = false // re-evaluate whether older pages exist for THIS tab
-    pageCursorRef.current = null
-    pendingPageRef.current = null
   }, [currentTabId])
 
   // Publish what this viewer is actually SHOWING. Until it matches the active
@@ -404,7 +173,7 @@ export function JsonlViewer(): JSX.Element {
   }, [replayingTab, currentTabId, currentEntries.length, missing])
 
   // Expose entries for input history (lazy seed)
-  if (currentTabId && currentEntries.length > 0) {
+  if (currentTabId) {
     ;(window as any).__jsonlEntries = (window as any).__jsonlEntries || {}
     ;(window as any).__jsonlEntries[currentTabId] = currentEntries
   }
@@ -509,16 +278,12 @@ export function JsonlViewer(): JSX.Element {
     const raf = requestAnimationFrame(() => {
       const host = containerRef.current?.closest('.chat-panel') as HTMLElement | null | undefined
       if (!host) return
-      // Toggling system lines off can shrink content to fit the viewport without firing a scroll event.
-      if (host.scrollHeight - host.scrollTop - host.clientHeight <= 1 && !chatAtBottom.peek()) {
-        ;(window as any).__scrollChatToBottom?.()
-      }
-      if (viewportUnfilled(host.scrollHeight, host.clientHeight, NEAR_TOP_PX)) onNearTop(true)
+      if (viewportUnfilled(host.scrollHeight, host.clientHeight, NEAR_TOP_PX)) paging.older()
     })
     return () => {
       cancelAnimationFrame(raf)
     }
-  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, hideSys, onNearTop, pageRetry])
+  }, [currentTabId, segment, currentEntries, moving.revision, loadingUnderway, hideSys, paging.retry])
 
   return (
     <>
@@ -533,7 +298,7 @@ export function JsonlViewer(): JSX.Element {
           />
         </div>
       )}
-      <div ref={containerRef} class={styles.container}>
+      <div ref={attachContainer} class={styles.container}>
         {empty && missing ? null : showCover || (empty && currentTabId && loadFailure) ? (
           <HistoryLoadState key={currentTabId ?? ''} tabId={currentTabId} pct={replayPct}
             reason={showCover ? undefined : loadFailure} kind={loadKind} onAction={retryLoad} />
@@ -589,9 +354,10 @@ export function JsonlViewer(): JSX.Element {
               }
               return draw ? <PreparedJsonlRow draw={draw} /> : null
             }
-            const win = selectDrawableWindow(displayedEntries, renderCap, renderRow)
+            const end = moving.end(displayedEntries)
+            const win = selectDrawableWindow(displayedEntries, MAX_DRAWN_ROWS, renderRow, end)
+            moving.record(displayedEntries, win, end)
             const hiddenCount = win.start
-            hiddenCountRef.current = hiddenCount // for the scroll-up auto-loader
             drawnRowsRef.current = win.drawn.length
             const prepared: Prepared[] = win.drawn.map(({ index, value }) => {
               const e = displayedEntries[index]!
@@ -609,7 +375,7 @@ export function JsonlViewer(): JSX.Element {
               drawnRows: prepared.length,
               nullRows: win.nullRows,
               hiddenRows: hiddenCount,
-              renderCap,
+              renderCap: MAX_DRAWN_ROWS,
               segments: segs.length,
               latestSegment: segs.length === 0 || segIdx === segs.length - 1,
             })
@@ -657,7 +423,7 @@ export function JsonlViewer(): JSX.Element {
                 const run = prepared.slice(runStart, i)
                 out.push(
                   <div
-                    key={`asst-run-${run[0]?.entry.message?.id ?? run[0]?.entry.uuid ?? (run[0]?.entry as { _ord?: number })?._ord ?? `i${runStart}`}`}
+                    key={`asst-run-${rowKey(run[0]?.entry) ?? `i${runStart}`}`}
                     class="asst-merge-container"
                   >
                     {run.map((rp, ri) => {
@@ -678,7 +444,7 @@ export function JsonlViewer(): JSX.Element {
                         // would REMOUNT the bubble (unmount+mount), making the
                         // finished answer visibly vanish then reappear.
                         <div
-                          key={rp.entry.message?.id ?? rp.entry.uuid ?? (rp.entry as { _ord?: number })._ord ?? ri}
+                          key={rowKey(rp.entry) ?? ri}
                           class={cls}
                           data-row-key={rowKey(rp.entry) ?? undefined}
                         >
@@ -697,7 +463,7 @@ export function JsonlViewer(): JSX.Element {
                 out.push(
                   // _ord стабилен в сторе — индексный фолбэк ремаунтил uuid-less строки при
                   // prepend скролл-апа ровно в момент якорения вьюпорта (аудит #70 D8)
-                  <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-row-key={rowKey(p.entry) ?? undefined}>
+                  <div key={rowKey(p.entry) ?? i} class={wrapCls} data-row-key={rowKey(p.entry) ?? undefined}>
                     {p.rendered}
                   </div>,
                 )

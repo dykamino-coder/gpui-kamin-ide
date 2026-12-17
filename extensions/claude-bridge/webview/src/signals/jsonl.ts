@@ -91,11 +91,24 @@ function clearArchive(tabId: string): void {
   next.delete(tabId)
   archivedViewByTab.value = next
 }
+const detachedHistory = new Set<string>()
+export const isHistoryDetached = (tabId: string): boolean => detachedHistory.has(tabId)
+const isReadingHistory = (tabId: string): boolean => detachedHistory.has(tabId) || archivedViewByTab.peek().has(tabId)
+export function setHistoryDetached(tabId: string, detached: boolean): void {
+  if (detached) {
+    if (!isReadingHistory(tabId)) liveWindows.set(tabId, (jsonlEntriesByTab.peek().get(tabId) ?? []).slice(-STORE_WINDOW))
+    detachedHistory.add(tabId)
+  } else {
+    detachedHistory.delete(tabId)
+    if (!archivedViewByTab.peek().has(tabId)) setArchivedView(tabId, null)
+  }
+}
 const liveWindows = new Map<string, JsonlEntryData[]>()
 const archivedLiveEntries = new Map<string, PendingHistory<JsonlEntryData>>()
 const archivedStreams = new Map<string, Map<string, JsonlEntryData>>()
 export function setArchivedView(tabId: string, ts: string | null, toTs = ''): void {
   if (ts === null) {
+    detachedHistory.delete(tabId)
     clearArchive(tabId)
     const live = liveWindows.get(tabId)
     const pending = archivedLiveEntries.get(tabId)
@@ -107,7 +120,8 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
     archivedStreams.delete(tabId)
     if (streams) for (const [id, entry] of streams) publishStream(tabId, entry, id)
   } else {
-    if (!archivedViewByTab.peek().has(tabId)) liveWindows.set(tabId, jsonlEntriesByTab.value.get(tabId) ?? [])
+    if (!isReadingHistory(tabId)) liveWindows.set(tabId, (jsonlEntriesByTab.peek().get(tabId) ?? []).slice(-STORE_WINDOW))
+    detachedHistory.delete(tabId)
     archivedViewByTab.value = new Map(archivedViewByTab.peek()).set(tabId, { fromTs: ts, toTs })
   }
 }
@@ -222,7 +236,7 @@ export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void 
   const msgId = entry.message?.id
   if (!msgId) return
   if (abortedStreams.get(tabId)?.has(msgId)) return // user interrupted this turn — freeze
-  if (archivedViewByTab.peek().has(tabId)) {
+  if (isReadingHistory(tabId)) {
     const streams = archivedStreams.get(tabId) ?? new Map<string, JsonlEntryData>()
     streams.set(msgId, entry)
     while (streams.size > 100) streams.delete(streams.keys().next().value!)
@@ -560,7 +574,7 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
     stripBridgeContext(entry)
     trimHeavyToolResults(entry)
   }
-  if (!ofShownWindow && archivedViewByTab.peek().has(tabId)) {
+  if (!ofShownWindow && isReadingHistory(tabId)) {
     let pending = archivedLiveEntries.get(tabId)
     if (!pending) archivedLiveEntries.set(tabId, pending = new PendingHistory(STORE_WINDOW))
     if (pending.append(entries)) needsRefill.add(tabId)
@@ -707,6 +721,7 @@ export function getJsonlGeneration(tabId: string): number {
 }
 
 export function clearJsonlEntries(tabId: string): void {
+  detachedHistory.delete(tabId)
   clearTaskProjection(tabId)
   completedReplays.delete(tabId)
   clearThinkingExpanded(tabId)

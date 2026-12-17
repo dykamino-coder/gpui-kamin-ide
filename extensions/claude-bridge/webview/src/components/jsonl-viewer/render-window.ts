@@ -32,10 +32,11 @@ export function selectDrawableWindow<R, T>(
   rows: readonly R[],
   cap: number,
   render: (row: R, index: number) => T | null | undefined,
+  end = rows.length,
 ): DrawableWindow<T> {
   const drawn: Array<{ index: number; value: T }> = []
   let nullRows = 0
-  let i = rows.length - 1
+  let i = Math.min(rows.length, Math.max(0, end)) - 1
   for (; i >= 0 && drawn.length < cap; i--) {
     const value = render(rows[i] as R, i)
     if (value == null) nullRows++

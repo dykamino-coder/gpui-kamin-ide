@@ -16,12 +16,12 @@ export interface ScrollAnchor {
 /** Attribute that carries a drawn row's key. */
 export const ROW_KEY_ATTR = 'data-row-key'
 
-type Keyed = { uuid?: string | null; message?: { id?: string | null } | null; _ord?: number }
+type Keyed = { uuid?: string | null; message?: { id?: string | null } | null; _ord?: number; _pos?: number }
 
 /** The stable key of a stored or drawn row. */
 export function rowKey(entry: unknown): string | null {
   const e = entry as Keyed
-  return e.uuid ?? e.message?.id ?? (typeof e._ord === 'number' ? `ord:${e._ord}` : null)
+  return e.uuid ?? e.message?.id ?? (typeof e._pos === 'number' ? `pos:${e._pos}` : null) ?? (typeof e._ord === 'number' ? `ord:${e._ord}` : null)
 }
 
 type Box = { top: number; bottom: number }
