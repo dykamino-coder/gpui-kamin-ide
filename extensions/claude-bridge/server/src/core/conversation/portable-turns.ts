@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { lineEngine } from '../../shared/engine-accounting'
+import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/handoff'
 import { isTurnEntry } from './continuation'

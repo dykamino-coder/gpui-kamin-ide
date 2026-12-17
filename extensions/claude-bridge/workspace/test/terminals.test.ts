@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { PtySessions } from '../../../../src/kamin-host/services/pty-sessions.js'
+import { PtySessions } from '@kamin/bridge-host/pty-sessions'
 import { alive, fixture, nodeCommand, until } from './terminal-fixture.js'
 
 test('concurrent socket frames preserve resize and input order across views', async t => {

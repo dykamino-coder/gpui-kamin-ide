@@ -1,12 +1,8 @@
-// The single normalized transcript of a conversation that spans engines
-// (manifest.ts). It is an ordinary Bridge transcript file — one JsonlEntry per
-// line — so the client's replay, paging and local mirror work on it unchanged.
-//
-// Entries keep their uuids. Each segment's native transcript starts its own
-// parent chain, so the first entry of a segment (and any entry whose parent the
-// log does not hold) is re-parented onto the log's last entry: the client walks
-// one chain from the newest entry back, and a segment left on its own chain
-// would read as an abandoned branch and vanish from the chat.
+// The single normalized transcript of a conversation that spans engines (manifest.ts):
+// an ordinary Bridge transcript file, so the client's replay, paging and local mirror
+// work on it unchanged. Entries keep their uuids. A segment's first entry (and any entry
+// whose parent the log does not hold) is re-parented onto the log's last entry: the client
+// walks one chain back from the newest entry; a segment on its own chain would vanish.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -15,7 +11,11 @@ import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-typ
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
-import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
+import {
+  ENGINE_CONTEXT_SUBTYPE,
+  ENGINE_COST_SUBTYPE,
+  ENGINE_USAGE_SUBTYPE,
+} from '@kamin/bridge-contracts/engine-accounting'
 import {
   buildSwitchEntry,
   ENGINE_SWITCH_SUBTYPE,

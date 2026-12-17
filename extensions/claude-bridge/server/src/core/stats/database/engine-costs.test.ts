@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { geminiCost } from '../../../shared/gemini-pricing'
+import { geminiCost } from '@kamin/bridge-contracts/gemini-pricing'
 
 // An engine that reports its own cost (agy's `system/engine_cost` lines) is
 // shown at that figure on the dashboard, for the sessions it reported; its
