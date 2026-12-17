@@ -1,5 +1,15 @@
 # Runtime backlog: что осталось и как продолжать
 
+## Shell PROJECTS and keyboard audit awaiting acceptance — 2026-12-18
+
+[INC-2026-0166](runtime-issues/INC-2026-0166.md) and
+[INC-2026-0168](runtime-issues/INC-2026-0168.md) are prepared in
+[PR #1824](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1824), based on
+main 309f0153a. PROJECTS layout/pointer regressions and hidden synthetic captures
+pass; shared keyboard/disabled-state regressions pass locally. The additional
+menu-family integration test and exact final head require GitHub CI under the
+lead's low-disk instruction. Lead owns merge and deployment observation.
+
 ## Bridge CPU implementation awaiting acceptance — 2026-12-16
 
 [INC-2026-0158](runtime-issues/INC-2026-0158.md): shared incremental terminal
