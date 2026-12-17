@@ -13,12 +13,13 @@ import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
 import { inputBudget } from './session-input-budget'
 import { clearConfiguredInput, holdConfiguredInput } from './session-configured-input'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
-
+import { registeredTimers } from '../utils/registered-timers'
+import { inputActivity } from './input-activity'
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-input-coordinator')
 const INPUT_CLEAR_SETTLE_MS = 50
 const INPUT_POST_ENTER_SETTLE_MS = 80
 const INPUT_HARD_MAX_MS = 2000
 const MAINTENANCE_INPUT_QUIET_MS = 300
-
 interface QueuedSubmission {
   /** `preparation`: a driver's own work at the CLI's first prompt (prepareAtFirstPrompt). */
   kind: 'user' | 'maintenance' | 'preparation'
@@ -37,7 +38,6 @@ interface QueuedSubmission {
   /** Recheck the driver's screen immediately before each owned PTY write. */
   guard?: () => boolean
 }
-
 /** Empties the typed keys held during a submission and frees their budget. */
 function takeBufferedRaw(state: SessionInputState): string[] {
   for (const release of state.bufferedRawRelease.splice(0)) release()
@@ -98,26 +98,8 @@ interface SessionInputState {
   preparing: { ended: AbortController; cancelled: AbortController } | null
 }
 
-/** What a preparation is given while it runs (prepareAtFirstPrompt). */
-export interface PreparationControl {
-  /** Teardown: the session is over, nothing more is written to the PTY. */
-  ended: AbortSignal
-  /** Ctrl+C: stop waiting and put the CLI's screen back at its prompt; the
-   *  input stays held until the preparation settles. */
-  cancelled: AbortSignal
-  /** Texts of the messages held now, oldest first. */
-  held(): string[]
-}
-
-/** How a preparation settled. `done`: the held messages and keys follow.
- *  `again`: the work did not finish (Ctrl+C); the held messages follow only
- *  after it runs once more, and it waits for the next message if none is held.
- *  `drop`: the CLI is not back at a prompt that takes a message; what it held
- *  is dropped, never typed into an unknown screen. */
-export type PreparationOutcome = 'done' | 'again' | 'drop'
-
-/** A driver's work at the CLI's first prompt (prepareAtFirstPrompt). */
-export type Preparation = (control: PreparationControl) => Promise<PreparationOutcome>
+import type { Preparation, PreparationControl, PreparationOutcome } from './session-preparation'
+export type { Preparation, PreparationControl, PreparationOutcome } from './session-preparation'
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
 const inputSurfaces = new WeakMap<PtySession, InputSurface>()
@@ -257,6 +239,7 @@ function schedulePendingMaintenance(
   state = inputState(session),
   reason: ReloadReason = 'sync-ready',
 ): void {
+  inputActivity(session)
   if (!canRunMaintenance(session, state)) {
     cancelMaintenanceTimer(state)
     return

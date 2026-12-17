@@ -1,1 +1,1 @@
-export { chatCommands, skillCommands } from '../../shared/session-commands'
+export { chatCommands, skillCommands } from '@kamin/bridge-contracts/session-commands'

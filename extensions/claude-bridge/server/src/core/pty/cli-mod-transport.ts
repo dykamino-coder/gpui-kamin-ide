@@ -4,22 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execFile } from 'node:child_process'
+import { probeCliVersion } from './cli-version-probe'
+export { probeCliVersion, resetCliVersionProbes, CLI_VERSION_PROBE_TTL_MS } from './cli-version-probe'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
+import { registeredTimers } from '../utils/registered-timers'
 
-type Command =
-  | { id: number; kind: 'submit'; text: string; submissionId?: string }
-  | { id: number; kind: 'abort'; turnId: string }
-  | { id: number; kind: 'arm'; submissionId: string }
-type Pending = {
-  command: Command
-  claimed: boolean
-  fallback: () => void
-  accepted?: () => void
-  progressAt?: number
-  waiting?: boolean
-}
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
+import type { Command, Pending } from './cli-mod-command'
 export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
 /** The module files of the entry with hook handler conditions (hooks/bridge-conditions.js and what it imports). */
 const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js', 'input-delivery.js', 'version.js']
@@ -27,7 +19,6 @@ export { CLI_MOD_VERSION }
 /** How long an idle /poll is held open. Below the 3 s lease, so a module that
  * stops polling still expires on time. */
 export const POLL_HOLD_MS = 2000
-
 export class CliModTransport {
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
@@ -49,12 +40,11 @@ export class CliModTransport {
   private closed = false
   private turnId: string | null = null
   private held: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined
-  private timer: ReturnType<typeof setInterval>
+  private timer?: ReturnType<typeof setTimeout>
   onTurn: (turnId: string | null) => void = () => {}
   onUnavailable: () => void = () => {}
   onUncertain: (submissionId?: string) => void = () => {}
   hookConditions?: CliHandlerConditions
-
   constructor(readonly sessionId: string) {
     fs.chmodSync(this.directory, 0o700)
     this.server = http.createServer((req, res) => {
@@ -162,13 +152,13 @@ export class CliModTransport {
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ commands }))
         } catch {
           res.writeHead(400).end()
+        } finally {
+          this.armHealthDeadline()
         }
       })
     })
     this.server.requestTimeout = 2000
     this.server.headersTimeout = 2000
-    this.timer = setInterval(() => this.healthy(), 500)
-    this.timer.unref()
   }
 
   async listen(): Promise<void> {
@@ -228,6 +218,7 @@ export class CliModTransport {
       clearTimeout(held.timer)
       this.held = undefined
       if (!res.writableEnded) this.heartbeat = Date.now()
+      this.armHealthDeadline()
     })
   }
 
@@ -240,6 +231,30 @@ export class CliModTransport {
     this.heartbeat = Date.now()
     const commands = claim && !this.closed ? this.takeCommands() : []
     held.res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ commands }))
+    this.armHealthDeadline()
+  }
+
+  /** No clock for an absent module. Requests and command progress move the
+   * lease deadline; a claimed command has its own finite acknowledgement wait. */
+  private armHealthDeadline(): void {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    if (this.closed || !this.heartbeat) return
+    let at = this.held ? Infinity : this.heartbeat + 3001
+    if (this.turnId === null)
+      for (const item of this.pending.values()) {
+        if (item.claimed && item.progressAt !== undefined) at = Math.min(at, item.progressAt + 30_001)
+      }
+    if (at === Infinity) return
+    this.timer = setTimeout(
+      () => {
+        this.timer = undefined
+        this.healthy()
+        this.armHealthDeadline()
+      },
+      Math.max(1, at - Date.now()),
+    )
+    this.timer.unref?.()
   }
 
   healthy(): boolean {
@@ -264,6 +279,8 @@ export class CliModTransport {
   private expire(): void {
     this.answerHeld(false)
     this.heartbeat = 0
+    clearTimeout(this.timer)
+    this.timer = undefined
     this.instance = ''
     this.turnId = null
     this.resetHookConditions()
@@ -356,7 +373,7 @@ export class CliModTransport {
   dispose(): void {
     if (this.closed) return
     this.closed = true
-    clearInterval(this.timer)
+    clearTimeout(this.timer)
     this.answerHeld(false)
     this.pending.clear()
     try {
@@ -393,49 +410,6 @@ export class CliModTransport {
       /* listen failed or still closing */
     }
   }
-}
-
-/** How long one `--version` answer stands for every session start. */
-export const CLI_VERSION_PROBE_TTL_MS = 60_000
-const versionProbes = new Map<string, { at: number; version: Promise<string> }>()
-
-/** Tests: forget shared `--version` answers between cases. */
-export function resetCliVersionProbes(): void {
-  versionProbes.clear()
-}
-
-/** `claude --version`, shared by concurrent session starts and reused for a
- *  minute: spawning the CLI once per new chat cost the main thread ~10 ms each,
- *  two seconds when 200 chats resumed at once. Safe to reuse because the mod
- *  handshake checks the version again in the spawned CLI. */
-export function probeCliVersion(
-  cli: { command: string; prefix: string[]; env: NodeJS.ProcessEnv },
-  now = Date.now(),
-): Promise<string> {
-  const key = [cli.command, ...cli.prefix].join('\0')
-  const cached = versionProbes.get(key)
-  if (cached && now - cached.at < CLI_VERSION_PROBE_TTL_MS) return cached.version
-  const version = new Promise<string>((resolve) => {
-    try {
-      execFile(
-        cli.command,
-        [...cli.prefix, '--version'],
-        { env: cli.env, timeout: 5000, maxBuffer: 65536 },
-        (error, stdout) => {
-          resolve(error ? '' : stdout.trim())
-        },
-      )
-    } catch {
-      // A synchronous spawn failure is a failed probe, not a rejection.
-      resolve('')
-    }
-  })
-  versionProbes.set(key, { at: now, version })
-  // A failed probe is not remembered: the next start asks again.
-  void version.then((v) => {
-    if (!v && versionProbes.get(key)?.version === version) versionProbes.delete(key)
-  })
-  return version
 }
 
 export async function createCliModTransport(

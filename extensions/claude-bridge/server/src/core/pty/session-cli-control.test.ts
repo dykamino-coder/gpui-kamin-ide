@@ -319,6 +319,7 @@ describe('interactive CLI control', () => {
         expect(f.write).not.toHaveBeenCalled()
         expect(f.frames.some((frame) => frame.id === 'native-id' && frame.state === 'uncertain')).toBe(false)
         wait = undefined
+        control.output()
         vi.advanceTimersByTime(1000)
         expect(f.write).toHaveBeenCalled()
         const writes = f.write.mock.calls.length

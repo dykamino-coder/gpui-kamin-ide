@@ -27,41 +27,28 @@ export interface LocalShells<R extends CommandRow, S extends { id: string; hidde
   row(shell: S): R
 }
 
-// The server answers each of its own `commands:request` rounds with a snapshot:
-// every second while something runs, every 10 s when idle. A snapshot younger
-// than SERVER_FRESH_MS therefore means the server still serves this session.
-const SERVER_FRESH_MS = 15_000
-// Ask the server explicitly only when its own rounds have not refreshed us.
-const SERVER_ASK_AFTER_MS = 12_000
+// Snapshots remain valid until a connection reset; execution changes publish events.
 const KEPT_ON_CLEAR = ['running', 'stopping', 'disconnected', 'indeterminate']
 
 export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFromCommands?: boolean }> {
-  private remote?: { snapshot: CommandSnapshotOf<R>; at: number } | undefined
+  private remote?: CommandSnapshotOf<R> | undefined
   private published?: CommandSnapshotOf<R> | undefined
   private sessionId = ''
-  private stale?: ReturnType<typeof setTimeout>
   private readonly offShells: () => void
 
   /** `publish` gets every change: a local shell that starts, ends or stops, a
-   *  server snapshot, and that snapshot going stale (then `ask` requests a fresh one). */
+   *  server snapshot. Local changes also notify the server. */
   constructor(
     private readonly shells: LocalShells<R, S>,
     private readonly publish: (event: string, value: unknown) => void,
     private readonly ask: () => void = () => {},
   ) {
-    this.offShells = shells.onChange(() => this.list(this.sessionId))
+    this.offShells = shells.onChange(() => { this.list(this.sessionId); this.ask() })
   }
 
   receive(snapshot: CommandSnapshotOf<R>): void {
-    this.remote = { snapshot, at: Date.now() }
+    this.remote = snapshot
     this.list(snapshot.sessionId)
-    if (this.stale) clearTimeout(this.stale)
-    this.stale = setTimeout(() => {
-      this.stale = undefined
-      this.list(this.sessionId)
-      this.ask()
-    }, SERVER_FRESH_MS)
-    ;(this.stale as { unref?: () => void }).unref?.()
   }
 
   /** `commands:snapshot` and `commands:output`; true when the frame was the view's. */
@@ -91,8 +78,6 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
   }
 
   reset(): void {
-    if (this.stale) clearTimeout(this.stale)
-    this.stale = undefined
     this.sessionId = ''
     this.remote = undefined
     this.published = undefined
@@ -103,10 +88,9 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
     this.reset()
   }
 
-  /** Whether a `commands:list` request is worth sending: the server's own
-   *  rounds keep the snapshot fresh, so an idle chat sends none. */
+  /** A new view needs a snapshot only when this connection has none. */
   needsServerList(sessionId: string): boolean {
-    return this.remote?.snapshot.sessionId !== sessionId || Date.now() - this.remote.at > SERVER_ASK_AFTER_MS
+    return this.remote?.sessionId !== sessionId
   }
 
   /** Publish the merged snapshot when it differs from the last one published,
@@ -114,9 +98,9 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
   list(sessionId: string, force = false): void {
     this.sessionId = sessionId
     const shells = this.shells.snapshot(false)
-    const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS
+    const serverAvailable = this.remote?.sessionId === sessionId
     const localIds = serverAvailable && shells.length ? new Set(shells.map((s) => s.id)) : undefined
-    const commands: R[] = serverAvailable ? this.remote!.snapshot.commands.filter((c) => !localIds?.has(c.id)) : []
+    const commands: R[] = serverAvailable ? this.remote!.commands.filter((c) => !localIds?.has(c.id)) : []
     for (const shell of shells) if (!shell.hiddenFromCommands) commands.push(this.shells.row(shell))
     commands.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt)
     const snapshot: CommandSnapshotOf<R> = { sessionId, commands, serverAvailable }
@@ -128,9 +112,9 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
   clear(): void {
     this.shells.clearCompleted()
     if (this.remote)
-      this.remote.snapshot = {
-        ...this.remote.snapshot,
-        commands: this.remote.snapshot.commands.filter((c) => KEPT_ON_CLEAR.includes(c.status)),
+      this.remote = {
+        ...this.remote,
+        commands: this.remote.commands.filter((c) => KEPT_ON_CLEAR.includes(c.status)),
       }
   }
 

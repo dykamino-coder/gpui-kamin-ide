@@ -55,9 +55,13 @@ it('does not replay 20 MiB of detached output from the private debounce buffer',
   vi.advanceTimersByTime(32)
   const bytes = ws.send.mock.calls.reduce((sum, [raw]) => sum + Buffer.byteLength(raw), 0)
   expect(bytes).toBeLessThan(100_000)
-  expect(ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: 'session:output', data: 'new', total: 3 }), {
-    compress: false,
-  })
+  expect(ws.send).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify({ type: 'session:output', data: 'new', total: 3 }),
+    {
+      compress: false,
+    },
+    expect.any(Function),
+  )
 })
 it('ignores the plain Claude startup title without masking real work or announcing a false stop', () => {
   const activity = () => ws.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((f) => f.type === 'session:activity')
@@ -84,6 +88,7 @@ it('preserves normal debounce order', () => {
     {
       compress: false,
     },
+    expect.any(Function),
   )
 })
 it('clears pending debounce on detach and uses ring replay plus resize on reattach', () => {
@@ -115,9 +120,13 @@ it('includes the UTF-8 serialized new frame in the outbound budget', () => {
 it('stops output immediately when the teardown grace window opens', () => {
   emit('pending')
   destroySession(session.id)
-  expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'session:closing', sessionId: session.id }), {
-    compress: true,
-  })
+  expect(ws.send).toHaveBeenCalledWith(
+    JSON.stringify({ type: 'session:closing', sessionId: session.id }),
+    {
+      compress: true,
+    },
+    expect.any(Function),
+  )
   ws.send.mockClear()
   emit('late output during CLI exit')
   vi.advanceTimersByTime(32)

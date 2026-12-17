@@ -3,6 +3,9 @@ import { StringDecoder } from 'node:string_decoder'
 import os from 'node:os'
 import { emptyPlanUsage, finalizePlanUsage } from './plan-usage'
 import type { PlanUsageData } from '../../../shared/plan-usage'
+import { registeredTimers } from '../../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.server.utils.usage-control')
 
 /** Claude Code 2.1.328's own /usage control request. No user or model turn. */
 export function captureControlUsage(command: string, env: Record<string, string>): Promise<PlanUsageData> {

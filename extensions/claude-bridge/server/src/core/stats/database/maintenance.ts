@@ -19,7 +19,9 @@ import path from 'path'
 import { getDb, closeDb, getDbForMaintenance, withExclusiveDb, getDataDir, getDuckDbPath } from './lifecycle'
 import { infoLog, warnLog, errorLog } from '../../logging'
 import { pruneRequestsDedupeBackup } from './requests-dedupe'
+import { registeredTimers } from '../../utils/registered-timers'
 
+const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.database.maintenance')
 // Retention windows. Only tables whose old rows are provably never re-read are
 // aged out (see the DB audit): otel_events (dashboard reads only the most
 // recent ~50 + by-id) and api_errors (timeseries capped at 30d, recent capped
@@ -27,7 +29,6 @@ import { pruneRequestsDedupeBackup } from './requests-dedupe'
 // aged out here — that would silently change historical totals.
 const OTEL_EVENTS_RETENTION_DAYS = Number(process.env.OCB_OTEL_EVENTS_DAYS || 30)
 const API_ERRORS_RETENTION_DAYS = Number(process.env.OCB_API_ERRORS_DAYS || 90)
-
 export interface TableDiag {
   table: string
   rows: number
@@ -39,7 +40,6 @@ export interface DbDiag {
   sumTextMB: number
   freeBlockRatio: number | null
 }
-
 function num(v: unknown): number {
   return typeof v === 'bigint' ? Number(v) : Number(v ?? 0)
 }

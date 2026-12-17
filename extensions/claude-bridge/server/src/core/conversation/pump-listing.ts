@@ -1,0 +1,69 @@
+// Which native transcript files of a segment's directory the pump has not
+// copied yet: the synchronous listing the copy itself uses, and the
+// asynchronous one the pump's safety check uses on the event loop.
+import fs from 'node:fs'
+import path from 'node:path'
+
+interface Candidate {
+  file: string
+  time: number
+}
+
+function after(file: string, time: number, since: number, current: string | null, cursor: number): boolean {
+  return !(time < since || time < cursor || (current && time === cursor && file < current))
+}
+
+const byTime = (a: Candidate, b: Candidate) => a.time - b.time || (a.file < b.file ? -1 : 1)
+
+/** Snapshot once per pass, ordered by modification time and then by filename. */
+export function successors(dir: string, since: number, current: string | null, cursor: number): Candidate[] {
+  const files: Candidate[] = []
+  let names: string[]
+  try {
+    names = fs.readdirSync(dir)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+  for (const name of names) {
+    if (!name.endsWith('.jsonl')) continue
+    const file = path.join(dir, name)
+    if (file === current) continue
+    try {
+      const st = fs.statSync(file)
+      if (st.isFile() && after(file, st.mtimeMs, since, current, cursor)) files.push({ file, time: st.mtimeMs })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+  return files.sort(byTime)
+}
+
+export interface CopiedState {
+  dir: string
+  since: number
+  file: string | null
+  /** The current file as last read through: size -1 while bytes are owed. */
+  size: number
+  mtime: number
+  ctime: number
+}
+
+/** Whether a copy would find anything: the current file changed since it was
+ * read, or the directory holds a newer transcript. Asynchronous throughout. */
+export async function pendingWork(state: CopiedState): Promise<boolean> {
+  const { dir, since, file, size, mtime, ctime } = state
+  if (file) {
+    const st = await fs.promises.stat(file).catch(() => null)
+    if (st && (size < 0 || st.size !== size || st.mtimeMs !== mtime || st.ctimeMs !== ctime)) return true
+  }
+  const names = await fs.promises.readdir(dir).catch(() => [] as string[])
+  for (const name of names) {
+    if (!name.endsWith('.jsonl')) continue
+    const candidate = path.join(dir, name)
+    if (candidate === file) continue
+    const st = await fs.promises.stat(candidate).catch(() => null)
+    if (st?.isFile() && after(candidate, st.mtimeMs, since, file, mtime)) return true
+  }
+  return false
+}

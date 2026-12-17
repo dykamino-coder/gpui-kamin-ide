@@ -2,6 +2,7 @@
 // tools, shells, hooks, notices and storage. KaminIDE supplies them from its
 // extension (extension/src/main/ws/kaminide-tab.ts); every other decision of
 // the tab is the library's.
+import type { ShellSnapshot } from '@kamin/bridge-contracts/commands'
 import type { AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import type { SessionSocket, SocketFactory } from '../transport/socket.js'
 import type { IdentityChoice } from '../session/core-host.js'
@@ -78,7 +79,7 @@ export interface SessionTabPorts<S extends TabSocket = TabSocket, Skills extends
   /** Local background shells of the tab. */
   shells: {
     prewarm(): Promise<void> | void
-    snapshot(tabId: string, owner: string | undefined): unknown
+    snapshot(tabId: string, owner: string | undefined): ShellSnapshot[]
     stop(tabId: string, owner: string | undefined, id: string): void
     disposeAll(tabId: string): void
   }
