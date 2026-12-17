@@ -28,7 +28,7 @@ impl RootView {
         match event {
             ShellEvent::NativeAcceptance(action) => {
                 let slot = crate::activity::PanelSlot::Sidebar;
-                if !matches!(action, Action::InspectEditor(_)) {
+                if !matches!(action, Action::InspectEditor(_) | Action::Projects { .. }) {
                     crate::host_link::register_dynamic_webview(VIEW);
                     self.layout.sidebar_visible = true;
                 }
@@ -40,6 +40,17 @@ impl RootView {
                         });
                         let _ = sender.send(serde_json::json!({"ok": true, "location": location}));
                         return;
+                    }
+                    Action::Projects { width, snapshot } => {
+                        self.layout.sidebar_visible = true;
+                        self.layout.sidebar_width_px = width;
+                        self.layout_booted = true;
+                        self.pending_view_resolve = false;
+                        self.expanded_projects =
+                            snapshot.projects.iter().map(|p| p.id.clone()).collect();
+                        self.sessions = Some(*snapshot);
+                        self.activity.pin(slot, "projects");
+                        self.activity.set_active(slot, "projects");
                     }
                     Action::Loaders => {
                         self.activity.pin(slot, LOADERS);
