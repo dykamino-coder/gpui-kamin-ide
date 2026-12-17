@@ -28,8 +28,11 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   const words = queueLabels()
   const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
   const position = queue.findIndex(i => i.id === item.id) + 1
-  // Поле сервера появится в общем контракте вместе с fix/bridge-send-now-delivers.
-  const actions = (item as typeof item & { actions?: readonly string[] }).actions ?? []
+  const allows = (name: NonNullable<typeof item.actions>[number]) => item.actions?.includes(name)
+  const warning =
+    allows('push') && item.warning === 'Waiting for the CLI to finish its current turn.'
+      ? 'Queued for the next turn. Send now adds it to the current turn.'
+      : item.warning
   const label =
     item.localResponse !== undefined
       ? 'Local'
@@ -43,7 +46,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
               ? 'Sent'
               : words.queued
   const explanation =
-    item.warning ||
+    warning ||
     (item.localResponse !== undefined
       ? 'Local CLI information; no model turn was started.'
       : read
@@ -61,21 +64,21 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           {queued && <i class="far fa-clock" aria-hidden="true" />} {label}
           {queued && queue.length > 1 && ` · ${words.position(position, queue.length)}`}
         </span>
-      {(item.state === 'queued' || item.state === 'sending' || uncertain) && item.warning && (
-        <span class={styles.warning} role="status" title={item.warning}>
-          {item.warning}
+      {(item.state === 'queued' || item.state === 'sending' || uncertain) && warning && (
+        <span class={styles.warning} role="status" title={warning}>
+          {warning}
         </span>
       )}
       </span>
       <span class={styles.actions}>
-      {!item.dialogEpoch && queued && (['push', 'interrupt', 'cancel'] as const).filter(name => actions.includes(name)).map(name => (
+      {!item.dialogEpoch && queued && (['push', 'interrupt', 'cancel'] as const).filter(allows).map(name => (
         <Button key={name} variant={name === 'push' ? 'primary' : 'ghost'} class={styles.action}
           title={words[`${name}Hint`]} onClick={() => action(name)}>{words[name]}</Button>
       ))}
       {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && (
         <OpenTerminalButton primary class={styles.action} />
       )}
-      {uncertain && !item.retryable && (
+      {allows('dismiss') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -85,7 +88,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Dismiss
         </Button>
       )}
-      {uncertain && item.retryable && (
+      {uncertain && item.retryable && allows('push') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -98,7 +101,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Retry
         </Button>
       )}
-      {!queued && item.cancelable && (
+      {(!queued || item.dialogEpoch) && allows('cancel') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -108,13 +111,34 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Cancel
         </Button>
       )}
-      {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && (
+      {allows('close-dialog') && item.dialogEpoch && (
         <Button
           variant="ghost"
           class={styles.action}
+          title="Close the terminal input panel by sending Escape"
           onClick={() => bridge.submissionAction(tabId, item.id, 'close-dialog', item.dialogEpoch)}
         >
           Close panel in terminal (Esc)
+        </Button>
+      )}
+      {(!queued || item.dialogEpoch) && allows('push') && !uncertain && (
+        <Button
+          variant="ghost"
+          class={styles.action}
+          title="Deliver into the current turn without interrupting it"
+          onClick={() => action('push')}
+        >
+          Send now
+        </Button>
+      )}
+      {(!queued || item.dialogEpoch) && allows('interrupt') && (
+        <Button
+          variant="ghost"
+          class={styles.action}
+          title="Interrupt the current turn and process the queued message"
+          onClick={() => action('interrupt')}
+        >
+          Interrupt and send
         </Button>
       )}
       </span>

@@ -168,7 +168,7 @@ test('preforward storage failure refuses that send visibly; the next send retrie
   }, () => [], broken)
   assert.equal(send(state, 'never-forwarded'), false, 'Without the duplicate barrier on disk nothing is dispatched')
   assert.deepEqual(published, [{ id: 'never-forwarded', text: 'same text', state: 'cancelled', rejected: true,
-    cancelable: false, retryable: false, warning: STORAGE_REFUSED_WARNING }])
+    cancelable: false, retryable: false, actions: [], warning: STORAGE_REFUSED_WARNING }])
   // The live origin browser owns restoration; an offline host only publishes the outcome.
   assert.equal(receipt(state, 'never-forwarded'), undefined, 'A refused send keeps nothing in memory')
   assert.equal(send(state, 'never-forwarded-again'), false, 'Still failing storage still refuses')

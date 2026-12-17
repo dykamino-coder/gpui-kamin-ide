@@ -10,8 +10,8 @@ const action = vi.hoisted(() => vi.fn())
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submissionAction: action }) }))
 const root = document.createElement('div')
 const entry = { submissionId: 'queue-one' } as JsonlEntryData
-function receipt(id: string, actions?: string[]) {
-  receiveSubmission('tab', Object.assign({ id, text: id, state: 'queued' as const, cancelable: true }, { actions }))
+function receipt(id: string, actions?: Parameters<typeof receiveSubmission>[1]['actions']) {
+  receiveSubmission('tab', { id, text: id, state: 'queued', cancelable: true, actions })
 }
 function draw() { act(() => render(<SubmissionBadge entry={entry} />, root)) }
 afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); action.mockClear(); document.documentElement.lang = '' })
