@@ -89,6 +89,7 @@ import { isDisposableUnattached } from './session-disposable'
 import { RestartFailedError } from './session-restart-error'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
+import { interruptedTurn } from './restart-notice'
 import type { CarriedSubmission } from './cli-submissions'
 import { continueConversationIdentity, conversationIdentityStamp } from './session-conversation-identity'
 import { holdConversationIdentity } from './session-conversation-identity'
@@ -1568,9 +1569,7 @@ export function getAllSessions(): PtySession[] {
   return [...sessions.values()]
 }
 
-/**
- * Count active sessions for a specific user (by tokenId).
- */
+/** Count active sessions for a specific user (by tokenId). */
 export function countUserSessions(tokenId: string): number {
   let count = 0
   for (const s of sessions.values()) {
@@ -1584,7 +1583,7 @@ export function countUserSessions(tokenId: string): number {
  * escalation), copy its last native lines into the conversation log, archive
  * its transcript. Its settings folder is kept exactly as a normal exit keeps
  * it, so every engine's chat resumes after a restart. The per-session exit
- * path (client notices, hooks) is not run: the server is going away.
+ * path (client notices, hooks) is not run: the server is going away; a turn it cuts gets its notice.
  */
 export async function shutdownAll(): Promise<void> {
   debugLog('Shutting down all PTY sessions', { count: sessions.size })
@@ -1593,6 +1592,7 @@ export async function shutdownAll(): Promise<void> {
   await Promise.all(
     all.map(async ([id, session]) => {
       lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
+      const interrupted = interruptedTurn(session)
       session.outputDebounce?.dispose()
       closeTerminalQueue(session)
       sessionCliControl(session)?.close()
@@ -1606,6 +1606,7 @@ export async function shutdownAll(): Promise<void> {
       } catch (error) {
         warnLog('Shutdown: last conversation copy failed', { sessionId: id, error: String(error) })
       }
+      interrupted?.()
       try {
         if (session.conversation) await archiveConversation(session.conversation)
         else if (session.cliConversationId)
@@ -1623,8 +1624,7 @@ export async function shutdownAll(): Promise<void> {
         })
         session.streamingProxy = undefined
       }
-      // The settings folder stays, as on a normal exit (cleanupSession): it
-      // holds what each engine resumes from.
+      // The settings folder stays, as on a normal exit (cleanupSession): engines resume from it.
     }),
   )
 
