@@ -12,12 +12,12 @@ export const READ_LINES = {
   limit: { type: 'integer', minimum: 1, description: 'Number of text lines to return.' },
 } as const
 export const READ_MEDIA = {
-  byte_offset: { ...nonnegative, description: 'First byte of a bridge-media:// attachment, starting at 0.' },
+  byte_offset: { ...nonnegative, description: 'First byte of a bridge-media:// or bridge-upload:// attachment, starting at 0.' },
   byte_limit: {
     type: 'integer',
     minimum: 1,
     maximum: READ_MEDIA_BYTES,
-    description: 'Maximum bytes of a bridge-media:// attachment to return as base64.',
+    description: 'Maximum attachment bytes: bridge-media:// returns base64; bridge-upload:// returns UTF-8 text.',
   },
 } as const
 export const GREP_RANGES = {

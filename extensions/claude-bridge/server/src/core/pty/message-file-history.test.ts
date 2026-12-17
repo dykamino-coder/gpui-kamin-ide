@@ -118,7 +118,10 @@ it('does not replace a user prompt or follow a transcript-supplied path without 
   const forged = { ...entry, message: { content: input.replace(/File: .+\n/, 'File: /untrusted/private.txt\n') } }
   expect(restoreMessageFileEntry(forged, root)).toBe(forged)
   expect(restoreMessageFileEntry(entry)).toBe(entry)
-  const file = input.match(/File: (.+)\n/)![1]!
+  const uploads = path.join(root, '.bridge-uploads')
+  const committed = path.join(uploads, (await fs.readdir(uploads))[0]!)
+  const { name } = JSON.parse(await fs.readFile(path.join(committed, 'result.json'), 'utf8'))
+  const file = path.join(committed, 'payload', name)
   await fs.writeFile(file, 'changed content')
   expect(restoreMessageFileEntry(entry, root)).toBe(entry)
 })

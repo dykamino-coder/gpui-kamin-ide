@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { submitTextToSession } from './session-io'
 import type { PtySession } from '../types/pty'
 import { publishSubmission, replaySubmissionReceipts } from './submission-receipts'
+import { sendMcpCall } from './session-mcp-call'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -20,7 +21,7 @@ async function session(engine: 'claude' | 'codex' | 'antigravity') {
     state: 'running',
     engine,
     settingsDir: root,
-    cwd: root,
+    cwd: 'C:\\isolated-client-workspace',
     ws: { readyState: 3 },
     agentInput: { submit: vi.fn() },
     inputCount: 0,
@@ -47,9 +48,12 @@ describe('long user messages use the session attachment store', () => {
       const match = input.match(/File: (.+)\n/)
       expect(match).not.toBeNull()
       const file = match![1]!
-      expect(path.relative(active.settingsDir!, file)).toMatch(/^\.bridge-uploads[\\/]/)
-      expect(path.basename(file)).toMatch(/^message-\d+\.md$/)
-      const bytes = await fs.readFile(file)
+      // The real desktop Read cannot see the bridge server's absolute path.
+      expect(file).toMatch(/^bridge-upload:\/\/[a-f0-9]{64}$/)
+      const result = (await sendMcpCall(active, 'Read', { file_path: file })) as any
+      const page = JSON.parse(result.content[0].text)
+      expect(page.eof).toBe(true)
+      const bytes = Buffer.from(page.text, 'utf8')
       expect(bytes.equals(Buffer.from(original, 'utf8'))).toBe(true)
       expect(digest(bytes)).toBe(digest(original))
     },
@@ -101,10 +105,7 @@ describe('long user messages use the session attachment store', () => {
     submitTextToSession(active, 'second message', 'second')
     submitTextToSession(active, original, 'first')
     await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledTimes(2))
-    expect(vi.mocked(active.agentInput!.submit).mock.calls.map((call) => call[2])).toEqual([
-      original,
-      'second message',
-    ])
+    expect(vi.mocked(active.agentInput!.submit).mock.calls.map((call) => call[2])).toEqual([original, 'second message'])
     expect(await fs.readdir(path.join(active.settingsDir!, '.bridge-uploads'))).toHaveLength(1)
   })
 

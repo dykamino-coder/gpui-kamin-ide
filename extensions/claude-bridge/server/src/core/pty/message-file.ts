@@ -11,12 +11,14 @@ const operation = (digest: string) => `message-${digest}`
 const directory = (root: string, digest: string) =>
   path.join(root, '.bridge-uploads', `bridge-upload-${hash(operation(digest))}`)
 const filenamePattern = /^message-\d+\.md$/
+export const MESSAGE_FILE_URI = 'bridge-upload://'
 
 function request(text: string, file: string, digest: string): string {
   const preview = text.split(/\r?\n/, 4).join('\n').slice(0, 512)
   return (
-    `${preview}\n\nPlease read full file with your file-reading tool before answering. ` +
+    `${preview}\n\nPlease read full file with Bridge Read (mcp__user-tools__Read) before answering. ` +
     `Read ALL of it, in consecutive chunks until EOF if necessary; do not stop at the tool's default line limit. ` +
+    `Use byte_offset = next_byte_offset for each next page until eof=true. ` +
     `The file contains the complete user message, including its final instructions.\nFile: ${file}\n` +
     `<!-- bridge-message-file:${digest} -->`
   )
@@ -34,8 +36,8 @@ async function saveMessageFile(root: string, text: string): Promise<string> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
-  const file = await saveAttachmentBytes(bytes, name, path.join(root, '.bridge-uploads'), operation(digest))
-  return request(text, file, digest)
+  await saveAttachmentBytes(bytes, name, path.join(root, '.bridge-uploads'), operation(digest))
+  return request(text, MESSAGE_FILE_URI + digest, digest)
 }
 
 // Concurrent retransmissions share one atomic publication, including its timestamped name.
@@ -50,6 +52,26 @@ export function prepareMessageFile(root: string, text: string): Promise<string> 
   return result
 }
 
+/** Only committed, digest-verified files in this session's upload root are readable. */
+export function messageFileBytes(root: string, digest: string): Buffer {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('Invalid Bridge upload URI')
+  const committed = directory(root, digest)
+  for (const dir of [path.join(root, '.bridge-uploads'), committed, path.join(committed, 'payload')]) {
+    if (!fs.lstatSync(dir).isDirectory()) throw new Error('Invalid message upload directory')
+  }
+  const recordPath = path.join(committed, 'result.json')
+  const recordInfo = fs.lstatSync(recordPath)
+  if (!recordInfo.isFile() || recordInfo.size > 4096) throw new Error('Invalid message upload record')
+  const record = JSON.parse(fs.readFileSync(recordPath, 'utf8'))
+  if (!filenamePattern.test(record.name) || record.digest !== digest) throw new Error('Invalid message upload record')
+  const file = path.join(committed, 'payload', record.name)
+  const info = fs.lstatSync(file)
+  if (!info.isFile() || info.size > 4 * 1024 * 1024) throw new Error('Invalid message upload file')
+  const bytes = fs.readFileSync(file)
+  if (hash(bytes) !== digest) throw new Error('Message upload digest mismatch')
+  return bytes
+}
+
 /** Resolve only our committed session upload, never a path supplied by a transcript.
  * Native rows remain unchanged for engine delivery receipts; views recover the draft. */
 export function restoreMessageFileEntry(entry: JsonlEntry, root?: string): JsonlEntry {
@@ -59,19 +81,9 @@ export function restoreMessageFileEntry(entry: JsonlEntry, root?: string): Jsonl
   const digest = /<!-- bridge-message-file:([a-f0-9]{64}) -->$/.exec(prompt)?.[1]
   if (!digest) return entry
   try {
-    const committed = directory(root, digest)
-    for (const dir of [path.join(root, '.bridge-uploads'), committed, path.join(committed, 'payload')]) {
-      if (!fs.lstatSync(dir).isDirectory()) return entry
-    }
-    const record = JSON.parse(fs.readFileSync(path.join(committed, 'result.json'), 'utf8'))
-    if (!filenamePattern.test(record.name) || record.digest !== digest) return entry
-    const file = path.join(committed, 'payload', record.name)
-    const info = fs.lstatSync(file)
-    if (!info.isFile() || info.size > 4 * 1024 * 1024) return entry
-    const bytes = fs.readFileSync(file)
-    if (hash(bytes) !== digest) return entry
+    const bytes = messageFileBytes(root, digest)
     const text = bytes.toString('utf8')
-    if (request(text, file, digest).trim() !== prompt) return entry
+    if (request(text, MESSAGE_FILE_URI + digest, digest).trim() !== prompt) return entry
     if (entry.type === 'attachment')
       return { ...entry, sentAsFile: true, attachment: { ...entry.attachment!, prompt: text } }
     const content = entry.message?.content
