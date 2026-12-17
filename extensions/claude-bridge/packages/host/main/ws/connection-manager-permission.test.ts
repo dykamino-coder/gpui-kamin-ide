@@ -126,28 +126,45 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
     expect(a.internal.pendingPermissions.size).toBe(1)
   })
 
-  it.each(['disconnect', 'socket-close'])('cancels pending approval on %s and delivers the distinct reason on reattach', async action => {
+  it.each(['disconnect', 'socket-close'])('keeps a pending approval through %s and the reattach of the same session; Allow runs once', async action => {
     const f = fixture()
     f.call()
-    const late = f.internal.pendingPermissions.get('request')
+    const pending = f.internal.pendingPermissions.get('request')
     if (action === 'disconnect') f.manager.disconnect()
     else f.internal.setState({ status: 'disconnected' }) // websocket close handler
-    late('always')
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(f.internal.pendingPermissions.size).toBe(0)
-    expect(f.publish.mock.calls.filter(([channel]) => channel === 'permission-resolved')).toHaveLength(1)
-    expect(f.frames).toHaveLength(0)
+    expect(f.internal.pendingPermissions.get('request')).toBe(pending)
+    expect(f.publish.mock.calls.filter(([channel]) => channel === 'permission-resolved')).toHaveLength(0)
     f.internal.ws = f.socket
     f.internal.dispatchMessage({ type: 'session:created', sessionId: 'parent' })
-    expect(f.frames).toHaveLength(1)
-    expect(f.frames[0].reason).toBe('Permission request cancelled: connection disconnected')
-    f.ack()
-    await vi.waitFor(() => expect(f.manager.hasPendingMcp('request')).toBe(false))
-    expect(f.terminal()).toHaveLength(1)
-    expect(execute).not.toHaveBeenCalled()
+    // The server still holds the call and offers it again: one call, one card.
+    f.internal.dispatchMessage({ type: 'session:open-requests', elicitations: [], mcpCalls: ['request'] })
+    f.call()
+    expect(f.internal.pendingPermissions.size).toBe(1)
+    f.manager.respondPermission('request', 'allow_once')
+    await vi.waitFor(() => expect(f.frames).toHaveLength(1))
+    expect(f.frames[0]).toMatchObject({ type: 'mcp:response', requestId: 'request' })
+    expect(execute).toHaveBeenCalledTimes(1)
     expect(f.permissions.setSessionPermission).not.toHaveBeenCalled()
   })
 
+  it('closes a pending approval the server no longer holds after the reattach, with the connection reason', async () => {
+    const f = fixture()
+    f.call()
+    f.internal.setState({ status: 'disconnected' })
+    f.internal.ws = f.socket
+    f.internal.dispatchMessage({ type: 'session:created', sessionId: 'parent' })
+    f.internal.dispatchMessage({ type: 'session:open-requests', elicitations: [], mcpCalls: [] })
+    await vi.waitFor(() => expect(f.frames).toHaveLength(1))
+    expect(f.frames[0].reason).toBe('Permission request cancelled: connection disconnected')
+    expect(f.internal.pendingPermissions.size).toBe(0)
+    expect(f.publish.mock.calls.filter(([channel]) => channel === 'permission-resolved').map(([, , payload]) => payload))
+      .toEqual([{ requestId: 'request', closed: 'connection-lost' }])
+    f.ack()
+    await vi.waitFor(() => expect(f.manager.hasPendingMcp('request')).toBe(false))
+    expect(execute).not.toHaveBeenCalled()
+    expect(f.permissions.setSessionPermission).not.toHaveBeenCalled()
+  })
   it.each(['dispose', 'replacement'])('reconciles a pending prompt on %s without a late execution or duplicate terminal outcome', async action => {
     const f = fixture()
     f.call()

@@ -75,6 +75,8 @@ export interface HandlerCtx {
   notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => void
   /** The server no longer asks this (answered in the Console or the menu, or ended). */
   settleElicitation: (requestId: string) => void
+  /** After a reattach: what the server still asks; other cards of the session close. */
+  reconcileOpenRequests: (open: { elicitations: string[]; mcpCalls: string[] }) => void
   /** The last usage snapshot (limits, context), given back to a reloaded page. */
   noteUsage: (usage: object) => void
   notifySessionTitle: (title: string) => void

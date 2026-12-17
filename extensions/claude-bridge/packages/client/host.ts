@@ -110,7 +110,7 @@ export { cacheFileOrder, cacheFileOrderRanks, cachePosition, cacheReorderIfNeede
 
 export { TabMcpCalls, RECENT_CALL_MS } from './host/mcp-calls.js'
 export type { McpCall, McpCallsPort, McpEnding, McpExecutor, McpOutcome, McpResults, McpTransport } from './host/mcp-types.js'
-export { TabElicitations, type ElicitationAction, type ElicitationPort } from './host/elicitations.js'
+export { CONNECTION_LOST, TabElicitations, type ElicitationAction, type ElicitationPort } from './host/elicitations.js'
 export { TabCommands, sameData, type CommandRow, type CommandSnapshotOf, type LocalShells } from './host/commands.js'
 export { ConversationDeletion, DELETION_TIMEOUT_MS, type DeletionResult } from './host/deletion.js'
 export { McpResultOutbox, MCP_RESULT_LIMITS, utf8Length, type McpResultDiagnostic, type McpResultOptions } from './session/mcp-results.js'
