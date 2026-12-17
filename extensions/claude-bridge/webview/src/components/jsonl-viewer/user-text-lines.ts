@@ -6,7 +6,11 @@ export function measureUserLines(source: HTMLElement, text: string, done: (lines
   const width = source.getBoundingClientRect().width
   if (!width) { done(text.split('\n').length, height); return () => {} }
   const mirror = document.createElement('div')
-  for (const name of ['font', 'letterSpacing', 'wordSpacing', 'tabSize', 'whiteSpace', 'wordBreak', 'overflowWrap'] as const) {
+  // Chromium leaves the font shorthand empty when feature/variation settings
+  // are present. Copy longhands so the mirror cannot fall back to body text.
+  for (const name of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch',
+    'fontVariant', 'fontFeatureSettings', 'fontVariationSettings', 'letterSpacing',
+    'wordSpacing', 'tabSize', 'whiteSpace', 'wordBreak', 'overflowWrap'] as const) {
     mirror.style[name] = css[name]
   }
   Object.assign(mirror.style, { position: 'fixed', left: '-100000px', top: '0', width: `${width}px`,

@@ -30,13 +30,15 @@ test('user bubble owns its metadata and server actions without moving on deliver
     assert.equal(await button.evaluate(el => getComputedStyle(el).outlineStyle), 'solid')
   }
   const before = await bubble.boundingBox()
+  const rowsBefore = await page.locator('.user-bubble').allInnerTexts()
   const textBefore = await bubble.locator('.entry-text').boundingBox()
-  await emit('jsonl-entries', [bubblePrompt('queued', text, 2)])
+  await emit('jsonl-entries', [bubblePrompt('intro', 'The synthetic workspace is ready.'), bubblePrompt('queued', text, 2)])
   await emit('session:submission', { id: 'queued', uuid: 'queued', state: 'read', committed: true, actions: [] })
   await page.waitForFunction(() => !document.querySelector('.submission-actions button'))
   const after = await bubble.boundingBox()
   const textAfter = await bubble.locator('.entry-text').boundingBox()
-  assert.deepEqual(after, before, 'delivery preserves the entire bubble rectangle')
+  assert.deepEqual(after, before, `delivery preserves the entire bubble rectangle: ${JSON.stringify({ rowsBefore,
+    rowsAfter: await page.locator('.user-bubble').allInnerTexts() })}`)
   assert.deepEqual(textAfter, textBefore, 'delivery preserves text wrapping and position')
   assert.doesNotMatch(await bubble.innerText(), /Queued/)
   await emit('session:submission', { id: 'second', state: 'queued', text: 'Second queued question', actions: ['cancel'] })
@@ -52,7 +54,11 @@ test('rendered line threshold, ten-line clipping, full copy and expansion surviv
   const { page, emit } = await userBubbleFixture(t, [bubblePrompt('twenty', text.split('\n').slice(0, 20).join('\n'))])
   const bubble = page.locator('.user-bubble').first()
   await bubble.waitFor()
-  assert.equal(await bubble.locator('.user-text-toggle').count(), 0)
+  assert.equal(await bubble.locator('.user-text-toggle').count(), 0, JSON.stringify(await bubble.evaluate(el => {
+    const text = el.querySelector('.entry-text'), css = getComputedStyle(text)
+    return { width: text.getBoundingClientRect().width, height: text.scrollHeight, lineHeight: css.lineHeight,
+      font: css.font, label: el.querySelector('.user-text-toggle')?.textContent }
+  })))
   await emit('jsonl-entries', [bubblePrompt('twenty-one', text, 2)])
   const long = page.locator('.user-bubble').last()
   await long.getByRole('button', { name: 'Expand (21 lines)', exact: true }).waitFor()
