@@ -39,4 +39,24 @@ describe('deleteConversationOnServer', () => {
     await deleteConversationOnServer(server, '../x?y', () => null, fetch as never)
     expect(fetch.mock.calls[0]![0]).toBe('https://bridge.example:3456/api/conversations/..%2Fx%3Fy')
   })
+
+  it('drops the statistics of a deleted conversation with the same token, and only then', async () => {
+    const calls: { url: string; method?: string; auth?: string }[] = []
+    const answers = [Response.json({ ok: true }), new Response('down', { status: 503 })]
+    const fetch = vi.fn(async (url: string, init: { method?: string; headers?: Record<string, string> }) => {
+      calls.push({ url, method: init.method, auth: init.headers?.Authorization })
+      return answers.shift() ?? Response.json({ ok: false }, { status: 500 })
+    })
+    expect(await deleteConversationOnServer(server, 'c/1', () => null, fetch as never)).toEqual({ ok: true })
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]).toEqual({
+      url: 'https://bridge.example:3456/api/dashboard/sessions/c%2F1?rmFile=1',
+      method: 'DELETE',
+      auth: 'Bearer synthetic-token',
+    })
+    calls.length = 0
+    expect(await deleteConversationOnServer(server, 'kept', () => null, fetch as never)).toMatchObject({ ok: false })
+    await Promise.resolve()
+    expect(calls).toHaveLength(1)
+  })
 })
