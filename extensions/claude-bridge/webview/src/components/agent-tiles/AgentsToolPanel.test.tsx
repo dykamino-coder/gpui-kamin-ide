@@ -20,7 +20,7 @@ import { parseAgentEntries } from '../../hooks/useAgentTree'
 import { childEntriesArrived } from '../../hooks/child-agents'
 import { ingestAgentEntries, subagentTileState, tabAgentHistory, tabAgentTrees } from '../../signals/agents'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { projectForTools } from '../../../shared/tools-projection'
+import { projectForTools } from '@kamin/bridge-client/session/tools-projection'
 import { ALPHA, BETA, result, spawn, transcript } from './agents-panel-fixture'
 
 const TAB = 'tab-agents'

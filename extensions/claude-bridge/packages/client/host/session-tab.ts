@@ -1,119 +1,109 @@
+// SessionTab: one chat tab on a Bridge server, as a host runs it (KaminIDE's
+// extension and the browser workspace host): the session protocol, its
+// history store, permissions, engine, tool calls and their outcomes. What only
+// the host can do (local tools, shells, hooks, notices, storage paths) comes
+// through SessionTabPorts; the view is any `(channel, tabId, payload)` sink.
+import { isAgentEngine } from '@kamin/bridge-contracts/agent-preferences'
+import { isCollaborationState } from '@kamin/bridge-contracts/collaboration'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
-import {
-  CLOSED_WARNING,
-  type ConversationIdentity,
-  RETURNED_BY_ESCAPE,
-  SessionCore,
-  ConfigHandshake,
-  type CoreHost,
-  type SessionLink,
-  type SubmissionDesk,
-  type SubmissionAction,
-  historyStart,
-  sessionEndpoint,
-  sessionStartFrame,
-  type HistoryCursor,
-} from '@kamin/bridge-client/host'
-import {
-  ConversationDeletion,
-  DELETION_TIMEOUT_MS,
-  TabElicitations,
-  TabMcpCalls,
-  type DeletionResult,
-  type McpCallsPort,
-  type McpEnding,
-} from '@kamin/bridge-client/host'
-import { closeResumeChoice, offerResumeChoice } from './resume-notice'
-import { ReconnectResync } from '@kamin/bridge-client/host'
-import { hostStartFields } from '@kamin/bridge-client/host'
-import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
-// The local-disk storage of this host's transcript copies and downloads.
-import '@kamin/bridge-client/node'
-import { randomUUID } from 'node:crypto'
-import WebSocket from 'ws'
-import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
-import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
-import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
-import { recordConversationIdentity } from '../../incident-diagnostics'
-import { isChatStoredEntry } from '@kamin/bridge-client/host'
-import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
-import { SessionTodos } from '../../shared/session-todos'
+import { switchTimingFields, type EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
+import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type {
   AgentEngine,
   AgentEngineInfo,
   ConnectionConfig,
   ConnectionState,
   PermissionDecision,
-} from '../../shared/types'
-import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '../../shared/types'
-import type { HostToolCatalog } from '../mcp/host-declaration'
-import { PermissionManager } from '../mcp/permission-manager'
-import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell'
-import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
-import { publishQuestionUndelivered } from '../question-undelivered'
-import { refreshComponents } from '../sync/sync-client'
-import type { HistoryRange } from '@kamin/bridge-client/host/chat-history-store'
-import { ChatHistoryStore } from '@kamin/bridge-client/host/chat-history-store'
-import { ClientCommands } from './client-commands'; import { TabHooks } from './tab-hooks'
-import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from '@kamin/bridge-client/host'
-import { admits, FrameIdentity } from '@kamin/bridge-client/host'
-import { handleServerMessage } from './handle-server-message'
-import { createHandlerCtx, type HandlerCtxHost } from '@kamin/bridge-client/host/handler-ctx'
-import { LiveStreamCache } from '@kamin/bridge-client/host'
-import {
-  outcomeActivity, handleHookExecute as runHookExecute,
-  handleMcpCall as runMcpCall, tabWorkingDirectory,
-  type McpCallCtx, type PendingMcpExecution
-} from './mcp-call-pipeline'
-import { mcpExecutorJournal } from './mcp-executor-journal'
-import { MCP_RESULT_LIMITS, McpResultOutbox, type McpOutcome } from './mcp-result-outbox'
-import { McpTaskExecutor } from '@kamin/bridge-client/host'
-import { RefusalRestores, type RefusalRestore } from '@kamin/bridge-client/host'
-import { SessionActivity } from '@kamin/bridge-client/host'
-import { waitForSessionClosed } from '@kamin/bridge-client/host'
-import { SessionHelpSnapshots } from './session-help-snapshots'
-import { SessionIdleTracker } from '@kamin/bridge-client/host'
-import { relayQuestions, sessionSocket } from './session-socket'
-import { TabEngine } from '@kamin/bridge-client/session/tab-engine'
-import type { PermissionSelection } from '@kamin/bridge-client/session/tab-permissions'
-import { TabPermissions } from '@kamin/bridge-client/session/tab-permissions'
-import { TerminalDrawnRelay } from '@kamin/bridge-client/host'
-import { type DownloadResult } from '@kamin/bridge-client/host/transcript-download'
-import { socketError } from '@kamin/bridge-client/session/transport-failure'
+  WorkspacePermissionMode,
+} from '@kamin/bridge-contracts/types'
+import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '@kamin/bridge-contracts/types'
+import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
+import { admits } from '../session/admission.js'
+import { ConfigHandshake } from '../session/config-handshake.js'
+import { SessionCore } from '../session/core.js'
+import type { CoreHost } from '../session/core-host.js'
+import { RETURNED_BY_ESCAPE, type SubmissionAction, type SubmissionDesk } from '../session/desk.js'
+import type { ConversationIdentity } from '../session/identity.js'
+import type { SessionLink } from '../transport/link.js'
+import { McpResultOutbox, MCP_RESULT_LIMITS, type McpOutcome } from '../session/mcp-results.js'
+import { CLOSED_WARNING } from '../session/outbox.js'
+import { RESUME_NOT_FOUND } from '../session/resume-not-found.js'
+import { sessionStartFrame } from '../session/start.js'
+import { TabEngine } from '../session/tab-engine.js'
+import { TabPermissions, type PermissionSelection } from '../session/tab-permissions.js'
+import { hasAgentCalls } from '../session/tools-projection.js'
+import { socketError } from '../session/transport-failure.js'
+import { newId } from '../session/util.js'
+import { sessionEndpoint } from '../transport/endpoint.js'
+import { ChatHistoryStore, type HistoryRange } from './chat-history-store.js'
+import { isChatStoredEntry } from '../session/chat-stored-entries.js'
+import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from './connection-state.js'
+import { ConversationDeletion, DELETION_TIMEOUT_MS, type DeletionResult } from './deletion.js'
+import { TabElicitations } from './elicitations.js'
+import { FrameIdentity } from './frame-identity.js'
+import { createHandlerCtx, type HandlerCtxHost } from './handler-ctx.js'
+import { historyStart, type HistoryCursor } from '../session/history.js'
+import { LiveStreamCache } from './live-stream-cache.js'
+import { handleMcpCall as runMcpCall, outcomeActivity } from './mcp-pipeline.js'
+import type { McpCallCtx, McpPermissionPolicy, PendingMcpExecution } from './mcp-pipeline-types.js'
+import { McpTaskExecutor } from './mcp-task-executor.js'
+import { TabMcpCalls } from './mcp-calls.js'
+import type { McpCallsPort, McpEnding } from './mcp-types.js'
+import { ReconnectResync } from './reconnect-resync.js'
+import { RefusalRestores, type RefusalRestore } from './refusal-restores.js'
+import { handleServerMessage } from './server-frames.js'
+import type { FrameRules, HandlerCtx, ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
+import { SessionActivity } from '../session/session-activity.js'
+import { waitForSessionClosed } from './session-close.js'
+import { SessionHelpSnapshots } from './session-help-snapshots.js'
+import { SessionIdleTracker } from './session-idle-tracker.js'
+import { hostStartFields } from './session-start-fields.js'
+import type { HookResult, SessionTabPorts, TabCommandsView, TabSocket, TabTodos, TabView } from './session-tab-ports.js'
+import { publishQuestionUndelivered } from './question-undelivered.js'
+import { TabHooks, type TabToolCatalog } from './tab-hooks.js'
+import { TerminalDrawnRelay } from './terminal-drawn-relay.js'
+import type { DownloadResult } from './transcript-download.js'
 
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
 const MIRROR_PAINT_RECORDS = 200
+const OPEN = 1
+const CONNECTING = 0
 
-import type { WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
-
-export type { ExtendedStatus } from '@kamin/bridge-client/host'
 /** This tab's connection state; the transport failure is an allowlisted label. */
 export type ExtendedConnectionState = HostConnectionState<NonNullable<ConnectionState['transportFailure']>>
 
-// The supervising kamin-host owns the cross-respawn generation and injects it
-// into every child. A local sequence orders replacement managers created inside
-// one healthy child without depending on wall-clock time.
-const parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? '0', 10)
-const CONNECTION_AUTHORITY_GENERATION =
-  Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0
+/** The vocabularies a tab's frames are checked against. */
+export const TAB_FRAME_RULES: FrameRules = {
+  isAgentEngine,
+  isCollaborationState,
+  switchTimingFields: (value) => switchTimingFields(value as EngineSwitchTiming | undefined),
+}
+
+/** One server frame through the handlers, checked against the tab's vocabularies. */
+export function handleTabFrame(msg: ServerFrame, ctx: HandlerCtx): void {
+  ctx.rules ??= TAB_FRAME_RULES
+  handleServerMessage(msg, ctx as ReadyHandlerCtx)
+}
+
+// The host's generation (ports.generation) orders tabs across process
+// respawns; a local sequence orders replacement tabs created inside one
+// healthy process without depending on wall-clock time.
 let lastConnectionAuthoritySequence = 0
 
-export type { DeletionResult } from '@kamin/bridge-client/host'
-
-export class ConnectionManager {
+export class SessionTab<S extends TabSocket = TabSocket> {
   private readonly history: ChatHistoryStore
   private readonly tabEngine: TabEngine
   private readonly permissions: TabPermissions
   private readonly frameIdentity = new FrameIdentity()
   private disposed = false
-  private helpSnapshots = new SessionHelpSnapshots()
+  private readonly helpSnapshots: SessionHelpSnapshots<readonly unknown[]>
   private restores = new RefusalRestores()
   /** The session protocol: link, desk, conversation identity, held refusals (@kamin/bridge-client). */
-  private readonly core: SessionCore<WebSocket, ServerMessage>
-  private get link(): SessionLink<WebSocket, ServerMessage> {
+  private readonly core: SessionCore<S, ServerMessage>
+  private get link(): SessionLink<S, ServerMessage> {
     return this.core.link
   }
   private get desk(): SubmissionDesk {
@@ -128,35 +118,36 @@ export class ConnectionManager {
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
   private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
-  private sessionHost?: HostToolCatalog['current']
+  private sessionHost?: TabToolCatalog['current']
 
   /** The link's socket; assigning adopts an already open socket (handover, tests). */
-  private get ws(): WebSocket | null {
+  private get ws(): S | null {
     return this.link.socket
   }
-  private set ws(socket: WebSocket | null) {
+  private set ws(socket: S | null) {
     this.link.adopt(socket)
   }
   private state: ExtendedConnectionState = { status: 'disconnected' }
-  private readonly stateAuthority = randomUUID()
-  private readonly stateAuthorityGeneration = CONNECTION_AUTHORITY_GENERATION
+  private readonly stateAuthority = newId()
+  private readonly stateAuthorityGeneration: number
   private readonly stateAuthoritySequence = ++lastConnectionAuthoritySequence
   /** Orders every state publication for this tab across async WS callbacks. */
   private stateRevision = 0
   prepareHookSnapshot?: () => Promise<boolean>
   /** The hook upload of a session start (@kamin/bridge-client). */
-  private readonly hooks = new ConfigHandshake<WebSocket>({
+  private readonly hooks = new ConfigHandshake<S>({
     prepare: () => this.prepareHookSnapshot!(),
     changed: () => {
       this.stateRevision++
       this.publishState()
     },
     socket: () => this.ws,
-    current: (sock) => this.ws === sock && sock.readyState === WebSocket.OPEN,
+    current: (sock) => this.ws === sock && sock.readyState === OPEN,
     send: (frame) => this.sendRaw(frame),
   })
   private config: ConnectionConfig
-  private window: BrowserWindow
+  private window: TabView
+  private readonly ports: SessionTabPorts<S>
 
   // The identity state lives in `identity`; these accessors keep the names the
   // rest of this class and its tests use.
@@ -180,9 +171,9 @@ export class ConnectionManager {
   }
   private readonly resync = new ReconnectResync()
 
-  private todos = new SessionTodos()
+  private todos: TabTodos
   private sessionEndProtocol = false
-  private readonly commands: ClientCommands
+  private readonly commands: TabCommandsView
   /** The session's tool calls until each outcome is delivered (@kamin/bridge-client). */
   private readonly mcp: TabMcpCalls<PendingMcpExecution, McpOutcome, PermissionDecision> = new TabMcpCalls(this.mcpPort())
   private get pendingMcpCalls() {
@@ -203,15 +194,10 @@ export class ConnectionManager {
   private set mcpTaskOwner(owner: string | undefined) {
     this.mcp.owner = owner
   }
-  private readonly mcpResults = new McpResultOutbox((frame, bytes) => {
-    if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes)
-      return false
-    this.ws.send(frame)
-    return true
-  })
+  private readonly mcpResults: McpResultOutbox<McpOutcome>
   /** The questions this session asked and the person has not answered yet. */
   private readonly elicitations = new TabElicitations({
-    send: (frame) => this.trySend(frame),
+    send: (frame) => this.trySend(frame as ClientMessage),
     asked: (question) => this.tabHooks.onElicitationRequest?.(this.tabId, question),
     resolved: (requestId) => {
       this.tabHooks.onElicitationResolved?.(this.tabId, requestId)
@@ -224,7 +210,7 @@ export class ConnectionManager {
     undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation'),
   })
   private readonly deletion = new ConversationDeletion({
-    ready: () => this.ws?.readyState === WebSocket.OPEN && this.state.status === 'authenticated',
+    ready: () => this.ws?.readyState === OPEN && this.state.status === 'authenticated',
     request: (conversationId) => this.sendRaw({ type: 'session:delete-data', conversationId }),
   })
   get lastUsage(): ChatHistoryStore['lastUsage'] { return this.history.lastUsage }
@@ -256,7 +242,7 @@ export class ConnectionManager {
   set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
   private readonly activity = new SessionActivity()
   private hibernating = false
-  private permissionManager = new PermissionManager()
+  private readonly permissionManager: McpPermissionPolicy
 
   private tabId: string
   get lastModel(): TabEngine['lastModel'] { return this.tabEngine.lastModel }
@@ -272,14 +258,25 @@ export class ConnectionManager {
 
   constructor(
     config: ConnectionConfig,
-    window: BrowserWindow,
+    window: TabView,
     tabId: string,
+    ports: SessionTabPorts<S>,
     conversationId?: string,
     restoredPermission?: unknown,
     restoredSelection?: unknown,
-    readonly tabHooks: TabHooks = new TabHooks(),
+    readonly tabHooks: TabHooks<SessionTab<S>> = new TabHooks(),
   ) {
     this.config = config
+    this.ports = ports
+    this.mcpResults = new McpResultOutbox((frame, bytes) => {
+      if (this.ws?.readyState !== OPEN || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes) return false
+      this.ws.send(frame)
+      return true
+    }, ports.results)
+    this.stateAuthorityGeneration = ports.generation
+    this.permissionManager = ports.permissionRules()
+    this.helpSnapshots = new SessionHelpSnapshots(ports.helpCard)
+    this.todos = ports.todos(conversationId ? () => this.cachedJsonlEntries : undefined)
     this.window = window
     this.tabId = tabId
     this.permissions = new TabPermissions({
@@ -297,7 +294,7 @@ export class ConnectionManager {
       legacyEngine: LEGACY_ENGINE, knownEngines: KNOWN_ENGINES,
       port: this.permissions.host.port, permissions: this.permissions,
       get config() { return manager.config }, set config(value) { manager.config = value },
-      authenticated: () => this.state.status === 'authenticated', socketOpen: () => this.ws?.readyState === WebSocket.OPEN,
+      authenticated: () => this.state.status === 'authenticated', socketOpen: () => this.ws?.readyState === OPEN,
       identityHeld: () => !!this.identityHold, pendingNewConversation: () => this.pendingNewConversation,
       conversationId: () => this.conversationId, engines: () => this.tabHooks.engines,
       basePrompt: () => this.tabHooks.getBasePrompt?.(this.config.cwd), entries: () => this.cachedJsonlEntries,
@@ -310,7 +307,7 @@ export class ConnectionManager {
       todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => this.tabHooks.currentTree(),
       replayHandoff: () => this.desk.handoff.replay(),
     })
-    this.commands = new ClientCommands(
+    this.commands = ports.commands(
       tabId,
       (event, value) => window.webContents.send(event, tabId, value),
       // The server's snapshot went stale without a new round: ask once.
@@ -318,9 +315,8 @@ export class ConnectionManager {
         if (this.commands.needsServerList(this.state.sessionId ?? '')) this.send({ type: 'commands:list' })
       },
     )
-    if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries)
-    this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) =>
-      recordConversationIdentity(this.tabId, entry))
+    this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) =>
+      ports.recordIdentity?.(this.tabId, entry))
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice()
       this.tabHooks.onSessionIdle?.(this.tabId, rawTitle)
@@ -394,7 +390,7 @@ export class ConnectionManager {
   }
 
   /** This tab's side of the session protocol: how its states, notices and records show. */
-  private coreHost(): CoreHost<WebSocket, ServerMessage> {
+  private coreHost(): CoreHost<S, ServerMessage> {
     // The tab id is assigned after field initialisers: read it when logging.
     const manager = this
     const reset = () => {
@@ -413,7 +409,7 @@ export class ConnectionManager {
       authenticated: () => this.state.status === 'authenticated',
       connecting: () => this.setState({ status: 'connecting', transportFailure: this.state.transportFailure }),
       socketError: (error) => this.setState(socketError(error)),
-      opened: (sock) => (relayQuestions(sock, this.tabId), this.socketOpened(sock)),
+      opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
       socketClosed: () => this.download.dispose(),
@@ -429,11 +425,11 @@ export class ConnectionManager {
       showNotFound: () => this.setState({ status: 'error', resumeNotFound: true, error: RESUME_NOT_FOUND }),
       // An explicit way out instead of silently rebinding the tab (resume-notice.ts).
       offerChoice: (reason) =>
-        offerResumeChoice(this.tabId, reason, {
+        this.ports.notices.offerChoice(this.tabId, reason, {
           startNew: () => this.chooseNewConversation(),
           retry: () => this.retryStoredConversation(),
         }),
-      closeChoice: () => closeResumeChoice(this.tabId),
+      closeChoice: () => this.ports.notices.closeChoice(this.tabId),
       leavingConversation: () => {
         this.unsentEffort = undefined
         this.unsentPick = null
@@ -470,12 +466,12 @@ export class ConnectionManager {
           ),
         resubmit: (text, id, original) => void this.submitText(text, id, original),
         closed: () => this.disposed,
-        ready: () => this.state.status === 'authenticated' && this.ws?.readyState === WebSocket.OPEN,
+        ready: () => this.state.status === 'authenticated' && this.ws?.readyState === OPEN,
       },
     }
   }
 
-  private socketOpened(sock: WebSocket): void {
+  private socketOpened(sock: S): void {
     // The server counts console output per connection.
     this.drawnRelay.reset()
     this.setState({ status: 'connected' })
@@ -491,20 +487,18 @@ export class ConnectionManager {
     // The gate is bounded and resolves instantly on a warm start / reconnect,
     // so this never actually waits except on the first cold-launch session.
     void this.startSession(sock)
-    void import('../mcp/tools/shell-prewarm').then(m => {
-      if (this.ws === sock) return m.prewarmShellTools()
-    }).catch(() => {})
+    if (this.ws === sock) void Promise.resolve().then(() => this.ws === sock && this.ports.shells.prewarm()).catch(() => {})
   }
 
   /** Send the initial session:create/resume once external MCP tools are ready,
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
-  private async startSession(sock: WebSocket): Promise<void> {
+  private async startSession(sock: S): Promise<void> {
     const catalog = this.tabHooks.hostTools
     const discovery = catalog?.prepare()
     try { await this.tabHooks.whenExternalToolsReady?.() } catch { /* proceed with whatever connected */ }
     if (discovery) await discovery
-    if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
+    if (this.ws !== sock || sock.readyState !== OPEN) return
     // A reopened chat does not wait for the hook upload: the server shows its
     // history at once and starts the CLI after `session:config-ready`.
     const configPending = !!this.prepareHookSnapshot && !!this.conversationId && !this.pendingNewConversation
@@ -513,7 +507,7 @@ export class ConnectionManager {
     // upload. Its successful sync is debounced; a failed upload gets a retry.
     else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false)
-      if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
+      if (this.ws !== sock || sock.readyState !== OPEN) return
       this.hooks.synced(ready)
     }
     const host = catalog?.current
@@ -523,7 +517,7 @@ export class ConnectionManager {
     const cursor = resume ? await this.getMirrorCursor() : null
     const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? [])
     // A reconnect may have swapped the socket during the reads.
-    if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
+    if (this.ws !== sock || sock.readyState !== OPEN) return
     this.sessionHost = host
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? ''
     const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host)
@@ -593,7 +587,7 @@ export class ConnectionManager {
     return {
       send: (frame) => this.send(frame as ClientMessage),
       sendNow: (frame) => {
-        if (!this.ws || this.ws.readyState !== 1) return false
+        if (!this.ws || this.ws.readyState !== OPEN) return false
         this.ws.send(JSON.stringify(frame))
         return true
       },
@@ -613,8 +607,8 @@ export class ConnectionManager {
         this.todos = this.todos.nextSession()
       },
       shells: {
-        snapshot: (owner) => backgroundShellSnapshot(this.tabId, owner),
-        stop: (owner, id) => void stopBackgroundShellForOwner(this.tabId, owner, id),
+        snapshot: (owner) => this.ports.shells.snapshot(this.tabId, owner),
+        stop: (owner, id) => this.ports.shells.stop(this.tabId, owner, id),
       },
       warn: (message, error) => console.warn(message, error),
     }
@@ -636,7 +630,7 @@ export class ConnectionManager {
     this.link.halt()
     this.hibernating = false
 
-    if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === WebSocket.OPEN) {
+    if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === OPEN) {
       let sent = true
       try {
         if (!this.handoffWait) this.ws.send(JSON.stringify({ type: 'session:end' }))
@@ -645,11 +639,10 @@ export class ConnectionManager {
       }
       // Continue the relay until the server acknowledges all SessionEnd work.
       if (sent && this.sessionEndProtocol && opts.linger !== false) {
-        const ctx = this.mcpCallCtx()
         const mirror = this.mirror
         const mirrorHead = this.mirrorHead
         waitingForClose = true
-        waitForSessionClosed(this.link.release()!, (msg, send) => runHookExecute({ ...ctx, send }, msg),
+        waitForSessionClosed(this.link.release()!, (msg, send) => this.runHook(msg, send),
           (msg) => {
             const entry = msg as { type?: string; entries?: { _pos?: number; uuid?: string }[] }
             if (entry.type === 'jsonl:entries' && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead)
@@ -676,7 +669,7 @@ export class ConnectionManager {
     if (terminal) this.idleTracker.dispose()
 
     if (terminal) {
-      disposeBackgroundShells(this.tabId)
+      this.ports.shells.disposeAll(this.tabId)
       this.todos = this.todos.nextSession()
     }
     this.mcp.detached(terminal)
@@ -704,7 +697,7 @@ export class ConnectionManager {
   /** Returns current connection state. Maps ExtendedConnectionState to
    *  ConnectionState for IPC compatibility. */
   getState(): ConnectionState {
-    return toRendererConnectionState(this.state, this.stateAuthority, this.stateAuthorityGeneration,
+    return <ConnectionState>toRendererConnectionState(this.state, this.stateAuthority, this.stateAuthorityGeneration,
       this.stateAuthoritySequence, this.stateRevision, this.hooks.failed)
   }
 
@@ -759,7 +752,7 @@ export class ConnectionManager {
 
   private refreshComponentsInBackground(): void {
     const config = this.config
-    void refreshComponents(config.serverUrl, config.token, config.cwd).catch((error) =>
+    void this.ports.refreshComponents(config).catch((error) =>
       console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`),
     )
   }
@@ -796,16 +789,12 @@ export class ConnectionManager {
   }
 
   private reportMcpDeliveryFailure(): void {
-    void showOwnedNotice(
-      tabConditionOwner(this.tabId, 'mcp-delivery'),
-      'warning',
-      'Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing.',
-    )
+    this.ports.notices.deliveryFailed(this.tabId)
   }
 
   private executor?: McpTaskExecutor
   private get taskExecutor(): McpTaskExecutor {
-    return (this.executor ??= new McpTaskExecutor(mcpExecutorJournal()))
+    return (this.executor ??= new McpTaskExecutor(this.ports.journal()))
   }
 
   private queueMcpResult(outcome: McpOutcome): Promise<McpOutcome> {
@@ -894,7 +883,7 @@ export class ConnectionManager {
     if (this.disposed) return
     const helpInfo = (id = this.engine ?? LEGACY_ENGINE) =>
       this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id)
-    const skills = () => ipcMain.invokeHandler('skills:list', { sender: this.window.webContents }, this.tabId) as Promise<never>
+    const skills = () => this.ports.skills(this.window, this.tabId)
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card } as ServerMessage))) return
     // Handoff, receipts and a resume the server could not find are the core's.
     const own = this.core.receive(msg)
@@ -904,7 +893,7 @@ export class ConnectionManager {
     const gate = { authenticated: this.state.status === 'authenticated', sessionId: this.state.sessionId, held: !!this.identityHold }
     if (!admits(msg, { ...gate, bound: (frame) => this.frameIdentity.accept(frame as never, this.state), holdsHistory: (frame) => this.core.holdsHistory(frame) })) return
 
-    if (this.hooks.receive(msg as Parameters<ConfigHandshake<WebSocket>['receive']>[0])) return
+    if (this.hooks.receive(msg as Parameters<ConfigHandshake<S>['receive']>[0])) return
     if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
       this.hibernating = false
@@ -912,7 +901,7 @@ export class ConnectionManager {
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
-    handleServerMessage(msg, createHandlerCtx(this.ctxHost(msg)))
+    handleTabFrame(msg as ServerFrame, createHandlerCtx(this.ctxHost(msg)))
     if (msg.type === 'session:conversation-id') this.core.releaseHistory((frame) => this.dispatchMessage(frame))
   }
 
@@ -1018,27 +1007,28 @@ export class ConnectionManager {
               (conversation !== null && this.conversationId !== conversation)
             if (changed()) throw new Error('Conversation changed before publishing components')
             // Freshness is best effort: a failed publication lists the current snapshot.
-            await refreshComponents(config.serverUrl, config.token, config.cwd)
+            await this.ports.refreshComponents(config)
               .catch((error) => console.warn('[sync] Component publication failed before listing skills', String(error)))
             if (changed()) throw new Error('Conversation changed while publishing components')
           })
         },
         handleHookExecute: (m) => {
-          void runHookExecute(this.mcpCallCtx(), m)
+          void this.runHook(m, (reply) => this.send(reply as ClientMessage))
         },
       },
     }
   }
 
-  private mcpCallCtx(): McpCallCtx {
+  private mcpCallCtx(): McpCallCtx<PermissionDecision> {
     return {
-      workingDirectory: () => tabWorkingDirectory(this.config.cwd),
+      tools: this.ports.tools,
+      workingDirectory: () => this.ports.workingDirectory(this.config.cwd),
       commandOwner: () => this.mcpTaskOwner,
       todos: this.todos,
       availableTools: this.sessionHost?.tools,
       window: this.window,
       tabId: this.tabId,
-      send: (m) => this.send(m),
+      send: (m) => this.send(m as ClientMessage),
       reportDeliveryFailure: () => this.reportMcpDeliveryFailure(),
       deliverResult: (outcome) => this.queueMcpResult(outcome),
       registerCancellation: (owner, id, cancel) => this.taskExecutor.attachCancellation(owner, id, cancel),
@@ -1095,16 +1085,26 @@ export class ConnectionManager {
     // The server stops the CLI after this error and still relays its SessionEnd
     // here; it ends with session:closed. Only a server that announced the
     // protocol promises that message; any other keeps the immediate close.
-    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === WebSocket.OPEN) {
-      const ctx = this.mcpCallCtx()
-      waitForSessionClosed(this.link.release()!, (msg, send) => runHookExecute({ ...ctx, send }, msg), () => {},
+    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === OPEN) {
+      waitForSessionClosed(this.link.release()!, (msg, send) => this.runHook(msg, send), () => {},
         () => this.link.scheduleReconnect())
       return
     }
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    if (this.ws && (this.ws.readyState === OPEN || this.ws.readyState === CONNECTING)) {
       this.ws.close(1011, 'Session error')
       return
     }
     this.link.scheduleReconnect()
+  }
+
+  /** Run a server's hook command on the host; a failure answers as a failed hook. */
+  private async runHook(msg: any, reply: (frame: unknown) => void): Promise<void> {
+    let result: HookResult
+    try {
+      result = await this.ports.runHook(msg, this.ports.workingDirectory(this.config.cwd), this.tabId)
+    } catch (err) {
+      result = { stdout: '', stderr: err instanceof Error ? err.message : String(err), exitCode: 1, outcome: 'error', durationMs: 0 }
+    }
+    reply({ type: 'hook:response', requestId: msg.requestId, result })
   }
 }

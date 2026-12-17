@@ -1,13 +1,24 @@
 // What a host lets its tabs tell it, and what it supplies to every tab: one
-// object per host (the tab manager's), passed to each ConnectionManager.
-// Fields are set by the host's wiring (bridge-host, core-ipc, ipc/sessions,
-// sessions-bridge, the workspace runtime); unset hooks are skipped.
-import type { AgentEngine, AgentEngineInfo, ConnectionState, WorkspacePermissionMode } from '../../shared/types'
-import { KNOWN_ENGINES } from '../../shared/types'
-import type { HostToolCatalog } from '../mcp/host-declaration'
-import type { ConnectionManager } from './connection-manager'
+// object per host (the tab manager's), passed to each SessionTab.
+// Fields are set by the host's wiring (in KaminIDE: bridge-host, core-ipc,
+// ipc/sessions, sessions-bridge, the workspace runtime); unset hooks are skipped.
+import type { AgentEngine, AgentEngineInfo, ConnectionState, WorkspacePermissionMode } from '@kamin/bridge-contracts/types'
+import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 
-export class TabHooks {
+/** What a host can execute (built-in tools, platform, place), as it declares it at session start. */
+export interface TabToolCatalog {
+  /** The declaration, once discovered. */
+  readonly current: { tools?: readonly string[] } | undefined
+  /** Start (or join) the discovery; undefined once it is done. */
+  prepare(): Promise<void> | undefined
+}
+
+/** The tab a hook was told about (its public side). */
+export interface HookTab {
+  getTabId(): string
+}
+
+export class TabHooks<Tab extends HookTab = HookTab> {
   /** The registered engines as the server last described them (agent:preferences). */
   engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
   // Keep server ids intact across replay. Tab metadata can change between requests.
@@ -28,7 +39,9 @@ export class TabHooks {
   // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
   onDetachedConversation: ((tabId: string, conversationId: string) => void) | null = null
   // Optional callback when session is authenticated — used to send external tool schemas
-  onAuthenticated: ((connection: ConnectionManager) => void) | null = null
+  // Declared method-style: the tab passes itself, so a host's hooks typed for its
+  // own tab subclass stay assignable where the library holds them as the base tab.
+  onAuthenticated: { hook(connection: Tab): void }['hook'] | null = null
   // Optional callback to get external MCP tool schemas for session:create
   getExternalToolSchemas:
     | (() => Array<{
@@ -56,15 +69,15 @@ export class TabHooks {
   // What this host can execute (built-in tools, platform, place). Sent with
   // session:create/resume so the server serves exactly these tools and words
   // its instructions for this host; unset → the server's legacy full set.
-  hostTools?: HostToolCatalog
-  // Notification hooks — fired so main/index.ts can spawn background-toast
-  // mini-windows when the user is not looking at the main window.
+  hostTools?: TabToolCatalog
+  // Notification hooks — fired so the host can show background toasts when
+  // the user is not looking at the main window.
   onElicitationRequest:
     ((tabId: string, payload: { requestId: string; toolName: string; message: string }) => void) | null = null
   onElicitationResolved: ((tabId: string, requestId: string) => void) | null = null
   onSessionIdle: ((tabId: string, title: string) => void) | null = null
-  // VSIX: per-tab connection status + working state → mirrored onto the owning
-  // KaminIDE session's metadata (status dot) by SessionsBridge.
+  // Per-tab connection status + working state, mirrored onto the host's own
+  // session metadata (in KaminIDE: the status dot, by SessionsBridge).
   onStatus: ((tabId: string, status: ConnectionState['status']) => void) | null = null
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
 }

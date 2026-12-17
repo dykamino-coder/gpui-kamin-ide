@@ -4,7 +4,7 @@ vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { createServer, type Server } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 
 // F9 (live acceptance of 1.0.181): messages written in several tabs during one
 // outage. Writing in three tabs one after another kept the first message

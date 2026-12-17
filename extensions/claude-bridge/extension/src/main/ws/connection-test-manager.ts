@@ -1,11 +1,11 @@
 import { afterEach, vi } from 'vitest'
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { TabHooks } from './tab-hooks'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 
 /** The hooks every tab of a test gets; a fresh object per test. */
-export let tabHooks = new TabHooks()
+export let tabHooks = new TabHooks<ConnectionManager>()
 
 const managers: ConnectionManager[] = []
 
@@ -37,5 +37,5 @@ export function manager(config: Partial<ConnectionConfig>) {
 
 afterEach(() => {
   for (const m of managers.splice(0)) m.dispose()
-  tabHooks = new TabHooks()
+  tabHooks = new TabHooks<ConnectionManager>()
 })

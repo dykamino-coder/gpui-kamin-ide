@@ -12,7 +12,7 @@
 // webview test feeds both the full and the projected transcript to the real
 // readers and compares what each panel would show.
 
-import { stripMcpPrefix } from './mcp-tool-name'
+import { stripMcpPrefix } from './mcp-tool-name.js'
 
 /** Tool calls whose input a panel reads (plan, todos, agent tree). */
 const AGENT_TOOLS = new Set(['Agent', 'TeamCreate', 'TeamDelete', 'SendMessage'])

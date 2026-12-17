@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { handleServerMessage, type HandlerCtx } from './handle-server-message'
+import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
+import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 
 let cached: any
 let ctx: HandlerCtx
