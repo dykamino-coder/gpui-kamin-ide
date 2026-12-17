@@ -35,7 +35,8 @@ describe('no label repeats what the screen says', () => {
       type: 'user', uuid: 'g', timestamp: at,
       message: { role: 'user', content: JSON.stringify({ ok: true, reason: 'All tests pass.\nDetails below.' }) },
     }
-    const text = shown(<JsonlEntry entry={row} />).textContent!
+    // Дата локализуется отдельно от подписи карточки.
+    const text = shown(<JsonlEntry entry={row} />).querySelector('.jsonl-entry-user > div:last-child')!.textContent!
     expect(text.match(/Goal/g)).toHaveLength(1)
     expect(text).toContain('Goal reached')
     expect(text).not.toMatch(/[А-Яа-яЁё]/)

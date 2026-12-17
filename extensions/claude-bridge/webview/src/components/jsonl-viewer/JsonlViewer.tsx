@@ -438,7 +438,7 @@ export function JsonlViewer(): JSX.Element {
   const { toolResults } = model
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
   const hideSys = hideSystemLines.value
-  const working = currentTabId ? (tabWorking.value.get(currentTabId) ?? false) : false
+  const working = currentTabId && segIdx >= segs.length - 1 ? (tabWorking.value.get(currentTabId) ?? false) : false
   const display = displayRows(
     model, currentEntries, receipts, hideSys, working, turnBoundaryContext(currentTabId), displayRef.current,
   )
@@ -733,7 +733,7 @@ export function JsonlViewer(): JSX.Element {
           })()
         )}
         <ImageProgress tabId={currentTabId} />
-        {currentTabId && compactingTabs.value.has(currentTabId) && (
+        {!working && currentTabId && compactingTabs.value.has(currentTabId) && (
           <div
             role="status"
             style="display:flex;align-items:center;gap:8px;padding:10px 4px 2px;color:var(--text-muted);font-size:var(--fs-xs)"
