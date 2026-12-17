@@ -6,6 +6,12 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 static RUNTIME: LazyLock<Mutex<Runtime<Browser>>> =
     LazyLock::new(|| Mutex::new(Runtime::default()));
+#[cfg(debug_assertions)]
+pub(super) fn observe_keyed_mutex(id: &str, present: bool) -> bool {
+    RUNTIME
+        .lock()
+        .is_ok_and(|mut r| r.observe_keyed_mutex(id, present))
+}
 pub(super) fn token(id: &str) -> Option<u64> {
     let r = RUNTIME.lock().ok()?;
     let e = r.entries.get(id)?;
@@ -186,13 +192,8 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
         // GPU-композитинга не шлёт кадры вовсе (см. `web::sw_mode`). Иначе
         // кадр — готовой текстурой D3D11 (`on_accelerated_paint`).
         shared_texture_enabled: accelerated.into(),
-        // Кадр рисует САМ Chromium — по факту изменений на странице.
-        //
-        // Пробовал «кадр только по нашему запросу»: запрос уходил из
-        // отрисовки, приход кадра просил перерисовку, та — новый запрос.
-        // Получился круг на полной скорости, окно захлёбывалось и переставало
-        // отзываться на ресайз. Здесь же круга нет: статичная страница кадров
-        // не шлёт, а изменения (в том числе ресайз) их порождают сами.
+        // Chromium выдаёт кадры по изменениям страницы. Запрос из paint
+        // замыкает цикл paint → CEF → repaint даже у статичной страницы.
         external_begin_frame_enabled: 0,
         ..Default::default()
     };
