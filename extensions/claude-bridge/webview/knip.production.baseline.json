@@ -17,7 +17,6 @@
   "[\"shared/types.ts\",\"types\",\"McpToolResult\"]",
   "[\"shared/workspace-draft.ts\",\"types\",\"RefusalRestore\"]",
   "[\"shared/workspace-draft.ts\",\"types\",\"WorkspaceDraftReply\"]",
-  "[\"shared/workspace-shell.ts\",\"exports\",\"applyShellOperation\"]",
   "[\"src/browser/browser-renderer.tsx\",\"exports\",\"mount\"]",
   "[\"src/browser/preview-entry.ts\",\"files\"]",
   "[\"src/browser/preview-hot.ts\",\"files\"]",

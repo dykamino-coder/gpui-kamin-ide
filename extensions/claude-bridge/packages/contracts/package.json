@@ -23,6 +23,7 @@
     "./engine-icons": "./engine-icons.ts",
     "./engine-switch-timing": "./engine-switch-timing.ts",
     "./engine-types": "./engine-types.ts",
+    "./file-panel-state": "./file-panel-state.ts",
     "./file-tool-contract": "./file-tool-contract.ts",
     "./folder-transfer": "./folder-transfer.ts",
     "./history-range": "./history-range.ts",
@@ -37,6 +38,7 @@
     "./transport-failure": "./transport-failure.ts",
     "./types": "./types.ts",
     "./workspace-draft": "./workspace-draft.ts",
-    "./workspace-protocol": "./workspace-protocol.ts"
+    "./workspace-protocol": "./workspace-protocol.ts",
+    "./workspace-shell": "./workspace-shell.ts"
   }
 }
