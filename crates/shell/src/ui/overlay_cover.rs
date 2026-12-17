@@ -41,6 +41,11 @@ impl OverlayLayer {
     }
 }
 
+/// Скрим главного окна сохраняет координаты и размеры родительского слоя.
+pub(crate) fn overlay(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
+    defer(Cover(menu.into_any_element()), priority)
+}
+
 /// Меню кнопки в координатах окна: перенос родителя не сдвигает карту.
 pub(crate) fn window_overlay(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
     defer(

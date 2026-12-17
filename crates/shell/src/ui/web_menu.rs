@@ -79,7 +79,7 @@ pub fn web_menu(
             Some((cmd, label, enabled)) => {
                 let row = gpui::div()
                     .id(gpui::SharedString::from(format!("web-ctx-{i}")))
-                    .debug_selector(move || format!("web-ctx-{i}").into())
+                    .debug_selector(move || format!("web-ctx-{i}"))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
