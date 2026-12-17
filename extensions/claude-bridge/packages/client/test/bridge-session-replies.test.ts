@@ -85,6 +85,37 @@ it('ask() answers with the committed reply of the turn that took the message', a
   chat.close()
 })
 
+it('joins one message written as several records: ask() gets its text, a repeat and a replay add nothing', async () => {
+  const { chat, net, replies, server } = session()
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  const part = (uuid: string, block: Record<string, unknown>, parentUuid?: string) => ({
+    type: 'assistant', uuid, ...(parentUuid ? { parentUuid } : {}), message: { id: 'm1', role: 'assistant', content: [block] },
+  })
+  const thinking = part('u1', { type: 'thinking', thinking: 'plan' })
+  const text = part('u2', { type: 'text', text: 'the answer' }, 'u1')
+  const answer = chat.ask('question', { id: 'q1' })
+  server({ type: 'session:submission', id: 'q1', state: 'read', text: 'question' })
+  server(activity(true))
+  server({ type: 'jsonl:entries', entries: [thinking] })
+  server({ type: 'jsonl:entries', entries: [text] }) // the next frame
+  server({ type: 'jsonl:entries', entries: [text] }) // repeated
+  server(activity(false))
+  await expect(answer).resolves.toMatchObject({ messageId: 'm1', text: 'the answer', thinking: 'plan', final: true })
+  // The transport drops; the server replays the journal on resume.
+  net.latest().drop()
+  await vi.advanceTimersByTimeAsync(1000)
+  net.latest().open()
+  server({ type: 'session:created', sessionId: 's1' })
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: false })
+  server({ type: 'jsonl:entries', entries: [thinking, text] })
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  expect(replies.map(({ text, thinking, final }) => [text, thinking, final])).toEqual([
+    ['', 'plan', true],
+    ['the answer', 'plan', true],
+  ])
+  chat.close()
+})
+
 it('ask() fails with `returned` when the message comes back unsent', async () => {
   const { chat, server } = session()
   const answer = chat.ask('question', { id: 'q2' })
