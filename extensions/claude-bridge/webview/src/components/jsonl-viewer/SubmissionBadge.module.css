@@ -1,11 +1,13 @@
 .status {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 54px;
   min-width: 0;
   max-width: 100%;
   margin-top: 6px;
+  margin-left: auto;
   font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-secondary);
@@ -13,12 +15,22 @@
   letter-spacing: normal;
 }
 
-.status > [role='status'] {
+.caption {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+  height: 20px;
+  line-height: 20px;
+}
+.caption > [role='status']:first-child {
   white-space: nowrap;
 }
+.actions { display: flex; justify-content: flex-end; gap: 4px; height: 28px; max-width: 100%; }
 
 .status .action {
   padding: 4px 7px;
+  min-height: 28px;
   font-size: var(--fs-xs);
   font-weight: 500;
   text-transform: none;
@@ -26,13 +38,16 @@
 }
 
 .status .warning {
-  flex-basis: 100%;
-  white-space: normal;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-/* Not yet received by the CLI: the user's own message stays dimmed. At 0.75
-   the text keeps a contrast of at least 4.5:1 on the message card in both
-   themes (0.5 gave 3.0:1 in the dark one). */
+/* Ожидающий пузырь отличается без изменения его геометрии. */
+:global(.jsonl-entry-user):has(.status[data-state='queued'], .status[data-state='native']) :global(.user-bubble) {
+  outline: 1px dashed var(--text-secondary);
+  outline-offset: -1px;
+}
 :global(.jsonl-entry-user):has(.status[data-state='queued'], .status[data-state='sending'], .status[data-state='native'], .status[data-state='uncertain']) :global(.entry-text) {
   opacity: 0.75;
 }

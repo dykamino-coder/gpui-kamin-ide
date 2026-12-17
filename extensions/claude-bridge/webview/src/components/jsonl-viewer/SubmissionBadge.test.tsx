@@ -59,15 +59,15 @@ afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); 
 
 it('shows why delivery is waiting without hovering and preserves the addressed actions', () => {
   activeTabId.value = 'tab'
-  receiveSubmission('tab', { id: 'waiting', text: 'message', state: 'queued', cancelable: true,
-    warning: 'Waiting for the current terminal input transaction to finish.' })
+  receiveSubmission('tab', Object.assign({ id: 'waiting', text: 'message', state: 'queued' as const, cancelable: true,
+    warning: 'Waiting for the current terminal input transaction to finish.' }, { actions: ['push', 'interrupt', 'cancel'] }))
   act(() => render(<SubmissionBadge entry={{ submissionId: 'waiting' } as JsonlEntryData} />, root))
   expect(root.textContent).toContain('Waiting for the current terminal input transaction to finish.')
   const buttons = [...root.querySelectorAll('button')]
   buttons.find(button => button.textContent === 'Send now')!.click()
   buttons.find(button => button.textContent === 'Interrupt and send')!.click()
   expect(action.mock.calls).toEqual([['tab', 'waiting', 'push'], ['tab', 'waiting', 'interrupt']])
-  act(() => receiveSubmission('tab', { id: 'waiting', state: 'native', cancelable: false }))
+  act(() => receiveSubmission('tab', Object.assign({ id: 'waiting', state: 'native' as const, cancelable: false }, { actions: ['interrupt'] })))
   expect(root.textContent).not.toContain('Waiting for the current terminal')
   expect([...root.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Interrupt and send'])
 })
