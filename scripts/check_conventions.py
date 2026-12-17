@@ -224,7 +224,7 @@ def check(args):
                     dups.append((filename, other, f"{old_count}->{count}"))
 
     bad.extend(bridge_size_debt(base, head))
-    bad.extend(wire_debt(base, head))
+    bad.extend(wire_debt(base, head, REPO))
     for name, filename, detail in bad:
         print(f"RULE {name}: {filename}: {detail}")
     for filename, other, count in dups[:60]:

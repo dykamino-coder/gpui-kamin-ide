@@ -30,14 +30,14 @@ CLIENT_SIDE = rf"^(?:packages/(?:client|host)/|extension/src/|webview/src/|{BROW
 MESSAGE_LISTENER = re.compile(r"""\.on\(\s*['"]message['"]|\.onmessage\s*=|addEventListener\(\s*['"]message['"]""")
 FRAME_FILES = re.compile(
     r"^(?:server/src/core/server/(?:ws|terminal)\.ts"
-    r"|packages/client/host/(?:elicitation-relay|session-close)\.ts|packages/client/node/[^/]+\.ts)$")
+    r"|packages/client/node/[^/]+\.ts)$")
 
 # kind -> (pattern, files in scope, channel modules that own the raw call)
 KINDS = {
     "socket-send": (
         re.compile(r"(?:\b(?:ws|socket|sock)\??|\blink\.socket)\.send\("),
         re.compile(rf"^(?:server/src/|packages/(?:client|host)/|workspace/src/|{BROWSER_CLIENT})"),
-        re.compile(rf"^(?:server/src/core/pty/session-(?:io|wire)\.ts|packages/client/transport/|workspace/src/socket-frames\.ts"
+        re.compile(rf"^(?:server/src/core/pty/session-(?:io|wire)\.ts|packages/client/(?:transport|node)/|workspace/src/socket-frames\.ts"
                    rf"|{BROWSER_CLIENT}socket\.ts|packages/host/main/mcp/transports/)"),
     ),
     "webcontents-send": (
@@ -67,14 +67,14 @@ KINDS = {
 COMMENT = re.compile(r"^\s*(?://|\*|/\*)")
 
 
-def git(*args):
-    return subprocess.check_output(["git", "-C", str(REPO), *args])
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args])
 
 
-def sources(revision):
+def sources(revision, repo=REPO):
     """Production Bridge sources of a revision, by path below the Bridge root."""
-    listing = git("ls-tree", "-r", "-z", revision, "--", ROOT).decode("utf-8").rstrip("\0").split("\0")
-    with subprocess.Popen(["git", "-C", str(REPO), "cat-file", "--batch"],
+    listing = git(repo, "ls-tree", "-r", "-z", revision, "--", ROOT).decode("utf-8").rstrip("\0").split("\0")
+    with subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch"],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as reader:
         for record in listing:
             if not record:
@@ -92,9 +92,9 @@ def sources(revision):
         reader.stdin.close()
 
 
-def counts(revision):
+def counts(revision, repo=REPO):
     found = {}
-    for path, text in sources(revision):
+    for path, text in sources(revision, repo):
         lines = [line for line in text.splitlines() if not COMMENT.match(line)]
         for kind, (pattern, scope, owner) in KINDS.items():
             if not scope.search(path) or (owner and owner.search(path)):
@@ -107,17 +107,17 @@ def counts(revision):
     return found
 
 
-def baseline(revision):
+def baseline(revision, repo=REPO):
     try:
-        return json.loads(subprocess.run(["git", "-C", str(REPO), "show", f"{revision}:{BASELINE}"],
+        return json.loads(subprocess.run(["git", "-C", str(repo), "show", f"{revision}:{BASELINE}"],
                                          check=True, capture_output=True).stdout)
     except subprocess.CalledProcessError:
         return None
 
 
-def wire_debt(base, head):
+def wire_debt(base, head, repo=REPO):
     """Convention rows: bypasses above the baseline, a grown or stale baseline."""
-    now, allowed, before = counts(head), baseline(head) or {}, baseline(base)
+    now, allowed, before = counts(head, repo), baseline(head, repo) or {}, baseline(base, repo)
     for key in sorted(now.keys() | allowed.keys()):
         path, kind = key.split("\t")
         have, may = now.get(key, 0), allowed.get(key, 0)

@@ -6,7 +6,12 @@ import type { SubmissionActionRequest, SubmissionRequest } from '@kamin/bridge-s
 import type { CommandReport } from './commands'
 import type { ClientTiming } from './mcp-timing.js'
 import type { ChatPermissionPolicy } from './permission-policy'
-import type { HistoryRequest, SessionCreateMessage, ToolDefinition } from './session-create-message'
+import type {
+  HistoryRequest,
+  HostDeclarationFrame,
+  SessionCreateMessage,
+  ToolDefinition,
+} from './session-create-message'
 import type { AgentEngine } from './types'
 import type { TransferFrame } from './client-frames-transfer'
 
@@ -70,7 +75,7 @@ export interface SessionResumeFrame {
   basePrompt?: string
   thinkingDisplay?: 'summarized' | 'updates'
   transcriptMirrorDir?: string
-  host?: { tools: string[]; platform?: string; place?: string; home?: string }
+  host?: HostDeclarationFrame
   /** Ignored on a live reattach; a cold resume trusts the transcript's engine. */
   engine?: AgentEngine
   /** The hook upload is still running: history now, the CLI after
@@ -113,7 +118,7 @@ export interface SessionSwitchEngineFrame {
 
 export interface McpResponseFrame {
   type: 'mcp:response'
-  executorId?: string
+  executorId?: string | undefined
   taskOwner?: string
   sessionId?: string
   requestId: string
@@ -124,7 +129,7 @@ export interface McpResponseFrame {
 
 export interface McpDeniedFrame {
   type: 'mcp:denied'
-  executorId?: string
+  executorId?: string | undefined
   taskOwner?: string
   sessionId?: string
   requestId: string

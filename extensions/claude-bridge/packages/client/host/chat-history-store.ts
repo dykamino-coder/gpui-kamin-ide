@@ -1,3 +1,4 @@
+import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
 import {
   segmentRequest,
   type HistoryCursor
@@ -31,7 +32,7 @@ export interface HistoryHost {
   rendererMuted(): boolean
   socket(): HistorySocket | null
   todos(): HistoryTodos
-  sendRaw(msg: Record<string, unknown>): void
+  sendRaw(msg: ClientMessage): void
   currentTree(): unknown[] | null
   replayHandoff(): void
 }

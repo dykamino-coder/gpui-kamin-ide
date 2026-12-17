@@ -1,3 +1,5 @@
+import type { EncodedFrame } from '../transport/frames.js'
+import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
 // The client tool calls (`mcp:call`) of a BridgeSession. Each request id runs
 // the handler once: a redelivered call (a new socket, a server that did not
 // hear the answer) never repeats the tool's effect. The outcome is bound to the
@@ -32,8 +34,8 @@ export class SessionToolCalls {
    *  cannot go now; `send`: one protocol frame. */
   constructor(
     private readonly handler: ToolCallHandler | undefined,
-    sendRaw: (frame: string) => boolean,
-    private readonly send: (frame: { type: string; [field: string]: unknown }) => boolean,
+    sendRaw: (frame: EncodedFrame) => boolean,
+    private readonly send: (frame: ClientMessage) => boolean,
   ) {
     this.outbox = new McpResultOutbox((frame) => sendRaw(frame))
   }

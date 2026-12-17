@@ -1,5 +1,6 @@
 // The first frame of every session socket: create a chat or resume one.
 import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
+import type { SessionCreateMessage, SessionResumeFrame } from '@kamin/bridge-contracts/client-frames'
 import { historyStart } from './history.js'
 
 /** Streaming protocol this client speaks. >=1 tells the server to send
@@ -23,29 +24,29 @@ export interface SessionStart {
    *  so the server keeps one session per client: it continues that session or
    *  ends it before starting another. Older servers ignore it. */
   previousSessionId?: string | undefined
-  /** Further fields of the start frame (engine, model, permissions, host tools, history cursor). */
-  fields?: Record<string, unknown>
+  /** Further fields of the start frame (engine, model, permissions, host tools). */
+  fields?: StartFrameFields
 }
 
-export type SessionStartFrame = Record<string, unknown> & {
-  type: 'session:create' | 'session:resume'
-  token: string
-  cwd?: string | undefined
-}
+/** The fields only the protocol sets; a host's start fields never carry them. */
+const PROTOCOL_FIELDS = ['type', 'token', 'cwd', 'cols', 'rows', 'protocolVersion', 'history', 'noSpawnOnNotFound', 'conversationId', 'previousSessionId'] as const
+
+/** A host's own fields of the start frame, as the server declares them. */
+export type StartFrameFields = Omit<Partial<SessionCreateMessage>, (typeof PROTOCOL_FIELDS)[number] | 'submissionWire'>
+
+export type SessionStartFrame = SessionCreateMessage | SessionResumeFrame
 
 /** `session:resume` asks the server not to start a new CLI when the stored
  *  conversation is missing (`session:resume-not-found` instead): a silent new
  *  chat would rebind the client to an empty conversation (INC-2026-0070). */
-/** The fields only the protocol sets; a host's start fields never carry them. */
-const PROTOCOL_FIELDS = ['type', 'token', 'cwd', 'cols', 'rows', 'protocolVersion', 'history', 'noSpawnOnNotFound', 'conversationId', 'previousSessionId']
-
 export function sessionStartFrame(start: SessionStart): SessionStartFrame {
   const fields: Record<string, unknown> = { ...start.fields }
+  // A host's untyped extras still cannot override what the protocol sets.
   for (const key of PROTOCOL_FIELDS) delete fields[key]
   const common = {
     ...fields,
     token: start.token,
-    cwd: start.cwd,
+    ...(start.cwd !== undefined ? { cwd: start.cwd } : {}),
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,

@@ -1,3 +1,4 @@
+import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
 // The server frames about this tab's tool calls, read by TabMcpCalls.
 import type { TabMcpCalls } from './mcp-calls.js'
 import type { McpCall, McpOutcome } from './mcp-types.js'
@@ -60,7 +61,7 @@ function durable<C extends McpCall, O extends McpOutcome, D>(tab: TabMcpCalls<C,
   const port = tab.port
   const transport = {
     ...tab.bound(sessionId),
-    send: (frame: Frame) => port.send(frame),
+    send: (frame: ClientMessage) => port.send(frame),
     deliver: (outcome: O) => port.results.deliver(sessionId, outcome),
   }
   void (

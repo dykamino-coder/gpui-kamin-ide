@@ -1,3 +1,5 @@
+import { writeFrame, type EncodedFrame } from '../transport/frames.js'
+import type { ClientMessage } from '@kamin/bridge-contracts/client-frames'
 // The lifecycle half of SessionCore: the link, the desk, the conversation
 // identity and the refusals that hold a reconnect; connect, rebind, the
 // user's way out of a failing resume, and what a close means.
@@ -49,12 +51,12 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
   }
 
   /** A frame for the server; refused while the identity is on hold (except a resume). */
-  send(frame: Frame | { readonly type: string }): boolean {
+  send(frame: ClientMessage): boolean {
     if (this.identity.hold && frame.type !== 'session:resume') return false
     return this.link.send(frame)
   }
   /** A raw frame; on hold only the session start and end go out. */
-  sendRaw(frame: Frame): void {
+  sendRaw(frame: ClientMessage): void {
     if (this.identity.hold && !['session:create', 'session:resume', 'session:end'].includes(String(frame.type))) return
     // The link writes only to an open socket, through the contract's serializer.
     this.link.send(frame)
@@ -62,11 +64,11 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
 
   /** A serialized frame on the open socket (tool results), refused on hold;
    *  false when it cannot go now. */
-  sendSerialized(frame: string): boolean {
+  sendSerialized(frame: EncodedFrame): boolean {
     const socket = this.link.socket
     if (!socket || !this.link.open || this.identity.hold) return false
     try {
-      socket.send(frame)
+      writeFrame(socket, frame)
       return true
     } catch {
       return false
@@ -131,7 +133,7 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     }
     this.handoffWait = { sessionId: this.host.sessionId(), finish }
     try {
-      socket.send(JSON.stringify({ type: 'session:end', handoff: true }))
+      writeFrame(socket, { type: 'session:end', handoff: true })
     } catch {
       finish()
     }

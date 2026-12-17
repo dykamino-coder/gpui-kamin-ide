@@ -24,6 +24,16 @@ export interface ToolDefinition {
   serverName?: string
 }
 
+/** A host's declaration as sent. The server reads one without a 	ools array as no declaration and drops unknown tools. */
+export interface HostDeclarationFrame {
+  tools?: readonly string[]
+  platform?: string
+  place?: string
+  home?: string
+  taskCreationProtocol?: 1
+  taskCompletionProtocol?: 1
+}
+
 export interface SessionCreateMessage {
   type: 'session:create'
   workspacePermission?: ChatPermissionPolicy
@@ -65,7 +75,7 @@ export interface SessionCreateMessage {
    *  name of the place where they run. The server serves exactly the declared
    *  tools and words its instructions from it; absent (older clients) → full
    *  tool list and the legacy texts. */
-  host?: { tools: string[]; platform?: string; place?: string; home?: string }
+  host?: HostDeclarationFrame
   /** Agent engine for a NEW chat (absent → Claude). Ignored on a live reattach;
    *  a cold resume trusts the transcript's own engine over this hint. */
   engine?: AgentEngine

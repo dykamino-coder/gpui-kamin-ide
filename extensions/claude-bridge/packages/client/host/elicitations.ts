@@ -10,7 +10,7 @@ export const CONNECTION_LOST = 'connection-lost'
 
 export interface ElicitationPort {
   /** Sends `elicitation:response`; false when no open socket took it. */
-  send(frame: { type: 'elicitation:response'; requestId: string; action: ElicitationAction; content?: Record<string, unknown> | undefined }): boolean
+  send(frame: import('@kamin/bridge-contracts/client-frames').ElicitationResponseFrame): boolean
   /** A question arrived (the host shows its card and may notify). */
   asked(question: { requestId: string; toolName: string; message: string }): void
   /** The question's card goes (answered here, or ended without an answer);
@@ -61,7 +61,7 @@ export class TabElicitations {
    *  socket cannot carry now keeps the request open and offers its card again. */
   respond(requestId: string, action: ElicitationAction, content?: Record<string, unknown>): 'answered' | 'unknown' | 'undelivered' {
     if (!this.pending.has(requestId)) return 'unknown'
-    if (!this.port.send({ type: 'elicitation:response', requestId, action, content })) {
+    if (!this.port.send({ type: 'elicitation:response', requestId, action, ...(content ? { content } : {}) })) {
       this.port.undelivered(requestId)
       return 'undelivered'
     }
