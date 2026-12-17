@@ -14,7 +14,7 @@ import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '@kamin/bridge-host/catch-up'
 import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
-import { openSessionRecord, sessionChoice } from '@kamin/bridge-client/host/session-record'
+import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { WebSocket } from 'ws'
 
@@ -109,12 +109,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try {
       const engine = tab.engine
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
-      openSessionRecord(sessions, config.get(), { cwd: projectDirectory(root, tab.cwd),
-        conversationId: tab.conversationId, title: tab.sessionTitle,
-        ...(engine ? { engine } : {}),
-        ...sessionChoice(tab),
-        workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection },
-      { background: true, restored: tab })
+      openSessionRecord(sessions, config.get(),
+        sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
+        { background: true, restored: tab })
     } catch (error) {
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
