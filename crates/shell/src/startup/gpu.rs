@@ -11,7 +11,7 @@ fn preference() -> anyhow::Result<gpui_windows::GpuAdapterPreference> {
 
 #[cfg(windows)]
 fn policy(value: Option<&str>) -> anyhow::Result<gpui_windows::GpuAdapterPreference> {
-    gpui_windows::GpuAdapterPreference::parse(value.unwrap_or("minimum-power"))
+    gpui_windows::GpuAdapterPreference::parse(value.unwrap_or("high-performance"))
 }
 
 pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
@@ -62,11 +62,13 @@ mod tests {
     use super::*;
     use gpui_windows::GpuAdapterPreference as Gpu;
     #[test]
-    fn product_defaults_to_minimum_power_and_accepts_explicit_configuration() {
-        assert_eq!(policy(None).unwrap(), Gpu::MinimumPower);
+    fn product_defaults_to_high_performance_and_accepts_explicit_configuration() {
+        assert_eq!(policy(None).unwrap(), Gpu::HighPerformance);
+        assert_eq!(policy(Some("minimum-power")).unwrap(), Gpu::MinimumPower);
+        assert_eq!(policy(Some("default")).unwrap(), Gpu::Default);
         assert_eq!(
-            policy(Some("high-performance")).unwrap(),
-            Gpu::HighPerformance
+            policy(Some("Discrete GPU")).unwrap(),
+            Gpu::ByName("discrete gpu".into())
         );
         assert_eq!(
             policy(Some("luid:00000000:000150BD")).unwrap(),

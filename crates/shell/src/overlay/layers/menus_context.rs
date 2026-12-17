@@ -53,6 +53,7 @@ pub(crate) fn add_menus_context(
             &r.icon_themes,
             r.icon_theme_id.as_deref(),
             vw,
+            vh,
             window,
             tx,
             p,

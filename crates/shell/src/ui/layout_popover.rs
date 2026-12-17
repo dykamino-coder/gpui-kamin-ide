@@ -111,7 +111,5 @@ pub fn layout_popover(
                 .bg(tint(rgba(p.text_primary), 0.06)),
         )
         .child(presets_section(tx, p))
-        // ⚠ Scrollable-обёртка РАСТЯГИВАЛА поповер на всю высоту (пойман
-        // юзером) — скролл длинного меню решать иначе (внутренний список)
         .into_any_element()
 }

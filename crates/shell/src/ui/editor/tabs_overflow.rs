@@ -18,6 +18,7 @@ pub(crate) fn overflow(
     _widths: &[f32],
     active: usize,
     _available_w: f32,
+    viewport_w: f32,
     viewport_h: f32,
     overflow_open: bool,
     tx: &Sender<ShellEvent>,
@@ -37,8 +38,12 @@ pub(crate) fn overflow(
                 }
             });
         if overflow_open {
-            let mut menu =
-                super::tab_overflow_chrome::menu("file-tabs-overflow-menu".into(), viewport_h, p);
+            let mut menu = super::tab_overflow_chrome::menu(
+                "file-tabs-overflow-menu".into(),
+                "ftabs-overflow",
+                [viewport_w, viewport_h],
+                p,
+            );
             // Меню перечисляет ВСЕ открытые файлы (`FileViewerTabs.tsx:214`),
             // а не только скрытые: у оригинала это «список открытых», а не
             // «остаток, не влезший в стрип»
@@ -91,7 +96,7 @@ pub(crate) fn overflow(
                     }),
                 );
             }
-            btn = btn.child(crate::ui::overlay_cover::overlay(menu, 60));
+            btn = btn.child(crate::ui::overlay_cover::window_overlay(menu, 60));
         }
         bar = bar.child(btn);
     }
