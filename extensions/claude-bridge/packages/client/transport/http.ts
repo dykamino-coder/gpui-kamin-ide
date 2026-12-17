@@ -114,6 +114,8 @@ function boundedBy(response: HttpResponse, limit: { clear(): void }): HttpRespon
   }
 }
 
+const TOO_LARGE = 'Bridge response exceeds the browser limit'
+
 /** The body as text, refused past `maxBytes` decoded bytes (compressed and chunked bodies too). */
 export async function responseText(response: HttpResponse, maxBytes?: number): Promise<string> {
   if (!maxBytes || !response.body) return response.text()
@@ -126,7 +128,7 @@ export async function responseText(response: HttpResponse, maxBytes?: number): P
       const next = await reader.read()
       if (next.done || !next.value) return text + decoder.decode()
       size += next.value.byteLength
-      if (size > maxBytes) throw new Error('Bridge response exceeds the browser limit')
+      if (size > maxBytes) throw new Error(TOO_LARGE)
       text += decoder.decode(next.value, { stream: true })
     }
   } finally {
@@ -153,6 +155,70 @@ export interface HttpAnswer {
   status: number
   data: unknown
   error?: string
+}
+
+/** Why a request failed: the server answered with an error `status`, the
+ *  answer is not what the route promises (`invalid-answer`), its body is over
+ *  `maxBytes` (`too-large`), the deadline passed (`timeout`), a signal
+ *  cancelled it (`aborted`), or the network failed (`transport`). */
+export type HttpFailure = 'status' | 'invalid-answer' | 'too-large' | 'timeout' | 'aborted' | 'transport'
+
+export class HttpError extends Error {
+  override readonly name = 'HttpError'
+  constructor(
+    readonly reason: HttpFailure,
+    message: string,
+    /** The HTTP status (0: no answer). */
+    readonly status = 0,
+    /** The answer's body as read (JSON or text), when there was one. */
+    readonly body: unknown = null,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options)
+  }
+}
+
+/** An API token of the server (`POST /api/dashboard/tokens`). */
+export interface BridgeToken {
+  id: string
+  name: string
+  token: string
+  createdAt: string
+}
+
+/** The server's version answer: `/api/bridge-version`, or the legacy `/health`
+ *  (which carries only `version`). */
+export interface ServerVersion {
+  version: string
+  installerAvailable?: boolean
+  installerName?: string | null
+  feedUrl?: string
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string'
+
+function bridgeToken(data: unknown): BridgeToken | null {
+  const token = data as Partial<BridgeToken> | null
+  return token && isText(token.id) && isText(token.name) && isText(token.token) && isText(token.createdAt)
+    ? { id: token.id, name: token.name, token: token.token, createdAt: token.createdAt }
+    : null
+}
+
+function serverVersionOf(data: unknown): ServerVersion | null {
+  const answer = data as Partial<ServerVersion> | null
+  if (!answer || !isText(answer.version) || !answer.version) return null
+  return {
+    version: answer.version,
+    ...(typeof answer.installerAvailable === 'boolean' ? { installerAvailable: answer.installerAvailable } : {}),
+    ...(isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {}),
+    ...(isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}),
+  }
+}
+
+/** The server's own words for an error answer, else its status. */
+function errorText(answer: HttpAnswer): string {
+  const said = (answer.data as { error?: unknown } | null)?.error
+  return isText(said) && said ? said : `HTTP ${answer.status}`
 }
 
 /** The Bridge server's HTTP API at `origin`; `token` authenticates the sync routes. */
@@ -199,10 +265,28 @@ export class BridgeHttp {
     }
   }
 
-  /** `route` read whole: its JSON, or its text when it is not JSON. Throws on transport failure. */
+  /** `route` read whole: its JSON, or its text when it is not JSON. An error
+   *  status is an answer, not a failure; a failure to get one throws an
+   *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
   async request(route: string, init?: HttpRequest, signal?: Signal): Promise<HttpAnswer> {
-    const response = await this.fetchResponse(route, init, undefined, signal)
-    const text = await responseText(response, this.options.maxBytes)
+    let response: HttpResponse
+    let text: string
+    try {
+      response = await this.fetchResponse(route, init, undefined, signal)
+      text = await responseText(response, this.options.maxBytes)
+    } catch (error) {
+      if (error instanceof HttpError) throw error
+      const message = error instanceof Error ? error.message : String(error)
+      const reason: HttpFailure =
+        signal?.aborted || init?.signal?.aborted
+          ? 'aborted'
+          : (error as { name?: unknown })?.name === 'AbortError'
+            ? 'timeout'
+            : message === TOO_LARGE
+              ? 'too-large'
+              : 'transport'
+      throw new HttpError(reason, message, 0, null, { cause: error })
+    }
     let data: unknown = null
     try {
       data = text ? JSON.parse(text) : null
@@ -212,19 +296,26 @@ export class BridgeHttp {
     return { ok: response.ok, status: response.status, data }
   }
 
-  async createToken(name: string, signal?: Signal): Promise<unknown> {
+  /** A token named `name` (the existing one when the name is taken). Throws an
+   *  HttpError: `status` with the server's error text and body, `invalid-answer`
+   *  when the answer is not a token, or why no answer came. */
+  async createToken(name: string, signal?: Signal): Promise<BridgeToken> {
     const result = await this.request('/api/dashboard/tokens', { method: 'POST', body: JSON.stringify({ name }) }, signal)
-    if (!result.ok) throw new Error(`HTTP ${result.status}`)
-    return result.data
+    if (!result.ok) throw new HttpError('status', errorText(result), result.status, result.data)
+    const token = bridgeToken(result.data)
+    if (!token) throw new HttpError('invalid-answer', 'The server did not answer with a token', result.status, result.data)
+    return token
   }
 
-  /** The server's version answer, or null (the legacy /health is asked second). */
-  async serverVersion(signal?: Signal): Promise<unknown> {
+  /** The server's version, or null when neither route answers with one (the
+   *  legacy /health is asked second; a cancel ends the search). */
+  async serverVersion(signal?: Signal): Promise<ServerVersion | null> {
     for (const route of ['/api/bridge-version', '/health']) {
       if (signal?.aborted) return null
       try {
         const result = await this.request(route, undefined, signal)
-        if (result.ok) return result.data
+        const version = result.ok ? serverVersionOf(result.data) : null
+        if (version) return version
       } catch {
         /* try the legacy health endpoint */
       }

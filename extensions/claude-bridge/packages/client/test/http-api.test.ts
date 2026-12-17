@@ -4,7 +4,7 @@
 // bounds the body too, two different 404s, and an export that never calls an
 // incomplete transcript done.
 import { afterEach, expect, it, vi } from 'vitest'
-import { BridgeHttp, deleteConversationOnServer, exportTranscripts, type HttpFetch, type HttpRequest, type HttpResponse } from '../http.js'
+import { BridgeHttp, deleteConversationOnServer, exportTranscripts, HttpError, type HttpFetch, type HttpRequest, type HttpResponse } from '../http.js'
 
 afterEach(() => vi.useRealTimers())
 
@@ -105,6 +105,32 @@ it('releases the deadline once the body is read, failed or cancelled', async () 
   const count = listening(caller)
   expect(await http.request('/x', undefined, caller.signal)).toMatchObject({ ok: true, data: { a: 1 } })
   expect([count(), vi.getTimerCount()]).toEqual([0, 0])
+})
+
+it('answers createToken and serverVersion with typed results and tells why a request failed', async () => {
+  const answer = (route: string): HttpResponse => {
+    if (route.endsWith('/tokens')) return response(JSON.stringify({ id: 't1', name: 'me', token: 'secret', createdAt: '2026-12-17T00:00:00Z' }), { status: 201 })
+    if (route.endsWith('/bridge-version')) return response('Not Found', { status: 404 })
+    return response(JSON.stringify({ status: 'ok', version: '6.3.258' }))
+  }
+  const http = new BridgeHttp('https://bridge.example', undefined, { fetch: async (url) => answer(url) })
+  expect(await http.createToken('me')).toEqual({ id: 't1', name: 'me', token: 'secret', createdAt: '2026-12-17T00:00:00Z' })
+  expect(await http.serverVersion()).toEqual({ version: '6.3.258' }) // the legacy /health answer
+  const failure = async (fetch: HttpFetch, signal?: AbortSignal) =>
+    new BridgeHttp('https://bridge.example', undefined, { fetch }).createToken('me', signal).then(() => null, (error: unknown) => error)
+  expect(await failure(async () => response('{"error":"name is required"}', { status: 400 }))).toMatchObject({
+    name: 'HttpError', reason: 'status', status: 400, message: 'name is required', body: { error: 'name is required' },
+  })
+  expect(await failure(async () => response('{"id":1}'))).toMatchObject({ reason: 'invalid-answer', status: 200 })
+  expect(await failure(async () => { throw new TypeError('fetch failed') })).toMatchObject({ reason: 'transport', message: 'fetch failed' })
+  const cancelled = new AbortController()
+  cancelled.abort()
+  const aborting: HttpFetch = async (_url, init) => {
+    if (init.signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+    return response('{}')
+  }
+  expect(await failure(aborting, cancelled.signal)).toMatchObject({ reason: 'aborted' })
+  expect(await failure(async () => response('{}', { status: 500 }))).toBeInstanceOf(HttpError)
 })
 
 it('deletes through a chat only on a server without the route, not on one that lost the conversation', async () => {
