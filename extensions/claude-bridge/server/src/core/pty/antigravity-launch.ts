@@ -80,7 +80,7 @@ import { bridgeToolGate, imageHook } from './antigravity-tool-gate'
 import { holdSchemaFolder, ownGatewaySchema, releaseSchemaFolder } from './antigravity-schema-files'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
 import { AntigravityNavigation } from './antigravity-navigation'
-import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
+import { ANTIGRAVITY_TERMINAL_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
 import {
   AGY_HOOK_BASE_ENV,
   ANTIGRAVITY_SIGN_IN_REQUIRED,

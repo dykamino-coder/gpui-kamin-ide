@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 import type { JsonlEntryData } from '../types/jsonl'
 import { sendMessageToTab } from '../lib/send-message'
 import { tabPromptReady } from './connection'

@@ -1,7 +1,7 @@
 // Authless visual acceptance fixture: real client components, synthetic registry
 // and sessions. Never loaded by the desktop or browser production entry points.
 import { render } from 'preact'
-import { KNOWN_ENGINES, type TabInfo, type SavedSession } from '../shared/types'
+import { KNOWN_ENGINES, type TabInfo, type SavedSession } from '@kamin/bridge-contracts/types'
 import { ModelDropdown } from '../src/components/dropdown/ModelDropdown'
 import { SessionTabs } from '../src/browser/shell/SessionTabs'
 import { SessionSidebar } from '../src/browser/shell/SessionSidebar'

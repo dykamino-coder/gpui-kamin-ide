@@ -12,7 +12,7 @@ import { SESSIONS_BASE } from './session-paths'
 import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { projectOwner, type ProjectOwner } from '../conversation/project-owner'
 import { MANIFEST_FILE } from '../conversation/manifest'
 import {

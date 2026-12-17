@@ -5,8 +5,8 @@ import path from 'node:path'
 import tls from 'node:tls'
 import { mergeLoopbackNoProxy } from '../config/no-proxy'
 import { buildCliCaBundle, readCaFile } from '../proxy/outbound-tls'
-import { ENGINE_CAPABILITIES } from '../../shared/engine-capabilities'
-import type { DashboardEngineId } from '../../shared/dashboard-engines'
+import { ENGINE_CAPABILITIES } from '@kamin/bridge-contracts/engine-capabilities'
+import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 
 export type NetworkEngine = DashboardEngineId
 type Environment = Record<string, string | undefined>

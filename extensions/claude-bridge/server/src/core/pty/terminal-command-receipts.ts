@@ -1,10 +1,8 @@
 // Completion receipts for slash commands the terminal delivers on purpose.
-// `/resume`, `/clear` and `/compact` leave no row in the transcript the client
-// watches (a resume writes nothing at all, a clear and a compact start another
-// file), so a queue item for them can never be matched by text. The CLI's
-// SessionStart hook is the correlated signal: its source names what ran and
-// its session_id names the conversation it now runs.
+// `/resume`, `/clear` and `/compact` produce no matching transcript row.
+// The CLI's SessionStart hook correlates their source and conversation ID.
 import type { PtySession } from '../types/pty'
+import type { SubmissionReceipt } from '@kamin/bridge-submissions'
 import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
@@ -47,7 +45,7 @@ const MAX_PENDING = 32
 const MAX_SETTLED = 32
 
 const pending = new WeakMap<PtySession, PendingCommand[]>()
-const settled = new WeakMap<PtySession, Record<string, unknown>[]>()
+const settled = new WeakMap<PtySession, SubmissionReceipt[]>()
 
 export function terminalCommandAdmission(session: PtySession, text: string): string | undefined {
   const command = sessionStartCommand(text, session)
@@ -235,7 +233,7 @@ function finish(session: PtySession, item: PendingCommand, outcome: TerminalComm
   }
 }
 
-function remember(session: PtySession, receipt: Record<string, unknown>): void {
+function remember(session: PtySession, receipt: SubmissionReceipt): void {
   const done = settled.get(session) ?? []
   if (!done.some((item) => item.id === receipt.id)) done.push(receipt)
   if (done.length > MAX_SETTLED) done.shift()

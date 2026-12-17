@@ -43,7 +43,7 @@ export function typedEffort(text: string): EffortLevel | null {
   return isEffortLevel(level) ? level : null
 }
 
-export { isSafeModelId } from '../../shared/model-id'
+export { isSafeModelId } from '@kamin/bridge-contracts/model-id'
 
 /** Ctrl+U clears whatever is on the CLI input line before the command. */
 export function effortCommand(level: EffortLevel): string {

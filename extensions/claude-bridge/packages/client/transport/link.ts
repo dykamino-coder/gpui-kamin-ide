@@ -2,7 +2,8 @@
 // and establish watchdogs, the stability-gated backoff and the reconnect timer.
 // What a state means for the user (refusals, identity, views) stays with the
 // owner, which the link calls through LinkHost.
-import { describeLostFrame, LostFrames, readFrame, type ServerFrame } from './frames.js'
+import { serializeSubmissionFrame, type SubmissionWireVersion } from '@kamin/bridge-submissions'
+import { DegradedFrames, describeLostFrame, LostFrames, readFrame, statedSubmissionWire, type ServerFrame } from './frames.js'
 import type { LinkHost } from './link-host.js'
 import { Liveness, type LinkLiveness } from './liveness.js'
 import { SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
@@ -24,6 +25,8 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   /** Events of the owned socket go to `to`; a released socket is no longer heard. */
   private route: { to: SocketListener | null } | null = null
   private readonly lostFrames = new LostFrames()
+  readonly degraded = new DegradedFrames()
+  private peerWire: SubmissionWireVersion = 1 // the server's submission format, stated at each session start
 
   constructor(
     private readonly factory: SocketFactory<S>,
@@ -142,7 +145,8 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   transmit(frame: object): void {
     const socket = this.socket
     if (socket?.readyState !== SOCKET_OPEN) throw new Error('The session socket is not open')
-    socket.send(JSON.stringify(frame))
+    // Submission frames are validated, stripped of client-only fields and written in the server's format.
+    socket.send(serializeSubmissionFrame(frame, this.peerWire))
   }
 
   /** Best effort: false when the frame did not reach an open socket. */
@@ -155,14 +159,13 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     }
   }
 
-  /** One frame of the owned socket. Any readable frame proves the socket alive
-   *  (a busy stream must not look dead between pings). A lost event leaves the
-   *  session on a state the server already left: it is reported without its
-   *  content and the socket is closed, so the reattach restores the session. */
+  /** One frame of the owned socket; any readable one proves it alive. A lost event (not a degraded receipt)
+   *  leaves the session on a state the server already left: it is reported without its content and the
+   *  socket is closed, so the reattach restores the session. */
   receive(raw: { toString(): string }): void {
     const outcome = readFrame<M>(raw, (msg) => this.deliver(msg))
     if (outcome.kind !== 'malformed') this.liveness.heard()
-    if (outcome.kind === 'ok') return
+    if (this.degraded.settle(outcome, this.host.label)) return
     const lost = describeLostFrame(outcome)
     const resync = this.lostFrames.shouldResync(Date.now())
     console.error(`[Bridge] ${this.host.label}: lost ${lost}${resync ? '; reattaching to restore the session' : ''}`)
@@ -173,7 +176,9 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
 
   /** A pong is the link's own business; everything else goes to the owner. */
   private deliver(msg: M): void {
-    if (!this.liveness.pong(msg.type)) this.host.dispatch(msg)
+    if (this.liveness.pong(msg.type)) return
+    this.peerWire = statedSubmissionWire(msg, this.peerWire)
+    this.host.dispatch(msg)
   }
 
   /** Watchdog for a socket that opened but never got its session confirmed. */

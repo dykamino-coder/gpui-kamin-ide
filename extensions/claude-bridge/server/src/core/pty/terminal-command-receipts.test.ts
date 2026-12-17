@@ -4,7 +4,7 @@ import { engineDrivers } from './engine-drivers'
 import { attachClaudeCommandReceipts } from './claude-launch'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
-import { ANTIGRAVITY_COMMAND_OPERATIONS } from '../../shared/antigravity-chat-commands'
+import { ANTIGRAVITY_COMMAND_OPERATIONS } from '@kamin/bridge-contracts/antigravity-chat-commands'
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 const delivery = vi.hoisted(() => ({ fail: false }))

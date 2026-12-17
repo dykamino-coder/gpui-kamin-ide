@@ -1,4 +1,4 @@
-import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 // Display-only filter for system/status lines in the chat viewer.
 // Hidden entries stay untouched in the JSONL store, counters, exports, and history.
 

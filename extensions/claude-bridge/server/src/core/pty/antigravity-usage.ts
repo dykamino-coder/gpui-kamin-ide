@@ -5,7 +5,7 @@
 // the quota did not drop over /usage, /model, /usage) and returns command.data.groups[].buckets[] {id, name, description, window,
 // remaining_fraction, reset_time}. One source for the engine card, also before
 // any chat ran.
-import type { EngineCardDetails } from '../../shared/dashboard-engines'
+import type { EngineCardDetails } from '@kamin/bridge-contracts/dashboard-engines'
 import { runAntigravityCommand } from './antigravity-catalog'
 import { accountRequestError } from '../engine/account-error'
 

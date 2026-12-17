@@ -1,4 +1,4 @@
-import type { DashboardEngineId } from '../../shared/dashboard-engines'
+import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import { getSetting, setSetting } from '../config/settings'
 import { ADMIN_ENGINES, engineDescriptor } from './engines'
 

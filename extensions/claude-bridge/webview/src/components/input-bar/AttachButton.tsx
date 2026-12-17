@@ -1,4 +1,4 @@
-import { imageMime } from '../../../../extension/src/shared/attachment-formats'
+import { imageMime } from '@kamin/bridge-contracts/attachment-formats'
 import type { JSX } from 'preact'
 import { useBridge } from '../../hooks/useBridge'
 import { captureDraftOwner, ownsDraft, startDraftOperation } from '../../lib/draft-owner'

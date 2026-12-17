@@ -1,7 +1,8 @@
+import type { PublishedSubmissionReceipt, SubmissionReceiptFields } from '@kamin/bridge-submissions'
 // All delivery paths share addressed receipts, including native agentInput.
 import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
-import { parseNavigationDraft, type NavigationDraft } from '../../shared/navigation'
+import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
 import { rememberAttachments } from '../conversation/submission-attachments'
 import { inputBudget, releasesInput } from './session-input-budget'
@@ -10,7 +11,7 @@ interface Entry {
   text: string
   /** The composer draft that produced this submission (text and attachments). */
   original?: NavigationDraft
-  receipt?: Record<string, unknown>
+  receipt?: SubmissionReceiptFields
   delivering?: boolean
   recordedUuid?: string
   /** A line for the sender about how the message was handled (never part of its text). */
@@ -105,7 +106,7 @@ export function recordSubmissionRow(session: PtySession, id: string, uuid: strin
   if (entry.receipt?.state === 'read') publishSubmission(session, entry.receipt)
 }
 
-export function publishSubmission(session: PtySession, receipt: Record<string, unknown>): void {
+export function publishSubmission(session: PtySession, receipt: PublishedSubmissionReceipt): void {
   const id = receipt.id
   if (typeof id !== 'string' || !id) return
   if (dismissed.get(session)?.has(id)) {
@@ -132,7 +133,7 @@ export function publishSubmission(session: PtySession, receipt: Record<string, u
     ...(restore ? { restore } : {}),
     ...(entry.notice ? { notice: entry.notice } : {}),
   }
-  sendToClient(session.ws, entry.receipt)
+  sendToClient(session.ws, { ...entry.receipt, type: 'session:submission', sessionId: session.id })
 }
 
 export function replaySubmissionReceipt(session: PtySession, id: string): boolean {
@@ -143,7 +144,7 @@ export function replaySubmissionReceipt(session: PtySession, id: string): boolea
   const entry = receipts.get(session)?.get(id)
   const receipt = entry?.receipt
   if (!receipt) return !!entry?.delivering
-  sendToClient(session.ws, { ...receipt, snapshot: true })
+  sendToClient(session.ws, { ...receipt, type: 'session:submission', sessionId: session.id, snapshot: true })
   return true
 }
 

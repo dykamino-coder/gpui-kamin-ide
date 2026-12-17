@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/compat'
-import type { DashboardEngine } from '../../../../shared/dashboard-engines'
-import { normalizeAccountSnapshot } from '../../../../shared/engine-account-snapshot'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
+import { normalizeAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
 import {
   dashboardEngines,
   engineAccountsEventAt,

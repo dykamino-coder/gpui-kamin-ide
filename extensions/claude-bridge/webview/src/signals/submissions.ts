@@ -1,5 +1,5 @@
 import { confirmedReceiptIds } from '@kamin/bridge-submissions'
-import { capabilitiesOf } from '../../../server/src/shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time.
@@ -8,7 +8,7 @@ import { signal } from '@preact/signals'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
 import { tabs } from './tabs'
-import type { AgentEngine, SubmissionUpdate } from '../../shared/types'
+import type { AgentEngine, SubmissionUpdate } from '@kamin/bridge-contracts/types'
 import {
   LOST_RECEIPT_WARNING,
   lostAfterSnapshot,
@@ -23,7 +23,7 @@ import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from '.
 import { jsonlEntriesByTab } from './jsonl'
 import { withoutBridgeContext } from '../utils/bridge-context'
 import { returnToDraft } from '../lib/draft-owner'
-import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { dropKept, noteKept } from './kept-refusals'
 
 // A submission's states and who moves them:

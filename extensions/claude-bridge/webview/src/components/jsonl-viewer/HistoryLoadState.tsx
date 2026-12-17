@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { failureLabel } from '../../../shared/transport-failure'
+import { failureLabel } from '@kamin/bridge-contracts/transport-failure'
 import { refusalLabel } from '../../lib/connection-refusal'
 import { tabs } from '../../signals/tabs'
 import { HistoryLoading } from './HistoryLoading'

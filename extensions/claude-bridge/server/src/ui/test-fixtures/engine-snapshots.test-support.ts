@@ -4,7 +4,7 @@ import {
   ENGINE_OBSERVATION_GROUPS,
   type DashboardEngine,
   type EngineObservationGroup,
-} from '../../shared/dashboard-engines'
+} from '@kamin/bridge-contracts/dashboard-engines'
 
 export const older = '2026-12-03T01:00:00.000Z'
 export const newer = '2026-12-03T02:00:00.000Z'

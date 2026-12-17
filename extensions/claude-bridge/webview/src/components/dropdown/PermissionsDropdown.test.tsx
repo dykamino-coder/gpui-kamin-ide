@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { TabInfo } from "../../../shared/types";
+import type { TabInfo } from "@kamin/bridge-contracts/types";
 
 const api = vi.hoisted(() => ({
   changeClaudePermissionMode: vi.fn(),

@@ -7,7 +7,7 @@ import { restoreOwnedDraft } from '../../lib/draft-owner'
 import { sendMessageToTab } from '../../lib/send-message'
 import { claimNavigationDraft } from '../../lib/navigation-grant'
 import { NavigationPanel } from './NavigationPanel'
-import type { NavigationPanel as Panel } from '../../../shared/navigation'
+import type { NavigationPanel as Panel } from '@kamin/bridge-submissions/navigation'
 
 vi.mock('../../lib/draft-owner', () => ({ restoreOwnedDraft: vi.fn() }))
 vi.mock('../../lib/send-message', () => ({ sendMessageToTab: vi.fn() }))

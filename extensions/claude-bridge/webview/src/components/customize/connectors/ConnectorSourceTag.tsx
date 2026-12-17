@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { ExternalMcpServerInfo } from '../../../../shared/types'
+import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import styles from './ConnectorSourceTag.module.css'
 
 interface Props {

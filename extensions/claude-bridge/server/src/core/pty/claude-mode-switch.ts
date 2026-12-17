@@ -6,7 +6,7 @@
 // capability (shared/engine-capabilities.ts modeSwitchInPlace); any other pick
 // restarts the CLI on its conversation (session-ws.ts).
 import type { PtySession } from '../types/pty'
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { NativeModeControl } from './native-mode-control'
 import type { TerminalInputScreen } from './terminal-input-screen'
 import {

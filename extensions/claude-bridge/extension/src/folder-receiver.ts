@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isBase64 } from './base64'
-import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderRequest } from './shared/folder-transfer'
+import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderRequest } from '@kamin/bridge-contracts/folder-transfer'
 
 function segment(name: string): string {
   if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\\x00-\x1f]/.test(name) ||

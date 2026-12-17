@@ -1,4 +1,4 @@
-import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
 /** Input side of a session driven by a non-PTY engine (codex app-server).
  *  session-io delegates to it instead of writing a terminal. */

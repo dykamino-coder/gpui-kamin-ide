@@ -7,7 +7,7 @@
 // it is shown as it is and never changed implicitly.
 export { historyModel } from '../../../server/src/shared/model-label'
 import { bundledModelName, entryOf } from '../../../server/src/shared/model-label'
-import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo, type CodexModelInfo } from '../../shared/types'
+import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo, type CodexModelInfo } from '@kamin/bridge-contracts/types'
 
 /** The model of a chat on the legacy engine that names none. */
 export const DEFAULT_MODEL_ID = 'claude-opus-5-5'

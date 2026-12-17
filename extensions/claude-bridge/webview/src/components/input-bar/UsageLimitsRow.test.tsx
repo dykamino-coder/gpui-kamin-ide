@@ -8,7 +8,7 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submitText: vi.fn(
 import { UsageLimitsRow, ROW_HEIGHT } from './UsageLimitsRow'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { setTabUsage, usageByTab } from '../../signals/session-usage'
-import type { SessionUsage, TabInfo } from '../../../shared/types'
+import type { SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
 const claudeUsage = (): SessionUsage => ({
   windows: [{ id: 'seven_day', label: 'Week (all)', percent: 34, resetsAt: new Date(Date.now() + 86_400_000).toISOString() }],

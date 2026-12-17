@@ -8,7 +8,7 @@ import { tabAgentTrees } from '../signals/agents'
 import { activeTabId } from '../signals/tabs'
 import { agentEntriesWithLive, subagentTileState, clearAgentTabState, agentSelectionKey, fullscreenAgentId, recordAgentHistory, tabAgentHistory, type AgentInfo } from '../signals/agents'
 import { partitionAgents } from '../signals/agent-partition'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 let listeners: Map<string, (...args: any[]) => void>
 beforeEach(() => {

@@ -1,4 +1,4 @@
-import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import {
   CLOSED_WARNING,
   type ConversationIdentity,
@@ -32,7 +32,7 @@ import { randomUUID } from 'node:crypto'
 import WebSocket from 'ws'
 import { RESUME_NOT_FOUND } from '../../../../webview/shared/resume-not-found'
 import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
-import { draftOf } from '../../../../webview/shared/workspace-draft'
+import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 import { isChatStoredEntry } from '@kamin/bridge-client/host'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
