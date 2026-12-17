@@ -1,9 +1,9 @@
-// Stopping codex goes through the one tree-ending mechanism (shared/process-tree.ts).
+// Stopping codex goes through the one tree-ending mechanism (packages/host/process-tree.ts).
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { expect, it, vi } from 'vitest'
 
 const endProcessTree = vi.hoisted(() => vi.fn(async () => ({ tree: true, via: 'tree' as const })))
-vi.mock('../../shared/process-tree', () => ({ endProcessTree }))
+vi.mock('@kamin/bridge-host/process-tree', () => ({ endProcessTree }))
 
 const { killProcessTree } = await import('./app-server')
 

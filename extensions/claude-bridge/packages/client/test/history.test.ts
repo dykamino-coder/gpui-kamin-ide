@@ -45,12 +45,13 @@ it('asks for older pages and archived segments', () => {
 })
 
 it('routes a response by what it answers', () => {
-  const older = { type: 'jsonl:segment-response', fromTs: '', toTs: '', records: [1], beforePos: 50, nextPos: 10, truncated: true }
+  const older = { type: 'jsonl:segment-response', fromTs: '', toTs: '', records: [{ uuid: '1' }], beforePos: 50, nextPos: 10, truncated: true }
   expect(historyPage(older)).toEqual({ kind: 'older', page: older })
-  expect(historyPage({ type: 'jsonl:segment-response', fromTs: 'a', toTs: 'b', records: [2], nextPos: 3 })).toEqual({
+  expect(historyPage({ type: 'jsonl:segment-response', fromTs: 'a', toTs: 'b', records: [{ uuid: '2' }], nextPos: 3 })).toEqual({
     kind: 'segment',
-    page: { fromTs: 'a', toTs: 'b', records: [2], nextPos: 3 },
+    page: { fromTs: 'a', toTs: 'b', records: [{ uuid: '2' }], nextPos: 3 },
   })
+  expect(historyPage({ fromTs: '', toTs: '', records: [1], beforePos: 50 })).toMatchObject({ kind: 'invalid', older: true, page: { beforePos: 50 } })
 })
 
 it('reads the replay status the way older servers announce it too', () => {

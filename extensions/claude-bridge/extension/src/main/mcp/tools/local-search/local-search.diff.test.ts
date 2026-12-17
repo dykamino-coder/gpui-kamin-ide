@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ripgrepPath } from '../ripgrep-path'
+import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
 import { comparisons } from './ripgrep-comparisons.test-support'
 
 let rg: string | null = null

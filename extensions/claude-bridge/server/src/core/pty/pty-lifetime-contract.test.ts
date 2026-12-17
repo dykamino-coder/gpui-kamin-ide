@@ -9,8 +9,8 @@ vi.mock('../logging', async (original) => ({
 }))
 // The doubles below have made-up pids: never sweep a real process tree.
 const sweep = vi.hoisted(() => vi.fn(async () => ({ ended: true })))
-vi.mock('../../shared/process-tree', async (original) => ({
-  ...(await original<typeof import('../../shared/process-tree')>()),
+vi.mock('@kamin/bridge-host/process-tree', async (original) => ({
+  ...(await original<typeof import('@kamin/bridge-host/process-tree')>()),
   endProcessTree: sweep,
 }))
 const { awaitPtyEnd, loadNodePty, missingConptyMembers, ownPty, PTY_END_BOUND_MS, ptyEnded } =

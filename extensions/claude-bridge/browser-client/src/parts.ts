@@ -1,5 +1,5 @@
 import { MAX_BUFFER } from './socket-limits.js'
-import { MAX_PARTS, PART_CHARS, type MessagePart } from './message-parts.js'
+import { MAX_PARTS, PART_CHARS, type MessagePart } from '@kamin/bridge-contracts/message-parts'
 
 /** Messages being joined at once; an older unfinished one is dropped. */
 const OPEN = 4

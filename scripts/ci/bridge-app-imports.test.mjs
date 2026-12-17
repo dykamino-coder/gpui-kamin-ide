@@ -159,6 +159,61 @@ test("a shared module is free to import from, and imports no application", () =>
   }
 });
 
+test("the workspace imports no file of the extension, tests included", () => {
+  const files = {
+    "workspace/tsconfig.json": JSON.stringify({ compilerOptions: { module: "ESNext", moduleResolution: "Bundler" }, include: ["src", "test"] }),
+    "workspace/src/runtime.ts": "import { own } from '../../extension/src/own'\nexport const x = own\n",
+    "workspace/test/host.test.ts": "import type { own } from '../../extension/src/own'\nexport type O = typeof own\n",
+    "workspace/src/limits.ts": "import { LIMIT } from '../../server/src/shared/limits'\nexport const y = LIMIT\n",
+  };
+  const { root, files: names } = tree(files);
+  try {
+    const { pairs, forbidden } = collectPairs({ root, files: names });
+    // Another direction stays a pair the list records.
+    assert.deepEqual(pairs.map((pair) => `${pair.kind}: ${pair.consumer} -> ${pair.imported}`),
+      [`runtime: workspace/src/limits.ts -> ${LIMITS}`]);
+    assert.deepEqual(forbidden.map((pair) => `${pair.kind}: ${pair.consumer} -> ${pair.imported}`), [
+      "runtime: workspace/src/runtime.ts -> extension/src/own.ts",
+      "test: workspace/test/host.test.ts -> extension/src/own.ts",
+    ]);
+    const run = (...args) => spawnSync(process.execPath, [CLI, "--root", root, ...args], { encoding: "utf8" });
+    execFileSync("git", ["-C", root, "init", "-q"]);
+    for (const result of [run(), run("--update")]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /FORBIDDEN runtime: workspace\/src\/runtime\.ts -> extension\/src\/own\.ts/);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a shared package reaches an application's install only for a declared peer", () => {
+  const files = {
+    "packages/host/package.json": JSON.stringify({ name: "@bridge/host", exports: {}, peerDependencies: { ws: "^8", "@scope/kit": "^1" } }),
+    "packages/host/tsconfig.json": JSON.stringify({
+      compilerOptions: { module: "ESNext", moduleResolution: "Bundler", paths: { "*": ["../../extension/node_modules/@types/*", "../../extension/node_modules/*"] } },
+      include: ["*.ts"],
+    }),
+    "extension/node_modules/@types/ws/package.json": "{\"name\":\"@types/ws\",\"types\":\"index.d.ts\"}",
+    "extension/node_modules/@types/ws/index.d.ts": "export declare class WebSocket {}\n",
+    "extension/node_modules/@scope/kit/package.json": "{\"name\":\"@scope/kit\",\"types\":\"index.d.ts\"}",
+    "extension/node_modules/@scope/kit/index.d.ts": "export declare const kit: number\n",
+    "extension/node_modules/yaml/package.json": "{\"name\":\"yaml\",\"types\":\"index.d.ts\"}",
+    "extension/node_modules/yaml/index.d.ts": "export declare const parse: (s: string) => unknown\n",
+    "packages/host/socket.ts": "import { WebSocket } from 'ws'\nimport { kit } from '@scope/kit'\nexport const s = [WebSocket, kit]\n",
+    "packages/host/config.ts": "import { parse } from 'yaml'\nexport const p = parse\n",
+  };
+  const { root, files: names } = tree(files);
+  try {
+    const { forbidden } = collectPairs({ root, files: names });
+    assert.deepEqual(forbidden.map((pair) => `${pair.kind}: ${pair.consumer} -> ${pair.imported}`), [
+      "runtime: packages/host/config.ts -> extension/node_modules/yaml",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("references are read from syntax, with non-literal dynamic imports counted", () => {
   const scan = moduleReferences("a.ts", "const name = 'x'\nexport const load = () => import(name)\n"
     + "/// <reference path=\"./types.d.ts\" />\n");

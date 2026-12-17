@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { parseTodos, todoCounts, type TodoItem } from '../../../../shared/todos'
+import { parseTodos, todoCounts, type TodoItem } from '@kamin/bridge-contracts/todo-view'
 import { STATUS_STYLES } from '../../right-panel/status-styles'
 
 export function TodoWriteRender({ input }: { input: { todos?: unknown } }): JSX.Element {

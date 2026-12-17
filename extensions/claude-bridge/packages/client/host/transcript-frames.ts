@@ -165,7 +165,9 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // An older page extends the window upward; an archived segment goes to the
       // renderer's "view an old conversation" channel (@kamin/bridge-client).
       const answer = historyPage(msg as Parameters<typeof historyPage>[0])
-      if (answer.kind === 'older') ctx.window.webContents.send('jsonl:older-page', ctx.tabId, answer.page)
+      // A malformed page reaches no view; the view's request expires as a lost one does.
+      if (answer.kind === 'invalid') console.warn(`[Bridge] ${answer.page.reason}`)
+      else if (answer.kind === 'older') ctx.window.webContents.send('jsonl:older-page', ctx.tabId, answer.page)
       else ctx.window.webContents.send('jsonl:segment-page', ctx.tabId, answer.page)
       break
     }
