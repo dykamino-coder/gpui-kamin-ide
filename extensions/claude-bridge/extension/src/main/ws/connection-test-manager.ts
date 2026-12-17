@@ -2,6 +2,10 @@ import { afterEach, vi } from 'vitest'
 import { ConnectionManager } from './connection-manager'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { TabHooks } from './tab-hooks'
+
+/** The hooks every tab of a test gets; a fresh object per test. */
+export let tabHooks = new TabHooks()
 
 const managers: ConnectionManager[] = []
 
@@ -12,6 +16,9 @@ export function manager(config: Partial<ConnectionConfig>) {
     window as unknown as BrowserWindow,
     'tab',
     '00000000-0000-4000-8000-000000000001',
+    undefined,
+    undefined,
+    tabHooks,
   )
   managers.push(m)
   const frames: Array<Record<string, unknown>> = []
@@ -30,4 +37,5 @@ export function manager(config: Partial<ConnectionConfig>) {
 
 afterEach(() => {
   for (const m of managers.splice(0)) m.dispose()
+  tabHooks = new TabHooks()
 })

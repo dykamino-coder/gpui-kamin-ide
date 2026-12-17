@@ -54,6 +54,7 @@ import { refreshComponents } from '../sync/sync-client'
 import type { HistoryRange } from '@kamin/bridge-client/host/chat-history-store'
 import { ChatHistoryStore } from '@kamin/bridge-client/host/chat-history-store'
 import { ClientCommands } from './client-commands'
+import { TabHooks } from './tab-hooks'
 import { CommandReporter } from './command-reporter'
 import { commandSnapshot, mcpActivity } from './tab-command-events'
 import { nextState, peerClosedState, retryingState, terminalClose, toRendererConnectionState, type ExtendedConnectionState as HostConnectionState } from '@kamin/bridge-client/host'
@@ -129,64 +130,7 @@ export class ConnectionManager {
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
   private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
-  // Keep server ids intact across replay. Tab metadata can change between requests.
-  static lastTree: unknown[] | null = null
-  static enrichTree: ((tree: unknown[]) => unknown[]) | null = null
-  static currentTree(): unknown[] | null {
-    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree
-  }
-  static onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null
-  static onSessionInfo: ((tabId: string, effort?: string, model?: string) => void) | null = null
-  // The server told this tab the user's main agent (agent:preferences).
-  static onAgentPreferences: ((tabId: string, engine: AgentEngine) => void) | null = null
-  // Optional callback when session title arrives from server
-  static onSessionTitle: ((tabId: string, title: string) => void) | null = null
-  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
-  static onConversationId: ((tabId: string, conversationId: string | null, continues?: string) => void) | null = null
-  // A conversation the server started in this tab while the tab kept its own
-  // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
-  static onDetachedConversation: ((tabId: string, conversationId: string) => void) | null = null
-  // Optional callback when session is authenticated — used to send external tool schemas
-  static onAuthenticated: ((connection: ConnectionManager) => void) | null = null
-  // Optional callback to get external MCP tool schemas for session:create
-  static getExternalToolSchemas:
-    | (() => Array<{
-        name: string
-        description: string
-        inputSchema: Record<string, unknown>
-      }>)
-    | null = null
-  // The user's standing instructions for the current token. Read at session
-  // start (create AND resume — a resume respawns the CLI, so it must carry them
-  // too) and APPENDED server-side to the technical system prompt. A hook rather
-  // than a config field so an edit applies to the next session without
-  // rebuilding the connection.
-  static getBasePrompt: ((cwd?: string) => string) | null = null
-  // Optional gate resolved once the external MCP servers have settled (connected
-  // or failed), bounded so a hung server can't stall session start. Awaited
-  // BEFORE session:create/resume so the CLI's initial context already carries the
-  // full external tool set — otherwise stdio servers finish connecting a few
-  // seconds AFTER the session prompt is built, push the tool count past the CLI's
-  // deferred-tools threshold, and the CLI yanks already-active tools out of the
-  // set mid-turn (a `deferred_tools_delta` the model reads as "Read disconnected").
-  // Resolves instantly once the initial discovery is done, so only the first
-  // session after a cold launch pays the wait.
-  static whenExternalToolsReady: (() => Promise<void>) | null = null
-  // What this host can execute (built-in tools, platform, place). Sent with
-  // session:create/resume so the server serves exactly these tools and words
-  // its instructions for this host; unset → the server's legacy full set.
-  static hostTools?: HostToolCatalog
   private sessionHost?: HostToolCatalog['current']
-  // Notification hooks — fired so main/index.ts can spawn background-toast
-  // mini-windows when the user is not looking at the main window.
-  static onElicitationRequest:
-    ((tabId: string, payload: { requestId: string; toolName: string; message: string }) => void) | null = null
-  static onElicitationResolved: ((tabId: string, requestId: string) => void) | null = null
-  static onSessionIdle: ((tabId: string, title: string) => void) | null = null
-  // VSIX: per-tab connection status + working state → mirrored onto the owning
-  // KaminIDE session's metadata (status dot) by SessionsBridge.
-  static onStatus: ((tabId: string, status: ConnectionState['status']) => void) | null = null
-  static onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
   /** The link's socket; assigning adopts an already open socket (handover, tests). */
   private get ws(): WebSocket | null {
     return this.link.socket
@@ -269,9 +213,9 @@ export class ConnectionManager {
   /** The questions this session asked and the person has not answered yet. */
   private readonly elicitations = new TabElicitations({
     send: (frame) => this.trySend(frame),
-    asked: (question) => ConnectionManager.onElicitationRequest?.(this.tabId, question),
+    asked: (question) => this.tabHooks.onElicitationRequest?.(this.tabId, question),
     resolved: (requestId) => {
-      ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+      this.tabHooks.onElicitationResolved?.(this.tabId, requestId)
       try {
         this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
       } catch {
@@ -334,6 +278,7 @@ export class ConnectionManager {
     conversationId?: string,
     restoredPermission?: unknown,
     restoredSelection?: unknown,
+    readonly tabHooks: TabHooks = new TabHooks(),
   ) {
     this.config = config
     this.window = window
@@ -343,10 +288,10 @@ export class ConnectionManager {
       port: { send: msg => this.trySend(msg), sessionId: () => this.getSessionId(), engine: () => this.getEngine(),
         window: () => this.window, tabId: () => this.tabId, publishState: () => this.publishState() },
       authenticated: () => this.state.status === 'authenticated', engineModes: () => this.engineModes(),
-      engines: () => ConnectionManager.engines, conversationId: () => this.conversationId,
+      engines: () => this.tabHooks.engines, conversationId: () => this.conversationId,
       sendRaw: msg => this.sendRaw(msg), pendingMcpCalls: this.pendingMcpCalls, pendingPermissions: this.pendingPermissions,
-      workspaceChanged: mode => ConnectionManager.onWorkspacePermission?.(this.tabId, mode),
-      infoChanged: () => ConnectionManager.onSessionInfo?.(this.tabId),
+      workspaceChanged: mode => this.tabHooks.onWorkspacePermission?.(this.tabId, mode),
+      infoChanged: () => this.tabHooks.onSessionInfo?.(this.tabId),
     }, config, restoredPermission, restoredSelection)
     const manager = this
     this.tabEngine = new TabEngine({
@@ -355,15 +300,15 @@ export class ConnectionManager {
       get config() { return manager.config }, set config(value) { manager.config = value },
       authenticated: () => this.state.status === 'authenticated', socketOpen: () => this.ws?.readyState === WebSocket.OPEN,
       identityHeld: () => !!this.identityHold, pendingNewConversation: () => this.pendingNewConversation,
-      conversationId: () => this.conversationId, engines: () => ConnectionManager.engines,
-      basePrompt: () => ConnectionManager.getBasePrompt?.(this.config.cwd), entries: () => this.cachedJsonlEntries,
-      infoChanged: (effort, model) => ConnectionManager.onSessionInfo?.(this.tabId, effort, model),
+      conversationId: () => this.conversationId, engines: () => this.tabHooks.engines,
+      basePrompt: () => this.tabHooks.getBasePrompt?.(this.config.cwd), entries: () => this.cachedJsonlEntries,
+      infoChanged: (effort, model) => this.tabHooks.onSessionInfo?.(this.tabId, effort, model),
     }, config)
     this.history = new ChatHistoryStore({
       port: this.permissions.host.port, permissions: this.permissions,
       state: () => this.state, conversationId: () => this.conversationId, identityHeld: () => !!this.identityHold,
       disposed: () => this.disposed, rendererMuted: () => this.rendererMuted, socket: () => this.ws,
-      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => ConnectionManager.currentTree(),
+      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => this.tabHooks.currentTree(),
       replayHandoff: () => this.desk.handoff.replay(),
     })
     this.commands = new ClientCommands(
@@ -376,7 +321,7 @@ export class ConnectionManager {
       recordConversationIdentity(this.tabId, entry))
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice()
-      ConnectionManager.onSessionIdle?.(this.tabId, rawTitle)
+      this.tabHooks.onSessionIdle?.(this.tabId, rawTitle)
     })
   }
   get engine(): TabEngine['engine'] { return this.tabEngine.engine }
@@ -501,7 +446,7 @@ export class ConnectionManager {
         // the reset itself is the boundary, before deferred records.
         this.history.resetForNewConversation()
         if (kind === 'started-new') {
-          ConnectionManager.onConversationId?.(this.tabId, null)
+          this.tabHooks.onConversationId?.(this.tabId, null)
           this.window.webContents.send('bridge:console-reset', this.tabId)
           return
         }
@@ -509,7 +454,7 @@ export class ConnectionManager {
         this.unsentPick = null
       },
       adopted: () => this.ensureMirror(),
-      detached: (id) => ConnectionManager.onDetachedConversation?.(this.tabId, id),
+      detached: (id) => this.tabHooks.onDetachedConversation?.(this.tabId, id),
       disconnect: (opts) => this.disconnect(opts),
       rebinding: () => {
         this.hibernating = false
@@ -553,9 +498,9 @@ export class ConnectionManager {
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
   private async startSession(sock: WebSocket): Promise<void> {
-    const catalog = ConnectionManager.hostTools
+    const catalog = this.tabHooks.hostTools
     const discovery = catalog?.prepare()
-    try { await ConnectionManager.whenExternalToolsReady?.() } catch { /* proceed with whatever connected */ }
+    try { await this.tabHooks.whenExternalToolsReady?.() } catch { /* proceed with whatever connected */ }
     if (discovery) await discovery
     if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
     // A reopened chat does not wait for the hook upload: the server shows its
@@ -578,8 +523,8 @@ export class ConnectionManager {
     // A reconnect may have swapped the socket during the reads.
     if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
     this.sessionHost = host
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
-    const shared = hostStartFields(basePrompt, ConnectionManager.getExternalToolSchemas?.() ?? [], host)
+    const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? ''
+    const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host)
     this.identity.starting()
     const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() }
     const { token, cwd } = this.config
@@ -603,7 +548,7 @@ export class ConnectionManager {
 
   private publishState(state = this.getState()): void {
     this.window.webContents.send('connection-state-changed', this.tabId, state)
-    ConnectionManager.onStatus?.(this.tabId, state.status)
+    this.tabHooks.onStatus?.(this.tabId, state.status)
   }
 
   private noteSessionExit(): void {
@@ -900,8 +845,6 @@ export class ConnectionManager {
   settleEngineSwitch(ok: boolean): void { return this.tabEngine.settleEngineSwitch(ok) }
   getEngine(): AgentEngine { return this.tabEngine.getEngine() }
 
-  /** The registered engines as the server last described them (agent:preferences). */
-  static engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
   hasConsole(): boolean { return this.tabEngine.hasConsole() }
   private engineModes(): AgentEngineInfo['modes'] { return this.tabEngine.engineModes() }
   requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
@@ -913,8 +856,8 @@ export class ConnectionManager {
 
   /** Resume a previous session by conversationId. */
   resume(conversationId: string): void {
-    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
-    const host = this.sessionHost ??= ConnectionManager.hostTools?.current
+    const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? ''
+    const host = this.sessionHost ??= this.tabHooks.hostTools?.current
     const { token, cwd } = this.config
     this.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...(this.config.engine ? { engine: this.config.engine } : {}),
@@ -943,7 +886,7 @@ export class ConnectionManager {
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
     const helpInfo = (id = this.engine ?? LEGACY_ENGINE) =>
-      ConnectionManager.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id)
+      this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id)
     const skills = () => ipcMain.invokeHandler('skills:list', { sender: this.window.webContents }, this.tabId) as Promise<never>
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card } as ServerMessage))) return
     // Handoff, receipts and a resume the server could not find are the core's.
@@ -1028,7 +971,7 @@ export class ConnectionManager {
           // A reattach keeps them; the server offers its open ones again.
           if (!this.core.sameSession()) this.elicitations.withdrawAll()
           this.core.reattached(historyStarted)
-          ConnectionManager.onAuthenticated?.(this)
+          this.tabHooks.onAuthenticated?.(this)
         },
       },
       events: {
@@ -1041,22 +984,22 @@ export class ConnectionManager {
         isRendererMuted: () => this.rendererMuted,
         notifyElicitationRequest: (p) => this.elicitations.asked(p),
         settleElicitation: (requestId) => this.elicitations.settle(requestId),
-        notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
-        notifyConversationId: (id, continues) => ConnectionManager.onConversationId?.(this.tabId, id, continues),
+        notifySessionTitle: (t) => this.tabHooks.onSessionTitle?.(this.tabId, t),
+        notifyConversationId: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
         settleDeletion: (id, ok, error) => this.deletion.settle(id, ok, error),
-        notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
+        notifyAgentPreferences: (engine) => this.tabHooks.onAgentPreferences?.(this.tabId, engine),
         noteEngines: (engines) => {
-          if (engines.length) ConnectionManager.engines = engines
+          if (engines.length) this.tabHooks.engines = engines
         },
         notifyTreeUpdate: (tree) => {
-          ConnectionManager.lastTree = tree
-          this.window.webContents.send('tree-update', ConnectionManager.currentTree())
+          this.tabHooks.lastTree = tree
+          this.window.webContents.send('tree-update', this.tabHooks.currentTree())
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
           this.idleTracker.track(rawTitle, isWorking, hookDriven),
         noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
         notifyActivity: (working, hookDriven) => {
-          ConnectionManager.onActivity?.(this.tabId, working, hookDriven)
+          this.tabHooks.onActivity?.(this.tabId, working, hookDriven)
         },
         handleMcpCall: (m) => {
           if (m.toolName !== 'ListWorkspaceSkills') return void runMcpCall(this.mcpCallCtx(), m)
