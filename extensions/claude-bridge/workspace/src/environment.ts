@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /** Browser-owned effects. The caller must implement these; no success stubs. */
 export interface WorkspaceEnvironment {
-  notices?: import('../../extension/src/main/notifications/owned-notices.js').OwnedNoticeHost
+  notices?: import('@kamin/bridge-host/main/notifications/owned-notices').OwnedNoticeHost
   clipboard: { readText(): Promise<string>; writeText(text: string): Promise<void> }
   message(level: 'info' | 'warning' | 'error', text: string, actions: string[], durationMs?: number): Promise<string | undefined>
   pickPaths(options: Record<string, unknown>): Promise<string[] | undefined>

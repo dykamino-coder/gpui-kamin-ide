@@ -6,7 +6,7 @@
 // The host (BridgeHost) turns these back into ipcMain.handle/.on calls and
 // pushes `{kind:'event'}` frames for every webContents.send.
 import type { HostPort } from './host-port'
-import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from './invoke-policy'
+import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from '@kamin/bridge-contracts/invoke-policy'
 
 export type Dispose = () => void
 export type EventCallback = (...args: unknown[]) => void

@@ -3,30 +3,30 @@
 // CLI's own transcript — the JSONL file `--resume` reads — while no CLI
 // process runs on it.
 //
-// Turns of the other engines (conversation/portable-turns.ts) become ordinary
-// records of that file: user messages, assistant text, images, and gateway
-// tool calls with their full results as `tool_use` / `tool_result`. A call
-// Claude itself made (its earlier, lost session) stays its own tool call.
+// Turns of the other engines (conversation/portable-turns.ts) become ordinary records of
+// that file: user messages, assistant text, images, and gateway tool calls with full
+// results as `tool_use` / `tool_result`; Claude's own earlier calls stay its own.
 //
-// The records take the shape of the CLI's own lines (fixtures/claude-cli-lines.jsonl:
-// the keys of real CLI records, the image block of a real tool result) and
-// carry the envelope (version, cwd, git branch, entry point) of the session's
-// last real record. Assistant records are finished Messages API turns (`msg_`
-// id, a stop reason). The resume repair also preserves the CLI's explicitly
-// aborted real responses without changing their stop reason. Usage is the honest size of
-// the context at that record, by the estimate the CLI applies itself
-// (claude-tokens.ts estimateTokens), so the CLI compacts on its own threshold.
+// The records take the shape of the CLI's own lines (fixtures/claude-cli-lines.jsonl)
+// and carry the envelope (version, cwd, git branch, entry point) of the session's
+// last real record. Assistant records are finished Messages API turns (`msg_` id,
+// a stop reason); the resume repair keeps the CLI's explicitly aborted responses
+// as they are. Usage is the context size by the CLI's own estimate
+// (claude-tokens.ts), so the CLI compacts on its own threshold.
 //
-// A write is idempotent: records already in the file (by uuid) are skipped,
-// a torn last line is cut first, and the rest chain onto the file's last
-// record — a write repeated after a crash adds nothing twice.
+// A write is idempotent: records already in the file (by uuid) are skipped, a
+// torn last line is cut first, and the rest chain onto the file's last record.
 
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { BRIDGE_MESSAGE_ID_PREFIX, BRIDGE_PROMPT_ID_PREFIX, lineEngine } from '../../shared/engine-accounting'
+import {
+  BRIDGE_MESSAGE_ID_PREFIX,
+  BRIDGE_PROMPT_ID_PREFIX,
+  lineEngine,
+} from '@kamin/bridge-contracts/engine-accounting'
 import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'

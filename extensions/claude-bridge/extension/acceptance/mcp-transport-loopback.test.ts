@@ -7,8 +7,8 @@ import { once } from 'node:events'
 import { WebSocket, WebSocketServer } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { traceAnswered, traceEnd, traceStart } from '../../server/src/core/pty/mcp-trace'
-import { PermissionManager } from '../src/main/mcp/permission-manager'
-import { SessionTodos } from '../src/shared/session-todos'
+import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
+import { SessionTodos } from '@kamin/bridge-host/shared/session-todos'
 import { McpResultOutbox } from '@kamin/bridge-client/host'
 import { handleMcpCall, type McpCallCtx } from '../src/main/ws/mcp-call-ctx.test-support'
 import { pendingMcpCalls, rejectAllPending, sendMcpCall, settleMcpResult } from '../../server/src/core/pty/session-mcp-call'
@@ -17,7 +17,7 @@ import type { PtySession } from '../../server/src/core/types/pty'
 
 vi.mock('vscode', () => ({}))
 const execute = vi.hoisted(() => vi.fn())
-vi.mock('../src/main/mcp/executor', () => ({ executeTool: execute }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: execute }))
 vi.mock('../../server/src/core/pty/session-input-coordinator', () => ({}))
 vi.mock('../../server/src/core/logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 
@@ -93,7 +93,7 @@ async function loopback() {
 
 describe('INC-2026-0080 local transport acceptance', () => {
   it('separates the permission card wait from a real TodoWrite across the socket', async () => {
-    const { executeTool } = await vi.importActual<typeof import('../src/main/mcp/executor')>('../src/main/mcp/executor')
+    const { executeTool } = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/executor')>('@kamin/bridge-host/main/mcp/executor')
     execute.mockImplementationOnce(executeTool)
     const bridge = await loopback()
     bridge.ctx.todos = new SessionTodos()
@@ -192,7 +192,7 @@ describe('INC-2026-0080 local transport acceptance', () => {
   })
 
   it('delivers concurrent file edits once and reads the resulting UTF-8 range', async () => {
-    const { executeTool } = await vi.importActual<typeof import('../src/main/mcp/executor')>('../src/main/mcp/executor')
+    const { executeTool } = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/executor')>('@kamin/bridge-host/main/mcp/executor')
     execute.mockImplementation(executeTool)
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-edit-'))
     cleanups.push(() => fs.rm(dir, { recursive: true, force: true }))
@@ -215,7 +215,7 @@ describe('INC-2026-0080 local transport acceptance', () => {
   })
 
   it('edits separate notebook cells by the IDs returned by Read and rejects mismatched selectors', async () => {
-    const { executeTool } = await vi.importActual<typeof import('../src/main/mcp/executor')>('../src/main/mcp/executor')
+    const { executeTool } = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/executor')>('@kamin/bridge-host/main/mcp/executor')
     execute.mockImplementation(executeTool)
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-notebook-'))
     cleanups.push(() => fs.rm(dir, { recursive: true, force: true }))

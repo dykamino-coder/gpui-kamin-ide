@@ -4,6 +4,8 @@
 import type { ConversationIdentity } from './identity.js'
 import type { BridgeSessionOptions } from './session-types.js'
 import { sessionStartFrame, type SessionStartFrame } from './start.js'
+import { Channel } from './util.js'
+import { wait, type Lifetime, type WaitOptions } from './wait.js'
 
 export const STILL_RESUMING = 'Still trying to resume this conversation; conversation.startNew() leaves it'
 export const RESUME_KEEPS_FAILING = 'Resuming this conversation keeps failing; conversation.retry() or conversation.startNew()'
@@ -16,14 +18,41 @@ export interface ConversationView {
   startNew(): void
   /** Resume the stored conversation again (after the session parked). */
   retry(): void
+  /** The id of the conversation the session is bound to, once the server has
+   *  named it (at once when it has; a new conversation still pending is not
+   *  named by the old id). Rejects with a SessionError: `timeout` (30 s by
+   *  default), `aborted` or `closed`. */
+  identified(options?: WaitOptions): Promise<string>
 }
 
+export const IDENTIFIED_WAIT_MS = 30_000
+
 export class SessionConversation implements ConversationView {
+  private readonly named = new Channel<void>()
+
   constructor(
     /** The identity state machine of the session's core. */
     readonly identity: ConversationIdentity,
     private readonly choose: { startNew(): void; retry(): void },
+    private readonly life: Lifetime,
   ) {}
+
+  identified(options: WaitOptions = {}): Promise<string> {
+    return wait('conversation id', this.life, options, IDENTIFIED_WAIT_MS, (resolve) => {
+      const check = () => {
+        const id = this.identity.conversationId
+        if (id && !this.identity.pendingNewConversation) resolve(id)
+      }
+      const off = this.named.on(check)
+      check()
+      return off
+    })
+  }
+
+  /** The session adopted a conversation id the server announced. */
+  adopted(): void {
+    this.named.emit()
+  }
 
   /** The conversation the session is bound to (null until the server names a new one). */
   get id(): string | null {

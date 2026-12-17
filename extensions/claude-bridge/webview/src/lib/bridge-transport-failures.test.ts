@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { MAX_PENDING_INVOKES } from '../../../browser-client/src/invoke-policy'
+import { MAX_PENDING_INVOKES } from '@kamin/bridge-contracts/invoke-policy'
 
 const host = vi.hoisted(() => ({ receive: (_: any) => {}, disconnect: () => {}, postMessage: vi.fn() }))
 vi.mock('./webview-api.js', () => ({ vscodeApi: {

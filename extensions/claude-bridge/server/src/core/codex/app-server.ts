@@ -15,7 +15,7 @@ import path from 'node:path'
 import type { CodexCommand } from './binary'
 import { JsonRpcClosedError, JsonRpcConnection, JsonRpcTimeoutError } from './jsonrpc'
 import type { ClientInfo, InitializeParams, InitializeResponse } from './protocol'
-import { endProcessTree } from '../../shared/process-tree'
+import { endProcessTree } from '@kamin/bridge-host/process-tree'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.codex.app-server')
@@ -54,7 +54,7 @@ export const BRIDGE_CLIENT_INFO: ClientInfo = { name: 'kamin_bridge', title: 'Ka
  *  binary and its children). Field lesson: terminating only the launcher left
  *  the native app-server holding the thread store. The launcher's native codex
  *  sits in its libuv job object, so it also ends when only the root can be
- *  terminated (shared/process-tree.ts). */
+ *  terminated (packages/host/process-tree.ts). */
 export function killProcessTree(child: ChildProcessWithoutNullStreams): void {
   void endProcessTree(child)
 }

@@ -134,7 +134,7 @@ beforeAll(async () => {
   calls = await import('./session-mcp-call')
   foreground = await import('./mcp-foreground-calls')
   // The extension is a separate package; a variable path keeps tsc out of it.
-  const executor = new URL('../../../../extension/src/main/mcp/tools/shell-foreground.ts', import.meta.url).href
+  const executor = new URL('../../../../packages/host/main/mcp/tools/shell-foreground.ts', import.meta.url).href
   runForegroundCommand = ((await import(/* @vite-ignore */ executor)) as { runForegroundCommand: RunForeground })
     .runForegroundCommand
   const { handleMcpRequest } = await import('./mcp-http-handler')

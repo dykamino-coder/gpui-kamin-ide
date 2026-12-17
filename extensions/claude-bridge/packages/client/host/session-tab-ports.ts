@@ -1,6 +1,6 @@
 // What a SessionTab needs from its host that is not session logic: the local
-// tools, shells, hooks, notices and storage. KaminIDE supplies them from its
-// extension (extension/src/main/ws/kaminide-tab.ts); every other decision of
+// tools, shells, hooks, notices and storage. The application host supplies them
+// (packages/host/main/ws/kaminide-tab.ts); every other decision of
 // the tab is the library's.
 import type { ShellSnapshot } from '@kamin/bridge-contracts/commands'
 import type { AgentEngineInfo } from '@kamin/bridge-contracts/types'
