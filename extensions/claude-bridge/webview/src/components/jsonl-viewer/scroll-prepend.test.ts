@@ -43,6 +43,18 @@ function fixture() {
   }
 }
 
+it('settles late initial measurements inside ResizeObserver before paint', () => {
+  let resize!: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(fn: () => void) { resize = fn }
+    observe() {} disconnect() {}
+  })
+  const f = fixture(); f.render(80); f.flush()
+  Object.defineProperty(f.host, 'scrollHeight', { value: 1100 })
+  resize()
+  expect(f.host.scrollTop).toBe(800)
+})
+
 it('lands at the bottom before the first animation frame', () => {
   const f = fixture(); f.render(80)
   expect(f.host.scrollTop).toBe(500)

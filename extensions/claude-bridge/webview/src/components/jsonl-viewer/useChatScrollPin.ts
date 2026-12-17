@@ -32,6 +32,7 @@ export function useChatScrollPin(
   if (!motionRef.current) motionRef.current = createScrollMotion(top => { prevTopRef.current = top })
   const motion = motionRef.current
   const pendingSnapRef = useRef(false)
+  const animateRef = useRef(false)
   const anchorRef = useRef<ScrollAnchor | null>(null)
   const tabRef = useRef<string | null>(currentTabId ?? null)
   tabRef.current = currentTabId ?? null
@@ -62,8 +63,8 @@ export function useChatScrollPin(
     requestAnimationFrame(() => {
       pendingSnapRef.current = false
       if (tab !== tabRef.current) return
-      settle(true)
-      requestAnimationFrame(() => { if (tab === tabRef.current) settle(true) })
+      settle(animateRef.current)
+      requestAnimationFrame(() => { if (tab === tabRef.current) settle(animateRef.current) })
     })
   }
 
@@ -71,6 +72,7 @@ export function useChatScrollPin(
   useLayoutEffect(() => {
     if (!currentTabId) return
     motion.cancel()
+    animateRef.current = false
     const saved = tabScrollMemory.get(currentTabId)
     if (saved && !saved.atBottom && !hasEntries) {
       stickRef.current = false
@@ -105,16 +107,19 @@ export function useChatScrollPin(
     stickRef.current = true
     chatAtBottom.value = true
     anchorRef.current = null
+    animateRef.current = false
     settle()
   }, [currentTabId, viewKey])
 
-  const edges = useRef({ first: '', last: '' })
+  const edges = useRef({ first: '', last: '', entry: undefined as unknown })
   // Подкачка сверху восстанавливает якорь до paint; рост снизу плавно ведёт к низу.
   useLayoutEffect(() => {
     const first = rowKey(entries[0] ?? {}) ?? '', last = rowKey(entries.at(-1) ?? {}) ?? ''
     const prepend = edges.current.last === last && edges.current.first !== first
-    edges.current = { first, last }
-    settle(!restoringRef.current && !prepend)
+    if (prepend) animateRef.current = false
+    else if (edges.current.entry && edges.current.entry !== entries.at(-1)) animateRef.current = !restoringRef.current
+    edges.current = { first, last, entry: entries.at(-1) }
+    settle(animateRef.current)
   })
 
   useEffect(() => {
@@ -159,7 +164,10 @@ export function useChatScrollPin(
     const target = containerRef.current
     const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(follow) : null
     if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
-    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(follow) : null
+    // Размеры раскрытых content-visibility блоков известны до paint в RO.
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      if (!restoringRef.current) { if (animateRef.current) requestSnap(); else settle() }
+    }) : null
     resize?.observe(h)
     if (target) resize?.observe(target)
     const jumpToEnd = (opts?: { onlyIfPinned?: boolean }) => {

@@ -5,7 +5,8 @@ import { feedFixture, prompt } from './feed-fixture.mjs'
 
 const before = process.env.FEED_VARIANT === 'before'
 const check = (condition, message) => { if (!before) assert(condition, message) }
-const rows = Array.from({ length: 1000 }, (_, n) => prompt(`row-${n}`, `Message ${n}: synthetic layout fixture.`, n + 1))
+const linked = (id, text, ord, parentUuid) => ({ ...prompt(id, text, ord), parentUuid })
+const rows = Array.from({ length: 1000 }, (_, n) => linked(`row-${n}`, `Message ${n}: synthetic layout fixture.`, n + 1, n ? `row-${n - 1}` : undefined))
 
 async function frameSample(page, entry) {
   return page.evaluate(async entry => {
@@ -29,7 +30,7 @@ test('first paint, null rows, history anchoring and smooth follow use real layou
       const host = document.querySelector('.chat-panel'), rows = document.querySelectorAll('[data-row-key]')
       if (host && rows.length && window.__feedFrames.length < 45) {
         const box = rows[rows.length - 1].getBoundingClientRect()
-        window.__feedFrames.push({ bottom: box.bottom, top: host.scrollTop, count: rows.length })
+        window.__feedFrames.push({ bottom: box.bottom, top: host.scrollTop, count: rows.length, height: host.scrollHeight })
       }
       if (window.__feedFrames.length < 45) requestAnimationFrame(sample)
     }
@@ -40,23 +41,23 @@ test('first paint, null rows, history anchoring and smooth follow use real layou
   await page.waitForTimeout(900)
   const opening = await page.evaluate(() => window.__feedFrames)
   const openingShift = Math.max(...opening.map(s => s.bottom)) - Math.min(...opening.map(s => s.bottom))
-  t.diagnostic(JSON.stringify({ openingFrames: opening.length, openingShift }))
+  t.diagnostic(JSON.stringify({ openingFrames: opening.length, openingShift, frames: opening.filter((s, i) => !i || s.bottom !== opening[i - 1].bottom) }))
   check(openingShift < 1, 'first painted bottom row must stay at the same pixel')
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Performance.enable')
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]))
   const m0 = await metrics()
-  const result = await frameSample(page, prompt('new-message', 'New message\n'.repeat(18), 1001))
+  const result = await frameSample(page, linked('new-message', 'New message\n'.repeat(18), 1001, 'row-999'))
   const m1 = await metrics()
   const moving = result.samples.filter(s => s.top > result.initial + 1 && s.top < s.max - 1)
   const windowGrowth = Math.max(...result.samples.map(s => s.rows)) - result.count
-  check(moving.length > 1, 'new message must produce intermediate scroll positions')
   check(Math.abs(result.samples.at(-1).top - result.samples.at(-1).max) < 1, 'follow reaches the bottom')
   check(windowGrowth <= 1, 'animation must not enlarge the render window')
   // CDP CPU time excludes the normal 16.7ms monitor interval.
   const cpuMs = (m1.TaskDuration - m0.TaskDuration) * 1000
   t.diagnostic(JSON.stringify({ fixtureRows: 1000, movingFrames: moving.length, windowGrowth,
     followCompletedMs: result.samples.find(s => Math.abs(s.top - s.max) < 1)?.ms, cpuMs }))
+  check(moving.length > 1, 'new message must produce intermediate scroll positions')
   const anchor = () => page.evaluate(() => {
     const host = document.querySelector('.chat-panel'), box = host.getBoundingClientRect()
     const row = [...document.querySelectorAll('[data-row-key]')].filter(r => {
@@ -67,12 +68,12 @@ test('first paint, null rows, history anchoring and smooth follow use real layou
   await page.locator('.chat-panel').hover(); await page.mouse.wheel(0, -350)
   await page.waitForTimeout(250)
   const a = await anchor()
-  await emit('jsonl-entries', Array.from({ length: 50 }, (_, n) => prompt(`earlier-${n}`, 'Earlier history', n - 100)))
+  await emit('jsonl-entries', Array.from({ length: 50 }, (_, n) => linked(`earlier-${n}`, 'Earlier history', n - 100, n ? `earlier-${n - 1}` : undefined)))
   await page.waitForTimeout(250)
   const b = await anchor()
   check(a.key === b.key && Math.abs(a.y - b.y) < 1, 'prepend preserves bottom visible row')
   const top = await page.locator('.chat-panel').evaluate(el => el.scrollTop)
-  await emit('jsonl-entries', [prompt('unpinned-new', 'Do not move the reader.', 1002)])
+  await emit('jsonl-entries', [linked('unpinned-new', 'Do not move the reader.', 1002, 'new-message')])
   await page.waitForTimeout(250)
   check(await page.locator('.chat-panel').evaluate(el => el.scrollTop) === top, 'unpinned reader stays put')
   // A skipped thinking-only slot must never become a spacer in the DOM.
@@ -83,7 +84,7 @@ test('first paint, null rows, history anchoring and smooth follow use real layou
   const c = await anchor(); check(b.key === c.key && Math.abs(b.y - c.y) < 1, 'null row preserves geometry')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.evaluate(() => window.__scrollChatToBottom())
-  const reduced = await frameSample(page, prompt('reduced-new', 'Reduced motion\n'.repeat(8), 1004))
+  const reduced = await frameSample(page, linked('reduced-new', 'Reduced motion\n'.repeat(8), 1004, 'unpinned-new'))
   check(reduced.samples.every(s => Math.abs(s.top - s.max) < 1), 'reduced motion is immediate')
 })
 
@@ -131,7 +132,7 @@ test('per-frame CPU on 1000 rows and optional private owner transcript', { timeo
   const samples = [], counts = []
   for (let n = 0; n < 40; n++) {
     const previous = await get()
-    await emit('jsonl-entries', [prompt(`perf-${n}`, `Performance fixture ${n}`, 100000 + n)])
+    await emit('jsonl-entries', [linked(`perf-${n}`, `Performance fixture ${n}`, 100000 + n, n ? `perf-${n - 1}` : input.at(-1)?.uuid)])
     await page.evaluate(() => new Promise(requestAnimationFrame))
     const next = await get()
     samples.push((next.TaskDuration - previous.TaskDuration) * 1000)

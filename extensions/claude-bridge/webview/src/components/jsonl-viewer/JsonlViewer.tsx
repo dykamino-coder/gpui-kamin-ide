@@ -110,10 +110,8 @@ export function JsonlViewer(): JSX.Element {
   // Infinite scroll-up: `hiddenCountRef` (set during render) = how many older
   // entries are windowed off; `loadingMoreRef` is a one-shot lock so a burst of
   // scroll events can't double-grow the window before the render commits.
-  // Viewport stability on prepend is left to the browser's native CSS scroll
-  // anchoring (overflow-anchor:auto, on by default) — a manual scrollHeight-delta
-  // fights it AND mis-measures, because newly-mounted off-screen rows report
-  // content-visibility's 80px placeholder height until they scroll into view.
+  // Якорь нижней видимой строки восстанавливает общий useChatScrollPin:
+  // он учитывает поздние размеры content-visibility до отрисовки кадра.
   const hiddenCountRef = useRef(0)
   const loadingMoreRef = useRef(false)
   // Scroll-up beyond the held window: a fetch of the preceding disk page is in
