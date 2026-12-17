@@ -7,11 +7,11 @@
 // API equivalent at list prices, and a model without a published price stays
 // tokens (null here). An engine that runs Anthropic models through its own
 // account (Antigravity offers Claude Opus/Sonnet) prices those at Anthropic's
-// rates, still as the API equivalent. The Anthropic rate tables stay with each
-// caller (server dashboard, webview cost bar), which pass theirs in.
+// rates, still as the API equivalent. Callers select the Anthropic base rate.
 // Shared by the server (dashboard) and the webview (chat cost bar).
 // ============================================================================
 
+import { anthropicCost, type CostTier } from '@kamin/bridge-contracts/anthropic-pricing'
 import { GEMINI_PRICES_AS_OF, geminiCost } from './gemini-pricing'
 import { OPENAI_PRICES_AS_OF, openAiCost, type EngineTokens } from './openai-pricing'
 
@@ -24,23 +24,11 @@ export function isPricingTable(value: unknown): value is PricingTable {
 }
 
 /** Anthropic base rates of a model, per 1M tokens. */
-export interface AnthropicBaseRate {
-  input: number
-  output: number
-  cacheWrite: number
-  cacheRead: number
-}
+export type AnthropicBaseRate = Pick<CostTier, 'input' | 'output' | 'cacheWrite' | 'cacheRead'>
 
 /** An Anthropic model id as another provider's CLI names it (`claude-opus-5-5-high`). */
 export function isAnthropicModel(model: string | null | undefined): boolean {
   return /^(?:anthropic\/)?claude-/i.test((model ?? '').trim())
-}
-
-function anthropicCost(rate: AnthropicBaseRate, t: EngineTokens): number {
-  return (
-    (t.input * rate.input + t.cacheRead * rate.cacheRead + t.cacheWrite * rate.cacheWrite + t.output * rate.output) /
-    1_000_000
-  )
 }
 
 /** API-equivalent USD of an engine usage line's tokens under `table`, or null
