@@ -19,10 +19,11 @@ import { assistantHasVisibleContent, systemEntryDraws, toolGroupDraws } from './
 interface JsonlEntryProps {
   entry: JsonlEntryData
   toolResults?: ToolResultMap
+  transcriptScope?: 'conversation' | 'agent'
 }
 
 /** Non-null rows have a renderer; service rows belong to the enclosing fold. */
-export function prepareJsonlRow({ entry, toolResults }: JsonlEntryProps): (() => JSX.Element) | null {
+export function prepareJsonlRow({ entry, toolResults, transcriptScope }: JsonlEntryProps): (() => JSX.Element) | null {
   if (NON_RENDERING_ENTRY_TYPES.has(entry.type)) return null
   if (entry.type === 'tool_group') return toolGroupDraws(entry) ? () => <ToolGroupEntry entry={entry} toolResults={toolResults} /> : null
   if (isTurnSteps(entry)) return () => <TurnStepsEntry entry={entry} toolResults={toolResults} />
@@ -33,7 +34,15 @@ export function prepareJsonlRow({ entry, toolResults }: JsonlEntryProps): (() =>
   if (entry.type === 'system' && entry.level === 'error') return () => <TurnErrorNotice entry={entry} text={String(entry.content ?? '')} />
   const taskNotification = taskNotificationText(entry)
   if (taskNotification !== null) return () => <TaskNotificationEntry text={taskNotification} />
-  const kind = conversationRecordKind(entry)
+  // Generated media remains visible, just as in the turn-fold predicate.
+  if (entry.type === 'assistant' && Array.isArray(entry.message?.content)
+    && entry.message.content.some(b => b.type === 'image' || b.type === 'attachment')) {
+    return () => <AssistantEntry entry={entry} toolResults={toolResults} />
+  }
+  // Sidechain provenance identifies service deliveries in the main chat; the
+  // selected agent's own transcript is a conversation in its own right.
+  const kind = conversationRecordKind(transcriptScope === 'agent'
+    ? { ...entry, agentId: undefined, isSidechain: false } : entry)
   if (kind === 'teammate' || kind === 'system') return () => <ServiceEntry entry={entry} />
   if (entry.type === 'attachment' && kind === 'human') {
     const wrapped = { ...entry, type: 'user', message: { role: 'user', content: entry.attachment!.prompt } } as JsonlEntryData
