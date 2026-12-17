@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withSyncAuthorization } from './request-auth'
+import { withSyncAuthorization } from '../transport/http.js'
 
 describe('withSyncAuthorization', () => {
   it('injects the host token into sync requests', () => {

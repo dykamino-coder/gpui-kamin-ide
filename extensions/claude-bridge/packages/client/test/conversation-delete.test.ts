@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { bridgeHttpBase, deleteConversationOnServer } from './conversation-delete'
+import { deleteConversationOnServer } from '../session/conversation-delete.js'
+import { bridgeHttpBase } from '../transport/http.js'
 
 const server = { serverUrl: 'wss://bridge.example:3456/', token: 'synthetic-token' }
 
