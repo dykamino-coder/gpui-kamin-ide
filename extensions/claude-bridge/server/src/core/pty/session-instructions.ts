@@ -5,7 +5,7 @@
 // CLAUDE.md / AGENTS.md. One text for every engine; the registry supplies the
 // engine's CLI name, settings directory and MCP tool prefix.
 
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineDescriptor } from '../engine/engines'
 import { bridgeClaudeMd } from './bridge-default-claude-md'
 import { syncedInstructions } from './synced-instructions'

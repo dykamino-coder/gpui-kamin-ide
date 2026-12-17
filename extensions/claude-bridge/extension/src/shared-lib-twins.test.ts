@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
-const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src', 'packages']
+const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'packages/browser-client/src', 'packages']
 
 /** What may appear only in its owner file. */
 const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean; under?: string[] }> = [
@@ -74,7 +74,7 @@ function sources(dir: string): string[] {
   for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
     const rel = `${dir}/${entry.name}`
     if (entry.isDirectory()) { if (entry.name !== 'node_modules') out.push(...sources(rel)) }
-    else if (/\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(rel)
+    else if (/\.tsx?$/.test(entry.name) && !/\.(test|spec|test-support)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(rel)
   }
   return out
 }

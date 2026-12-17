@@ -10,7 +10,7 @@
 
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { isMainChatUserEntry, userText } from '../../shared/transcript-roles'
+import { isMainChatUserEntry, userText } from '@kamin/bridge-contracts/transcript-roles'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'
 

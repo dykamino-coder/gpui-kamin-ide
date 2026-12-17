@@ -7,7 +7,7 @@
 // watcher continues from where this one ended (`history.continued`), so the
 // client gets every record once.
 import type WS from 'ws'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { transcriptFrames } from './session-jsonl-wiring'

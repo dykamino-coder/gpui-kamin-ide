@@ -3,7 +3,7 @@ import { warnLog } from '../logging'
 // Claude CLI errors are parsed from its terminal output (session-io.ts); other
 // engines report them through their driver (codex events, agy Stop hook) here.
 
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { getDb } from './database/lifecycle'
 import { withStatsWrite } from './database/write-lock'
 

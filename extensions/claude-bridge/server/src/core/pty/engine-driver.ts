@@ -10,7 +10,7 @@
 // ядро перезапускает сеанс с прежним движком и его конфигурацией.
 // =====================================================================
 import type { WebSocket as WS } from 'ws'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
 import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'

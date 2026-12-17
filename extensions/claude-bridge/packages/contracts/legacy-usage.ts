@@ -1,4 +1,4 @@
-import { isEngineUsageLine, lineEngine } from './engine-accounting'
+import { isEngineUsageLine, lineEngine } from './engine-accounting.js'
 
 interface Line {
   type?: unknown

@@ -1,4 +1,4 @@
-import { BROWSER_FILE_BYTES, BROWSER_UPLOAD_ERROR } from '../../shared/browser-file-limits'
+import { BROWSER_FILE_BYTES, BROWSER_UPLOAD_ERROR } from '@kamin/bridge-contracts/browser-file-limits'
 import { imageFileName, imageMime } from '@kamin/bridge-contracts/attachment-formats'
 import { encodeBase64 } from '../utils/base64'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'

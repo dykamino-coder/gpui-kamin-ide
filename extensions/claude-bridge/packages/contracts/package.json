@@ -4,13 +4,25 @@
   "private": true,
   "description": "Shared Bridge types and values used by more than one application. Each entry is listed; the other files are internal.",
   "type": "module",
+  "//peerDependencies": "Source only. vitest (optional) runs the tests in test/, from the server's install.",
+  "peerDependencies": {
+    "vitest": "^5.1.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
   "exports": {
+    "./agent-events": "./agent-events.ts",
     "./agent-preferences": "./agent-preferences.ts",
+    "./agent-receipt": "./agent-receipt.ts",
     "./anthropic-pricing": "./anthropic-pricing.ts",
     "./antigravity-chat-commands": "./antigravity-chat-commands.ts",
     "./attachment-formats": "./attachment-formats.ts",
     "./bridge-log": "./bridge-log.ts",
     "./bridge-prompt-commands": "./bridge-prompt-commands.ts",
+    "./browser-file-limits": "./browser-file-limits.ts",
     "./chat-menu": "./chat-menu.ts",
     "./chat-preview": "./chat-preview.ts",
     "./circular-buffer": "./circular-buffer.ts",
@@ -30,10 +42,12 @@
     "./engine-pricing": "./engine-pricing.ts",
     "./engine-switch-timing": "./engine-switch-timing.ts",
     "./engine-types": "./engine-types.ts",
+    "./file-panel-state": "./file-panel-state.ts",
     "./file-tool-contract": "./file-tool-contract.ts",
     "./folder-transfer": "./folder-transfer.ts",
     "./gemini-pricing": "./gemini-pricing.ts",
     "./history-range": "./history-range.ts",
+    "./hook-events": "./hook-events.ts",
     "./invoke-policy": "./invoke-policy.ts",
     "./jsonl-types": "./jsonl-types.ts",
     "./legacy-usage": "./legacy-usage.ts",
@@ -52,13 +66,17 @@
     "./session-settings": "./session-settings.ts",
     "./shell-limits": "./shell-limits.ts",
     "./skill-item": "./skill-item.ts",
+    "./socket-limits": "./socket-limits.ts",
     "./streaming-delta": "./streaming-delta.ts",
+    "./terminal-colors": "./terminal-colors.ts",
     "./todo-view": "./todo-view.ts",
     "./todos": "./todos.ts",
+    "./transcript-roles": "./transcript-roles.ts",
     "./transport-failure": "./transport-failure.ts",
     "./types": "./types.ts",
     "./voice": "./voice.ts",
     "./workspace-draft": "./workspace-draft.ts",
-    "./workspace-protocol": "./workspace-protocol.ts"
+    "./workspace-protocol": "./workspace-protocol.ts",
+    "./workspace-shell": "./workspace-shell.ts"
   }
 }

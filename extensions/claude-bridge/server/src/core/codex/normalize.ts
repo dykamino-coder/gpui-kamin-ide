@@ -9,7 +9,7 @@
 // disappearing.
 // ============================================================================
 
-import type { AgentEvent, AgentTokenUsage } from '../../shared/agent-events'
+import type { AgentEvent, AgentTokenUsage } from '@kamin/bridge-contracts/agent-events'
 import type { ItemNotification, TokenUsageBreakdown, Turn } from './protocol'
 import { GeneratedImages } from './generated-images'
 import { normalizeItem } from './normalize-items'
