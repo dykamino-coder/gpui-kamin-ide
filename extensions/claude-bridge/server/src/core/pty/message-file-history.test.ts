@@ -9,6 +9,7 @@ import { transcriptFrames } from './session-jsonl-wiring'
 import { previewHistory } from './session-history-preview'
 import { extractTranscriptTitle } from './session-title'
 import { deriveSessionTitle, deriveSessionTitleAsync } from './session-rename'
+import { prepareDelivery } from '../conversation/continuation'
 import { computeProjectSlug } from '../conversation/native-paths'
 import type { PtySession } from '../types/pty'
 
@@ -125,3 +126,30 @@ it('does not replace a user prompt or follow a transcript-supplied path without 
   await fs.writeFile(file, 'changed content')
   expect(restoreMessageFileEntry(entry, root)).toBe(entry)
 })
+
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  'restores complete native handoff text for %s without changing receipt offsets',
+  async (target) => {
+    const { root, original, input, entry } = await fixture()
+    const item = { entry, offset: 17, end: 1234 }
+    const delivery = prepareDelivery(
+      null,
+      [item],
+      {
+        conversationId: 'message-session',
+        engine: 'codex',
+        model: null,
+        target,
+        messageFileRoots: [path.join(root, 'unused'), root],
+      },
+      undefined,
+    )
+    expect(delivery.items).toHaveLength(1)
+    expect(delivery.items[0]).toMatchObject({
+      offset: 17,
+      end: 1234,
+      entry: { message: { content: [{ type: 'text', text: original }] } },
+    })
+    expect(entry.message?.content).toEqual([{ type: 'text', text: input }])
+  },
+)

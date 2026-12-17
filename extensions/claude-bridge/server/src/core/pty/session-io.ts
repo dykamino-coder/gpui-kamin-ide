@@ -44,7 +44,7 @@ export function publishSessionTitle(session: PtySession, rawTitle: string, sourc
   debugLog('Session title detected', { sessionId: session.id, title, source })
   // Persist to session_tokens so the dashboard's Active PTY
   // Sessions table can show a human-readable label even before
-  // CLI writes ai-title/custom-title to the JSONL. DuckDB is async вЂ”
+  // CLI writes ai-title/custom-title to the JSONL. DuckDB is async —
   // fire-and-forget IIFE so the OSC parse path stays sync.
   if (session.cliConversationId) {
     const convId = session.cliConversationId
@@ -54,7 +54,7 @@ export function publishSessionTitle(session: PtySession, rawTitle: string, sourc
         const { getDb } = await import('../stats/database/lifecycle')
         const { withStatsWrite } = await import('../stats/database/write-lock')
         const db = await getDb()
-        // Same row the sweeper rewrites вЂ” one writer at a time (write-lock.ts).
+        // Same row the sweeper rewrites — one writer at a time (write-lock.ts).
         await withStatsWrite(() =>
           db.run(`UPDATE session_tokens SET title = ? WHERE session_id = ?`, [titleSnapshot, convId]),
         )
@@ -112,7 +112,7 @@ export function clearInputThrottle(sessionId: string): void {
 
 // Hard cap on a single connection's outbound buffer. A stalled or slow client
 // (dead socket not yet detected, or a genuinely slow link) would otherwise let
-// the streaming/JSONL firehose grow ws.bufferedAmount without bound в†’ a server
+// the streaming/JSONL firehose grow ws.bufferedAmount without bound → a server
 // OOM that kills EVERY session on the box. Past the cap we DROP the frame:
 // streaming self-heals (boundary snapshots + the JSONL watcher re-deliver), and
 // dropping one connection's frames is far better than crashing the process.
@@ -123,7 +123,7 @@ export function sendToClient(ws: WS, msg: Record<string, unknown>): boolean {
 }
 
 /** Outcome of one guarded send. `oversized` = the frame alone exceeds the
- *  per-connection cap, so waiting for drain can never make it fit вЂ” callers
+ *  per-connection cap, so waiting for drain can never make it fit — callers
  *  that redeliver must split or replace it instead of retrying. */
 export type { SendOutcome } from './jsonl-replay'
 
@@ -180,9 +180,9 @@ export function socketWritable(ws: WS): boolean {
  * Write PTY stdin data.
  */
 export function writeInputToSession(session: PtySession, data: string): boolean {
-  // РћС‚РґР°С‘С‚, Р›Р•Р“Р›Рђ Р»Рё Р·Р°РїРёСЃСЊ. РњРѕР»С‡Р°Р»РёРІС‹Р№ РІРѕР·РІСЂР°С‚ РЅР° РЅРµР¶РёРІРѕРј PTY РїСЂРёРІРѕРґРёР» Рє
-  // С‚РѕРјСѓ, С‡С‚Рѕ СЃРјРµРЅР° РјРѕРґРµР»Рё СЂР°РїРѕСЂС‚РѕРІР°Р»Р°СЃСЊ СѓСЃРїРµС€РЅРѕР№, РґР°Р¶Рµ РєРѕРіРґР° РєРѕРјР°РЅРґСѓ РЅРёРєС‚Рѕ
-  // РЅРµ РїРѕР»СѓС‡РёР» (INC-2026-0053).
+  // Отдаёт, ЛЕГЛА ли запись. Молчаливый возврат на неживом PTY приводил к
+  // тому, что смена модели рапортовалась успешной, даже когда команду никто
+  // не получил (INC-2026-0053).
   if (!acceptsInput(session)) return false
   session.lastActivityAt = new Date()
   // Non-PTY engines (codex app-server) own their input; see SessionAgentInput.
@@ -210,10 +210,10 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
     return false
   }
 
-  // Ctrl+C (\x03) is the user's interrupt (Stop button / Esc в†’ sendInput). The
+  // Ctrl+C (\x03) is the user's interrupt (Stop button / Esc → sendInput). The
   // CLI aborts the turn but fires NO Stop hook (it didn't "finish"), so the
-  // deterministic hook-driven working state вЂ” now authoritative over the OSC
-  // idle fallback on the client вЂ” would stay stuck "working" (spinner + Stop
+  // deterministic hook-driven working state — now authoritative over the OSC
+  // idle fallback on the client — would stay stuck "working" (spinner + Stop
   // button never clear). Push an authoritative idle so the chat activity
   // indicator AND the native session-row dot both clear immediately on interrupt.
   if (data.includes('\x03') && !sessionCliControl(session)?.authoritative()) {
@@ -254,7 +254,7 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
  *      bare CR normalized to LF so it never commits mid-paste).
  *   2. Subscribe to PTY output. Every chunk pushes a 80ms "quiet" timer
  *      forward. The first 80ms of silence after the paste write means the
- *      CLI has finished rendering the paste echo / input-buffer redraw в†’
+ *      CLI has finished rendering the paste echo / input-buffer redraw →
  *      send exactly one CR.
  *   3. A hard ceiling of 2000ms guarantees an eventual Enter if no echo arrives.
  *      Raw input and additional submissions stay serialized around this unit.
@@ -500,11 +500,11 @@ export function attachOutputDebounce(session: PtySession): void {
       sessionCliControl(session)?.output()
       sessionCliControl(session)?.parser.feed(data)
 
-      // Capture Anthropic API retry errors from the output stream вЂ” they
+      // Capture Anthropic API retry errors from the output stream — they
       // surface in CLI's terminal output well before any JSONL entry, so
       // intercepting here gives near-realtime error counts. We strip ANSI
       // and run the regex only when the chunk actually mentions
-      // "anthropic" вЂ” typical chat streams skip the work entirely.
+      // "anthropic" — typical chat streams skip the work entirely.
       if (data.includes('anthropic.com')) {
         const plain = data.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
 
@@ -554,7 +554,7 @@ export function attachOutputDebounce(session: PtySession): void {
             m[0] ?? '',
           )
         }
-        // Fatal (non-retryable) errors вЂ” single occurrence, no retry counter.
+        // Fatal (non-retryable) errors — single occurrence, no retry counter.
         const reFatal = new RegExp(API_ERROR_FATAL_RE.source, 'g')
         while ((m = reFatal.exec(plain)) !== null) {
           recordError(m[1] ?? 'Unknown', m[2] ?? '', 0, 0, 0, m[0] ?? '')
@@ -569,11 +569,11 @@ export function attachOutputDebounce(session: PtySession): void {
       let oscMatch: RegExpMatchArray | null = null
 
       if (hasEsc) {
-        // Localized status scan. The CLI status line ("* ShenaniganingвЂ¦ (58s В· в†“
+        // Localized status scan. The CLI status line ("* Shenaniganing… (58s · ↓
         // 219 tokens)") lives in the terminal body (not the OSC title) and carries
         // a spinner glyph. Instead of ANSI-stripping the whole ~5KB chunk on every
         // frame, find spinner glyphs in the RAW chunk (a cheap char scan) and
-        // strip+match only a small window around each вЂ” from the LAST (footer)
+        // strip+match only a small window around each — from the LAST (footer)
         // backward, since the status is the last/only spinner. Same STATUS_RE, same
         // result, a fraction of the strip work.
         const spinIdx: number[] = []
@@ -605,7 +605,7 @@ export function attachOutputDebounce(session: PtySession): void {
             })
         }
 
-        // OSC title вЂ” only run the regex when the chunk actually contains an
+        // OSC title — only run the regex when the chunk actually contains an
         // OSC introducer byte. Skips the whole branch on plain text streams.
         if (data.indexOf('\x1b]') !== -1) {
           oscMatch = data.match(OSC_TITLE_RE)
@@ -615,9 +615,9 @@ export function attachOutputDebounce(session: PtySession): void {
         const rawOscTitle = (oscMatch[1] ?? '').trim()
 
         // A plain startup title signals neither work nor a completed turn.
-        const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('вњі') && !rawOscTitle.startsWith('вЂє')
-        // Prefer the live CLI status line ("ShenaniganingвЂ¦ (58s В· в†“ 219 tokens)")
-        // when present вЂ” it's what the user sees in-terminal. Fall back to OSC title.
+        const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('✳') && !rawOscTitle.startsWith('›')
+        // Prefer the live CLI status line ("Shenaniganing… (58s · ↓ 219 tokens)")
+        // when present — it's what the user sees in-terminal. Fall back to OSC title.
         const reportedTitle = isWorking ? (statusText ?? session.lastStatusText ?? rawOscTitle) : rawOscTitle
         if (rawOscTitle !== 'Claude Code' && !sessionCliControl(session)?.authoritative())
           sendToClient(session.ws, {
@@ -634,11 +634,11 @@ export function attachOutputDebounce(session: PtySession): void {
       }
 
       // Also push to session outputBuffer for snapshot on user input. Byte total
-      // is tracked incrementally вЂ” the old code re-summed the whole в‰¤5000-line
+      // is tracked incrementally — the old code re-summed the whole ≤5000-line
       // buffer on EVERY chunk, and the CLI TUI repaints many chunks/sec, so at N
-      // sessions that alone burned a core (25Г— worse since the 200в†’5000 bump).
+      // sessions that alone burned a core (25× worse since the 200→5000 bump).
       const lines = data.split('\n')
-      // Push line-by-line вЂ” NEVER `push(...lines)`: spreading a big chunk's lines
+      // Push line-by-line — NEVER `push(...lines)`: spreading a big chunk's lines
       // (a `cat` of a large file, a base64 blob) into call args throws
       // `RangeError: Maximum call stack size exceeded` past ~100k args, which would
       // escape the pty.onData callback to uncaughtException.
@@ -657,7 +657,7 @@ export function attachOutputDebounce(session: PtySession): void {
         session.outputBuffer.push(line)
         session.outputBufferBytes += line.length
       }
-      // Evict oldest only past cap+slack в†’ the O(n) splice runs once per ~slack of
+      // Evict oldest only past cap+slack → the O(n) splice runs once per ~slack of
       // output, not every chunk (active sessions sit AT the cap). One pass trims
       // back to both caps, updating the running byte counter as it drops lines.
       if (

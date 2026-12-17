@@ -95,3 +95,12 @@ export function restoreMessageFileEntry(entry: JsonlEntry, root?: string): Jsonl
     return entry
   }
 }
+
+/** Restore a verified upload from the conversation or one of its native segments. */
+export function restoreHistoryMessage(entry: JsonlEntry, roots?: readonly string[]): JsonlEntry {
+  for (const root of roots ?? []) {
+    const restored = restoreMessageFileEntry(entry, root)
+    if (restored !== entry) return restored
+  }
+  return entry
+}
