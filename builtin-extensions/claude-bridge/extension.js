@@ -49002,7 +49002,7 @@ var DeferredReplies = class {
 // src/bridge-host.ts
 init_human_interaction();
 
-// ../webview/shared/question-ledger.ts
+// ../packages/client/session/question-ledger.ts
 var QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
 var ANSWERS = {
   "permission-response": { question: "permission-request", tabArg: 2 },
@@ -49039,8 +49039,9 @@ var QuestionLedger = class {
     const data = args[1];
     const tab = typeof args[0] === "string" ? args[0] : null;
     if (RECEIPTS[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId));
-    if (channel === "question-undelivered" && typeof data?.requestId === "string" && typeof data.kind === "string" && UNDELIVERED[data.kind]) {
-      const question = this.questions.get(questionKey(UNDELIVERED[data.kind], tab, data.requestId));
+    const reopens = channel === "question-undelivered" && typeof data?.kind === "string" ? UNDELIVERED[data.kind] : void 0;
+    if (reopens && typeof data?.requestId === "string") {
+      const question = this.questions.get(questionKey(reopens, tab, data.requestId));
       if (question) question.answered = false;
     }
     if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
@@ -60542,7 +60543,7 @@ function bindSentDrafts(submissions, drafts) {
 var import_node_fs44 = __toESM(require("node:fs"), 1);
 var import_node_path53 = __toESM(require("node:path"), 1);
 
-// ../workspace/src/transcript-claims.ts
+// ../packages/client/session/transcript-claims.ts
 var MAX_CLAIM_TABS = 500;
 var MAX_CLAIM_ROWS = 1e4;
 function trimClaims(sizes, discard2) {
@@ -60550,8 +60551,9 @@ function trimClaims(sizes, discard2) {
   const order = sizes.map((_, i) => i).sort((a, b) => sizes[a] - sizes[b]);
   let remaining = MAX_CLAIM_ROWS;
   for (const [i, index] of order.entries()) {
-    const keep = Math.min(sizes[index], Math.floor(remaining / (order.length - i)));
-    if (keep < sizes[index]) discard2(index, sizes[index] - keep);
+    const size = sizes[index];
+    const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
+    if (keep < size) discard2(index, size - keep);
     remaining -= keep;
   }
 }
