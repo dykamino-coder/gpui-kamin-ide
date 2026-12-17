@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import { ipcMain } from '@kaminide/host-compat'
 
 const managers: ConnectionManager[] = []

@@ -1,7 +1,7 @@
 // The tab lifecycle contract: explicit ids, close for any tab, dormant restore.
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('./ws/connection-manager', () => ({
+vi.mock('./ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     connect = vi.fn(() => {

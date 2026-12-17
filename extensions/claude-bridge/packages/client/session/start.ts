@@ -14,7 +14,7 @@ export const START_ROWS = 40
 export interface SessionStart {
   token: string
   /** Working folder of the chat; absent lets the server choose its default. */
-  cwd?: string
+  cwd?: string | undefined
   /** Resume this conversation; absent or null creates a new chat. */
   conversationId?: string | null
   /** Paged history from the client's copy (historyStart); default: everything, paged. */

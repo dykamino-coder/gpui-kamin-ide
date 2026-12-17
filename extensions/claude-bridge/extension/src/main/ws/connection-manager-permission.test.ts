@@ -10,9 +10,9 @@ const execute = vi.hoisted(() => vi.fn())
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: execute }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import * as vscode from 'vscode'
-import { TabHooks } from './tab-hooks'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()
 
 const managers: ConnectionManager[] = []

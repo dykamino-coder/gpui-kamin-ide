@@ -3,7 +3,7 @@
   {"id":"forward:extension/src/main/plugin-monitors.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/plugin-monitors.ts":1}},
   {"id":"forward:extension/src/main/sent-draft.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/sent-draft.ts":1}},
   {"id":"forward:packages/client/host/chat-history-replay.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/chat-history-replay.ts":1}},
-  {"id":"forward:extension/src/main/ws/connection-manager.ts#event","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":1}},
+  {"id":"forward:packages/client/host/session-tab.ts#event","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-tab.ts":1}},
   {"id":"forward:packages/client/session/question-ledger.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/session/question-ledger.ts":1}},
   {"id":"forward:browser-client/src/transport.ts#channel","status":"supported-in-browser-host","provider":"transport","sources":{"browser-client/src/transport.ts":2}},
   {"id":"forward:browser-client/src/tab-open.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"browser-client/src/tab-open.ts":1}},

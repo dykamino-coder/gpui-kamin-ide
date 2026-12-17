@@ -21,7 +21,7 @@ vi.mock('fs', () => ({
     appendFileSync: () => undefined,
   },
 }))
-vi.mock('./main/ws/connection-manager', () => ({
+vi.mock('./main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     connect = vi.fn()

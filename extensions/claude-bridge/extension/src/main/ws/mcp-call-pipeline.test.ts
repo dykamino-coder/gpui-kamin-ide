@@ -2,10 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { callTiming, cancelMcpCall, checkToolPermission, handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
+import { callTiming, cancelMcpCall, checkToolPermission, handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
 import { PermissionManager } from '../mcp/permission-manager'
 import { clearUserDenyRuleCache } from '../mcp/user-deny-rules'
-import { McpResultOutbox } from './mcp-result-outbox'
+import { McpResultOutbox } from '@kamin/bridge-client/host'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('../mcp/executor', () => ({ executeTool: execute }))

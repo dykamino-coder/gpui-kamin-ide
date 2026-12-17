@@ -4,7 +4,7 @@ import type { ConnectionConfig } from '../../shared/types'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 
 // A chat restored after a restart is dormant: it shows its history with no
 // socket. The Agents reader opened in it selects a subagent then, and the

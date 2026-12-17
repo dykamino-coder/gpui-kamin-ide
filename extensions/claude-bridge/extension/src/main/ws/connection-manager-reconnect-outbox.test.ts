@@ -3,7 +3,7 @@ import type { SubmissionDraft } from '@kamin/bridge-submissions'
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import { CHANGED_WARNING, HOLD_WARNING } from '@kamin/bridge-client/host'
 
 // A message written while the chat's own conversation reconnects (Bridge server

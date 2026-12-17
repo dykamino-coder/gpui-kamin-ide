@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { resolveToolPath, resolveWorkingDirectory } from './working-directory'
 import { editFile, globSearch, grepSearch, readFile, writeFile } from '../mcp/tools/file-system'
-import { tabWorkingDirectory } from '../ws/mcp-call-pipeline'
+import { resolveWorkingDirectory as tabWorkingDirectory } from './working-directory'
 
 let project: string
 
