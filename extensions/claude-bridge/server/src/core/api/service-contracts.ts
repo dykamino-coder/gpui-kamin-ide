@@ -46,6 +46,18 @@ const syncBody = z.looseObject({
 })
 
 export const serviceContracts: Contract[] = [
+  op(
+    'PUT',
+    '/api/conversations/:conversationId/title',
+    'Save the native IDE conversation name',
+    z.union([s.ok, z.object({ error: s.str })]),
+    {
+      tag: 'Conversations',
+      security: ['apiBearer'],
+      statuses: [200, 400, 401, 404, 413],
+      body: z.object({ title: s.str.min(1).max(256) }),
+    },
+  ),
   op('GET', '/', 'Bridge health', health, { ...publicRoute, tag: 'Health' }),
   op('GET', '/health', 'Bridge health', health, {
     ...publicRoute,

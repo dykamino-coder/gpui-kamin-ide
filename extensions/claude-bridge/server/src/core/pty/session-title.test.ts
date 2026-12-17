@@ -119,8 +119,8 @@ describe('session title authority and precedence', () => {
     attachSessionJsonlWatcher(session, { cwd: '/work' }, 0, { recordCompactLink: vi.fn(), fixedTranscript: file })
     try {
       await ws.waitForFrame((m) => m.type === 'jsonl:status' && m.replayComplete)
-      // The user's first prompt names the chat; the engine's title does not replace it.
-      expect(session.sessionTitle).toBe('hi')
+      // A saved generated name takes precedence over the prompt fallback.
+      expect(session.sessionTitle).toBe('Initial AI Title')
       fs.appendFileSync(
         file,
         JSON.stringify({ type: 'custom-title', customTitle: 'список-инструментов-и-сообщения', sessionId: 'conv-1' }) +

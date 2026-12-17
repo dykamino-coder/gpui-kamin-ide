@@ -1,6 +1,5 @@
-// The chat title is the user's first prompt, for every engine and across an
-// engine switch (live acceptance 1.0.180, K2): a switch must not name the chat
-// after the assistant's newest text or the context Bridge adds to a prompt.
+// A saved native title survives engine switches; without one the first prompt
+// provides a fallback, excluding assistant text and Bridge context.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,22 +41,20 @@ const journal = () => [
   { type: 'ai-title', aiTitle: 'Goal: an engine summary' },
 ]
 
-it.each(['claude', 'codex', 'antigravity'])(
-  '%s keeps the first prompt as the title through an engine switch',
-  (engine) => {
-    const session = { engine, sessionTitle: null } as unknown as PtySession
-    for (const entry of journal()) {
-      const title = extractTranscriptTitle(entry as unknown as JsonlEntry)
-      if (title) acceptSessionTitle(session, title.title, title.source)
-    }
-    expect(session.sessionTitle).toBe('My first request about the parser')
-    const joining = { engine: 'codex', sessionTitle: null } as unknown as PtySession
-    carrySessionTitle(session, joining, acceptSessionTitle)
-    acceptSessionTitle(joining, 'Goal: the joining engine summary', 'ai')
-    acceptSessionTitle(joining, 'Reply with only: OP5-C3-SW', 'prompt')
-    expect(joining.sessionTitle).toBe('My first request about the parser')
-  },
-)
+it.each(['claude', 'codex', 'antigravity'])('%s keeps the saved native title through an engine switch', (engine) => {
+  const session = { engine, sessionTitle: null } as unknown as PtySession
+  for (const entry of journal()) {
+    const title = extractTranscriptTitle(entry as unknown as JsonlEntry)
+    if (title) acceptSessionTitle(session, title.title, title.source)
+  }
+  acceptSessionTitle(session, 'Parser project', 'custom')
+  expect(session.sessionTitle).toBe('Parser project')
+  const joining = { engine: 'codex', sessionTitle: null } as unknown as PtySession
+  carrySessionTitle(session, joining, acceptSessionTitle)
+  acceptSessionTitle(joining, 'Goal: the joining engine summary', 'ai')
+  acceptSessionTitle(joining, 'Reply with only: OP5-C3-SW', 'prompt')
+  expect(joining.sessionTitle).toBe('Parser project')
+})
 
 it('names a switched chat without a title after its first prompt, also when the journal tail holds none', async () => {
   const dir = fs.mkdtempSync(path.join(home, 'conv-'))

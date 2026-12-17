@@ -2,9 +2,9 @@
 //
 // Precedence (highest wins):
 //   custom   (4) — explicit user /rename <name> or native custom-title / Codex thread.name
-//   prompt   (3) — the user's first prompt in the chat (the first one wins)
-//   ai       (2) — engine-generated title (Claude ai-title, Antigravity summary DB)
-//   osc      (1) — PTY OSC 0/2 terminal title
+//   ai       (3) — engine-generated title (Claude ai-title, Antigravity summary DB)
+//   osc      (2) — PTY OSC 0/2 terminal title
+//   prompt   (1) — first prompt, only when there is no saved or generated name
 //   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
 
 import type { PtySession } from '../types/pty'
@@ -17,9 +17,9 @@ export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'
 
 const SOURCE_RANK: Record<TitleSource, number> = {
   fallback: 0,
-  osc: 1,
-  ai: 2,
-  prompt: 3,
+  osc: 2,
+  ai: 3,
+  prompt: 1,
   custom: 4,
 }
 
@@ -94,8 +94,9 @@ function conversationKeys(session: PtySession): string[] {
 
 function rememberConversationTitle(session: PtySession, state: { title: string; source: TitleSource }): void {
   for (const id of conversationKeys(session)) {
-    conversationTitles.delete(id)
-    conversationTitles.set(id, state)
+    const key = `${session.tokenId}\0${id}`
+    conversationTitles.delete(key)
+    conversationTitles.set(key, state)
   }
   while (conversationTitles.size > MAX_REMEMBERED) conversationTitles.delete(conversationTitles.keys().next().value!)
 }
@@ -114,7 +115,7 @@ export function recallConversationTitle(
   conversationIds: readonly (string | null | undefined)[],
 ): { title: string; source: TitleSource } | null {
   for (const id of [...conversationKeys(session), ...conversationIds]) {
-    const state = id ? conversationTitles.get(id) : undefined
+    const state = id ? conversationTitles.get(`${session.tokenId}\0${id}`) : undefined
     if (state) return state
   }
   return null

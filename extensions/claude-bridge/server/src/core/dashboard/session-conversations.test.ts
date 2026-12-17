@@ -28,4 +28,3 @@ it('exposes logical conversation identity, duplicate peers and the live title', 
     })
   })
 })
-
