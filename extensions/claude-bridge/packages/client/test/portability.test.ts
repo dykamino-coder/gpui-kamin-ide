@@ -41,7 +41,8 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // Only the two packages: nothing of an app, nothing from node_modules.
   expect(inputs.filter((file) => !/(^|\/)packages\/(client|submission-contract)\//.test(file))).toEqual([])
   const entry = result.outputFiles.find((file) => file.path.endsWith(`${path.sep}index.js`))!
-  expect(entry.text.length).toBeLessThan(80_000)
+  // Unminified, comments kept: the session, its replies and waits (API 4).
+  expect(entry.text.length).toBeLessThan(90_000)
 }, 30_000)
 
 it('type-checks with neither Node nor DOM types', () => {

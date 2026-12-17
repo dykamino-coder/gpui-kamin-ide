@@ -74,9 +74,9 @@ it('a message sent into a half-open link is detected in seconds, re-sent after t
   const states: SessionState['status'][] = []
   session.onState((state) => states.push(state.status))
   session.connect()
-  const { sessionId } = await session.ready(20_000)
+  const { sessionId } = await session.ready({ timeoutMs: 20_000 })
   const first = session.submit('before the fault')!
-  expect((await session.settled(first, 20_000)).state).toBe('read')
+  expect((await session.settled(first, { timeoutMs: 20_000 })).state).toBe('read')
   // The probe kept the healthy quiet link alive well past the dead window.
   await new Promise((resolve) => setTimeout(resolve, 2_000))
   expect(path.connections()).toBe(1)
@@ -84,7 +84,7 @@ it('a message sent into a half-open link is detected in seconds, re-sent after t
   path.blackhole()
   const faultAt = Date.now()
   const id = session.submit('into the dead link')!
-  const final = await session.settled(id, 20_000)
+  const final = await session.settled(id, { timeoutMs: 20_000 })
   expect(final).toMatchObject({ id, text: 'into the dead link', state: 'read' })
   // Detected by the client, not by a 120 s settle timeout or a TCP keepalive.
   expect(Date.now() - faultAt).toBeLessThan(8_000)
@@ -92,15 +92,8 @@ it('a message sent into a half-open link is detected in seconds, re-sent after t
   expect(session.sessionId).toBe(sessionId)
   expect(states.filter((status) => status === 'disconnected')).toHaveLength(1)
   // Read exactly once: the history holds the message one time.
-  const records = new Promise<unknown[]>((resolve) => {
-    const off = session.history.onPage(({ kind, page }) => {
-      if (kind !== 'segment') return
-      off()
-      resolve(page.records)
-    })
-  })
-  expect(session.history.segment('', '')).toBe(true)
-  const said = (await records).filter((record) => JSON.stringify(record).includes('into the dead link'))
+  const { records } = await session.history.segmentPage('', '', { timeoutMs: 20_000 })
+  const said = records.filter((record) => JSON.stringify(record).includes('into the dead link'))
   // The user's message once, and the scripted engine's echo of it once.
-  expect(said.map((record) => (record as { type: string }).type).sort()).toEqual(['assistant', 'user'])
+  expect(said.map((record) => record.type).sort()).toEqual(['assistant', 'user'])
 }, 60_000)

@@ -15,37 +15,6 @@ export function subscribe<T>(set: Set<T>, listener: T): Unsubscribe {
   }
 }
 
-/** Wait until `accept` takes a state; reject when it turns `hopeless` or after `timeoutMs`. */
-export function untilState<S, T>(wait: {
-  current(): S
-  subscribe(listener: (state: S) => void): Unsubscribe
-  timeoutMs: number
-  what: string
-  accept(state: S): T | undefined
-  hopeless(state: S): boolean
-  reason(state: S): string | undefined
-}): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const check = (state: S): boolean => {
-      const value = wait.accept(state)
-      if (value !== undefined) resolve(value)
-      else if (wait.hopeless(state)) reject(new Error(wait.reason(state) ?? `The ${wait.what} closed`))
-      else return false
-      return true
-    }
-    if (check(wait.current())) return
-    const timer = setTimeout(() => {
-      off()
-      reject(new Error(`No ${wait.what} within ${wait.timeoutMs} ms`))
-    }, wait.timeoutMs)
-    const off = wait.subscribe((state) => {
-      if (!check(state)) return
-      clearTimeout(timer)
-      off()
-    })
-  })
-}
-
 /** Listeners of one kind of event; each emit reaches those present when it
  *  began. A listener that throws is reported to `fault` and the others still
  *  run: a consumer's bug never interrupts the session's own work. */
