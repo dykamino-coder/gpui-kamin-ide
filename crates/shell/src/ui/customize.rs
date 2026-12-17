@@ -50,6 +50,7 @@ pub fn customize_panel(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
+    viewport: [f32; 2],
 ) -> AnyElement {
     let (title, subtitle) = title_for(active);
     let body: AnyElement = match active {
@@ -101,6 +102,7 @@ pub fn customize_panel(
             light,
             tx,
             p,
+            viewport,
         ),
         "extensions" => {
             crate::ui::extensions_panel::extensions_panel(extensions, ext_icons, ext_status, tx, p)

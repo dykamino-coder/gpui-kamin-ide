@@ -17,7 +17,7 @@ use stack::{ensure_ticker, publish_overflow, pump_queue, relayout, room_for, slo
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use win32::move_window;
 
 use gpui::prelude::*;
@@ -239,9 +239,4 @@ pub(crate) static TICKER: LazyLock<Mutex<bool>> = LazyLock::new(|| Mutex::new(fa
 /// Сколько прошло с учётом пауз — доля 1.0 значит «пора закрывать».
 pub fn progress(elapsed: Duration) -> f32 {
     (elapsed.as_secs_f32() / AUTO_DISMISS.as_secs_f32()).clamp(0.0, 1.0)
-}
-
-/// Момент старта — вынесен, чтобы `ToastView` не тянул `Instant` в API.
-pub fn now() -> Instant {
-    Instant::now()
 }

@@ -75,6 +75,10 @@ describe('per-session process accounting', () => {
       return pid === 30 ? row.replace('100 20', '100 invalid') : row
     })
     await vi.advanceTimersByTimeAsync(4000)
+    startSystemStatsSampler()
+    startSystemStatsSampler()
+    await vi.advanceTimersByTimeAsync(2000)
+    startSystemStatsSampler()
     release()
     await vi.advanceTimersByTimeAsync(0)
     expect(proc.readdir.mock.calls.length - first).toBe(1)
@@ -83,5 +87,47 @@ describe('per-session process accounting', () => {
     expect(getProcessTreeStats(20)?.memBytes).toBe(20 * 4096)
     expect(getProcessTreeStats(30)).toBeNull()
     expect(getProcessTreeStats(80)?.memBytes).toBe(10 * 4096)
+  })
+
+  it('samples only on demand, expires cached processes and restarts after idle', async () => {
+    proc.readFile.mockImplementation(async (file: string) => stat(Number(file.split('/')[2]), 0, 10))
+    await vi.advanceTimersByTimeAsync(10_000)
+    const before = proc.readdir.mock.calls.length
+    expect(getProcessTreeStats(10)).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(proc.readdir.mock.calls.length).toBe(before)
+    startSystemStatsSampler()
+    startSystemStatsSampler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(proc.readdir.mock.calls.length).toBe(before + 1)
+    expect(getProcessTreeStats(10)?.memBytes).toBe(10 * 4096)
+    await vi.advanceTimersByTimeAsync(2000)
+    startSystemStatsSampler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(proc.readdir.mock.calls.length).toBe(before + 2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(getProcessTreeStats(10)).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not retain a process snapshot that finishes after demand expires', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    proc.readFile.mockImplementation(async (file: string) => {
+      await gate
+      return stat(Number(file.split('/')[2]), 0, 10)
+    })
+    startSystemStatsSampler()
+    await vi.advanceTimersByTimeAsync(10_000)
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getProcessTreeStats(10)).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    startSystemStatsSampler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getProcessTreeStats(10)?.memBytes).toBe(10 * 4096)
   })
 })

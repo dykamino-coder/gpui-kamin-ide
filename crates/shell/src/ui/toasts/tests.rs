@@ -6,6 +6,7 @@ use crate::host_link::ShellEvent;
 use gpui::{
     Bounds, Context, IntoElement, Pixels, Render, TestAppContext, VisualTestContext, Window,
 };
+use std::time::Duration;
 
 const SLOT: f32 = 360.0;
 
