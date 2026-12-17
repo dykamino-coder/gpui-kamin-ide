@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 // Same hook harness as useChatScrollPin.view.test.ts: a second call is a re-render.
 const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, refs: [] as Array<{ current: unknown }>, deps: [] as Array<unknown[] | undefined>, slot: 0, fx: 0, scroll: () => {} }))
-vi.mock('preact/hooks', () => ({
+vi.mock('preact/hooks', () => { const hooks = {
   useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
   useEffect: (effect: () => unknown, deps?: unknown[]) => {
     const i = harness.fx++, old = harness.deps[i]
@@ -10,7 +10,7 @@ vi.mock('preact/hooks', () => ({
     harness.deps[i] = deps
     harness.effects.push(effect)
   },
-}))
+}; return { ...hooks, useLayoutEffect: hooks.useEffect } })
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'a' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
 vi.mock('../../signals/scroll-memory', () => {

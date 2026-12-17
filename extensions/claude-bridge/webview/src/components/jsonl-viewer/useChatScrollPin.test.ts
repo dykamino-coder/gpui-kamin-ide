@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, observe: () => {}, scroll: () => {}, on: {} as Record<string, (e?: any) => void> }))
-vi.mock('preact/hooks', () => ({
+vi.mock('preact/hooks', () => { const hooks = {
   useRef: (current: unknown) => ({ current }),
   useEffect: (effect: () => unknown) => harness.effects.push(effect),
-}))
+}; return { ...hooks, useLayoutEffect: hooks.useEffect } })
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
 vi.mock('../../signals/scroll-memory', () => {

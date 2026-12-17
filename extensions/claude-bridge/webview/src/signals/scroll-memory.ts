@@ -16,7 +16,7 @@ import { vscodeApi } from '../lib/webview-api'
 export interface TabScroll {
   scrollTop: number
   atBottom: boolean
-  /** The top visible row and its offset: the place that survives a rebuilt window. */
+  /** РќРёР¶РЅСЏСЏ РІРёРґРёРјР°СЏ СЃС‚СЂРѕРєР° Рё РµС‘ СЃРјРµС‰РµРЅРёРµ РїСЂРё РїРµСЂРµСЃС‚СЂРѕРµРЅРёРё РѕРєРЅР°. */
   anchor?: ScrollAnchor | null
 }
 
