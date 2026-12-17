@@ -18,8 +18,13 @@ export class TerminalInputScreen extends InputSurfaceOwner {
   private disposed = false
   private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
   private rows = new TerminalScreenRows(this.terminal, () => {
-    this.painted.clear()
-    this.erased.clear()
+    // Retained rows keep their print/erase provenance when the viewport scrolls.
+    // A returning editor can span PTY packets on either side of that scroll.
+    for (const proof of [this.painted, this.erased]) {
+      const retained = [...proof]
+      proof.clear()
+      for (const row of retained) if (row > 0) proof.add(row - 1)
+    }
     this.confirmed = undefined
   })
   readonly changedRows = new TerminalRowDamage(

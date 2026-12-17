@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { parse } from 'yaml'
 import Database from 'better-sqlite3'
 import { composerInput } from './composer-input.mjs'
+import { scrollingPromptChunks, splitScrollingPrompt } from './antigravity-scrolling-prompt.mjs'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
@@ -511,11 +512,14 @@ const openPanelMode = () =>
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
 // Keep the input row empty. A readiness marker after `>` becomes part of the draft.
 const identicalPrompt = () => fs.existsSync(state('fake-identical-prompt'))
+const scrollingPrompt = () => fs.existsSync(state('fake-scrolling-prompt'))
+splitScrollingPrompt(process.stdout, scrollingPrompt)
 let identicalPainted = false
 const promptFrame = () => {
   const name = CATALOG.find(([id]) => id === model)?.[1] ?? model
   const variant = /^(.*)\s+\(([^()]*)\)$/.exec(name)
   const footer = variant ? `${variant[1]} · ${model.slice(model.lastIndexOf('-') + 1)}` : name
+  if (scrollingPrompt()) return scrollingPromptChunks(footer).join('')
   // Повторная полная печать редактора без изменения текста, как у дифференциального рендера.
   if (identicalPrompt()) {
     const frame = `\x1b[10;1H─────────────────────────\x1b[11;1H> \x1b[12;1H─────────────────────────\x1b[13;1H? for shortcuts ${footer}\x1b[11;3H`
