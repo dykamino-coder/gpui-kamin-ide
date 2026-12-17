@@ -41,9 +41,7 @@ export class PromptFooter {
         // The prompt came back: the next wait starts its repaints afresh.
         this.redraws = 0
         if (!this.options.changed) return
-        this.settled = timers
-          .setTimeout(() => this.settlePrompt(), SETTLE_MS)
-          .unref()
+        this.settled = timers.setTimeout(() => this.settlePrompt(), SETTLE_MS).unref()
       }
     })
   }
