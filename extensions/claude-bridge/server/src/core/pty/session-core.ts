@@ -1,3 +1,4 @@
+import { disposePtyWork } from './pty-work'
 import { replayReattachedSession } from './session-reattach-replay'
 // ============================================================================
 // Session manager core — places, registers and tears down agent sessions.
@@ -1703,6 +1704,7 @@ function cleanupSession(sessionId: string): void {
   const session = sessions.get(sessionId)
   if (!session) return
 
+  disposePtyWork(session.pty)
   session.outputDebounce?.dispose()
   session.jsonlWatcher?.stop()
   session.segmentPump?.stop()
