@@ -82,8 +82,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     })
     expect(sent).not.toHaveBeenCalled()
     expect(cli.session).toMatchObject({ model: 'fake-pro-high', effort: 'high', state: 'running' })
-    // Between turns a model change is a restart with the new id (agy's live
-    // `/model` would save it as the default of the shared home).
+    // Между ходами модель меняется перезапуском с сохранением текущего усилия.
     await expect
       .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
       .toBe(true)
@@ -91,8 +90,8 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
     expect(await antigravityDriver.changeSettings(cli.session, { model: 'fake-pro-medium' }, sent)).toEqual({
       kind: 'restart',
-      model: 'fake-pro-medium',
-      effort: 'medium',
+      model: 'fake-pro-high',
+      effort: 'high',
     })
     expect(sent).not.toHaveBeenCalled()
   }, 40000)
