@@ -14,6 +14,8 @@
     "./chat-menu": "./chat-menu.ts",
     "./chat-preview": "./chat-preview.ts",
     "./circular-buffer": "./circular-buffer.ts",
+    "./client-frames": "./client-frames.ts",
+    "./client-frames-transfer": "./client-frames-transfer.ts",
     "./claude-chat-commands": "./claude-chat-commands.ts",
     "./client-tools": "./client-tools.ts",
     "./codex-chat-commands": "./codex-chat-commands.ts",

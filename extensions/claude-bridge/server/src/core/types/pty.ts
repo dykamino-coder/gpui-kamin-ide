@@ -4,6 +4,11 @@
 
 import type { WebSocket as WS } from 'ws'
 import type { ToolDefinition } from '@kamin/bridge-contracts/session-create-message'
+import type {
+  ExternalPromptDefinition,
+  ExternalResourceDefinition,
+  ExternalResourceTemplateDefinition,
+} from '@kamin/bridge-contracts/client-frames-transfer'
 import type { PendingElicitation } from './elicitation'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
@@ -240,31 +245,7 @@ export interface PtySession {
 
 export type { ToolDefinition }
 
-export interface ExternalResourceDefinition {
-  uri: string
-  name: string
-  description?: string
-  mimeType?: string
-  serverId: string
-  rawUri: string
-}
-
-export interface ExternalResourceTemplateDefinition {
-  uriTemplate: string
-  name: string
-  description?: string
-  mimeType?: string
-  serverId: string
-  rawUriTemplate: string
-}
-
-export interface ExternalPromptDefinition {
-  name: string
-  description?: string
-  arguments?: unknown[]
-  serverId: string
-  rawName: string
-}
+export type { ExternalPromptDefinition, ExternalResourceDefinition, ExternalResourceTemplateDefinition }
 
 // ---------------------------------------------------------------------------
 // Session config for creation
