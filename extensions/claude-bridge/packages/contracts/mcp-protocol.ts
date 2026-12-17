@@ -317,6 +317,13 @@ export type ServerMessage =
       requestId: string
     }
   | {
+      /** After a reattach replay: the questions and tool calls the server still
+       *  holds for this session. The client closes any other open card of it. */
+      type: 'session:open-requests'
+      elicitations: string[]
+      mcpCalls: string[]
+    }
+  | {
       type: 'session:agent-spawned'
       parentSessionId: string
       childSessionId: string
