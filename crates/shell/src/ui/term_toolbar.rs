@@ -5,7 +5,7 @@
 //! (Overflow-шевроны табов — след. итерация.)
 
 use crate::events::TermEvent;
-use crate::ui::term_tb_parts::{TAB_W, scroll_btn};
+use crate::ui::terminal_tab_controls::{TAB_W, scroll_btn};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;

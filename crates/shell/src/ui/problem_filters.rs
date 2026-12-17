@@ -1,4 +1,4 @@
-//! Части панели Problems: имя папки и кнопка-счётчик.
+//! Фильтры серьёзности и лимиты строк панели Problems.
 
 use crate::colors::{rgba, tint};
 use crate::events::CzEvent;

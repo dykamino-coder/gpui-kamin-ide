@@ -12,8 +12,8 @@ use smol::channel::Sender;
 use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::picker_parts::{CHECK, PICKER_W};
 use crate::ui::tool_picker::MARGIN;
+use crate::ui::tool_picker_items::{CHECK, PICKER_W};
 
 /// Probe region of the "⋯" button: the menu anchors to its rect.
 pub(crate) const ANCHOR: &str = "picker-anchor-file";

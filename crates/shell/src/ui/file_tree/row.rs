@@ -4,7 +4,7 @@ use crate::colors::rgba;
 use crate::probe::registry::probe_area;
 use crate::ui::file_tree::drag::{DraggedFile, FileDragGhost};
 use crate::ui::file_tree::model::{DirEntry, TreeState, same_path};
-use crate::ui::file_tree::row_parts as parts;
+use crate::ui::file_tree::row_content as content;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -191,7 +191,7 @@ pub(crate) fn row_of(
     row = crate::ui::file_tree::row_menu::with_menu(row, &path, e.is_dir, on_menu);
     let loading = e.is_dir && tree.loading.contains(&path);
     row = row
-        .child(parts::chevron(
+        .child(content::chevron(
             e,
             &path,
             expanded,
@@ -200,8 +200,8 @@ pub(crate) fn row_of(
             panel_key,
             p,
         ))
-        .child(parts::glyph(e, expanded))
-        .child(parts::label(
+        .child(content::glyph(e, expanded))
+        .child(content::label(
             e,
             &path,
             tree,
@@ -212,7 +212,9 @@ pub(crate) fn row_of(
             hover_fg,
             p,
         ))
-        .children(parts::badge(tree, &path, panel_key, row_group, hover_fg, p));
+        .children(content::badge(
+            tree, &path, panel_key, row_group, hover_fg, p,
+        ));
     // `.flash` — `treeFlash 0.9s ease-out 1`: accent 40 % → transparent
     let row = match &tree.flash {
         Some((fp, seq)) if *fp == path => {

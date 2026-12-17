@@ -4,9 +4,9 @@
 //! Открывается «...»-кнопкой стрипа и «Open Tool»-пилюлей плейсхолдера.
 //! Рендер — overlay-слой; скрим-закрытие делает main.
 
-pub use crate::ui::picker_parts::picker_anchor_id;
+pub use crate::ui::tool_picker_items::picker_anchor_id;
 
-use crate::ui::picker_parts::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
+use crate::ui::tool_picker_items::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
