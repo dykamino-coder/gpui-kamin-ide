@@ -85,7 +85,7 @@ pub fn session_menu(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
         // Клик внутри меню не закрывает его (скрим ловит только промах)
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
 

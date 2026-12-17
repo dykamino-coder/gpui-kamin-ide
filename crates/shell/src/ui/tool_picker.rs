@@ -158,7 +158,7 @@ pub fn tool_picker(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
         .child(
             div()
                 .flex()

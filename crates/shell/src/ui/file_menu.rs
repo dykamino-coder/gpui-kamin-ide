@@ -108,7 +108,7 @@ pub fn file_menu(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow());
+        .shadow(crate::ui::shadows::dropdown());
 
     // ── Open In ▸ (первым, group "open"; каскад по ховеру)
     {
