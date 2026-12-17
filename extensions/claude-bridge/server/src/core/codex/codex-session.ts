@@ -146,7 +146,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
           threadId: this.threadId,
           at: Date.now(),
           title: response.thread.name.trim(),
-          source: 'custom',
+          source: 'ai',
         })
       }
     } finally {

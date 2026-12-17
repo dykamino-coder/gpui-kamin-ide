@@ -8,6 +8,7 @@ import { getProcessTreeStats, startSystemStatsSampler } from '../system-stats'
 import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { persistedContextTokens, ptySessionCounters } from '../pty-session-counters'
 import { dashboardRevision } from '../../server/dashboard-feed'
+import { sessionConversationFields } from '../session-conversations'
 
 export function registerSessionRoutes(api: Hono): void {
   // GET /api/dashboard/sessions — list all active PTY sessions (admin: exposes
@@ -28,6 +29,9 @@ export function registerSessionRoutes(api: Hono): void {
       const proc = getProcessTreeStats(s.pty?.pid)
       return {
         id: s.id,
+        ...sessionConversationFields(s, all),
+        sessionTitle: s.sessionTitle ?? null,
+        cliConversationId: s.cliConversationId ?? null,
         userName: s.userName,
         tokenId: s.tokenId,
         engine: s.engine ?? 'claude',
