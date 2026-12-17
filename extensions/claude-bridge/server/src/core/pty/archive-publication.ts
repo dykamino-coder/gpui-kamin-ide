@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Stats } from 'node:fs'
 import type { ArchiveMeta } from './transcript-archive'
+import { copyBounded } from '../utils/bounded-copy'
 
 const MAX_VERSIONS = 3
 
@@ -32,37 +33,6 @@ async function keepVersion(dir: string, target: string, meta: ArchiveMeta | null
   }
 }
 
-const COPY_CHUNK = 1024 * 1024
-
-/** Copy at most the first `size` bytes of a live transcript; a source that
- *  shrank meanwhile ends the copy early (the caller's stat check then drops it).
- *  Not copyFile: libuv (1.52.1, Node 26.15) loops forever when the source
- *  shrinks during the copy, and a resume repair truncates the transcript an
- *  archive may be copying: that held the conversation's archive lock and every
- *  later start of the chat (SLEEP-MODE-182). */
-async function copyPrefix(source: string, target: string, size: number): Promise<void> {
-  const from = await fsp.open(source, 'r')
-  try {
-    const to = await fsp.open(target, 'w', 0o600)
-    try {
-      const buf = Buffer.allocUnsafe(Math.max(1, Math.min(COPY_CHUNK, size)))
-      for (let pos = 0; pos < size; ) {
-        const { bytesRead } = await from.read(buf, 0, Math.min(buf.length, size - pos), pos)
-        if (bytesRead === 0) break
-        for (let done = 0; done < bytesRead; ) {
-          const { bytesWritten } = await to.write(buf, done, bytesRead - done, pos + done)
-          done += bytesWritten
-        }
-        pos += bytesRead
-      }
-    } finally {
-      await to.close()
-    }
-  } finally {
-    await from.close()
-  }
-}
-
 export async function publishTranscript(
   live: string,
   target: string,
@@ -76,7 +46,8 @@ export async function publishTranscript(
   const metadata = path.join(dir, 'meta.json')
   await fsp.mkdir(dir, { recursive: true })
   try {
-    await copyPrefix(live, tmp, before.size)
+    // The live file may shrink under the copy (a resume repair): utils/bounded-copy.md.
+    await copyBounded(live, tmp, { limit: before.size })
     const after = await fsp.stat(live)
     if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ino !== before.ino) {
       await fsp.unlink(tmp)

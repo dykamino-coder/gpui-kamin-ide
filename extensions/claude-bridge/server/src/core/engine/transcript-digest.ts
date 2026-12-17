@@ -37,6 +37,7 @@ import {
   type HandoffSource,
 } from './handoff'
 import { registeredTimers } from '../utils/registered-timers'
+import { copyBoundedSync } from '../utils/bounded-copy'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.engine.transcript-digest')
 export const DIGEST_SUFFIX = '.idx'
@@ -537,7 +538,7 @@ export function forgetDigest(file: string): void {
  *  starts as a copy too, and is checked against the copy on first use. */
 export function copyDigest(from: string, to: string): void {
   try {
-    fs.copyFileSync(sidecarOf(from), sidecarOf(to))
+    copyBoundedSync(sidecarOf(from), sidecarOf(to))
     fs.chmodSync(sidecarOf(to), 0o600)
   } catch {
     /* none yet: built on first use */

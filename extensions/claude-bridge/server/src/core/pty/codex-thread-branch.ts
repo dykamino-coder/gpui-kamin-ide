@@ -4,6 +4,7 @@
 // projected transcript and its choice record — start as copies too, so the
 // chat shows the same history and keeps the same mode, model and context.
 import fs from 'node:fs'
+import { copyBoundedSync } from '../utils/bounded-copy'
 import path from 'node:path'
 
 /** The transcript of `to`: every row of `from`'s, re-addressed to `to`. */
@@ -34,7 +35,7 @@ export function copyThreadTranscript(transcript: string, from: string, to: strin
 /** The choice record of `to` (mode, model, delivered context) as `from`'s. */
 export function copyChoiceRecord(file: (threadId: string) => string, from: string, to: string): void {
   try {
-    fs.copyFileSync(file(from), file(to))
+    copyBoundedSync(file(from), file(to))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }

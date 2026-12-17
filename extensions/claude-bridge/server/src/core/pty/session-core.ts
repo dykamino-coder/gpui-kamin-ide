@@ -108,6 +108,7 @@ import {
   forgetSessionHooks,
 } from '../hooks/session-end'
 import { registeredTimers } from '../utils/registered-timers'
+import { copyBoundedSync } from '../utils/bounded-copy'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
 // Re-export the per-session MCP-call helpers so callers that historically
@@ -1168,7 +1169,7 @@ export async function switchSessionEngine(
         // missing text separately until the first switch commits.
         stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
         const file = path.join(stagedDir, 'interrupted.jsonl')
-        if (fs.existsSync(native)) fs.copyFileSync(native, file)
+        if (fs.existsSync(native)) copyBoundedSync(native, file)
         else fs.writeFileSync(file, '')
         const nativeEnd = fs.statSync(file).size
         new UnifiedLog(file).append(stopped.entries)
