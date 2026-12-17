@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from html_source_inventory import texts, PREFIX
 from html_guard_paths import logical_path, normalize
 from git_blobs import read_blob
+from bridge_wire_gate import wire_debt
 
 
 def git(*args):
@@ -223,6 +224,7 @@ def check(args):
                     dups.append((filename, other, f"{old_count}->{count}"))
 
     bad.extend(bridge_size_debt(base, head))
+    bad.extend(wire_debt(base, head))
     for name, filename, detail in bad:
         print(f"RULE {name}: {filename}: {detail}")
     for filename, other, count in dups[:60]:
