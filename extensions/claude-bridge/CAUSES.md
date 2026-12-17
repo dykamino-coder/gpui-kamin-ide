@@ -49,6 +49,22 @@ exit-listener defect described below.
 
 ## Reproduction
 
+The next full loaded round on `f7f0141bd` passed engine-switch transactions and
+session admission (160 passed, one skipped), but exposed further fixture issues:
+
+| Suite | Cause | Correction |
+| --- | --- | --- |
+| Antigravity policy | The idle deadline began while the test itself held the hook during two configuration publications. | Await submission/busy first; begin the idle wait after releasing the hook. |
+| Session server teardown | HTTP server closure did not close externally created upgraded sockets and MCP streams. | Track and destroy the fixture's connections after session and engine shutdown. |
+| Configuration recovery and skills sync | Independent scopes and crash boundaries shared one test deadline; timed-out requests continued after their directories were removed. | Give independent scenarios separate cases and drain outstanding route work before cleanup. |
+| Rollup windows | Cases shared one mutable database, so work left running after a deadline corrupted later comparisons. Rebuild comparison submitted eleven separate native queries. | Own the database per case and batch snapshot/comparison queries. |
+| Antigravity task hooks | Completion veto, confirmation and creation policy scenarios shared one deadline despite independent state. | Run each policy scenario with its own chat and assertions. |
+| Permission dispatch, skill overlays and extension result delivery | Cold chat creation or file setup consumed the assertion's default deadline. | Establish the fixture in setup; keep the original assertion deadlines. |
+| Extension direct-node teardown | A timeout response arrived before Git Bash's probe descendant terminated; its cwd and inherited pipes could remain open. | Give each case a private probe lifetime socket; close it at cleanup, then await child close before removing the cwd. |
+| Extension marketplace | Independent exclusion options and broken/healthy marketplace scenarios shared setup and assertion deadlines. | Set up each fixture in its hook and separate independent scenarios. |
+| Extension ripgrep comparisons | Four simultaneous comparisons each created a native search pool sized for the whole machine to search 24 fixture files. | Use one search thread per fixture process, retaining every comparison and the original process deadline. |
+| Dashboard cache setup | Cold controller imports consumed the database hook's budget; a timed-out setup could still be using DuckDB when teardown closed the native instance. | Import controllers before the timed fixture and await outstanding preparation before closing the database. |
+
 Use the repository's `.node-version` and installed package dependencies. Run this
 command through the required build-slot wrapper because package pretests and the
 workspace test script build their fixtures:

@@ -2,6 +2,7 @@
 // DuckDB are mocked. Session WebSocket, hook routes and MCP run through Bridge.
 import 'reflect-metadata'
 import { createServer } from 'node:http'
+import type { Socket } from 'node:net'
 import { vi } from 'vitest'
 import { Client } from '../../../test-support/session-client'
 import { removeSessionHome } from '../../../test-support/session-home'
@@ -62,6 +63,8 @@ vi.mock('../stats/database/write-lock', () => ({ withStatsWrite: async (fn: () =
 
 export { state }
 
+const connections = new WeakMap<ReturnType<typeof createServer>, Set<Socket>>()
+
 export async function listen(configure: (app: import('hono').Hono) => void | Promise<void>) {
   const app = new Hono()
   app.post('/mcp/:sessionId', handleMcpRequest)
@@ -70,6 +73,12 @@ export async function listen(configure: (app: import('hono').Hono) => void | Pro
   await configure(app)
   app.route('/', createHooksRoutes())
   const server = createServer(getRequestListener(app.fetch))
+  const sockets = new Set<Socket>()
+  connections.set(server, sockets)
+  server.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.once('close', () => sockets.delete(socket))
+  })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => {
@@ -91,7 +100,13 @@ export async function shutdown(server: ReturnType<typeof createServer>, stopEngi
     await (await import('./session-core')).shutdownAll()
     await stopEngine?.()
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+      // External clients are outside Client's registry. HTTP close does not
+      // close upgraded WebSockets or a still-open MCP event stream.
+      for (const socket of connections.get(server) ?? []) socket.destroy()
+    })
+    connections.delete(server)
     await removeSessionHome(state.home)
   }
 }

@@ -20,7 +20,11 @@ function byFile(stdout: string): string {
     const i = l.indexOf(':', /^[A-Za-z]:[\\/]/.test(l) ? 2 : 0)
     return i === -1 ? l : l.slice(0, i)
   }
-  return lines.map((l, i) => [key(l), i, l] as const).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map((x) => x[2]).join('\n')
+  return lines
+    .map((l, i) => [key(l), i, l] as const)
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]))
+    .map((x) => x[2])
+    .join('\n')
 }
 
 // Collect one pattern or tree at a time. Snapshot cwd while inDir is active,
@@ -42,11 +46,23 @@ export function comparisons(rg: string) {
     const checks = [compare]
     const run = async () => {
       const result = await new Promise<{ stdout: string; code: number }>((resolve, reject) => {
-        execFile(rg, args, { cwd, windowsHide: true, timeout: 15_000 }, (error, stdout, stderr) => {
-          // Exit 1 is a valid no-match, including for --files.
-          if (error && error.code !== 1) reject(new Error(label + ': ' + (stderr || error.message), { cause: error }))
-          else resolve({ stdout, code: error ? 1 : 0 })
-        })
+        // The comparison pool already supplies concurrency. Each tiny reference
+        // tree needs one rg thread, rather than another host-sized worker pool.
+        execFile(
+          rg,
+          ['--threads', '1', ...args],
+          { cwd, windowsHide: true, timeout: 15_000 },
+          (error, stdout, stderr) => {
+            // Exit 1 is a valid no-match, including for --files.
+            if (error && error.code !== 1)
+              reject(
+                new Error(label + ': ' + (stderr || error.message), {
+                  cause: error,
+                }),
+              )
+            else resolve({ stdout, code: error ? 1 : 0 })
+          },
+        )
       })
       for (const check of checks) check(result.stdout, result.code)
     }
@@ -68,9 +84,15 @@ export function comparisons(rg: string) {
     const q = globQuery(pattern, base)
     const local = localGlobFiles(q, unlimited())
     if (!local) return false
-    enqueue(ripgrepListArgs(q), q.base, label, stdout => {
-      const listed = stdout.split('\0').filter(Boolean).map(p => p.replace(/\\/g, '/'))
-      expect({ label, files: [...local].sort() }).toEqual({ label, files: listed.sort() })
+    enqueue(ripgrepListArgs(q), q.base, label, (stdout) => {
+      const listed = stdout
+        .split('\0')
+        .filter(Boolean)
+        .map((p) => p.replace(/\\/g, '/'))
+      expect({ label, files: [...local].sort() }).toEqual({
+        label,
+        files: listed.sort(),
+      })
     })
     return true
   }

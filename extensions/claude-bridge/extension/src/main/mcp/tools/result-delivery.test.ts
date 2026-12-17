@@ -4,7 +4,15 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFile } from './file-system'
 import { fallbackResult, grepSearch, paginationNotice } from './grep-tool'
-import { HEAD_BYTES, INLINE_BYTES, STALE_MS, StreamCapture, TAIL_BYTES, outputDirectory, sweepOutputDirectory } from './shell-output'
+import {
+  HEAD_BYTES,
+  INLINE_BYTES,
+  STALE_MS,
+  StreamCapture,
+  TAIL_BYTES,
+  outputDirectory,
+  sweepOutputDirectory,
+} from './shell-output'
 import { clearFileCache } from '../../utils/file-read-cache'
 
 // INC-2026-0121: a result the model cannot use whole must say so and keep the
@@ -26,7 +34,9 @@ describe('Read size limits', () => {
     fs.writeFileSync(p, Array.from({ length: 4000 }, (_, i) => line(i)).join(''))
     const r = await readFile({ file_path: p })
     expect(r.isError).toBe(true)
-    expect(text(r)).toMatch(/^Error: File content \(\d+(\.\d)?KB\) exceeds maximum allowed size \(256KB\)\. Use offset and limit parameters/)
+    expect(text(r)).toMatch(
+      /^Error: File content \(\d+(\.\d)?KB\) exceeds maximum allowed size \(256KB\)\. Use offset and limit parameters/,
+    )
   })
 
   it('formats the size like native Read (281KB, 976.6KB, 5.6MB)', async () => {
@@ -37,7 +47,9 @@ describe('Read size limits', () => {
     ] as const) {
       const p = path.join(dir, `size-${bytes}.txt`)
       fs.writeFileSync(p, 'a'.repeat(bytes))
-      expect(text(await readFile({ file_path: p }))).toContain(`File content (${shown}) exceeds maximum allowed size (256KB)`)
+      expect(text(await readFile({ file_path: p }))).toContain(
+        `File content (${shown}) exceeds maximum allowed size (256KB)`,
+      )
     }
   })
 
@@ -64,7 +76,7 @@ describe('shell output capture', () => {
     const c = new StreamCapture('stdout', dir)
     const data = Buffer.from('x'.repeat(INLINE_BYTES) + 'конец')
     const write = fs.writeSync
-    const spy = vi.spyOn(fs, 'writeSync').mockImplementationOnce(fd => write(fd, data.subarray(0, 17)))
+    const spy = vi.spyOn(fs, 'writeSync').mockImplementationOnce((fd) => write(fd, data.subarray(0, 17)))
     try {
       c.push(data)
     } finally {
@@ -97,7 +109,7 @@ describe('shell output capture', () => {
     const c = new StreamCapture('stdout', dir)
     c.push(Buffer.alloc(INLINE_BYTES + 1, 65))
     const close = fs.closeSync
-    const spy = vi.spyOn(fs, 'closeSync').mockImplementationOnce(fd => {
+    const spy = vi.spyOn(fs, 'closeSync').mockImplementationOnce((fd) => {
       close(fd)
       throw new Error('flush failed')
     })
@@ -216,22 +228,32 @@ describe('shell output capture', () => {
 })
 
 describe('Grep head_limit marker', () => {
-  it('returns the newest matching files across projects and excludes node_modules', async () => {
-    const dependency = path.join(dir, 'app', 'node_modules', 'dep')
-    fs.mkdirSync(dependency, { recursive: true })
-    fs.writeFileSync(path.join(dependency, 'ignored.txt'), 'SYNTHETIC_SEARCH_MARKER')
-    const files = Array.from({ length: 22 }, (_, i) => {
-      const file = path.join(dir, 'app', `source-${i}.txt`)
-      fs.writeFileSync(file, 'SYNTHETIC_SEARCH_MARKER')
-      fs.utimesSync(file, 1700000000 + i, 1700000000 + i)
-      return file
+  describe('matching files ordered by modification time', () => {
+    let files: string[]
+    beforeEach(() => {
+      const dependency = path.join(dir, 'app', 'node_modules', 'dep')
+      fs.mkdirSync(dependency, { recursive: true })
+      fs.writeFileSync(path.join(dependency, 'ignored.txt'), 'SYNTHETIC_SEARCH_MARKER')
+      files = Array.from({ length: 22 }, (_, i) => {
+        const file = path.join(dir, 'app', `source-${i}.txt`)
+        fs.writeFileSync(file, 'SYNTHETIC_SEARCH_MARKER')
+        fs.utimesSync(file, 1700000000 + i, 1700000000 + i)
+        return file
+      })
     })
-    const result = text(await grepSearch({
-      pattern: 'SYNTHETIC_SEARCH_MARKER', path: dir, glob: '!**/node_modules/**',
-      output_mode: 'files_with_matches', head_limit: 20,
-    }))
-    expect(result.split('\n').slice(1, 21)).toEqual(files.reverse().slice(0, 20))
-    expect(result).toContain('pagination = limit: 20')
+    it('returns the newest matching files across projects and excludes node_modules', async () => {
+      const result = text(
+        await grepSearch({
+          pattern: 'SYNTHETIC_SEARCH_MARKER',
+          path: dir,
+          glob: '!**/node_modules/**',
+          output_mode: 'files_with_matches',
+          head_limit: 20,
+        }),
+      )
+      expect(result.split('\n').slice(1, 21)).toEqual(files.reverse().slice(0, 20))
+      expect(result).toContain('pagination = limit: 20')
+    })
   })
 
   it('marks a cut result like native Grep and leaves an exact fit unmarked', () => {
@@ -243,11 +265,27 @@ describe('Grep head_limit marker', () => {
 
   it('marks a head_limit cut of a real search (ripgrep or the fallback, whichever this host has)', async () => {
     fs.writeFileSync(path.join(dir, 'm.txt'), 'hit 1\nhit 2\nhit 3\n')
-    const content = await grepSearch({ pattern: 'hit', path: dir, output_mode: 'content', head_limit: 2 })
+    const content = await grepSearch({
+      pattern: 'hit',
+      path: dir,
+      output_mode: 'content',
+      head_limit: 2,
+    })
     expect(text(content)).toMatch(/hit 2\n\n\[Showing results with pagination = limit: 2\]/)
-    const exact = await grepSearch({ pattern: 'hit', path: dir, output_mode: 'content', head_limit: 3 })
+    const exact = await grepSearch({
+      pattern: 'hit',
+      path: dir,
+      output_mode: 'content',
+      head_limit: 3,
+    })
     expect(text(exact)).not.toContain('pagination')
-    const offset = await grepSearch({ pattern: 'hit', path: dir, output_mode: 'content', head_limit: 1, offset: 1 })
+    const offset = await grepSearch({
+      pattern: 'hit',
+      path: dir,
+      output_mode: 'content',
+      head_limit: 1,
+      offset: 1,
+    })
     expect(text(offset)).toContain('[Showing results with pagination = limit: 1, offset: 1]')
   })
 

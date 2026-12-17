@@ -3,7 +3,7 @@ import 'reflect-metadata'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DuckDBConnection } from '@duckdb/node-api'
 
 // A turn refreshes only its session's buckets from the changed rows on
@@ -26,7 +26,7 @@ async function boot(): Promise<void> {
   db = await lc.getDb()
 }
 
-beforeAll(async () => {
+beforeEach(async () => {
   dir = testDirectorySync(join(tmpdir(), 'bridge-rollup-window-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   await boot()
@@ -41,7 +41,7 @@ beforeAll(async () => {
     )
 }, 60_000)
 
-afterAll(async () => {
+afterEach(async () => {
   await drain()
   await lc.closeDb()
   vi.restoreAllMocks()
@@ -77,18 +77,24 @@ async function proxy(sid: string, mid: string, ts: string, out: number): Promise
 
 /** Every level now, against the same levels rebuilt from empty tables. */
 async function expectEqualToRebuild(): Promise<void> {
-  for (const t of LEVELS) await db.run(`CREATE OR REPLACE TEMP TABLE was_${t} AS SELECT * FROM ${t}`)
-  for (const t of LEVELS) await db.run(`DELETE FROM ${t}`)
+  // One native submission snapshots all levels before the rebuild. Avoid ten
+  // event-loop/native-worker handoffs for this single fixture operation.
+  await db.run(
+    LEVELS.map((t) => `CREATE OR REPLACE TEMP TABLE was_${t} AS SELECT * FROM ${t}; DELETE FROM ${t}`).join('; '),
+  )
   await db.run(
     `INSERT INTO stats_rollup_dirty SELECT DISTINCT session_id FROM jsonl_events UNION SELECT session_id FROM proxy_usage ON CONFLICT DO NOTHING`,
   )
   await drain()
-  for (const t of LEVELS) {
-    const diff = await rows(
-      `SELECT COUNT(*) AS n FROM ((SELECT * FROM was_${t} EXCEPT ALL SELECT * FROM ${t}) UNION ALL (SELECT * FROM ${t} EXCEPT ALL SELECT * FROM was_${t}))`,
-    )
-    expect({ table: t, differing: Number(diff[0]!.n) }).toEqual({ table: t, differing: 0 })
-  }
+  const diff = await rows(
+    LEVELS.map(
+      (t) =>
+        `SELECT '${t}' AS name, COUNT(*) AS n FROM ((SELECT * FROM was_${t} EXCEPT ALL SELECT * FROM ${t}) UNION ALL (SELECT * FROM ${t} EXCEPT ALL SELECT * FROM was_${t}))`,
+    ).join(' UNION ALL '),
+  )
+  expect(diff.map((row) => ({ table: row.name, differing: Number(row.n) }))).toEqual(
+    LEVELS.map((table) => ({ table, differing: 0 })),
+  )
 }
 
 const sessionTotals = async (sid: string) =>
@@ -114,6 +120,7 @@ it('refreshes a turn by window: only the session window is queued and drained', 
 })
 
 it('counts a reply whose records straddle a bucket boundary once, with its final counters', async () => {
+  await transcript('s1', 'a1', '2026-12-10T09:00:02.000Z', 'assistant', 'm1', 40)
   // The stream's first record and the proxy row land before 10:15, the final record after it.
   await proxy('s1', 'm2', '2026-12-10T10:14:58.000Z', 70)
   await transcript('s1', 'a2a', '2026-12-10T10:14:59.500Z', 'assistant', 'm2', 12)
@@ -157,7 +164,7 @@ it('keeps a window across a failed drain and a restart, then applies it', async 
   await boot()
   expect(await rows(`SELECT session_id FROM stats_rollup_window`)).toEqual([{ session_id: 's1' }])
   await drain()
-  expect(await sessionTotals('s1')).toEqual({ a: 3, o: 117 })
+  expect(await sessionTotals('s1')).toEqual({ a: 1, o: 7 })
   await expectEqualToRebuild()
 }, 60_000)
 

@@ -37,27 +37,26 @@ function contents(directory: string) {
 }
 
 describe('configuration publication recovery', () => {
-  it('recovers complete trees at every publication boundary for user and project readers, repeatedly', () => {
-    const token = setup()
-    for (const project of [undefined, '/workspace']) {
+  it.each([undefined, '/workspace'].flatMap((project) => [0, 1, 2, 3].map((boundary) => ({ project, boundary }))))(
+    'recovers complete trees for $project at publication boundary $boundary, repeatedly',
+    ({ project, boundary }) => {
+      const token = setup()
       const read = () => (project ? getProjectSyncDir(token, project) : getUserSyncDir(token))
       const destination = read()
-      for (let boundary = 0; boundary < 4; boundary++) {
-        tree(destination, 'old')
-        const candidate = `${destination}.candidate-test`
-        const backup = `${destination}.previous`
-        tree(candidate, 'new')
-        if (boundary >= 1) fs.renameSync(destination, backup)
-        if (boundary >= 2) fs.renameSync(candidate, destination)
-        if (boundary >= 3) fs.rmSync(backup, { recursive: true })
-        for (let restart = 0; restart < 3; restart++) {
-          expect(contents(read())).toEqual(boundary >= 2 ? ['new', 'new'] : ['old', 'old'])
-        }
-        expect(fs.existsSync(backup)).toBe(false)
-        fs.rmSync(candidate, { recursive: true, force: true })
+      tree(destination, 'old')
+      const candidate = `${destination}.candidate-test`
+      const backup = `${destination}.previous`
+      tree(candidate, 'new')
+      if (boundary >= 1) fs.renameSync(destination, backup)
+      if (boundary >= 2) fs.renameSync(candidate, destination)
+      if (boundary >= 3) fs.rmSync(backup, { recursive: true })
+      for (let restart = 0; restart < 3; restart++) {
+        expect(contents(read())).toEqual(boundary >= 2 ? ['new', 'new'] : ['old', 'old'])
       }
-    }
-  })
+      expect(fs.existsSync(backup)).toBe(false)
+      fs.rmSync(candidate, { recursive: true, force: true })
+    },
+  )
 
   it('recovers the old tree after publication and rollback both fail, then accepts the next transaction', async () => {
     const token = setup()
