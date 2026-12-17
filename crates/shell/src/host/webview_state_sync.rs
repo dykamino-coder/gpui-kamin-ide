@@ -52,14 +52,7 @@ pub(super) fn wake() {
     static WRITER: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
     let writer = WRITER.get_or_init(|| {
         let (tx, rx) = mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            loop {
-                match rx.recv_timeout(Duration::from_millis(500)) {
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => persist_dirty(),
-                }
-            }
-        });
+        std::thread::spawn(move || run_writer(rx, Duration::from_millis(500), persist_dirty));
         tx
     });
     if let Err(mpsc::TrySendError::Disconnected(_)) = writer.try_send(()) {
@@ -67,9 +60,30 @@ pub(super) fn wake() {
     }
 }
 
-fn persist_dirty() {
+fn run_writer(rx: mpsc::Receiver<()>, retry: Duration, mut persist: impl FnMut() -> bool) {
+    let mut pending = false;
+    loop {
+        let event = if pending {
+            rx.recv_timeout(retry)
+        } else {
+            rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+        };
+        match event {
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {
+                pending = persist();
+            }
+        }
+    }
+}
+
+fn has_dirty() -> bool {
+    STATES.lock().unwrap().values().any(|s| s.dirty)
+}
+
+fn persist_dirty() -> bool {
     let Some(client) = crate::host_link::client() else {
-        return;
+        return has_dirty();
     };
     let dirty: Vec<_> = STATES
         .lock()
@@ -121,4 +135,9 @@ fn persist_dirty() {
             )),
         }
     }
+    has_dirty()
 }
+
+#[cfg(test)]
+#[path = "webview_state_writer_tests.rs"]
+mod tests;

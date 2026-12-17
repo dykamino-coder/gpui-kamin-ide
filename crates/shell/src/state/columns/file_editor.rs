@@ -78,6 +78,7 @@ impl RootView {
                                 crate::probe::registry::bounds_of("file-tabs")
                                     .map(|[_, _, w, _]| w - 16.0)
                                     .unwrap_or(f32::MAX),
+                                f32::from(window.viewport_size().width),
                                 viewport_h,
                                 self.ed.file_tabs_overflow_open,
                                 &self.ed.tabs_scroll,
