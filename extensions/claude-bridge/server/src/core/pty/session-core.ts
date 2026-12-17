@@ -114,8 +114,6 @@ import {
   forgetSessionHooks,
 } from '../hooks/session-end'
 import { registeredTimers } from '../utils/registered-timers'
-import { recordCompactLink, followCompactLinks } from './session-compact-links'
-export { recordCompactLink, followCompactLinks } from './session-compact-links'
 import {
   assertConversationAvailable,
   sessionConversationIds,
