@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { visitLinesBackwards } from '../conversation/unified-log'
 import type { EngineDriver } from './engine-driver'
 import type { PtySession } from '../types/pty'

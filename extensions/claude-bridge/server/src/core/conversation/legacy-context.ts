@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { lineEngine } from '../../shared/engine-accounting'
 import type { LegacyContextReceipt } from '../engine/handoff'
 import { saveManifest, type ConversationManifest } from './manifest'

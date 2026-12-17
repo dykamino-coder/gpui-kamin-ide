@@ -1,13 +1,2 @@
-export interface HistoryCursor {
-  head: string
-  pos: number
-  lastPos?: number
-  lastUuid?: string
-}
-
-/** A cold panel needs the latest page even for a matching mirror. Keeping
- * the proof separate preserves this behaviour with older servers that only
- * know the incremental cursor. */
-export type HistoryRequest = { mode?: 'paged' } & (
-  { cursor?: HistoryCursor; pageProof?: never } | { cursor?: never; pageProof: HistoryCursor }
-)
+// The paged-history request of a session start (@kamin/bridge-contracts).
+export type { HistoryCursor, HistoryRequest } from '@kamin/bridge-contracts/session-create-message'

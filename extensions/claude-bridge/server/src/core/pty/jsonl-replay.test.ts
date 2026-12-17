@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
 import { buildSegmentIndex } from './segment-index'
 import { loadBatch, RecordIndex, REPLAY_BATCH_BYTES, type SendOutcome } from './jsonl-replay'
-import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number; _ord?: number; _oversized?: number }
 
