@@ -17,12 +17,13 @@ import { appendExecution } from './audit-log'
 import { payloadForHook } from './tool-names'
 import { conditionHolds } from './hook-condition'
 import type { PathRuleContext } from './path-rule'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.hooks.dispatcher')
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000.
 // Long-running hooks (formatters, test runners) need this room.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 export { HOOK_OUTPUT_DRAIN_MS } from '../../shared/hook-process'
-
 interface PendingHookExec {
   ws: WS
   sessionId: string
@@ -30,7 +31,6 @@ interface PendingHookExec {
   startedAt: number
 }
 const pendingLocalExecs: Map<string, PendingHookExec> = new Map()
-
 /** How long a local hook waits for a dropped client to reattach before it is
  * given up. The client retries after 1 s and then 2 s, so this covers its
  * first two attempts without holding a turn for long. */

@@ -19,15 +19,15 @@ import { debugLog } from '../logging'
 import { AGENT_ENGINES, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
 import { observationTime } from './observation'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.engine.engine-auth')
 export interface EngineAuth {
   loggedIn: boolean | null
   /** Why the engine cannot run chats; null when it can (or is unknown). */
   reason: string | null
 }
-
 export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
-
 export interface ClaudeAuthResult {
   observedAt?: string
   account?: Record<string, unknown>

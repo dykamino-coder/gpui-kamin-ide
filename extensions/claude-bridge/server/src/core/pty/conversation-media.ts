@@ -7,6 +7,9 @@ import { sendMcpCall } from './session-mcp-call'
 import { sendToClient } from './session-io'
 import type { WebSocket } from 'ws'
 import { randomUUID } from 'node:crypto'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.conversation-media')
 
 function originalImage(result: unknown) {
   const value = result as { isError?: boolean; content?: Array<{ type: string; data?: string; mimeType?: string }> }

@@ -2,6 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { setTimeout } = registeredTimers('core.pty.antigravity-child-transcript')
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 

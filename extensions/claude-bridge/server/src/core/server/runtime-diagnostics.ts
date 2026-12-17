@@ -1,0 +1,68 @@
+import { ChildProcess } from 'node:child_process'
+import { Socket } from 'node:net'
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
+import { getHeapStatistics } from 'node:v8'
+import type { PtySession } from '../types/pty'
+import { sessionChunkStats } from '../pty/chunk-stats'
+import { activePtyCount } from '../pty/active-ptys'
+import { fileActivityCounts } from '../utils/file-activity'
+import { periodicCounts, periodicIntervals } from '../utils/periodic-timers'
+import { registeredTimerCounts } from '../utils/registered-timers'
+import { runtimeCounterValues } from '../utils/runtime-counters'
+
+// One native process-wide sampler, no per-session clock or JS callback. Histogram
+// values and ELU cover this server process's lifetime; health reads do not reset it.
+const delay = monitorEventLoopDelay({ resolution: 100 })
+delay.enable()
+
+/** Active handles are inspected only when health is requested, never on output.
+ * Node exposes no public enumeration API. These are direct child-process handles,
+ * not a recursive OS process-tree scan, and exclude PTY descendants. */
+function activeHandles(): unknown[] {
+  return (process as NodeJS.Process & { _getActiveHandles?: () => unknown[] })._getActiveHandles?.() ?? []
+}
+
+export function runtimeDiagnostics(sessions: readonly PtySession[], handles = activeHandles()) {
+  const memory = process.memoryUsage()
+  const heap = getHeapStatistics()
+  const loop = performance.eventLoopUtilization()
+  const sockets = new Set(sessions.map((s) => s.ws).filter(Boolean))
+  return {
+    memory: {
+      heapUsed: memory.heapUsed,
+      heapTotal: memory.heapTotal,
+      rss: memory.rss,
+      external: memory.external,
+      arrayBuffers: memory.arrayBuffers,
+      nativeContexts: heap.number_of_native_contexts,
+      detachedContexts: heap.number_of_detached_contexts,
+    },
+    eventLoop: {
+      utilization: loop.utilization,
+      activeMs: loop.active,
+      idleMs: loop.idle,
+      delay: {
+        samples: delay.count,
+        meanMs: delay.count ? delay.mean / 1e6 : 0,
+        p50Ms: delay.count ? delay.percentile(50) / 1e6 : 0,
+        p99Ms: delay.count ? delay.percentile(99) / 1e6 : 0,
+        maxMs: delay.max / 1e6,
+      },
+    },
+    sockets: { sessionWebSockets: sockets.size, processSockets: handles.filter((h) => h instanceof Socket).length },
+    timers: {
+      ...registeredTimerCounts(),
+      periodicByKind: periodicCounts(),
+      periodicIntervals: periodicIntervals(),
+      socketIdleDeadlines: handles.filter((h) => h instanceof Socket && h.timeout && h.timeout > 0).length,
+    },
+    files: fileActivityCounts(),
+    ptys: activePtyCount(),
+    structures: runtimeCounterValues(),
+    children: { directHandles: handles.filter((h) => h instanceof ChildProcess).length },
+    sessions: sessions.map((s) => ({
+      id: s.id,
+      chunks: sessionChunkStats(s) ?? null,
+    })),
+  }
+}

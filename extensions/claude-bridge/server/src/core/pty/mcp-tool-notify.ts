@@ -33,6 +33,7 @@
 // https://modelcontextprotocol.io/specification/2025-11-25/server/tools#list-changed-notification
 
 import { debugLog, warnLog } from '../logging'
+import { periodic, type Periodic } from '../utils/periodic-timers'
 import type { ToolDefinition } from '../types/pty'
 import {
   addStream,
@@ -137,7 +138,7 @@ export function openToolNotificationStream(
   let dirty = false
   const taskUpdates = new Map<string, DeliveryFrame>()
   let stalledTicks = 0
-  let timer: ReturnType<typeof setInterval> | null = null
+  let timer: Periodic | null = null
   let ctrl: ReadableStreamDefaultController<DeliveryFrame> | null = null
 
   const onAbort = (): void => finish('request-aborted')
@@ -158,8 +159,7 @@ export function openToolNotificationStream(
   }
   /** Leave the registry; an unsent change survives as the pending flag. */
   const detach = (): void => {
-    if (timer) clearInterval(timer)
-    timer = null
+    timer?.clear()
     signal?.removeEventListener('abort', onAbort)
     removeStream(sessionId, client, id)
     if (dirty) {
@@ -239,7 +239,7 @@ export function openToolNotificationStream(
         )
         if (takePending(sessionId, client) && (!subscription || subscription.toolsListChanged)) dirty = true
         if (dirty && offer(listFrame)) dirty = false
-        timer = setInterval(() => {
+        timer = periodic('mcp-notify.keepalive', KEEPALIVE_MS, () => {
           if (!isAlive()) {
             finish('session-gone')
             return
@@ -253,7 +253,7 @@ export function openToolNotificationStream(
             warnLog('MCP notification stream stalled — closing', { sessionId, streamId: id, ticks: stalledTicks })
             finish('stalled-reader')
           }
-        }, KEEPALIVE_MS)
+        })
       },
       pull() {
         // The reader drained the queue: deliver the coalesced change, once.

@@ -63,10 +63,10 @@ function fakeSession() {
   return { session, delivered }
 }
 
-function send(session: PtySession, text: string): void {
+async function send(session: PtySession, text: string): Promise<void> {
   setSessionPromptReady(session, true)
   submitTextToSession(session, text)
-  vi.advanceTimersByTime(3000)
+  await vi.advanceTimersByTimeAsync(3000)
 }
 
 it.each([false, true])('returns first-turn messages if teardown races prompt readiness (%s)', async (ready) => {
@@ -103,14 +103,14 @@ afterEach(() => {
 
 it.each(['claude', 'codex', 'antigravity'])(
   '%s rejects a message with one final receipt while native delivery is pending',
-  (engine) => {
+  async (engine) => {
     const { session, delivered } = fakeSession()
     session.engine = engine as any
     const frames: any[] = []
     session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
     pending.native = true
     submitTextToSession(session, 'Do not send', 'pending-submission')
-    vi.advanceTimersByTime(3000)
+    await vi.advanceTimersByTimeAsync(3000)
     expect(delivered()).toBe('')
     expect(frames).toHaveLength(1)
     expect(frames[0]).toMatchObject({ id: 'pending-submission', state: 'cancelled', rejected: true })
@@ -221,7 +221,7 @@ describe('the history block of a joining engine', () => {
       driverSettles(f.session)
       setSessionPromptReady(f.session, true)
       submitTextToSession(f.session, '/compact', 'refused')
-      vi.advanceTimersByTime(3000)
+      await vi.advanceTimersByTimeAsync(3000)
       expect(refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')).toBe(true)
       for (let i = 0; i < count; i++) {
         setSessionPromptReady(f.session, true)
@@ -243,7 +243,7 @@ describe('the history block of a joining engine', () => {
 
   it.each(['resume', 'continue', 'constructor'])(
     'agy /%s releases the following question without a completion source',
-    (command) => {
+    async (command) => {
       const f = fakeSession()
       f.session.engine = 'antigravity'
       // This row exercises a driver without native completion; the next table
@@ -267,7 +267,7 @@ describe('the history block of a joining engine', () => {
 
   it.each(['resume', 'switch', 'conversation'])(
     'agy /%s waits for its native completion before the next question',
-    (command) => {
+    async (command) => {
       const f = fakeSession()
       f.session.engine = 'antigravity'
       const frames: any[] = []
@@ -280,7 +280,7 @@ describe('the history block of a joining engine', () => {
       expect(f.delivered()).toBe(`/${command}`)
       expect(frames.filter((frame) => frame.id === 'command' && frame.committed)).toHaveLength(0)
       expect(settleTerminalCommand(f.session, 'resume', 'selected-native-id', Date.now(), 'command')).toBe(true)
-      vi.advanceTimersByTime(3000)
+      await vi.advanceTimersByTimeAsync(3000)
       expect(f.delivered()).toBe('next question')
       for (const id of ['command', 'next'])
         expect(frames.filter((frame) => frame.id === id && frame.committed)).toHaveLength(1)
@@ -325,7 +325,7 @@ describe('the history block of a joining engine', () => {
 
   it.each(['accepted', 'refused', 'write-failed'] as const)(
     'rev59-3: direct commands have one %s receipt and release the next send',
-    (outcome) => {
+    async (outcome) => {
       const f = fakeSession()
       const frames: any[] = []
       f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
@@ -342,13 +342,13 @@ describe('the history block of a joining engine', () => {
       setSessionPromptReady(f.session, true)
       submitTextToSession(f.session, '/compact', 'first')
       submitTextToSession(f.session, 'next', 'next')
-      vi.advanceTimersByTime(3000)
+      await vi.advanceTimersByTimeAsync(3000)
       if (outcome !== 'write-failed') {
         expect(f.delivered()).toBe('/compact')
         if (outcome === 'accepted') expect(settleTerminalCommand(f.session, 'compact', '')).toBe(true)
         else expect(refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')).toBe(true)
         expect(settleTerminalCommand(f.session, 'compact', '')).toBe(false)
-        vi.advanceTimersByTime(3000)
+        await vi.advanceTimersByTimeAsync(3000)
       }
       expect(frames.filter((frame) => frame.id === 'first' && (frame.committed || frame.rejected))).toEqual([
         expect.objectContaining(
@@ -360,7 +360,7 @@ describe('the history block of a joining engine', () => {
     },
   )
 
-  it('rev59-4: a cancelled queued turn leaves history for the next delivered message', () => {
+  it('rev59-4: a cancelled queued turn leaves history for the next delivered message', async () => {
     const f = fakeSession()
     pending.context = '<conversation-history>User: earlier</conversation-history>'
     const control = new SessionCliControl(f.session, undefined, undefined, { holdQueue: true })
@@ -371,7 +371,7 @@ describe('the history block of a joining engine', () => {
     expect(pending.context).toContain('earlier')
     control.nativeStatus('idle')
     submitTextToSession(f.session, 'deliver me', 'second')
-    vi.advanceTimersByTime(3000)
+    await vi.advanceTimersByTimeAsync(3000)
     expect(f.delivered()).toContain('earlier')
     // Retained until the CLI's transcript confirms receipt (`read`).
     expect(pending.context).toContain('earlier')
@@ -385,21 +385,21 @@ describe('the history block of a joining engine', () => {
     ])
     expect(pending.context).toBeNull()
   })
-  it('waits past a slash command for the first real message', () => {
+  it('waits past a slash command for the first real message', async () => {
     const f = fakeSession()
     pending.context = '<conversation-history>\nUser: earlier\n</conversation-history>'
-    send(f.session, '/compact')
+    await send(f.session, '/compact')
     expect(f.delivered()).not.toContain('bridge-context')
     expect(f.delivered()).toContain('/compact')
-    send(f.session, 'go on')
+    await send(f.session, 'go on')
     expect(f.delivered().startsWith('go on')).toBe(true)
     expect(f.delivered()).toContain('User: earlier')
   })
 
-  it('rides a message that only starts with a path', () => {
+  it('rides a message that only starts with a path', async () => {
     const f = fakeSession()
     pending.context = '<conversation-history>\nUser: earlier\n</conversation-history>'
-    send(f.session, '/home/me/notes.txt says hi')
+    await send(f.session, '/home/me/notes.txt says hi')
     expect(f.delivered()).toContain('User: earlier')
   })
 })

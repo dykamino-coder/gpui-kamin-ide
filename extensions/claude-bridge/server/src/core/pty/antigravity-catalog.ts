@@ -10,6 +10,10 @@ import { buildInteractiveEnv } from './session-env'
 import { prepareAntigravityHome } from './antigravity-home'
 import { agyProcessStarted } from './antigravity-forget'
 import { observationTime } from '../engine/observation'
+import { registeredTimers } from '../utils/registered-timers'
+import { modelCatalogChanged } from './model-catalog-events'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.antigravity-catalog')
 
 export type AgyModel = { id: string; name: string }
 
@@ -174,6 +178,7 @@ export function loadAntigravityModelObservation(fresh = false): Promise<ModelObs
       failedAt = 0
       const observation = { at: Date.now(), observedAt: observationTime(), models }
       catalog = observation
+      modelCatalogChanged()
       return observation
     })
     .finally(() => (loading = undefined))

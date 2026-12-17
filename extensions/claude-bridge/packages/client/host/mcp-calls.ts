@@ -107,7 +107,10 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
       this.port.deliveryFailed()
       this.port.activity(outcome.requestId, call, { status: 'failed', result: `Delivery failed: ${String(error)}` })
     } finally {
-      if (this.calls.get(outcome.requestId) === call) this.calls.delete(outcome.requestId)
+      if (this.calls.get(outcome.requestId) === call) {
+        this.calls.delete(outcome.requestId)
+        this.port.commandsChanged?.()
+      }
     }
   }
 
@@ -137,6 +140,7 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
     // The executor must still save the actual outcome after its process exits.
     if (call.executorId) return
     this.calls.delete(requestId)
+    this.port.commandsChanged?.()
     this.port.activity(requestId, call, { status: 'denied', result: 'MCP call cancelled: session ended' })
   }
 
