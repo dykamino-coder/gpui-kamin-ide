@@ -64,6 +64,7 @@ describe('foreground shell deadline', () => {
     expect(vi.getTimerCount()).toBe(0)
     const result = await pending
     expect(result.exitCode).toBe(7)
+    expect(result.stderr).toBe(' late')
     expect(result.content[0]?.text).toContain('tail late')
     expect(result.content[0]?.text).toContain('output pipes')
     expect(result.content[0]?.text).not.toContain('timed out')

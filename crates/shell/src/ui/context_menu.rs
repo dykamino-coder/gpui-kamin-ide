@@ -26,7 +26,6 @@ const TRASH: &str = "\u{ea81}";
 
 // min-width 200 (кламп X считает по минимальной ширине)
 pub(crate) const MENU_W: f32 = 200.0;
-const MENU_MARGIN: f32 = 8.0;
 
 /// Снимок сессии для меню (не держим ссылку на снапшот).
 #[derive(Clone)]
@@ -55,29 +54,21 @@ pub fn session_menu(
     p: &Palette,
 ) -> AnyElement {
     let s = &menu.data;
-    // Кламп по ИЗМЕРЕННОЙ коробке прошлого кадра (`SessionContextMenu.tsx:33-36`
-    // меряет `getBoundingClientRect`), до первого замера — консервативная
-    // оценка. Фиксированные 200×260 промахивались на 4 и 81 px.
-    let [_, _, meas_w, meas_h] =
-        crate::probe::registry::bounds_of("session-menu").unwrap_or([0.0, 0.0, 0.0, 0.0]);
-    let menu_w = if meas_w > 1.0 { meas_w } else { MENU_W };
-    let est_h = if meas_h > 1.0 { meas_h } else { 260.0 };
-    let [x, y] = crate::ui::popover::placement::place(
-        [menu.x, menu.y],
+    let menu_w = MENU_W;
+    let est_h = 300.0;
+    let frame = crate::ui::popover::placement::fit(
+        [menu.x + menu_w / 2.0, menu.y, 0.0, 0.0],
         [menu_w, est_h],
         [viewport_w, viewport_h],
-        MENU_MARGIN,
+        crate::ui::popover::placement::Side::Below,
+        0.0,
     );
 
     let mut col = div()
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        // Замер собственной коробки для клампа следующего кадра.
-        // БЕЗ `.relative()`: он перезаписал бы position=Absolute самого меню
+        .id("session-menu")
+        .map(|d| frame.apply(d, [0.0; 2]))
+        // Диагностический замер не участвует в расчёте размеров слоя.
         .child(crate::probe::registry::probe_area("session-menu"))
-        // .menu min-width 200 (не фикс 208), растёт по контенту
-        .min_w(px(200.0))
         .flex()
         .flex_col()
         .p(px(m::SPACE_1))
@@ -161,6 +152,7 @@ pub fn session_menu(
 
     // Свотчи цветов + clear
     let mut swatches = div()
+        .flex_shrink_0()
         .flex()
         .items_center()
         .flex_wrap()

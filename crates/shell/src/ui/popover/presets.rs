@@ -17,6 +17,7 @@ use smol::channel::Sender;
 pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div {
     let presets = crate::layout_store::load_presets();
     let mut col = div()
+        .flex_shrink_0()
         .flex()
         .flex_col()
         .gap(px(1.0))

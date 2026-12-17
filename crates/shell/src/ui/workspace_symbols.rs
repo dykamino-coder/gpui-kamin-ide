@@ -91,10 +91,16 @@ pub fn workspace_symbols(
     .child(
         picker_frame::panel(Style::Soft, p)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(px(BOX_W))
-            // `min(640, 100vw − 32)` — пола у оригинала нет
-            .max_w(px(viewport_w - 32.0))
-            .relative()
+            .id("symbols-panel")
+            .map(|panel| {
+                picker_frame::placement(
+                    [viewport_w, viewport_h],
+                    BOX_W,
+                    (0.5 * viewport_h).min(480.0) + 42.0,
+                    0.12 * viewport_h,
+                )
+                .apply(panel, [0.0; 2])
+            })
             .child(crate::probe::registry::probe_area("ov-symbols"))
             .child(
                 div()
