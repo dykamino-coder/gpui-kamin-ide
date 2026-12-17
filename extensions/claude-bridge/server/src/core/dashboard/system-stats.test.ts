@@ -75,6 +75,8 @@ describe('per-session process accounting', () => {
       return pid === 30 ? row.replace('100 20', '100 invalid') : row
     })
     await vi.advanceTimersByTimeAsync(4000)
+    startSystemStatsSampler()
+    startSystemStatsSampler()
     release()
     await vi.advanceTimersByTimeAsync(0)
     expect(proc.readdir.mock.calls.length - first).toBe(1)
