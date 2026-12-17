@@ -2,7 +2,7 @@
 // Per-token Sync API — stores user-level and project-level files for sessions
 // ============================================================================
 
-import { tokenHash } from '../../shared/sync-namespace'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { Hono } from 'hono'
 import crypto from 'crypto'
 import fs from 'fs'

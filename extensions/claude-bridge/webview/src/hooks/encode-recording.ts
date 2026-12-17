@@ -1,4 +1,4 @@
-import { MAX_VOICE_BYTES, VOICE_RATE, WAV_HEADER_BYTES } from '../../../extension/src/shared/voice'
+import { MAX_VOICE_BYTES, VOICE_RATE, WAV_HEADER_BYTES } from '@kamin/bridge-contracts/voice'
 import { encodeBase64 } from '../utils/base64'
 
 /** Decode directly at the wire rate. Only a multichannel recording or a

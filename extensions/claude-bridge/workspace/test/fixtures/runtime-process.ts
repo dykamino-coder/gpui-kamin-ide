@@ -1,6 +1,6 @@
 import { fixtureTemp } from './temp-env.js'
 import { homeEnvironment } from '../../../packages/test-support/home-env.mjs'
-import { endProcessTreeSync } from '../../../server/src/shared/process-tree.js'
+import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'

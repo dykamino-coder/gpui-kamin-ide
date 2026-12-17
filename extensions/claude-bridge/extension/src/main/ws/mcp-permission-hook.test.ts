@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cancelMcpCall, handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
-import { PermissionManager } from '../mcp/permission-manager'
+import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
 
 const execute = vi.hoisted(() => vi.fn(async () => ({ content: [] })))
-vi.mock('../mcp/executor', () => ({ executeTool: execute }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: execute }))
 afterEach(() => {
   vi.clearAllMocks()
   vi.useRealTimers()

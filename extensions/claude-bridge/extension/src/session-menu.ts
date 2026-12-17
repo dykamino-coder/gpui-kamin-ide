@@ -1,7 +1,7 @@
 import * as kaminide from 'kaminide'
 import { spawn } from 'node:child_process'
 import { isAbsolute, join } from 'node:path'
-import type { SessionMenuResult } from '../../webview/shared/session-menu'
+import type { SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 
 // Resolve only the host-owned project. No command or path comes from the page.
 export async function sessionMenu(id: string, action: unknown): Promise<SessionMenuResult> {

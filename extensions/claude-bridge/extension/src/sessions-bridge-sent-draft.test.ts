@@ -53,7 +53,7 @@ vi.mock('kaminide', () => {
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { removeListener: vi.fn(), on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
 }))
-vi.mock('./main/ws/kaminide-tab', () => ({
+vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     constructor(private config: { engine?: string }) {}
     connect = vi.fn()
@@ -68,12 +68,12 @@ vi.mock('./main/ws/kaminide-tab', () => ({
     replayJsonlToRenderer = vi.fn()
   },
 }))
-vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
-import { TabManager } from './main/tab-manager'
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
+import { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
-import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
-import { NativeSubmissions } from './main/native-submissions'
-import { acceptSent, bindSentDrafts } from './main/sent-draft'
+import { registerDraftsIPC, type NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
+import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
+import { acceptSent, bindSentDrafts } from '@kamin/bridge-host/main/sent-draft'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 let dir: string

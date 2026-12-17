@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises'
 // application) instead of leaving them to `packages: 'external'`. A contracts
 // name resolves only through an entry that package exports.
 const contracts = JSON.parse(fs.readFileSync('../packages/contracts/package.json', 'utf8')).exports
+const host = JSON.parse(fs.readFileSync('../packages/host/package.json', 'utf8')).exports
 const bridgePackages = {
   name: 'bridge-packages',
   setup(builder) {
@@ -16,6 +17,11 @@ const bridgePackages = {
       const entry = contracts['.' + args.path.slice('@kamin/bridge-contracts'.length)]
       if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-contracts` }] }
       return { path: path.resolve('../packages/contracts', entry) }
+    })
+    builder.onResolve({ filter: /^@kamin\/bridge-host\// }, (args) => {
+      const entry = host['.' + args.path.slice('@kamin/bridge-host'.length)]
+      if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-host` }] }
+      return { path: path.resolve('../packages/host', entry) }
     })
     builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
       path: path.resolve("../packages/submission-contract/navigation.ts"),
@@ -66,7 +72,7 @@ const result = await build({
   packages: 'external',
   alias: {
     vscode: path.resolve('src/environment.ts'),
-    '@kaminide/host-compat': path.resolve('../extension/src/shim/host-compat.ts'),
+    '@kaminide/host-compat': path.resolve('../packages/host/shim/host-compat.ts'),
   },
   plugins: [sharedComposition, bridgePackages],
   logOverride: { 'import-is-undefined': 'error' },

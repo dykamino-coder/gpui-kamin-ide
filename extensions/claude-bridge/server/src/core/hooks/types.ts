@@ -1,4 +1,4 @@
-import type { HookProcessResult } from '../../shared/hook-process'
+import type { HookProcessResult } from '@kamin/bridge-host/hook-process'
 import type { HookEvent } from '../../shared/hook-events'
 
 export {

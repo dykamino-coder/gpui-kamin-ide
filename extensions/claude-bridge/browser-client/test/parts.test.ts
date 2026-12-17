@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_PARTS, PART_CHARS, partsOf, postsFor } from '../src/message-parts'
+import { MAX_PARTS, PART_CHARS, partsOf, postsFor } from '@kamin/bridge-contracts/message-parts'
 import { joinParts } from '../src/parts'
 import { MAX_BUFFER } from '../src/socket-limits'
 

@@ -2,10 +2,10 @@ import fs from 'fs'
 import path from 'path'
 import { createHash } from 'crypto'
 import type { KaminSession } from 'kaminide'
-import type { TabManager } from './main/tab-manager'
-import { hostGeneration } from './main/host-generation'
-import { openSessionRecord, sessionChoice } from './session-record'
-import type { ConnectionConfig, TabInfo } from './shared/types'
+import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
+import { hostGeneration } from '@kamin/bridge-host/main/host-generation'
+import { openSessionRecord, sessionChoice } from '@kamin/bridge-client/host/session-record'
+import type { ConnectionConfig, TabInfo } from '@kamin/bridge-host/shared/types'
 
 type RestoredTab = Pick<
   TabInfo,

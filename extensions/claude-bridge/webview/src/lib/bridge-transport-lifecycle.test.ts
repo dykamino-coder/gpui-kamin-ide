@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createBridgeTransport } from '../../../browser-client/src/transport'
-import { MAX_PENDING_INVOKES } from '../../../browser-client/src/invoke-policy'
+import { MAX_PENDING_INVOKES } from '@kamin/bridge-contracts/invoke-policy'
 
 afterEach(() => vi.useRealTimers())
 it.each([-3_600_000, 3_600_000])('keeps the machine budget across a wall-clock jump of %s ms and human waiting', async jump => {
