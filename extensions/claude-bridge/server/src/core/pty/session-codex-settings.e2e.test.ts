@@ -2,13 +2,19 @@ import { state, port, createChat, say } from './session-codex-fixture.test-suppo
 import { Client, text } from '../../../test-support/session-client'
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFailed, vi } from 'vitest'
 
 describe('codex chat over the Bridge session WebSocket', () => {
   it.each([false, true])(
     'shows /status before the first Codex turn with rounded mtimes (sibling=%s)',
     async (sibling) => {
+      let stage = 'opening WebSocket'
+      let diagnosticClient: Client | undefined
+      onTestFailed(() =>
+        console.error('Codex status scenario failed:', { sibling, stage, frames: diagnosticClient?.types() }),
+      )
       const client = await Client.open(port)
+      diagnosticClient = client
       // Some filesystems round mtimes to before the WS admission. Preserve that
       // timestamp on the immediate local status record, without another turn.
       const realAppend = fs.appendFileSync
@@ -17,7 +23,9 @@ describe('codex chat over the Bridge session WebSocket', () => {
         if (typeof file === 'string' && String(data).includes('ChatGPT status ·')) fs.utimesSync(file, 1, 1)
       })
       try {
+        stage = 'creating chat'
         const created = await createChat(client, { engine: 'codex' })
+        stage = 'loading session'
         const { getSession } = await import('./session-core')
         const active = getSession(created.sessionId)!
         if (sibling) {
@@ -40,7 +48,9 @@ describe('codex chat over the Bridge session WebSocket', () => {
             .split('\n')
             .filter((line) => line.includes('"method":"turn/start"')).length
         const before = starts()
+        stage = 'waiting for status receipt'
         expect(await say(client, '/status', 'status-command')).toMatchObject({ state: 'read' })
+        stage = 'waiting for status transcript entry'
         await client.entry(
           (e) => e.type === 'system' && String(e.content).includes('model: gpt-fake · next-turn effort: medium'),
         )
@@ -51,13 +61,17 @@ describe('codex chat over the Bridge session WebSocket', () => {
         expect(receipt!.localResponse).toContain('model: gpt-fake · next-turn effort: medium')
         const statusTranscript = active.jsonlWatcher!.getFilePath()
         expect(statusTranscript).toBeTruthy()
+        stage = 'waiting for ordinary text receipt'
         await say(client, 'describe /status', 'ordinary-text')
+        stage = 'waiting for ordinary text transcript entry'
         await client.entry((e) => text(e).startsWith('echo: describe /status'))
+        stage = 'sweeping compaction scanner'
         const { compactionScanner } = await import('./compaction-scanner')
         await compactionScanner.sweep()
         expect(active.jsonlWatcher!.getFilePath()).toBe(statusTranscript)
         expect(client.entries().some((entry) => entry.uuid === 'other-thread')).toBe(false)
         expect(starts()).toBe(before + 1)
+        stage = 'finished'
       } finally {
         append.mockRestore()
         client.send({ type: 'session:end' })

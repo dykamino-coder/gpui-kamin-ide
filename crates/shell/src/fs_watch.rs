@@ -3,8 +3,8 @@
 //! root + раскрытых) + FilesChanged(пути) — reload чистых открытых табов.
 //! Смена воркспейса пересоздаёт watcher (старый дропается).
 
-use crate::host::events::EdEvent;
-use crate::host::events::TreeEvent;
+use crate::events::EdEvent;
+use crate::events::TreeEvent;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;

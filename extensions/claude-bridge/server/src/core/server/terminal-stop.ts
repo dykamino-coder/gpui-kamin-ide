@@ -1,5 +1,8 @@
 import type { IPty } from 'node-pty'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal-stop')
 
 export const TERMINAL_STOP_GRACE_MS = 5000
 

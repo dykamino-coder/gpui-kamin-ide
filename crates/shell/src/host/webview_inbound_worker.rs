@@ -140,7 +140,7 @@ fn send(address: &Address, entry: &mut Entry, generation: u64, client: &kamin_ws
         .take(count)
         .map(|job| {
             let msg = job.value.get("msg").cloned().unwrap_or(Value::Null);
-            crate::ui::chat_webview::inbound_activity(&address.0, &job.id, &msg);
+            crate::host::webview_documents::inbound_activity(&address.0, &job.id, &msg);
             msg
         })
         .collect();

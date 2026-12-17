@@ -3,7 +3,7 @@
 //! symbol-keyword), справа — бренд-пилюля «KaminIDE {version}» accent-primary.
 //! Contributed-items + encoding/EOL (editor-scoped) — на фазе редактора/VSIX.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 pub use crate::ui::status::contrib::ContribItem;
 use crate::ui::status::item::{CIRCLE_FILLED, CIRCLE_SLASH, SYMBOL_KEYWORD, WARNING, item};
 

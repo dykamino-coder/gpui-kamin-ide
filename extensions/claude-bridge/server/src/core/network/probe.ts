@@ -7,7 +7,9 @@ import { performance } from 'node:perf_hooks'
 import type { NetworkEndpoint, NetworkResult, NetworkStage } from '../../shared/network-check'
 import { effectiveProxy, type NetworkTransport } from './transport'
 import { serviceAnswered, serviceReason, serviceResponse, type ServiceResponse } from './response'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.network.probe')
 export function sanitizeNetworkError(text: string, proxy?: string): string {
   let clean = text
     .replace(/\b(?:https?|socks5h?):\/\/[^\s<>"']+/gi, (raw) => {
@@ -37,7 +39,6 @@ export function sanitizeNetworkError(text: string, proxy?: string): string {
   }
   return clean.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 600)
 }
-
 function aborted(signal: AbortSignal): never {
   throw signal.reason instanceof Error ? signal.reason : new Error('Network check cancelled')
 }
@@ -62,7 +63,6 @@ function connected(socket: net.Socket, event: 'connect' | 'secureConnect'): Prom
     socket.once(event, done).once('error', fail)
   })
 }
-
 function responseHead(
   socket: net.Socket,
   request: string,

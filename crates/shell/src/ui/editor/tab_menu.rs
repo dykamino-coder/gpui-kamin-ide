@@ -1,7 +1,7 @@
 //! Контекст-меню таба редактора.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};

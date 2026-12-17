@@ -79,7 +79,7 @@ pub fn ensure_html_view(view_id: &str) {
     // Грузим НЕ `data:`-ссылкой: страницы моста бывают в мегабайты, а ссылка
     // раздувает их и ломает относительные пути. HTML отдаёт наш обработчик
     // схемы по адресу `kamin.localhost/<id>` (`web/scheme.rs`).
-    let url = crate::ui::chat_webview::view_url(id);
+    let url = crate::host::webview_documents::view_url(id);
     if !browsers::exists(id) {
         // Поднимаем СРАЗУ в последнем известном размере вью и с текущим
         // scale: жёсткие 800×600@1.0 гарантировали, что первые кадры придут

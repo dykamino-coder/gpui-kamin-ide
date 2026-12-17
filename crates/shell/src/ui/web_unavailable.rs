@@ -12,7 +12,7 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::web::{Outcome, Unavailable};
 

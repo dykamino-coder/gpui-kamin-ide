@@ -1,9 +1,8 @@
-import { replaySubmissionReceipts } from './submission-receipts'
+import { replayReattachedSession } from './session-reattach-replay'
 // ============================================================================
 // Session manager core — places, registers and tears down agent sessions.
 // Each engine's driver starts its own (engine-driver.ts, engine-drivers.ts).
 // ============================================================================
-
 import { startMcpTaskDelivery } from './mcp-tasks'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
@@ -61,7 +60,6 @@ import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
 import {
   sendToClient,
   publishSessionTitle,
-  resendSessionTitle,
   writeInputToSession,
   submitTextToSession,
   resizeSessionTerminal,
@@ -74,7 +72,6 @@ import { carrySessionTitle, recallConversationTitle } from './session-title'
 import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession } from '../hooks/registry'
 import { cancelSessionLocalExecs } from '../hooks/dispatcher'
-import { resendImageProgress } from './image-progress'
 import { forgetEffortChange } from './effort-note'
 import { forgetInstructionsUpdate } from './instruction-note'
 import { forgetUserStatusLine } from './user-statusline'
@@ -84,12 +81,7 @@ import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } 
 import { forgetModelSelection, rememberModelSelection } from './model-selection'
 import { forgetEffortSelection, rememberEffortSelection } from './effort-selection'
 import { findOrRecreateSettingsDir, xbasename, resolveNewestInChain } from './session-resume-helpers'
-import {
-  sendMcpCall as sendMcpCallToSession,
-  rejectAllPending,
-  rejectPendingForSession,
-  resendUndeliveredMcpCalls,
-} from './session-mcp-call'
+import { sendMcpCall as sendMcpCallToSession, rejectAllPending, rejectPendingForSession } from './session-mcp-call'
 import { SessionAdmission } from './session-admission'
 import { isDisposableUnattached } from './session-disposable'
 import { RestartFailedError } from './session-restart-error'
@@ -113,15 +105,15 @@ import {
   keepSessionHooks,
   forgetSessionHooks,
 } from '../hooks/session-end'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
 export { handleMcpResponse, handleMcpDenied } from './session-mcp-call'
-
 // Re-export `sendToClient` for other modules in this package that pulled it
 // from session-manager historically.
 export { sendToClient }
-
 // ---------------------------------------------------------------------------
 // State (shared across this package)
 // ---------------------------------------------------------------------------
@@ -521,26 +513,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   session.outputDebounce?.reset()
   session.detachedAt = null
   session.ws = ws
-  sessionCliControl(session)?.replay()
-  session.agentInput?.replay?.()
-  replaySubmissionReceipts(session)
-  session.lastActivityAt = new Date()
-  notifySessionAttachmentChanged(session)
-  engineDriver(engineOrLegacy(session.engine)).reattached?.(session, 'bound')
-  resendSessionTitle(session)
-  resendImageProgress(session)
-
-  for (const [requestId, pe] of session.pendingElicitations) {
-    sendToClient(ws, {
-      type: 'elicitation:request',
-      requestId,
-      toolName: pe.toolName,
-      message: pe.message,
-      requestedSchema: pe.requestedSchema,
-      ...(pe.permission ? { permission: pe.permission } : {}),
-    })
-  }
-  resendUndeliveredMcpCalls(session)
+  replayReattachedSession(session)
 
   // Instant console restore: replay the buffered raw PTY output so the new
   // client's xterm reconstructs the CURRENT screen immediately (it parses the
@@ -799,6 +772,7 @@ function finalizeTeardownFor(
     cleanupSession(sessionId)
     eventBus.emit('session:destroyed', {
       sessionId,
+      parentSessionId: session.parentSessionId,
       tokenId: session.tokenId,
       userName: session.userName,
       exitCode,

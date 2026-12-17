@@ -1,7 +1,7 @@
 //! Sidecar, WS и ре-резолв вебвью.
 
-use crate::host::events::CzEvent;
-pub use crate::host::events::ShellEvent;
+use crate::events::CzEvent;
+pub use crate::events::ShellEvent;
 use crate::host::paths::{data_dirs, dev_repo};
 use crate::host::{deferred, rebind, status::request_status};
 use crate::host_link::{EVENT_TX, client_slot, t0};

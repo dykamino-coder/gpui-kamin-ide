@@ -23,7 +23,7 @@ impl RootView {
                 self.term.spawn_pending = self
                     .tx
                     .try_send(crate::host_link::ShellEvent::Term(
-                        crate::host::events::TermEvent::TermEnsureShell,
+                        crate::events::TermEvent::TermEnsureShell,
                     ))
                     .is_ok();
             }

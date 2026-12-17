@@ -1,7 +1,7 @@
 //! Узлы contributed-дерева: отступ, иконка, чекбокс, строка-заглушка.
 
 use crate::colors::rgba;
-use crate::host::events::TreeEvent;
+use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::contributed_tree::BASE_INDENT_PX;
 use crate::ui::contributed_tree::CIRCLE_OUTLINE;

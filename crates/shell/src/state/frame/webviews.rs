@@ -10,7 +10,7 @@ impl RootView {
             if !crate::host::webview_owner::active(&id) {
                 continue;
             }
-            crate::ui::chat_webview::stage_html(&id, html);
+            crate::host::webview_documents::stage_html(&id, html);
             let id = crate::host::webview_owner::view_id(&id);
             if self.cz.customize_contrib.as_deref() == Some(id.as_str()) {
                 self.cz.cz_nav_done = Some(id);

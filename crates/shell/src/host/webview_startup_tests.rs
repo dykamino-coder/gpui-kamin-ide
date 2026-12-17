@@ -146,7 +146,7 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
     let disconnected = smol::block_on(smol::future::or(
         async {
             while let Ok(event) = rx.recv().await {
-                if matches!(event, super::events::ShellEvent::WsDisconnected) {
+                if matches!(event, crate::events::ShellEvent::WsDisconnected) {
                     return true;
                 }
             }

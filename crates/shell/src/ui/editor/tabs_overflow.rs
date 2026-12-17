@@ -1,7 +1,7 @@
 //! Кнопка «N ▾» и поповер скрытых табов редактора.
 
 use crate::colors::rgba;
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::editor::tab_name::base_name;
 use gpui::prelude::*;

@@ -48,8 +48,10 @@ import {
   rawWindowFilter,
   widenWindows,
 } from './rollup-window'
-export { markProxyDirtySql, markRowsDirtySql } from './rollup-window'
+import { registeredTimers } from '../../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.rollup')
+export { markProxyDirtySql, markRowsDirtySql } from './rollup-window'
 /** Bump to rebuild the rollup when its definition changes. */
 export const ROLLUP_VERSION = '6'
 /** Sessions per drain transaction (one write turn; ~5 s for 256 sessions on a 10 GB
@@ -59,7 +61,6 @@ const DRAIN_BATCH = 256
 const RAW_GROUP = DRAIN_BATCH
 /** g value for "no earlier active hour within a day's reach" (> any day length). */
 export const NO_RECENT_HOUR = 26
-
 let engineColumn = false
 let built = false
 let revision = 0
@@ -67,7 +68,6 @@ const bootNonce = Date.now().toString(36)
 let drainTimer: ReturnType<typeof setTimeout> | null = null
 let draining: Promise<void> | null = null
 let building: Promise<void> | null = null
-
 /** Monotonic data revision for cache keys and client polling. */
 export function rollupRevision(): string {
   return `${bootNonce}.${revision}`

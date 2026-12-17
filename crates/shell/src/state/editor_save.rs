@@ -1,7 +1,7 @@
 //! Сохранение файла редактора и персист открытых файлов.
 
+use crate::events::TreeEvent;
 use crate::file_names::basename_of;
-use crate::host::events::TreeEvent;
 use crate::host_link::ShellEvent;
 use crate::state::fs_ops::restore_from_trash;
 use crate::state::model::RootView;

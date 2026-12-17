@@ -59,7 +59,9 @@ import { legacyServiceUsage } from '../../shared/legacy-usage'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 import { sweepCache, type JsonlFileInfo } from './sweep-cache'
 import { projectsDir } from '../conversation/native-paths'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.jsonl-sweeper')
 const PROJECTS_DIR = projectsDir()
 // One write transaction never exceeds this many rows; a checkpoint also
 // commits the durable byte cursor after this many source bytes.
@@ -71,7 +73,6 @@ const SWEEP_BATCH_BYTES = 8 * 1024 * 1024
 export const SWEEP_SLICE_BYTES = SWEEP_BATCH_BYTES
 const SWEEP_PAUSE_MS = 100
 const PROJECTION_VERSION = 4
-
 interface UsageBlock {
   input_tokens?: number
   output_tokens?: number
@@ -79,7 +80,6 @@ interface UsageBlock {
   cache_creation_input_tokens?: number
   cache_creation?: { ephemeral_1h_input_tokens?: number }
 }
-
 /** All time-grouping (heatmap, peakHour, streaks, daily timeseries) is
  *  done on the client in the user's local timezone — we only validate
  *  the timestamp here and store it as-is (UTC ISO from CLI). The legacy

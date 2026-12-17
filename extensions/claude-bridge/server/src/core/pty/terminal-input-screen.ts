@@ -1,106 +1,44 @@
 import headless from '@xterm/headless'
-import { terminalFrame } from './terminal-frame'
+import { parseInputRegions, type TerminalInputGrammar } from './terminal-input-regions'
+import { type ChunkStats, chunkStats } from './chunk-stats'
+
+export { parseInputRegions, type TerminalInputGrammar }
+
+export { type InputSurface } from './input-surface-owner'
+import { InputSurfaceOwner } from './input-surface-owner'
+import { TerminalScreenRows } from './terminal-screen-rows'
+import { TerminalRowDamage } from './terminal-row-damage'
 import type { TerminalCursor } from './terminal-frame'
+import { runtimeCounter } from '../utils/runtime-counters'
 
-export interface TerminalInputGrammar {
-  prompt: RegExp
-  footer: (lines: readonly string[]) => 'composer' | 'busy' | 'panel' | undefined
-  panel?: (lines: readonly string[]) => { top: number; bottom: number } | undefined
-  clippedComposer?: boolean
-  editsInPlace?: boolean // Only the edited rows repaint, without refreshing the frame.
-  /** The editor's upper rule may carry a title ("──── name ─"). */
-  titledRule?: boolean
-}
+let models = 0
+runtimeCounter('terminalModels', () => models)
 
-export interface InputSurface {
-  kind: 'unknown' | 'composer' | 'busy' | 'panel'
-  revision: number
-  panel: number
-  returned: number
-  draft?: string
-  complete?: boolean
-}
-
-/** Anchor at the bottom service area first. Neither history nor editor text
- * can terminate the editor by looking like a rule or a native control. The
- * cursor anchors its upper edge when it is inside the editor; some drivers
- * also leave the cursor in their service area. */
-export function parseInputRegions(lines: readonly string[], grammar: TerminalInputGrammar, cursor?: TerminalCursor) {
-  const border = (line: string) => /^\s*─{4,}\s*$/.test(line)
-  let end = lines.length - 1
-  while (end >= 0 && !lines[end]!.trim()) end--
-  for (let bottom = end; bottom > 0; bottom--) {
-    if (!border(lines[bottom]!)) continue
-    const footer = lines.slice(bottom + 1)
-    const kind = grammar.footer(footer)
-    if (!kind) continue
-    const lower = lines[bottom]!.trimEnd()
-    const upper = (line: string) =>
-      (border(line) && line.trimEnd() === lower) ||
-      // The name the editor is titled with sits in its upper rule, which keeps
-      // the lower rule's place and width.
-      (!!grammar.titledRule &&
-        /^\s*─{4,} \S.* ─+$/.test(line.trimEnd()) &&
-        line.trimEnd().length === lower.length &&
-        line.length - line.trimStart().length === lower.length - lower.trimStart().length)
-    const candidates = lines.flatMap((line, row) =>
-      row > 0 && row < bottom && grammar.prompt.test(line) && upper(lines[row - 1]!) ? [row] : [],
-    )
-    const anchored = cursor && cursor.row < bottom ? candidates.filter((row) => row <= cursor.row) : candidates
-    const row = (anchored.length ? anchored : candidates).at(-1)
-    if (row === undefined) continue
-    return {
-      kind,
-      top: row - 1,
-      bottom,
-      footerRows: footer.flatMap((line, i) => (line.trim() ? [bottom + 1 + i] : [])),
-      draft: lines.slice(row, bottom).join('\n').replace(grammar.prompt, '').trim(),
-    }
-  }
-  const panel = grammar.panel?.(lines)
-  if (panel) return { ...panel, kind: 'panel' as const, footerRows: [panel.bottom], draft: '' }
-  // A clipped editor has no lower service area. Only a cursor inside its
-  // visible body can anchor it; history alone cannot establish one.
-  if (grammar.clippedComposer && cursor && end === lines.length - 1) {
-    for (let row = Math.min(cursor.row, end); row > 0; row--) {
-      if (!grammar.prompt.test(lines[row]!) || !border(lines[row - 1]!)) continue
-      if (lines.slice(row + 1).some(border)) continue
-      return {
-        kind: 'composer' as const,
-        top: row - 1,
-        bottom: end,
-        footerRows: [],
-        draft: lines
-          .slice(row, end + 1)
-          .join('\n')
-          .replace(grammar.prompt, '')
-          .trim(),
-      }
-    }
-  }
-  return undefined
-}
-
-/** Partial frames cannot close a panel. Wait for a stable replacement. */
-const PANEL_GONE_SETTLE_MS = 150
-
-export class TerminalInputScreen {
+export class TerminalInputScreen extends InputSurfaceOwner {
+  private disposed = false
   private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
-  private facts: InputSurface = { kind: 'unknown', revision: 0, panel: 0, returned: 0 }
-  private listeners = new Set<(facts: InputSurface) => void>()
-  private painted = new Set<number>()
-  private erased = new Set<number>()
-  private previous: readonly string[] = []
-  private outputRevision = 0
-  private owner: InputSurface['kind'] = 'unknown'
-  private confirmed: { top: number; bottom: number; footerRows: number[] } | undefined
-  private synchronizing = false
-  private panelGone: ReturnType<typeof setTimeout> | undefined
+  private rows = new TerminalScreenRows(this.terminal, () => {
+    this.painted.clear()
+    this.erased.clear()
+    this.confirmed = undefined
+  })
+  readonly changedRows = new TerminalRowDamage(
+    () => this.rows.origin,
+    () => this.terminal.rows,
+  )
+  /** Consumers of each parsed chunk; none means no work beyond the input surface. */
+  private writes = new Set<(data: string) => void>()
 
-  constructor(private readonly grammar: TerminalInputGrammar) {
+  constructor(
+    grammar: TerminalInputGrammar,
+    readonly stats: ChunkStats = chunkStats(),
+  ) {
+    super(grammar)
+    models++
+    this.previous = this.rows.text.values
     // Observe erasure without consuming the sequence: xterm still renders it.
     this.terminal.parser.registerCsiHandler({ final: 'J' }, (params) => {
-      const cursor = terminalFrame(this.terminal).cursor.row
+      const cursor = this.cursorRow()
       const mode = params[0] ?? 0
       if (mode === 2 || mode === 3) this.observe()
       const start = mode === 0 ? cursor : 0
@@ -109,7 +47,7 @@ export class TerminalInputScreen {
       return false
     })
     this.terminal.parser.registerCsiHandler({ final: 'K' }, () => {
-      this.erased.add(terminalFrame(this.terminal).cursor.row)
+      this.erased.add(this.cursorRow())
       return false
     })
     for (const final of ['h', 'l']) {
@@ -127,7 +65,9 @@ export class TerminalInputScreen {
     this.terminal.buffer.onBufferChange(() => {
       this.painted.clear()
       this.erased.clear()
-      this.previous = terminalFrame(this.terminal).lines
+      this.rows.invalidate()
+      this.stats.screenRows += this.rows.read(this.previous, this.changedRows)
+      this.changedRows.clear()
       this.confirmed = undefined
       this.publish({ ...this.facts, complete: false })
       // Fullscreen editors and panels can both use either buffer. A buffer
@@ -135,37 +75,11 @@ export class TerminalInputScreen {
     })
   }
 
-  get current(): InputSurface {
-    return this.facts
-  }
-
-  /** A paste can hide the footer. Inspect only the previously confirmed
-   * single-line editor, without granting ownership to a partial frame. */
-  get pasteRow(): string | undefined {
-    const box = this.confirmed
-    if (!box || this.synchronizing || this.owner === 'panel' || box.bottom !== box.top + 2) return
-    const rule = this.previous[box.top]
-    const row = this.previous[box.top + 1]
-    if (!rule || !/^\s*─{4,}\s*$/.test(rule) || rule !== this.previous[box.bottom]) return
-    if (row && this.grammar.prompt.test(row)) return row.replace(this.grammar.prompt, '').trim()
-  }
-
-  get lines(): readonly string[] {
-    return this.previous
-  }
-
-  subscribe(listener: (facts: InputSurface) => void): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
-  }
-
-  private publish(facts: InputSurface): void {
-    this.facts = facts
-    for (const listener of this.listeners) listener(facts)
-  }
-
   resize(cols: number, rows: number): void {
-    if (cols !== this.terminal.cols || rows !== this.terminal.rows) this.terminal.resize(cols, rows)
+    if (cols !== this.terminal.cols || rows !== this.terminal.rows) {
+      this.terminal.resize(cols, rows)
+      this.rows.invalidate()
+    }
   }
 
   flush(callback: () => void): void {
@@ -173,121 +87,65 @@ export class TerminalInputScreen {
   }
 
   output(data: string): void {
-    this.terminal.write(data, () => this.observe())
+    this.terminal.write(data, () => {
+      const sample = (this.stats.chunks++ & 63) === 0
+      const start = sample ? performance.now() : 0
+      this.observe()
+      if (this.writes.size) for (const listener of this.writes) listener(data)
+      this.changedRows.clear()
+      if (sample) {
+        this.stats.screenSamples++
+        this.stats.handlingMs += performance.now() - start
+      }
+    })
+  }
+
+  /** Each chunk once parsed, with `lines`/`cursor` already describing it. */
+  onWrite(listener: (data: string) => void): () => void {
+    this.writes.add(listener)
+    return () => this.writes.delete(listener)
+  }
+
+  get cursor(): TerminalCursor {
+    return this.cursorAt
+  }
+
+  get scrollOrigin(): number {
+    return this.rows.origin
+  }
+
+  /** Whether a visible row continues the line above it (soft wrap). */
+  wrapped(row: number): boolean {
+    return this.rows.isWrapped(row)
+  }
+
+  logicalRow(row: number): string {
+    return this.wrapped(row + 1) ? (this.rows.raw[row] ?? '') : (this.previous[row] ?? '')
+  }
+
+  private cursorRow(): number {
+    const buffer = this.terminal.buffer.active
+    return buffer.baseY + buffer.cursorY - buffer.viewportY
   }
 
   private observe(): void {
     this.outputRevision++
-    const { lines } = terminalFrame(this.terminal)
-    lines.forEach((line, row) => {
-      if (line !== this.previous[row] || this.erased.has(row)) this.painted.add(row)
-    })
+    this.stats.screenRows += this.rows.read(this.previous, this.changedRows)
+    for (const row of this.changedRows) this.painted.add(row)
+    for (const row of this.erased) this.painted.add(row)
     this.erased.clear()
-    this.previous = lines
+    const buffer = this.terminal.buffer.active
+    this.cursorAt = { row: this.cursorRow(), column: buffer.cursorX }
     this.refresh()
   }
 
-  refresh(): void {
-    if (!this.painted.size) return
-    const frame = terminalFrame(this.terminal)
-    const regions = parseInputRegions(frame.lines, this.grammar, frame.cursor)
-    const confirmed = this.confirmed
-    if (
-      regions &&
-      confirmed &&
-      regions.kind === this.facts.kind &&
-      regions.top === confirmed.top &&
-      regions.bottom === confirmed.bottom &&
-      regions.footerRows.join() === confirmed.footerRows.join() &&
-      [...this.painted].every((row) => row < regions.top || row > Math.max(regions.bottom, ...regions.footerRows))
-    ) {
-      // Conversation output outside the input region is not an input redraw.
-      this.painted.clear()
-      return
-    }
-    if (!regions) {
-      // A panel owns input only while it is on screen: once every row it held
-      // has been painted over in finished frames, it is gone even when what
-      // replaced it is nothing this grammar knows. Holding the owner then kept
-      // a chat's messages waiting for a picker nobody could see or close.
-      // A frame between two paints of the same panel looks the same, so the
-      // panel counts as gone only if it stays gone for a moment.
-      if (this.owner === 'panel' && confirmed && !this.synchronizing && !this.panelGone) {
-        let gone = true
-        for (let row = confirmed.top; row <= confirmed.bottom && gone; row++) gone = this.painted.has(row)
-        if (gone) this.panelGone = setTimeout(() => this.settlePanelGone(), PANEL_GONE_SETTLE_MS)
-      }
-      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
-      return
-    }
-    this.cancelPanelGone()
-    if (
-      confirmed &&
-      this.grammar.editsInPlace &&
-      !this.synchronizing &&
-      regions.kind === this.owner &&
-      (regions.kind === 'composer' || regions.kind === 'busy') &&
-      regions.top === confirmed.top &&
-      regions.bottom === confirmed.bottom &&
-      regions.footerRows.join() === confirmed.footerRows.join() &&
-      !this.painted.has(regions.top) &&
-      !this.painted.has(regions.bottom)
-    ) {
-      // Only an edit inside an unchanged, confirmed frame can update a draft.
-      this.publish({
-        kind: regions.kind,
-        revision: this.outputRevision,
-        panel: this.facts.panel,
-        returned: this.facts.returned,
-        draft: regions.draft,
-        complete: true,
-      })
-      this.painted.clear()
-      return
-    }
-    const complete = Array.from(
-      { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
-      (_, i) => regions.top + i,
-    ).every((row) => this.painted.has(row))
-    if (!complete) {
-      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
-      return
-    }
-    const wasPanel = this.owner === 'panel'
-    const panel = regions.kind === 'panel' && !wasPanel ? this.facts.panel + 1 : this.facts.panel
-    this.owner = regions.kind
-    this.confirmed = regions
-    this.publish({
-      kind: regions.kind,
-      revision: this.outputRevision,
-      panel,
-      returned: this.facts.returned + (regions.kind === 'composer' && wasPanel ? 1 : 0),
-      draft: regions.draft,
-      complete: true,
-    })
-    // A new owner must prove its own return. Retained rows from before it do
-    // not count, including rows with identical text repainted using EL/ED.
-    this.painted.clear()
-  }
-
-  private settlePanelGone(): void {
-    this.panelGone = undefined
-    if (this.owner !== 'panel' || this.synchronizing) return
-    const frame = terminalFrame(this.terminal)
-    if (parseInputRegions(frame.lines, this.grammar, frame.cursor)) return
-    this.owner = 'unknown'
-    this.confirmed = undefined
-    this.publish({ ...this.facts, kind: 'unknown', complete: false })
-  }
-
-  private cancelPanelGone(): void {
-    if (this.panelGone) clearTimeout(this.panelGone)
-    this.panelGone = undefined
-  }
-
-  dispose(): void {
-    this.cancelPanelGone()
-    this.listeners.clear()
+  override dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    models--
+    super.dispose()
+    this.writes.clear()
+    this.rows.dispose()
     this.terminal.dispose()
   }
 }

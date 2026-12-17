@@ -10,11 +10,6 @@ mod subclass;
 mod tool_menu;
 mod tool_submenu;
 
-/// Тень дропдаунов (--shadow-dropdown); слой живёт в главном окне, где
-/// альфа есть всегда.
-pub fn dropdown_shadow() -> Vec<gpui::BoxShadow> {
-    crate::ui::shadows::dropdown()
-}
 pub use subclass::{start_native_window_drag, toggle_main_maximize};
 
 use std::sync::atomic::{AtomicIsize, Ordering};

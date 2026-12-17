@@ -17,6 +17,9 @@ import fsp, { type FileHandle } from 'fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { StringDecoder } from 'string_decoder'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { setTimeout } = registeredTimers('core.pty.download-backpressure')
 
 export interface DrainableSocket {
   readonly readyState: number

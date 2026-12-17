@@ -25,6 +25,9 @@
 import { debugLog } from '../logging'
 import { writeInputToSession } from './session-io'
 import type { PtySession } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.live-switch')
 
 /** Levels the CLI's `/effort` accepts (2.1.111+: xhigh, max). */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const

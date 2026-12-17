@@ -108,5 +108,7 @@ export interface McpCallCtx<D extends string = string> {
   permissionManager: McpPermissionPolicy
   denyMcp: (requestId: string, reason: string) => void
   registerCancellation?: (owner: string, id: string, cancel: () => void) => void
+  /** Running command admission, output or removal changed the view. */
+  commandsChanged?: () => void
   tools: McpToolsPort
 }
