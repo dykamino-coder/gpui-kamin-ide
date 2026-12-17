@@ -3,10 +3,7 @@ import { loadCompactLinks, recordCompactLink, followCompactLinks } from './compa
 export { recordCompactLink, followCompactLinks } from './compact-links'
 import { disposePtyWork } from './pty-work'
 import { replayReattachedSession } from './session-reattach-replay'
-// ============================================================================
-// Session manager core — places, registers and tears down agent sessions.
-// Each engine's driver starts its own (engine-driver.ts, engine-drivers.ts).
-// ============================================================================
+// Session manager core registers and tears down sessions started by engine drivers.
 import { startMcpTaskDelivery } from './mcp-tasks'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
@@ -96,8 +93,8 @@ import {
   closeConversationIdentity,
   continueConversationIdentity,
   conversationIdentityStamp,
+  holdConversationIdentity,
 } from './session-conversation-identity'
-import { holdConversationIdentity } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
 import { holdSessionPublication } from './session-publication'

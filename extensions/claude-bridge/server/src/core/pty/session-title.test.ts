@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
-import { computeProjectSlug } from '../conversation/native-paths'
+import { computeProjectSlug, slugDirOf } from '../conversation/native-paths'
 import { publishSessionTitle, resendSessionTitle } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { carrySessionTitle, parseOscSessionTitle } from './session-title'
@@ -57,6 +57,37 @@ afterEach(() => {
 })
 
 describe('session title authority and precedence', () => {
+  it('names a fresh Claude chat when its native file appears after the paged watcher starts', async () => {
+    const settingsDir = tempDir('fresh-claude-title-')
+    const slugDir = slugDirOf(settingsDir)
+    dirs.push(slugDir)
+    fs.mkdirSync(slugDir, { recursive: true })
+    const { session, ws } = makeSession({ settingsDir })
+    attachSessionJsonlWatcher(session, { cwd: '/work', history: { mode: 'paged' } }, Date.now() - 1000, {
+      recordCompactLink: vi.fn(),
+      engine: 'claude',
+    })
+    try {
+      const file = path.join(slugDir, 'fresh-title.jsonl')
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          type: 'user',
+          uuid: 'fresh-u1',
+          sessionId: 'fresh-title',
+          isSidechain: false,
+          message: { role: 'user', content: 'First Claude request' },
+        }) + '\n',
+      )
+      await ws.waitForFrame((m) => m.type === 'session:title' && m.title === 'First Claude request')
+      fs.appendFileSync(file, JSON.stringify({ type: 'ai-title', aiTitle: 'Claude engine title' }) + '\n')
+      await ws.waitForFrame((m) => m.type === 'session:title' && m.title === 'Claude engine title')
+      expect(session.sessionTitle).toBe('Claude engine title')
+    } finally {
+      session.jsonlWatcher?.stop()
+    }
+  })
+
   it('parses Unicode/Cyrillic OSC titles and filters default Claude Code status titles', () => {
     expect(parseOscSessionTitle('✳ список-инструментов-и-сообщения')).toBe('список-инструментов-и-сообщения')
     expect(parseOscSessionTitle('⠂ Fix login bug')).toBe('Fix login bug')

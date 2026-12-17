@@ -6,6 +6,8 @@ import { flushedPristineTranscript } from './claude-permissions'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { continueFrom } from './session-history-preview'
 import { createSession, findSessionByConversation } from './session-manager'
+import { getSessionTitleState } from './session-title'
+import { publishSessionTitle } from './session-io'
 
 /** Enough to respawn a sleeping chat without retaining its stopped session. */
 export type SleepingChat = Pick<
@@ -26,7 +28,7 @@ export type SleepingChat = Pick<
   | 'registeredResources'
   | 'registeredResourceTemplates'
   | 'registeredPrompts'
-> & { history?: SessionConfig['history'] }
+> & { history?: SessionConfig['history']; title?: ReturnType<typeof getSessionTitleState> }
 
 export function sleepingChat(s: PtySession): SleepingChat {
   return {
@@ -47,6 +49,7 @@ export function sleepingChat(s: PtySession): SleepingChat {
     registeredResourceTemplates: s.registeredResourceTemplates,
     registeredPrompts: s.registeredPrompts,
     history: continueFrom(s.jsonlWatcher?.historyEnd?.()), // the woken chat goes on from what the client shows
+    title: getSessionTitleState(s),
   }
 }
 
@@ -101,6 +104,9 @@ export async function wakeConversationSession(
       reuseSettingsDir: old.cliConversationId || launch.pristineClaudeId ? old.settingsDir : undefined,
       conversation: old.conversation,
     })
+    // The cursor skips previously delivered title rows; the bounded cache may
+    // also have evicted this chat, or its CLI may not have named it yet.
+    if (old.title) publishSessionTitle(session, old.title.title, old.title.source)
     return { session, reused: false }
   } catch (error) {
     if (error instanceof ConversationAlreadyOwnedError) return { session: error.session, reused: true }
