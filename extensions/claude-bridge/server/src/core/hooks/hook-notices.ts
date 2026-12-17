@@ -4,6 +4,7 @@
 // UUID is derived from the conversation and the set, so a repeated start with
 // the same set (a switch back and forth, a reconnect) never shows it twice.
 import { createHash, randomUUID } from 'node:crypto'
+import { runtimeCounter } from '../utils/runtime-counters'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
@@ -16,37 +17,11 @@ import type { HookSource, RegisteredHook } from './types'
 
 export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
 
-export interface HookSummaryItem {
-  /** `session-end`: a user SessionEnd hook of the engine that just stopped
-   *  did not finish (not run, no receipt, or failed). */
-  kind: 'hook' | 'component' | 'session-end'
-  /** The hook event; absent for a configuration component. */
-  event?: string
-  source: string
-  reason: string
-  /** For `session-end`: the engine whose instance ended. */
-  engine?: AgentEngineId
-}
-
-interface SessionNotices {
-  engine?: AgentEngineId
-  items: Map<string, HookSummaryItem>
-  timestamp: string
-  /** Single notices: execution failures of hooks Bridge ran itself. */
-  single: Map<string, JsonlEntry>
-  /** UUIDs stored in the conversation log or delivered on this session. */
-  persisted: Set<string>
-  delivered: Set<string>
-  /** Item keys already stored in the conversation log as a summary. */
-  flushed: Set<string>
-  /** An engine switch is in progress: the summary waits for the leaving
-   *  engine's SessionEnd so the switch gets ONE entry, after its marker. */
-  held?: boolean
-  /** The conversation (else session) the summary UUID is derived from. */
-  scope?: string
-}
+import type { HookSummaryItem, SessionNotices } from './hook-notice-types'
+export type { HookSummaryItem } from './hook-notice-types'
 
 const sessions = new Map<string, SessionNotices>()
+runtimeCounter('hookNoticeSessions', () => sessions.size)
 /** The session an engine switch started (its own id) → the notices of the
  *  chat it continues. Without it the joining engine's start set lived apart
  *  from the hold below and was written before the switch marker. */

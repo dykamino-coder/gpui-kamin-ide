@@ -1,0 +1,39 @@
+import type { McpTaskStore, TaskRecord } from './mcp-task-store'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-task-wait')
+
+/** Subscribe before reading: settlement between the read and wait must wake it. */
+export async function waitForTask(
+  store: McpTaskStore,
+  owner: string,
+  taskId: string,
+  graceMs: number,
+  signal?: AbortSignal,
+): Promise<TaskRecord | undefined> {
+  const deadline = Date.now() + graceMs
+  for (;;) {
+    let wake!: () => void
+    const woken = new Promise<void>((resolve) => (wake = resolve))
+    const unsubscribe = store.onSettled(taskId, wake)
+    try {
+      const task = await store.get(owner, taskId)
+      if (!task || task.status !== 'working' || Date.now() >= deadline || signal?.aborted) return task
+      let timer: ReturnType<typeof setTimeout> | undefined
+      signal?.addEventListener('abort', wake, { once: true })
+      try {
+        await Promise.race([
+          woken,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, Math.max(0, deadline - Date.now()))
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', wake)
+      }
+    } finally {
+      unsubscribe()
+    }
+  }
+}

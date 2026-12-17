@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { AntigravityNavigation } from './antigravity-navigation'
+import { RenderedNavigation as AntigravityNavigation } from './testing/rendered-navigation'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { antigravityInputGrammar } from './antigravity-permission-mode'
 vi.mock('./antigravity-catalog', async (original) => ({
@@ -19,7 +19,6 @@ const composer =
   '\x1b[?1049l' +
   paint('Previous reply\n────────────────────\n> \n────────────────────\n? for shortcuts auto · model · low') +
   '\x1b[2A\r\x1b[2C'
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 describe('process-journal navigation lifecycle', () => {
   it.each(['rewind', 'resume'] as const)('%s refuses a selection already owned before Enter', async (kind) => {
     const screen = new TerminalInputScreen(antigravityInputGrammar)
@@ -27,10 +26,10 @@ describe('process-journal navigation lifecycle', () => {
     const nav = new AntigravityNavigation(kind, vi.fn(), finish, vi.fn(), screen)
     try {
       screen.output(kind === 'rewind' ? picker('foreign') : list)
-      await tick()
+      await nav.flush()
       const boundary = { ...screen.current }
       screen.output(composer)
-      await tick()
+      await nav.flush()
       nav.delivered('other', old, undefined, boundary)
       expect(finish).toHaveBeenCalledExactlyOnceWith('other', 'busy', old, old, true)
       expect(nav.occupied).toBe(false)
@@ -45,16 +44,16 @@ describe('process-journal navigation lifecycle', () => {
     const nav = new AntigravityNavigation(kind, vi.fn(), finish, vi.fn(), screen)
     try {
       screen.output(composer)
-      await tick()
+      await nav.flush()
       const boundary = { ...screen.current }
       // Enter reaches the process before the transport's delivery callback.
       screen.output(kind === 'rewind' ? picker('[BUG] (current)') : list)
-      await tick()
+      await nav.flush()
       nav.delivered('owner', old, undefined, boundary)
       expect(finish).not.toHaveBeenCalled()
       expect(nav.occupied).toBe(true)
       screen.output(composer)
-      await tick()
+      await nav.flush()
       nav.poll('quiet', Date.now() + 6000)
       nav.poll('quiet', Date.now() + 7000)
       expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unchanged', old, old, true)
@@ -70,9 +69,9 @@ describe('process-journal navigation lifecycle', () => {
     try {
       nav.delivered('owner', old)
       nav.output(picker())
-      await tick()
+      await nav.flush()
       nav.output('\x1b[?1049l' + paint('────\n> \n────\n? for shortcuts au'))
-      await tick()
+      await nav.flush()
       nav.poll('partial', Date.now() + 600000)
       nav.poll('partial', Date.now() + 600100)
       expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, true)
@@ -87,7 +86,7 @@ describe('process-journal navigation lifecycle', () => {
     try {
       nav.delivered('long', old)
       nav.output(kind === 'rewind' ? picker() : list)
-      await tick()
+      await nav.flush()
       nav.poll('partial', Date.now() + 120010, false)
       nav.poll('partial', Date.now() + 130000, false)
       expect(finish).toHaveBeenCalledExactlyOnceWith('long', 'unconfirmed', old, old, true)
@@ -103,11 +102,11 @@ describe('process-journal navigation lifecycle', () => {
       nav.delivered('fast', old)
       nav.output(kind === 'rewind' ? picker() : list)
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.output(
         paint('Previous reply\n────────────────────\n> \n────────────────────\nesc to cancel auto · model · low'),
       )
-      await tick()
+      await nav.flush()
       nav.confirm({ requestId: 'fast', from: old, to: next })
       nav.poll('complete', Date.now() + 120010)
       nav.poll('complete', Date.now() + 130000)
@@ -128,13 +127,13 @@ describe('process-journal navigation lifecycle', () => {
         ),
       )
       nav.delivered('owner', old)
-      await tick()
+      await nav.flush()
       expect(nav.occupied).toBe(true)
       expect(started).toHaveBeenCalledExactlyOnceWith('owner', old, undefined)
       expect(finish).not.toHaveBeenCalled()
       nav.confirm({ requestId: 'previous', from: old, to: next }) // previous request's late journal
       nav.output((kind === 'rewind' ? picker('[BUG] (current)') : list) + composer)
-      await tick()
+      await nav.flush()
       expect(started).toHaveBeenCalledExactlyOnceWith('owner', old, undefined)
       nav.poll('', Date.now() + 5010)
       expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unchanged', old, old, true)
@@ -151,7 +150,7 @@ describe('process-journal navigation lifecycle', () => {
         nav.delivered('owner', old)
         if (state !== 'unopened') nav.output(picker())
         if (state !== 'open' && state !== 'unopened') nav.output(composer)
-        await tick()
+        await nav.flush()
         if (state === 'root-awaiting-text') nav.rootExited()
         nav.poll('before', Date.now() + 1000, false)
         nav.poll('after', Date.now() + 120010, false)
@@ -159,10 +158,10 @@ describe('process-journal navigation lifecycle', () => {
         expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, state !== 'unopened')
         // A still-visible picker remains foreign to the following request.
         nav.output(composer)
-        await tick()
+        await nav.flush()
         expect(nav.occupied).toBe(false)
         nav.delivered('next', old)
-        await tick()
+        await nav.flush()
         expect(nav.occupied).toBe(true)
       } finally {
         nav.dispose()
@@ -177,7 +176,7 @@ describe('process-journal navigation lifecycle', () => {
     const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
     try {
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.delivered('live', old)
       nav.output(
         paint(
@@ -186,9 +185,9 @@ describe('process-journal navigation lifecycle', () => {
             'Keyboard: ↑/↓ Navigate  enter Select  esc Cancel\n\n          auto · model · low',
         ),
       )
-      await tick()
+      await nav.flush()
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.poll('quiet', Date.now() + 6000)
       nav.poll('quiet', Date.now() + 7000)
       expect(finish).toHaveBeenCalledExactlyOnceWith('live', 'unchanged', old, old, true)
@@ -205,7 +204,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.output(
         paint('Previous reply\n────────────────────\n> /rewind\n────────────────────\n/rewind Rewind conversation'),
       )
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 9999)
       expect(finish).not.toHaveBeenCalled()
       nav.output(
@@ -214,11 +213,11 @@ describe('process-journal navigation lifecycle', () => {
             'Previous reply\n────────────────────\n>\n────────────────────\nRewind Conversation\n\n> (current)\n[3-3 of 3 items]',
           ),
       )
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 9999)
       expect(finish).not.toHaveBeenCalled()
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 5010)
       expect(finish).toHaveBeenCalledExactlyOnceWith('short', 'unchanged', old, old, true)
     } finally {
@@ -235,7 +234,7 @@ describe('process-journal navigation lifecycle', () => {
         nav.delivered('r', old)
         nav.output(picker(label))
         nav.output(composer) // fast open/close in one event-loop turn; no keys observed
-        await tick()
+        await nav.flush()
         nav.poll('', Date.now() + 4900)
         expect(finish).not.toHaveBeenCalled()
         expect(progress).toHaveBeenCalledWith('r', false)
@@ -244,7 +243,7 @@ describe('process-journal navigation lifecycle', () => {
         expect(finish).toHaveBeenCalledExactlyOnceWith('r', 'unchanged', old, old, true)
         expect(nav.occupied).toBe(false)
         nav.delivered('next', old)
-        await tick()
+        await nav.flush()
         expect(nav.occupied).toBe(true)
       } finally {
         nav.dispose()
@@ -260,15 +259,15 @@ describe('process-journal navigation lifecycle', () => {
       try {
         nav.output(kind === 'rewind' ? picker() : list)
         nav.delivered('foreign-picker', old)
-        await tick()
+        await nav.flush()
         expect(started).toHaveBeenCalledExactlyOnceWith('foreign-picker', old, undefined)
         expect(finish).toHaveBeenCalledWith('foreign-picker', 'busy', old, old, true)
         nav.output(composer)
         nav.delivered('owner', old)
         nav.output(kind === 'rewind' ? picker('[BUG]') : list)
-        await tick()
+        await nav.flush()
         nav.delivered('second', old)
-        await tick()
+        await nav.flush()
         expect(finish).toHaveBeenLastCalledWith('second', 'busy', old, old, true)
         nav.confirm({ requestId: 'owner', from: foreign, to: next })
         nav.poll('', Date.now() + 9999)
@@ -277,7 +276,7 @@ describe('process-journal navigation lifecycle', () => {
         nav.poll('')
         expect(nav.occupied).toBe(true)
         nav.output(composer)
-        await tick()
+        await nav.flush()
         nav.poll('')
         expect(finish).toHaveBeenLastCalledWith(
           'owner',
@@ -299,7 +298,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.delivered('root', old)
       nav.output(picker())
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.rootExited()
       expect(progress).toHaveBeenLastCalledWith('root', true)
       nav.poll('', Date.now() + 10000)
@@ -319,9 +318,9 @@ describe('process-journal navigation lifecycle', () => {
     try {
       nav.delivered('late', old)
       nav.output(picker())
-      await tick()
+      await nav.flush()
       nav.output(composer + '\x1b[J\r\nesc to cancel\r\n')
-      await tick()
+      await nav.flush()
       const proof = () => nav.confirm({ requestId: 'late', from: old, to: next })
       if (order === 'proof first') proof()
       nav.rootExited()
@@ -343,7 +342,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.delivered('r', old)
       nav.output(picker())
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.confirm({ requestId: 'r', from: old, to: old })
       expect(() => nav.poll('')).toThrow('interrupted publication')
       expect(nav.occupied).toBe(true)
@@ -367,15 +366,15 @@ describe('process-journal navigation lifecycle', () => {
       const nav = new AntigravityNavigation('resume', vi.fn(), finish)
       try {
         nav.output(composer)
-        await tick()
+        await nav.flush()
         nav.delivered('resume', old, mode === 'target' ? next : undefined)
-        await tick()
+        await nav.flush()
         nav.confirm({ requestId: 'resume', from: old, to: old })
         nav.poll('', Date.now() + 9999)
         expect(finish).not.toHaveBeenCalled()
         if (mode !== 'target') {
           nav.output(list)
-          await tick()
+          await nav.flush()
           nav.poll('', Date.now() + 9999)
           expect(finish).not.toHaveBeenCalled()
         }
@@ -386,7 +385,7 @@ describe('process-journal navigation lifecycle', () => {
             ) +
             '\x1b[2A\r\x1b[2C',
         )
-        await tick()
+        await nav.flush()
         const transitioned = mode === 'target' || mode === 'list-other'
         if (transitioned) nav.confirm({ requestId: 'resume', from: old, to: next })
         nav.poll('', Date.now() + 5010)
@@ -413,7 +412,7 @@ describe('process-journal navigation lifecycle', () => {
       expect(started).toHaveBeenCalledTimes(1)
       expect(finish).toHaveBeenCalledExactlyOnceWith('second', 'busy', old, old, true)
       nav.output(picker() + composer)
-      await tick()
+      await nav.flush()
       nav.confirm({ requestId: 'first', from: old, to: old })
       nav.poll('')
       expect(finish).toHaveBeenLastCalledWith('first', 'applied', old, old, true)
@@ -427,7 +426,7 @@ describe('process-journal navigation lifecycle', () => {
     try {
       nav.delivered('first-command', '')
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 5010)
       expect(finish).toHaveBeenCalledExactlyOnceWith('first-command', 'unconfirmed', '', '', false)
       expect(nav.occupied).toBe(false)
@@ -442,14 +441,14 @@ describe('process-journal navigation lifecycle', () => {
       nav.delivered('first', old)
       nav.output(picker())
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 5010)
       nav.delivered('second', old)
       nav.output(picker())
-      await tick()
+      await nav.flush()
       nav.confirm({ requestId: 'first', from: old, to: old })
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 4900)
       expect(finish).toHaveBeenCalledTimes(1)
       nav.confirm({ requestId: 'second', from: old, to: old })
@@ -471,11 +470,11 @@ describe('process-journal navigation lifecycle', () => {
         '\x1b[?1049l\x1b[H\x1b[2Jhistory\r\n────────────\r\n> input\r\n────────────\r\n? for shortcuts auto · model · low' +
           '\x1b[2K\r? for shortcuts au\x1b[2A\r\x1b[3C',
       )
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 5010)
       expect(finish).not.toHaveBeenCalled()
       nav.output(composer)
-      await tick()
+      await nav.flush()
       nav.poll('', Date.now() + 5010)
       expect(finish).toHaveBeenCalledExactlyOnceWith('owned', 'unchanged', old, old, true)
       expect(nav.occupied).toBe(false)
@@ -491,11 +490,11 @@ describe('process-journal navigation lifecycle', () => {
       try {
         nav.delivered('owned', old)
         nav.output(picker())
-        await tick()
+        await nav.flush()
         nav.output(
           '\x1b[?1049l\x1b[H\x1b[2Jhistory\r\n────────────\r\n> input\r\n────────────\r\n? for shortcuts auto · model · low',
         )
-        await tick()
+        await nav.flush()
         if (outcome !== 'unchanged')
           nav.confirm({ requestId: 'owned', from: old, to: outcome === 'applied' ? old : next })
         nav.poll('', Date.now() + 5010)

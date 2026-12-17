@@ -11,6 +11,7 @@ import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { isMainChatUserEntry, userText } from '../../shared/transcript-roles'
 import { withoutContextBlocks } from '../engine/handoff'
+import { runtimeCounter } from '../utils/runtime-counters'
 
 export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'
 
@@ -83,6 +84,7 @@ export function acceptSessionTitle(session: PtySession, rawTitle: unknown, sourc
 // title (terminal title, ai-title) until its next turn.
 const MAX_REMEMBERED = 1000
 const conversationTitles = new Map<string, { title: string; source: TitleSource }>()
+runtimeCounter('conversationTitles', () => conversationTitles.size)
 
 function conversationKeys(session: PtySession): string[] {
   return [session.conversation?.id, session.cliConversationId].filter(

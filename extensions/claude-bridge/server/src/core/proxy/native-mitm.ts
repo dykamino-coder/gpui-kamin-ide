@@ -41,10 +41,12 @@ import { EntrySynthesizer, type SynthAssistantEntry } from './entry-synthesizer'
 import { mintLeafCert } from './leaf-cert'
 import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.proxy.native-mitm')
 const ANTHROPIC_HOST = 'api.anthropic.com'
 const ANTHROPIC_MESSAGES_PATH = '/v1/messages'
-
 // Keep reading SSE at full speed: throttling a slow CLI's upstream connection
 // has caused corporate proxies to reset it. Allow substantial bursts per turn,
 // but bound aggregate pending delivery across all sessions in this process.
@@ -52,31 +54,7 @@ const MITM_RESPONSE_BUFFER_LIMIT_BYTES = 16 * 1024 * 1024
 const MITM_GLOBAL_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024
 // Includes our queues AND writes accepted by res until their callbacks finish.
 let totalResponseQueuedBytes = 0
-
-/** undici throws a bare `TypeError: fetch failed` and hides the REAL reason —
- *  ECONNRESET, a corp TLS-interception cert error, ETIMEDOUT, ENOTFOUND, "socket
- *  hang up" — in `err.cause` (sometimes nested). Unwrap the whole chain so the
- *  502 body and the log name the actual failure instead of the opaque wrapper.
- *  This is what separates "Anthropic is overloaded" (an HTTP 5xx we forward with
- *  a status) from "this machine can't reach api.anthropic.com" (a connection
- *  failure that surfaces here). */
-function describeFetchError(err: unknown): string {
-  const parts: string[] = []
-  let cur: unknown = err
-  const seen = new Set<unknown>()
-  while (cur && !seen.has(cur) && parts.length < 6) {
-    seen.add(cur)
-    if (cur instanceof Error) {
-      const code = (cur as { code?: string }).code
-      parts.push(code ? `${cur.message} (${code})` : cur.message)
-      cur = (cur as { cause?: unknown }).cause
-    } else {
-      parts.push(String(cur))
-      break
-    }
-  }
-  return parts.join(' ← ')
-}
+import { describeFetchError } from './fetch-error'
 
 export interface NativeMitmHandle {
   port: number
@@ -133,6 +111,7 @@ let dispatcherAcquisition: Promise<unknown> = Promise.resolve()
 // keep-alive reconnects. Keyed by the leaf's certPem so it auto-invalidates when
 // the leaf rotates in the mint LRU.
 const secureContextByHost = new Map<string, { certPem: string; ctx: tls.SecureContext }>()
+runtimeCounter('secureContexts', () => secureContextByHost.size)
 
 function getDispatcher(proxyUrl: string | undefined): Promise<DispatcherGeneration> {
   const acquisition = dispatcherAcquisition.then(() => acquireDispatcher(proxyUrl))

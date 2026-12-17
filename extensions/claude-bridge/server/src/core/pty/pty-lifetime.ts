@@ -16,8 +16,12 @@
 import { fork } from 'node:child_process'
 import { createRequire } from 'node:module'
 import type { IPty } from 'node-pty'
+import { trackPty } from './active-ptys'
 import { endProcessTree, TREE_KILL_DEADLINE_MS } from '../../shared/process-tree'
 import { errorLog, warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.pty-lifetime')
 
 /** node-pty's system-ConPTY agent (lib/windowsPtyAgent.js), the members used. */
 interface ConptyAgent {
@@ -125,7 +129,7 @@ export function ownPty<T extends IPty>(pty: T): T {
     const tree = ownGroup(pty)
     ended.set(pty, { tree, handles: tree })
   }
-  return pty
+  return trackPty(pty, ended.get(pty)?.handles)
 }
 
 function ownGroup(pty: IPty): Promise<void> {

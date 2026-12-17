@@ -3,10 +3,22 @@ import { OUTPUT_FLOW_HIGH, OUTPUT_FLOW_LOW, OutputFlow } from './terminal-output
 
 describe('console output flow', () => {
   let buffered = 0
-  const port = { buffered: () => buffered, pause: vi.fn(), resume: vi.fn() }
+  let writable: (() => void) | undefined
+  const port = {
+    buffered: () => buffered,
+    pause: vi.fn(),
+    resume: vi.fn(),
+    onWritable: (listener: () => void) => {
+      writable = listener
+      return () => {
+        writable = undefined
+      }
+    },
+  }
   beforeEach(() => {
     vi.useFakeTimers()
     buffered = 0
+    writable = undefined
     port.pause.mockClear()
     port.resume.mockClear()
   })
@@ -20,12 +32,15 @@ describe('console output flow', () => {
     flow.noteSent(1000)
     expect(port.pause).toHaveBeenCalledTimes(1)
     buffered = OUTPUT_FLOW_LOW + 1
-    vi.advanceTimersByTime(200)
+    vi.advanceTimersByTime(60_000)
+    writable?.()
     expect(port.resume).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
     buffered = OUTPUT_FLOW_LOW
-    vi.advanceTimersByTime(60)
+    writable?.()
     expect(port.resume).toHaveBeenCalledTimes(1)
     expect(vi.getTimerCount()).toBe(0)
+    expect(writable).toBeUndefined()
   })
 
   it('pauses while the page has not drawn what was sent, though the socket is empty', () => {
@@ -66,6 +81,7 @@ describe('console output flow', () => {
     flow.noteSent(1)
     flow.dispose()
     expect(vi.getTimerCount()).toBe(0)
+    expect(writable).toBeUndefined()
     expect(port.resume).not.toHaveBeenCalled()
   })
 })

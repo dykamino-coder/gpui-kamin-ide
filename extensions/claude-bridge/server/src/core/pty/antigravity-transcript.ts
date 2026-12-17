@@ -12,25 +12,14 @@ import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import { AntigravityStepStream } from './antigravity-step-stream'
 import { StepLedger, stepRecordLine } from './antigravity-step-ledger'
-import {
-  projectStep,
-  type AntigravityEntry,
-  type NoteLevel as Level,
-  type PendingCall,
-} from './antigravity-step-entries'
+import { projectStep, type AntigravityEntry, type NoteLevel as Level } from './antigravity-step-entries'
 import { noteRowFields } from '../hooks/turn-end'
-import { validChildren, type Cursor } from './antigravity-cursor'
+import type { Cursor } from './antigravity-cursor'
+import { checkedCursor, object } from './antigravity-cursor-validation'
 
 /** Enough of the last consumed line (its timestamp and content end) that a
  *  rewritten file cannot repeat it at the same offset by chance. */
 const SEAL_BYTES = 64
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-const isCall = (c: unknown): c is PendingCall =>
-  object(c) &&
-  typeof c.id === 'string' &&
-  Number.isSafeInteger(c.after) &&
-  (c.k === undefined || Number.isSafeInteger(c.k))
-
 export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
@@ -75,26 +64,11 @@ export class AntigravityTranscript {
     this.ledger = StepLedger.fresh(steps)
     try {
       const saved: unknown = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
-      if (
-        !object(saved) ||
-        !Number.isSafeInteger(saved.input) ||
-        !Number.isSafeInteger(saved.output) ||
-        Number(saved.input) < 0 ||
-        Number(saved.output) < 0 ||
-        !(saved.parent === null || typeof saved.parent === 'string') ||
-        !validChildren(saved.children) ||
-        !validChildren(saved.finishedImages) ||
-        !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall))) ||
-        !(saved.gaps === undefined || (Array.isArray(saved.gaps) && saved.gaps.every(Number.isSafeInteger))) ||
-        !(saved.branch === undefined || Number.isSafeInteger(saved.branch)) ||
-        !(saved.seal === undefined || typeof saved.seal === 'string')
-      )
-        throw new Error('Invalid cursor')
-      this.cursor = saved as Cursor
+      this.cursor = checkedCursor(saved)
       // A source migration can have replaced the projection before its new
       // checkpoint was saved. Repeating it must precede the old size check.
       if (!this.sourceChanged()) {
-        if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
+        if (fs.statSync(output).size < this.cursor.output) throw new Error('Projection is truncated')
         fs.truncateSync(output, this.cursor.output)
       }
       // Read in pages: only a window of the newest steps stays in memory.
@@ -271,6 +245,18 @@ export class AntigravityTranscript {
       return `${stat.size}:${stat.mtimeMs}:${this.position}`
     } catch {
       return 'missing'
+    }
+  }
+
+  async observation(): Promise<{ checkpoint: string; caughtUp: boolean }> {
+    try {
+      const stat = await fs.promises.stat(this.input)
+      return {
+        checkpoint: `${stat.size}:${stat.mtimeMs}:${this.position}`,
+        caughtUp: this.position === stat.size && !this.pending.length,
+      }
+    } catch {
+      return { checkpoint: 'missing', caughtUp: false }
     }
   }
 

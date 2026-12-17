@@ -51,6 +51,16 @@ export class AntigravityNavigation {
     return !!this.request || this.pending !== undefined
   }
 
+  nextWake(drained: boolean): number | undefined {
+    const request = this.request
+    if (!request) return
+    if (request.result) return Date.now() + 1000
+    const deadline = request.deliveredAt + 120_000
+    return drained && request.quietAt !== undefined && this.screen.current.kind !== 'panel'
+      ? Math.min(deadline, request.quietAt + 5000)
+      : deadline
+  }
+
   resize(cols: number, rows: number): void {
     if (!this.sharedScreen) this.screen.resize(cols, rows)
   }

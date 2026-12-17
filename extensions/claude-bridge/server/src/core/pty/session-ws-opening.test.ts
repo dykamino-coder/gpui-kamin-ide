@@ -38,7 +38,7 @@ vi.mock('./session-hibernation', () => ({
   hibernationBlocker: () => null,
   acquireWakeSlot: async () => () => {},
   promoteWake: vi.fn(),
-  registerHibernationHandle: () => () => {},
+  registerHibernationHandle: () => Object.assign(() => {}, { refresh: vi.fn() }),
 }))
 vi.mock('../auth/tokens', () => ({ resolveToken: async () => ({ userName: 'tester', tokenId: 'token' }) }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))

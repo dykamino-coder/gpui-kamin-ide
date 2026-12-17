@@ -2,6 +2,42 @@ import { afterEach, expect, vi } from 'vitest'
 
 const pending = new Map<NodeJS.Timeout, () => void>()
 let restore: (() => void) | undefined
+let controlled = false
+
+// Intercept the original deadline callback, before timer accounting wraps it.
+vi.mock('../utils/registered-timers', async (original) => {
+  const actual = await original<typeof import('../utils/registered-timers')>()
+  return {
+    ...actual,
+    registeredTimers(kind: string) {
+      const timers = actual.registeredTimers(kind)
+      return {
+        ...timers,
+        setTimeout(fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) {
+          const startup =
+            controlled &&
+            ((kind === 'core.pty.mcp-tools-listed' && fn.name === 'abort') ||
+              (kind === 'core.pty.antigravity-launch' &&
+                (fn.name === 'gone' || /refuseStart\(['"]start['"]\)/.test(fn.toString()))))
+          if (!startup) return timers.setTimeout(fn, ms, ...args)
+          const timer = {
+            unref() {
+              return this
+            },
+          } as NodeJS.Timeout
+          pending.set(timer, () => {
+            pending.delete(timer)
+            fn(...args)
+          })
+          return timer
+        },
+        clearTimeout(timer: ReturnType<typeof setTimeout> | undefined) {
+          if (!pending.delete(timer!)) timers.clearTimeout(timer)
+        },
+      }
+    },
+  }
+})
 
 afterEach(() => {
   restore?.()
@@ -10,42 +46,9 @@ afterEach(() => {
 })
 export function controlStartupDeadlines() {
   if (restore) throw new Error('Startup deadlines are already controlled')
-  const schedule = globalThis.setTimeout
-  const cancel = globalThis.clearTimeout
-  // Keep real PTY, relay, polling and cleanup timers running. Only the driver's
-  // startup waits are advanced after the fake CLI acknowledges the tested phase.
-  // The source check prevents intercepting another module's abort/gone callback.
-  const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
-    fn: (...args: unknown[]) => void,
-    ms?: number,
-    ...args: unknown[]
-  ) => {
-    const source = new Error().stack ?? ''
-    const startup =
-      typeof fn === 'function' &&
-      ((fn.name === 'abort' && source.includes('mcp-tools-listed.ts')) ||
-        (source.includes('antigravity-launch.ts') &&
-          (fn.name === 'gone' ||
-            fn.toString().includes('refuseStart("start")') ||
-            fn.toString().includes("refuseStart('start')"))))
-    if (!startup) return schedule(fn, ms, ...args)
-    const timer = {
-      unref() {
-        return this
-      },
-    } as NodeJS.Timeout
-    pending.set(timer, () => {
-      pending.delete(timer)
-      fn(...args)
-    })
-    return timer
-  }) as typeof setTimeout)
-  const cancellations = vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
-    if (!pending.delete(timer as NodeJS.Timeout)) cancel(timer)
-  })
+  controlled = true
   restore = () => {
-    timers.mockRestore()
-    cancellations.mockRestore()
+    controlled = false
   }
 }
 export const pendingStartupDeadlines = () => pending.size

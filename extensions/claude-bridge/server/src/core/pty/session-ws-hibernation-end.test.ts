@@ -65,7 +65,7 @@ vi.mock('./session-core', () => ({
 vi.mock('./session-hibernation', () => ({
   registerHibernationHandle: (handle: { awakeSessionId: () => string | null; hibernate: () => boolean }) => {
     h.handles.add(handle)
-    return () => h.handles.delete(handle)
+    return Object.assign(() => h.handles.delete(handle), { refresh: vi.fn() })
   },
   acquireWakeSlot: vi.fn(async () => () => {}),
   promoteWake: vi.fn(),

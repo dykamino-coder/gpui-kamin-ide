@@ -26,7 +26,7 @@ vi.mock('./mcp-tasks', () => ({
 vi.mock('./session-io', () => ({ sendToClient: mock.send }))
 import { acceptCommandReport, commandSnapshot, commandOutput, stopCommand, clearCompletedCommands } from './commands'
 import { mcpTasks } from './mcp-tasks'
-const session = { id: 'pty-a', mcpEndpoint: { id: 'owner-a' }, ws: {} } as PtySession
+const session = { id: 'pty-a', mcpEndpoint: { id: 'owner-a' }, ws: { readyState: 1 } } as PtySession
 const other = { id: 'pty-b', mcpEndpoint: { id: 'owner-b' }, ws: {} } as PtySession
 beforeEach(() => {
   mock.pending.clear()
@@ -34,6 +34,24 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 describe('session commands projection', () => {
+  it('keeps a quiet executor available and marks a replaced socket disconnected until its report', async () => {
+    const connected = { ...session, ws: { readyState: 1 } } as PtySession
+    const report = {
+      calls: [],
+      shells: [{ id: 'shell:7', tool: 'Bash', command: 'wait', startedAt: 1, running: true, output: '' }],
+    }
+    await acceptCommandReport(connected, report)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    try {
+      expect((await commandSnapshot(connected)).commands[0]?.status).toBe('running')
+      connected.ws = { readyState: 1 } as PtySession['ws']
+      expect((await commandSnapshot(connected)).commands[0]?.status).toBe('disconnected')
+      await acceptCommandReport(connected, report)
+      expect((await commandSnapshot(connected)).commands[0]?.status).toBe('running')
+    } finally {
+      clock.mockRestore()
+    }
+  })
   it('skips the task queue for empty and foreground reports and checks only unresolved ids', async () => {
     mock.pending.set('fg', { sessionId: session.id })
     mock.tasks.push({ owner: 'owner-a', taskId: 'bg', status: 'working' })
