@@ -3,7 +3,8 @@ use super::*;
 use crate::actions::PressEnter;
 use crate::ui::{dialog_controls::*, focus_ring::*};
 use gpui::{
-    Context, IntoElement, KeyDownEvent, Keystroke, Render, TestAppContext, VisualTestContext, div,
+    Context, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Render, Styled,
+    TestAppContext, VisualTestContext, div,
 };
 use std::{cell::Cell, rc::Rc};
 
