@@ -363,7 +363,7 @@ export class BridgeHost {
     this.mcpStartup = mcpStartup(async () => {
       if (process.env.KAMIN_DISABLE_EXTERNAL_MCP !== '1') await this.mcpManager.initAll()
     })
-    ConnectionManager.whenExternalToolsReady = this.mcpStartup.beforeAdmission
+    this.tabManager.hooks.whenExternalToolsReady = this.mcpStartup.beforeAdmission
 
     registerSessionsIPC(ctx)
     registerConfigIPC(ctx)
@@ -478,10 +478,10 @@ export class BridgeHost {
       const catalog = this.mcpManager.getExternalContentCatalog()
       connection.sendRaw({ type: "mcp:register-external-content", ...catalog })
     }
-    ConnectionManager.getExternalToolSchemas = buildPayload
+    this.tabManager.hooks.getExternalToolSchemas = buildPayload
     // Declare what this host can execute (registered tools minus the ones with
     // no shell, git or preview behind them); the connection caches the result.
-    ConnectionManager.hostTools = new HostToolCatalog(async () => {
+    this.tabManager.hooks.hostTools = new HostToolCatalog(async () => {
       const { getRegisteredTools } = await import("./main/mcp/tool-registry")
       return probeHostDeclaration(getRegisteredTools(), opts?.hostTraits ?? USER_MACHINE_TRAITS)
     })
@@ -489,10 +489,10 @@ export class BridgeHost {
     // APPENDED server-side to the technical prompt. Read through the store on
     // each session so an edit takes effect on the next one, and so it follows
     // the CURRENT token (the store keys it by token).
-    ConnectionManager.getBasePrompt = (cwd) => [this.configStore.getBasePrompt(), opts?.sessionInstructions?.(cwd)]
+    this.tabManager.hooks.getBasePrompt = (cwd) => [this.configStore.getBasePrompt(), opts?.sessionInstructions?.(cwd)]
       .filter(Boolean).join("\n\n")
-    const prevOnAuth = ConnectionManager.onAuthenticated
-    ConnectionManager.onAuthenticated = (connection) => {
+    const prevOnAuth = this.tabManager.hooks.onAuthenticated
+    this.tabManager.hooks.onAuthenticated = (connection) => {
       if (this.disposed) return
       prevOnAuth?.(connection)
       for (const info of this.tabManager.listTabs()) {

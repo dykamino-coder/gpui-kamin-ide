@@ -62,12 +62,22 @@ mkdirSync(path.join(consumer, 'src'), { recursive: true })
 writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'packed-consumer', private: true, type: 'module' }, null, 2))
 npm(['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', ...readdirSync(tarballs).map((f) => path.join(tarballs, f))], consumer)
 for (const file of ['headless.ts', 'run-headless.ts']) cpSync(path.join(client, 'examples', file), path.join(consumer, 'src', file))
+// The ./http entry resolves by its export map, types and runtime both.
+writeFileSync(
+  path.join(consumer, 'src', 'http-probe.ts'),
+  `import { BridgeHttp, deleteConversationOnServer, type DeletionResult } from '@kamin/bridge-client/http'
+const target: string = new BridgeHttp('http://127.0.0.1:9', undefined, { pinned: true }).target('/health')
+const unset: DeletionResult = await deleteConversationOnServer({}, 'c')
+if (target !== 'http://127.0.0.1:9/health' || unset.ok) throw new Error('http entry')
+`,
+)
 const compilerOptions = {
   target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM'], types: [],
   strict: true, outDir: 'dist', rootDir: 'src',
 }
 writeFileSync(path.join(consumer, 'tsconfig.json'), JSON.stringify({ compilerOptions, include: ['src'] }, null, 2))
 run([tsc, '-p', '.'], consumer)
+run([path.join('dist', 'http-probe.js')], consumer)
 
 // 4. The public entry has no internal names.
 const probe = path.join(out, 'probe')
