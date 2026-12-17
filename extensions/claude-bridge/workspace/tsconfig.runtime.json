@@ -2,7 +2,7 @@
   "extends": "../extension/tsconfig.json",
   "compilerOptions": {
     "paths": {
-      "*": ["./node_modules/@types/*", "../extension/node_modules/@types/*", "./node_modules/*", "../extension/node_modules/*"],
+      "*": ["./node_modules/@types/*", "../extension/node_modules/@types/*"],
       "@kaminide/host-compat": ["../extension/src/shim/host-compat.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],

@@ -12,7 +12,10 @@
     "resolveJsonModule": true,
     "types": ["node"],
     "paths": {
-      "*": ["./node_modules/@types/*", "./node_modules/*"],
+      // The host package's npm imports, from this application's install. Only
+      // declarations: a bundler finds no code here and resolves the package itself.
+      "*": ["./node_modules/@types/*"],
+      "vitest": ["./node_modules/vitest/dist/index.d.ts"],
       "@kaminide/host-compat": ["./src/shim/host-compat.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],
