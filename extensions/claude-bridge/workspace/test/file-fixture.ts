@@ -28,7 +28,8 @@ export async function fileFixture(t: TestContext, onMutation?: (path: string) =>
     const target = resolve(root)
     assert.equal(dirname(target), resolve(tmpdir()))
     assert.ok(basename(target).startsWith('bridgeweb-files-'))
-    await rm(target, { recursive: true, force: true })
+    // Windows can briefly retain deleted symlinks until their handles close.
+    await rm(target, { recursive: true, force: true, maxRetries: 3 })
   })
   function client() {
     const frames: HostFrame[] = []
