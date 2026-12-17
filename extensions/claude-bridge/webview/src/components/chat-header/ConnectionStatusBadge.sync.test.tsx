@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import { ConnectionStatusBadge, SYNC_FAILED_LABEL } from './ConnectionStatusBadge'
 import { applyConnectionEvent, resetConnectionReconciliation } from '../../signals/tab-connection-reconcile'
-import type { ConnectionState, TabInfo } from '../../../shared/types'
+import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
 
 const root = document.createElement('div')
 afterEach(() => {

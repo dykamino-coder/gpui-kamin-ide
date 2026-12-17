@@ -1,5 +1,5 @@
 import { computed, signal } from '@preact/signals'
-import type { KaminBridgeApi, TabInfo, PersistedTabState } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 
 export const tabs = signal<TabInfo[]>([])
 export const activeTabId = signal<string | null>(null)

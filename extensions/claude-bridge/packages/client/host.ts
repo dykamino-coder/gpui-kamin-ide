@@ -39,7 +39,15 @@ export { ConfigHandshake, type ConfigHost, type ConfigResult } from './session/c
 export type { CoreHost, IdentityChoice } from './session/core-host.js'
 export { ReconnectSchedule } from './transport/schedule.js'
 export type { LinkHost, RetryPlan } from './transport/link-host.js'
-export { readFrame, describeLostFrame, LostFrames, LOST_FRAME_RESYNC_MS, type FrameOutcome } from './transport/frames.js'
+export {
+  readFrame,
+  describeLostFrame,
+  statedSubmissionWire,
+  DegradedFrames,
+  LostFrames,
+  LOST_FRAME_RESYNC_MS,
+  type FrameOutcome,
+} from './transport/frames.js'
 export {
   reconnectDelay,
   reconnectStep,
@@ -77,6 +85,8 @@ export {
   SubmissionDesk,
   RECONNECTING_REFUSAL,
   RETURNED_BY_ESCAPE,
+  UNREADABLE_REFUSAL,
+  ACTION_NOT_SENT,
   type DeskHost,
   type ReceiptFrame,
   type SubmitFrame,

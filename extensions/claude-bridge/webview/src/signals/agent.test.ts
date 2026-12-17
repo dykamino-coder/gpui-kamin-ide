@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { KNOWN_ENGINES, type AgentEngineInfo } from '../../shared/types'
+import { KNOWN_ENGINES, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import {
   catalogsLoading,
   dashboardUrl,

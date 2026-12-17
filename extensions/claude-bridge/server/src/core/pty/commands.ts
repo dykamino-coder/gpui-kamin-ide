@@ -4,7 +4,7 @@ import { mcpTasks } from './mcp-tasks'
 import { taskPending } from './mcp-task-record'
 import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
-import { shellCommand, type CommandReport, type CommandSnapshot } from '../../shared/commands'
+import { shellCommand, type CommandReport, type CommandSnapshot } from '@kamin/bridge-contracts/commands'
 
 const reports = new Map<string, { shells: CommandReport['shells']; at: number }>()
 const output = new Map<string, string>()

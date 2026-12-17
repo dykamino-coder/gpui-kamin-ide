@@ -1,7 +1,7 @@
 // An engine the server describes is a full engine in the chat, even one this
 // client build has never heard of (W36).
 import { afterEach, expect, it } from 'vitest'
-import { KNOWN_ENGINES, type AgentEngineInfo } from '../../shared/types'
+import { KNOWN_ENGINES, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import {
   catalogRequest, serverListsEngines, defaultEngine, engineCatalogs, engineInfo, engines, receiveAgentPreferences, receiveEngineModels,
 } from './agent'

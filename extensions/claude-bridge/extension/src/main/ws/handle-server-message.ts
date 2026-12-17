@@ -7,8 +7,8 @@ import {
   type ReadyHandlerCtx,
   type ServerFrame,
 } from '@kamin/bridge-client/host'
-import { isCollaborationState } from '../../../../server/src/shared/collaboration'
-import { switchTimingFields, type EngineSwitchTiming } from '../../shared/engine-switch-timing'
+import { isCollaborationState } from '@kamin/bridge-contracts/collaboration'
+import { switchTimingFields, type EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
 import type { ServerMessage } from '../../shared/mcp-protocol'
 import { isAgentEngine } from '../../shared/types'
 

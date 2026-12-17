@@ -7,7 +7,7 @@ vi.mock('../../signals/toasts', () => ({ showToast: mocked.showToast }))
 const { putBack, resolveKept } = await import('./KeptRefusalNotice')
 const { keptRefusals, noteKept } = await import('../../signals/kept-refusals')
 const { receiveSubmission } = await import('../../signals/submissions')
-const { MAX_DRAFT_BYTES } = await import('../../../shared/workspace-draft')
+const { MAX_DRAFT_BYTES } = await import('@kamin/bridge-contracts/workspace-draft')
 
 const item = { id: 'big', bytes: 4 * 1024 * 1024, warning: 'kept' }
 

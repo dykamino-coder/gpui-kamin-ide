@@ -1,4 +1,4 @@
-import { TODO_STATUSES } from './client-tools.js'
+import { TODO_STATUSES } from '@kamin/bridge-contracts/client-tools'
 
 export const TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/
 

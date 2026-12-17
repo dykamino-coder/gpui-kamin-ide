@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatPercent, formatReset, reportedNote, usageItems, usageLevel } from './usage-format'
 import { setTabUsage, usageByTab } from '../signals/session-usage'
-import type { SessionUsage } from '../../shared/types'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
 
 const NOW = Date.parse('2026-10-13T12:00:00Z')
 const iso = (ms: number) => new Date(NOW + ms).toISOString()

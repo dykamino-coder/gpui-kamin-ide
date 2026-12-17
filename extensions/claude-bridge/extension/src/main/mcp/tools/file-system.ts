@@ -1,4 +1,4 @@
-import { GLOB_DISPLAY_LIMIT, READ_LINE_LIMIT, READ_LINES, rangeError } from '../../../../../server/src/shared/file-tool-contract'
+import { GLOB_DISPLAY_LIMIT, READ_LINE_LIMIT, READ_LINES, rangeError } from '@kamin/bridge-contracts/file-tool-contract'
 import type fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'

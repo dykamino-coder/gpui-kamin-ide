@@ -32,7 +32,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { tabActivity } from '../../signals/ui'
-import type { TabInfo } from '../../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 
 let root: HTMLDivElement
 let serial = 0

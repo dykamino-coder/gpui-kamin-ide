@@ -1,3 +1,4 @@
+import { encodeClientFrame } from './session-wire'
 import {
   beginSubmissionDelivery,
   publishSubmission,
@@ -33,7 +34,7 @@ import {
 } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { peekModelSwitchNote } from './model-switch-note'
@@ -186,18 +187,10 @@ export function trySendToClient(ws: WS | null, msg: Record<string, unknown>): Se
   if (ws?.readyState !== 1 /* WS.OPEN */) return 'closed'
   // Checked BEFORE serialising: a congested socket costs no JSON.stringify.
   if ((ws.bufferedAmount ?? 0) > WS_SEND_MAX_BUFFER) return 'backpressured'
-  // Guard the widest chokepoint: JSON.stringify throws on a circular/BigInt value
-  // (a malformed synthesized entry) and ws.send can throw on a racing socket
-  // state. Many callers run inside pty.onData / setTimeout / onExit callbacks
-  // where a throw would escape to uncaughtException — dropping this one frame is
-  // always better than that.
-  let frame: string
-  try {
-    frame = JSON.stringify(msg)
-  } catch {
-    // Unserialisable now means unserialisable forever: never a retry case.
-    return 'oversized'
-  }
+  // Written in the client's submission format; an unsendable frame is logged
+  // and is never a retry case. PTY/timer callbacks survive it and racing closure.
+  const frame = encodeClientFrame(ws, msg)
+  if (frame === 'oversized') return frame
   const bytes = Buffer.byteLength(frame, 'utf8')
   if (bytes > WS_SEND_MAX_BUFFER) return 'oversized'
   if ((ws.bufferedAmount ?? 0) + bytes > WS_SEND_MAX_BUFFER) return 'backpressured'

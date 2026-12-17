@@ -1,7 +1,7 @@
 import type { CommandReport, CommandSnapshot } from './commands'
 import type { SessionCreateMessage } from './session-create-message'
-import type { ChatPermissionPolicy } from '../../../server/src/shared/permission-policy'
-import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, SubmissionContext, SubmissionUpdate, TabInfo } from './types'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
+import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, TabInfo } from './types'
 // VSIX bridge host → Server
 export type ClientMessage =
   | { type: 'mcp:permission-check'; requestId: string }
@@ -39,18 +39,8 @@ export type ClientMessage =
       conversationId: string
       revision: number
     }
-  | {
-      type: 'session:submitText'
-      data: string
-      submissionId?: string
-      submissionContext?: SubmissionContext
-    }
-  | {
-      type: 'session:submission-action'
-      id: string
-      action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
-      dialogEpoch?: string
-    }
+  | import('@kamin/bridge-submissions').SubmissionRequest
+  | import('@kamin/bridge-submissions').SubmissionActionRequest
   | { type: 'session:resize'; cols: number; rows: number }
   | { type: 'session:drawn'; total: number }
   | {
@@ -344,7 +334,7 @@ export type ServerMessage =
       model?: string
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
-      engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
+      engineSwitch?: import('@kamin/bridge-contracts/engine-switch-timing').EngineSwitchTiming
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }
@@ -382,10 +372,7 @@ export type ServerMessage =
       fileName: string | null
       error?: string
     }
-  | ({
-      type: 'session:submission'
-      sessionId: string
-    } & SubmissionUpdate)
+  | import('@kamin/bridge-submissions').SubmissionReceipt
   | { type: 'session:handoff'; sessionId: string; transferable: string[] }
   | { type: 'jsonl:download-begin'; fileName: string | null; total: number }
   | { type: 'jsonl:download-chunk'; chunk: string; sent: number; total: number }

@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { PluginContentCounts } from '../../../../shared/types'
+import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { PluginBadge } from './PluginBadge'
 import styles from './PluginBadges.module.css'
 

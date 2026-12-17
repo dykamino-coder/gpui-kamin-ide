@@ -5,7 +5,7 @@ import { reconnectNonce } from './signals/connection.js'
 import { createTabExplicit, resumeTabExplicit } from './lib/tab-create.js'
 import { onUndelivered } from './lib/undelivered.js'
 import { askStartState } from './lib/start-state.js'
-import type { ConnectionConfig, StartState } from '../shared/types'
+import type { ConnectionConfig, StartState } from '@kamin/bridge-contracts/types'
 
 type AnyFn = (...args: unknown[]) => unknown
 const bridge: Record<string, AnyFn> = {}

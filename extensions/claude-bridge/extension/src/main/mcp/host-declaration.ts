@@ -5,10 +5,10 @@
 import { homedir } from 'node:os'
 import { findBashExecutable, findPowerShellExecutable, whichExecutable, type RuntimeLookupOptions } from '../utils/command-runtime'
 
-import { clientTool, type HostDeclaration } from '../../../../server/src/shared/client-tools'
-export type { HostDeclaration } from '../../../../server/src/shared/client-tools'
+import { clientTool, type HostDeclaration } from '@kamin/bridge-contracts/client-tools'
+export type { HostDeclaration } from '@kamin/bridge-contracts/client-tools'
 // What a call may run beyond this declaration: protocol relays, and tools not offered in a session.
-export { isCatalogRelay, unavailableClientTool } from '../../../../server/src/shared/client-tools'
+export { isCatalogRelay, unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 
 /** Properties of the embedding host that cannot be probed from this module. */
 export interface HostTraits {

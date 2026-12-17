@@ -1,5 +1,5 @@
-import type { KaminBridgeApi } from '../../shared/types'
-import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 /** What a view knows of a message it shows. */
 export interface ShownMessage {

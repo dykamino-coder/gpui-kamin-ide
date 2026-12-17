@@ -5,10 +5,10 @@ export type {
   PermissionDecision, PermissionRequest, ElicitationRequest, SavedSession,
   ExternalMcpServerConfig as McpServerConfig, ExternalMcpServerInfo as McpServer, McpActivity, McpToolInfo, McpResourceInfo,
   McpResourceTemplateInfo, McpPromptInfo, McpRegistryEntry, MarketplaceInfo as Marketplace,
-} from '../../webview/shared/types'
+} from '@kamin/bridge-contracts/types'
 export type { JsonlEntry, JsonlStatus } from '../../webview/shared/jsonl-types'
 
-import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '../../webview/shared/types'
+import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '@kamin/bridge-contracts/types'
 
 export type TabId = string
 
@@ -139,8 +139,8 @@ export interface Agent {
   skills?: string[]
 }
 
-import type { PluginContentCounts } from '../../extension/src/shared/plugin-contents'
-export type { PluginContentCounts, PluginContentItem, PluginContents } from '../../extension/src/shared/plugin-contents'
+import type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
+export type { PluginContentCounts, PluginContentItem, PluginContents } from '@kamin/bridge-contracts/plugin-contents'
 export interface PluginDependency { name: string; requested: string | null; installed: boolean; enabled: boolean }
 /** An installed plugin (`plugins:list-installed`). Its id is `<name>@<marketplace>`. */
 export interface InstalledPlugin {

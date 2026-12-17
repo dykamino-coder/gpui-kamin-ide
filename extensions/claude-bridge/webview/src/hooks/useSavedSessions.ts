@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useState } from 'preact/hooks'
-import type { SavedSession } from '../../shared/types'
+import type { SavedSession } from '@kamin/bridge-contracts/types'
 import { savedSessionsSignal } from '../signals/saved-sessions'
 import { serverFetch } from '../lib/server-fetch'
 import { showToast } from '../signals/toasts'

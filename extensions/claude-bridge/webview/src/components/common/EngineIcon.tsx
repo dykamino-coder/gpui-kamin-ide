@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { AgentEngineInfo } from '../../../shared/types'
+import type { AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import { engineInfo } from '../../signals/agent'
 
 /** One renderer for engine identities in both chat hosts. Brand colour is

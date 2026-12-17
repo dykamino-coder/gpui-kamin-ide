@@ -7,7 +7,7 @@
 
 /** Version of this API contract. Additive changes keep it; removing or renaming
  *  an export, or changing a documented result or error, raises it. */
-export const CLIENT_API_VERSION = 4
+export const CLIENT_API_VERSION = 5
 
 // A chat on a Bridge server, for any shell.
 export { BridgeSession } from './session/bridge-session.js'
@@ -22,7 +22,7 @@ export { SETTLED_WAIT_MS } from './session/receipts.js'
 export type { BridgeSessionOptions, SessionRefusal, SessionState, SessionStatus } from './session/session-types.js'
 export { INVALID_TOKEN_NOTICE, NOT_FOUND_NOTICE } from './session/session-gate.js'
 export { CLOSED_WARNING, CHANGED_WARNING, HOLD_WARNING } from './session/outbox.js'
-export { RECONNECTING_REFUSAL, RETURNED_BY_ESCAPE } from './session/desk.js'
+export { RECONNECTING_REFUSAL, RETURNED_BY_ESCAPE, UNREADABLE_REFUSAL, ACTION_NOT_SENT } from './session/desk.js'
 export type { ActionRefusal } from './session/receipts.js'
 export type { ToolCallContext, ToolCallHandler } from './session/tool-calls.js'
 export type { Unsubscribe } from './session/util.js'

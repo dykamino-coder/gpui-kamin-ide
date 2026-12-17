@@ -1,0 +1,75 @@
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import type { McpActivity } from './mcp-types.js'
+import type { SessionUsage } from './engine-types.js'
+
+/** One chat: console input and output, messages and their receipts, the editor selection, title, usage and activity. */
+export interface ChatApi {
+  // ─── PTY (per-tab) ────────────────────────────────────
+  sendInput(tabId: string, data: string): void
+  /** Abort upstream + SIGINT CLI; optional host queue IDs only dismiss restored display rows. */
+  interruptSession(tabId: string, dismissedQueueIds?: string[]): void
+  /** Escape: stop the turn and return every message no engine has taken yet
+   *  (each as a refusal its sending view returns to its draft, once). */
+  escapeSession(tabId: string, dismissedQueueIds?: string[], mode?: 'restore'): void
+  /** Take back the drafts (text and attachments) of this tab's refused
+   *  messages, all or these ids; the host hands each out once. */
+  claimRefusalRestores(
+    tabId: string,
+    ids?: string[],
+  ): Promise<import('./workspace-draft.js').RefusalRestore[]>
+  resolveKeptRefusal(tabId: string, id: string, action: 'restore' | 'discard'): Promise<'done' | 'missing'>
+  /** A message's whole draft by id: a view gets only a preview of a long one. */
+  submissionDraft(tabId: string, id: string): Promise<import('./workspace-draft.js').WorkspaceDraft | null>
+  /** The user is typing in a chat its server put to sleep: start the CLI now. */
+  warmSession(tabId: string): void
+  /** Submit a full user message via server-side paste + quiet-window Enter gate. */
+  submitText(
+    tabId: string,
+    text: string,
+    submissionId?: string,
+    original?: { text: string; attachments: Array<{ path: string; name: string; ext: string; dataUri?: string }> },
+  ): void
+  submissionAction(
+    tabId: string,
+    id: string,
+    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    dialogEpoch?: string,
+  ): void
+  onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
+  resize(tabId: string, cols: number, rows: number): void
+  /** `mark` names a console frame the server holds its CLI for until a view
+   *  reports it drawn (reportTerminalDrawn); absent on unstamped output. */
+  onOutput(callback: (tabId: string, data: string, mark?: number) => void): () => void
+  /** This view's console of `tabId` has parsed every frame up to `mark`;
+   *  null: it no longer draws that console. */
+  reportTerminalDrawn(tabId: string, mark: number | null): void
+  onExit(callback: (tabId: string, code: number) => void): () => void
+  // KaminIDE host Monaco editor's active file + selection, for the composer's
+  // "attach file" toggle. null when no text editor is active.
+  onEditorSelection(
+    callback: (
+      sel: {
+        path: string
+        startLine: number
+        endLine: number
+        text: string
+      } | null,
+    ) => void,
+  ): () => void
+  // Pull the current host-editor selection on mount (seeds before the first
+  // onEditorSelection event fires).
+  getEditorSelection(): Promise<{
+    path: string
+    startLine: number
+    endLine: number
+    text: string
+  } | null>
+  // ─── MCP activity (per-tab) ───────────────────────────
+  onMcpActivity(callback: (tabId: string, call: McpActivity) => void): () => void
+  // ─── Session Title ─────────────────────────────────
+  onSessionTitle(callback: (tabId: string, title: string) => void): () => void
+  // ─── Session usage (limits / context) ─────────────
+  onSessionUsage(callback: (tabId: string, usage: SessionUsage) => void): () => void
+  // ─── Session activity (OSC spinner) ──────────────────────
+  onSessionActivity(callback: (tabId: string, data: { rawTitle: string; isWorking: boolean }) => void): () => void
+}

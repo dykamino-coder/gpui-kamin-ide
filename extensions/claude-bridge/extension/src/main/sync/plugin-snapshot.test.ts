@@ -13,7 +13,7 @@ vi.mock('../plugin-helpers', () => ({
 vi.mock('../plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
 vi.mock('./plugin-modules', () => ({ collectPluginModuleTree: async () => undefined }))
 
-import { createResourceBudget } from '../../../../server/src/shared/component-limits'
+import { createResourceBudget } from '@kamin/bridge-contracts/component-limits'
 import { buildPluginSnapshots } from './plugin-snapshot'
 import { readEntrypointMd } from './sync-client'
 

@@ -1,5 +1,5 @@
 // Браузер устанавливает порт хостового хранения до монтирования общего composer.
-import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 export interface InputDraftPort {
   watch(tabId: string, apply: (value: WorkspaceDraft) => void): () => void
   save(tabId: string, value: WorkspaceDraft): void

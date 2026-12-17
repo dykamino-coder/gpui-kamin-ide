@@ -11,7 +11,7 @@
 // filed by chat, and a chat's receipts come back when a tab is bound to it.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { DeliveryScope, HostFrame, ClientFrame } from '../../../workspace/src/protocol'
+import type { DeliveryScope, HostFrame, ClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { boundClaims } from '../../../workspace/src/transcript-claims'
 import { WorkspacePresentation } from '../../../workspace/src/presentation'
 import {

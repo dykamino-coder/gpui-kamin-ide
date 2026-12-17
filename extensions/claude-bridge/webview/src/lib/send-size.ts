@@ -1,5 +1,5 @@
 import { tabs } from '../signals/tabs'
-import { messageTooLarge } from '../../shared/workspace-draft'
+import { messageTooLarge } from '@kamin/bridge-contracts/workspace-draft'
 
 /** The size refusal for `message` in `tabId`, measured against the input budget
  *  its server reported (none yet: the server alone decides). */
