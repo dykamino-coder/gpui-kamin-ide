@@ -232,10 +232,10 @@ export function isSyntheticUserText(raw: string): boolean {
 
 export function isInvisibleAssistantEntry(entry: JsonlEntryData): boolean {
   if (entry.type !== 'assistant') return false
-  // Streaming entries are always considered visible — they MAY temporarily
-  // have empty content while message_start fired but no blocks yet.
-  if (entry.__streaming === true) return false
   const content = entry.message?.content
+  const texts = typeof content === 'string' ? [content] : Array.isArray(content) && content.every(b => b.type === 'text') ? content.map(b => b.text ?? '') : []
+  if (texts.some(t => t.trim()) && texts.every(t => !t.trim() || (t.trim().length <= maxSyntheticLength && SYNTHETIC_USER_TEXTS.has(t.trim())))) return true
+  if (entry.__streaming === true) return false // Empty live stubs can still receive real content.
   if (!Array.isArray(content)) return false
   for (const block of content) {
     if (block.type === 'text' && block.text) {

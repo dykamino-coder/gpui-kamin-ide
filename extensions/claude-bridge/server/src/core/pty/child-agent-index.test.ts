@@ -48,6 +48,18 @@ async function session() {
   return { agents, child }
 }
 
+it('reads a launch model before any answer and retains it when rebuilding after a switch', async () => {
+  const { agents, child } = await session()
+  await child('stopped', {}, line({ type: 'system', subtype: 'session_started', model: 'gpt-6.3-astra' }))
+  await child('native', { pickedEffortModel: 'claude-haiku-5-5' })
+  for (const index of [new ChildAgentIndex(), new ChildAgentIndex()]) {
+    await index.scan([agents])
+    const records = index.take([{ call: 'spawn', child: 'stopped', status: 'stopped' }])!
+    expect(records.find((r) => r.id === 'stopped')).toMatchObject({ state: 'stopped', model: 'gpt-6.3-astra' })
+    expect(records.find((r) => r.id === 'native')?.model).toBe('claude-haiku-5-5')
+  }
+})
+
 it('builds the tree at any depth for every engine, without holding what the agents said', async () => {
   const { agents, child } = await session()
   // Claude: a teammate whose blocking Agent call finished a nested child.
