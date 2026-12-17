@@ -218,10 +218,12 @@ describe('session:delete-data (the browser sidebar delete)', () => {
       expect(await call('session:delete-data', 'conv-1')).toEqual({ ok: true })
       // Its own open chat is ended first; another conversation's is left alone.
       expect(tabs.closeTab).toHaveBeenCalledExactlyOnceWith('tab-open')
-      expect(fetch).toHaveBeenCalledExactlyOnceWith(
-        'http://127.0.0.1:3462/api/conversations/conv-1',
-        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer stored-token' } }),
-      )
+      // A confirmed deletion also drops the conversation's statistics, by the same token.
+      const sent = (init?: RequestInit) => [init?.method, (init?.headers as Record<string, string> | undefined)?.Authorization]
+      expect(fetch.mock.calls.map(([url, init]) => [url, ...sent(init)])).toEqual([
+        ['http://127.0.0.1:3462/api/conversations/conv-1', 'DELETE', 'Bearer stored-token'],
+        ['http://127.0.0.1:3462/api/dashboard/sessions/conv-1?rmFile=1', 'DELETE', 'Bearer stored-token'],
+      ])
       fetch.mockResolvedValueOnce(
         Response.json({ error: 'Cannot delete an active session — close it first' }, { status: 409 }),
       )

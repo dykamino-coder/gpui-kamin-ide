@@ -10,7 +10,7 @@ afterEach(() => {
 const bridgeWith = (result: unknown) => ({
   deleteSessionData: vi.fn(async () => result),
   removeSavedSession: vi.fn(async () => {}),
-  getConfig: vi.fn(async () => ({})),
+  serverFetch: vi.fn(async () => ({ ok: true, status: 200, data: null })),
 })
 
 describe('deleting a conversation', () => {
@@ -34,6 +34,8 @@ describe('deleting a conversation', () => {
     const reload = vi.fn(async () => {})
     expect(await deleteConversation(bridge, 'conv', reload)).toBe(true)
     expect(bridge.removeSavedSession).toHaveBeenCalledWith('conv')
+    // The server's statistics go with the host's deletion, not a request of the view.
+    expect(bridge.serverFetch).not.toHaveBeenCalled()
     expect(reload).not.toHaveBeenCalled()
     expect(toasts.value).toEqual([])
   })

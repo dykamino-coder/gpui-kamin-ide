@@ -4,8 +4,9 @@
 // token's namespace (an earlier attempt whose answer was lost), so the client
 // may forget it; `active`, `engine` and `server` keep it. A server older than
 // the route answers a plain 404 as well: only there a chat's connection is the
-// way to delete, so the two 404s are told apart by that code.
-import { bridgeHttpBase, deadline, runtimeFetch, type HttpFetch } from '../transport/http.js'
+// way to delete, so the two 404s are told apart by that code. A confirmed
+// deletion takes the conversation out of the server's statistics as well.
+import { BridgeHttp, bridgeHttpBase, deadline, runtimeFetch, type HttpFetch } from '../transport/http.js'
 
 export interface DeletionResult {
   ok: boolean
@@ -37,13 +38,25 @@ export async function deleteConversationOnServer(
   fetch: HttpFetch = runtimeFetch(),
 ): Promise<DeletionResult> {
   if (!server.serverUrl || !server.token) return { ok: false, error: 'Bridge is not set up; the conversation was not deleted.' }
+  const result = await deleteConversation(server.serverUrl, server.token, conversationId, connection, fetch)
+  if (result.ok) void forgetConversationStats(server.serverUrl, server.token, conversationId, fetch)
+  return result
+}
+
+async function deleteConversation(
+  serverUrl: string,
+  token: string,
+  conversationId: string,
+  connection: () => DeletionConnection | null,
+  fetch: HttpFetch,
+): Promise<DeletionResult> {
   const limit = deadline(HTTP_DELETION_TIMEOUT_MS)
   let status: number
   let body: unknown = null
   try {
-    const response = await fetch(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
+    const response = await fetch(`${bridgeHttpBase(serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${server.token}` },
+      headers: { Authorization: `Bearer ${token}` },
       signal: limit.signal,
     })
     status = response.status
@@ -70,4 +83,17 @@ export async function deleteConversationOnServer(
     return result.error === LEGACY_NOT_FOUND ? { ok: true } : result
   }
   return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` }
+}
+
+/** The statistics of a deleted conversation go too (its row and transcript
+ *  file), so the server's dashboard counts what the client lists. Best effort
+ *  and never awaited by the deletion: a refusal or an older server leaves only
+ *  numbers behind, never the conversation. */
+async function forgetConversationStats(serverUrl: string, token: string, conversationId: string, fetch: HttpFetch): Promise<void> {
+  const route = `/api/dashboard/sessions/${encodeURIComponent(conversationId)}?rmFile=1`
+  try {
+    await new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch }).serverFetch(route, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+  } catch {
+    /* an invalid origin: the conversation itself is already deleted */
+  }
 }
