@@ -116,7 +116,7 @@ impl Render for Fixture {
                 ))
                 .into_any_element(),
             10 => new_session_menu::new_session_menu(x, y, vw, vh, tx, p),
-            _ => div()
+            11 => div()
                 .absolute()
                 .left(px(vw - 24.))
                 .top(px(vh - 24.))
@@ -133,6 +133,19 @@ impl Render for Fixture {
                         (0..30).map(|i| div().flex_shrink_0().h(px(32.)).child(format!("Tab {i}"))),
                     ),
                     60,
+                ))
+                .into_any_element(),
+            _ => div()
+                .absolute()
+                .left(px(vw - 30.))
+                .top(px(vh - 30.))
+                .child(ds::dropdowns::sample_dropdown(
+                    true,
+                    "dark",
+                    false,
+                    tx,
+                    p,
+                    [vw, vh],
                 ))
                 .into_any_element(),
         };

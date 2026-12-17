@@ -24,7 +24,7 @@ pub(crate) fn assert_bounds(
 #[gpui::test]
 fn every_menu_fits_short_and_narrow_windows(cx: &mut TestAppContext) {
     cx.update(crate::startup::configure);
-    for kind in 0..13 {
+    for kind in 0..14 {
         let (tx, _) = smol::channel::unbounded();
         let (_, mut visual) = cx.add_window_view(|_, _| super::popup_fixture::Fixture { kind, tx });
         for [w, h] in [[640., 120.], [120., 640.], [120., 120.]] {
