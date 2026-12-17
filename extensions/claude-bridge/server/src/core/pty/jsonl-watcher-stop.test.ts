@@ -2,6 +2,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { JsonlWatcher } from './jsonl-watcher'
+import { fileActivityCounts } from '../utils/file-activity'
 
 vi.mock('../engine/transcript-digest', () => ({ noteAppended: vi.fn() }))
 
@@ -18,8 +19,8 @@ const flush = async () => {
 let watcher: JsonlWatcher
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.spyOn(fsp, 'stat').mockResolvedValue({ size: 0 } as fs.Stats)
-  vi.spyOn(fs, 'watch').mockReturnValue({ close: vi.fn(), on: vi.fn() } as unknown as fs.FSWatcher)
+  vi.spyOn(fsp, 'stat').mockResolvedValue({ size: 0, isDirectory: () => true } as fs.Stats)
+  vi.spyOn(fs, 'watch').mockImplementation(() => ({ close: vi.fn(), on: vi.fn() }) as unknown as fs.FSWatcher)
   watcher = new JsonlWatcher(Date.now(), () => true, vi.fn())
 })
 afterEach(() => {
@@ -41,13 +42,15 @@ it.each(['before response', 'after response'])('serializes main discovery and st
   watcher.stop()
   watcher.start('/fixture/main.jsonl')
   expect(vi.getTimerCount()).toBe(0)
-  expect(fs.watch).toHaveBeenCalledTimes(stopAt === 'before response' ? 0 : 1)
+  expect(fileActivityCounts().readers).toBe(0)
+  for (const result of vi.mocked(fs.watch).mock.results) expect(result.value.close).toHaveBeenCalledOnce()
 })
 
 it.each(['stop', 'replace poller'])('cancels a queued main filesystem debounce on %s', async (action) => {
   Object.assign(watcher, { filePath: '/fixture/main.jsonl' })
   const polling = watcher as unknown as { startPolling(): void }
   polling.startPolling()
+  await flush()
   const callback = (vi.mocked(fs.watch).mock.calls[0] as unknown as [unknown, unknown, (event: string) => void])[2]
   callback('change')
   expect(vi.getTimerCount()).toBe(2)
@@ -59,6 +62,7 @@ it.each(['stop', 'replace poller'])('cancels a queued main filesystem debounce o
   // Even a queued callback from a closed native watcher must stay inert.
   callback('change')
   expect(vi.getTimerCount()).toBe(0)
+  expect(fileActivityCounts().readers).toBe(0)
   await vi.advanceTimersByTimeAsync(20000)
   expect(vi.getTimerCount()).toBe(0)
 })

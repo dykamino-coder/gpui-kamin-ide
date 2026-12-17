@@ -12,6 +12,9 @@ import { removeSessionHooks, restoreSessionHooks } from './registry'
 import { SESSION_END_TIMEOUT_MS, snapshotSessionHooks } from './session-end'
 import { matcherAccepts } from './tool-names'
 import type { HookExecutionResult, RegisteredHook } from './types'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.hooks.sleeping-session-end')
 
 export interface SleepingSessionEnd {
   /** Run the snapshotted SessionEnd hooks once for a real close. */

@@ -10,15 +10,16 @@
 // copied to its end, the pump moves on to the next newer file from its start,
 // one file at a time, so no rotated file in between is skipped.
 //
-// Cost when nothing changes: one fstat of the current file and one stat of the
-// directory per tick. The directory is listed only when its entries changed
-// (its mtime) or on a periodic reconciliation. A line still being written is
-// scanned once; later ticks read only the bytes appended since.
+// A copy runs when the directory reports a change (pump-trigger.ts); nothing
+// runs while nothing changes, apart from one slow asynchronous safety check.
+// The directory is listed only when its entries changed (its mtime) or on a
+// reconciliation. A line still being written is scanned once; later copies
+// read only the bytes appended since.
 //
 // A failing copy (EIO, a log write error) stays inside this pump: it is
 // reported once, retried with growing delay, and reported again on recovery.
 //
-// A timer pass copies at most `passBytes` of source, so one session far
+// A pass copies at most `passBytes` of source, so one session far
 // behind cannot hold the shared event loop; stop() still drains everything.
 // A single line may exceed the pass, up to `maxLineBytes`; a longer line is
 // skipped without being buffered. A skipped line (unparseable or too long) is
@@ -31,8 +32,11 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { UnifiedLog } from './unified-log'
 import { infoLog, warnLog } from '../logging'
 import { anchorHolds, anchorOf, relocate, type LineAnchor } from './pump-anchor'
+import { pendingWork, successors } from './pump-listing'
+import { PumpTrigger } from './pump-trigger'
 
-const POLL_MS = 250
+/** The next pass after one that ran out of budget: the loop serves others first. */
+const CONTINUE_MS = 10
 /** A directory listing at least this often, whatever its mtime says. */
 const RESCAN_MS = 5_000
 const READ_CHUNK = 64 * 1024
@@ -88,7 +92,6 @@ export interface SegmentPumpOptions {
   onStop?: (position: PumpPosition) => void
   /** A complete line that is not JSON: skipped, with its byte range. */
   onCorruptLine?: (line: CorruptLine) => void
-  pollMs?: number
   now?: () => number
   /** Source bytes per timer pass (PASS_BYTES). */
   passBytes?: number
@@ -96,35 +99,9 @@ export interface SegmentPumpOptions {
   maxLineBytes?: number
 }
 
-/** Snapshot once per pass, ordered by modification time and then by filename. */
-function successors(dir: string, since: number, current: string | null, cursor: number) {
-  const files: { file: string; time: number }[] = []
-  let names: string[]
-  try {
-    names = fs.readdirSync(dir)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
-  }
-  for (const name of names) {
-    if (!name.endsWith('.jsonl')) continue
-    const file = path.join(dir, name)
-    if (file === current) continue
-    try {
-      const st = fs.statSync(file)
-      const time = st.mtimeMs
-      if (!st.isFile() || time < since || time < cursor || (current && time === cursor && file < current)) continue
-      files.push({ file, time })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-  }
-  return files.sort((a, b) => a.time - b.time || (a.file < b.file ? -1 : 1))
-}
-
 export class SegmentPump {
   private position: PumpPosition
-  private timer: ReturnType<typeof setInterval> | null = null
+  private trigger: PumpTrigger | null = null
   private copying = false
   /** Bytes of the current file after `position.pos` known to hold no newline. */
   private scanned = 0
@@ -158,15 +135,24 @@ export class SegmentPump {
   }
 
   start(): void {
-    if (this.timer) return
-    this.tick()
-    this.timer = setInterval(() => this.tick(), this.options.pollMs ?? POLL_MS)
-    this.timer.unref?.()
+    if (this.trigger) return
+    const { dir, since } = this.options
+    const copied = () => ({ dir, since, ...this.seen() })
+    this.trigger = new PumpTrigger(
+      dir,
+      () => this.tick(),
+      () => pendingWork(copied()),
+    )
+    this.trigger.start()
+  }
+
+  private seen() {
+    return { file: this.position.file, size: this.seenSize, mtime: this.seenMtime, ctime: this.seenCtime }
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    this.trigger?.stop()
+    this.trigger = null
     try {
       this.flush()
     } catch (error) {
@@ -180,12 +166,13 @@ export class SegmentPump {
     this.options.onStop?.(this.at)
   }
 
-  /** The timer's copy: a failure is this pump's, never the process's. */
-  private tick(): void {
+  /** The trigger's copy: a failure is this pump's, never the process's.
+   * Returns when to copy again: a pass left work, or a failure's retry. */
+  private tick(): number | undefined {
     const now = this.now()
-    if (this.fault && now < this.fault.nextAt) return
+    if (this.fault && now < this.fault.nextAt) return this.fault.nextAt - now
     try {
-      this.flush(this.options.passBytes ?? PASS_BYTES)
+      const drained = this.flush(this.options.passBytes ?? PASS_BYTES)
       if (this.fault) {
         infoLog('Conversation copy recovered', {
           dir: this.options.dir,
@@ -194,6 +181,7 @@ export class SegmentPump {
         })
         this.fault = null
       }
+      return drained ? undefined : CONTINUE_MS
     } catch (error) {
       if (!this.fault) {
         warnLog('Conversation copy failed; retrying', {
@@ -205,31 +193,33 @@ export class SegmentPump {
         this.fault = { since: now, delay: RETRY_MIN_MS, nextAt: 0 }
       } else this.fault.delay = Math.min(this.fault.delay * 2, RETRY_MAX_MS)
       this.fault.nextAt = now + this.fault.delay
+      return this.fault.delay
     }
   }
 
   /** Copy what is complete in the native transcript now, at most `budget`
    *  source bytes (plus one line up to the line limit). Throws when reading,
    *  keeping a skipped line or appending fails; the position stays at the
-   *  last batch. */
-  flush(budget = Infinity): void {
-    if (this.copying) return
+   *  last batch. False: the budget ran out before everything was copied. */
+  flush(budget = Infinity): boolean {
+    if (this.copying) return true
     this.copying = true
     this.budget = budget
     try {
       // Drain the current file first. Timer passes only scan on changes or reconciliation.
-      if (this.position.file && !this.copyTail()) return
-      if (budget !== Infinity && !this.listingOwed && !this.directoryChanged()) return
+      if (this.position.file && !this.copyTail()) return false
+      if (budget !== Infinity && !this.listingOwed && !this.directoryChanged()) return true
       this.listingOwed = true
       const files = successors(this.options.dir, this.options.since, this.position.file, this.seenMtime)
       let remaining = budget === Infinity ? Infinity : this.budget < budget ? 63 : 64
       for (const { file, time } of files) {
-        if (remaining-- <= 0 || this.budget <= 0) return
+        if (remaining-- <= 0 || this.budget <= 0) return false
         this.seenMtime = time
         this.adopt(file)
-        if (!this.copyTail()) return
+        if (!this.copyTail()) return false
       }
       this.listingOwed = false
+      return true
     } finally {
       this.copying = false
     }

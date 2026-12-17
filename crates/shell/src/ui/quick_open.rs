@@ -4,6 +4,7 @@
 //! Enter/клик → открыть файл (OpenFile + files-режим). Esc/бэкдроп закрывают.
 
 use crate::events::EdEvent;
+use crate::file_names::{base_name as basename, dir_name as dirname};
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};
 use gpui_component::Sizable as _;
@@ -24,16 +25,6 @@ pub(crate) const MAX_ROWS: usize = 50;
 pub struct FileHit {
     pub rel: String,
     pub abs: String,
-}
-
-fn basename(rel: &str) -> String {
-    rel.rsplit('/').next().unwrap_or(rel).to_string()
-}
-fn dirname(rel: &str) -> String {
-    match rel.rfind('/') {
-        Some(i) => rel[..i].to_string(),
-        None => String::new(),
-    }
 }
 
 pub(crate) fn hit_row(
@@ -210,4 +201,20 @@ pub fn quick_open(
             .child(list),
     )
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn displayed_file_labels_accept_windows_paths() {
+        for (path, directory) in [
+            (r"src\окно\main.rs", "src/окно"),
+            (r"C:\repo/src\окно\main.rs", "C:/repo/src/окно"),
+            ("src/окно/main.rs", "src/окно"),
+            ("main.rs", ""),
+        ] {
+            assert_eq!(super::basename(path), "main.rs", "{path}");
+            assert_eq!(super::dirname(path), directory, "{path}");
+        }
+    }
 }

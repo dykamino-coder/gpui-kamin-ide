@@ -9,6 +9,9 @@ import { emptyPlanUsage, combinePlanUsage, parseStatusline, parseUsageScreen } f
 import { createUsageProbe, quoteCaptureArgument } from './usage-statusline'
 import type { PlanUsageData } from '../../../shared/plan-usage'
 import { captureControlUsage } from './usage-control'
+import { registeredTimers } from '../../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.server.utils.usage-capture')
 
 export type UsageData = PlanUsageData
 const CACHE_TTL_MS = 30_000

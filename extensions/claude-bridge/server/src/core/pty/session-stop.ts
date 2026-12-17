@@ -2,6 +2,9 @@ import type { IDisposable } from 'node-pty'
 import type { PtySession } from '../types/pty'
 import { VirtualPty } from '../codex/virtual-pty'
 import { awaitPtyEnd } from './pty-lifetime'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-stop')
 
 export const KILL_ESCALATE_MS = 3000
 const EXIT_GRACE_MS = 1000

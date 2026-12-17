@@ -1,5 +1,8 @@
 import type { TerminalInputGrammar } from './terminal-input-screen'
+import { lastRow, nonemptyLine } from './line-index'
 import { claudeModeIndicator } from './claude-mode-indicator'
+
+const panelRule = (line: string) => /^\s*▔{4,}\s*$/.test(line)
 
 /** Claude's picker has its own upper rule (▔), unlike the
  * bordered editor (─). The text of the selected message is opaque. */
@@ -14,14 +17,10 @@ export const claudeInputGrammar: TerminalInputGrammar = {
   // A named chat draws its name into the editor's upper rule.
   titledRule: true,
   panel(lines) {
-    let bottom = lines.length - 1
-    while (bottom >= 0 && !lines[bottom]!.trim()) bottom--
+    const bottom = lastRow(lines, nonemptyLine)
     if (bottom < 0 || !/^\s*Enter to continue · Esc to cancel\s*$/.test(lines[bottom]!)) return
-    for (let top = bottom - 1; top >= 0; top--) {
-      if (!/^\s*▔{4,}\s*$/.test(lines[top]!)) continue
-      return { top, bottom }
-    }
-    return undefined
+    const top = lastRow(lines, panelRule, bottom)
+    if (top >= 0) return { top, bottom }
   },
   footer(lines) {
     const footer = lines.filter((line) => line.trim())

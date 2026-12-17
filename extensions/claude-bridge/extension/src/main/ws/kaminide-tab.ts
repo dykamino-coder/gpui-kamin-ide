@@ -8,7 +8,7 @@ import type { HookResult, SessionTabPorts } from '@kamin/bridge-client/host/sess
 import { TabHooks as LibraryTabHooks } from '@kamin/bridge-client/host/tab-hooks'
 import { mcpDiagnostic } from '@kamin/bridge-client/node'
 import type WebSocket from 'ws'
-import { sessionHelpCard } from '../../../../webview/shared/session-commands'
+import { sessionHelpCard } from '@kamin/bridge-contracts/session-commands'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 import { SessionTodos } from '../../shared/session-todos'
 import type { ConnectionConfig } from '../../shared/types'

@@ -2,6 +2,9 @@ import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
 import { rememberSubmissionIdentity, submissionNativeId } from './submission-receipts'
 import { fileConversationTitle } from './session-title'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-conversation-identity')
 
 interface ConversationIdentity {
   conversationId: string

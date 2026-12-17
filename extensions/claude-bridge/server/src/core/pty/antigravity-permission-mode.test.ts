@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
-import { CommandRefusalScreen } from './command-refusal-screen'
+import {
+  antigravityInputGrammar,
+  antigravityModeFrame,
+  antigravityPermissionMode,
+  antigravityPromptFrame,
+} from './antigravity-permission-mode'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { observeFrames } from './terminal-paint'
 
 vi.mock('./antigravity-catalog', async (original) => ({
   ...(await original<object>()),
@@ -72,16 +78,11 @@ describe('native Antigravity permission footer', () => {
 
   it('observes rendered incremental mode changes, withholding a split repaint', async () => {
     const observe = vi.fn()
-    const screen = new CommandRefusalScreen(
-      'refusal',
-      vi.fn(),
-      'for shortcuts',
-      (lines) => {
-        const mode = antigravityPermissionMode(lines)
-        if (mode) observe(mode)
-      },
-      (lines, cursor) => antigravityPromptFrame(lines, cursor) && !!antigravityPermissionMode(lines),
-    )
+    const screen = new TerminalInputScreen(antigravityInputGrammar)
+    observeFrames(screen, 'for shortcuts', antigravityModeFrame, (lines) => {
+      const mode = antigravityPermissionMode(lines)
+      if (mode) observe(mode)
+    })
     try {
       const prompt = '\r\n─────────────────────────\r\n>\r\n─────────────────────────\r\n'
       screen.output(prompt + '? for shortcuts       plan · Gemini 4 Neon · low\x1b[3;3H')

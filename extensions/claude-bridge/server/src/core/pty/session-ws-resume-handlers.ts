@@ -20,6 +20,9 @@ import type { SocketContext, SocketMessage } from './session-ws-context'
 import { attachLiveSession } from './session-ws-live'
 import { SESSION_PROTOCOLS } from './session-ws-policy'
 import { createOpeningSession } from './session-ws-resume-opening'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws-resume-handlers')
 export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage<'session:resume'>): Promise<void> {
   lifecycleLog('session_request', {
     requestKind: 'resume',
@@ -67,9 +70,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         resolveLock = resolve
       })
       ctx.resumeLocks.set(resumeLockKey, lock)
-      const safety = setTimeout(() => {
-        releaseResumeLock()
-      }, ctx.RESUME_LOCK_SAFETY_MS)
+      const safety = setTimeout(() => releaseResumeLock(), ctx.RESUME_LOCK_SAFETY_MS)
       releaseResumeLock = () => {
         clearTimeout(safety)
         if (ctx.resumeLocks.get(resumeLockKey) === lock) ctx.resumeLocks.delete(resumeLockKey)
@@ -246,5 +247,4 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
     if (ctx.startup === operation) ctx.startup = undefined
     lifecycleLog('session_request_end', { requestKind: 'resume', requestEnd: resumeEnd })
   }
-  return
 }

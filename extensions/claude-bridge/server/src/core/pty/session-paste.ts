@@ -1,5 +1,8 @@
 import type { PtySession } from '../types/pty'
 import type { InputSurface } from './terminal-input-screen'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-paste')
 
 const ECHO_QUIET_MS = 80
 
