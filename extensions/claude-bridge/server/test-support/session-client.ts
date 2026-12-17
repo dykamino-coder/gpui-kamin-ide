@@ -106,7 +106,7 @@ export class Client {
   }
 
   /** PTY output is a byte stream: a marker may span several WebSocket frames. */
-  async output(text: string, from = 0): Promise<void> {
+  async output(text: string, from = 0, timeoutMs = this.waitMs): Promise<void> {
     await this.next(
       (frame) =>
         frame.type === 'session:output' &&
@@ -116,6 +116,7 @@ export class Client {
           .map((f) => String(f.data))
           .join('')
           .includes(text),
+      timeoutMs,
     ).catch((error: Error) => {
       const output = this.frames
         .slice(from)

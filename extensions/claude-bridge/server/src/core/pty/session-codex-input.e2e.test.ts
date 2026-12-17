@@ -145,7 +145,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
 
     await say(client, 'hello console', 'sub-console')
     await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: hello console'))
-    await client.output('turn completed')
+    await client.output('turn completed', 0, 5_000)
     const log = consoleText(client)
     expect(log).toContain('hello console')
     expect(log).toContain('echo: hello console')
