@@ -23,14 +23,20 @@ export async function startRuntimeProcess(root: string, tmp: string, home: strin
   let output = ''
   child.stdout!.on('data', chunk => { output += chunk.toString() })
   child.stderr!.on('data', chunk => { output += chunk.toString() })
+  // Subscribe before a synchronous Windows tree kill can emit exit. close also
+  // guarantees that inherited pipes have released the fixture directory.
+  const exited = once(child, 'exit')
+  const closed = once(child, 'close')
   cleanup.push(async () => {
     if (child.exitCode === null && child.signalCode === null) {
       if (process.platform === 'win32') endProcessTreeSync(child.pid)
       else child.kill()
-      await once(child, 'exit', { signal: AbortSignal.timeout(5000) })
     }
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Workspace fixture did not close')), 5000)
+      closed.then(() => { clearTimeout(timer); resolve() }, error => { clearTimeout(timer); reject(error) })
+    })
   })
-  const exited = once(child, 'exit')
   const [ready] = await Promise.race([
     once(child, 'message', { signal: AbortSignal.timeout(10000) }),
     exited.then(([code, signal]) => {
@@ -38,5 +44,5 @@ export async function startRuntimeProcess(root: string, tmp: string, home: strin
     }),
   ]) as [{ origin: string }]
   assert.ok(ready.origin)
-  return { child, exited, ready, runtimeOutput: () => output }
+  return { child, exited, closed, ready, runtimeOutput: () => output }
 }

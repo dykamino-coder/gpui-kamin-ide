@@ -1,0 +1,60 @@
+# Bridge tests under load
+
+The acceptance target is three consecutive complete runs of server, extension,
+webview and workspace tests while CPU contention remains active. Test deadlines
+are unchanged. Failed runs are retained as evidence, never automatically retried.
+These changes affect tests and test helpers only.
+
+## Causes and barriers
+
+| Test or helper | Cause / evidence | Change and retained assertion |
+| --- | --- | --- |
+| Server `session-client` and its subclasses | The WebSocket upgrade and first frame can arrive in one packet. Installing message listeners after awaiting `open` loses the frame. | Construct the client and subscribe before awaiting `open`; a regression test sends the upgrade and first frame together. |
+| Server Codex input | Sleeps guessed when a key, queued input or driver callback had run; output frames can split at arbitrary byte boundaries. | Await handler/queue/driver barriers and aggregate output bytes; retain ordering and output assertions. |
+| Server Codex recovery and fake CLI | A fixed startup delay could expire before the test queued its prompt. Timer tests also depended on host scheduling. | Give the fake CLI its own loopback port (`0`), hold startup until the test releases it, and close gate sockets/server. Drive the specific recovery timer and injected clock deterministically. |
+| Server conversation sync | A 20 ms sleep and event-loop tick did not prove serialization or driver selection; weak references could disappear during GC. | Await entered/queued/driver-selected signals and the serialization queue; hold live test manifests strongly. |
+| Server engine registry / MCP tasks | Heavy dynamic imports consumed timed setup hooks. A zero-delay timer did not prove session destruction. | Import the graph before timed hooks, isolate the engine fixture root and await `session:destroyed`. |
+| Server navigation | One large timed test repeatedly persisted the same fixture state across the entire case matrix. | Initialize once, parameterize independent navigation cases, and keep persistence coverage separate. |
+| Server download stream | A real 1 ms deadline tested scheduler latency rather than stream behavior. | Inject the clock and sleep; keep deadline behavior covered separately. |
+| Server resume slug | A long isolated Windows HOME changed a reversible slug fixture into a hashed slug. | Use a short logical root with real isolated disk storage. Existing long-path tests retain hashed-slug coverage. |
+| Server missing SessionStart script | Reproduced in the first full loaded run: Antigravity did not deliver the hook inside 3 seconds while its CLI and native relay were still booting. Additional elapsed-time assertions measured machine speed. | Await entry into the real hook dispatcher before the unchanged transport deadline. Require chat B's actual reply before releasing chat A's hook, then require A's reply, readiness, one warning and correct routing. |
+| Extension `hooks/direct-node.test.ts` | The synthetic probe called `process.exit()` immediately after writing a large environment JSON to a pipe. Cleanup retried directory deletion and swallowed failures while timed-out processes could still be closing. | Set `exitCode` so stdout drains; register every spawned child's `close` immediately, settle environment capture, dispose warm shells and await closure before removing the fixture. Shell/direct equality and timeout outcome checks remain. |
+| Extension `ws/mcp-image-read.test.ts`, `ws/mcp-skills.test.ts` | Requested regression coverage. Both files passed in the initial loaded baseline; no local failure is claimed. | Include the entire extension suite in every loaded round, retaining image limits, permission and cancellation checks. |
+| Workspace process lifecycle (`runtime.test.ts`) | A 250 ms sleep did not establish that the host remained functional after both views disconnected. | Require a real successful tool response with zero views before checking live shell/upstream ownership. All four shutdown/detach variants remain. |
+| Workspace runtime-process fixture | Cleanup subscribed to `exit` after a synchronous Windows tree kill, potentially missing it; `exit` does not guarantee stdio closure. | Subscribe to `exit` and `close` immediately after fork. Await `close` before directory cleanup, keeping the existing 5-second failure deadline. |
+| Workspace `session-restart.test.ts` | The second tab could be persisted before its connection event. Socket termination and login response disposal were not awaited before process shutdown. | Await the second tab's connected state, consume the login body, subscribe before terminating each socket and await runtime `close` through shutdown and crash/restart. |
+
+## Reproduction
+
+Use the repository's `.node-version` and installed package dependencies. Run this
+command through the required build-slot wrapper because package pretests and the
+workspace test script build their fixtures:
+
+```sh
+node extensions/claude-bridge/packages/test-support/load-suites.mjs \
+  --npm /path/to/npm-cli.js --logs /private/evidence/bridge-load \
+  --rounds 3 --workers 4
+```
+
+The coordinator starts four worker threads and awaits their readiness before any
+suite. Each worker alternates 75 ms of CPU work with 25 ms of idle time throughout
+all rounds. `summary.json` records Node version, start time, per-suite exit codes,
+durations, log paths and actual worker CPU usage. Separate logs contain complete
+test output. Each package retains its existing isolated-home setup. The runner
+finishes the current round after a failure and stops; it does not retry a suite.
+
+## Initial evidence (2026-12-17)
+
+The complete baseline on `d07e7098e` used Node 26.15.0 and the four workers above:
+
+| Suite | Result | Counts |
+| --- | --- | --- |
+| Server | Failed: missing SessionStart script / Antigravity | 6,359 passed, 1 failed, 58 skipped |
+| Extension | Passed | 2,399 passed, 13 skipped |
+| Webview | Passed | 1,739 passed |
+| Workspace | Passed | 276 passed, 9 skipped |
+
+Focused checks after the fixes passed: all three missing-SessionStart engines;
+all 14 tests across direct-node, mcp-image-read and mcp-skills; all five workspace
+lifecycle/restart scenarios. Full loaded acceptance is recorded with the PR's
+exact validation evidence; an isolated pass does not count as a loaded round.

@@ -1,11 +1,24 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveHookShell } from '../utils/command-runtime'
 import { disposeWarmShells } from '../mcp/tools/warm-shell'
 import { executeHook, HOOK_OUTPUT_DRAIN_MS, type HookExecuteRequest } from './executor'
 import { resetEnvCaptures, settleEnvCaptures, simpleNodeArgs } from './direct-node'
+
+const processes = vi.hoisted(() => ({ closed: [] as Promise<void>[] }))
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>()
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args)
+      processes.closed.push(new Promise<void>((resolve) => child.once('close', () => resolve())))
+      return child
+    },
+  }
+})
 
 describe('provably simple node hook commands', () => {
   it('takes node with literal words, quoted or not', () => {
@@ -47,20 +60,17 @@ process.stdin.on('end', () => {
   const { ppid, ...shown } = { ppid: process.ppid, argv: rest, cwd: process.cwd(), env: process.env, stdin: JSON.parse(input) }
   process.stdout.write(JSON.stringify({ ...shown, ppidIsHost: ppid === Number(process.env.HOST_PID) }))
   process.stderr.write('err ' + rest.length + '\\n')
-  process.exit(Number(mode))
+  process.exitCode = Number(mode)
 })
 `,
 )
-afterAll(() => {
+afterAll(async () => {
   if (savedDirect === undefined) delete process.env.KAMIN_HOOK_DIRECT_NODE
   else process.env.KAMIN_HOOK_DIRECT_NODE = savedDirect
+  await settleEnvCaptures()
   disposeWarmShells()
-  try {
-    // A timed-out hook may still be ending on Windows.
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
-  } catch {
-    /* left in the temp directory */
-  }
+  await Promise.all(processes.closed)
+  fs.rmSync(tmp, { recursive: true, force: true })
 })
 // The direct path is used on Windows; elsewhere it is forced on for this test.
 const savedDirect = process.env.KAMIN_HOOK_DIRECT_NODE
