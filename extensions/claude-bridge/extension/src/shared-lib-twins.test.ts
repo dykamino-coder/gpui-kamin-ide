@@ -74,7 +74,7 @@ function sources(dir: string): string[] {
   for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
     const rel = `${dir}/${entry.name}`
     if (entry.isDirectory()) { if (entry.name !== 'node_modules') out.push(...sources(rel)) }
-    else if (/\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(rel)
+    else if (/\.tsx?$/.test(entry.name) && !/\.(test|spec|test-support)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(rel)
   }
   return out
 }
