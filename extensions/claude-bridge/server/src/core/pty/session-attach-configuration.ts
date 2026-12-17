@@ -4,6 +4,9 @@ import { engineDriver } from './engine-drivers'
 import { beginConfiguration } from './session-configuration-gate'
 import { sendActionError } from './session-error'
 import type { ConfigMailbox, ConfigResult } from './session-ws-opening'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-attach-configuration')
 
 /** Configuration belongs to the next turn, never admission to a live stream.
  * A socket owns its retries; a replacement socket inherits the input gate. */

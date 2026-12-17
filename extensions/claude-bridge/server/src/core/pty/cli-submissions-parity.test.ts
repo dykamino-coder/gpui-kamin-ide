@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
+import { inputActivity } from './input-activity'
 import type { PtySession } from '../types/pty'
 
 const coordinator = vi.hoisted(() => ({
@@ -69,7 +70,7 @@ describe('send, queue, and receipt parity across engines', () => {
     // Once startup preparation finishes and closes its /mcp panel, the queued message dispatches automatically.
     coordinator.activeKind = null
     coordinator.panelOpen = false
-    vi.advanceTimersByTime(100)
+    inputActivity(f.session)
     expect(f.mod.submit).toHaveBeenCalledTimes(1)
     expect(f.frames.filter((frame) => frame.id === 'first').at(-1)).toMatchObject({
       id: 'first',
@@ -140,7 +141,7 @@ describe('send, queue, and receipt parity across engines', () => {
 
     // Once the interrupted turn ends, /compact dispatches first.
     busy = false
-    vi.advanceTimersByTime(100)
+    inputActivity(f.session)
     expect(f.mod.submit).toHaveBeenCalledWith(
       '/compact',
       expect.any(Function),

@@ -215,6 +215,7 @@ function startJsonlWatcher(
   }
   // Read receipts: the server finds the stored prompt row itself.
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
+  jsonlWatcher.onRead = () => sessionCliControl(session)?.output()
   session.jsonlWatcher = jsonlWatcher
   jsonlWatcher.start(conversation ? undefined : hooks.fixedTranscript)
   // The Agents reader may have opened a subagent before this watcher existed.

@@ -12,6 +12,7 @@
 // the flags are capped, and every session terminal path (exit/finalize,
 // destroy, restart, shutdown) forgets them.
 import { warnLog } from '../logging'
+import { runtimeCounter } from '../utils/runtime-counters'
 
 /** Upper bound on undelivered flags without a stream. Only live sessions add to
  *  it and every terminal path removes them, so the cap is a guard against a
@@ -31,6 +32,8 @@ export interface NotificationStream {
 
 /** Session id → MCP client ('' the default client, e.g. 'interactive') → stream. */
 const streams = new Map<string, Map<string, NotificationStream>>()
+runtimeCounter('mcpStreamSessions', () => streams.size)
+runtimeCounter('mcpStreams', () => [...streams.values()].reduce((sum, bucket) => sum + bucket.size, 0))
 /** The clients each session's endpoint has had a stream for. */
 const clients = new Map<string, Set<string>>()
 /** Undelivered changes, one flag per session and client. */

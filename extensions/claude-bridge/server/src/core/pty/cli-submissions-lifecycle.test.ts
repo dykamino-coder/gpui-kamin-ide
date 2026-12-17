@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
+import { inputActivity } from './input-activity'
 import { closeTerminalCommands, driverSettles, settleTerminalCommand } from './terminal-command-receipts'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
@@ -69,7 +70,7 @@ describe('submission queue wakeups', () => {
     f.queue.submit('a', 'held')
     expect(f.mod.submit).not.toHaveBeenCalled()
     ready = true
-    vi.advanceTimersByTime(100)
+    inputActivity(f.session)
     expect(f.mod.submit).toHaveBeenCalledTimes(1)
   })
 
@@ -77,7 +78,7 @@ describe('submission queue wakeups', () => {
     const f = fixture()
     f.queue.submit('a', 'lost')
     ;(f.session as { state: string }).state = 'exited'
-    vi.advanceTimersByTime(100)
+    f.queue.close()
     expect(f.frames.at(-1)).toMatchObject({ id: 'a', warning: 'Session ended before delivery was confirmed.' })
     expect(vi.getTimerCount()).toBe(0)
   })

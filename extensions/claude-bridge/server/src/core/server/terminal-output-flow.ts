@@ -6,14 +6,13 @@
 export const OUTPUT_FLOW_HIGH = 512 * 1024
 /** Below this the CLI runs again. */
 export const OUTPUT_FLOW_LOW = 128 * 1024
-/** How often a paused console looks at the socket buffer again. */
-const POLL_MS = 50
 
 export interface OutputFlowPort {
   /** Bytes the socket still holds. */
   buffered(): number
   pause(): void
   resume(): void
+  onWritable?(listener: () => void): () => void
 }
 
 export class OutputFlow {
@@ -22,7 +21,7 @@ export class OutputFlow {
   /** The page reports what its terminal has drawn (an older page does not). */
   private reports = false
   private paused = false
-  private timer: ReturnType<typeof setInterval> | null = null
+  private stopWatching: (() => void) | undefined
 
   constructor(private readonly port: OutputFlowPort) {}
 
@@ -50,8 +49,8 @@ export class OutputFlow {
   }
 
   dispose(): void {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    this.stopWatching?.()
+    this.stopWatching = undefined
     this.paused = false
   }
 
@@ -65,8 +64,7 @@ export class OutputFlow {
     if (!this.paused && outstanding > OUTPUT_FLOW_HIGH) {
       this.paused = true
       this.port.pause()
-      // The socket buffer drains without an event: look again while paused.
-      this.timer = setInterval(() => this.settle(), POLL_MS)
+      this.stopWatching = this.port.onWritable?.(() => this.settle())
     } else if (this.paused && outstanding <= OUTPUT_FLOW_LOW) {
       this.dispose()
       this.port.resume()

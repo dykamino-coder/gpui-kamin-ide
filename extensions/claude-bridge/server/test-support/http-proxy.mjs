@@ -9,6 +9,8 @@ import net from 'node:net'
 export async function startTestProxy(options) {
   /** @type {Array<{ method: string, target: string }>} */
   const seen = []
+  /** @type {Set<import('node:net').Socket>} */
+  const sockets = new Set()
   const resolve = (host, port) => {
     const mapped = options.hosts[`${host}:${port}`] ?? options.hosts[host]
     if (!mapped) return undefined
@@ -39,6 +41,10 @@ export async function startTestProxy(options) {
     upstream.on('error', () => res.writeHead(502).end())
     req.pipe(upstream)
   })
+  server.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.once('close', () => sockets.delete(socket))
+  })
   server.on('connect', (req, socket, head) => {
     seen.push({ method: 'CONNECT', target: req.url ?? '' })
     const [host, port] = (req.url ?? '').split(':')
@@ -55,6 +61,8 @@ export async function startTestProxy(options) {
     })
     upstream.on('error', () => socket.destroy())
     socket.on('error', () => upstream.destroy())
+    socket.once('close', () => upstream.destroy())
+    upstream.once('close', () => socket.destroy())
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port
@@ -63,8 +71,9 @@ export async function startTestProxy(options) {
     seen,
     close: () =>
       new Promise((r) => {
-        server.closeAllConnections?.()
         server.close(() => r(undefined))
+        server.closeAllConnections?.()
+        for (const socket of sockets) socket.destroy()
       }),
   }
 }

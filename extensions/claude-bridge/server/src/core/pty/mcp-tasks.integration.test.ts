@@ -91,15 +91,9 @@ beforeAll(async () => {
   } as unknown as PtySession
   mock.sessions = [session]
   mock.send.mockReturnValue(true)
-  // Keep the real interval running, but also let the offline cases trigger
-  // its actual callback without depending on the phase of the wall clock.
-  const interval = vi.spyOn(globalThis, 'setInterval')
-  try {
-    tasks.startMcpTaskDelivery(() => mock.sessions)
-    expect(interval).toHaveBeenCalledWith(expect.any(Function), 1000)
-    deliveryTick = interval.mock.calls[0]![0] as () => void
-  } finally {
-    interval.mockRestore()
+  tasks.startMcpTaskDelivery(() => mock.sessions)
+  deliveryTick = () => {
+    void tasks.drainMcpTasks()
   }
   tasks.registerMcpExecutor(session, executorId)
   mock.call.mockResolvedValue('ordinary result')
@@ -492,6 +486,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     })
     try {
       mock.send.mockClear()
+      deliveryTick()
       await expect
         .poll(
           () =>

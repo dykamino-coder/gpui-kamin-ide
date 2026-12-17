@@ -7,7 +7,7 @@ import {
   setSubmissionNotice,
 } from './submission-receipts'
 import { acceptsInput, closePrompt } from './prompt-wait'
-
+import { measuredOutput } from './chunk-stats'
 import type { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
 import { OutputFlow } from '../server/terminal-output-flow'
@@ -44,13 +44,16 @@ import { localCommandResponse } from './local-command-responses'
 import { deliveredInvocation } from './user-components'
 import { acceptSessionTitle, parseOscSessionTitle, type TitleSource } from './session-title'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
-
+import { registeredTimers } from '../utils/registered-timers'
+import { onInputActivity } from './input-activity'
+import { sessionPolicyChanged } from './session-policy'
+import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-io')
 /** Re-send the session's current title to the attached client (e.g. on reattach or after session:created). */
 export function resendSessionTitle(session: PtySession): void {
   if (!session.sessionTitle) return
   sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
 }
-
 /** Publish a title supplied by an engine or transcript to every session view. */
 export function publishSessionTitle(session: PtySession, rawTitle: string, source: TitleSource = 'osc'): void {
   const title = acceptSessionTitle(session, rawTitle, source)
@@ -86,62 +89,28 @@ export function publishSessionTitle(session: PtySession, rawTitle: string, sourc
     lastActivityAt: session.lastActivityAt.toISOString(),
   })
 }
-
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-const OUTPUT_DEBOUNCE_MS = 8
-const OUTPUT_MAX_WAIT_MS = 32
-// Bound private batches even when onData fires faster than timers can run.
-// 8K UTF-16 units also bound JSON escaping to <50KB per output frame.
-const OUTPUT_BATCH_MAX_CHARS = 8192
-
-// CLI prints retry log lines like:
-//   "ConnectionRefused · https://api.anthropic.com/v1/messages?beta=true · retry in 529ms (attempt 1/10)"
-// We capture every match into the api_errors table for the dashboard
-// errors badge + chart. Pattern is intentionally permissive on the
-// error-type slug (CLI varies it: ConnectionRefused, Timeout, 429, etc.).
-const API_ERROR_RE =
-  /([\w\d_-]+)\s*·\s*(https:\/\/api\.anthropic\.com\/[^\s·]+)\s*·\s*retry in (\d+)ms\s*\(attempt\s*(\d+)\/(\d+)\)/g
-// Non-retryable fatal errors — CLI prints `API Error: <Type> fetching "<url>"`
-// and aborts the turn without a retry-counter line. Without a separate match
-// these never make it into api_errors and the dashboard shows 0.
-const API_ERROR_FATAL_RE = /API Error:\s*(\w+(?:Error)?)\s+fetching\s+"(https:\/\/api\.anthropic\.com\/[^"]+)"/g
-
-// Dedupe nearby matches — CLI sometimes prints the same retry line
-// twice as it redraws the status. Key on (errorType+url+attempt) and
-// suppress duplicates within 2 seconds.
-const recentErrorKey = new Map<string, number>()
-const ERROR_DEDUPE_MS = 2000
-// Server-side scrollback snapshot — replayed to clients on
-// reconnect/reattach. Bumped from 200/50KB → 5000/500KB to match VSCode's
-// `terminal.integrated.persistentSessionScrollback` default. Memory cost
-// per active session is bounded; idle sessions get reaped after 30 min
-// regardless. The line cap is hit far more often than the byte cap on
-// chat-style streams (assistant text rarely exceeds ~80 chars/line).
-const OUTPUT_BUFFER_MAX_LINES = 5000
-const OUTPUT_BUFFER_MAX_BYTES = 500_000
-// Eviction hysteresis: only trim once the buffer is this far past a cap, so the
-// O(n) splice runs once per ~slack of output instead of on every chunk.
-const OUTPUT_BUFFER_SLACK_LINES = 512
-const OUTPUT_BUFFER_SLACK_BYTES = 131_072
-
-// Status-line detection (see attachOutputDebounce). Module-level so they're
-// compiled once, not per chunk. SPIN_SCAN (global) locates spinner glyphs in the
-// RAW chunk so we ANSI-strip only a small window around the footer status line
-// instead of the whole (~5KB full-repaint) chunk on every frame.
-// Anchor scan uses only the DISTINCTIVE status glyphs (Braille spinner frames +
-// ✳/✻) — NOT '·'/'*', which recur as content/separator chars (the status detail
-// itself is "(58s · ↓ …)") and would make the localized scan degenerate to
-// dozens of false windows per frame. The CLI status line always leads with one
-// of these distinctive glyphs; STATUS_RE below still allows '·'/'*' in the match.
-const SPIN_SCAN = /[✳✻⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g
-const ANSI_STRIP_CSI = /\x1b\[[0-9;?]*[A-Za-z]/g
-const ANSI_STRIP_OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
-const STATUS_RE = /[·*✳✻⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*([A-Za-zА-Яа-я][A-Za-zА-Яа-я ]{2,30}[…])\s*\(([^)]{2,80})\)/
-const OSC_TITLE_RE = /\x1b\](?:0|2);([^\x07\x1b]+)(?:\x07|\x1b\\)/
-const STATUS_WINDOW = 400 // bytes stripped around a spinner glyph (status ≤ ~120 rendered)
+import {
+  OUTPUT_DEBOUNCE_MS,
+  OUTPUT_MAX_WAIT_MS,
+  OUTPUT_BATCH_MAX_CHARS,
+  API_ERROR_RE,
+  API_ERROR_FATAL_RE,
+  recentErrorKey,
+  ERROR_DEDUPE_MS,
+  OUTPUT_BUFFER_MAX_LINES,
+  OUTPUT_BUFFER_MAX_BYTES,
+  OUTPUT_BUFFER_SLACK_LINES,
+  OUTPUT_BUFFER_SLACK_BYTES,
+  SPIN_SCAN,
+  ANSI_STRIP_CSI,
+  ANSI_STRIP_OSC,
+  STATUS_RE,
+  OSC_TITLE_RE,
+  STATUS_WINDOW,
+} from './session-output-patterns'
 
 // Throttle session:updated emits for PTY input (max 1 per 2 sec per session)
 const lastInputEmit = new Map<string, number>()
@@ -204,7 +173,7 @@ export function trySendToClient(ws: WS | null, msg: Record<string, unknown>): Se
     // compressing them cost the main thread more than any other WS work
     // under load (permessage-deflate). One-shot payloads (transcript entries,
     // snapshots, replays) stay compressed.
-    ws.send(frame, { compress: !UNCOMPRESSED_TYPES.has(msg.type as string) })
+    ws.send(frame, { compress: !UNCOMPRESSED_TYPES.has(msg.type as string) }, socketWriteCompleted(ws))
     observeSwitchTurn(msg)
     return 'sent'
   } catch {
@@ -472,7 +441,7 @@ const firstTurnGates = new WeakMap<PtySession, Promise<void>>()
 // Commands share one completion observer, including sessions without a mod.
 const terminalQueues = new WeakMap<
   PtySession,
-  { tasks: Array<{ run: () => void; cancel: () => void }>; active: boolean; closed: boolean }
+  { tasks: Array<{ run: () => void; cancel: () => void }>; active: boolean; closed: boolean; wake?: () => void }
 >()
 /** Stop the outer queue before coordinator callbacks can wake its next item. */
 export function closeTerminalQueue(session: PtySession): void {
@@ -480,6 +449,7 @@ export function closeTerminalQueue(session: PtySession): void {
   const queue = terminalQueues.get(session)
   if (!queue || queue.closed) return
   queue.closed = true
+  queue.wake?.()
   for (const task of queue.tasks.splice(0)) task.cancel()
 }
 function enqueueTerminal(session: PtySession, task: (done: () => void) => void, cancel: () => void): void {
@@ -487,9 +457,11 @@ function enqueueTerminal(session: PtySession, task: (done: () => void) => void, 
   if (!queue) terminalQueues.set(session, (queue = { tasks: [], active: false, closed: false }))
   if (queue.closed) return cancel()
   const pump = () => {
+    queue.wake?.()
+    queue.wake = undefined
     if (queue.closed || queue.active || !queue.tasks.length) return
     if (session.state === 'running' && hasPendingTerminalCommand(session)) {
-      setTimeout(pump, 100).unref?.()
+      queue.wake = onInputActivity(session, pump)
       return
     }
     queue.active = true
@@ -600,6 +572,7 @@ export function resizeSessionTerminal(session: PtySession, cols: number, rows: n
   // full-repaints at the restored size on the SIGWINCH this resize just fired.
   session.lastResizeAt = Date.now()
   session.consoleShrunk = false
+  sessionPolicyChanged(session.id)
 }
 
 // ---------------------------------------------------------------------------
@@ -698,6 +671,7 @@ export function attachOutputDebounce(session: PtySession): void {
     flowWs = ws
     flow = new OutputFlow({
       buffered: () => ws.bufferedAmount ?? 0,
+      onWritable: (listener) => onSocketWritable(ws, listener),
       pause: () => pty.pause(),
       resume: () => {
         if (!disposed) pty.resume()
@@ -745,210 +719,218 @@ export function attachOutputDebounce(session: PtySession): void {
     },
   }
 
-  const subscription = session.pty.onData((data: string) => {
-    if (disposed) return
-    sessionCliControl(session)?.output()
-    sessionCliControl(session)?.parser.feed(data)
+  const subscription = session.pty.onData(
+    measuredOutput(session, (data: string) => {
+      if (disposed) return
+      sessionCliControl(session)?.output()
+      sessionCliControl(session)?.parser.feed(data)
 
-    // Capture Anthropic API retry errors from the output stream — they
-    // surface in CLI's terminal output well before any JSONL entry, so
-    // intercepting here gives near-realtime error counts. We strip ANSI
-    // and run the regex only when the chunk actually mentions
-    // "anthropic" — typical chat streams skip the work entirely.
-    if (data.includes('anthropic.com')) {
-      const plain = data.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+      // Capture Anthropic API retry errors from the output stream — they
+      // surface in CLI's terminal output well before any JSONL entry, so
+      // intercepting here gives near-realtime error counts. We strip ANSI
+      // and run the regex only when the chunk actually mentions
+      // "anthropic" — typical chat streams skip the work entirely.
+      if (data.includes('anthropic.com')) {
+        const plain = data.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
 
-      const recordError = (
-        errorType: string,
-        url: string,
-        retryMs: number,
-        attempt: number,
-        maxAttempts: number,
-        raw: string,
-      ): void => {
-        const dedupeKey = `${errorType}|${url}|${attempt}|${session.id}`
-        const now = Date.now()
-        const last = recentErrorKey.get(dedupeKey) ?? 0
-        if (now - last < ERROR_DEDUPE_MS) return
-        recentErrorKey.set(dedupeKey, now)
-        if (recentErrorKey.size > 1000) {
-          const oldest = recentErrorKey.keys().next().value
-          if (oldest) recentErrorKey.delete(oldest)
-        }
-        const ts = new Date().toISOString()
-        const userName = session.userName
-        const sessionId = session.cliConversationId
-        void (async () => {
-          try {
-            const db = await (await import('../stats/database/lifecycle')).getDb()
-            await db.run(
-              `INSERT INTO api_errors (timestamp, session_id, user_name, error_type, url, attempt, max_attempts, retry_ms, raw)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [ts, sessionId, userName, errorType, url, attempt, maxAttempts, retryMs, raw],
-            )
-          } catch {
-            /* best-effort */
+        const recordError = (
+          errorType: string,
+          url: string,
+          retryMs: number,
+          attempt: number,
+          maxAttempts: number,
+          raw: string,
+        ): void => {
+          const dedupeKey = `${errorType}|${url}|${attempt}|${session.id}`
+          const now = Date.now()
+          const last = recentErrorKey.get(dedupeKey) ?? 0
+          if (now - last < ERROR_DEDUPE_MS) return
+          recentErrorKey.set(dedupeKey, now)
+          if (recentErrorKey.size > 1000) {
+            const oldest = recentErrorKey.keys().next().value
+            if (oldest) recentErrorKey.delete(oldest)
           }
-        })()
-      }
+          const ts = new Date().toISOString()
+          const userName = session.userName
+          const sessionId = session.cliConversationId
+          void (async () => {
+            try {
+              const db = await (await import('../stats/database/lifecycle')).getDb()
+              await db.run(
+                `INSERT INTO api_errors (timestamp, session_id, user_name, error_type, url, attempt, max_attempts, retry_ms, raw)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [ts, sessionId, userName, errorType, url, attempt, maxAttempts, retryMs, raw],
+              )
+            } catch {
+              /* best-effort */
+            }
+          })()
+        }
 
-      let m: RegExpExecArray | null
-      const re = new RegExp(API_ERROR_RE.source, 'g')
-      while ((m = re.exec(plain)) !== null) {
-        recordError(m[1] ?? 'Unknown', m[2] ?? '', Number(m[3] ?? 0), Number(m[4] ?? 0), Number(m[5] ?? 0), m[0] ?? '')
-      }
-      // Fatal (non-retryable) errors — single occurrence, no retry counter.
-      const reFatal = new RegExp(API_ERROR_FATAL_RE.source, 'g')
-      while ((m = reFatal.exec(plain)) !== null) {
-        recordError(m[1] ?? 'Unknown', m[2] ?? '', 0, 0, 0, m[0] ?? '')
-      }
-    }
-
-    // Fast path: chunks with no ESC byte (most token-by-token streams) skip
-    // the strip+regex passes entirely. Even the cheapest regex sets up
-    // capture state per chunk, and CLI emits 50+ chunks/s during a stream.
-    const hasEsc = data.indexOf('\x1b') !== -1
-    let statusText: string | undefined
-    let oscMatch: RegExpMatchArray | null = null
-
-    if (hasEsc) {
-      // Localized status scan. The CLI status line ("* Shenaniganing… (58s · ↓
-      // 219 tokens)") lives in the terminal body (not the OSC title) and carries
-      // a spinner glyph. Instead of ANSI-stripping the whole ~5KB chunk on every
-      // frame, find spinner glyphs in the RAW chunk (a cheap char scan) and
-      // strip+match only a small window around each — from the LAST (footer)
-      // backward, since the status is the last/only spinner. Same STATUS_RE, same
-      // result, a fraction of the strip work.
-      const spinIdx: number[] = []
-      let sp: RegExpExecArray | null
-      SPIN_SCAN.lastIndex = 0
-      while ((sp = SPIN_SCAN.exec(data)) !== null) spinIdx.push(sp.index)
-      for (let k = spinIdx.length - 1; k >= 0; k--) {
-        const plain = data
-          .slice(spinIdx[k]!, spinIdx[k]! + STATUS_WINDOW)
-          .replace(ANSI_STRIP_CSI, '')
-          .replace(ANSI_STRIP_OSC, '')
-        const statusMatch = plain.match(STATUS_RE)
-        if (statusMatch) {
-          statusText = `${statusMatch[1]!.trim()} (${statusMatch[2]!.trim()})`
-          break
+        let m: RegExpExecArray | null
+        const re = new RegExp(API_ERROR_RE.source, 'g')
+        while ((m = re.exec(plain)) !== null) {
+          recordError(
+            m[1] ?? 'Unknown',
+            m[2] ?? '',
+            Number(m[3] ?? 0),
+            Number(m[4] ?? 0),
+            Number(m[5] ?? 0),
+            m[0] ?? '',
+          )
+        }
+        // Fatal (non-retryable) errors — single occurrence, no retry counter.
+        const reFatal = new RegExp(API_ERROR_FATAL_RE.source, 'g')
+        while ((m = reFatal.exec(plain)) !== null) {
+          recordError(m[1] ?? 'Unknown', m[2] ?? '', 0, 0, 0, m[0] ?? '')
         }
       }
-      if (statusText && statusText !== session.lastStatusText) {
-        session.lastStatusText = statusText
-        // Emit a standalone activity event so the UI stays in sync even when the
-        // OSC title hasn't changed (CLI updates OSC less often than the status
-        // line, so without this the spinner text freezes on old data).
-        if (!sessionCliControl(session)?.authoritative())
+
+      // Fast path: chunks with no ESC byte (most token-by-token streams) skip
+      // the strip+regex passes entirely. Even the cheapest regex sets up
+      // capture state per chunk, and CLI emits 50+ chunks/s during a stream.
+      const hasEsc = data.indexOf('\x1b') !== -1
+      let statusText: string | undefined
+      let oscMatch: RegExpMatchArray | null = null
+
+      if (hasEsc) {
+        // Localized status scan. The CLI status line ("* Shenaniganing… (58s · ↓
+        // 219 tokens)") lives in the terminal body (not the OSC title) and carries
+        // a spinner glyph. Instead of ANSI-stripping the whole ~5KB chunk on every
+        // frame, find spinner glyphs in the RAW chunk (a cheap char scan) and
+        // strip+match only a small window around each — from the LAST (footer)
+        // backward, since the status is the last/only spinner. Same STATUS_RE, same
+        // result, a fraction of the strip work.
+        const spinIdx: number[] = []
+        let sp: RegExpExecArray | null
+        SPIN_SCAN.lastIndex = 0
+        while ((sp = SPIN_SCAN.exec(data)) !== null) spinIdx.push(sp.index)
+        for (let k = spinIdx.length - 1; k >= 0; k--) {
+          const plain = data
+            .slice(spinIdx[k]!, spinIdx[k]! + STATUS_WINDOW)
+            .replace(ANSI_STRIP_CSI, '')
+            .replace(ANSI_STRIP_OSC, '')
+          const statusMatch = plain.match(STATUS_RE)
+          if (statusMatch) {
+            statusText = `${statusMatch[1]!.trim()} (${statusMatch[2]!.trim()})`
+            break
+          }
+        }
+        if (statusText && statusText !== session.lastStatusText) {
+          session.lastStatusText = statusText
+          // Emit a standalone activity event so the UI stays in sync even when the
+          // OSC title hasn't changed (CLI updates OSC less often than the status
+          // line, so without this the spinner text freezes on old data).
+          if (!sessionCliControl(session)?.authoritative())
+            sendToClient(session.ws, {
+              type: 'session:activity',
+              sessionId: session.id,
+              rawTitle: statusText,
+              isWorking: true,
+            })
+        }
+
+        // OSC title — only run the regex when the chunk actually contains an
+        // OSC introducer byte. Skips the whole branch on plain text streams.
+        if (data.indexOf('\x1b]') !== -1) {
+          oscMatch = data.match(OSC_TITLE_RE)
+        }
+      }
+      if (oscMatch) {
+        const rawOscTitle = (oscMatch[1] ?? '').trim()
+
+        // A plain startup title signals neither work nor a completed turn.
+        const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('✳') && !rawOscTitle.startsWith('›')
+        // Prefer the live CLI status line ("Shenaniganing… (58s · ↓ 219 tokens)")
+        // when present — it's what the user sees in-terminal. Fall back to OSC title.
+        const reportedTitle = isWorking ? (statusText ?? session.lastStatusText ?? rawOscTitle) : rawOscTitle
+        if (rawOscTitle !== 'Claude Code' && !sessionCliControl(session)?.authoritative())
           sendToClient(session.ws, {
             type: 'session:activity',
             sessionId: session.id,
-            rawTitle: statusText,
-            isWorking: true,
+            rawTitle: reportedTitle,
+            isWorking,
           })
+
+        const parsedTitle = parseOscSessionTitle(rawOscTitle)
+        if (parsedTitle) {
+          publishSessionTitle(session, parsedTitle, 'osc')
+        }
       }
 
-      // OSC title — only run the regex when the chunk actually contains an
-      // OSC introducer byte. Skips the whole branch on plain text streams.
-      if (data.indexOf('\x1b]') !== -1) {
-        oscMatch = data.match(OSC_TITLE_RE)
+      // Also push to session outputBuffer for snapshot on user input. Byte total
+      // is tracked incrementally — the old code re-summed the whole ≤5000-line
+      // buffer on EVERY chunk, and the CLI TUI repaints many chunks/sec, so at N
+      // sessions that alone burned a core (25× worse since the 200→5000 bump).
+      const lines = data.split('\n')
+      // Push line-by-line — NEVER `push(...lines)`: spreading a big chunk's lines
+      // (a `cat` of a large file, a base64 blob) into call args throws
+      // `RangeError: Maximum call stack size exceeded` past ~100k args, which would
+      // escape the pty.onData callback to uncaughtException.
+      // Every console arrives in arbitrary chunks (a TUI repaint, a reply that
+      // streams mid-line), and the reattach replay joins entries with '\n': the
+      // first piece of a chunk continues the previous entry, so the replay
+      // equals the stream for every engine.
+      let first = 0
+      if (session.outputBuffer.length > 0) {
+        session.outputBuffer[session.outputBuffer.length - 1] += lines[0]!
+        session.outputBufferBytes += lines[0]!.length
+        first = 1
       }
-    }
-    if (oscMatch) {
-      const rawOscTitle = (oscMatch[1] ?? '').trim()
-
-      // A plain startup title signals neither work nor a completed turn.
-      const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('✳') && !rawOscTitle.startsWith('›')
-      // Prefer the live CLI status line ("Shenaniganing… (58s · ↓ 219 tokens)")
-      // when present — it's what the user sees in-terminal. Fall back to OSC title.
-      const reportedTitle = isWorking ? (statusText ?? session.lastStatusText ?? rawOscTitle) : rawOscTitle
-      if (rawOscTitle !== 'Claude Code' && !sessionCliControl(session)?.authoritative())
-        sendToClient(session.ws, {
-          type: 'session:activity',
-          sessionId: session.id,
-          rawTitle: reportedTitle,
-          isWorking,
-        })
-
-      const parsedTitle = parseOscSessionTitle(rawOscTitle)
-      if (parsedTitle) {
-        publishSessionTitle(session, parsedTitle, 'osc')
+      for (let i = first; i < lines.length; i++) {
+        const line = lines[i]!
+        session.outputBuffer.push(line)
+        session.outputBufferBytes += line.length
       }
-    }
-
-    // Also push to session outputBuffer for snapshot on user input. Byte total
-    // is tracked incrementally — the old code re-summed the whole ≤5000-line
-    // buffer on EVERY chunk, and the CLI TUI repaints many chunks/sec, so at N
-    // sessions that alone burned a core (25× worse since the 200→5000 bump).
-    const lines = data.split('\n')
-    // Push line-by-line — NEVER `push(...lines)`: spreading a big chunk's lines
-    // (a `cat` of a large file, a base64 blob) into call args throws
-    // `RangeError: Maximum call stack size exceeded` past ~100k args, which would
-    // escape the pty.onData callback to uncaughtException.
-    // Every console arrives in arbitrary chunks (a TUI repaint, a reply that
-    // streams mid-line), and the reattach replay joins entries with '\n': the
-    // first piece of a chunk continues the previous entry, so the replay
-    // equals the stream for every engine.
-    let first = 0
-    if (session.outputBuffer.length > 0) {
-      session.outputBuffer[session.outputBuffer.length - 1] += lines[0]!
-      session.outputBufferBytes += lines[0]!.length
-      first = 1
-    }
-    for (let i = first; i < lines.length; i++) {
-      const line = lines[i]!
-      session.outputBuffer.push(line)
-      session.outputBufferBytes += line.length
-    }
-    // Evict oldest only past cap+slack → the O(n) splice runs once per ~slack of
-    // output, not every chunk (active sessions sit AT the cap). One pass trims
-    // back to both caps, updating the running byte counter as it drops lines.
-    if (
-      session.outputBuffer.length > OUTPUT_BUFFER_MAX_LINES + OUTPUT_BUFFER_SLACK_LINES ||
-      session.outputBufferBytes > OUTPUT_BUFFER_MAX_BYTES + OUTPUT_BUFFER_SLACK_BYTES
-    ) {
-      let drop = 0
-      const n = session.outputBuffer.length
-      while (
-        drop < n - 1 &&
-        (n - drop > OUTPUT_BUFFER_MAX_LINES || session.outputBufferBytes > OUTPUT_BUFFER_MAX_BYTES)
+      // Evict oldest only past cap+slack → the O(n) splice runs once per ~slack of
+      // output, not every chunk (active sessions sit AT the cap). One pass trims
+      // back to both caps, updating the running byte counter as it drops lines.
+      if (
+        session.outputBuffer.length > OUTPUT_BUFFER_MAX_LINES + OUTPUT_BUFFER_SLACK_LINES ||
+        session.outputBufferBytes > OUTPUT_BUFFER_MAX_BYTES + OUTPUT_BUFFER_SLACK_BYTES
       ) {
-        session.outputBufferBytes -= session.outputBuffer[drop]!.length
-        drop++
+        let drop = 0
+        const n = session.outputBuffer.length
+        while (
+          drop < n - 1 &&
+          (n - drop > OUTPUT_BUFFER_MAX_LINES || session.outputBufferBytes > OUTPUT_BUFFER_MAX_BYTES)
+        ) {
+          session.outputBufferBytes -= session.outputBuffer[drop]!.length
+          drop++
+        }
+        if (drop > 0) session.outputBuffer.splice(0, drop)
+        // A console that writes no line break keeps growing its last entry:
+        // the ring keeps only that entry's newest bytes, as it keeps the newest lines.
+        const last = session.outputBuffer.length - 1
+        const tail = session.outputBuffer[last]!
+        if (session.outputBufferBytes > OUTPUT_BUFFER_MAX_BYTES && tail.length > OUTPUT_BUFFER_MAX_BYTES) {
+          session.outputBuffer[last] = tail.slice(tail.length - OUTPUT_BUFFER_MAX_BYTES)
+          session.outputBufferBytes -= tail.length - OUTPUT_BUFFER_MAX_BYTES
+        }
       }
-      if (drop > 0) session.outputBuffer.splice(0, drop)
-      // A console that writes no line break keeps growing its last entry:
-      // the ring keeps only that entry's newest bytes, as it keeps the newest lines.
-      const last = session.outputBuffer.length - 1
-      const tail = session.outputBuffer[last]!
-      if (session.outputBufferBytes > OUTPUT_BUFFER_MAX_BYTES && tail.length > OUTPUT_BUFFER_MAX_BYTES) {
-        session.outputBuffer[last] = tail.slice(tail.length - OUTPUT_BUFFER_MAX_BYTES)
-        session.outputBufferBytes -= tail.length - OUTPUT_BUFFER_MAX_BYTES
-      }
-    }
 
-    // Detached output is recovered only through the bounded ring and the
-    // explicit resize resync in reattachSession, never a private backlog.
-    if (session.detachedAt || session.ws.readyState !== 1) {
-      reset()
-      return
-    }
-    for (let offset = 0; offset < data.length;) {
-      if (outputBuffer.length >= OUTPUT_BATCH_MAX_CHARS) flush()
-      let end = Math.min(data.length, offset + OUTPUT_BATCH_MAX_CHARS - outputBuffer.length)
-      // Keep a surrogate pair together when splitting a large chunk.
-      if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1]!)) end--
-      if (end === offset) {
-        flush()
-        continue
+      // Detached output is recovered through the bounded ring and explicit resize.
+      if (session.detachedAt || session.ws.readyState !== 1) {
+        reset()
+        return
       }
-      outputBuffer += data.slice(offset, end)
-      offset = end
-    }
-    if (trailTimer) clearTimeout(trailTimer)
-    trailTimer = setTimeout(flush, OUTPUT_DEBOUNCE_MS)
-    if (!maxTimer) {
-      maxTimer = setTimeout(flush, OUTPUT_MAX_WAIT_MS)
-    }
-  })
+      for (let offset = 0; offset < data.length;) {
+        if (outputBuffer.length >= OUTPUT_BATCH_MAX_CHARS) flush()
+        let end = Math.min(data.length, offset + OUTPUT_BATCH_MAX_CHARS - outputBuffer.length)
+        // Keep a surrogate pair together when splitting a large chunk.
+        if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1]!)) end--
+        if (end === offset) {
+          flush()
+          continue
+        }
+        outputBuffer += data.slice(offset, end)
+        offset = end
+      }
+      if (trailTimer) clearTimeout(trailTimer)
+      trailTimer = setTimeout(flush, OUTPUT_DEBOUNCE_MS)
+      if (!maxTimer) {
+        maxTimer = setTimeout(flush, OUTPUT_MAX_WAIT_MS)
+      }
+    }),
+  )
 }
