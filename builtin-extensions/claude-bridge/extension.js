@@ -9462,7 +9462,7 @@ var init_todo_view = __esm({
 });
 
 // ../packages/client/transport/http-routes.ts
-function routeTarget(name, params, query) {
+function routeTarget(name, ...[params, query]) {
   const route = HTTP_ROUTES[name];
   const filled = route.path.replace(/:([A-Za-z]+)/g, (_, key2) => {
     const value2 = params?.[key2];
@@ -9751,7 +9751,7 @@ var init_http = __esm({
       }
       /** The request of a declared route (./http-routes.ts). */
       routeRequest(name, call) {
-        const { method, path: path93 } = routeTarget(name, call.params, call.query);
+        const { method, path: path93 } = routeTarget(name, ...[call.params, call.query]);
         const body = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
         return {
           path: path93,
