@@ -19,7 +19,7 @@ it('records the launch-only mode restart reason before restarting the driver', a
     id: 'launch-mode-session',
     permissionModes: ['default', 'plan'],
     launchConfig: { permissionMode: 'default' },
-  } as PtySession
+  } as unknown as PtySession
   const restart = vi.fn(async () => {
     expect(infoLog).toHaveBeenCalledExactlyOnceWith('Permission mode requires CLI restart', {
       session: session.id,
@@ -38,7 +38,7 @@ it('does not record a restart when the selected launch mode is unchanged', async
     id: 'unchanged-mode-session',
     permissionModes: ['default', 'plan'],
     launchConfig: { permissionMode: 'plan' },
-  } as PtySession
+  } as unknown as PtySession
   const restart = vi.fn()
   await launchPermissionModes.change(session, 'plan', { isCurrent: () => true, restart })
   expect(restart).not.toHaveBeenCalled()
