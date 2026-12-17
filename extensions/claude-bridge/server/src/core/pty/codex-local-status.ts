@@ -1,6 +1,6 @@
 export function showCodexStatus(
   account: { checkFailed?: boolean; loggedIn?: boolean } | null | undefined,
-  agent: { model?: string; reasoningEffort?: string },
+  agent: { model?: string | null; reasoningEffort?: string | null },
   reply: (status: string) => void,
 ): void {
   const auth = !account || account.checkFailed ? 'unknown' : account.loggedIn ? 'signed in' : 'signed out'

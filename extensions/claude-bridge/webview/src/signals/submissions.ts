@@ -1,10 +1,7 @@
-import {
-  optimisticPrompts,
-  rememberOptimisticPrompt,
-} from "./submission-memory";
-import { settledIds, settle } from "./submission-memory";
-import { isLiveDeliveryOutcome } from "./submission-notices";
-import { capabilitiesOf } from "@kamin/bridge-contracts/engine-capabilities";
+import { optimisticPrompts, rememberOptimisticPrompt } from './submission-memory'
+import { settledIds, settle } from './submission-memory'
+import { isLiveDeliveryOutcome } from './submission-notices'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time. The
@@ -16,32 +13,25 @@ import {
   obsoleteSubmission,
   settleFromTranscript as settleReceipts,
   transcriptHasUuid,
-} from "@kamin/bridge-submissions";
-import { signal } from "@preact/signals";
-import { tabPromptReady } from "./connection";
-import { tabActivity } from "./ui";
-import { tabs } from "./tabs";
-import type {
-  AgentEngine,
-  SubmissionUpdate,
-} from "@kamin/bridge-contracts/types";
+} from '@kamin/bridge-submissions'
+import { signal } from '@preact/signals'
+import { tabPromptReady } from './connection'
+import { tabActivity } from './ui'
+import { tabs } from './tabs'
+import type { AgentEngine, SubmissionUpdate } from '@kamin/bridge-contracts/types'
 import {
   LOST_RECEIPT_WARNING,
   lostAfterSnapshot,
   retainDeliveryProgress,
   queueWatermark,
-} from "@kamin/bridge-submissions";
-import type { JsonlEntryData } from "../types/jsonl";
-import {
-  enqueueLocal,
-  reconcileQueueWithEntries,
-  removeLocalQueueItem,
-} from "./queue";
-import { jsonlEntriesByTab } from "./jsonl";
-import { withoutBridgeContext } from "../utils/bridge-context";
-import { returnToDraft } from "../lib/draft-owner";
-import type { WorkspaceDraft } from "@kamin/bridge-contracts/workspace-draft";
-import { dropKept, noteKept } from "./kept-refusals";
+} from '@kamin/bridge-submissions'
+import type { JsonlEntryData } from '../types/jsonl'
+import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
+import { jsonlEntriesByTab } from './jsonl'
+import { withoutBridgeContext } from '../utils/bridge-context'
+import { returnToDraft } from '../lib/draft-owner'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
+import { dropKept, noteKept } from './kept-refusals'
 
 // A submission's states and who moves them:
 //   draft -> queued        the composer (optimisticSubmission), which keeps the
@@ -55,79 +45,66 @@ import { dropKept, noteKept } from "./kept-refusals";
 //                          it (lib/refusal-restores); without that restorer only
 //                          the view that sent it returns its own draft.
 export interface Submission extends SubmissionUpdate {
-  engine?: AgentEngine;
-  text: string;
-  timestamp: string;
+  engine?: AgentEngine
+  text: string
+  timestamp: string
   /** Store position watermark when this id first appeared: older rows never confirm it. */
-  afterOrd?: number;
+  afterOrd?: number
   /** Identity of the transcript row that confirmed it (claims the row). */
-  matchedRow?: string;
+  matchedRow?: string
   /** Only an optimistic send from this view can return text to its composer. */
-  originatedHere?: boolean;
+  originatedHere?: boolean
   /** The first send from an idle Codex composer can race the first reply. */
-  sentWhileReady?: boolean;
+  sentWhileReady?: boolean
   /** What the composer held when this view sent it; returned if refused. */
-  draft?: WorkspaceDraft;
+  draft?: WorkspaceDraft
 }
-export const modCapabilities = signal(new Map<string, boolean>());
-export const submissions = signal(new Map<string, Submission[]>());
+export const modCapabilities = signal(new Map<string, boolean>())
+export const submissions = signal(new Map<string, Submission[]>())
 
 // Display keeps the last DISPLAY receipts per tab. IDs that leave it already
 // final are remembered apart, well beyond the server's own replay window
 // (256 receipts per session), so a late or replayed receipt cannot revive them.
-const DISPLAY = 256;
+const DISPLAY = 256
 // Retain the free prompt that this view temporarily hid for optimistic sends.
 // A local answer can restore it only if no CLI activity or pending send intervened.
 
 /** Puts a live refusal's draft back; `own` is the draft when this view sent it. */
-export type RefusalRestorer = (
-  tabId: string,
-  id: string,
-  own: WorkspaceDraft | undefined,
-) => void;
-let restorer: RefusalRestorer | undefined;
+export type RefusalRestorer = (tabId: string, id: string, own: WorkspaceDraft | undefined) => void
+let restorer: RefusalRestorer | undefined
 export function setRefusalRestorer(next: RefusalRestorer | undefined): void {
-  restorer = next;
+  restorer = next
 }
 
 export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
-  updateSubmission(tabId, data);
+  updateSubmission(tabId, data)
 }
 
-function updateSubmission(
-  tabId: string,
-  data: SubmissionUpdate,
-  originatedHere = false,
-  draft?: WorkspaceDraft,
-): void {
-  if (typeof data.capable === "boolean") {
-    modCapabilities.value = new Map(modCapabilities.value).set(
-      tabId,
-      data.capable,
-    );
-    return;
+function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere = false, draft?: WorkspaceDraft): void {
+  if (typeof data.capable === 'boolean') {
+    modCapabilities.value = new Map(modCapabilities.value).set(tabId, data.capable)
+    return
   }
   if (Array.isArray(data.known)) {
-    applyKnownSnapshot(tabId, new Set(data.known));
-    return;
+    applyKnownSnapshot(tabId, new Set(data.known))
+    return
   }
-  if (!data.id) return;
+  if (!data.id) return
   // The receipt echoes what reached the engine, hidden history included.
-  if (typeof data.text === "string")
-    data = { ...data, text: withoutBridgeContext(data.text) };
-  const current = submissions.value.get(tabId) ?? [];
-  const existing = current.find((item) => item.id === data.id);
+  if (typeof data.text === 'string') data = { ...data, text: withoutBridgeContext(data.text) }
+  const current = submissions.value.get(tabId) ?? []
+  const existing = current.find((item) => item.id === data.id)
   // A host sends a view no text (receiptForView): the sender keeps its own; a
   // view that never had the message shows the preview.
-  if (typeof data.preview === "string") {
+  if (typeof data.preview === 'string') {
     // A truncated preview marks the row: its edit asks the host for the whole.
-    const { preview, truncated, ...rest } = data;
+    const { preview, truncated, ...rest } = data
     data =
-      existing?.text || typeof rest.text === "string"
+      existing?.text || typeof rest.text === 'string'
         ? rest
-        : { ...rest, text: preview, ...(truncated ? { truncated } : {}) };
+        : { ...rest, text: preview, ...(truncated ? { truncated } : {}) }
   }
-  if (!existing && settledIds.get(tabId)?.has(data.id)) return;
+  if (!existing && settledIds.get(tabId)?.has(data.id)) return
   if (data.actionRejected) {
     if (existing)
       submissions.value = new Map(submissions.value).set(
@@ -142,24 +119,24 @@ function updateSubmission(
               }
             : item,
         ),
-      );
-    return;
+      )
+    return
   }
   // The input could not take this refusal back: the host keeps it, the
   // composer offers it (KeptRefusalNotice). Nothing else changes.
   if (data.kept === null) {
-    dropKept(tabId, data.id);
-    return;
+    dropKept(tabId, data.id)
+    return
   }
   if (data.kept) {
     noteKept(tabId, {
       id: data.id,
       bytes: data.kept.bytes,
-      warning: data.warning ?? "",
-    });
-    return;
+      warning: data.warning ?? '',
+    })
+    return
   }
-  if (obsoleteSubmission(existing, data)) return;
+  if (obsoleteSubmission(existing, data)) return
 
   if (data.rejected) {
     // Duplicate IPC must neither duplicate the draft nor revive a cancelled send.
@@ -167,32 +144,29 @@ function updateSubmission(
     // editor context and attachment paths).
     const own = existing?.originatedHere
       ? (existing.draft ?? {
-          text: data.text ?? existing.text ?? "",
+          text: data.text ?? existing.text ?? '',
           attachments: [],
         })
-      : undefined;
+      : undefined
     if (restorer) {
-      if (!data.snapshot) restorer(tabId, data.id, own);
-    } else if (
-      isLiveDeliveryOutcome(data, existing) &&
-      (existing?.draft || !existing?.truncated)
-    )
+      if (!data.snapshot) restorer(tabId, data.id, own)
+    } else if (isLiveDeliveryOutcome(data, existing) && (existing?.draft || !existing?.truncated))
       // A truncated preview is never put back in place of the whole.
       returnToDraft(
         tabId,
         `submission:${data.id}:restore`,
         existing?.draft ?? {
-          text: data.text ?? existing?.text ?? "",
+          text: data.text ?? existing?.text ?? '',
           attachments: [],
         },
-      );
-    removeLocalQueueItem(tabId, data.id);
+      )
+    removeLocalQueueItem(tabId, data.id)
   }
   // The engine declined a command it was handed ("Nothing to compact yet"):
   // the queue no longer waits for it.
-  if (data.state === "cancelled") removeLocalQueueItem(tabId, data.id);
+  if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
   const item: Submission = {
-    text: "",
+    text: '',
     engine: tabs.peek().find((tab) => tab.id === tabId)?.engine,
     timestamp: new Date(data.createdAt ?? Date.now()).toISOString(),
     ...existing,
@@ -200,102 +174,76 @@ function updateSubmission(
     actions: data.actions ?? [],
     warning: data.warning,
     dialogEpoch: data.dialogEpoch,
-    afterOrd:
-      existing?.afterOrd ??
-      queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
-  };
-  item.originatedHere = existing?.originatedHere || originatedHere;
+    afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
+  }
+  item.originatedHere = existing?.originatedHere || originatedHere
   if (
     originatedHere &&
     capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
     tabPromptReady.value.get(tabId) &&
     !tabActivity.value.get(tabId)?.isWorking &&
-    !item.text.trimStart().startsWith("/")
+    !item.text.trimStart().startsWith('/')
   )
-    item.sentWhileReady = true;
+    item.sentWhileReady = true
   if (draft)
     item.draft = {
       text: draft.text,
       attachments: draft.attachments.map((a) => ({ ...a })),
-    };
-  retainDeliveryProgress(existing, item);
+    }
+  retainDeliveryProgress(existing, item)
   // Codex acknowledges delivery before the transcript reaches this view.
   // Even the server's stored UUID can precede the corresponding JSONL batch.
   if (
-    item.state === "read" &&
+    item.state === 'read' &&
     item.originatedHere &&
     capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
     !item.rejected &&
     item.localResponse === undefined &&
-    !item.text.trimStart().startsWith("/")
+    !item.text.trimStart().startsWith('/')
   ) {
-    item.committed = !!existing?.committed;
-  } else if (
-    item.state === "read" &&
-    !item.uuid &&
-    modCapabilities.peek().get(tabId) !== true
-  )
-    item.committed = true;
+    item.committed = !!existing?.committed
+  } else if (item.state === 'read' && !item.uuid && modCapabilities.peek().get(tabId) !== true) item.committed = true
   // History can arrive before the UUID. Resolve it before deciding whether
   // to enqueue a fallback, and stop at the first match from the newest end.
-  if (
-    item.uuid &&
-    !item.committed &&
-    transcriptHasUuid(jsonlEntriesByTab.peek().get(tabId) ?? [], item.uuid)
-  )
-    item.committed = true;
+  if (item.uuid && !item.committed && transcriptHasUuid(jsonlEntriesByTab.peek().get(tabId) ?? [], item.uuid))
+    item.committed = true
   if (
     item.committed ||
     item.rejected ||
-    item.state === "read" ||
-    item.state === "cancelled" ||
-    item.state === "uncertain" ||
+    item.state === 'read' ||
+    item.state === 'cancelled' ||
+    item.state === 'uncertain' ||
     item.fallbackQueue?.consumed ||
     item.fallbackQueue?.dismissed
   ) {
-    removeLocalQueueItem(tabId, item.id);
-  } else if (
-    item.state === "fallback" &&
-    item.text &&
-    existing?.state !== "fallback"
-  ) {
+    removeLocalQueueItem(tabId, item.id)
+  } else if (item.state === 'fallback' && item.text && existing?.state !== 'fallback') {
     enqueueLocal(tabId, item.text, {
       id: item.id,
       ...item.fallbackQueue,
       hostOwned: !!item.fallbackQueue,
-    });
+    })
     // Legacy host without metadata uses the desktop matcher. Browser host
     // settles items directly even when the matching row is outside the replay window.
-    reconcileQueueWithEntries(tabId);
+    reconcileQueueWithEntries(tabId)
   }
   // The outcome is known: nothing can be returned to the composer any more.
-  if (isFinal(item)) delete item.draft;
-  const next = existing
-    ? current.map((old) => (old.id === item.id ? item : old))
-    : [...current, item];
+  if (isFinal(item)) delete item.draft
+  const next = existing ? current.map((old) => (old.id === item.id ? item : old)) : [...current, item]
   // Receipt retention is bounded independently of the transcript window.
-  const retained = new Set(next.slice(-DISPLAY).map((item) => item.id));
-  const keep = (item: Submission): boolean =>
-    retained.has(item.id) || (!!item.originatedHere && !isFinal(item));
+  const retained = new Set(next.slice(-DISPLAY).map((item) => item.id))
+  const keep = (item: Submission): boolean => retained.has(item.id) || (!!item.originatedHere && !isFinal(item))
   settle(
     tabId,
     next.filter((item) => !keep(item)),
-  );
-  submissions.value = new Map(submissions.value).set(
-    tabId,
-    settleFromTranscript(tabId, next.filter(keep)),
-  );
-  const prompt = optimisticPrompts.get(item.id);
-  if (
-    item.state === "read" ||
-    item.state === "cancelled" ||
-    item.state === "fallback" ||
-    item.state === "uncertain"
-  ) {
-    optimisticPrompts.delete(item.id);
+  )
+  submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId, next.filter(keep)))
+  const prompt = optimisticPrompts.get(item.id)
+  if (item.state === 'read' || item.state === 'cancelled' || item.state === 'fallback' || item.state === 'uncertain') {
+    optimisticPrompts.delete(item.id)
     if (
       item.localResponse !== undefined &&
-      item.state === "read" &&
+      item.state === 'read' &&
       prompt?.ready &&
       prompt.activity === tabActivity.value.get(tabId) &&
       !tabActivity.value.get(tabId)?.isWorking &&
@@ -303,108 +251,76 @@ function updateSubmission(
         (other) =>
           other.id !== item.id &&
           !other.committed &&
-          ["queued", "sending", "native", "uncertain"].includes(
-            other.state ?? "",
-          ),
+          ['queued', 'sending', 'native', 'uncertain'].includes(other.state ?? ''),
       )
     ) {
-      tabPromptReady.value = new Map(tabPromptReady.value).set(tabId, true);
+      tabPromptReady.value = new Map(tabPromptReady.value).set(tabId, true)
     }
   }
 }
 
-export { shouldToastDelivery, shouldToastNotice } from "./submission-notices";
+export { shouldToastDelivery, shouldToastNotice } from './submission-notices'
 
-export function optimisticSubmission(
-  tabId: string,
-  text: string,
-  draft?: WorkspaceDraft,
-): string {
-  const id = crypto.randomUUID();
-  rememberOptimisticPrompt(
-    id,
-    tabId,
-    tabActivity.value.get(tabId),
-    tabPromptReady.value.get(tabId) === true,
-  );
-  updateSubmission(
-    tabId,
-    { id, text, state: "queued", cancelable: true },
-    true,
-    draft,
-  );
-  return id;
+export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft): string {
+  const id = crypto.randomUUID()
+  rememberOptimisticPrompt(id, tabId, tabActivity.value.get(tabId), tabPromptReady.value.get(tabId) === true)
+  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true }, true, draft)
+  return id
 }
 
-export { pendingSubmissionRows, mergeSubmissionRows } from "./submission-rows";
+export { pendingSubmissionRows, mergeSubmissionRows } from './submission-rows'
 
 /** The transcript settled these sends without a final host update: a fallback
  *  leaves the local queue and the prompt this view held for it is released. */
-function settleFromTranscript(
-  tabId: string,
-  list: Submission[],
-  arrived?: JsonlEntryData[],
-): Submission[] {
-  const { list: next, settled } = settleReceipts(
-    list,
-    jsonlEntriesByTab.peek().get(tabId) ?? [],
-    arrived,
-  );
+function settleFromTranscript(tabId: string, list: Submission[], arrived?: JsonlEntryData[]): Submission[] {
+  const { list: next, settled } = settleReceipts(list, jsonlEntriesByTab.peek().get(tabId) ?? [], arrived)
   for (const item of settled) {
-    if (item.state === "fallback") removeLocalQueueItem(tabId, item.id);
-    optimisticPrompts.delete(item.id);
+    if (item.state === 'fallback') removeLocalQueueItem(tabId, item.id)
+    optimisticPrompts.delete(item.id)
   }
-  return next as Submission[];
+  return next as Submission[]
 }
 
-export function noteSubmissionRows(
-  tabId: string,
-  entries: JsonlEntryData[],
-): void {
-  const current = submissions.peek().get(tabId);
-  if (!current) return;
-  const next = settleFromTranscript(tabId, current, entries);
-  if (next !== current)
-    submissions.value = new Map(submissions.peek()).set(tabId, next);
+export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): void {
+  const current = submissions.peek().get(tabId)
+  if (!current) return
+  const next = settleFromTranscript(tabId, current, entries)
+  if (next !== current) submissions.value = new Map(submissions.peek()).set(tabId, next)
 }
 
 /** Reattach snapshot: pending receipts the server no longer tracks will never
  *  get another update. Show them as unconfirmed (with Dismiss) instead of a
  *  Queued bubble whose Cancel reaches nothing, then let the transcript settle them. */
 function applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
-  const current = submissions.peek().get(tabId);
-  if (!current?.some((item) => lostAfterSnapshot(item, known))) return;
+  const current = submissions.peek().get(tabId)
+  if (!current?.some((item) => lostAfterSnapshot(item, known))) return
   const next = current.map((item) =>
     lostAfterSnapshot(item, known)
       ? endSubmission(item, {
-          end: "unconfirmed",
+          end: 'unconfirmed',
           warning: LOST_RECEIPT_WARNING,
         })
       : item,
-  );
-  submissions.value = new Map(submissions.peek()).set(
-    tabId,
-    settleFromTranscript(tabId, next),
-  );
+  )
+  submissions.value = new Map(submissions.peek()).set(tabId, settleFromTranscript(tabId, next))
 }
 
 export function forgetSubmissions(tabId: string): void {
-  for (const [id, prompt] of optimisticPrompts)
-    if (prompt.tabId === tabId) optimisticPrompts.delete(id);
-  const next = new Map(submissions.peek());
-  next.delete(tabId);
-  submissions.value = next;
-  settledIds.delete(tabId);
-  const capabilities = new Map(modCapabilities.peek());
-  capabilities.delete(tabId);
-  modCapabilities.value = capabilities;
+  for (const [id, prompt] of optimisticPrompts) if (prompt.tabId === tabId) optimisticPrompts.delete(id)
+  const next = new Map(submissions.peek())
+  next.delete(tabId)
+  submissions.value = next
+  settledIds.delete(tabId)
+  const capabilities = new Map(modCapabilities.peek())
+  capabilities.delete(tabId)
+  modCapabilities.value = capabilities
 }
 
 /** The tab now runs another engine: only that engine's session says whether it
  *  confirms submissions (a Claude CLI mod does, codex does not). */
 export function forgetModCapability(tabId: string): void {
-  if (!modCapabilities.peek().has(tabId)) return;
-  const capabilities = new Map(modCapabilities.peek());
-  capabilities.delete(tabId);
-  modCapabilities.value = capabilities;
+  if (!modCapabilities.peek().has(tabId)) return
+  const capabilities = new Map(modCapabilities.peek())
+  capabilities.delete(tabId)
+  modCapabilities.value = capabilities
 }
