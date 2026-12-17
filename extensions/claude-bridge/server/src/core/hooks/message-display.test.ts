@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const dispatch = vi.hoisted(() => vi.fn())
 vi.mock('./dispatcher', () => ({ dispatchHook: dispatch }))
 
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { CodexTranscriptProjector } from '../codex/transcript'
 import { computeProjectSlug } from '../conversation/native-paths'
 import { attachSessionJsonlWatcher } from '../pty/session-jsonl-wiring'

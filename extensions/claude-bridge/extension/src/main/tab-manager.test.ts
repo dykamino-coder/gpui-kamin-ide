@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./ws/connection-manager', () => ({ ConnectionManager: class {
+vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
   status = 'disconnected'
   connect = vi.fn(() => { this.status = 'connecting' })
   reconnect = vi.fn(() => { this.connect() })

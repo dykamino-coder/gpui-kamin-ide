@@ -52,7 +52,7 @@ test('new source APIs, channels, dynamic dispatchers and unregistered handlers f
     fs.rmSync(fixture, { recursive: true })
   })
   // Copy only production sources; never traverse server/data or dependencies.
-  for (const directory of ['extension/src', 'webview/shared', 'webview/src', 'workspace/src', 'browser-client/src']) {
+  for (const directory of ['packages/contracts', 'extension/src', 'webview/shared', 'webview/src', 'workspace/src', 'browser-client/src']) {
     fs.cpSync(path.join(bridgeRoot, directory), path.join(fixture, directory), {
       recursive: true,
       filter: file => fs.statSync(file).isDirectory() || /\.tsx?$/.test(file) && !/\.(test|spec)\./.test(file),
@@ -60,11 +60,11 @@ test('new source APIs, channels, dynamic dispatchers and unregistered handlers f
   }
   const read = inventoryReader()
   const scan = () => capabilityInventory(fixture, read)
-  const api = path.join(fixture, 'webview/shared/types.ts')
+  const api = path.join(fixture, 'packages/contracts/api-tabs.ts')
   const original = fs.readFileSync(api, 'utf8')
-  fs.writeFileSync(api, original.replace('export interface KaminBridgeApi {', 'export interface KaminBridgeApi {\n futureApi(): void'))
+  fs.writeFileSync(api, original.replace('export interface TabsApi {', 'export interface TabsApi {\n futureApi(): void'))
   assert.throws(() => assertCapabilityMatrix(scan(), matrix, fixture), /api:futureApi/)
-  fs.writeFileSync(api, original.replace('export interface KaminBridgeApi {', 'export interface KaminBridgeApi extends FutureApi {'))
+  fs.writeFileSync(api, original.replace('export interface TabsApi {', 'export interface TabsApi extends FutureApi {'))
   assert.throws(() => scan(), /Unclassified inherited API members/)
   fs.writeFileSync(api, original)
   const sessions = path.join(fixture, 'extension/src/sessions-bridge.ts')

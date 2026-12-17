@@ -3,8 +3,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { imageMime, MAX_REOPEN_IMAGE_BYTES } from './shared/attachment-formats.js'
-export { imageExtensions, imageMime } from './shared/attachment-formats.js'
+import { imageMime, MAX_REOPEN_IMAGE_BYTES } from '@kamin/bridge-contracts/attachment-formats'
+export { imageExtensions, imageMime } from '@kamin/bridge-contracts/attachment-formats'
 
 export function imageRoot(storage: string, name: string): string | undefined {
   return imageMime(name) ? path.join(storage, 'chat-images') : undefined

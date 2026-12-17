@@ -1,6 +1,6 @@
 //! Единственный владелец HTML-кэша: поставщик и поколение разрешают публикацию,
 //! ревизия отменяет устаревшие I/O. Диск обслуживает один поток, никогда кадр UI.
-use super::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use smol::channel::Sender;
 use std::collections::HashMap;

@@ -1,6 +1,6 @@
 //! Contributed-деревья: reveal, изменения, dnd, метаданные.
 
-use crate::host::events::TreeEvent;
+use crate::events::TreeEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 

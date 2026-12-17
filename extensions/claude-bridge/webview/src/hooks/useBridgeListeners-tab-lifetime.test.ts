@@ -20,7 +20,7 @@ import { usageByTab } from '../signals/session-usage'
 import { enqueueLocal, localQueue, consumedRowCount, reconcileQueueWithEntries } from '../signals/queue'
 import { tabScrollMemory } from '../signals/scroll-memory'
 import { isAgentReplayStaging } from '../signals/agent-replay'
-import type { KaminBridgeApi, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
 it('a pending completion cannot report a cleared engine history as ready', async () => {
   vi.useFakeTimers()

@@ -4,9 +4,9 @@
 //! Открывается «...»-кнопкой стрипа и «Open Tool»-пилюлей плейсхолдера.
 //! Рендер — overlay-слой; скрим-закрытие делает main.
 
-pub use crate::ui::picker_parts::picker_anchor_id;
+pub use crate::ui::tool_picker_items::picker_anchor_id;
 
-use crate::ui::picker_parts::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
+use crate::ui::tool_picker_items::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -158,7 +158,7 @@ pub fn tool_picker(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
         .child(
             div()
                 .flex()

@@ -19,7 +19,7 @@ vi.mock('./user-config-snapshot', () => ({
 }))
 vi.mock('../hooks/dispatcher', () => ({ dispatchHook: fixture.dispatch }))
 
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { hookCapability, selectEngineHooks } from '../hooks/hook-capabilities'
 import { clearSession, registerSessionHooks } from '../hooks/registry'
 import type { PtySession } from '../types/pty'

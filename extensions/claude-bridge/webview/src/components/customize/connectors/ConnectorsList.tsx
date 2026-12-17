@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { ExternalMcpServerInfo } from '../../../../shared/types'
+import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { ConnectorGroup } from './ConnectorGroup'
 import { ConnectorItem } from './ConnectorItem'
 import { BUILTIN_TOOLS } from '../../../../shared/builtin-tools'

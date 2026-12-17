@@ -1,7 +1,7 @@
 // CAS-клиент черновиков: неподтверждённые записи не воспроизводятся после reconnect.
 import { returnInto, withReturned } from '@kamin/bridge-submissions'
 import { canRestorePreview } from './upload-reference'
-import { sentAttachment, emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../shared/workspace-draft'
+import { sentAttachment, emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 /** `returned`: a refused message came back while this page held newer unsaved text. */
 export type DraftStatus = 'loading' | 'saved' | 'saving' | 'conflict' | 'unsaved' | 'returned'
 interface Entry {

@@ -9,6 +9,15 @@ struct Page {
     document: String,
     roots: Vec<String>,
 }
+#[cfg(feature = "probe")]
+pub(crate) fn resource_counts() -> [Option<usize>; 3] {
+    [
+        PAGES.lock().ok().map(|m| m.len()),
+        RETAINED.lock().ok().map(|m| m.len()),
+        EDITORS.lock().ok().map(|m| m.len()),
+    ]
+}
+
 static PAGES: LazyLock<Mutex<HashMap<String, Page>>> = LazyLock::new(Default::default);
 static RETAINED: LazyLock<Mutex<std::collections::HashSet<String>>> =
     LazyLock::new(Default::default);

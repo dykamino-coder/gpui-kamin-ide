@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { DashboardEngineId, EngineCliStatus } from '../../shared/dashboard-engines'
+import type { DashboardEngineId, EngineCliStatus } from '@kamin/bridge-contracts/dashboard-engines'
 import { engineDescriptor } from './engines'
 import { observationTime } from './observation'
 

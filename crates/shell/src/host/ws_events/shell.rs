@@ -1,6 +1,6 @@
 //! Уведомления, канал Output и смена воркспейса.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 
@@ -22,7 +22,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                 coordinate("column"),
             ) {
                 let _ = on_event_tx.try_send(ShellEvent::Ed(
-                    crate::host::events::EdEvent::OpenTextLocation(path.to_owned(), line, column),
+                    crate::events::EdEvent::OpenTextLocation(path.to_owned(), line, column),
                 ));
             }
         }
@@ -77,9 +77,9 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
         // страницах Bridge): DOM-путь в вебвью закрыт, пишет ХОСТ — мы.
         "kamin:clipboard:write" => {
             let text = payload.as_str().unwrap_or_default().to_string();
-            let _ = on_event_tx.try_send(ShellEvent::Ed(
-                crate::host::events_editor::EdEvent::CopyToClipboard(text),
-            ));
+            let _ = on_event_tx.try_send(ShellEvent::Ed(crate::events::EdEvent::CopyToClipboard(
+                text,
+            )));
         }
         "kamin:output:event" => {
             let ext = payload
@@ -127,7 +127,7 @@ mod tests {
             serde_json::json!({"path":"C:/Fixture/sample file.ts","line":4,"column":2});
         assert!(handle(&tx, channel, &payload));
         assert!(
-            matches!(rx.try_recv(), Ok(ShellEvent::Ed(crate::host::events::EdEvent::OpenTextLocation(path, 4, 2))) if path == "C:/Fixture/sample file.ts")
+            matches!(rx.try_recv(), Ok(ShellEvent::Ed(crate::events::EdEvent::OpenTextLocation(path, 4, 2))) if path == "C:/Fixture/sample file.ts")
         );
         payload["column"] = serde_json::json!(0);
         assert!(handle(&tx, channel, &payload));

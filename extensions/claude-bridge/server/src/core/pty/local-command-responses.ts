@@ -16,7 +16,7 @@ interface LocalReceipt {
   localResponse?: string
   localResponseKind?: 'session-help'
   localResponseEngine?: PtySession['engine']
-  navigation?: import('../../shared/navigation').NavigationPanel
+  navigation?: import('@kamin/bridge-submissions/navigation').NavigationPanel
 }
 const responses = new WeakMap<PtySession, Map<string, LocalReceipt>>()
 const sources = new WeakMap<PtySession, Map<object, Promise<string | undefined>>>()
@@ -75,7 +75,7 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
     )
     return true
   }
-  function finishNavigation(panel: import('../../shared/navigation').NavigationPanel): void {
+  function finishNavigation(panel: import('@kamin/bridge-submissions/navigation').NavigationPanel): void {
     Object.assign(receipt, { state: 'read', committed: true, localResponse: panel.detail, navigation: panel })
     emit(session, receipt)
   }

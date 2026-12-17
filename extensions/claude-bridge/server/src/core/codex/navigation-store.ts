@@ -2,8 +2,8 @@
 // strings contain injected context and cannot be used as editable originals.
 import fs from 'node:fs'
 import path from 'node:path'
-import { parseNavigationDraft } from '../../shared/navigation'
-import type { NavigationDraft, NavigationPanel } from '../../shared/navigation'
+import { parseNavigationDraft } from '@kamin/bridge-submissions/navigation'
+import type { NavigationDraft, NavigationPanel } from '@kamin/bridge-submissions/navigation'
 
 export interface NavigationSource {
   draft: NavigationDraft

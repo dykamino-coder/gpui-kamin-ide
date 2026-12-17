@@ -1,1 +1,1 @@
-export { type SlashCommand } from '../../../shared/session-commands'
+export { type SlashCommand } from '@kamin/bridge-contracts/session-commands'

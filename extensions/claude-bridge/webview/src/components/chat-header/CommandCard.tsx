@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { RunningCommand } from '../../../shared/commands'
+import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { useBridge } from '../../hooks/useBridge'
 
 export const isCommandActive = (command: RunningCommand): boolean =>

@@ -49,7 +49,7 @@ vi.mock('kaminide', () => {
   return { sessions }
 })
 vi.mock('@kaminide/host-compat', async () => ({ ipcMain: new (await import('node:events')).EventEmitter() }))
-vi.mock('./main/ws/connection-manager', () => ({
+vi.mock('./main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     constructor(private config: { engine?: string }) {}

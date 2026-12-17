@@ -9,6 +9,10 @@ export default defineConfig({
   resolve: {
     alias: {
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+      '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
+      '@kamin/bridge-submissions/navigation': fileURLToPath(
+        new URL('../packages/submission-contract/navigation.ts', import.meta.url),
+      ),
       '@kamin/bridge-elicitation/fixtures': fileURLToPath(
         new URL('../packages/elicitation-contract/fixtures.ts', import.meta.url),
       ),

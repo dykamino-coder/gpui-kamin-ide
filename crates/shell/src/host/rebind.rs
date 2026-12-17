@@ -31,7 +31,7 @@ fn host_replaced(tx: &Sender<ShellEvent>) {
     // ожидающие ответа invoke, номера переключений. Новый хост восстанавливает
     // вкладки заново, как на холодном старте, поэтому и страница обязана
     // начать с нуля, даже если HTML тот же.
-    crate::ui::chat_webview::reload_on_next_html();
+    crate::host::webview_documents::reload_on_next_html();
     // У нового ребёнка пустые зеркала документов — тот же посев, что после
     // перезапуска ребёнка (`state/events/connection.rs`).
     let _ = tx.try_send(ShellEvent::HostEvent(

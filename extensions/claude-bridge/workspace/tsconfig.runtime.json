@@ -3,6 +3,8 @@
   "compilerOptions": {
     "paths": {
       "@kaminide/host-compat": ["../extension/src/shim/host-compat.ts"],
+      "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
+      "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],
       "@kamin/bridge-elicitation": ["../packages/elicitation-contract/index.ts"],
       "@kamin/bridge-elicitation/fixtures": ["../packages/elicitation-contract/fixtures.ts"],
       "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],

@@ -7,11 +7,11 @@ import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
 import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, receiveLegacyModels } from '../signals/agent'
 import { useEffect } from 'preact/hooks'
 
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { installWorkspaceFilePanel } from '../signals/workspace-file-panel'
 import { sessionSettings } from '../../shared/session-settings'
-import { LEGACY_ENGINE, type TabInfo } from '../../shared/types'
-import type { ElicitationRequest, PermissionRequest } from '../../shared/types'
+import { LEGACY_ENGINE, type TabInfo } from '@kamin/bridge-contracts/types'
+import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 
 // Signals
 import { tabs, activeTabId, pinnedTabs, applyTabSwitch, selectChatTab, switchTabLocal } from '../signals/tabs'

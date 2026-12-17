@@ -57,7 +57,7 @@ impl RootView {
                                 .cz
                                 .customize_contrib
                                 .as_deref()
-                                .is_some_and(crate::ui::chat_webview::has_html);
+                                .is_some_and(crate::host::webview_documents::has_html);
                             let contrib_body = if let Some(state) = crate::web::unavailable() {
                                 div()
                                     .relative()

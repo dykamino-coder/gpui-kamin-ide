@@ -16,7 +16,7 @@ import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
-import { QUESTION_CHANNELS, type QuestionFrame } from '../../webview/shared/question-ledger'
+import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/session/question-ledger'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"
@@ -28,12 +28,12 @@ import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
-import type { DeliveryScope, HostFrame } from "../../workspace/src/protocol"
+import type { DeliveryScope, HostFrame } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "../../workspace/src/view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
 import { projectForChat } from "../../webview/shared/chat-preview"
-import { projectForTools } from "../../webview/shared/tools-projection"
+import { projectForTools } from "@kamin/bridge-client/session/tools-projection"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -54,7 +54,7 @@ import { probeHostDeclaration, USER_MACHINE_TRAITS, HostToolCatalog, type HostTr
 import { setExternalMcpManager } from "./main/mcp/executor"
 import { registerShimWindow, unregisterShimWindow } from "@kaminide/host-compat"
 import { setHookEmitConfigStore } from "./main/hooks/emit-bridge-event"
-import { ConnectionManager } from "./main/ws/connection-manager"
+import { ConnectionManager } from "./main/ws/kaminide-tab"
 import { registerCoreIpc, wireConnectionCallbacks } from "./core-ipc"
 import { registerSyncIPC } from "./main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "./incident-diagnostics"
@@ -69,7 +69,7 @@ const ACK_WAIT_MS = 9_000
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
 import type { StartState } from './shared/types'
-import { isModelSelection } from '../../webview/shared/agent-preferences'
+import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
 
 // The global console is captured into logs:entry. Reporting a failed delivery
 // there would send another failing delivery, including asynchronous refusals.

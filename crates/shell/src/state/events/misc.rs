@@ -3,8 +3,8 @@
 //! Вызывается диспетчером `state/events/dispatch.rs` — он и решает,
 //! чьё это событие, по варианту `ShellEvent`.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::ui::file_list::TreeState;
 use gpui::Context;
@@ -66,7 +66,7 @@ impl RootView {
             }
             ShellEvent::TitlebarDevtools => {
                 // Инструменты разработчика для страницы чата.
-                crate::web::open_devtools(crate::ui::chat_webview::CHAT_VIEW_ID);
+                crate::web::open_devtools(crate::host::webview_documents::CHAT_VIEW_ID);
                 if !self.cz.customize_open {
                     let _ = self.tx.try_send(ShellEvent::Cz(CzEvent::ToggleCustomize));
                     let _ = self

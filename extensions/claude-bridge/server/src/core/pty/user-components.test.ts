@@ -18,7 +18,6 @@ import { componentInvocation, expandComponentCommand, listComponentSkills, readC
 import { withContextBlock, withLeadingContextBlock, withoutContextBlocks } from '../engine/handoff'
 import { portableTurns } from '../conversation/portable-turns'
 
-/** The signed hidden block a delivered command opens with. */
 function expansionBlock(delivered: string): string {
   const marker = /^<!-- bridge-context hmac=[a-f0-9]{64} length=(\d+) -->\n/.exec(delivered)!
   return delivered.slice(marker[0].length, marker[0].length + Number(marker[1]))
@@ -27,7 +26,11 @@ import { submitTextToSession } from './session-io'
 import { sendMcpCall, handleMcpResponse, handleMcpDenied, pendingMcpCalls } from './session-mcp-call'
 import { engineDescriptor } from '../engine/engines'
 import type { PtySession } from '../types/pty'
-import { COMPONENT_MAX_BYTES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES } from '../../shared/component-limits'
+import {
+  COMPONENT_MAX_BYTES,
+  COMPONENT_MAX_ENTRIES,
+  COMPONENT_MAX_FILE_BYTES,
+} from '@kamin/bridge-contracts/component-limits'
 
 function put(file: string, text: string) {
   const target = path.join(fixture.root, file)
@@ -90,8 +93,7 @@ describe.each(['claude', 'codex', 'antigravity'] as const)('%s component contrac
     submitTextToSession(active, `/quoted "two words" 'x y'`)
     expect(vi.mocked(active.agentInput!.submit).mock.calls[0]![0]).toContain('ZERO=[two words] ONE=[x y] TWO=[$2]')
   })
-  // The chat, its reload, the replay tail and another engine's history all
-  // read the stored row: it must give back exactly what the user typed.
+  // Chat, replay and cross-engine history must return the original typed row.
   it('keeps the expansion out of the user message on every view of the row', () => {
     if (engineDescriptor(engine).userComponents === 'native') return
     put('user/commands/live.md', '---\nallowed-tools: Read\nmodel: sonnet\n---\nARG=[$1] ALL=[$ARGUMENTS]')
@@ -284,8 +286,7 @@ it('discovers only after the publishing client has acknowledged a fresh snapshot
   expect(JSON.parse(((await pending) as any).content[0].text).skills.map((s: any) => s.name)).toEqual(['new'])
 })
 
-// Class (A2n/A3n): one broken component or resource is skipped with one diagnostic;
-// every other component of every source still lists, expands and is delivered.
+// A2n/A3n: diagnose and skip a broken resource; other components remain usable.
 const BROKEN: Record<string, () => void> = {
   'symbolic link': () => {
     fs.mkdirSync(path.join(fixture.root, 'outside'), { recursive: true })
@@ -356,8 +357,7 @@ it('never exposes hidden files or key material as skill resources', () => {
   )
 })
 
-// Class (A5n/A9): ordinary Claude settings and damaged headers never refuse a command;
-// the engine cannot enforce them, so the command runs with one note, and menu and executor agree.
+// A5n/A9: unsupported settings or damaged headers add a note; menu and executor agree.
 const SETTINGS = [
   'allowed-tools: Bash(git:*)',
   'model: opus',

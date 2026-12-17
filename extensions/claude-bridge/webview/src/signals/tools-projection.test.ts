@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { projectForTools } from '../../shared/tools-projection'
+import { projectForTools } from '@kamin/bridge-client/session/tools-projection'
 import { jsonlEntriesByTab } from './jsonl'
 import { activeTabId } from './tabs'
 import { activePlan } from './plan'

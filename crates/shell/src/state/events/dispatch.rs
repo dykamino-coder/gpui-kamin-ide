@@ -3,7 +3,7 @@
 //! Тела армов живут в модулях рядом, здесь только выбор адресата — видно
 //! с одного экрана, кто за что отвечает.
 
-use crate::host::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
+use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
 use gpui::Context;
 
 use crate::host_link::ShellEvent;

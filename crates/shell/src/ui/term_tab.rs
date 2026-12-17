@@ -1,9 +1,9 @@
 //! Таб терминала в тулбаре: заголовок, активность, закрытие.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::term_tb_parts::concave_corner;
+use crate::ui::terminal_tab_controls::concave_corner;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;

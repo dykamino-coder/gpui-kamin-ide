@@ -30,7 +30,7 @@ vi.mock('./shim/host-compat', () => ({
   setSessionActivateHandler: vi.fn(),
 }))
 
-vi.mock('./main/ws/connection-manager', () => ({
+vi.mock('./main/ws/kaminide-tab', () => ({
   ConnectionManager: class {},
 }))
 

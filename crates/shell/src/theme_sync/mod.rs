@@ -70,17 +70,6 @@ pub fn apply_contributed(path: &str, dark_ui: bool, cx: &mut App) -> bool {
     let Ok(text) = std::fs::read_to_string(path) else {
         return false;
     };
-    // Кэш для мгновенного применения на следующем буте (см. выше). Пишем
-    // ИСХОДНЫЙ текст темы: применение на буте пройдёт тот же resolve-путь.
-    {
-        let cache = theme_cache_path();
-        if cache.to_string_lossy() != path {
-            if let Some(dir) = cache.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = std::fs::write(&cache, &text);
-        }
-    }
     // Тем-JSON бывает с комментариями (jsonc) — срежем // построчно
     let clean: String = text
         .lines()
@@ -97,6 +86,13 @@ pub fn apply_contributed(path: &str, dark_ui: bool, cx: &mut App) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&clean) else {
         return false;
     };
+    // Кэшируем только разобранную тему: битый JSON не заменяет рабочий кэш.
+    let cache = theme_cache_path();
+    if cache != std::path::Path::new(path)
+        && let Err(error) = crate::atomic_file::replace(&cache, text.as_bytes())
+    {
+        eprintln!("[theme] cache {}: {error}", cache.display());
+    }
     let colors = v.get("colors").cloned().unwrap_or_default();
     let base = if dark_ui {
         ThemeKind::Dark

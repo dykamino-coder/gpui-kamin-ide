@@ -1,6 +1,6 @@
 //! Ввод: клик, драг, ховер, скролл, набор текста, клавиши.
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use serde_json::{Value, json};
 
 /// `None` — команда не из этой группы.

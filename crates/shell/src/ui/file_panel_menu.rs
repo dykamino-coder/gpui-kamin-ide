@@ -10,10 +10,10 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::picker_parts::{CHECK, PICKER_W};
 use crate::ui::tool_picker::MARGIN;
+use crate::ui::tool_picker_items::{CHECK, PICKER_W};
 
 /// Probe region of the "⋯" button: the menu anchors to its rect.
 pub(crate) const ANCHOR: &str = "picker-anchor-file";
@@ -140,7 +140,7 @@ pub(crate) fn file_panel_menu(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
         .child(
             div()
                 .flex()

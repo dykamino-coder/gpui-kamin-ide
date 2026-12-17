@@ -1,5 +1,5 @@
 //! До активации HTML читается только для установленных и включённых поставщиков.
-use super::events::ShellEvent;
+use crate::events::ShellEvent;
 use kamin_sidecar::HostMode;
 use serde_json::Value;
 use smol::channel::Sender;

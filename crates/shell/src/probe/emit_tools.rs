@@ -1,10 +1,10 @@
 //! Ветка probe-эмита: панели, терминал, файловые операции и меню.
 //! Разбор аргументов — как в `probe_emit`.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
-use crate::host::events::TermEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
+use crate::events::TermEvent;
+use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
 use serde_json::Value;
 

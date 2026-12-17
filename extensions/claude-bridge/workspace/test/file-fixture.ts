@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { TestContext } from 'node:test'
 import { WorkspaceFiles } from '../src/files.js'
-import type { ClientFrame, HostFrame } from '../src/protocol.js'
+import type { ClientFrame, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 export async function fileFixture(t: TestContext, onMutation?: (path: string) => void) {
   const root = await mkdtemp(join(tmpdir(), 'bridgeweb-files-'))
@@ -28,7 +28,8 @@ export async function fileFixture(t: TestContext, onMutation?: (path: string) =>
     const target = resolve(root)
     assert.equal(dirname(target), resolve(tmpdir()))
     assert.ok(basename(target).startsWith('bridgeweb-files-'))
-    await rm(target, { recursive: true, force: true })
+    // Windows releases a closed handle late; rm retries ENOTEMPTY, EBUSY and EPERM itself.
+    await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   })
   function client() {
     const frames: HostFrame[] = []

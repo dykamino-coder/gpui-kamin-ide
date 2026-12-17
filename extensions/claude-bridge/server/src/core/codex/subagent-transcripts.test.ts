@@ -4,6 +4,34 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { CodexSubagentTranscripts } from './subagent-transcripts'
+import { ChildAgentIndex } from '../pty/child-agent-index'
+
+it('records the launch model even when stopped before an answer', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-stopped-'))
+  const transcripts = new CodexSubagentTranscripts(() => path.join(dir!, 'parent.jsonl'))
+  transcripts.write('child', {
+    kind: 'session.started',
+    engine: 'codex',
+    threadId: 'child',
+    model: 'gpt-6.3-astra',
+    resumed: false,
+    at: 0,
+  })
+  transcripts.write('child', {
+    kind: 'session.exited',
+    threadId: 'child',
+    at: 1,
+    code: null,
+    signal: null,
+    reason: 'closed',
+  } as any)
+  const index = new ChildAgentIndex()
+  await index.scan([path.join(dir, 'parent', 'subagents')])
+  expect(index.take([{ call: 'spawn', child: 'child', status: 'stopped' }])?.[0]).toMatchObject({
+    model: 'gpt-6.3-astra',
+    state: 'stopped',
+  })
+})
 
 // A ChatGPT subagent's events land where the transcript watcher reads a Claude
 // subagent's file: the Agents panel shows both the same way.

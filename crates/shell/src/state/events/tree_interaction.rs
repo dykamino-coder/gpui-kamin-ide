@@ -4,8 +4,8 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::EdEvent;
-use crate::host::events::TreeEvent;
+use crate::events::EdEvent;
+use crate::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
 use gpui::Context;
 

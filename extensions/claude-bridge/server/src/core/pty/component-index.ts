@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { isPublishableResource } from '../../shared/component-limits'
+import { isPublishableResource } from '@kamin/bridge-contracts/component-limits'
 
 export function isSkill(file: string): boolean {
   return path.basename(file).toLowerCase() === 'skill.md'

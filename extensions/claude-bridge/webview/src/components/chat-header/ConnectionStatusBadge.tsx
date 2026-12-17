@@ -1,8 +1,8 @@
 import type { JSX } from 'preact'
 import { timedTooltip } from '../overlays/Tooltip'
-import { failureLabel, type TransportFailure } from '../../../shared/transport-failure'
+import { failureLabel, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
 import { refusalLabel } from '../../lib/connection-refusal'
-import type { ConnectionRefusal } from '../../../shared/types'
+import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
 
 interface ConnectionStatusBadgeProps {
   status: 'connected' | 'connecting' | 'disconnected' | 'error'

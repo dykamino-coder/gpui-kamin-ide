@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { withBrowserServer } from '../src/browser-server.js'
-import type { HostFrame } from '../src/protocol.js'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 test('browser settings reuse shared HTTP helpers with a pinned destination and private credentials', async t => {
   const requests: Array<{ route: string; body: string; auth?: string }> = []

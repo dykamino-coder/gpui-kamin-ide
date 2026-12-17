@@ -4,7 +4,7 @@
 // starts listening and whenever the host names a tab the page does not know.
 // The host numbers its list (`revision`): a snapshot or event older than the
 // list the page holds is not applied, so a late reply never rolls it back.
-import type { TabInfo } from '../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { mergeReconnectTabSnapshot } from './tab-connection-reconcile'
 
 export interface TabListSnapshot {

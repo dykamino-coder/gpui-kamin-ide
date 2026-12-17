@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { PluginContentCounts } from '../../../../shared/types'
+import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
 import { showToast } from '../../../signals/toasts'
 import { useBridge } from '../../../hooks/useBridge'

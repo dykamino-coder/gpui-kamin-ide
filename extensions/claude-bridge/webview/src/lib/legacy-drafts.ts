@@ -5,7 +5,7 @@
 // and an attachment that fails the check is named in the draft notice.
 import { canRestorePreview } from './upload-reference'
 import { storage } from './storage'
-import { draftOf, hasImageDataPrefix, unrestoredNotice, type WorkspaceDraft } from '../../shared/workspace-draft'
+import { draftOf, hasImageDataPrefix, unrestoredNotice, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 const TEXT = 'input-draft:'
 const ATTACHMENTS = 'input-attachments:'

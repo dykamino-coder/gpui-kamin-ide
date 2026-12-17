@@ -2,7 +2,7 @@
 // pins and the active tab. It is asked when the bridge loads, before any
 // component asks its own start reads, so its reply heads the delivery queue.
 // Asked one by one, behind a dozen side reads, these took ~2 s on a cold open.
-import type { StartState } from '../../shared/types'
+import type { StartState } from '@kamin/bridge-contracts/types'
 
 let pending: Promise<StartState> | null = null
 

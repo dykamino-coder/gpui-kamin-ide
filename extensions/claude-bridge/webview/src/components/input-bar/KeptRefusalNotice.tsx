@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
-import type { KaminBridgeApi } from '../../../shared/types'
-import { MAX_DRAFT_BYTES, formatBytes, utf8Bytes } from '../../../shared/workspace-draft'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { MAX_DRAFT_BYTES, formatBytes, utf8Bytes } from '@kamin/bridge-contracts/workspace-draft'
 import { WidgetHeader } from '../widgets/WidgetHeader'
 import { WidgetBody } from '../widgets/WidgetBody'
 import { WidgetActions } from '../widgets/WidgetActions'

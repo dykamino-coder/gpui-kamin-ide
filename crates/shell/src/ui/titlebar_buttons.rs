@@ -55,7 +55,7 @@ pub(crate) fn control_button(
             WindowControlArea::Close => {
                 if let Some(tx) = crate::host_link::event_tx() {
                     let _ = tx.try_send(crate::host_link::ShellEvent::Cz(
-                        crate::host::events::CzEvent::GracefulQuit { handoff: false },
+                        crate::events::CzEvent::GracefulQuit { handoff: false },
                     ));
                 } else {
                     window.remove_window();
