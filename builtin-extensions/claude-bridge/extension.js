@@ -11439,13 +11439,13 @@ async function readAtMost(handle, limit, signal) {
   const bytes = Buffer.allocUnsafe(limit);
   return readInto(handle, bytes, limit, 0, signal);
 }
-async function readInto(handle, bytes, limit, position2, signal) {
+async function readInto(handle, bytes, limit, position3, signal) {
   if (limit > bytes.length) throw new RangeError("Read exceeds buffer capacity");
   let offset = 0;
   while (offset < limit) {
     signal?.throwIfAborted();
     const length = signal ? Math.min(limit - offset, 512 * 1024) : limit - offset;
-    const { bytesRead } = await handle.read(bytes, offset, length, position2 === null ? null : position2 + offset);
+    const { bytesRead } = await handle.read(bytes, offset, length, position3 === null ? null : position3 + offset);
     signal?.throwIfAborted();
     if (!bytesRead) return bytes.subarray(0, offset);
     offset += bytesRead;
@@ -13738,7 +13738,7 @@ async function notebookEdit(input, context3) {
   const signal = context3?.signal;
   return withFileAccess(file, "write", signal, () => mutateNotebook(file, signal, (notebook) => {
     const cells = notebook.cells;
-    let position2 = index ?? cells.length;
+    let position3 = index ?? cells.length;
     if (id !== void 0) {
       let found = -1;
       for (let i = 0; i < cells.length; i++) {
@@ -13748,18 +13748,18 @@ async function notebookEdit(input, context3) {
       }
       if (found < 0) return errorResult('Cell with id "' + id + '" not found in notebook');
       if (index !== void 0 && index !== found) return errorResult("cell_id and cell_number disagree");
-      position2 = found;
+      position3 = found;
     }
-    if (position2 > cells.length || position2 === cells.length && mode !== "insert") {
-      return errorResult("cell_number " + position2 + " is out of range (notebook has " + cells.length + " cells)");
+    if (position3 > cells.length || position3 === cells.length && mode !== "insert") {
+      return errorResult("cell_number " + position3 + " is out of range (notebook has " + cells.length + " cells)");
     }
     let message;
     if (mode === "delete") {
-      const removed = cells.splice(position2, 1)[0];
-      message = "Deleted " + removed.cell_type + " cell at position " + position2 + " from " + file;
+      const removed = cells.splice(position3, 1)[0];
+      message = "Deleted " + removed.cell_type + " cell at position " + position3 + " from " + file;
     } else {
       if (typeof source !== "string") return errorResult("new_source is required for " + mode + " mode");
-      const cell = mode === "insert" ? { cell_type: type, source: [], metadata: {} } : cells[position2];
+      const cell = mode === "insert" ? { cell_type: type, source: [], metadata: {} } : cells[position3];
       cell.source = source.split("\n").map((line, i, lines) => i < lines.length - 1 ? line + "\n" : line);
       if (type) cell.cell_type = type;
       if (cell.cell_type === "code") {
@@ -13771,9 +13771,9 @@ async function notebookEdit(input, context3) {
       }
       if (mode === "insert") {
         if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto10.randomUUID)();
-        cells.splice(position2, 0, cell);
-        message = "Inserted " + type + " cell at position " + position2 + " in " + file;
-      } else message = "Replaced cell " + position2 + " in " + file;
+        cells.splice(position3, 0, cell);
+        message = "Inserted " + type + " cell at position " + position3 + " in " + file;
+      } else message = "Replaced cell " + position3 + " in " + file;
     }
     return textResult(message);
   })).catch((err) => failure2(err, file));
@@ -13957,9 +13957,9 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
         return { lines, more: !!lines.length && offset + lines.length < total, total: () => total };
       }
       if (index < offset) {
-        const [position2, skipped] = skipLines(bytes, pos, offset - index, width);
+        const [position3, skipped] = skipLines(bytes, pos, offset - index, width);
         index += skipped;
-        pos = position2;
+        pos = position3;
       }
       if (!start && index === offset) start = { line: index, byte: base + pos };
       while (pos < bytesRead && lines.length < limit) {
@@ -21425,10 +21425,10 @@ function localGrep(o, budget = defaultBudget()) {
       if (remaining < 0) throw new WalkAbort();
       newest.add(file, mtime);
     },
-    emit(record2) {
-      remaining -= Buffer.byteLength(record2);
+    emit(record3) {
+      remaining -= Buffer.byteLength(record3);
       if (remaining < 0) throw new WalkAbort();
-      stdout += record2;
+      stdout += record3;
     }
   };
   try {
@@ -25371,9 +25371,9 @@ var require_Element = __commonJS({
           this.replaceWith(parser._asDocumentFragment());
         }
       },
-      _insertAdjacent: { value: function _insertAdjacent(position2, node) {
+      _insertAdjacent: { value: function _insertAdjacent(position3, node) {
         var first = false;
-        switch (position2) {
+        switch (position3) {
           case "beforebegin":
             first = true;
           /* falls through */
@@ -25392,23 +25392,23 @@ var require_Element = __commonJS({
             return utils.SyntaxError();
         }
       } },
-      insertAdjacentElement: { value: function insertAdjacentElement(position2, element) {
+      insertAdjacentElement: { value: function insertAdjacentElement(position3, element) {
         if (element.nodeType !== Node.ELEMENT_NODE) {
           throw new TypeError("not an element");
         }
-        position2 = utils.toASCIILowerCase(String(position2));
-        return this._insertAdjacent(position2, element);
+        position3 = utils.toASCIILowerCase(String(position3));
+        return this._insertAdjacent(position3, element);
       } },
-      insertAdjacentText: { value: function insertAdjacentText(position2, data) {
+      insertAdjacentText: { value: function insertAdjacentText(position3, data) {
         var textNode = this.ownerDocument.createTextNode(data);
-        position2 = utils.toASCIILowerCase(String(position2));
-        this._insertAdjacent(position2, textNode);
+        position3 = utils.toASCIILowerCase(String(position3));
+        this._insertAdjacent(position3, textNode);
       } },
-      insertAdjacentHTML: { value: function insertAdjacentHTML(position2, text4) {
-        position2 = utils.toASCIILowerCase(String(position2));
+      insertAdjacentHTML: { value: function insertAdjacentHTML(position3, text4) {
+        position3 = utils.toASCIILowerCase(String(position3));
         text4 = String(text4);
         var context3;
-        switch (position2) {
+        switch (position3) {
           case "beforebegin":
           case "afterend":
             context3 = this.parentNode;
@@ -25431,7 +25431,7 @@ var require_Element = __commonJS({
           context3
         );
         parser.parse(text4, true);
-        this._insertAdjacent(position2, parser._asDocumentFragment());
+        this._insertAdjacent(position3, parser._asDocumentFragment());
       } },
       children: { get: function() {
         if (!this._children) {
@@ -41623,13 +41623,13 @@ function hoverText(contents) {
 async function lspHover(input, context3) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
-  const position2 = positionOf(input);
-  if (!position2) return errorResult(INVALID_POSITION);
-  const { line, character } = position2;
+  const position3 = positionOf(input);
+  if (!position3) return errorResult(INVALID_POSITION);
+  const { line, character } = position3;
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
   const result = await queryProviders([
-    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position2 }, context3?.tabId, signal)).map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
+    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position3 }, context3?.tabId, signal)).map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
     async (signal) => (await vscode3.commands.executeCommand("vscode.executeHoverProvider", uri, pos, signal) ?? []).map((result2) => hoverText(result2.contents)).filter((value2) => value2.trim())
   ], context3?.signal);
   return queryResult(
@@ -41667,11 +41667,11 @@ function pluginLocations(results) {
 async function lspDefinition(input, context3) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
-  const position2 = positionOf(input);
-  if (!position2) return errorResult(INVALID_POSITION);
-  const { line, character } = position2;
+  const position3 = positionOf(input);
+  if (!position3) return errorResult(INVALID_POSITION);
+  const { line, character } = position3;
   const result = await queryProviders([
-    async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position2 }, context3?.tabId, signal)),
+    async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position3 }, context3?.tabId, signal)),
     (signal) => locations("vscode.executeDefinitionProvider", file, line, character, signal)
   ], context3?.signal);
   return queryResult(result, `No definitions found for ${file}.`, (values2) => rowsResult(values2, context3, formatLocation));
@@ -41679,12 +41679,12 @@ async function lspDefinition(input, context3) {
 async function lspReferences(input, context3) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
-  const position2 = positionOf(input);
-  if (!position2) return errorResult(INVALID_POSITION);
-  const { line, character } = position2;
+  const position3 = positionOf(input);
+  if (!position3) return errorResult(INVALID_POSITION);
+  const { line, character } = position3;
   const result = await queryProviders([
     async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/references", {
-      position: position2,
+      position: position3,
       context: { includeDeclaration: true }
     }, context3?.tabId, signal)),
     (signal) => locations("vscode.executeReferenceProvider", file, line, character, signal)
@@ -47145,17 +47145,17 @@ var require_trim_comparator_whitespace = __commonJS({
       return fullVersionEnd !== start ? fullVersionEnd : findPartialVersionEndIndex(range, start, digitRuns);
     };
     var findRemovableWhitespaceIndex = (range, matchStart) => {
-      let position2 = matchStart;
-      if (isWhitespace(range[position2])) {
-        position2++;
+      let position3 = matchStart;
+      if (isWhitespace(range[position3])) {
+        position3++;
       }
-      if (range[position2] === "<" || range[position2] === ">") {
-        position2++;
+      if (range[position3] === "<" || range[position3] === ">") {
+        position3++;
       }
-      if (range[position2] === "=") {
-        position2++;
+      if (range[position3] === "=") {
+        position3++;
       }
-      return isWhitespace(range[position2]) ? position2 : -1;
+      return isWhitespace(range[position3]) ? position3 : -1;
     };
     var trimComparatorWhitespace = (range) => {
       let result = "";
@@ -50404,7 +50404,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
   for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
   const textFallback = items.some((item) => !item.uuid);
   const seen = /* @__PURE__ */ new Set();
-  for (const [position2, entry] of entries2.entries()) {
+  for (const [position3, entry] of entries2.entries()) {
     const identity2 = queueRowIdentity(entry);
     if (identity2 && (consumed?.has(identity2) || seen.has(identity2))) continue;
     if (identity2) seen.add(identity2);
@@ -50413,7 +50413,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
     const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
     const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
     if (direct && mainPromptText(entry) !== void 0) {
-      direct.push({ entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
+      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
       continue;
     }
     if (entry.submissionId || !textFallback) continue;
@@ -50444,7 +50444,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
     const duplicate = repeated && rows.get(repeated);
     const image = !command && IMAGE_PLACEHOLDER.test(text4);
     if (!exact && !echo && !duplicate && !image) continue;
-    const row = { entry, position: position2, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
     exact?.push(row);
     if (echo) echo.push(row);
     if (duplicate && duplicate !== exact) duplicate.push(row);
@@ -51578,9 +51578,9 @@ var SubmissionDesk = class {
 var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
 var RESUME_LOOP_ALIVE_MS = 8e3;
 var ConversationIdentity = class {
-  constructor(id, record2 = () => {
+  constructor(id, record3 = () => {
   }, now = () => Date.now()) {
-    this.record = record2;
+    this.record = record3;
     this.now = now;
     this.id = id;
     this.log("bind", { reason: id ? "restored" : "none" });
@@ -52066,16 +52066,19 @@ function olderPageRequest(beforePos, range) {
 function segmentRequest(fromTs, toTs) {
   return { type: "jsonl:segment-request", fromTs, toTs, paged: true };
 }
+var position = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 0;
+var record = (value2) => typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
 function historyPage(frame) {
-  if (frame.beforePos !== void 0) return { kind: "older", page: frame };
+  const older = frame.beforePos !== void 0;
+  const fromTs = typeof frame.fromTs === "string" ? frame.fromTs : "";
+  const toTs = typeof frame.toTs === "string" ? frame.toTs : "";
+  const beforePos = older && position(frame.beforePos) ? frame.beforePos : void 0;
+  const reason = typeof frame.fromTs !== "string" || typeof frame.toTs !== "string" ? "the page range is not a pair of strings" : !position(frame.beforePos) || !position(frame.nextPos) ? "a page position is not a whole number" : !Array.isArray(frame.records) ? "the records are not a list" : !frame.records.every(record) ? "a record is not an object" : null;
+  if (reason) return { kind: "invalid", older, page: { fromTs, toTs, ...older ? { beforePos } : {}, reason: `Invalid history page: ${reason}` } };
+  if (older) return { kind: "older", page: frame };
   return {
     kind: "segment",
-    page: {
-      fromTs: frame.fromTs,
-      toTs: frame.toTs,
-      records: Array.isArray(frame.records) ? frame.records : [],
-      nextPos: frame.nextPos
-    }
+    page: { fromTs, toTs, records: frame.records, nextPos: frame.nextPos }
   };
 }
 function historyStatus(frame) {
@@ -52125,7 +52128,7 @@ function sessionStartFrame(start) {
 }
 
 // ../packages/client/session/model-label.ts
-function historyModel(entries2, engine, position2) {
+function historyModel(entries2, engine, position3) {
   if (!entries2) return void 0;
   let newest = -Infinity;
   let result;
@@ -52134,7 +52137,7 @@ function historyModel(entries2, engine, position2) {
     if (!entry) continue;
     const switched = entry.type === "system" && entry.subtype === "engine_switch";
     if (!switched && entry.type !== "assistant") continue;
-    const rank = position2?.(entry);
+    const rank = position3?.(entry);
     if (rank !== void 0 && rank <= newest) continue;
     const foreign = entry.engine && entry.engine !== engine;
     const model = switched ? entry.model : entry.message?.model ?? entry.model;
@@ -52361,17 +52364,17 @@ function permissionSelection(value2) {
   const legacy = workspacePermission(value2);
   if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
   if (!value2 || typeof value2 !== "object") return;
-  const record2 = value2;
-  const workspace3 = workspacePermission(record2.workspace);
-  if (!workspace3 || record2.origin !== "manual" && record2.origin !== "default") return;
+  const record3 = value2;
+  const workspace3 = workspacePermission(record3.workspace);
+  if (!workspace3 || record3.origin !== "manual" && record3.origin !== "default") return;
   return {
     workspace: workspace3,
-    engine: workspacePermission(record2.engine),
-    origin: record2.origin,
-    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
+    engine: workspacePermission(record3.engine),
+    origin: record3.origin,
+    ...record3.beforePlan && workspacePermission(record3.beforePlan.workspace) ? {
       beforePlan: {
-        workspace: workspacePermission(record2.beforePlan.workspace),
-        engine: workspacePermission(record2.beforePlan.engine)
+        workspace: workspacePermission(record3.beforePlan.workspace),
+        engine: workspacePermission(record3.beforePlan.engine)
       }
     } : {}
   };
@@ -53298,7 +53301,7 @@ async function loadOlderPage(beforePos, count, range) {
 
 // ../packages/client/session/chat-replay-window.ts
 var REPLAY_TAIL_MAX = 4500;
-var position = (row) => cachePosition(row) ?? Infinity;
+var position2 = (row) => cachePosition(row) ?? Infinity;
 var keyOf = (row) => row.uuid || row._pos;
 var ChatReplayWindow = class {
   index = /* @__PURE__ */ new Map();
@@ -53306,13 +53309,13 @@ var ChatReplayWindow = class {
   unordered = false;
   append(entries2) {
     const rows = this.rows;
-    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position(rows[0]) : -Infinity;
-    let last = rows.length ? position(rows[rows.length - 1]) : -Infinity;
+    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position2(rows[0]) : -Infinity;
+    let last = rows.length ? position2(rows[rows.length - 1]) : -Infinity;
     let replaced = false;
     for (const row of entries2) {
       if (!isChatStoredEntry(row)) continue;
       const key2 = keyOf(row);
-      const rank = position(row);
+      const rank = position2(row);
       const previous = key2 === void 0 ? void 0 : this.index.get(key2);
       if (previous) {
         if (previous._pos !== void 0 || row._pos === void 0) continue;
@@ -53341,7 +53344,7 @@ var ChatReplayWindow = class {
   }
   order() {
     if (!this.unordered) return;
-    this.rows.sort((a, b) => position(a) - position(b));
+    this.rows.sort((a, b) => position2(a) - position2(b));
     this.unordered = false;
   }
   tail(count) {
@@ -55183,7 +55186,8 @@ function transcriptFrame(msg, ctx) {
     }
     case "jsonl:segment-response": {
       const answer = historyPage(msg);
-      if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
+      if (answer.kind === "invalid") console.warn(`[Bridge] ${answer.page.reason}`);
+      else if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
       else ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, answer.page);
       break;
     }
@@ -56793,13 +56797,13 @@ var ReceiptIndex = class {
     return this.records.get(key2)?.state;
   }
   get(key2) {
-    const record2 = this.records.get(key2);
-    return record2 && JSON.parse(record2.json);
+    const record3 = this.records.get(key2);
+    return record3 && JSON.parse(record3.json);
   }
   pending(owner2) {
     const pending5 = [];
-    for (const record2 of this.records.values()) {
-      if (record2.owner === owner2 && record2.state !== "running") pending5.push(JSON.parse(record2.json));
+    for (const record3 of this.records.values()) {
+      if (record3.owner === owner2 && record3.state !== "running") pending5.push(JSON.parse(record3.json));
     }
     return pending5;
   }
@@ -57308,9 +57312,9 @@ var RollingLogWriter = class {
    * `false`) instead of weakening the retention cap; the caller decides what
    * bounded marker to emit instead.
    */
-  writeRecord(record2) {
+  writeRecord(record3) {
     if (this.permanentlyClosed) return false;
-    const data = Buffer.isBuffer(record2) ? record2 : Buffer.from(record2, "utf8");
+    const data = Buffer.isBuffer(record3) ? record3 : Buffer.from(record3, "utf8");
     if (data.length === 0) return true;
     if (data.length > this.options.maxBytes) return false;
     if (this.fd === null) this.open();
@@ -57500,25 +57504,25 @@ function debugAgentRetention(raw) {
 function normalizeConversationIdentity(tabId, raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
-  const record2 = {
+  const record3 = {
     event: "conversation-identity",
     tabRef: tabRef(tabId),
     action: r.action,
     storedRef: convRef(r.stored)
   };
-  if ("next" in r) record2.nextRef = convRef(r.next);
-  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record2.reason = r.reason;
-  if (r.count !== void 0) record2.count = boundedCount(r.count);
-  return record2;
+  if ("next" in r) record3.nextRef = convRef(r.next);
+  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record3.reason = r.reason;
+  if (r.count !== void 0) record3.count = boundedCount(r.count);
+  return record3;
 }
-function formatIncidentLine(record2) {
+function formatIncidentLine(record3) {
   return `[incident] ${JSON.stringify({
     schema: 1,
     ts: (/* @__PURE__ */ new Date()).toISOString(),
     appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
     processRole: "extension-host",
     pid: process.pid,
-    ...record2
+    ...record3
   })}`;
 }
 var lastConnectionByTab = /* @__PURE__ */ new Map();
@@ -57526,47 +57530,47 @@ var lastSampleByRole = /* @__PURE__ */ new Map();
 var installed2 = false;
 var incidentLog = null;
 var dropMarked = false;
-function emit(record2) {
+function emit(record3) {
   const log = incidentLog;
   if (!log) return;
-  if (log.writeRecord(`${formatIncidentLine(record2)}
+  if (log.writeRecord(`${formatIncidentLine(record3)}
 `)) return;
   if (dropMarked) return;
   dropMarked = true;
-  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record2.event })}
+  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record3.event })}
 `);
 }
-function recordInvokeBoundary(record2) {
-  emit(record2);
+function recordInvokeBoundary(record3) {
+  emit(record3);
 }
 function recordConversationIdentity(tabId, fields2) {
-  const record2 = normalizeConversationIdentity(tabId, fields2);
-  if (record2) emit(record2);
+  const record3 = normalizeConversationIdentity(tabId, fields2);
+  if (record3) emit(record3);
 }
 function recordBridgeOutbound(channel, args) {
   if (channel !== "connection-state-changed") return;
-  const record2 = normalizeConnectionTransition(args[0], args[1]);
-  const signature = `${record2.status}:${record2.transportFailure ?? record2.cause}:${String(record2.retryAttempt)}`;
-  if (lastConnectionByTab.get(record2.tabRef) === signature) return;
-  lastConnectionByTab.set(record2.tabRef, signature);
+  const record3 = normalizeConnectionTransition(args[0], args[1]);
+  const signature = `${record3.status}:${record3.transportFailure ?? record3.cause}:${String(record3.retryAttempt)}`;
+  if (lastConnectionByTab.get(record3.tabRef) === signature) return;
+  lastConnectionByTab.set(record3.tabRef, signature);
   while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
     const oldest = lastConnectionByTab.keys().next().value;
     if (oldest === void 0) break;
     lastConnectionByTab.delete(oldest);
   }
-  emit(record2);
+  emit(record3);
 }
 function recordRendererSample(raw, now = Date.now()) {
-  const record2 = normalizeRendererSample(raw);
-  const last = lastSampleByRole.get(record2.role) ?? 0;
+  const record3 = normalizeRendererSample(raw);
+  const last = lastSampleByRole.get(record3.role) ?? 0;
   if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
-  lastSampleByRole.set(record2.role, now);
+  lastSampleByRole.set(record3.role, now);
   while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
     const oldest = lastSampleByRole.keys().next().value;
     if (oldest === void 0) break;
     lastSampleByRole.delete(oldest);
   }
-  emit(record2);
+  emit(record3);
 }
 function installIncidentDiagnostics(logDir, subscribe) {
   if (installed2) return;
@@ -57868,26 +57872,68 @@ function runtimeFetch() {
 function bridgeHttpBase(serverUrl) {
   return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
 }
-function deadline(ms, signal) {
+function deadline(ms, ...signals) {
   const controller = new AbortController();
+  const sources = signals.filter((signal) => signal !== void 0);
   let expired = false;
-  const abort = () => controller.abort();
+  const clear = () => {
+    clearTimeout(timer);
+    for (const signal of sources) signal.removeEventListener("abort", abort);
+  };
+  const abort = () => {
+    clear();
+    controller.abort();
+  };
   const timer = setTimeout(() => {
     expired = true;
     abort();
   }, ms);
   timer.unref?.();
-  if (signal?.aborted) abort();
-  else signal?.addEventListener("abort", abort, { once: true });
+  if (sources.some((signal) => signal.aborted)) abort();
+  else for (const signal of sources) signal.addEventListener("abort", abort, { once: true });
+  return { signal: controller.signal, timedOut: () => expired, clear };
+}
+function boundedBy(response, limit) {
+  const body = response.body;
+  if (!body) {
+    limit.clear();
+    return response;
+  }
   return {
-    signal: controller.signal,
-    timedOut: () => expired,
-    clear: () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
+    ok: response.ok,
+    status: response.status,
+    headers: response.headers,
+    body: {
+      getReader: () => {
+        const reader = body.getReader();
+        return {
+          read: async () => {
+            try {
+              const next = await reader.read();
+              if (next.done) limit.clear();
+              return next;
+            } catch (error) {
+              limit.clear();
+              throw error;
+            }
+          },
+          cancel: async () => {
+            limit.clear();
+            await reader.cancel();
+          }
+        };
+      }
+    },
+    text: async () => {
+      try {
+        return await response.text();
+      } finally {
+        limit.clear();
+      }
     }
   };
 }
+var TOO_LARGE = "Bridge response exceeds the browser limit";
 async function responseText(response, maxBytes) {
   if (!maxBytes || !response.body) return response.text();
   const reader = response.body.getReader();
@@ -57899,7 +57945,7 @@ async function responseText(response, maxBytes) {
       const next = await reader.read();
       if (next.done || !next.value) return text4 + decoder2.decode();
       size += next.value.byteLength;
-      if (size > maxBytes) throw new Error("Bridge response exceeds the browser limit");
+      if (size > maxBytes) throw new Error(TOO_LARGE);
       text4 += decoder2.decode(next.value, { stream: true });
     }
   } finally {
@@ -57910,6 +57956,43 @@ async function responseText(response, maxBytes) {
 function withSyncAuthorization(path93, init, token) {
   if (!path93.startsWith("/api/sync/") || !token) return init;
   return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
+}
+var HttpError = class extends Error {
+  constructor(reason, message, status = 0, body = null, options) {
+    super(message, options);
+    this.reason = reason;
+    this.status = status;
+    this.body = body;
+  }
+  reason;
+  status;
+  body;
+  name = "HttpError";
+};
+var isText = (value2) => typeof value2 === "string";
+function bridgeToken(data) {
+  const token = data;
+  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null;
+  return {
+    name: token.name,
+    token: token.token,
+    ...isText(token.id) ? { id: token.id } : {},
+    ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
+  };
+}
+function serverVersionOf(data) {
+  const answer = data;
+  if (!answer || !isText(answer.version) || !answer.version) return null;
+  return {
+    version: answer.version,
+    ...typeof answer.installerAvailable === "boolean" ? { installerAvailable: answer.installerAvailable } : {},
+    ...isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {},
+    ...isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}
+  };
+}
+function errorText(answer) {
+  const said = answer.data?.error;
+  return isText(said) && said ? said : `HTTP ${answer.status}`;
 }
 var BridgeHttp = class {
   constructor(origin, token, options = {}) {
@@ -57931,29 +58014,44 @@ var BridgeHttp = class {
     if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
     return url.href;
   }
-  /** The response of `route`; `timeoutMs` and the caller's signal bound it
-   *  until its body is read. */
+  /** The response of `route`; `timeoutMs`, the request's own signal and the
+   *  caller's `signal` bound it until its body is read, and every listener
+   *  and timer goes when the body ends, fails or is cancelled. The request's
+   *  `redirect` is kept; a pinned origin always refuses redirects. */
   async fetchResponse(route, init, timeoutMs = 8e3, signal) {
     const authenticated = withSyncAuthorization(route, init, this.token);
     const headers = authenticated?.headers ?? (authenticated?.body ? { "Content-Type": "application/json" } : void 0);
-    const limit = deadline(timeoutMs, signal);
+    const redirect = this.options.pinned ? "error" : authenticated?.redirect;
+    const limit = deadline(timeoutMs, authenticated?.signal, signal);
     try {
-      return await this.fetch(this.target(route), {
+      const response = await this.fetch(this.target(route), {
         method: authenticated?.method ?? "GET",
         ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
         ...headers ? { headers } : {},
         signal: limit.signal,
-        ...this.options.pinned ? { redirect: "error" } : {}
+        ...redirect ? { redirect } : {}
       });
+      return boundedBy(response, limit);
     } catch (error) {
       limit.clear();
       throw error;
     }
   }
-  /** `route` read whole: its JSON, or its text when it is not JSON. Throws on transport failure. */
+  /** `route` read whole: its JSON, or its text when it is not JSON. An error
+   *  status is an answer, not a failure; a failure to get one throws an
+   *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
   async request(route, init, signal) {
-    const response = await this.fetchResponse(route, init, void 0, signal);
-    const text4 = await responseText(response, this.options.maxBytes);
+    let response;
+    let text4;
+    try {
+      response = await this.fetchResponse(route, init, void 0, signal);
+      text4 = await responseText(response, this.options.maxBytes);
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const reason = signal?.aborted || init?.signal?.aborted ? "aborted" : error?.name === "AbortError" ? "timeout" : message === TOO_LARGE ? "too-large" : "transport";
+      throw new HttpError(reason, message, 0, null, { cause: error });
+    }
     let data = null;
     try {
       data = text4 ? JSON.parse(text4) : null;
@@ -57962,18 +58060,25 @@ var BridgeHttp = class {
     }
     return { ok: response.ok, status: response.status, data };
   }
+  /** A token named `name` (the existing one when the name is taken). Throws an
+   *  HttpError: `status` with the server's error text and body, `invalid-answer`
+   *  when the answer is not a token, or why no answer came. */
   async createToken(name, signal) {
     const result = await this.request("/api/dashboard/tokens", { method: "POST", body: JSON.stringify({ name }) }, signal);
-    if (!result.ok) throw new Error(`HTTP ${result.status}`);
-    return result.data;
+    if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
+    const token = bridgeToken(result.data);
+    if (!token) throw new HttpError("invalid-answer", "The server did not answer with a token", result.status, result.data);
+    return token;
   }
-  /** The server's version answer, or null (the legacy /health is asked second). */
+  /** The server's version, or null when neither route answers with one (the
+   *  legacy /health is asked second; a cancel ends the search). */
   async serverVersion(signal) {
     for (const route of ["/api/bridge-version", "/health"]) {
       if (signal?.aborted) return null;
       try {
         const result = await this.request(route, void 0, signal);
-        if (result.ok) return result.data;
+        const version2 = result.ok ? serverVersionOf(result.data) : null;
+        if (version2) return version2;
       } catch {
       }
     }
@@ -58085,6 +58190,7 @@ async function exportTranscripts(http, token, sink, report) {
   if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
   const seen = /* @__PURE__ */ new Set();
   const errors = [];
+  let done = 0;
   for (const [fileIndex, item] of items.entries()) {
     if (!validTranscript(item) || seen.has(item.conversationId.toLowerCase())) {
       errors.push("Invalid or duplicate transcript at index " + fileIndex);
@@ -58094,12 +58200,46 @@ async function exportTranscripts(http, token, sink, report) {
     seen.add(conversationId.toLowerCase());
     const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
     const get = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + "/" + conversationId + "?offset=" + offset + "&len=" + len, { headers }, 3e4);
-    const result = await sink(state, transcriptRanges(state, get, report));
-    if (result.error) errors.push(conversationId + ": " + result.error);
+    const error = await exportOne(state, transcriptRanges(state, get, report), sink);
+    if (error) errors.push(conversationId + ": " + error);
+    else done += 1;
     report({ ...state, fileIndex: fileIndex + 1 });
   }
-  const count = items.length - errors.length;
-  return errors.length ? { success: false, count, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count };
+  return errors.length ? { success: false, count: done, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count: done };
+}
+async function exportOne(state, ranges, sink) {
+  let finished3 = false;
+  let failure3;
+  const watched = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        try {
+          const step = await ranges.next();
+          if (step.done) finished3 = true;
+          return step;
+        } catch (error) {
+          failure3 ??= error;
+          throw error;
+        }
+      },
+      return: async () => {
+        await ranges.return(void 0);
+        return { done: true, value: void 0 };
+      }
+    })
+  };
+  let result;
+  try {
+    result = await sink(state, watched);
+  } catch (error) {
+    failure3 ??= error;
+  } finally {
+    await ranges.return(void 0).catch(() => {
+    });
+  }
+  if (result?.error) return result.error;
+  if (failure3 !== void 0) return failure3 instanceof Error ? failure3.message : String(failure3);
+  return finished3 ? null : "The sink did not read the transcript to its end";
 }
 
 // ../packages/host/shared/session-todos.ts
@@ -62027,11 +62167,11 @@ var NEUTRAL = /* @__PURE__ */ new Set([
   "session:usage"
 ]);
 var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "capable", "retryable"]);
-function record(value2) {
+function record2(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
 function stateKind(channel, payload) {
-  const p = record(payload);
+  const p = record2(payload);
   if (!p) return void 0;
   if (channel === "session:activity") return p.hookDriven === true ? "activity" : void 0;
   if (channel !== "session:submission" || p.id !== "" || typeof p.capable !== "boolean") return void 0;
@@ -62046,7 +62186,7 @@ var ViewFrames = class {
   observe(channel, args) {
     const tabId = args[0];
     if (typeof tabId !== "string") return;
-    const payload = record(args[1]);
+    const payload = record2(args[1]);
     if (channel === "session:activity" && payload?.hookDriven === true) this.hooked.add(tabId);
     else if (channel === "pty-exit" || channel === "tab:closed" || channel === "session-restarted" && payload?.inPlace !== true) {
       this.hooked.delete(tabId);
@@ -64117,8 +64257,8 @@ function packageInstall(packages) {
   }
   return void 0;
 }
-function toRegistryEntry(record2) {
-  const server = isRegistryObject(record2) && isRegistryObject(record2.server) ? record2.server : record2;
+function toRegistryEntry(record3) {
+  const server = isRegistryObject(record3) && isRegistryObject(record3.server) ? record3.server : record3;
   if (!isRegistryObject(server)) return null;
   const name = registryText(server.name);
   if (!name) return null;
@@ -64156,8 +64296,8 @@ async function listMcpRegistry(fetchPage = fetch) {
       }
       const data = await res.json();
       const records2 = Array.isArray(data) ? data : isRegistryObject(data) && Array.isArray(data.servers) ? data.servers : [];
-      for (const record2 of records2) {
-        const entry = toRegistryEntry(record2);
+      for (const record3 of records2) {
+        const entry = toRegistryEntry(record3);
         if (entry) servers.push(entry);
       }
       const next = isRegistryObject(data) && isRegistryObject(data.metadata) ? registryText(data.metadata.nextCursor) : void 0;
@@ -64829,8 +64969,8 @@ function registerOptionsHandlers(reloadRuntime) {
     const creds = readJsonObject(credsPath);
     const existingOptions = settings2.pluginConfigs?.[pluginId]?.options ?? {};
     const existingSecrets = creds.pluginSecrets?.[pluginId] ?? {};
-    for (const record2 of [settings2.pluginConfigs, settings2.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
-      if (record2 !== void 0 && (!record2 || typeof record2 !== "object" || Array.isArray(record2))) {
+    for (const record3 of [settings2.pluginConfigs, settings2.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
+      if (record3 !== void 0 && (!record3 || typeof record3 !== "object" || Array.isArray(record3))) {
         throw new Error("Invalid plugin configuration");
       }
     }
@@ -69002,8 +69142,8 @@ async function readCommittedUpload(file, storage, workspace3) {
     for (const location of [root, dir, import_node_path57.default.dirname(file)]) {
       if (!(await import_promises27.default.lstat(location)).isDirectory()) return null;
     }
-    const record2 = await import_promises27.default.lstat(meta);
-    if (!record2.isFile() || record2.size > 2048) return null;
+    const record3 = await import_promises27.default.lstat(meta);
+    if (!record3.isFile() || record3.size > 2048) return null;
     const manifest = JSON.parse(await import_promises27.default.readFile(meta, "utf8"));
     if (manifest.name !== name) return null;
     const info = await import_promises27.default.lstat(file);
@@ -69068,8 +69208,8 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
     await handle.writeFile(bytes);
     return digest2;
   }, async (committed) => {
-    const record2 = JSON.parse(await import_promises28.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
-    if (record2.name !== filename || record2.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
+    const record3 = JSON.parse(await import_promises28.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
+    if (record3.name !== filename || record3.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
     const file = import_node_path58.default.join(committed, "payload", filename);
     const info = await import_promises28.default.lstat(file);
     if (!info.isFile() || info.size !== bytes.length) throw new Error("Saved attachment has changed");
@@ -69606,29 +69746,29 @@ var InvokeDiagnostics = class {
     const documentRef = ref("document", generation3);
     state.documentRef = documentRef;
     const started2 = Date.now();
-    const record2 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
-    record2("host-received");
+    const record3 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
+    record3("host-received");
     return {
-      handler: (outcome) => record2(`handler-${outcome}`),
+      handler: (outcome) => record3(`handler-${outcome}`),
       /** `refused` = postMessage returned false (hidden view); the caller may
        *  hold the reply and send it on reveal (`DeferredReplies`). */
       reply: async (send) => {
-        if (state.detached) record2("reply-source-disposed");
-        if (state.documentRef !== documentRef) record2("reply-document-replaced");
+        if (state.detached) record3("reply-source-disposed");
+        if (state.documentRef !== documentRef) record3("reply-document-replaced");
         try {
           const accepted = await send();
-          record2(accepted ? "reply-accepted" : "reply-false");
+          record3(accepted ? "reply-accepted" : "reply-false");
           return accepted ? "accepted" : "refused";
         } catch {
-          record2("reply-rejected");
+          record3("reply-rejected");
           return "rejected";
         }
       },
       /** A refused reply is being held until the view is shown; the returned
        *  callback records the outcome of that later send. */
       deferred: () => {
-        record2("reply-deferred");
-        return (accepted) => record2(accepted ? "reply-flushed" : "reply-flush-false");
+        record3("reply-deferred");
+        return (accepted) => record3(accepted ? "reply-flushed" : "reply-flush-false");
       }
     };
   }
@@ -70921,15 +71061,15 @@ function choiceUpdate(kid, tab, previous) {
   if (previous === key2 || !previous && !Object.keys(choice).length) return;
   return { key: key2, ...choice };
 }
-function openSessionRecord(tabs, base, record2, creation = {}) {
-  const config = { ...base, cwd: record2.cwd };
-  for (const key2 of ["engine", "model", "effort"]) if (key2 in record2) Object.assign(config, { [key2]: record2[key2] });
+function openSessionRecord(tabs, base, record3, creation = {}) {
+  const config = { ...base, cwd: record3.cwd };
+  for (const key2 of ["engine", "model", "effort"]) if (key2 in record3) Object.assign(config, { [key2]: record3[key2] });
   const opts = {
     ...creation,
-    workspacePermission: record2.workspacePermission,
-    permissionSelection: record2.permissionSelection
+    workspacePermission: record3.workspacePermission,
+    permissionSelection: record3.permissionSelection
   };
-  return record2.conversationId ? tabs.resumeSession({ ...config, conversationId: record2.conversationId, sessionLabel: record2.title }, opts) : tabs.createTab(config, opts);
+  return record3.conversationId ? tabs.resumeSession({ ...config, conversationId: record3.conversationId, sessionLabel: record3.title }, opts) : tabs.createTab(config, opts);
 }
 
 // src/native-respawn-state.ts
@@ -71495,14 +71635,14 @@ var SessionsBridge = class {
       return;
     }
     const meta = readBridgeMeta(s.metadata);
-    let record2 = this.record(s);
+    let record3 = this.record(s);
     if (!meta?.conversationId) {
       const draft2 = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
       const choice = agentForNewChat(draft2, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
       if (!draft2?.engine) this.pendingChoice = null;
-      record2 = { ...record2, ...choice };
+      record3 = { ...record3, ...choice };
     }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record2);
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record3);
     const reused = this.tabToKamin.has(tabId);
     if (reused) this.forgetTab(tabId, true);
     this.bind(s.id, tabId);
