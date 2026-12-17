@@ -71751,10 +71751,11 @@ var NativeTitleSync = class {
         this.entries.delete(id);
       }
     }
-    for (const { id, title } of names) {
+    for (const { id, title, source } of names) {
       let entry = this.entries.get(id);
-      if (!entry) this.entries.set(id, entry = { title });
+      if (!entry) this.entries.set(id, entry = { title, source });
       entry.title = title;
+      entry.source = source;
       if (!config.serverUrl || !config.token || entry.request) continue;
       this.send(config, id, entry);
     }
@@ -71770,15 +71771,15 @@ var NativeTitleSync = class {
     } catch {
       return;
     }
-    const title = entry.title;
-    const fingerprint = JSON.stringify([config.serverUrl, config.token, title]);
+    const { title, source } = entry;
+    const fingerprint = JSON.stringify([config.serverUrl, config.token, title, source]);
     if (entry.sent === fingerprint) return;
     const controller = new AbortController();
     entry.request = controller;
     void this.request(url, {
       method: "PUT",
       headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ title, source }),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(1e4)])
     }).then(async (response) => {
       if (response.ok) entry.sent = fingerprint;
@@ -71786,7 +71787,7 @@ var NativeTitleSync = class {
     }).catch(() => {
     }).finally(() => {
       entry.request = void 0;
-      if (!this.disposed && this.entries.get(id) === entry && (entry.title !== title || this.config.serverUrl !== config.serverUrl || this.config.token !== config.token)) {
+      if (!this.disposed && this.entries.get(id) === entry && (entry.title !== title || entry.source !== source || this.config.serverUrl !== config.serverUrl || this.config.token !== config.token)) {
         this.send(this.config, id, entry);
       }
     });
@@ -71804,7 +71805,8 @@ function installNativeSessionTitles(host) {
   const update = () => {
     const names = kaminide6.sessions.all.flatMap((session) => {
       const id = readBridgeMeta(session.metadata)?.conversationId;
-      return id && session.name.trim() ? [{ id, title: session.name.slice(0, 256) }] : [];
+      const source = session.metadata?.nameSetByUser === true ? "custom" : "saved";
+      return id && session.name.trim() ? [{ id, title: session.name.slice(0, 256), source }] : [];
     });
     sync.update(host.getConfigStore().get(), names);
   };
