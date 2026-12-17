@@ -48664,7 +48664,7 @@ var PermissionConsoleFocus = class {
 };
 
 // src/index.ts
-var kaminide6 = __toESM(require("kaminide"), 1);
+var kaminide7 = __toESM(require("kaminide"), 1);
 
 // src/webview-html.ts
 var import_node_fs9 = __toESM(require("node:fs"), 1);
@@ -59664,11 +59664,11 @@ var ConfigStore = class {
         this.data.config = { ...this.data.config, ...raw.config };
       }
       const src = raw.savedSessionsByToken ?? {};
-      for (const [key2, sessions7] of Object.entries(src)) {
-        if (!Array.isArray(sessions7) || sessions7.length === 0) continue;
+      for (const [key2, sessions8] of Object.entries(src)) {
+        if (!Array.isArray(sessions8) || sessions8.length === 0) continue;
         const byId = /* @__PURE__ */ new Map();
         for (const s of map[key2] ?? []) if (s?.conversationId) byId.set(s.conversationId, s);
-        for (const s of sessions7) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
+        for (const s of sessions8) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
         map[key2] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a)).slice(0, 50);
         importedTokens++;
       }
@@ -70947,7 +70947,7 @@ var NativeRespawnState = class {
     }
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
-  restore(sessions7, active3) {
+  restore(sessions8, active3) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
@@ -70957,7 +70957,7 @@ var NativeRespawnState = class {
     }
     if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope())
       return false;
-    const nativeSessions = new Map(sessions7.map((s) => [s.id, s]));
+    const nativeSessions = new Map(sessions8.map((s) => [s.id, s]));
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
@@ -71525,6 +71525,104 @@ var SessionsBridge = class {
   }
 };
 
+// src/native-session-titles.ts
+var kaminide6 = __toESM(require("kaminide"), 1);
+init_host_compat();
+
+// src/native-title-sync.ts
+var NativeTitleSync = class {
+  constructor(request = fetch) {
+    this.request = request;
+  }
+  request;
+  entries = /* @__PURE__ */ new Map();
+  disposed = false;
+  config = { serverUrl: "", token: "" };
+  update(config, names) {
+    if (this.disposed) return;
+    this.config = { ...config };
+    const wanted = new Set(names.map((name) => name.id));
+    for (const [id, entry] of this.entries) {
+      if (!wanted.has(id)) {
+        entry.request?.abort();
+        this.entries.delete(id);
+      }
+    }
+    for (const { id, title } of names) {
+      let entry = this.entries.get(id);
+      if (!entry) this.entries.set(id, entry = { title });
+      entry.title = title;
+      if (!config.serverUrl || !config.token || entry.request) continue;
+      this.send(config, id, entry);
+    }
+  }
+  send(config, id, entry) {
+    let url;
+    try {
+      url = new URL(config.serverUrl);
+      url.protocol = url.protocol === "wss:" ? "https:" : url.protocol === "ws:" ? "http:" : url.protocol;
+      url.pathname = `/api/conversations/${encodeURIComponent(id)}/title`;
+      url.search = "";
+      url.hash = "";
+    } catch {
+      return;
+    }
+    const title = entry.title;
+    const fingerprint = JSON.stringify([config.serverUrl, config.token, title]);
+    if (entry.sent === fingerprint) return;
+    const controller = new AbortController();
+    entry.request = controller;
+    void this.request(url, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(1e4)])
+    }).then(async (response) => {
+      if (response.ok) entry.sent = fingerprint;
+      await response.body?.cancel();
+    }).catch(() => {
+    }).finally(() => {
+      entry.request = void 0;
+      if (!this.disposed && this.entries.get(id) === entry && (entry.title !== title || this.config.serverUrl !== config.serverUrl || this.config.token !== config.token)) {
+        this.send(this.config, id, entry);
+      }
+    });
+  }
+  dispose() {
+    this.disposed = true;
+    for (const entry of this.entries.values()) entry.request?.abort();
+    this.entries.clear();
+  }
+};
+
+// src/native-session-titles.ts
+function installNativeSessionTitles(host) {
+  const sync = new NativeTitleSync();
+  const update = () => {
+    const names = kaminide6.sessions.all.flatMap((session) => {
+      const id = readBridgeMeta(session.metadata)?.conversationId;
+      return id && session.name.trim() ? [{ id, title: session.name.slice(0, 256) }] : [];
+    });
+    sync.update(host.getConfigStore().get(), names);
+  };
+  const changed2 = kaminide6.sessions.onDidChangeSessions(update);
+  const hooks = host.getTabManager().hooks;
+  const previous = hooks.onStatus;
+  const status = (...args) => {
+    previous?.(...args);
+    if (args[1] === "connected") update();
+  };
+  hooks.onStatus = status;
+  ipcMain.on("set-config", update);
+  update();
+  return { dispose() {
+    changed2.dispose();
+    ipcMain.removeListener("set-config", update);
+    if (hooks.onStatus === status) hooks.onStatus = previous;
+    sync.dispose();
+  } };
+}
+
 // src/index.ts
 init_host_compat();
 init_toast_window();
@@ -71579,7 +71677,7 @@ var CUSTOMIZE_VIEW_IDS = [
 ];
 function activate(context3) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
-  const kWindow = kaminide6.window;
+  const kWindow = kaminide7.window;
   if (typeof kWindow?.showTransientMessage === "function") {
     configureTransientNotice((message, options, ...items) => kWindow.showTransientMessage(message, options, ...items));
   } else {
@@ -71622,6 +71720,7 @@ function activate(context3) {
   );
   const sessionsBridge = new SessionsBridge(host, openChat, context3.globalStorageUri.fsPath);
   sessionsBridge.install();
+  context3.subscriptions.push(installNativeSessionTitles(host));
   const menuChannel = "session:menu";
   ipcMain.handle(menuChannel, (_event, tabId, action) => sessionsBridge.runSessionMenu(tabId, action));
   context3.subscriptions.push({ dispose: () => {
@@ -71699,11 +71798,11 @@ function activate(context3) {
     vscode8.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // Жизненный цикл сессий (правило тестируемости): создание/активация идут
     // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
-    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide6.sessions.createSession({
+    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide7.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide6.sessions.setActiveSession(kaminId) : false),
+    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide7.sessions.setActiveSession(kaminId) : false),
     vscode8.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
     vscode8.commands.registerCommand(
       "claude-bridge.deleteSession",
