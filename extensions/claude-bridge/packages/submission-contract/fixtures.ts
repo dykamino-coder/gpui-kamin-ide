@@ -101,3 +101,13 @@ export const receiptCases: ReceiptCase[] = [
     ],
   })),
 ]
+export {
+  wireCases,
+  degradedWireCases,
+  otherFamilyFrames,
+  invalidWireCases,
+  refusedWireCases,
+  degradedReceiptCases,
+  unusableReceiptCases,
+} from './wire-fixtures.js'
+export { legacyReceiptKeys, legacyStates, legacyRequestKeys, legacyActionKeys } from './legacy-1.0.179.js'

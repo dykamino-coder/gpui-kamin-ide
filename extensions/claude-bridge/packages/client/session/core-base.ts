@@ -42,21 +42,22 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
       closed: () => host.desk.closed(),
       ready: () => host.desk.ready(),
       transmit: (frame) => this.link.transmit(frame),
-      send: (frame) => void this.send(frame),
+      send: (frame) => this.send(frame),
       refusing: () => !!this.identity.hold || !!this.handoffWait,
       holdFor: () => this.identity.holdFor(this.link.intentional),
     })
   }
 
   /** A frame for the server; refused while the identity is on hold (except a resume). */
-  send(frame: Frame): boolean {
+  send(frame: Frame | { readonly type: string }): boolean {
     if (this.identity.hold && frame.type !== 'session:resume') return false
     return this.link.send(frame)
   }
   /** A raw frame; on hold only the session start and end go out. */
   sendRaw(frame: Frame): void {
     if (this.identity.hold && !['session:create', 'session:resume', 'session:end'].includes(String(frame.type))) return
-    if (this.link.open) this.link.socket?.send(JSON.stringify(frame))
+    // The link writes only to an open socket, through the contract's serializer.
+    this.link.send(frame)
   }
 
   /** A serialized frame on the open socket (tool results), refused on hold;

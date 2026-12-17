@@ -30,7 +30,7 @@ import {
   listEnabledInstalledPlugins,
   readEffectivePluginManifest,
 } from './plugin-helpers'
-import { MonitorLog, type MonitorLine } from '../shared/monitor-log'
+import { MonitorLog, type MonitorLine } from '@kamin/bridge-contracts/monitor-log'
 
 let nextLine = 0
 const MAX_PENDING_LINE_CHARS = 64 * 1024
@@ -39,7 +39,7 @@ const MAX_NOTIFICATION_CHARS = 8 * 1024
 const NOTIFICATION_DEBOUNCE_MS = 5_000
 const NOTIFICATION_MIN_INTERVAL_MS = 30_000
 
-export type { MonitorLine } from '../shared/monitor-log'
+export type { MonitorLine } from '@kamin/bridge-contracts/monitor-log'
 
 interface MonitorInstance {
   id: string                // "<tabId>/<pluginId>/<monitor.name>"

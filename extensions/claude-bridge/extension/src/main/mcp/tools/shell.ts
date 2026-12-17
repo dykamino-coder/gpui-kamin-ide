@@ -1,5 +1,5 @@
-import { shellStatus } from '../../../../../server/src/shared/commands'
-import { shellTimeoutMs } from '../../../../../server/src/shared/shell-limits'
+import { shellStatus } from '@kamin/bridge-contracts/commands'
+import { shellTimeoutMs } from '@kamin/bridge-contracts/shell-limits'
 import { BASH_ID_REQUIRED, backgroundShellId } from './shell-background-id'
 import type { ChildProcess } from 'node:child_process'
 import { OutputTail, shellPreview, type BackgroundOutput } from './shell-output-tail'

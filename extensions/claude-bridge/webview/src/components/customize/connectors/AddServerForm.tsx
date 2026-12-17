@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import type { ExternalMcpServerInfo, ExternalMcpServerConfig } from '../../../../shared/types'
+import type { ExternalMcpServerInfo, ExternalMcpServerConfig } from '@kamin/bridge-contracts/types'
 import { ServerTypeSelect } from './ServerTypeSelect'
 import { HttpFields } from './HttpFields'
 import { StdioFields } from './StdioFields'

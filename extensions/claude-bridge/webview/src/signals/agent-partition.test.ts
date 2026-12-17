@@ -40,6 +40,14 @@ function checkInvariant(p: AgentPartition): void {
 }
 
 describe('partitionAgents', () => {
+  it.each(['claude-haiku-5-5', 'gpt-6.3-astra', 'gemini-4-neon-high'])('keeps journal model %s when replay and cleanup duplicate a child', model => {
+    const replayed = agent('child', 'stopped')
+    const indexed = { ...replayed, model }
+    const rendered = partitionAgents(tree([], [replayed]), [replayed, indexed])
+    expect(rendered.completed.solo).toEqual([{ ...replayed, model }])
+    expect(replayed.model).toBeUndefined()
+    expect(partitionAgents(undefined, [replayed, indexed]).completed.solo[0].model).toBe(model)
+  })
   it('shows nothing for an empty session', () => {
     const p = partitionAgents(undefined, [])
     expect(p.active.count).toBe(0)

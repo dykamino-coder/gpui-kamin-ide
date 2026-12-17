@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import type { AgentEngine } from '../../shared/types'
+import type { AgentEngine } from '@kamin/bridge-contracts/types'
 
 export interface Toast {
   id: string

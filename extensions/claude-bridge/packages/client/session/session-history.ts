@@ -11,40 +11,75 @@ import {
   type SegmentIndex,
 } from './history.js'
 import { Channel, type Unsubscribe } from './util.js'
+import { SessionError, wait, type Lifetime, type WaitOptions } from './wait.js'
 
 export type HistoryAnswer = { kind: 'older' | 'segment'; page: HistoryPage }
 
-export class SessionHistory {
+/** How long a page request waits for its answer by default. */
+export const HISTORY_REQUEST_MS = 30_000
+
+/** What a program sees of a session's history (BridgeSession.history). */
+export interface SessionHistoryView {
+  /** The compact-segment index the server sent with its last replay, if any. */
+  readonly segmentIndex: SegmentIndex | null
+  /** The server finished replaying the history of this session. */
+  readonly replayComplete: boolean
+  /** The page of records just older than `beforePos` (within [fromTs, toTs)).
+   *  Rejects with a SessionError: `unsent` (no open session), `timeout`,
+   *  `aborted`, `changed` (the conversation changed) or `closed`. The same
+   *  request while one is open shares its answer and its deadline. */
+  olderPage(beforePos: number, options?: WaitOptions & { range?: { fromTs?: string; toTs?: string } }): Promise<HistoryPage>
+  /** The newest page of the archived segment [fromTs, toTs), as olderPage. */
+  segmentPage(fromTs: string, toTs: string, options?: WaitOptions): Promise<HistoryPage>
+  /** Ask without waiting; false when not connected. The answer comes to onPage. */
+  older(beforePos: number, range?: { fromTs?: string; toTs?: string }): boolean
+  segment(fromTs: string, toTs: string): boolean
+  onPage(listener: (answer: HistoryAnswer) => void): Unsubscribe
+  onStatus(listener: (status: HistoryStatus) => void): Unsubscribe
+}
+
+export class SessionHistory implements SessionHistoryView {
   private index: SegmentIndex | null = null
   private replayDone = false
   private readonly pages: Channel<HistoryAnswer>
   private readonly statuses: Channel<HistoryStatus>
+  private readonly resets = new Channel<void>()
+  private readonly open = new Map<string, Promise<HistoryPage>>()
 
   /** `fault`: where a listener's error goes (the session's listener-error channel). */
   constructor(
     private readonly send: (frame: { type: string; [field: string]: unknown }) => boolean,
+    private readonly life: Lifetime,
     fault?: (error: unknown) => void,
   ) {
     this.pages = new Channel(fault)
     this.statuses = new Channel(fault)
   }
 
-  /** The compact-segment index the server sent with its last replay, if any. */
   get segmentIndex(): SegmentIndex | null {
     return this.index
   }
-  /** The server finished replaying the history of this session. */
   get replayComplete(): boolean {
     return this.replayDone
   }
 
-  /** Ask for the records just older than `beforePos`; false when not connected. */
   older(beforePos: number, range?: { fromTs?: string; toTs?: string }): boolean {
     return this.send(olderPageRequest(beforePos, range))
   }
-  /** Ask for the newest page of the archived segment [fromTs, toTs). */
   segment(fromTs: string, toTs: string): boolean {
     return this.send(segmentRequest(fromTs, toTs))
+  }
+
+  olderPage(beforePos: number, options: WaitOptions & { range?: { fromTs?: string; toTs?: string } } = {}): Promise<HistoryPage> {
+    const fromTs = options.range?.fromTs ?? ''
+    const toTs = options.range?.toTs ?? ''
+    const matches = ({ kind, page }: HistoryAnswer) => kind === 'older' && page.beforePos === beforePos && page.fromTs === fromTs && page.toTs === toTs
+    return this.request(`older|${beforePos}|${fromTs}|${toTs}`, matches, () => this.older(beforePos, options.range), options)
+  }
+
+  segmentPage(fromTs: string, toTs: string, options: WaitOptions = {}): Promise<HistoryPage> {
+    const matches = ({ kind, page }: HistoryAnswer) => kind === 'segment' && page.fromTs === fromTs && page.toTs === toTs
+    return this.request(`segment|${fromTs}|${toTs}`, matches, () => this.segment(fromTs, toTs), options)
   }
 
   onPage(listener: (answer: HistoryAnswer) => void): Unsubscribe {
@@ -55,10 +90,12 @@ export class SessionHistory {
   }
 
   /** The session left its conversation for another: the old index and replay
-   *  state go, and listeners hear the boundary (a compacted status) at once. */
+   *  state go, open page requests fail with `changed`, and listeners hear the
+   *  boundary (a compacted status) at once. */
   reset(): void {
     this.index = null
     this.replayDone = false
+    this.resets.emit()
     this.statuses.emit({ status: 'searching', compacted: true })
   }
 
@@ -76,5 +113,25 @@ export class SessionHistory {
     if (status.replayComplete !== undefined) this.replayDone = status.replayComplete
     this.statuses.emit(status)
     return true
+  }
+
+  /** One request and its answer; an identical open request shares it (the
+   *  protocol cannot tell their answers apart). */
+  private request(key: string, matches: (answer: HistoryAnswer) => boolean, ask: () => boolean, options: WaitOptions): Promise<HistoryPage> {
+    const open = this.open.get(key)
+    if (open) return open
+    const page = wait<HistoryPage>('history page', this.life, options, HISTORY_REQUEST_MS, (resolve, fail) => {
+      const offPage = this.pages.on((answer) => matches(answer) && resolve(answer.page))
+      const offReset = this.resets.on(() => fail(new SessionError('changed', 'The conversation changed before the page came')))
+      if (!ask()) fail(new SessionError('unsent', 'The history request could not be sent: no open session'))
+      return () => {
+        offPage()
+        offReset()
+      }
+    })
+    this.open.set(key, page)
+    const forget = () => this.open.get(key) === page && this.open.delete(key)
+    page.then(forget, forget)
+    return page
   }
 }

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { replaceState, syncDirectory } from './atomic-state.js'
-import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
+import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { workspaceScope } from './workspace-credentials.js'
 
 const MAX_DRAFT = MAX_DRAFT_BYTES

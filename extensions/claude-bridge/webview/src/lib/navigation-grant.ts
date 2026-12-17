@@ -1,5 +1,5 @@
-import type { KaminBridgeApi } from '../../shared/types'
-import type { NavigationPanel } from '../../shared/navigation'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import type { NavigationPanel } from '@kamin/bridge-submissions/navigation'
 import { submissions } from '../signals/submissions'
 import { sendMessageToTab } from './send-message'
 

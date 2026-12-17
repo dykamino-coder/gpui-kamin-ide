@@ -11,48 +11,51 @@ import { SessionCore } from './core.js'
 import type { CoreHost } from './core-host.js'
 import { RETURNED_BY_ESCAPE, type SubmissionAction } from './desk.js'
 import { CLOSED_WARNING } from './outbox.js'
-import { SessionReceipts, type ActionRefusal } from './receipts.js'
 import type { BridgeSessionOptions, SessionState } from './session-types.js'
-import { RESUME_KEEPS_FAILING, SessionConversation, STILL_RESUMING } from './session-conversation.js'
+import { SessionReplies, type AssistantReply } from './replies.js'
+import { SessionEvents } from './session-events.js'
+import { RESUME_KEEPS_FAILING, SessionConversation, STILL_RESUMING, type ConversationView } from './session-conversation.js'
 import { dispatchFrame, type FrameTarget } from './session-frames.js'
-import { closedState, heldState, INVALID_TOKEN_NOTICE, NOT_FOUND_NOTICE, refusalOf, retryingState, untilReady } from './session-gate.js'
-import { SessionHistory } from './session-history.js'
+import { closedState, failedState, heldState, INVALID_TOKEN_NOTICE, NOT_FOUND_NOTICE, refusalOf, retryingState } from './session-gate.js'
+import { SessionHistory, type SessionHistoryView } from './session-history.js'
+import { untilAnswer, untilReady } from './session-waits.js'
 import { SessionToolCalls } from './tool-calls.js'
-import { Channel, describe, newId, reportListenerError, type Unsubscribe } from './util.js'
+import { describe, newId } from './util.js'
+import { Lifetime, type WaitOptions } from './wait.js'
 
-export class BridgeSession {
+export class BridgeSession extends SessionEvents {
   private readonly core: SessionCore<SessionSocket, ServerFrame>
   /** Paged history: ask for older pages and archived segments, hear them. */
-  readonly history: SessionHistory
+  readonly history: SessionHistoryView
   /** The conversation this session is bound to (KaminIDE's identity rules) and the way out of it. */
-  readonly conversation: SessionConversation
+  readonly conversation: ConversationView
   private current: SessionState = { status: 'disconnected' }
-  private ended = false
+  /** Ends at close(): every wait still open fails with `closed`. */
+  private readonly life = new Lifetime()
   private token: string
   /** A new conversation on a new socket names no previous session: the server would continue it. */
   private leaving = false
-  // A listener that throws is reported here; the session's own work goes on.
-  private readonly faults = new Channel<unknown>(() => {})
-  private readonly fault = (error: unknown) => (this.faults.size ? this.faults.emit(error) : reportListenerError(error))
-  private readonly states = new Channel<SessionState>(this.fault)
-  private readonly receipts = new SessionReceipts(this.fault)
-  private readonly frames = new Channel<ServerFrame>(this.fault)
   private readonly tools: SessionToolCalls
+  private readonly pager: SessionHistory
+  private readonly bond: SessionConversation
+  protected readonly replies: SessionReplies
   private readonly target: FrameTarget
 
   constructor(private readonly options: BridgeSessionOptions) {
+    super()
     this.token = options.token
     const socket = options.socket ?? webSocketFactory()
     this.core = new SessionCore(this.coreHost(), socket, options.conversationId ?? null, undefined, options.heartbeat)
-    this.conversation = new SessionConversation(this.core.identity, {
+    const conversation = (this.conversation = this.bond = new SessionConversation(this.core.identity, {
       startNew: () => this.core.chooseNewConversation(),
       retry: () => this.core.retryStoredConversation(),
-    })
+    }))
     // Page requests go the way every frame does: refused while the identity is on hold.
-    this.history = new SessionHistory((frame) => this.core.send(frame), this.fault)
+    const history = (this.history = this.pager = new SessionHistory((frame) => this.core.send(frame), this.life, this.fault))
+    this.replies = new SessionReplies({ conversationId: () => conversation.id, replayComplete: () => history.replayComplete }, this.fault)
     this.tools = new SessionToolCalls(options.toolCall, (frame) => this.core.sendSerialized(frame), (frame) => this.core.send(frame))
     this.target = {
-      core: this.core, tools: this.tools, history: this.history, receipts: this.receipts,
+      core: this.core, tools: this.tools, history, receipts: this.receipts, replies: this.replies,
       current: () => this.current, sessionId: () => this.sessionId, setState: (state) => this.setState(state),
       started: () => (this.leaving = false), emit: (frame) => this.frames.emit(frame),
     }
@@ -67,6 +70,10 @@ export class BridgeSession {
   get conversationId(): string | null {
     return this.conversation.id
   }
+  /** The engine is in a turn. */
+  get working(): boolean {
+    return this.replies.working
+  }
 
   /** Open the session socket; reconnects by itself until close(). */
   connect(): void {
@@ -80,11 +87,22 @@ export class BridgeSession {
     this.connect()
   }
 
-  /** Resolves when the server confirmed the session; rejects on a refusal that
-   *  would repeat, on close() or after `timeoutMs`. */
-  ready(timeoutMs = 30_000): Promise<{ sessionId: string }> {
-    const session = { current: () => this.current, ended: () => this.ended, onState: this.onState.bind(this) }
-    return untilReady(session, timeoutMs)
+  /** Resolves when the server confirmed the session. Rejects with a
+   *  SessionError: `refused` (a refusal that would repeat), `timeout` (30 s
+   *  by default), `aborted` or `closed`. */
+  ready(options: WaitOptions = {}): Promise<{ sessionId: string }> {
+    return untilReady({ current: () => this.current, onState: this.onState.bind(this) }, this.life, options)
+  }
+
+  /** Send one message and wait for its answer: the engine's last committed
+   *  reply of the turn that took it. Rejects with a SessionError: `returned`
+   *  (the message came back unsent), `timeout` (10 min by default),
+   *  `aborted` or `closed`. */
+  ask(text: string, options: WaitOptions & { id?: string } = {}): Promise<AssistantReply> {
+    const id = options.id ?? newId()
+    const answer = untilAnswer(id, { onReceipt: this.onReceipt.bind(this), replies: this.replies }, this.life, options)
+    this.submit(text, { id })
+    return answer
   }
 
   /** Send one message. Returns its id, or null when it was returned at once:
@@ -93,16 +111,16 @@ export class BridgeSession {
    *  in order, until the session is back; escape() and close() return it. */
   submit(text: string, options: { id?: string; original?: unknown } = {}): string | null {
     const id = options.id ?? newId()
-    if (this.ended) this.core.desk.refuse(id, text, CLOSED_WARNING, options.original)
+    if (this.life.ended) this.core.desk.refuse(id, text, CLOSED_WARNING, options.original)
     else if (this.core.desk.submit(text, id, options.original)) return id
     return null
   }
 
   /** The final receipt of `id` (read, cancelled, committed or a refusal), at
-   *  once when it already came. Rejects after `timeoutMs`, or when close()
-   *  leaves the message without one. */
-  settled(id: string, timeoutMs = 120_000): Promise<SubmissionUpdate> {
-    return this.receipts.settled(id, timeoutMs, this.ended ? CLOSED_WARNING : null)
+   *  once when it already came. Rejects with a SessionError: `timeout` (2 min
+   *  by default), `aborted`, or `closed` when close() leaves it without one. */
+  settled(id: string, options: WaitOptions = {}): Promise<SubmissionUpdate> {
+    return this.receipts.settled(id, this.life, options)
   }
 
   /** A user action on a row. `close-dialog` names the dialog it closes: the
@@ -135,44 +153,23 @@ export class BridgeSession {
   }
 
   /** End the client. `endSession` (default) also ends the server's CLI; held
-   *  messages come back as cancelled rows. */
+   *  messages come back as cancelled rows. Every wait still open fails with
+   *  `closed`, and no timer of the session is left. */
   close(options: { endSession?: boolean } = {}): void {
-    if (this.ended) return
+    if (this.life.ended) return
     this.core.link.halt()
     if (options.endSession !== false) this.core.link.send({ type: 'session:end' })
     this.core.link.teardown()
     this.core.desk.returnHeld(CLOSED_WARNING)
-    this.ended = true
-    this.receipts.close(CLOSED_WARNING)
+    this.life.end(CLOSED_WARNING)
     this.tools.dispose()
     this.setState({ status: 'disconnected' })
-  }
-
-  onState(listener: (state: SessionState) => void): Unsubscribe {
-    return this.states.on(listener)
-  }
-  /** Every row change: server receipts and rows this client returned or holds. */
-  onReceipt(listener: (update: SubmissionUpdate) => void): Unsubscribe {
-    return this.receipts.on(listener)
-  }
-  /** A row action the server refused (`close-dialog` on a dialog that changed). */
-  onActionRefused(listener: (refusal: ActionRefusal) => void): Unsubscribe {
-    return this.receipts.onActionRefused(listener)
-  }
-  /** Every server frame this session took, after it handled it (never one of
-   *  another session or conversation, nor the core's own). */
-  onMessage(listener: (frame: ServerFrame) => void): Unsubscribe {
-    return this.frames.on(listener)
-  }
-  /** Errors thrown by this session's listeners (else they go to console.error). */
-  onListenerError(listener: (error: unknown) => void): Unsubscribe {
-    return this.faults.on(listener)
   }
 
   /** The session start on `socket`: resume the bound conversation, or create one. */
   private start(fresh = false): void {
     const previous = this.leaving && fresh ? undefined : this.core.authenticatedSessionId
-    this.core.link.send(this.conversation.startFrame({ ...this.options, token: this.token }, previous))
+    this.core.link.send(this.bond.startFrame({ ...this.options, token: this.token }, previous))
     this.core.link.armEstablish()
   }
 
@@ -181,11 +178,11 @@ export class BridgeSession {
     return {
       label,
       endpoint: () => sessionEndpoint(this.options.serverUrl),
-      disposed: () => this.ended,
+      disposed: () => this.life.ended,
       sessionId: () => this.sessionId,
       authenticated: () => this.current.status === 'authenticated',
       connecting: () => this.setState({ status: 'connecting' }),
-      socketError: (error) => this.setState({ ...this.current, status: 'error', error: describe(error) }),
+      socketError: (error) => this.setState(failedState(this.current, describe(error))),
       opened: () => {
         this.setState({ status: 'connected' })
         this.start(true)
@@ -217,7 +214,10 @@ export class BridgeSession {
       leavingConversation: () => {
         this.leaving = true
       },
-      conversationReset: (kind) => kind !== 'not-found' && this.history.reset(), // the old history goes at once
+      conversationReset: (kind) => { // the old history and replies go at once
+        this.replies.reset()
+        if (kind !== 'not-found') this.pager.reset()
+      },
       adopted: () => {},
       detached: () => {},
       disconnect: () => {
@@ -229,7 +229,7 @@ export class BridgeSession {
         emit: (update) => this.receipts.emit(update),
         keep: () => {}, // the returned row carries the text; this client keeps no composer
         resubmit: (text, id, original) => void this.core.desk.submit(text, id, original),
-        closed: () => this.ended,
+        closed: () => this.life.ended,
         ready: () => this.current.status === 'authenticated' && this.core.link.open,
       },
     }

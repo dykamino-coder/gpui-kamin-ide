@@ -1,4 +1,4 @@
-import { matchesRange } from '../../../shared/history-range'
+import { matchesRange } from '@kamin/bridge-contracts/history-range'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
 import type { JSX } from 'preact'

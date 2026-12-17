@@ -26,7 +26,7 @@ vi.mock('../signals/jsonl', () => ({ abortStreamingForTab: f.abort }))
 vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 vi.mock('../lib/draft-owner', () => ({ returnToDraft: f.returned }))
 import { useGlobalEscapeCancel } from './useGlobalEscapeCancel'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 let doc: EventTarget
 const bridge = { interruptSession: vi.fn(), escapeSession: vi.fn(), sendInput: vi.fn() }

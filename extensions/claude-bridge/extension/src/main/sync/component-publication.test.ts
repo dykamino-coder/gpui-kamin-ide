@@ -14,7 +14,7 @@ import {
   COMPONENT_MAX_ENTRIES,
   SYNC_MAX_BODY_BYTES,
   isPublishableResource,
-} from '../../../../server/src/shared/component-limits'
+} from '@kamin/bridge-contracts/component-limits'
 
 let root: string | undefined
 afterEach(() => {

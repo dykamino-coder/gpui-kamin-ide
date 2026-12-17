@@ -1,4 +1,4 @@
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { expect } from 'vitest'
 import { selectEngineHooks } from '../hooks/hook-capabilities'
 import { registerSessionHooks } from '../hooks/registry'

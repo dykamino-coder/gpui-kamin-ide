@@ -4,7 +4,7 @@
 // the tool itself, total) in the mcp:response. Only durations measured on one
 // clock are combined, so client and server clocks never need to agree.
 
-import type { ClientTiming } from '../../shared/mcp-timing'
+import type { ClientTiming } from '@kamin/bridge-contracts/mcp-timing'
 
 export interface McpPhases {
   /** CLI request received → mcp:call accepted by the socket (admission, task store). */

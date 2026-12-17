@@ -22,13 +22,13 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
-import { ENGINE_ICONS } from '../../shared/engine-icons'
-import { ANTIGRAVITY_CHAT_COMMANDS } from '../../shared/antigravity-chat-commands'
-import { SLASH_COMMANDS } from '../../shared/claude-chat-commands'
-import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
+import { ENGINE_ICONS } from '@kamin/bridge-contracts/engine-icons'
+import { ANTIGRAVITY_CHAT_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
+import { SLASH_COMMANDS } from '@kamin/bridge-contracts/claude-chat-commands'
+import { CODEX_CHAT_COMMANDS } from '@kamin/bridge-contracts/codex-chat-commands'
 import { claudeNetwork, codexNetwork, antigravityNetwork, type EngineNetworkDriver } from './network-endpoints'
 import type { PricingTable } from '../../shared/engine-pricing'
-import { ENGINE_CAPABILITIES, type EngineCapabilities } from '../../shared/engine-capabilities'
+import { ENGINE_CAPABILITIES, type EngineCapabilities } from '@kamin/bridge-contracts/engine-capabilities'
 import {
   CLAUDE_RUNTIME_TEXT,
   CODEX_RUNTIME_TEXT,
@@ -40,7 +40,7 @@ import type {
   DashboardEngineId,
   EngineAdminCapabilities,
   EngineCliStatus,
-} from '../../shared/dashboard-engines'
+} from '@kamin/bridge-contracts/dashboard-engines'
 
 export interface EngineDescriptor {
   readonly id: DashboardEngineId

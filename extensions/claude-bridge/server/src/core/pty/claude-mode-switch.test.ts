@@ -22,6 +22,7 @@ import { claudeInputGrammar } from './claude-input-grammar'
 import { attachClaudeModeControl, changeClaudeModeInPlace, claudeScreenMode } from './claude-mode-switch'
 import { noteLaunchedClaudeMode } from './claude-permissions'
 import { approvedMode } from './plan-approval'
+import { infoLog } from '../logging'
 
 const RULE = '─'.repeat(100)
 const FOOTERS: Record<string, string> = {
@@ -113,6 +114,10 @@ describe('Claude permission mode in the running CLI', () => {
     expect(await changeClaudeModeInPlace(session, to as any)).toBe(false)
     expect(cli.keys).toEqual([])
     expect(session.launchConfig).toEqual({})
+    expect(infoLog).toHaveBeenCalledWith(
+      'Permission mode requires CLI restart',
+      expect.objectContaining({ session: session.id, target: to, reason: 'mode is outside the running cycle' }),
+    )
   })
 
   it('leaves Don’t Ask in place for a mode of the cycle', async () => {

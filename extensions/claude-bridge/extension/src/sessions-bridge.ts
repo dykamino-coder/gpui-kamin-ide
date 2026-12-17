@@ -7,7 +7,6 @@ import type { KaminSession } from 'kaminide'
 import type { BridgeHost } from './bridge-host'
 import type * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
-import { ConnectionManager } from './main/ws/connection-manager'
 import { deleteNativeSession } from './delete-native-session'
 import { setSessionActivateHandler } from './session-activation'
 import { getDisplayedTab, onDisplayedTabChange } from './displayed-tab'
@@ -61,8 +60,8 @@ export class SessionsBridge {
 
   install(): void {
     // Bind Claude conversationId + AI title back onto the owning KaminIDE session.
-    const prevConv = ConnectionManager.onConversationId
-    this.listen(ConnectionManager, 'onConversationId', (tabId, conversationId, continues) => {
+    const prevConv = this.host.getTabManager().hooks.onConversationId
+    this.listen(this.host.getTabManager().hooks, 'onConversationId', (tabId, conversationId, continues) => {
       prevConv?.(tabId, conversationId, continues)
       const kid = this.tabToKamin.get(tabId)
       if (!kid) return
@@ -74,7 +73,7 @@ export class SessionsBridge {
         ...(conversationId === null ? { name: 'New conversation' } : {}),
       })
     })
-    this.listen(ConnectionManager, 'onWorkspacePermission', (tabId, mode) => {
+    this.listen(this.host.getTabManager().hooks, 'onWorkspacePermission', (tabId, mode) => {
       const kid = this.tabToKamin.get(tabId)
       if (kid)
         void kaminide.sessions.updateSession(kid, {
@@ -86,21 +85,21 @@ export class SessionsBridge {
       this.recovery?.save()
     })
     // Keep the latest engine, model and effort even before the first message.
-    const prevInfo = ConnectionManager.onSessionInfo
-    this.listen(ConnectionManager, 'onSessionInfo', (tabId, effort, model) => {
+    const prevInfo = this.host.getTabManager().hooks.onSessionInfo
+    this.listen(this.host.getTabManager().hooks, 'onSessionInfo', (tabId, effort, model) => {
       prevInfo?.(tabId, effort, model)
       this.rememberChoice(tabId)
     })
-    const prevTitle = ConnectionManager.onSessionTitle
-    this.listen(ConnectionManager, 'onSessionTitle', (tabId, title) => {
+    const prevTitle = this.host.getTabManager().hooks.onSessionTitle
+    this.listen(this.host.getTabManager().hooks, 'onSessionTitle', (tabId, title) => {
       prevTitle?.(tabId, title)
       const kid = this.tabToKamin.get(tabId)
       if (kid && title) void kaminide.sessions.updateSession(kid, { name: title })
     })
 
     this.subs.push(this.indicators)
-    this.listen(ConnectionManager, 'onStatus', (id, status) => this.indicators.status(id, status))
-    this.listen(ConnectionManager, 'onActivity', (id, working, hooks) => this.indicators.activity(id, working, hooks))
+    this.listen(this.host.getTabManager().hooks, 'onStatus', (id, status) => this.indicators.status(id, status))
+    this.listen(this.host.getTabManager().hooks, 'onActivity', (id, working, hooks) => this.indicators.activity(id, working, hooks))
 
     // Activate the owning KaminIDE session for a tab. Two callers: the
     // "session finished" toast's Open action, and a switch made in the
@@ -558,7 +557,7 @@ export class SessionsBridge {
 
   async openAgentChat(engine: unknown, model: unknown): Promise<void> {
     // Any engine the server's registry describes, not a list fixed in this build.
-    if (!isAgentEngine(engine) || !ConnectionManager.engines.some((info) => info.id === engine)) return
+    if (!isAgentEngine(engine) || !this.host.getTabManager().hooks.engines.some((info) => info.id === engine)) return
     const choice: AgentChoice = { engine, ...(typeof model === 'string' && model ? { model } : {}) }
     this.pendingChoice = choice
     const projectId = kaminide.sessions.active?.projectId

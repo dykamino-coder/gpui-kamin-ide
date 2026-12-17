@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 // Question and permission cards: one card per tab + request id, every pending
 // question stays until its recipient settles it, and a closed tab takes its

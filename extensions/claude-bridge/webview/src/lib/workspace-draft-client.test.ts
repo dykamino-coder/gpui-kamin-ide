@@ -1,7 +1,7 @@
 // Гонки страниц и потеря ответа не должны затирать текст или повторять записи.
 import { describe, expect, it } from 'vitest'
 import { WorkspaceDraftClient } from './workspace-draft-client'
-import type { WorkspaceDraft, WorkspaceDraftReply, WorkspaceDraftState, WorkspaceDraftUpdate } from '../../shared/workspace-draft'
+import type { WorkspaceDraft, WorkspaceDraftReply, WorkspaceDraftState, WorkspaceDraftUpdate } from '@kamin/bridge-contracts/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })
 const state = (revision: number, text: string) => ({ revision, value: value(text) })

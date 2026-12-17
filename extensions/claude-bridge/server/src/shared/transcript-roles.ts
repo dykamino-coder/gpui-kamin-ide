@@ -68,7 +68,7 @@ export function isMainChatUserEntry(entry: TranscriptUserRow): boolean {
   if (entry.type !== 'user' || entry.isMeta || entry.isCompactSummary || entry.isVisibleInTranscriptOnly) return false
   if (entry.isSidechain || entry.agentId) return false
   const kind = (entry.origin as { kind?: unknown } | null | undefined)?.kind
-  if (kind !== undefined && kind !== 'human') return false
+  if (kind !== undefined && kind !== 'human' && kind !== 'user') return false
   const content = entry.message?.content
   if (Array.isArray(content) && content.length > 0 && content.every((b: Block) => b?.type === 'tool_result'))
     return false

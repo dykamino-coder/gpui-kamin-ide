@@ -1,5 +1,5 @@
 import { MAX_VOICE_BYTES } from './shared/voice.js'
-import { responseText } from './response-text.js'
+import { responseText } from '@kamin/bridge-client/host'
 import { isBase64 } from './base64.js'
 
 /** Shared host adapter for the existing browser MediaRecorder/Whisper flow. */

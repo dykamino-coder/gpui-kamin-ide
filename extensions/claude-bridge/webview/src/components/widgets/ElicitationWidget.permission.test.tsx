@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({ respond: vi.fn() }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ respondElicitation: f.respond }) }))
 import { ElicitationWidget } from './ElicitationWidget'
-import type { ElicitationRequest } from '../../../shared/types'
+import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 
 // An engine's own permission request reaches the chat as a permission card:
 // the tool and what it acts on, answered with Allow, Always (when the engine

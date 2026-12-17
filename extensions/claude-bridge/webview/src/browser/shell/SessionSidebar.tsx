@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { SavedSession } from '../../../shared/types'
+import type { SavedSession } from '@kamin/bridge-contracts/types'
 import { useSavedSessions } from '../../hooks/useSavedSessions'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { EngineIcon } from '../../components/common/EngineIcon'

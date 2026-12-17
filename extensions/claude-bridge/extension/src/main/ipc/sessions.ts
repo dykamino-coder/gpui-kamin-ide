@@ -1,12 +1,11 @@
-import { isModelSelection } from '../../../../webview/shared/agent-preferences'
-import type { HistoryRange } from '../../../../webview/shared/history-range'
+import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
+import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import fs from 'fs'
 import { exportTranscripts } from '../export-transcripts'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
-import { ConnectionManager } from '../ws/connection-manager'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
@@ -292,8 +291,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // ─── Agent engine (Claude / ChatGPT via codex) ─────
   // The server owns the main agent; the store keeps the last answer so the
   // first new chat after a restart opens on it before any socket replies.
-  const prevAgentPreferences = ConnectionManager.onAgentPreferences
-  ConnectionManager.onAgentPreferences = (tabId, engine) => {
+  const tabHooks = tm()?.hooks
+  const prevAgentPreferences = tabHooks?.onAgentPreferences
+  if (tabHooks) tabHooks.onAgentPreferences = (tabId, engine) => {
     prevAgentPreferences?.(tabId, engine)
     ctx.configStore.setDefaultEngine(engine)
   }
@@ -365,7 +365,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // транзиентных строк в хосте. Реплей живёт на своём канале
   // jsonl:request-replay, который зовут только панели, которым он нужен.
   ipcMain.on('tree:request', (event) => {
-    const tree = ConnectionManager.currentTree()
+    const tree = tm()?.hooks.currentTree()
     if (tree) event.sender.send('tree-update', tree)
   })
 

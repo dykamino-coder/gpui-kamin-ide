@@ -7,8 +7,8 @@
 //                  sees it through the draft port), the view does nothing, so
 //                  no reload or closed panel can lose or repeat it;
 //   host without:  this view claims from the host and writes its draft.
-import type { KaminBridgeApi } from '../../shared/types'
-import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { withoutBridgeContext } from '../utils/bridge-context'
 import { inputDraftPort } from './input-draft-port'
 import { returnToDraft } from './draft-owner'

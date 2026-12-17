@@ -1,6 +1,6 @@
-import type { PluginContentCounts, PluginContents as PluginContentList } from '../../../shared/plugin-contents'
+import type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
 import { hookGroups, hookSummary, pluginMetadata } from './plugin-metadata'
-export type { PluginContentCounts, PluginContents as PluginContentList } from '../../../shared/plugin-contents'
+export type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'

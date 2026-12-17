@@ -6,7 +6,6 @@ import { configureOwnedNotices, configureToastGate, configureTransientNotice } f
 import { disposeShellTools } from '../../extension/src/main/mcp/tools/shell-prewarm'
 import { BridgeHost } from '../../extension/src/bridge-host'
 import { ipcMain } from '../../extension/src/shim/host-compat'
-import { ConnectionManager } from '../../extension/src/main/ws/connection-manager'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
@@ -79,8 +78,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   }
   // A permission choice, including one a restored chat migrates to, is saved
   // when it is made, as the desktop saves it into its session metadata.
-  const priorPermissionHook = ConnectionManager.onWorkspacePermission
-  ConnectionManager.onWorkspacePermission = (tabId, mode) => {
+  const priorPermissionHook = manager.hooks.onWorkspacePermission
+  manager.hooks.onWorkspacePermission = (tabId, mode) => {
     priorPermissionHook?.(tabId, mode)
     persistSessions()
   }
@@ -205,7 +204,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     dispose() {
       if (disposed) return
       disposed = true
-      ConnectionManager.onWorkspacePermission = priorPermissionHook
+      manager.hooks.onWorkspacePermission = priorPermissionHook
       for (const attachment of [...attachments]) attachment.dispose()
       observation.dispose()
       configureToastGate(null)

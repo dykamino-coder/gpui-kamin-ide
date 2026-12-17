@@ -1,4 +1,4 @@
-import { hasImageDataPrefix } from './workspace-draft'
+import { hasImageDataPrefix } from '@kamin/bridge-contracts/workspace-draft'
 
 // Both hosts send the same prefix the chat would keep after ingest. The
 // archive and tools panels still read the original records. Images and tool

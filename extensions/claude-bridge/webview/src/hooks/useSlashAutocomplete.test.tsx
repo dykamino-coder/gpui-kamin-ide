@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { chatMenu } from "../../../server/src/shared/chat-menu";
-import { KNOWN_ENGINES } from "../../shared/types";
+import { KNOWN_ENGINES } from "@kamin/bridge-contracts/types";
 import { engines } from "../signals/agent";
 import { useSlashAutocomplete } from "./useSlashAutocomplete";
 

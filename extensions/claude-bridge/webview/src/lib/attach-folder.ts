@@ -1,5 +1,5 @@
-import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderItem } from '../../../extension/src/shared/folder-transfer'
-import type { KaminBridgeApi } from '../../shared/types'
+import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderItem } from '@kamin/bridge-contracts/folder-transfer'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { encodeBase64 } from '../utils/base64'
 import { startDraftOperation, type DraftOwner } from './draft-owner'
 

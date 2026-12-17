@@ -1,4 +1,4 @@
-import type { AgentEngineInfo, CodexModelInfo } from '../../../shared/types'
+import type { AgentEngineInfo, CodexModelInfo } from '@kamin/bridge-contracts/types'
 import { currentEffort, pickedEffortByTab } from '../../signals/ui'
 import { engineInfo } from '../../signals/agent'
 

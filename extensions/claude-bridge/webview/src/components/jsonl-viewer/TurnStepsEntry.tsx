@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
 import { workedMs, workedText, type TurnStepsEntry as Fold } from './turn-steps'
 import { JsonlEntry } from './JsonlEntry'
+import { visibleStepEntries } from './thinking-rows'
 
 /** How long the turn has worked: from its records, live while it runs. */
 function useWorkedMs(info: Fold['_turnSteps']): number | undefined {
@@ -34,14 +35,17 @@ export function TurnStepsEntry({
   const time = worked === undefined ? '' : info.running ? workedText(worked) : `worked ${workedText(worked)}`
   const count = `${info.steps} step${info.steps === 1 ? '' : 's'}`
   const bodyId = `steps-body-${key}`
+  const details = visibleStepEntries(entry._stepEntries)
+  const expandable = details.length > 0
+  const Summary = expandable ? 'button' : 'div'
   return (
     <div class={`turn-steps${open ? ' turn-steps-open' : ''}${info.running ? ' turn-steps-running' : ''}`} data-turn-steps={key}>
-      <button
-        type="button"
+      <Summary
+        type={expandable ? 'button' : undefined}
         class="turn-steps-summary"
-        aria-expanded={open}
-        aria-controls={bodyId}
-        onClick={() => toggleTurnSteps(key)}
+        aria-expanded={expandable ? open : undefined}
+        aria-controls={expandable ? bodyId : undefined}
+        onClick={expandable ? () => toggleTurnSteps(key) : undefined}
       >
         <i class={`fas ${info.running ? 'fa-circle-notch fa-spin' : 'fa-list-check'} turn-steps-mark`} aria-hidden="true" />
         <span class="turn-steps-note">
@@ -50,19 +54,19 @@ export function TurnStepsEntry({
           {info.failed > 0 && <span class="turn-steps-failed"> · {info.failed} failed</span>}
           {info.running && <span class="turn-steps-count"> · {count}</span>}
         </span>
-        <i class="fas fa-chevron-right turn-steps-chevron" aria-hidden="true" />
-      </button>
+        {expandable && <i class="fas fa-chevron-right turn-steps-chevron" aria-hidden="true" />}
+      </Summary>
       {info.running && (
         // Read on step changes only: the label changes per step, not per second.
         <span class="turn-steps-live" aria-live="polite">
           {info.current}
         </span>
       )}
-      {open && (
+      {open && expandable && (
         // The same assistant run the chat drew before: one container, the
         // "ASSISTANT" label on its first row only.
         <div id={bodyId} class="turn-steps-body asst-merge-container">
-          {entry._stepEntries.map((row, index) => (
+          {details.map((row, index) => (
             <div key={row.uuid ?? row.message?.id ?? index} class={index > 0 ? 'turn-steps-row asst-merge-top' : 'turn-steps-row'}>
               <JsonlEntry entry={row} toolResults={toolResults} />
             </div>

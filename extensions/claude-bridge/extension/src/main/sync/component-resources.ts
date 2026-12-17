@@ -8,7 +8,7 @@ import {
   COMPONENT_MAX_FILE_BYTES,
   isPublishableResource,
   type ResourceBudget,
-} from '../../../../server/src/shared/component-limits'
+} from '@kamin/bridge-contracts/component-limits'
 
 // Component publication preserves UTF-8 BOMs and rejects NULs anywhere,
 // including beyond the prefix checked by the interactive Read tool.

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { AgentEvent } from '../../shared/agent-events'
-import type { NavigationDraft } from '../../shared/navigation'
+import type { NavigationDraft } from '@kamin/bridge-submissions/navigation'
 import type { AttachmentReader } from '../conversation/media'
 import { imageMime } from '../conversation/media'
 import { MAX_IMAGE_BYTES } from './codex-media'

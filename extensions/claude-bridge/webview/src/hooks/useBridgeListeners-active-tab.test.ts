@@ -9,7 +9,7 @@ import { activeTabId, switchTabLocal, tabs } from '../signals/tabs'
 import { tabPromptReady } from '../signals/connection'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { activeWidgets, showQuestion } from '../signals/widgets'
-import type { KaminBridgeApi, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
 // The active tab and every tab's state follow the host, whichever event says it:
 // a sequenced switch, an unsequenced one, a close, or a tab-list snapshot.

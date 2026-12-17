@@ -9,7 +9,7 @@ import { lastStreamPage, rememberStreamPage, type LinePosition } from '../../uti
 import { MAX_READ_BYTES, WARN_READ_BYTES } from './fs-shared'
 import { detectEncoding, looksBinary } from './text-codec'
 
-import { READ_LINE_LENGTH as MAX_LINE_LENGTH } from '../../../../../server/src/shared/file-tool-contract'
+import { READ_LINE_LENGTH as MAX_LINE_LENGTH } from '@kamin/bridge-contracts/file-tool-contract'
 export { MAX_LINE_LENGTH }
 
 /** Lower bound on the formatted size, before line numbering and UTF-8

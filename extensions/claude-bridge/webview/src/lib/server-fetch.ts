@@ -1,4 +1,4 @@
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 // The sandboxed webview can't hit http://localhost:3456 directly (CSP
 // `connect-src 'self' https:`). All Bridge-server dashboard calls (token list,

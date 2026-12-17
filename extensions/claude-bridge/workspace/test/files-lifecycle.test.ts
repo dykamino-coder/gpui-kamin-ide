@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { readFile, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
@@ -10,19 +10,32 @@ import { fileFixture } from './file-fixture.js'
 test('symlink paths preserve the container filesystem semantics', async t => {
   const f = await fileFixture(t)
   const client = f.client()
-  const target = join(f.root, 'target.txt')
-  const link = join(f.root, 'link.txt')
+  const directory = join(f.root, 'target')
+  await mkdir(directory)
+  const target = join(directory, 'target.txt')
+  const link = join(f.root, 'link')
+  let selected = link
   await writeFile(target, 'target')
   try { await symlink(target, link, 'file') }
   catch (error) {
     if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') {
-      t.skip('Windows identity lacks symlink privilege; Linux CI exercises this path'); return
+      // Junctions exercise native path redirection without SeCreateSymbolicLinkPrivilege.
+      await symlink(directory, link, 'junction')
+      selected = join(link, 'target.txt')
+    } else {
+      throw error
     }
-    throw error
   }
-  assert.equal((await client.invoke('file-viewer:read', link)).content, 'target')
-  await client.invoke('file-viewer:write', link, 'through link')
-  assert.equal(await readFile(target, 'utf8'), 'through link')
+  try {
+    assert.equal((await client.invoke('file-viewer:read', selected)).content, 'target')
+    await client.invoke('file-viewer:write', selected, 'through link')
+    assert.equal(await readFile(target, 'utf8'), 'through link')
+    assert.equal((await lstat(link)).isSymbolicLink(), true)
+  } finally {
+    // Avoid concurrent removal of the Windows alias and its target: CI reported
+    // ENOTEMPTY from the fixture's recursive cleanup after both assertions passed.
+    await unlink(link)
+  }
 })
 
 test('FIFO selections fail promptly without truncation or a blocked read', { skip: process.platform === 'win32' }, async t => {

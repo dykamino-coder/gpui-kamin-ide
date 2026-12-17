@@ -2,7 +2,7 @@
 // untagged live-tail rows. Ranking untagged rows as 0 made the cap drop the
 // whole live session and the renderer replay cut out the middle of it.
 import { describe, it, expect } from "vitest"
-import { trimJsonlCache } from "../main/ws/handle-server-message"
+import { trimJsonlCache } from "@kamin/bridge-client/host"
 import { cacheFileOrder } from "@kamin/bridge-client/host"
 import { ChatReplayWindow } from "@kamin/bridge-client/host"
 

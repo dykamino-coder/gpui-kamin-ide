@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { INPUT_BUDGET } from './session-input-budget'
+import { MAX_DRAFT_BYTES } from '@kamin/bridge-contracts/workspace-draft'
 import type { PtySession } from '../types/pty'
 
 function fakeSession(promptReady: boolean) {
@@ -71,10 +72,7 @@ describe('session input budget', () => {
     expect(String(f.receipt('small')?.warning)).toMatch(/^Not sent: .*MiB/)
   })
 
-  it('takes no message a draft could not hold, so a refused one always goes back to its draft', async () => {
-    // Read at run time: the draft module belongs to the page, not to this build.
-    const draftModule: string = new URL('../../../../webview/shared/workspace-draft.ts', import.meta.url).href
-    const { MAX_DRAFT_BYTES } = (await import(/* @vite-ignore */ draftModule)) as { MAX_DRAFT_BYTES: number }
+  it('takes no message a draft could not hold, so a refused one always goes back to its draft', () => {
     expect(MAX_DRAFT_BYTES).toBeGreaterThanOrEqual(INPUT_BUDGET.bytes)
   })
 

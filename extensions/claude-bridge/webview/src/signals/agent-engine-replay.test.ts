@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { projectForTools } from '../../shared/tools-projection'
+import { projectForTools } from '@kamin/bridge-client/session/tools-projection'
 import { parseAgentEntries } from '../hooks/useAgentTree'
 import { beginAgentReplay, publishAgentReplay, stageAgentEntries } from './agent-replay'
 import { clearAgentTabState, tabAgentTrees } from './agents'

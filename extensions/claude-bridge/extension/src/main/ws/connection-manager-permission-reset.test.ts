@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionConfig } from '../../shared/types'
-import type { PermissionSelection } from '../../../../server/src/shared/permission-policy'
+import type { PermissionSelection } from '@kamin/bridge-contracts/permission-policy'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
+const tabHooks = new TabHooks()
 
 function makeWindow() {
   return {
@@ -27,6 +29,7 @@ function createManager(
     undefined,
     options?.restored,
     options?.selection,
+    tabHooks,
   )
   const internal = manager as any
   internal.ws = { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
@@ -37,7 +40,7 @@ const resetNotices = (manager: ConnectionManager) =>
   manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')
 
 afterEach(() => {
-  ConnectionManager.onWorkspacePermission = null
+  tabHooks.onWorkspacePermission = null
   vi.useRealTimers()
 })
 
@@ -88,7 +91,7 @@ describe('Antigravity permission reset notice and hibernation heartbeat', () => 
   it('persists reset choice on authentication and does not re-notify on subsequent restarts', () => {
     let savedMode: string | undefined = 'ask'
     let savedSelection: PermissionSelection | undefined
-    ConnectionManager.onWorkspacePermission = (_tab, mode) => {
+    tabHooks.onWorkspacePermission = (_tab, mode) => {
       savedMode = mode
       savedSelection = first.manager.getPermissionSelection()
     }

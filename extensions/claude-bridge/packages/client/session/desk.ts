@@ -1,25 +1,27 @@
 // SubmissionDesk: one user message from send to its final receipt. It owns the
 // two queues of a session (sent-but-unconfirmed, held-while-reconnecting) and
 // the rules of what is sent, held, re-sent or returned to the composer.
-import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import { SubmissionContractError, type SubmissionAction, type SubmissionReceipt, type SubmissionRequest, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { SubmissionHandoff } from './handoff.js'
 import { CHANGED_WARNING, ReconnectOutbox } from './outbox.js'
 import { newId } from './util.js'
 
 export const RECONNECTING_REFUSAL = 'Message not sent: the chat is reconnecting. Your text was returned to the composer.'
 export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
+export const UNREADABLE_REFUSAL = 'Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.'
+export const ACTION_NOT_SENT = 'Not done: this action did not reach the Bridge server.'
 
-export type SubmissionAction = 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
+export type { SubmissionAction }
 
-export interface SubmitFrame {
-  type: 'session:submitText'
-  data: string
+/** The wire send of the shared contract; the original draft is checked (and
+ *  a malformed one dropped) by the contract's serializer on the way out. */
+export type SubmitFrame = Omit<SubmissionRequest, 'submissionId' | 'submissionContext'> & {
   submissionId?: string | undefined
   submissionContext?: { original: unknown }
 }
 
-/** A server receipt as it arrives on the session socket. */
-export type ReceiptFrame = SubmissionUpdate & { type: 'session:submission' }
+/** A server receipt as it arrives on the session socket, already validated. */
+export type ReceiptFrame = SubmissionReceipt
 
 /** The owner's side of the desk. Callbacks are looked up at each call. */
 export interface DeskHost {
@@ -29,8 +31,8 @@ export interface DeskHost {
   keep(id: string, text: string, drafts: readonly unknown[]): void
   /** Put a submit frame on the open socket; throws when the transport refuses it. */
   transmit(frame: SubmitFrame): void
-  /** Best effort frame (submission actions). */
-  send(frame: { type: string; [field: string]: unknown }): void
+  /** Best effort frame (submission actions); false when it was not sent. */
+  send(frame: { type: string; [field: string]: unknown }): boolean
   /** The owner's whole submit path, used for every re-send. */
   resubmit(text: string, id: string, original?: unknown): void
   /** Closed for good: nothing is sent or returned. */
@@ -79,8 +81,9 @@ export class SubmissionDesk {
         submissionId: id,
         ...(original === undefined ? {} : { submissionContext: { original } }),
       })
-    } catch {
-      reject()
+    } catch (error) {
+      if (error instanceof SubmissionContractError) this.refuse(id ?? newId(), text, UNREADABLE_REFUSAL, original)
+      else reject()
       return false
     }
     if (id) this.handoff.remember(id, text, original)
@@ -141,7 +144,9 @@ export class SubmissionDesk {
       this.handoff.action(id, action, connected, (text, sid, original) => this.host.resubmit(text, sid, original))
     )
       return
-    this.host.send({ type: 'session:submission-action', id, action, ...(dialogEpoch ? { dialogEpoch } : {}) })
+    // Not sent while the session is up (the server's format lacks it): the row says so.
+    if (!this.host.send({ type: 'session:submission-action', id, action, ...(dialogEpoch ? { dialogEpoch } : {}) }) && connected)
+      this.host.emit({ id, actionRejected: true, warning: ACTION_NOT_SENT })
   }
 
   /** A server receipt: keep a live refusal's draft before anything forgets it,

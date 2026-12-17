@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { TabInfo } from '../../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { reconnectNonce } from '../../signals/connection'
 import { activeTabId, tabs } from '../../signals/tabs'
 import {
   catalogsLoading, engineCatalogs, serverListsEngines, receiveAgentPreferences, receiveEngineModels,
 } from '../../signals/agent'
-import { KNOWN_ENGINES } from '../../../shared/types'
+import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 import { ModelDropdown } from './ModelDropdown'
 
 const request = vi.hoisted(() => vi.fn())

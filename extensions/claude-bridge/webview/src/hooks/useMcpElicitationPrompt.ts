@@ -1,5 +1,5 @@
 import { useEffect } from 'preact/hooks'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { showQuestion, settleQuestion } from '../signals/widgets'
 
 export function useMcpElicitationPrompt(bridge: KaminBridgeApi): void {

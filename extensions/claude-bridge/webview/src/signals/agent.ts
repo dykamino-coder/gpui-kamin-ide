@@ -4,7 +4,7 @@
 // (agent:preferences `engines`) is the one list, KNOWN_ENGINES only stands in
 // for a server that does not send it yet.
 import { batch, computed, signal } from '@preact/signals'
-import { registrySupport } from '../../shared/agent-preferences'
+import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
 import { reconnectNonce } from './connection'
 import { FALLBACK_MODELS } from '../lib/model-options'
 import { lastModelNames, rememberModelNames, withPastNames } from './model-names'
@@ -25,7 +25,7 @@ import {
   type EngineAuthState,
   type EngineModelsPayload,
   type TabInfo,
-} from '../../shared/types'
+} from '@kamin/bridge-contracts/types'
 
 /** Main agent for new chats; the server stores it per token (agent:preferences). */
 export const defaultEngine = signal<AgentEngine>(LEGACY_ENGINE)

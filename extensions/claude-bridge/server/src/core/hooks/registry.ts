@@ -4,7 +4,7 @@
 // incoming webhook back to the correct hook implementation.
 
 import { randomUUID } from 'crypto'
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource, RegisteredHook } from './types'
 import { hookBlockedReason } from './hook-capabilities'
