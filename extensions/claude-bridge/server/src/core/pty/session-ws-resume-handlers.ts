@@ -1,4 +1,5 @@
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
+import { loadCompactLinks } from './compact-links'
 import { tokenHash } from '../../shared/sync-namespace'
 import { resolveToken } from '../auth/tokens'
 import { EngineDisabledError } from '../engine/engine-enablement'
@@ -31,11 +32,10 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
   })
   const operation = ctx.beginStartup('replace_resume')
   let releaseResumeLock: () => void = () => {}
-  // How the request ended, written once below: an early return used to
-  // leave the journal with the request and nothing after it.
   let resumeEnd: ResumeEnd = 'superseded'
   try {
     const resolved = await resolveToken(msg.token)
+    if (resolved && msg.conversationId) await loadCompactLinks()
     if (!ctx.ownsStartup(operation)) return
     if (!resolved) {
       resumeEnd = 'invalid_token'
