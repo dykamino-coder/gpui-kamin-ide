@@ -49,7 +49,6 @@
     "./skill-item": "./skill-item.ts",
     "./streaming-delta": "./streaming-delta.ts",
     "./terminal-colors": "./terminal-colors.ts",
-    "./todos": "./todos.ts",
     "./transport-failure": "./transport-failure.ts",
     "./types": "./types.ts",
     "./workspace-draft": "./workspace-draft.ts",

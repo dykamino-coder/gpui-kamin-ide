@@ -1,5 +1,5 @@
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
-import { parseTodos } from '@kamin/bridge-contracts/todos'
+import { parseTodos } from '../../shared/todos'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import type { PtySession } from '../types/pty'
 import { dispatchHook } from './dispatcher'
