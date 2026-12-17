@@ -9,15 +9,15 @@ import type { SessionTabs, TabConfig as ConnectionConfig, TabCreation as Creatio
 
 export interface SessionRecord {
   /** The chat's project folder (absent: none is known). */
-  cwd?: string
+  cwd?: string | undefined
   /** Absent: the chat never had a conversation and starts a new one. */
-  conversationId?: string
+  conversationId?: string | undefined
   /** The resumed chat's label until its own title arrives. */
-  title?: string
+  title?: string | undefined
   /** A field that is present (even undefined) replaces the base config's;
    *  an absent one keeps it. */
-  engine?: AgentEngine
-  model?: string
+  engine?: AgentEngine | undefined
+  model?: string | undefined
   effort?: string
   workspacePermission?: unknown
   permissionSelection?: unknown

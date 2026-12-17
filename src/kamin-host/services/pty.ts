@@ -1,7 +1,7 @@
 // Native host facade; the browser host uses the same PTY implementation.
+import { PtySessions, type PtyCreateOpts, type PtyEvents } from "../../../extensions/claude-bridge/packages/host/pty-sessions.js"
 import { getAppPrefs } from "./app-prefs.js"
 import { applyEnvCollections } from "./env-collection.js"
-import { PtySessions, type PtyCreateOpts, type PtyEvents } from "../../../extensions/claude-bridge/packages/host/pty-sessions.js"
 
 export type { PtyCreateOpts, PtyEvents } from "../../../extensions/claude-bridge/packages/host/pty-sessions.js"
 

@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { isProfileSizedRoot } from "./profile-root.js"
 import { PtySessions } from "../../../extensions/claude-bridge/packages/host/pty-sessions.js"
+import { isProfileSizedRoot } from "./profile-root.js"
 import { setRendererSink, stopWorkspaceWatch, watchWorkspace } from "./watcher.js"
 
 const mocks = vi.hoisted(() => ({
