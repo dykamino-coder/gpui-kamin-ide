@@ -57364,7 +57364,7 @@ var McpResultOutbox2 = class extends McpResultOutbox {
   }
 };
 
-// ../server/src/shared/chat-menu.ts
+// ../packages/contracts/chat-menu.ts
 var TERMINAL_ONLY = /* @__PURE__ */ new Set([
   // The account and the installation.
   "login",
@@ -57413,7 +57413,7 @@ function chatMenu(table) {
   return table.filter((command) => chatMenuCommand(command.name));
 }
 
-// ../webview/shared/session-commands.ts
+// ../packages/contracts/session-commands.ts
 function skillCommands(list) {
   return list.map((r) => {
     const source = typeof r.source === "string" ? r.source : "user";
