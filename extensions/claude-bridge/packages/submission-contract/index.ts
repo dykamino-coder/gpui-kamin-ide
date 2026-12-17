@@ -49,3 +49,4 @@ export type { SubmissionState, SubmissionAction, SubmissionRequest, SubmissionAc
 export { parseSubmissionRequest, parseSubmissionAction, parseSubmissionReceipt, normalizeSubmissionFrame, serializeSubmissionFrame, SubmissionContractError } from './submission-validation.js'
 export { readSubmissionFrame, encodeSubmissionFrame, type SubmissionFrameRead, type SubmissionRefusal } from './submission-validation.js'
 export { SUBMISSION_WIRE, peerSubmissionWire, type SubmissionWireVersion } from './wire-version.js'
+export { LONG_MESSAGE_FILE_BYTES } from './message-file.js'

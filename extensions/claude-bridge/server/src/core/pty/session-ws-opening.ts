@@ -146,6 +146,7 @@ export function configPendingOpening(options: {
         engine: placement.engine,
         conversation: placement.conversation,
         transcript: placement.transcript,
+        settingsDir: placement.settingsDir,
         history: clientHistory,
       })
     },

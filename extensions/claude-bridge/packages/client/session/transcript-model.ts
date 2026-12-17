@@ -68,6 +68,7 @@ export type ContentBlock = ThinkingBlock | RedactedThinkingBlock | TextBlock | T
 // ---------------------------------------------------------------------------
 
 export interface JsonlEntry {
+  sentAsFile?: boolean
   // Core message types render in the viewer.
   // CHAT_STORED_ENTRY_TYPES (packages/client/session/chat-stored-entries.ts)
   // keeps only user/assistant/system/attachment/mode/permission-mode/queue-operation

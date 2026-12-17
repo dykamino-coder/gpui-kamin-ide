@@ -38,6 +38,8 @@ export interface SubmissionReceiptFields {
   retryable?: boolean
   warning?: string | undefined
   notice?: string
+  /** The complete original is stored as a session text attachment. */
+  sentAsFile?: boolean
   capable?: boolean
   createdAt?: number
   known?: string[]

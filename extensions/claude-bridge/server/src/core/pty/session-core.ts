@@ -108,7 +108,6 @@ import {
   forgetSessionHooks,
 } from '../hooks/session-end'
 import { registeredTimers } from '../utils/registered-timers'
-
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
@@ -119,7 +118,6 @@ export { sendToClient }
 // ---------------------------------------------------------------------------
 // State (shared across this package)
 // ---------------------------------------------------------------------------
-
 export const sessions = new Map<string, PtySession>()
 
 // Global backstop across ALL users. Core admission also enforces the per-token
@@ -155,6 +153,7 @@ function reclaimUnattachedSessions(tokenId: string): number {
 
 /** Where an opening session will be, before its engine starts. */
 export interface SessionPlacement {
+  settingsDir?: string
   sessionId: string
   /** Logical owner of the preview, before the driver adopts its native segment. */
   conversationId?: string
@@ -358,6 +357,7 @@ async function createAdmittedSession(
   // session's watcher will tail, while preparation and the engine start go on.
   if (opening && !config.segmentStart) {
     opening.placed({
+      settingsDir: manifest?.dir ?? settingsDir,
       sessionId,
       conversationId: manifest?.id ?? resumeId,
       engine,

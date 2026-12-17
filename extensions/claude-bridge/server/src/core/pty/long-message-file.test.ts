@@ -1,0 +1,118 @@
+import 'reflect-metadata'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+import { submitTextToSession } from './session-io'
+import type { PtySession } from '../types/pty'
+import { publishSubmission, replaySubmissionReceipts } from './submission-receipts'
+
+const roots: string[] = []
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })))
+})
+async function session(engine: 'claude' | 'codex' | 'antigravity') {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bridge-message-test-'))
+  roots.push(root)
+  return {
+    id: `message-${engine}`,
+    state: 'running',
+    engine,
+    settingsDir: root,
+    cwd: root,
+    ws: { readyState: 3 },
+    agentInput: { submit: vi.fn() },
+    inputCount: 0,
+    mcpCallCount: 0,
+    lastActivityAt: new Date(),
+  } as unknown as PtySession
+}
+const digest = (text: string | Buffer) => createHash('sha256').update(text).digest('hex')
+
+describe('long user messages use the session attachment store', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s receives a short full-file request, preserving the exact original',
+    async (engine) => {
+      const active = await session(engine)
+      const original = 'Please review this document.\n' + 'строка 日本 café\r\n'.repeat(5000) + 'LAST-LINE-9c207\n'
+      submitTextToSession(active, original, 'long-message')
+      await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledOnce())
+      const [input, , display] = vi.mocked(active.agentInput!.submit).mock.calls[0]!
+      expect(Buffer.byteLength(input)).toBeLessThan(20480)
+      expect(input).toContain('read full file')
+      expect(input).toContain('until EOF')
+      expect(input).toContain('Please review this document.')
+      expect(display).toBe(original)
+      const match = input.match(/File: (.+)\n/)
+      expect(match).not.toBeNull()
+      const file = match![1]!
+      expect(path.relative(active.settingsDir!, file)).toMatch(/^\.bridge-uploads[\\/]/)
+      expect(path.basename(file)).toMatch(/^message-\d+\.md$/)
+      const bytes = await fs.readFile(file)
+      expect(bytes.equals(Buffer.from(original, 'utf8'))).toBe(true)
+      expect(digest(bytes)).toBe(digest(original))
+    },
+  )
+
+  it('uses UTF-8 bytes: exactly 20480 stays direct, one byte more becomes a file', async () => {
+    const active = await session('claude')
+    const boundary = 'é'.repeat(10240)
+    submitTextToSession(active, boundary, 'boundary')
+    expect(vi.mocked(active.agentInput!.submit).mock.calls[0]![0]).toBe(boundary)
+    submitTextToSession(active, boundary + '!', 'above-boundary')
+    await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(active.agentInput!.submit).mock.calls[1]![0]).toContain('read full file')
+  })
+
+  it('keeps originals and the file badge in addressed receipts and reconnect replay', async () => {
+    const active = await session('claude')
+    const frames: any[] = []
+    active.ws = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)) } as any
+    const original = 'Original user message\n'.repeat(2000)
+    submitTextToSession(active, original, 'receipt')
+    await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledOnce())
+    const input = vi.mocked(active.agentInput!.submit).mock.calls[0]![0]
+    publishSubmission(active, { id: 'receipt', text: input, state: 'read' })
+    expect(frames.at(-1)).toMatchObject({ text: original, sentAsFile: true, state: 'read' })
+    replaySubmissionReceipts(active)
+    expect(frames.at(-1)).toMatchObject({ text: original, sentAsFile: true, snapshot: true })
+  })
+
+  it('restores the original draft if saving fails, without delivering a partial message', async () => {
+    const active = await session('antigravity')
+    const frames: any[] = []
+    active.ws = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)) } as any
+    await fs.writeFile(path.join(active.settingsDir!, '.bridge-uploads'), 'not a directory')
+    const original = 'Keep every character.\r\n'.repeat(2000)
+    const draft = { text: original, attachments: [] }
+    submitTextToSession(active, original, 'failed-save', { original: draft })
+    await vi.waitFor(() => expect(frames.at(-1)).toMatchObject({ state: 'cancelled', rejected: true }))
+    expect(frames.at(-1)).toMatchObject({ text: original, restore: draft })
+    expect(frames.at(-1).warning).toContain('could not save the complete message file')
+    expect(active.agentInput!.submit).not.toHaveBeenCalled()
+    expect(frames.at(-1).sentAsFile).toBeUndefined()
+  })
+
+  it('preserves ordering and suppresses a retransmission while publishing the file', async () => {
+    const active = await session('codex')
+    const original = 'first message\n'.repeat(2000)
+    submitTextToSession(active, original, 'first')
+    submitTextToSession(active, 'second message', 'second')
+    submitTextToSession(active, original, 'first')
+    await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(active.agentInput!.submit).mock.calls.map((call) => call[2])).toEqual([
+      original,
+      'second message',
+    ])
+    expect(await fs.readdir(path.join(active.settingsDir!, '.bridge-uploads'))).toHaveLength(1)
+  })
+
+  it('keeps slash commands on their native command path', async () => {
+    const active = await session('claude')
+    const command = '/compact ' + 'command argument '.repeat(2000)
+    submitTextToSession(active, command, 'command')
+    expect(vi.mocked(active.agentInput!.submit).mock.calls[0]![0]).toBe(command)
+    await expect(fs.stat(path.join(active.settingsDir!, '.bridge-uploads'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})

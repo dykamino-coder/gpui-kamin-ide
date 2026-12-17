@@ -1,13 +1,9 @@
+import { submitTextToSession } from './session-submit'
+export { submitTextToSession } from './session-submit'
 import { startupAutoResponse } from './startup-auto-response'
 import { disposePtyWork } from './pty-work'
 import { encodeClientFrame } from './session-wire'
-import {
-  beginSubmissionDelivery,
-  publishSubmission,
-  registerSubmission,
-  replaySubmissionReceipt,
-  setSubmissionNotice,
-} from './submission-receipts'
+import { beginSubmissionDelivery, publishSubmission } from './submission-receipts'
 import { acceptsInput, closePrompt } from './prompt-wait'
 import { measuredOutput } from './chunk-stats'
 import type { WebSocket as WS } from 'ws'
@@ -19,7 +15,6 @@ import {
   getSessionInputSnapshot,
   setSessionPromptReady,
   submitCoordinatedText,
-  whenPromptReady,
   rawInputRefusal,
   writeCoordinatedInput,
 } from './session-input-coordinator'
@@ -28,24 +23,10 @@ import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
 import { observeSwitchTurn } from './switch-turn'
 import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
-import {
-  acknowledgeTurnContext,
-  peekTurnContext,
-  pendingNativeDelivery,
-  releaseTurnContext,
-} from '../conversation/conversation'
+import { pendingNativeDelivery } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
-import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
-import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
-import { peekEffortNote } from './effort-note'
-import { peekModelSwitchNote } from './model-switch-note'
-import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
-import { localCommandResponse } from './local-command-responses'
-import { deliveredInvocation } from './user-components'
 import { acceptSessionTitle, parseOscSessionTitle, type TitleSource } from './session-title'
-import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
 import { sessionPolicyChanged } from './session-policy'
@@ -278,168 +259,6 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
  *   3. A hard ceiling of 2000ms guarantees an eventual Enter if no echo arrives.
  *      Raw input and additional submissions stay serialized around this unit.
  */
-export function submitTextToSession(session: PtySession, text: string, submissionId?: string, context?: unknown): void {
-  if (submissionId) registerSubmission(session, submissionId, text, context)
-  const pendingHistory = !!session.conversation && pendingNativeDelivery(session.conversation)
-  if (!acceptsInput(session) || pendingHistory) {
-    // Without a receipt the client keeps its optimistic Queued bubble forever.
-    if (submissionId)
-      publishSubmission(session, {
-        type: 'session:submission',
-        sessionId: session.id,
-        id: submissionId,
-        text,
-        state: 'cancelled',
-        rejected: true,
-        cancelable: false,
-        warning: pendingHistory
-          ? 'Native continuation is pending; this message was not delivered. Resume the conversation to retry.'
-          : 'Session is not running; this message was not delivered.',
-        createdAt: Date.now(),
-      })
-    return
-  }
-  session.lastActivityAt = new Date()
-  if (submissionId && replaySubmissionReceipt(session, submissionId)) return
-  if (localCommandResponse(session, text, submissionId)) {
-    // The optimistic composer hid readiness, but no line reached this CLI.
-    // Reassert the driver's current state, including a busy turn or dialog.
-    sessionCliControl(session)?.snapshot()
-    return
-  }
-  // From here on Bridge holds the message until it reaches the CLI (a gate,
-  // a queue, a prompt that has not come): it takes its place in the session's
-  // input budget first, or goes back to its sender with the reason.
-  if (submissionId) {
-    const refused = inputBudget(session).hold(submissionId, text)
-    if (refused) {
-      publishSubmission(session, {
-        type: 'session:submission',
-        sessionId: session.id,
-        id: submissionId,
-        text,
-        state: 'cancelled',
-        rejected: true,
-        cancelable: false,
-        warning: refused,
-        createdAt: Date.now(),
-      })
-      return
-    }
-  }
-  // Messages sent while the first turn waits for the CLI keep their order.
-  const gate = firstTurnGates.get(session)
-  if (gate) {
-    void gate.then(() => submitTextToSession(session, text, submissionId))
-    return
-  }
-  // A local status read consumes neither a turn nor its pending handoff.
-  if (session.agentInput?.showStatus && text.trim() === '/status') {
-    if (submissionId) beginSubmissionDelivery(session, submissionId)
-    session.agentInput.showStatus(text, submissionId)
-    return
-  }
-  let deliveryText: string
-  let invocation: ReturnType<typeof deliveredInvocation>
-  try {
-    invocation = deliveredInvocation(session, text, submissionId)
-    deliveryText = invocation?.input ?? text
-    if (invocation?.notice && submissionId) setSubmissionNotice(session, submissionId, invocation.notice)
-  } catch (error) {
-    if (submissionId)
-      publishSubmission(session, {
-        type: 'session:submission',
-        sessionId: session.id,
-        id: submissionId,
-        text,
-        state: 'cancelled',
-        rejected: true,
-        cancelable: false,
-        createdAt: Date.now(),
-        warning: error instanceof Error ? error.message : String(error),
-      })
-    return
-  }
-  // The first turn of an engine that joined the conversation carries the
-  // history as a hidden block (conversation/conversation.ts, handoff.ts).
-  // Receipts keep the user's own text: it is the client's submission
-  // identity (the browser workspace persists it with its digest), and the
-  // block is the engine's input only.
-  // A typed `/effort <level>` is the selector's live change (typed-effort.ts);
-  // a live `/effort` since the last message adds the current level (effort-note.ts).
-  applyTypedEffort(session, text, (msg) => sendToClient(session.ws, msg))
-  // A typed `/model <name>` stays the CLI's own (typed-effort.ts applyTypedModel).
-  applyTypedModel(session, text, (msg) => sendToClient(session.ws, msg))
-  // Antigravity CLI rejects bare `/rename` with an error ("Please provide a new
-  // name for the conversation."). Derive a title from the conversation and
-  // forward `/rename <title>` so the magic-wand button and bare `/rename` work
-  // like Claude without surfacing a CLI error.
-  if (capabilitiesOf(session.engine)?.bareRenameRejected === true && !invocation) {
-    const rename = parseRenameCommand(deliveryText)
-    if (rename) {
-      const explicit = Boolean(rename.name)
-      const targetTitle = rename.name || deriveSessionTitle(session)
-      if (targetTitle) {
-        deliveryText = `/rename ${targetTitle}`
-        // Explicit `/rename <name>` locks custom precedence; bare `/rename` uses
-        // `ai` rank so agy's own regenerated title can still refine it later.
-        publishSessionTitle(session, targetTitle, explicit ? 'custom' : 'ai')
-        if (explicit) (session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle?.(targetTitle)
-      }
-    }
-  }
-  // A slash command goes to the CLI, not to the model: with the block after it
-  // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
-  // 02.12) or command arguments, so the history waits for the next message.
-  // A user command expanded for the model is a message, not a CLI command.
-  const command = !invocation && TERMINAL_COMMAND.test(deliveryText)
-  const prepare: PrepareSubmission = () => {
-    const ref = session.conversation
-    const handoff = ref && !command ? peekTurnContext(ref, submissionId) : null
-    const note = peekEffortNote(session, deliveryText)
-    const switchNote = peekModelSwitchNote(session, deliveryText)
-    const blocks = [handoff, note?.text ?? null, switchNote?.text ?? null].filter((b): b is string => !!b)
-    const context = blocks.length ? blocks.reduce((acc, next) => withContextBlock(acc, next)) : null
-    // An expanded command keeps one hidden region before the user's text, so
-    // the chat strips it as one block (webview shared/bridge-context.ts).
-    const input = invocation
-      ? context
-        ? withLeadingContextBlock(text, withContextBlock(invocation.block, context))
-        : invocation.input
-      : context
-        ? withContextBlock(deliveryText, context)
-        : deliveryText
-    return {
-      text: input,
-      accepted: () => {
-        if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
-        note?.accepted()
-        switchNote?.accepted()
-      },
-      released: () => {
-        if (ref && submissionId) releaseTurnContext(ref, submissionId)
-      },
-    }
-  }
-  if (session.conversation && !command && peekTurnContext(session.conversation)) {
-    // A multi-line paste needs the CLI's prompt up (see whenPromptReady).
-    if (!session.agentInput && !sessionCliControl(session) && !getSessionInputSnapshot(session).promptReady) {
-      const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS).then(() => {
-        firstTurnGates.delete(session)
-        deliverText(session, text, submissionId, prepare, deliveryText)
-      })
-      firstTurnGates.set(session, ready)
-      return
-    }
-    return deliverText(session, text, submissionId, prepare, deliveryText)
-  }
-  deliverText(session, text, submissionId, prepare, deliveryText)
-}
-
-/** A joining Claude session's first turn waits at most this long for the prompt. */
-const FIRST_TURN_PROMPT_WAIT_MS = 10_000
-const firstTurnGates = new WeakMap<PtySession, Promise<void>>()
-
 // Commands share one completion observer, including sessions without a mod.
 const terminalQueues = new WeakMap<
   PtySession,
@@ -480,7 +299,7 @@ function enqueueTerminal(session: PtySession, task: (done: () => void) => void, 
   pump()
 }
 
-function deliverText(
+export function deliverText(
   session: PtySession,
   text: string,
   submissionId: string | undefined,
