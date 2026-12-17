@@ -3,7 +3,7 @@
 // a ModelSwitchRecording, where its marker goes and how it is undone.
 
 import fs from 'node:fs'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineLabel } from '../conversation/conversation'
 import {
   nativeSerialized,

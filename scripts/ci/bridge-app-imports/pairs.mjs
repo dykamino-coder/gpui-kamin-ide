@@ -12,7 +12,7 @@ import { moduleReferences } from "./references.mjs";
 import { Resolver } from "./resolve.mjs";
 
 export const BRIDGE = "extensions/claude-bridge";
-export const PACKAGES = ["server", "extension", "webview", "workspace", "browser-client"];
+export const PACKAGES = ["server", "extension", "webview", "workspace"];
 // Shared modules every application may import. They import no application:
 // such an import is never a baseline pair, it fails the check outright.
 export const SHARED = "packages";

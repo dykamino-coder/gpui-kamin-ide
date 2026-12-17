@@ -10,6 +10,7 @@
     "types": ["node"],
     "paths": {
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
+      "@kamin/bridge-browser-client/*": ["../packages/browser-client/src/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],
       "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],
       "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],

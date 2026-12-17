@@ -1,4 +1,4 @@
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineDisplayName } from '../engine/engines'
 import { engineModelName } from '../engine/model-names'
 

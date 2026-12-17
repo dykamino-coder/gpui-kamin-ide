@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises'
 // name resolves only through an entry that package exports.
 const contracts = JSON.parse(fs.readFileSync('../packages/contracts/package.json', 'utf8')).exports
 const host = JSON.parse(fs.readFileSync('../packages/host/package.json', 'utf8')).exports
+const browserClient = JSON.parse(fs.readFileSync('../packages/browser-client/package.json', 'utf8')).exports
 const bridgePackages = {
   name: 'bridge-packages',
   setup(builder) {
@@ -22,6 +23,11 @@ const bridgePackages = {
       const entry = host['.' + args.path.slice('@kamin/bridge-host'.length)]
       if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-host` }] }
       return { path: path.resolve('../packages/host', entry) }
+    })
+    builder.onResolve({ filter: /^@kamin\/bridge-browser-client\// }, (args) => {
+      const entry = browserClient['.' + args.path.slice('@kamin/bridge-browser-client'.length)]
+      if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-browser-client` }] }
+      return { path: path.resolve('../packages/browser-client', entry) }
     })
     builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
       path: path.resolve("../packages/submission-contract/navigation.ts"),

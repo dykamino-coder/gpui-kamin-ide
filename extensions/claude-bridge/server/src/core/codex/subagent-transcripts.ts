@@ -5,7 +5,7 @@
 // Claude subagent, opened from the Agent card by `agent_id`.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
 import { warnLog } from '../logging'
 

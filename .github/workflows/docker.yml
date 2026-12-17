@@ -303,7 +303,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          for package in extension workspace browser-client; do
+          for package in extension workspace packages/browser-client; do
             npm --prefix "extensions/claude-bridge/$package" ci --no-audit --no-fund
           done
           node scripts/release/pack-embedding.mjs --out "$RUNNER_TEMP/embedding"

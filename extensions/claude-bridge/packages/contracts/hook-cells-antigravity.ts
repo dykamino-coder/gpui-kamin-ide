@@ -1,9 +1,9 @@
 // Antigravity (agy) under Bridge: agy runs its own tool, prompt, start and stop
 // hooks, which Bridge adapts to the canonical names; the rest are facts Bridge
 // has itself. agy's hook schema has no other callbacks.
-import type { CliHookEvent } from './hook-events'
-import * as c from './hook-cells'
-import { bridge, unavailable, UNIT, type HookCell } from './hook-cells'
+import type { CliHookEvent } from './hook-events.js'
+import * as c from './hook-cells.js'
+import { bridge, unavailable, UNIT, type HookCell } from './hook-cells.js'
 
 const AGY_OUTPUT =
   "agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior"

@@ -77,7 +77,7 @@ export function inventoryFiles(base: string, source: (file: string) => ts.Source
       else if (/\.tsx?$/.test(file) && !/\.(test|spec)\./.test(file)) all.add(file)
     }
   }
-  for (const dir of ['extension/src', 'workspace/src', 'packages/host', 'webview/src', 'browser-client/src']) {
+  for (const dir of ['extension/src', 'workspace/src', 'packages/host', 'webview/src', 'packages/browser-client/src']) {
     includeSources(path.join(base, dir))
   }
   return { shared, all }

@@ -22,11 +22,7 @@ import fs from 'node:fs'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import {
-  BRIDGE_MESSAGE_ID_PREFIX,
-  BRIDGE_PROMPT_ID_PREFIX,
-  lineEngine,
-} from '@kamin/bridge-contracts/engine-accounting'
+import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -144,7 +140,7 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
       ...(turn.role === 'user'
         ? {
             ...(turn.meta ? { isMeta: true } : {}),
-            promptId: `${BRIDGE_PROMPT_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
+            promptId: `${accounting.BRIDGE_PROMPT_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
           }
         : {}),
       uuid: turn.uuid,
@@ -153,7 +149,7 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
         turn.role === 'user'
           ? { role: 'user', content: turn.content }
           : {
-              id: `${BRIDGE_MESSAGE_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
+              id: `${accounting.BRIDGE_MESSAGE_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
               type: 'message',
               role: 'assistant',
               model: ctx.model,
@@ -197,7 +193,7 @@ function factsIn(items: readonly LogItem[]): Facts {
   const facts: Facts = {}
   for (let i = items.length - 1; i >= 0; i--) {
     const e = items[i]!.entry
-    if (isTurnEntry(e) && lineEngine(e) === ENGINE) factsOf(e, facts)
+    if (isTurnEntry(e) && accounting.lineEngine(e) === ENGINE) factsOf(e, facts)
   }
   return facts
 }
