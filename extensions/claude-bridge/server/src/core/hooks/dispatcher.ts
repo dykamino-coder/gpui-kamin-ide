@@ -31,13 +31,9 @@ interface PendingHookExec {
   startedAt: number
 }
 const pendingLocalExecs: Map<string, PendingHookExec> = new Map()
-/** How long a local hook waits for its session's client host before it is
- * given up (never longer than the hook's own timeout). A hook can come before
- * its client for an ordering reason only: a CLI that runs SessionStart while
- * its session is still being attached (a resume, a wake, every session after
- * a server replacement, whose clients reconnect with backoff), or a client
- * reconnecting after a dropped socket. The wait covers a full client
- * reconnect and resume, so such a hook runs, once, on the client's socket. */
+/** How long (capped by the hook's timeout) a local hook waits for its client
+ * host: a full reconnect and resume, so a hook that comes first only by
+ * ordering (resume, wake, server replacement) still runs once on the client. */
 export const LOCAL_HOOK_CLIENT_WAIT_MS = 60_000
 const REATTACH_POLL_MS = 100
 

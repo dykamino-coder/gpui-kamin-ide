@@ -9,13 +9,11 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import type { PtySession, SyncUserData, SyncProjectData } from '../types/pty'
+import type { SyncUserData, SyncProjectData } from '../types/pty'
 import { getAllSessions } from '../pty/session-core'
-import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
-import { engineDriver } from '../pty/engine-drivers'
 import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
-import { getProjectSyncDir, getUserSyncDir, publishedProjects, publishedFileRoot, prepareSyncStorage } from './storage'
+import { getUserSyncDir, publishedProjects, publishedFileRoot, prepareSyncStorage } from './storage'
 
 export { tokenHash }
 export { getProjectSyncDir, getUserSyncDir } from './storage'
@@ -24,9 +22,9 @@ import { readSkillsReloadTelemetry, recordSkillsSnapshot } from './skills-reload
 import { fileMapEqual, readFileMap } from './read-file-map'
 import { writeFileMap } from './write-file-map'
 import { configurationTransaction } from './configuration-transaction'
+import { refreshUserConfigurations } from './refresh-configurations'
 import { SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '@kamin/bridge-contracts/component-limits'
 import { sendToClient } from '../pty/session-io'
-import type { SkillsReloadContext } from './skills-reload-telemetry'
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -202,81 +200,6 @@ function uploadDigest(body: unknown): string {
 /** The skills of an upload that is not written again: present as sent, unchanged. */
 function unchangedSkills(incoming: Record<string, string> | undefined): SkillsSnapshotUpdate {
   return { present: incoming !== undefined, changed: false, count: Object.keys(incoming ?? {}).length }
-}
-
-/** A session whose CLI may already hold the previous skills: a running one,
- *  and one still starting, whose CLI can have read the skills before this
- *  upload (every session restored or resumed before its client's first sync
- *  after a reconnect or a server replacement). The coordinator holds the
- *  reload until the CLI runs and its prompt is ready. */
-function reloadable(session: PtySession): boolean {
-  return session.state === 'running' || session.state === 'starting'
-}
-
-/** Called while the authenticated upload still owns the snapshot lock. */
-function refreshUserConfigurations(
-  tokenHash: string,
-  projectPath: string | undefined,
-  telemetry: SkillsReloadContext | undefined,
-  validation: Awaited<ReturnType<typeof configurationTransaction>>['validation'],
-): void {
-  for (const session of getAllSessions()) {
-    if (session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath)) continue
-    const capability = engineDriver(session.engine ?? 'claude').userConfiguration
-    if (!capability) continue
-    try {
-      // prepare() builds a validated generation. Only repeat a rejected
-      // check, or run a missing check when there is no validated preparation.
-      const verdict = validation(session.engine ?? 'claude', session.cwd)
-      const idle = capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand
-      if (verdict === 'rejected' || (!verdict && !(idle && capability.prepare)))
-        capability.validate?.(tokenHash, session.cwd, {
-          user: getUserSyncDir(tokenHash),
-          project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
-        })
-      if (idle) {
-        const prepared = capability.prepare?.(session)
-        requestMaintenanceSubmission(
-          session,
-          'reload-skills',
-          idle,
-          telemetry,
-          false,
-          () => {
-            try {
-              return (prepared ? prepared.apply() : capability.refresh(session)) !== false
-            } catch (error) {
-              if (session.ws)
-                sendToClient(session.ws, {
-                  type: 'session:error',
-                  error: `Configuration was not applied; retrying at idle: ${String(error)}`,
-                  fatal: false,
-                })
-              throw error
-            }
-          },
-          prepared?.dispose,
-          prepared?.submitted,
-        )
-        if (prepared) prepared.activate()
-        else capability.invalidate?.(session)
-        continue
-      }
-      const changed = capability.refresh(session)
-      if (reloadable(session) && capability.reloadSkillsCommand && (changed || telemetry?.changed))
-        requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, true)
-    } catch (error) {
-      if (capability.retainOnRefreshFailure) {
-        if (reloadable(session) && capability.reloadSkillsCommand && telemetry?.changed)
-          requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, false)
-      } else if (session.ws)
-        sendToClient(session.ws, {
-          type: 'session:error',
-          error: `Configuration rejected; previous snapshot retained: ${String(error)}`,
-          fatal: false,
-        })
-    }
-  }
 }
 
 function reportConfigurationError(tokenHash: string, reason: string, projectPath?: string): void {
