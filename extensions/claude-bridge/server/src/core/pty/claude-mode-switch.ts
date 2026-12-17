@@ -20,7 +20,7 @@ import {
 } from './claude-permissions'
 import { modeChangeIdle } from './permission-modes'
 import { claudeScreenMode } from './claude-mode-indicator'
-import { warnLog } from '../logging'
+import { modeRequiresRestart } from './mode-restart'
 
 export { claudeScreenMode }
 
@@ -58,12 +58,12 @@ export function attachClaudeModeControl(
 function claudeModeInPlace(session: PtySession, mode: string): boolean {
   const facts = capabilitiesOf(session.engine)?.modeSwitchInPlace
   const control = controls.get(session)
-  if (!facts || !control) return false
+  if (!facts || !control) return modeRequiresRestart(session, mode, 'native mode control is unavailable')
   const reachable = facts.always.includes(mode) || (facts.bypassLaunch.includes(mode) && claudeBypassLaunched(session))
-  if (!reachable || !modeChangeIdle(session, true)) return false
+  if (!reachable) return modeRequiresRestart(session, mode, 'mode is outside the running cycle')
+  if (!modeChangeIdle(session, true)) return modeRequiresRestart(session, mode, 'native mode control is not idle')
   // Reachable and idle, yet the screen never named a mode: say why it restarts.
-  if (!control.current)
-    warnLog('Claude mode change restarts the CLI', { session: session.id, target: mode, reason: 'no mode on screen' })
+  if (!control.current) modeRequiresRestart(session, mode, 'no mode on screen')
   return !!control.current
 }
 
@@ -106,13 +106,11 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
     return true
   } catch (error) {
     // The one restart that follows is the fallback; its cause stays in the log.
-    warnLog('Claude mode change restarts the CLI', {
-      session: session.id,
-      target: mode,
-      from,
-      shown: control.current,
-      reason: error instanceof Error ? error.message : String(error),
-    })
+    modeRequiresRestart(
+      session,
+      mode,
+      `${from ?? 'unknown'} -> ${control.current ?? 'unknown'}: ${error instanceof Error ? error.message : String(error)}`,
+    )
     return false
   } finally {
     switching.delete(session)

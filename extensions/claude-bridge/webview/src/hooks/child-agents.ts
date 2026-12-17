@@ -1,13 +1,14 @@
 import { tabAgentTrees, type AgentTreeState, type SubagentTileState } from '../signals/agents'
 import type { ChildAgentRecord } from '../signals/agent-tree-types'
 import { agentOfTranscript, createAgentTree, parseAgentEntriesInto, scheduleCleanup, touchAgentAlive } from './useAgentTree'
+import { childJournalModel } from '../../../packages/agent-journal/model'
 
 type Row = { type?: string; message?: { model?: unknown; content?: unknown; [key: string]: unknown }; [key: string]: unknown }
 type Block = { type?: string; name?: string; id?: string; tool_use_id?: string; text?: string }
 
 /** A child agent's own transcript names the model it runs and the agents it
- *  spawns. Every engine writes both the same way (an assistant `message.model`
- *  and an `Agent` tool call), so the tree adopts them here: each spawn becomes
+ *  spawns. Journal model metadata and `Agent` tool calls let the tree adopt
+ *  them here: each spawn becomes
  *  a child of the agent whose transcript holds it, at any depth. Nothing else
  *  in a child's transcript (its messages to the lead, its other tools) touches
  *  the tree. Returns true when the tree changed. */
@@ -15,8 +16,8 @@ export function adoptChildTranscript(tree: AgentTreeState, child: { name: string
   const parent = agentOfTranscript(tree, child.name, child.fileId, child.call)
   let changed = false
   for (let i = entries.length - 1; i >= 0 && parent; i--) {
-    const model = entries[i]?.type === 'assistant' ? entries[i]!.message?.model : undefined
-    if (typeof model !== 'string' || !model) continue
+    const model = childJournalModel(entries[i])
+    if (!model) continue
     if (parent.model !== model) { parent.model = model; changed = true }
     break
   }
