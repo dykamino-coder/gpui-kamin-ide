@@ -86,6 +86,7 @@ vi.mock('./session-ws-live', () => ({ attachLiveSession: h.attach }))
 vi.mock('./session-ws-agent', () => ({ sendAgentPreferences: vi.fn() }))
 vi.mock('../hooks/bridge-emitter', () => ({ emitBridgeEvent: vi.fn() }))
 const { handleSessionResume } = await import('./session-ws-resume-handlers')
+const { sleepingChat, wakeConversationSession } = await import('./session-wake')
 const logical = '00000000-0000-4000-8000-000000000011'
 const native = '00000000-0000-4000-8000-000000000012'
 const socket = { readyState: 1, send: vi.fn() } as any
@@ -226,4 +227,51 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
       expect(h.attach).toHaveBeenCalledTimes(2)
     })
   }
+}
+
+for (const engine of ['claude', 'codex', 'antigravity'] as const) {
+  it(`${engine}: a wake racing a cold reconnect shares its process`, async () => {
+    saveConversation(engine)
+    const launch = h.launch.getMockImplementation()!
+    let enter!: () => void, release!: () => void
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve
+    })
+    const released = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    h.launch.mockImplementationOnce(async (input: EngineLaunch) => {
+      enter()
+      await released
+      return launch(input)
+    })
+    const first = core.createSession(socket, 'tester', 'tok', { engine, resumeConversationId: logical })
+    await entered
+    const old = sleepingChat({
+      id: 'sleeping',
+      tokenId: 'tok',
+      engine,
+      settingsDir: h.root,
+      cliConversationId: native,
+      conversation: JSON.parse(fs.readFileSync(path.join(h.root, 'conversation.json'), 'utf8')),
+      launchConfig: { engine, resumeConversationId: logical },
+    } as PtySession)
+    const waking = wakeConversationSession(socket, 'tester', old, 100, 30)
+    release()
+    const [owner, result] = await Promise.all([first, waking])
+    expect(result).toEqual({ session: owner, reused: true })
+    expect(core.sessions.size).toBe(1)
+    expect(h.launch).toHaveBeenCalledTimes(1)
+    expect(children).toHaveLength(1)
+    expect(children[0]!.exitCode).toBeNull()
+  })
+  it(`${engine}: a wake finds a logical owner before its native id is known`, async () => {
+    saveConversation(engine)
+    const owner = await core.createSession(socket, 'tester', 'tok', { engine, resumeConversationId: logical })
+    const old = sleepingChat({ ...owner, cliConversationId: null })
+    const result = await wakeConversationSession(socket, 'tester', old, 100, 30)
+    expect(result).toEqual({ session: owner, reused: true })
+    expect(h.launch).toHaveBeenCalledTimes(1)
+    expect(children).toHaveLength(1)
+  })
 }
