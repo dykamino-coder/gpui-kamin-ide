@@ -40,7 +40,8 @@ export async function advanceInput($, delivery, state) {
     // Unlike OSC negotiation, fill consults the CLI's actual dialog store.
     // Empty insert asks for readiness without replacing the user's draft.
     if (job.phase === 'ready') {
-      if (!ready) {
+      const canSteer = job.command.kind === 'steer' && input.isFilled && input.refusal !== 'dialog'
+      if (!ready && !canSteer) {
         if (input.refusal !== 'dialog' && state.turnId === null) {
           job.since ??= now
           if (now - job.since >= 30_000) finish(true)
@@ -59,16 +60,18 @@ export async function advanceInput($, delivery, state) {
         return // Known user/turn wait has no lost-signal timeout.
       }
       job.since = undefined
-      state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
+      if (job.command.kind !== 'steer') state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
       if (job.command.kind === 'arm') finish()
       else {
         // Turn-start may take time; heartbeat/abort must keep working meanwhile.
         delivery.jobs.delete(id)
         remember(delivery, id)
-        void $.prompt.submit({ text: job.command.text, asUser: true }).then(
-          (result) => state.acks.push({ id, ...(result.drop !== undefined ? { rejected: true } : {}) }),
-          () => state.acks.push({ id, rejected: true }),
-        )
+        void $.prompt
+          .submit({ text: job.command.text, asUser: true, ...(job.command.kind === 'steer' ? { wait: false } : {}) })
+          .then(
+            (result) => state.acks.push({ id, ...(result.drop !== undefined ? { rejected: true } : {}) }),
+            () => state.acks.push({ id, rejected: true }),
+          )
       }
     }
   } finally {

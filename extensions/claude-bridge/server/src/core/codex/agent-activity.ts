@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { CodexTranscriptProjector, CodexTranscriptEntry } from './transcript'
 
 type Notice = Extract<AgentEvent, { kind: 'notice' }>

@@ -1,4 +1,4 @@
-import { agentReceipt, agentNotices, isAgentTerminal } from '../../shared/agent-receipt'
+import { agentReceipt, agentNotices, isAgentTerminal } from '@kamin/bridge-contracts/agent-receipt'
 import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from '@kamin/bridge-contracts/jsonl-types'
 
 // A bounded lifecycle projection for the Agents panel. No prompt, output,

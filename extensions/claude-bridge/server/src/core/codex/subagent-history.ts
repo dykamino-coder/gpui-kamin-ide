@@ -5,7 +5,7 @@
 // (a run before Bridge followed subagents, a transcript lost with its server)
 // are read from codex and written there as finished agents. Reading never
 // resumes a subagent: no thread/resume, no turn.
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { CodexHost } from './codex-host'
 import { CodexEventNormalizer } from './normalize'
 import type { CodexSubagentTranscripts } from './subagent-transcripts'

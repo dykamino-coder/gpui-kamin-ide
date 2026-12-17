@@ -10,6 +10,7 @@ import type { ElicitationPermission, ElicitationResult } from '../types/elicitat
 import { sendToClient } from './session-io'
 import { eventBus } from '../events/bus'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { inputActivity } from './input-activity'
 
 export interface ChatQuestion {
   toolName: string
@@ -39,6 +40,7 @@ export function askInChat(
   return new Promise<ElicitationResult>((resolve, reject) => {
     const cleanup = () => {
       session.pendingElicitations.delete(requestId)
+      inputActivity(session)
       signal.removeEventListener('abort', abort)
       // An answer from the chat settled its card already; any other end
       // (aborted, answered elsewhere) withdraws it there.
@@ -65,6 +67,7 @@ export function askInChat(
       },
     })
     signal.addEventListener('abort', abort, { once: true })
+    inputActivity(session)
     sendToClient(session.ws, { type: 'elicitation:request', requestId, ...question })
     eventBus.emit('elicitation:pending', { sessionId: session.id, requestId, message: question.message })
     if (notice) void runObservedLifecycle(session, { event: 'Notification', ...notice })

@@ -13,7 +13,7 @@
 // Images stay image blocks; each driver writes them in its own form.
 
 import { createHash } from 'node:crypto'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'

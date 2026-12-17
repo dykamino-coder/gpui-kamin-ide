@@ -11,12 +11,19 @@ function fixture() {
     inputEvents: [] as any[],
     inputObservations: [] as any[],
   }
+  // Claude 2.1.336 drains only entersTurn prompts at an in-turn step.
+  // Native prompt.submit sets entersTurn only for wait:false.
+  const currentTurn: string[] = [],
+    nextTurn: string[] = []
   const delivery = createInputDelivery()
   const sdk = {
     clock: { now: async () => now },
     prompt: {
       fill: vi.fn(async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true })),
-      submit: vi.fn(async () => ({})),
+      submit: vi.fn(async (prompt: { text: string; wait?: boolean }) => {
+        ;(state.turnId && prompt.wait !== false ? nextTurn : currentTurn).push(prompt.text)
+        return {}
+      }),
     },
     command: {
       run: vi.fn(async () => {
@@ -26,6 +33,8 @@ function fixture() {
   }
   return {
     state,
+    currentTurn,
+    nextTurn,
     delivery,
     sdk,
     step: () => advanceInput(sdk, delivery, state),
@@ -39,6 +48,36 @@ function fixture() {
 }
 
 describe('input ownership and fresh readiness', () => {
+  it('steers during the same running turn once without reporting idle or aborting', async () => {
+    const f = fixture()
+    f.state.turnId = 'ongoing'
+    const command = { id: 9, kind: 'steer', text: 'Include the checksum' }
+    enqueueInput(f.delivery, command)
+    await f.step()
+    enqueueInput(f.delivery, command)
+    await f.step()
+    expect(f.currentTurn).toEqual([command.text])
+    expect(f.nextTurn).toEqual([])
+    expect(f.sdk.prompt.submit).toHaveBeenCalledExactlyOnceWith({ text: command.text, asUser: true, wait: false })
+    expect(f.state.turnId).toBe('ongoing')
+    expect(f.state.acks).toEqual([{ id: 9 }])
+    expect(f.state.inputEvents.some((event) => event.state === 'ready')).toBe(false)
+    expect(f.state.inputObservations).toEqual([{ sequence: 1, state: 'turn' }])
+  })
+
+  it('does not steer through a permission dialog', async () => {
+    const f = fixture()
+    f.state.turnId = 'ongoing'
+    f.dialog(true)
+    enqueueInput(f.delivery, { id: 9, kind: 'steer', text: 'Include the checksum' })
+    await f.step()
+    expect(f.sdk.prompt.submit).not.toHaveBeenCalled()
+    f.dialog(false)
+    await f.step()
+    expect(f.sdk.prompt.submit).toHaveBeenCalledOnce()
+    expect(f.state.inputEvents.some((event) => event.state === 'ready')).toBe(false)
+  })
+
   it.each(['submit', 'arm'])('never closes an unrelated dialog before %s', async (kind) => {
     const f = fixture()
     f.dialog(true)

@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { handleLocalHookResponse } from '../hooks/dispatcher'
 import { clearHookNotices } from '../hooks/hook-notices'
 import { clearSession, listSession, registerSessionHooks } from '../hooks/registry'

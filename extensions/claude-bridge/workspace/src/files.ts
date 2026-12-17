@@ -3,7 +3,7 @@ import { FILE_INVOKES, filePath, invokeFile } from './file-operations.js'
 import { FILE_SENDS } from './file-watches.js'
 import { FileViews } from './file-views.js'
 import type { ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
-import { readFilePanelState } from '../../webview/shared/file-panel-state.js'
+import { readFilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 
 export interface WorkspaceFilesOptions {
   root?: string

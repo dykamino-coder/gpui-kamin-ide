@@ -81,6 +81,43 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it('admits the native steering key during a busy turn while ordinary prompt admission is blocked', () => {
+    const f = fakePty()
+    const control = new SessionCliControl(f.session, undefined, undefined, {
+      promptWait: () => 'Waiting for the current turn',
+      steering: { key: '\x1bm', wait: () => undefined },
+    })
+    const delivered = vi.fn()
+    submitCoordinatedText(f.session, 'same turn clarification', delivered, undefined, undefined, '\x1bm')
+    finishSubmission(f, 'same turn clarification')
+    expect(f.pastes()).toEqual(['\x1b[200~same turn clarification\x1b[201~'])
+    expect(f.writes).toContain('\x1bm')
+    expect(f.writes).not.toContain('\x03')
+    expect(delivered).toHaveBeenCalledExactlyOnceWith(true)
+    control.close()
+  })
+  it.each(['ordinary', 'blocked', 'unavailable'] as const)('keeps %s input out of the busy composer', (kind) => {
+    const f = fakePty()
+    const control = new SessionCliControl(f.session, undefined, undefined, {
+      promptWait: () => 'Waiting for the current turn',
+      steering: { key: '\x1bm', wait: () => (kind === 'unavailable' ? 'Native input unavailable' : undefined) },
+    })
+    if (kind === 'blocked') control.nativeStatus('blocked')
+    const delivered = vi.fn()
+    submitCoordinatedText(
+      f.session,
+      'must not send',
+      delivered,
+      undefined,
+      undefined,
+      kind === 'ordinary' ? undefined : '\x1bm',
+    )
+    finishSubmission(f, 'must not send')
+    expect(f.pastes()).toEqual([])
+    expect(f.writes).not.toContain('\x1bm')
+    expect(delivered).not.toHaveBeenCalledWith(true)
+    control.close()
+  })
   it.each(['rewind', 'model', 'permissions'])(
     'owns the admitted composer before its recorded clear redraw following native %s',
     async () => {

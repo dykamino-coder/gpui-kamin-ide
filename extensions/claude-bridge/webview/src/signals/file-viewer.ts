@@ -1,6 +1,6 @@
 import { storage } from '@bridge/storage'
 import { batch, signal, computed, effect } from '@preact/signals'
-import type { FilePanelSelection as SelectionInfo, FilePanelTab } from '../../shared/file-panel-state'
+import type { FilePanelSelection as SelectionInfo, FilePanelTab } from '@kamin/bridge-contracts/file-panel-state'
 import { removeTabValue } from './tab-value'
 import { activeTabId, tabs } from './tabs'
 

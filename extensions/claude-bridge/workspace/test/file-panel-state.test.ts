@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { readFilePanelState, type FilePanelState } from '../../webview/shared/file-panel-state.js'
+import { readFilePanelState, type FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 import { fileFixture } from './file-fixture.js'
 
 function panel(root = resolve('/workspace')): FilePanelState {

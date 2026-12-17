@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws'
 import { partsOf } from '@kamin/bridge-contracts/message-parts'
-import { MAX_BUFFER, MAX_FRAME } from '../../browser-client/src/socket-limits.js'
+import { MAX_BUFFER, MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 export async function postFrame(socket: WebSocket, frame: HostFrame): Promise<boolean> {

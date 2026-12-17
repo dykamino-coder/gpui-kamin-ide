@@ -67,8 +67,16 @@ it('serves a 1.0.179/1.0.180 client, which states no format, in the format it re
   )
   expect(read.sessionId).toBe(sessionId)
   const receipts = client.frames.filter((f) => f.type === 'session:submission')
+  expect(receipts.some((frame) => Array.isArray(frame.actions))).toBe(true)
   for (const frame of receipts) {
-    for (const key of Object.keys(frame)) expect(legacyReceiptKeys).toContain(key)
+    // These clients ignore extra optional keys; keep their frozen fields/states unchanged.
+    const { actions, ...legacyFrame } = frame
+    for (const key of Object.keys(legacyFrame)) expect(legacyReceiptKeys).toContain(key)
+    if (actions !== undefined) {
+      expect(Array.isArray(actions)).toBe(true)
+      for (const action of actions)
+        expect(['cancel', 'push', 'interrupt', 'steer', 'close-dialog', 'dismiss']).toContain(action)
+    }
     if (frame.state !== undefined) expect(legacyStates).toContain(frame.state)
   }
   expect(closed()).toBeNull()

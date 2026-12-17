@@ -4,7 +4,7 @@
 // registered engine without a driver does not compile.
 // ============================================================================
 
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { claudeDriver } from './claude-launch'
 import { codexDriver } from './codex-launch'
 import { antigravityDriver } from './antigravity-launch'

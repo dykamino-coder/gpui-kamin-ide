@@ -68,20 +68,12 @@ pub fn quick_pick(
         );
     }
 
-    let panel_w = 640.0_f32.min(vw - 32.0);
     let mut boxx = picker_frame::panel(Style::Modal, p)
         .id("quick-pick")
         .occlude()
-        .absolute()
-        .top(px(84.0))
-        .left(px(((vw - panel_w) / 2.0).max(16.0)))
-        .w(px(panel_w))
-        // Высота по содержимому, потолок `min(100vh − 84, 60vh)`
-        // (`--layout-palette-max-height`). Оригинальный `.overlay` без
-        // `align-items` растягивал панель до потолка, и пик из трёх пунктов
-        // оставлял под ними пустую панель в 60 % окна; владелец признал это
-        // дефектом, поэтому здесь сознательно как в VS Code.
-        .max_h(px((0.6_f32 * vh).min(vh - 84.0)));
+        .map(|panel| {
+            picker_frame::placement([vw, vh], 640.0, 0.6 * vh, 84.0).apply(panel, [0.0; 2])
+        });
     if let Some(t) = &st.title {
         boxx = boxx.child(
             div()

@@ -3,7 +3,7 @@
 // Usage: node scripts/ci/bridge-app-imports.mjs [--base <rev>] [--update] [--report] [--root <dir>]
 //
 // The applications are the packages under extensions/claude-bridge (server,
-// extension, webview, workspace, browser-client). Shared modules live in
+// extension, webview, workspace). Shared modules live in
 // extensions/claude-bridge/packages: any application may import them, and they
 // import no application file (a FORBIDDEN line, never a baseline entry). The
 // workspace imports no file of the extension, tests included (FORBIDDEN too). A

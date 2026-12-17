@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { NavigationDraft } from '@kamin/bridge-submissions/navigation'
 import type { AttachmentReader } from '../conversation/media'
 import { imageMime } from '../conversation/media'

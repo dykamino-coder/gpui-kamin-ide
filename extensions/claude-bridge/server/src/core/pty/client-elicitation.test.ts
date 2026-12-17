@@ -17,7 +17,12 @@ import {
 vi.mock('../logging', () => ({ warnLog: vi.fn(), debugLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
 vi.mock('./mcp-elicitation', () => ({ elicitInChat: vi.fn() }))
 
-import { handleClientWsMessage, SESSION_PROTOCOLS } from './client-elicitation'
+import {
+  dropClientElicitations,
+  handleClientWsMessage,
+  resendClientElicitationAnswers,
+  SESSION_PROTOCOLS,
+} from './client-elicitation'
 import { warnLog } from '../logging'
 
 function socket() {
@@ -41,6 +46,8 @@ function deferred() {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+/** A question from a client that keeps waiting across a reconnect. */
+const KEPT = { ...FORM_REQUEST, reconnect: true }
 
 afterEach(() => vi.clearAllMocks())
 
@@ -111,7 +118,7 @@ describe('relayed question', () => {
     expect(frames).toEqual([{ type: 'client-elicitation:answer', v: 1, id: FORM_REQUEST.id, action: 'cancel' }])
   })
 
-  it('a closed socket withdraws every open question; a late answer is not sent as accept', async () => {
+  it("an older client's question is withdrawn with its socket; a late answer is not sent as accept", async () => {
     const { ws, frames, close } = socket()
     const pending = deferred()
     let signal: AbortSignal | undefined
@@ -122,6 +129,51 @@ describe('relayed question', () => {
     pending.resolve({ action: 'accept', content: { city: 'late' } })
     await tick()
     expect(frames).toEqual([{ type: 'client-elicitation:answer', v: 1, id: FORM_REQUEST.id, action: 'cancel' }])
+  })
+
+  it('a closed socket keeps the question for a reconnect of the same session, which gets the answer', async () => {
+    const first = socket()
+    const session = sessionOn(first.ws)
+    const pending = deferred()
+    let signal: AbortSignal | undefined
+    const ask = vi.fn((_s: PtySession, _r: unknown, given: AbortSignal) => ((signal = given), pending.promise))
+    handleClientWsMessage(first.ws, KEPT, session, ask)
+    ;(first.ws as { readyState: number }).readyState = 3
+    first.close()
+    expect(signal?.aborted).toBe(false)
+    pending.resolve({ action: 'accept', content: { city: 'Oslo' } })
+    await tick()
+    expect(first.frames).toEqual([])
+    const second = socket()
+    session.ws = second.ws
+    resendClientElicitationAnswers(session)
+    resendClientElicitationAnswers(session)
+    expect(second.frames).toEqual([ACCEPT])
+  })
+
+  it('a cancel from the reconnected client and the end of the session withdraw the question', async () => {
+    const first = socket()
+    const session = sessionOn(first.ws)
+    const signals: AbortSignal[] = []
+    const ask = vi.fn((_s: PtySession, _r: unknown, given: AbortSignal) => {
+      signals.push(given)
+      return new Promise<McpElicitationAnswer>((resolve) =>
+        given.addEventListener('abort', () => resolve({ action: 'cancel' })),
+      )
+    })
+    handleClientWsMessage(first.ws, KEPT, session, ask)
+    handleClientWsMessage(first.ws, { ...KEPT, id: 'second' }, session, ask)
+    first.close()
+    const second = socket()
+    session.ws = second.ws
+    handleClientWsMessage(second.ws, CANCEL, session, ask)
+    expect(signals[0]?.aborted).toBe(true)
+    await tick()
+    expect(second.frames).toEqual([{ type: 'client-elicitation:answer', v: 1, id: FORM_REQUEST.id, action: 'cancel' }])
+    dropClientElicitations(session.id)
+    expect(signals[1]?.aborted).toBe(true)
+    await tick()
+    expect(second.frames).toHaveLength(1)
   })
 
   it('without a live session on this socket the question is answered cancel and asks nothing', async () => {

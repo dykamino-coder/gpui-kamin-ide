@@ -22,6 +22,7 @@ import { mcpServers } from '../signals/customize'
 import { pickedEffortByTab, tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { applyEditorSelection, seedEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
+import { failedToolNotice } from '@kamin/bridge-submissions'
 import { beginQuestionSnapshot, endQuestionSnapshot, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
 const QUESTION_KINDS: Record<string, WidgetType> = {
@@ -717,15 +718,9 @@ export function useBridgeListeners(
       }
     })
 
-    const unsubMcpActivity = bridge.onMcpActivity((tabId: string, call) => {
+    const unsubMcpActivity = bridge.onMcpActivity((_tabId: string, call) => {
       if (call.status !== 'failed' && call.status !== 'denied') return
-      const result = call.result as { content?: Array<{ text?: string }> } | string | undefined
-      const reason = typeof result === 'string'
-        ? result
-        : result?.content?.map(part => part.text).filter(Boolean).join('\n')
-      const source = tabs.value.find(tab => tab.id === tabId)
-      showToast({ type: 'error', title: `${call.toolName} — ${source?.sessionTitle || source?.label || 'Closed session'} [${tabId}]`,
-        message: reason || 'Tool execution failed', duration: 0 })
+      showToast({ type: 'error', ...failedToolNotice(call), duration: 0 })
     })
 
     // MCP servers

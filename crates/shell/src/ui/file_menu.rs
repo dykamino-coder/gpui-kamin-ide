@@ -8,7 +8,8 @@ use crate::events::EdEvent;
 use crate::events::ShellEvent;
 pub use crate::ui::fmenu::model::{ContribMenuItem, FileMenu};
 
-use crate::ui::fmenu::items::{FA_OPEN_IN, MARGIN, MENU_W, divider, icon_slot};
+use crate::ui::fmenu::items::{FA_OPEN_IN, MENU_W, divider, icon_slot};
+use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 
@@ -16,7 +17,6 @@ use gpui::{AnyElement, div, px};
 const CASCADE_CLOSE_DELAY_MS: u64 = 250;
 /// Поколение каскада: bump отменяет отложенное закрытие (см. close_sub).
 static CASCADE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-use gpui_component::scroll::ScrollableElement as _;
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
@@ -35,41 +35,21 @@ pub fn file_menu(
     viewport_h: f32,
     p: &Palette,
 ) -> AnyElement {
-    // Измеренная коробка прошлого кадра; до первого замера — оценка
-    let [_, _, meas_w, meas_h] =
-        crate::probe::registry::bounds_of("file-menu").unwrap_or([0.0, 0.0, MENU_W, 0.0]);
-    // `visibility: hidden` до первого замера (`FileContextMenu.tsx:137`):
-    // иначе первый кадр рисуется по ОЦЕНКЕ и меню видимо «прыгает»
-    let measured = meas_w > 1.0 && meas_h > 1.0;
-    let menu_w = meas_w.max(MENU_W);
-    let est_h = if meas_h > 1.0 {
-        meas_h
-    } else if menu.is_dir {
-        380.0
-    } else {
-        330.0
-    };
-    // `probe_area` меряет content-box; внешняя коробка шире на паддинги 4×2
-    // и рамки 1×2 — по ней и клампим (меню свисало на 10 px)
-    // `probe_area` меряет PADDING-box: паддинги 4×2 УЖЕ внутри, снаружи
-    // остаются только рамки 1×2 (двойной учёт уводил меню на
-    // 5.2 px влево и на 9 px раньше переворачивал вверх)
+    // Размер по содержимому, а не уже ограниченной коробке прошлого кадра.
+    let menu_w = MENU_W;
     let outer_w = menu_w + 2.0;
-    let outer_h = est_h + 2.0;
-    // `clampToViewport(side: "bottom")` с НУЛЕВЫМ якорем в курсоре
-    // (`clamp-popup.ts:99-101`): по горизонтали меню центрируется на курсоре,
-    // по вертикали — переворачивается вверх, если снизу не влезает, а сверху
-    // влезает (было «левый край на курсоре» + съезд, Δ 94 и 106 px)
-    let x =
-        crate::ui::popover::placement::axis(menu.x - outer_w / 2.0, outer_w, viewport_w, MARGIN);
+    let outer_h = if menu.is_dir { 380.0 } else { 330.0 } + contributed.len() as f32 * 34.0;
+    let frame = fit(
+        [menu.x, menu.y, 0.0, 0.0],
+        [outer_w, outer_h],
+        [viewport_w, viewport_h],
+        Side::Below,
+        0.0,
+    );
+    let [x, y] = frame.origin;
     // `clampToViewport` для side bottom клампит ТОЛЬКО поперечную ось:
     // при нехватке места снизу меню ПЕРЕВОРАЧИВАЕТСЯ, иначе top остаётся на
     // курсоре, а хвост уходит в собственный скролл
-    let y = if menu.y + outer_h > viewport_h - MARGIN && menu.y - outer_h >= MARGIN {
-        menu.y - outer_h
-    } else {
-        menu.y.max(MARGIN)
-    };
     let path = menu.path.clone();
     let is_dir = menu.is_dir;
     // Каталог-цель вставки: сама папка ИЛИ родитель файла
@@ -85,21 +65,11 @@ pub fn file_menu(
     let mut col = div()
         .id("file-menu")
         .occlude()
-        // До первого замера коробка невидима, но место занимает — ровно
-        // `visibility: hidden` оригинала
-        .when(!measured, |d| d.invisible())
-        // Замер собственной коробки для анкора СЛЕДУЮЩЕГО кадра
-        .child(crate::probe::registry::probe_area("file-menu"))
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .min_w(px(MENU_W))
+        .map(|d| frame.apply(d, [0.0; 2]))
+        .debug_selector(|| "file-menu-root".into())
         // `.menu { max-height: calc(100vh - 16px) }`
-        .max_h(px((viewport_h - 16.0).max(80.0)))
         // `.menu { max-width: calc(100vw - 16px); overflow-y: auto }` —
         // переполнение скроллится, а не обрезается
-        .max_w(px((viewport_w - 16.0).max(MENU_W)))
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -116,6 +86,7 @@ pub fn file_menu(
         let tx_open = tx.clone();
         let mut row = div()
             .id("fm-openin")
+            .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(m::SPACE_2))
@@ -175,6 +146,7 @@ pub fn file_menu(
     // Остальные пункты живут в своей группе: ховер по ней закрывает каскад
     let mut rest = div()
         .id("file-menu-rest")
+        .flex_shrink_0()
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -187,11 +159,7 @@ pub fn file_menu(
     rest = crate::ui::fmenu::sections::builtin_items(rest, p, tx, &path, is_dir, paste_dir, menu);
     rest = crate::ui::fmenu::sections::contributed_items(rest, p, tx, &path, is_dir, contributed);
 
-    // `overflow-y: auto` (`FileContextMenu.module.css:19`) с ВИДИМЫМ
-    // ползунком — на КОЛОНКЕ ПУНКТОВ. Оборачивать саму коробку меню нельзя:
-    // `Scrollable` тянет обёртку на всю доступную ширину, и меню растягивалось
-    // на весь экран (баг найден юзером)
-    col = col.child(rest.overflow_y_scrollbar());
+    col = col.child(rest);
 
     // ── Каскад «Open In»: отдельный бокс справа от меню; влево при нехватке
     let mut layer = div().absolute().top_0().left_0().size_full().child(col);

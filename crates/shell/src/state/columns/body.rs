@@ -20,7 +20,7 @@ impl RootView {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn body_row(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
         p: &'static Palette,
         main_wrap: AnyElement,
@@ -186,7 +186,18 @@ impl RootView {
                     ))
                 },
             )
-            .map(|body| self.with_customize_area(body, p, log_filter_focused, design_input_focused))
+            .map(|body| {
+                self.with_customize_area(
+                    body,
+                    p,
+                    log_filter_focused,
+                    design_input_focused,
+                    [
+                        window.viewport_size().width.into(),
+                        window.viewport_size().height.into(),
+                    ],
+                )
+            })
             .when(!self.cz.customize_open, {
                 // Panels follow the layout toggles (Layout panels popover);
                 // welcome lives inside the main card (chat without a session)

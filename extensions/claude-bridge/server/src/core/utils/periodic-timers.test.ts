@@ -13,7 +13,6 @@ const PROCESS_WIDE: Record<string, string> = {
   '../../packages/runtime/registered-timers.ts': 'the attributed native timer factory',
   'core/utils/periodic-timers.ts': 'the shared interval of each kind',
   'core/dashboard/background-jobs.ts': 'account, health and usage refresh for the whole server',
-  'core/dashboard/system-stats.ts': 'one machine sampler',
   'core/pty/history-lock.ts': 'lives only while one history rewrite holds the lock',
   'core/stats/database/maintenance.ts': 'one database maintenance tick',
   'core/stats/database/write-lock.ts': 'one writer queue watch',
