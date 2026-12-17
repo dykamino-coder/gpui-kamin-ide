@@ -29,10 +29,11 @@ export function untilReady(
 
 /** The answer to the message `id`: the last committed assistant reply of the
  *  turn that took it: replies after the engine read the message, until no turn
- *  runs. A message returned before that fails with `returned`. */
+ *  runs. A message returned before that fails with `returned`. `send` sends the
+ *  message: called once the wait listens, never for a wait that ended first. */
 export function untilAnswer(
   id: string,
-  events: { onReceipt(listener: (update: SubmissionUpdate) => void): Unsubscribe; replies: SessionReplies },
+  events: { onReceipt(listener: (update: SubmissionUpdate) => void): Unsubscribe; replies: SessionReplies; send(): void },
   life: Lifetime,
   options: WaitOptions,
 ): Promise<AssistantReply> {
@@ -60,6 +61,7 @@ export function untilAnswer(
       finish()
     })
     const offTurn = events.replies.onTurn(finish)
+    events.send()
     return () => {
       offReceipt()
       offReply()

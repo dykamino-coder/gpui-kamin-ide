@@ -97,12 +97,13 @@ export class BridgeSession extends SessionEvents {
   /** Send one message and wait for its answer: the engine's last committed
    *  reply of the turn that took it. Rejects with a SessionError: `returned`
    *  (the message came back unsent), `timeout` (10 min by default),
-   *  `aborted` or `closed`. */
+   *  `aborted` or `closed`. The message goes only for a live wait: an
+   *  aborted signal or a closed session sends nothing. Aborting after it went
+   *  stops only the wait; the engine still answers it (escape() stops the turn). */
   ask(text: string, options: WaitOptions & { id?: string } = {}): Promise<AssistantReply> {
     const id = options.id ?? newId()
-    const answer = untilAnswer(id, { onReceipt: this.onReceipt.bind(this), replies: this.replies }, this.life, options)
-    this.submit(text, { id })
-    return answer
+    const send = () => void this.submit(text, { id })
+    return untilAnswer(id, { onReceipt: this.onReceipt.bind(this), replies: this.replies, send }, this.life, options)
   }
 
   /** Send one message. Returns its id, or null when it was returned at once:
