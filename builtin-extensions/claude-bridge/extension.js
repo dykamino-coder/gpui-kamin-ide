@@ -48679,6 +48679,10 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
   }
 }
 
+// src/bridge-host.ts
+var import_node_crypto26 = require("node:crypto");
+init_host_compat();
+
 // ../packages/host/main/mcp/startup.ts
 function mcpStartup(initialize) {
   let started2 = false;
@@ -48713,11 +48717,10 @@ function mcpStartup(initialize) {
   };
 }
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 var vscode5 = __toESM(require("vscode"), 1);
 var import_node_path60 = __toESM(require("node:path"), 1);
 var import_node_console = require("node:console");
-var import_node_crypto26 = require("node:crypto");
 
 // ../packages/host/resync-tracker.ts
 var ResyncTracker = class {
@@ -49061,7 +49064,7 @@ var DeferredReplies = class {
   }
 };
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 init_human_interaction();
 
 // ../packages/client/session/question-ledger.ts
@@ -49163,7 +49166,7 @@ function questionKey(channel, tabId, requestId) {
   return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
 }
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 init_host_compat();
 
 // ../packages/host/main/tab-manager.ts
@@ -62169,7 +62172,7 @@ function projectForChat(rows) {
   return copy ?? rows;
 }
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 init_bridge_state();
 
 // ../packages/host/main/ipc/skills-agents.ts
@@ -65679,7 +65682,7 @@ function registerMonitorsIPC() {
   });
 }
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 init_plugin_monitors();
 init_plugin_lsp();
 init_ui_tools();
@@ -68796,7 +68799,7 @@ var McpServerManager = class _McpServerManager {
   }
 };
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 init_executor();
 init_host_compat();
 init_emit_bridge_event();
@@ -69610,7 +69613,7 @@ var InvokeDiagnostics = class {
   }
 };
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 init_bridge_state();
 
 // ../packages/contracts/message-parts.ts
@@ -69633,7 +69636,7 @@ function partsOf(json, partChars = PART_CHARS) {
   return parts;
 }
 
-// src/bridge-host.ts
+// ../packages/host/bridge-host.ts
 var ACK_WAIT_MS = 9e3;
 var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
@@ -69654,7 +69657,6 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
-var REPLAYABLE_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "workspace:draft:update"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
   // customize sections). Events fan out to all — except the per-session heavy
@@ -69747,70 +69749,20 @@ var BridgeHost = class {
   sink;
   event;
   tabManager;
-  // Commands registered in index.ts target only the active tab.
-  activeTarget(expectedTabId) {
-    const id = this.tabManager.getActiveTabId();
-    return expectedTabId === void 0 || expectedTabId === id ? id : null;
-  }
-  activeConn(expectedTabId) {
-    const id = this.activeTarget(expectedTabId);
-    return id ? { id, conn: this.tabManager.getConnection(id) } : null;
-  }
-  cmdSendMessage(text4, expectedTabId) {
-    const a = this.activeConn(expectedTabId);
-    if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.tabManager.submitText(a.id, text4, (0, import_node_crypto26.randomUUID)());
-  }
-  cmdRegenerateTitle(tabId) {
+  /** Ask the chat for a new title; false when it cannot take a message now. */
+  regenerateTitle(tabId) {
     if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false;
     return this.tabManager.submitText(tabId, "/rename");
   }
-  cmdChangeModel(model, engine, expectedTabId) {
-    const a = this.activeConn(expectedTabId);
-    if (!a?.conn || !isModelSelection(model, engine)) return false;
-    this.tabManager.changeModel(a.id, model, engine);
-    return true;
-  }
-  cmdChangeEffort(effort, expectedTabId) {
-    const a = this.activeConn(expectedTabId);
-    if (!a?.conn) return false;
-    return this.tabManager.changeEffort(a.id, effort);
-  }
-  cmdInterrupt(expectedTabId) {
-    const a = this.activeConn(expectedTabId);
-    if (!a?.conn) return false;
-    this.tabManager.interruptSession(a.id);
-    return true;
-  }
-  cmdGetSessionInfo() {
-    const a = this.activeConn();
-    if (!a?.conn) return null;
-    const { status, resumeNotFound } = a.conn.getExtendedState();
-    return {
-      tabId: a.id,
-      status,
-      resumeNotFound: resumeNotFound === true && status === "error",
-      model: a.conn.getLastModel(),
-      effort: a.conn.lastEffort,
-      engine: a.conn.getEngine()
-    };
-  }
-  cmdSetPermissionMode(mode, expectedTabId) {
-    const a = this.activeConn(expectedTabId);
-    return a?.conn?.selectPermissionMode(mode) ?? false;
-  }
-  cmdCloseSession(expectedTabId) {
-    const id = this.activeTarget(expectedTabId);
-    if (!id) return false;
-    this.tabManager.closeTab(id);
-    return true;
+  /** A page asked for a new title of a chat (an embedder may route it). */
+  titleRequested(tabId) {
+    this.regenerateTitle(tabId);
   }
   configStore;
   mcpManager;
   constructor(context3, opts) {
-    this.partedPosts = !!opts?.partedPosts;
-    const isDefaultProfile = context3.kaminProfile?.isDefault ?? false;
-    initBridgeState(context3.globalStorageUri.fsPath, { isDefaultProfile });
+    this.partedPosts = !!opts.partedPosts;
+    initBridgeState(context3.globalStorageUri.fsPath, { isDefaultProfile: !!opts.defaultProfile });
     const webContents = {
       send: (channel, ...args) => {
         recordBridgeOutbound(channel, args);
@@ -69824,8 +69776,8 @@ var BridgeHost = class {
       ipcMain.on("diag:renderer-sample", (_event, sample) => listener(sample));
     });
     setPermissionStorageDir(context3.globalStorageUri.fsPath);
-    this.configStore = new ConfigStore(context3.globalStorageUri.fsPath, opts?.persistConnectionToken);
-    if (isDefaultProfile) this.configStore.migrateFromElectron();
+    this.configStore = new ConfigStore(context3.globalStorageUri.fsPath, opts.persistConnectionToken);
+    opts.prepareConfig?.(this.configStore);
     this.tabManager = new TabManager(this.sink);
     setPluginLspProjectResolver((tabId, file) => {
       const direct = tabId ? this.tabManager.getTab(tabId)?.config.cwd : void 0;
@@ -69865,7 +69817,7 @@ var BridgeHost = class {
       notice: (tabId, text4) => this.broadcast("workspace:draft:notice", tabId, text4),
       keepRestore: (tabId, id, draft2) => this.tabManager.keepRestore(tabId, id, draft2),
       keptNotice,
-      root: opts?.ledgers?.root
+      root: opts.ledgers?.root
     });
     const submissions = this.submissions = new NativeSubmissions({
       storageDir: () => bridgeStatePath(),
@@ -69876,8 +69828,8 @@ var BridgeHost = class {
       returned: drafts.returned,
       transcriptOnDisk: async (tabId) => await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS) ?? [],
       attach: (tabId) => this.tabManager.attachDormant(tabId),
-      root: opts?.ledgers?.root,
-      storage: opts?.ledgers?.submissions
+      root: opts.ledgers?.root,
+      storage: opts.ledgers?.submissions
     });
     bindSentDrafts(submissions, drafts);
     ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
@@ -69944,8 +69896,7 @@ var BridgeHost = class {
     registerSyncIPC({
       configStore: this.configStore,
       storageDir: context3.globalStorageUri.fsPath,
-      notices: !opts?.hostTraits,
-      // own machine only
+      notices: !!opts.ownMachine,
       getProjectPaths: () => {
         const cwd = getUserCwd();
         return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
@@ -69964,9 +69915,9 @@ var BridgeHost = class {
     this.tabManager.hooks.getExternalToolSchemas = buildPayload;
     this.tabManager.hooks.hostTools = new HostToolCatalog(async () => {
       const { getRegisteredTools: getRegisteredTools2 } = await Promise.resolve().then(() => (init_tool_registry(), tool_registry_exports));
-      return probeHostDeclaration(getRegisteredTools2(), opts?.hostTraits ?? USER_MACHINE_TRAITS);
+      return probeHostDeclaration(getRegisteredTools2(), opts.hostTraits);
     });
-    this.tabManager.hooks.getBasePrompt = (cwd) => [this.configStore.getBasePrompt(), opts?.sessionInstructions?.(cwd)].filter(Boolean).join("\n\n");
+    this.tabManager.hooks.getBasePrompt = (cwd) => [this.configStore.getBasePrompt(), opts.sessionInstructions?.(cwd)].filter(Boolean).join("\n\n");
     const prevOnAuth = this.tabManager.hooks.onAuthenticated;
     this.tabManager.hooks.onAuthenticated = (connection) => {
       if (this.disposed) return;
@@ -69999,8 +69950,7 @@ var BridgeHost = class {
     setToastRouteHandler((payload) => this.post({ kind: "event", channel: "toast:route", args: [payload] }));
     ipcMain.on("bridge:regenerate-title", (_event, tabId) => {
       if (typeof tabId !== "string" || !this.tabManager.getTab(tabId)) return;
-      if (opts?.onRegenerateTitle) opts.onRegenerateTitle(tabId);
-      else this.cmdRegenerateTitle(tabId);
+      this.titleRequested(tabId);
     });
     this.folderSubscription = vscode5.workspace?.onDidChangeWorkspaceFolders?.(() => {
       this.folderChanges.next();
@@ -70013,12 +69963,6 @@ var BridgeHost = class {
       (tabId) => this.tabManager.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false
     );
     ipcMain.on("toolusage:open", (_event, name) => this.openToolUsage(name));
-    if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id) => {
-      if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.hasConsole()) {
-        opts.onOpenPermissionConsole?.(id);
-      }
-    });
-    if (opts?.onOpenChat) ipcMain.on("bridge:open-chat", () => opts.onOpenChat?.());
   }
   getTabManager() {
     return this.tabManager;
@@ -70201,12 +70145,6 @@ var BridgeHost = class {
       ticket.deliveringPhase = void 0;
     }
   }
-  /** Read-only view of the external-MCP manager — for the status-bar
-   *  connected/error count. Narrowed so this accessor can't be used to mutate
-   *  server config from an unrelated surface. */
-  getMcpManager() {
-    return this.mcpManager;
-  }
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
@@ -70385,39 +70323,6 @@ var BridgeHost = class {
   replayQuestions(view, shown) {
     catchUp(this, [view], { delivery: shown === void 0 ? true : { shown } });
   }
-  /** A tab of this run for a tab id of the previous run; null when that tab's
-   *  chat is not open now, undefined when the value names no earlier tab. */
-  replayedTab = () => void 0;
-  /** How a tab id of the previous run maps to a tab of this one (the embedder
-   *  knows which session each tab showed). */
-  setReplayedTabResolver(resolve2) {
-    this.replayedTab = resolve2;
-  }
-  /** A frame a page sent before KaminIDE closed, given again once by the shell.
-   *  The host may already have carried it out (the answer, not the act, can be
-   *  what was lost), so only what a repeat cannot change goes on: a message
-   *  (the ledger drops one it already has) and a draft (a value, not an act).
-   *  An action from before the restart is not acted again: a model change
-   *  repeated as a live `/model` saved it as the user's default model, an
-   *  interrupt would stop a newer turn. It goes to the tab that shows its
-   *  chat now. Page notices have no page any more. */
-  replayed(msg) {
-    if (msg.kind !== "send" && msg.kind !== "invoke") return void 0;
-    if (!REPLAYABLE_CHANNELS.has(msg.channel)) {
-      console.warn("[bridge] an action from before the restart is not repeated:", msg.channel);
-      return void 0;
-    }
-    const args = Array.isArray(msg.args) ? [...msg.args] : [];
-    if (typeof args[0] === "string" && !this.tabManager.getConnection(args[0])) {
-      const tab = this.replayedTab(args[0]);
-      if (tab === null) {
-        console.warn("[bridge] a frame from before the restart names a chat that is not open:", msg.channel);
-        return void 0;
-      }
-      if (tab) args[0] = tab;
-    }
-    return { ...msg, args };
-  }
   /** What a handler of a view's send gets: `view` names the sender (console
    *  flow), `to` answers that view alone, behind what it was sent before, and
    *  `replay` gives it one chat's transcript through the catch-up. */
@@ -70501,12 +70406,15 @@ var BridgeHost = class {
       );
     }
   }
+  /** What of a page's frame is handled; undefined drops it. An embedder whose
+   *  pages give frames again after a restart decides here which go on. */
+  inbound(msg) {
+    return msg;
+  }
   async onMessage(msg, source) {
-    if (msg?.__kaminReplayed === true) {
-      const replayed = this.replayed(msg);
-      if (!replayed) return;
-      msg = replayed;
-    }
+    const inbound = this.inbound(msg);
+    if (!inbound) return;
+    msg = inbound;
     this.viewFrames.forget(source);
     this.pageReady(source);
     if (msg?.kind === "invoke-human-wait") {
@@ -70586,6 +70494,132 @@ var BridgeHost = class {
         await reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     }
+  }
+};
+
+// src/bridge-host.ts
+var REPLAYABLE_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "workspace:draft:update"]);
+var BridgeHost2 = class extends BridgeHost {
+  onRegenerateTitle;
+  constructor(context3, opts = {}) {
+    const { onOpenChat, onOpenPermissionConsole, onRegenerateTitle, hostTraits, ...core } = opts;
+    const defaultProfile = context3.kaminProfile?.isDefault ?? false;
+    super(context3, {
+      ...core,
+      hostTraits: hostTraits ?? USER_MACHINE_TRAITS,
+      ownMachine: !hostTraits,
+      defaultProfile,
+      // One-shot: bring an upgrading user's Electron Bridge sessions/projects into
+      // KaminIDE's sidebar (same store shape + token-key; transcripts resolve
+      // server-side by conversationId). No-op after the first run.
+      prepareConfig: (store2) => {
+        if (defaultProfile) store2.migrateFromElectron();
+      }
+    });
+    this.onRegenerateTitle = onRegenerateTitle;
+    const tabs = this.getTabManager();
+    if (onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id) => {
+      if (id === tabs.getActiveTabId() && tabs.getConnection(id)?.hasConsole()) onOpenPermissionConsole(id);
+    });
+    if (onOpenChat) ipcMain.on("bridge:open-chat", () => onOpenChat());
+  }
+  titleRequested(tabId) {
+    if (this.onRegenerateTitle) this.onRegenerateTitle(tabId);
+    else super.titleRequested(tabId);
+  }
+  /** Read-only view of the external-MCP manager — for the status-bar
+   *  connected/error count. Narrowed so this accessor can't be used to mutate
+   *  server config from an unrelated surface. */
+  getMcpManager() {
+    return this.mcpManager;
+  }
+  // Commands registered in index.ts target only the active tab.
+  activeTarget(expectedTabId) {
+    const id = this.getTabManager().getActiveTabId();
+    return expectedTabId === void 0 || expectedTabId === id ? id : null;
+  }
+  activeConn(expectedTabId) {
+    const id = this.activeTarget(expectedTabId);
+    return id ? { id, conn: this.getTabManager().getConnection(id) } : null;
+  }
+  cmdSendMessage(text4, expectedTabId) {
+    const a = this.activeConn(expectedTabId);
+    if (!a?.conn || a.conn.isIdentityHeld()) return false;
+    return this.getTabManager().submitText(a.id, text4, (0, import_node_crypto26.randomUUID)());
+  }
+  cmdChangeModel(model, engine, expectedTabId) {
+    const a = this.activeConn(expectedTabId);
+    if (!a?.conn || !isModelSelection(model, engine)) return false;
+    this.getTabManager().changeModel(a.id, model, engine);
+    return true;
+  }
+  cmdChangeEffort(effort, expectedTabId) {
+    const a = this.activeConn(expectedTabId);
+    if (!a?.conn) return false;
+    return this.getTabManager().changeEffort(a.id, effort);
+  }
+  cmdInterrupt(expectedTabId) {
+    const a = this.activeConn(expectedTabId);
+    if (!a?.conn) return false;
+    this.getTabManager().interruptSession(a.id);
+    return true;
+  }
+  cmdGetSessionInfo() {
+    const a = this.activeConn();
+    if (!a?.conn) return null;
+    const { status, resumeNotFound } = a.conn.getExtendedState();
+    return {
+      tabId: a.id,
+      status,
+      resumeNotFound: resumeNotFound === true && status === "error",
+      model: a.conn.getLastModel(),
+      effort: a.conn.lastEffort,
+      engine: a.conn.getEngine()
+    };
+  }
+  cmdSetPermissionMode(mode, expectedTabId) {
+    const a = this.activeConn(expectedTabId);
+    return a?.conn?.selectPermissionMode(mode) ?? false;
+  }
+  cmdCloseSession(expectedTabId) {
+    const id = this.activeTarget(expectedTabId);
+    if (!id) return false;
+    this.getTabManager().closeTab(id);
+    return true;
+  }
+  /** A tab of this run for a tab id of the previous run; null when that tab's
+   *  chat is not open now, undefined when the value names no earlier tab. */
+  replayedTab = () => void 0;
+  /** How a tab id of the previous run maps to a tab of this one (the embedder
+   *  knows which session each tab showed). */
+  setReplayedTabResolver(resolve2) {
+    this.replayedTab = resolve2;
+  }
+  /** A frame a page sent before KaminIDE closed, given again once by the shell.
+   *  The host may already have carried it out (the answer, not the act, can be
+   *  what was lost), so only what a repeat cannot change goes on: a message
+   *  (the ledger drops one it already has) and a draft (a value, not an act).
+   *  An action from before the restart is not acted again: a model change
+   *  repeated as a live `/model` saved it as the user's default model, an
+   *  interrupt would stop a newer turn. It goes to the tab that shows its
+   *  chat now. Page notices have no page any more. */
+  inbound(msg) {
+    if (msg?.__kaminReplayed !== true) return msg;
+    if (msg.kind !== "send" && msg.kind !== "invoke") return void 0;
+    if (!REPLAYABLE_CHANNELS.has(msg.channel)) {
+      console.warn("[bridge] an action from before the restart is not repeated:", msg.channel);
+      return void 0;
+    }
+    const args = Array.isArray(msg.args) ? [...msg.args] : [];
+    if (typeof args[0] === "string" && !this.getTabManager().getConnection(args[0])) {
+      const tab = this.replayedTab(args[0]);
+      if (tab === null) {
+        console.warn("[bridge] a frame from before the restart names a chat that is not open:", msg.channel);
+        return void 0;
+      }
+      if (tab) args[0] = tab;
+    }
+    return { ...msg, args };
   }
 };
 
@@ -71221,7 +71255,7 @@ var SessionsBridge = class {
     const tab = this.host.getTabManager().getTab(tabId);
     if (!tab || tab.connection.isIdentityHeld()) return;
     if (kaminId) void kaminide5.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
-    this.host.cmdRegenerateTitle(tabId);
+    this.host.regenerateTitle(tabId);
   }
   /** From the native session context menu (host renderer → command). */
   regenerateTitleByKamin(kaminId) {
@@ -71564,7 +71598,7 @@ function activate(context3) {
   const openTools = () => {
     void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
   };
-  const host = new BridgeHost(context3, {
+  const host = new BridgeHost2(context3, {
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
     onOpenChat: openChat,
