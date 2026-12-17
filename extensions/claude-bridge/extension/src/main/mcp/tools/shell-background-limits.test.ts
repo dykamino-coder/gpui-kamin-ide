@@ -95,14 +95,14 @@ it('does not split an emoji at the preview boundary or consume either model curs
   const { p } = await start(tabId)
   const rest = 'x'.repeat(16383)
   p.stdout.write('older')
-  p.stderr.write('рџ™‚' + rest)
+  p.stderr.write('\u{1f642}' + rest)
   await new Promise(resolve => setImmediate(resolve))
   const shell = localBackgroundShellSnapshot(tabId)[0]!
   expect(shell.output === rest).toBe(true)
   const read = () => readBackgroundOutput({ bash_id: shell.id.slice(6) }, { tabId })
   const output = (await read()).content[0]!.text
   expect(output).toContain('older')
-  expect(output).toContain('рџ™‚' + rest)
+  expect(output).toContain('\u{1f642}' + rest)
   expect((await read()).content[0]!.text).toContain('no new output')
 })
 

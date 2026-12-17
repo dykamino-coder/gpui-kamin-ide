@@ -65,16 +65,21 @@ test('PTY survives zero pages and restores output produced after the last detach
   const f = await fixture(t), a = f.attach()
   const id = await a.spawn('chat-a')
   await a.send('pty:write', { ptyId: id, data: nodeCommand(
-    "require('node:fs').writeFileSync('detached.pid',String(process.pid));setTimeout(()=>{console.log('zero-page-output');require('node:fs').writeFileSync('detached.done','yes')},400);setInterval(()=>{},1000)",
+    "const fs=require('node:fs');const watcher=fs.watch('.',()=>{if(fs.existsSync('detached.go')){watcher.close();process.stdout.write('zero-page-output\\n',()=>fs.writeFileSync('detached.done','yes'))}});fs.writeFileSync('detached.pid',String(process.pid));setInterval(()=>{},1000)",
   ) })
   await until(async () => !!await f.read('detached.pid'))
   const pid = Number(await f.read('detached.pid'))
   a.view.dispose()
+  await writeFile(join(f.root, 'detached.go'), 'go')
   await until(async () => !!await f.read('detached.done'), 'Closing the last page killed its shell')
   assert.ok(alive(pid))
   const b = f.attach()
-  await b.send('workspace:terminal-sync', 'chat-a')
-  const snapshot = (b.frames.find(f => f.channel === 'workspace:terminal-state')!.args as any[])[0]
+  await until(async () => {
+    await b.send('workspace:terminal-sync', 'chat-a')
+    const latest = b.frames.filter(f => f.channel === 'workspace:terminal-state').at(-1)!
+    return /zero-page-output/.test((latest.args as any[])[0].screen)
+  }, 'The host did not retain output from the detached program')
+  const snapshot = (b.frames.filter(f => f.channel === 'workspace:terminal-state').at(-1)!.args as any[])[0]
   assert.equal(snapshot.ptyId, id)
   assert.match(snapshot.screen, /zero-page-output/)
   assert.equal(snapshot.exitCode, undefined)

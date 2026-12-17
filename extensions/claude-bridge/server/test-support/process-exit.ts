@@ -1,48 +1,59 @@
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
+import { createInterface } from 'node:readline'
 
-/** Observe the processes before cancellation, so PID reuse cannot win the race.
- * Windows provides waitable process handles; Unix exposes exit state (including
- * unreaped orphan zombies). The test's watchdog detects a surviving process;
- * scheduling latency is not a correctness assertion. */
-export async function observeProcessExit(pids: number[]): Promise<{ exited: Promise<void> }> {
-  if (process.platform !== 'win32') {
-    const exited = (async () => {
-      for (const pid of pids) {
-        while (await running(pid)) await setImmediate()
-      }
-    })()
-    return { exited }
+/** One waitable-handle observer per fixture, rather than a PowerShell startup
+ * for every cancellation. Readiness means all handles are open before the kill;
+ * PID reuse therefore cannot satisfy an exit assertion. */
+export function createProcessExitObserver() {
+  if (process.platform !== 'win32') return {
+    observe: async (pids: number[]) => ({ exited: (async () => {
+      for (const pid of pids) while (await running(pid)) await setImmediate()
+    })() }),
+    close: async () => {},
   }
-  const watcher = spawn(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      `$ErrorActionPreference='Stop'; $targets=@(${pids.map((pid) => `[System.Diagnostics.Process]::GetProcessById(${pid})`).join(';')}); foreach($target in $targets){$null=$target.Handle}; [Console]::Out.WriteLine('ready'); try {foreach($target in $targets){$target.WaitForExit()}} finally {foreach($target in $targets){$target.Dispose()}}`,
-    ],
-    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
-  )
-  const ready = Promise.withResolvers<void>()
-  const done = Promise.withResolvers<void>()
-  // Attach the rejection handler before awaiting readiness.
-  void done.promise.catch(() => {})
+  const watcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference='Stop'
+    while($null -ne ($line=[Console]::ReadLine())) {
+      $ids=$line.Split(','); $targets=@()
+      try {
+        foreach($id in $ids){$target=[System.Diagnostics.Process]::GetProcessById([int]$id); $null=$target.Handle; $targets+=$target}
+        [Console]::Out.WriteLine('ready')
+        foreach($target in $targets){$target.WaitForExit()}
+        [Console]::Out.WriteLine('exited')
+      } finally {foreach($target in $targets){$target.Dispose()}}
+    }
+  `], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const closed = Promise.withResolvers<void>()
+  void closed.promise.catch(() => {})
   let stderr = ''
-  watcher.stderr.on('data', (chunk) => (stderr += String(chunk)))
-  watcher.stdout.once('data', () => ready.resolve())
-  watcher.once('error', (error) => {
-    ready.reject(error)
-    done.reject(error)
+  let pending: { ready: ReturnType<typeof Promise.withResolvers<void>>; exited: ReturnType<typeof Promise.withResolvers<void>> } | undefined
+  const lines = createInterface({ input: watcher.stdout })
+  lines.on('line', line => {
+    if (line === 'ready') pending?.ready.resolve()
+    if (line === 'exited') { pending?.exited.resolve(); pending = undefined }
   })
-  watcher.once('exit', (code) => {
-    if (code === 0) done.resolve()
-    else done.reject(new Error(`Process observer exited ${code}: ${stderr}`))
-    ready.reject(new Error(`Process observer exited before readiness: ${stderr}`))
+  watcher.stderr.on('data', chunk => { stderr += String(chunk) })
+  const fail = (error: Error) => { pending?.ready.reject(error); pending?.exited.reject(error); closed.reject(error) }
+  watcher.once('error', fail)
+  watcher.once('close', code => {
+    lines.close()
+    if (code === 0 && !pending) closed.resolve()
+    else fail(new Error(`Process observer exited ${code}: ${stderr}`))
   })
-  await ready.promise
-  return { exited: done.promise }
+  return {
+    observe: async (pids: number[]) => {
+      if (pending) throw new Error('Previous process group is still running')
+      const group = { ready: Promise.withResolvers<void>(), exited: Promise.withResolvers<void>() }
+      void group.exited.promise.catch(() => {})
+      pending = group
+      watcher.stdin.write(pids.join(',') + '\n')
+      await group.ready.promise
+      return { exited: group.exited.promise }
+    },
+    close: async () => { watcher.stdin.end(); await closed.promise },
+  }
 }
 
 async function running(pid: number): Promise<boolean> {

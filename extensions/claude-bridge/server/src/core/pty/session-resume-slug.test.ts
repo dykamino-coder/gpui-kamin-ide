@@ -48,13 +48,10 @@ const CONV = '00000000-0000-4000-8000-000000000001'
 let home = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
-async function freshHelpers(): Promise<typeof import('./session-resume-helpers')> {
-  vi.resetModules()
-  await import('reflect-metadata')
-  return import('./session-resume-helpers')
-}
+let helpers: typeof import('./session-resume-helpers')
+const freshHelpers = async () => helpers
 
-beforeEach(() => {
+beforeEach(async () => {
   // Reversing a slug after settings disappear requires an uncut CLI name.
   // long-session-path.test.ts covers the irreversible, hashed variant.
   const parent = process.env.BRIDGE_TEST_ISOLATED_ROOT || os.tmpdir()
@@ -64,6 +61,9 @@ beforeEach(() => {
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home
   process.env.USERPROFILE = home
+  vi.resetModules()
+  await import('reflect-metadata')
+  helpers = await import('./session-resume-helpers')
 })
 
 afterEach(() => {

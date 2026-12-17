@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveHookShell } from '../utils/command-runtime'
 import { disposeWarmShells } from '../mcp/tools/warm-shell'
 import { executeHook, HOOK_OUTPUT_DRAIN_MS, type HookExecuteRequest } from './executor'
@@ -67,10 +67,13 @@ process.stdin.on('end', () => {
 afterAll(async () => {
   if (savedDirect === undefined) delete process.env.KAMIN_HOOK_DIRECT_NODE
   else process.env.KAMIN_HOOK_DIRECT_NODE = savedDirect
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
+// Close every case's shells before the next case can replace their bookkeeping.
+afterEach(async () => {
   await settleEnvCaptures()
   disposeWarmShells()
-  await Promise.all(processes.closed)
-  fs.rmSync(tmp, { recursive: true, force: true })
+  await Promise.all(processes.closed.splice(0))
 })
 // The direct path is used on Windows; elsewhere it is forced on for this test.
 const savedDirect = process.env.KAMIN_HOOK_DIRECT_NODE

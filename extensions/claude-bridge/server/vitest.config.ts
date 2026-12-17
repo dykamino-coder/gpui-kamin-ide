@@ -35,9 +35,9 @@ export default defineConfig({
       fileURLToPath(new URL('./test-support/test-directory.setup.mts', import.meta.url)),
     ],
     sequence: { setupFiles: 'list' },
-    // Each integration worker can also run four DuckDB threads and PTY children.
-    // Budget the whole worker, rather than starting one database per CPU core.
-    maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),
+    // A worker owns databases, PTYs and shell descendants as well as its JS thread.
+    // Bound those resources even on hosts reporting many logical processors.
+    maxWorkers: Math.min(2, availableParallelism()),
     // The large Windows fixture creates and removes 20,480 package directories.
     // Set libuv's pool before the test worker starts. The workspace child has
     // its own explicit environment, so its measured Grep stays at the default.

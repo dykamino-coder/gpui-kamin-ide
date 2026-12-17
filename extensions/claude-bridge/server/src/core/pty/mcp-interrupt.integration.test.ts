@@ -11,7 +11,8 @@ import type { PtySession } from '../types/pty'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
 
 import { createInterruptHost, type Frame, type RunForeground } from '../../../test-support/interrupt-host'
-import { observeProcessExit } from '../../../test-support/process-exit'
+import { createProcessExitObserver } from '../../../test-support/process-exit'
+import { REGISTER_CHILD, treeEnv } from '../../../../packages/test-support/tree-kill'
 
 const mock = vi.hoisted(() => ({
   home: '',
@@ -19,6 +20,13 @@ const mock = vi.hoisted(() => ({
   send: vi.fn(),
   call: vi.fn(),
 }))
+// Keep real shell processes and routing; replace the host WMI dependency only.
+vi.mock('node:child_process', async (load) => {
+  const real = await load<typeof import('node:child_process')>()
+  const { withTreeKillDouble } = await import('../../../../packages/test-support/tree-kill')
+  const spawn = withTreeKillDouble(real)
+  return { ...real, default: { ...real, spawn }, spawn }
+})
 vi.mock('node:os', async (original) => ({
   default: { ...(await original<typeof import('node:os')>()), homedir: () => mock.home },
 }))
@@ -42,6 +50,7 @@ const { runForegroundCommand } = (await import(/* @vite-ignore */ executor)) as 
   runForegroundCommand: RunForeground
 }
 const { handleMcpRequest } = await import('./mcp-http-handler')
+const processExits = createProcessExitObserver()
 let app: Hono
 let session: PtySession
 
@@ -49,7 +58,7 @@ let host: ReturnType<typeof createInterruptHost>
 const executorId = '22222222-2222-4222-8222-222222222222'
 
 // Parent plus a child of its own: the kill must take the tree, not one PID.
-const LONG = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc'],windowsHide:true});c.once('message',()=>console.log('pids='+process.pid+','+c.pid));setInterval(()=>{},1000)`
+const LONG = `const {spawn}=require('node:child_process');const child=spawn(process.execPath,['-e','process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc'],windowsHide:true});${REGISTER_CHILD}child.once('message',()=>console.log('pids='+process.pid+','+child.pid));setInterval(()=>{},1000)`
 const QUICK = `console.log('next prompt works')`
 
 type Mode = 'task' | 'modern' | 'legacy'
@@ -116,7 +125,7 @@ async function startLong(mode: Mode, id: number) {
   const [requestId, output] = await host.waitForOutput((key, text) => !before.has(key) && /pids=\d+,\d+/.test(text))
   const pids = /pids=(\d+),(\d+)/.exec(output)!.slice(1).map(Number)
   expect(pids.every(alive)).toBe(true)
-  const { exited } = await observeProcessExit(pids)
+  const { exited } = await processExits.observe(pids)
   return { pending, pids, requestId, exited }
 }
 
@@ -136,7 +145,8 @@ beforeAll(async () => {
     lastActivityAt: new Date(),
   } as unknown as PtySession
   mock.sessions = [session]
-  host = createInterruptHost(tasks, calls, session, runForegroundCommand)
+  host = createInterruptHost(tasks, calls, session, (command, shell, timeout, flags, env, signal, output) =>
+    runForegroundCommand(command, shell, timeout, flags, { ...env, ...treeEnv() }, signal, output))
   mock.send.mockImplementation((_ws: unknown, frame: Frame) => host.onFrame(frame))
   mock.call.mockImplementation((_id: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal) =>
     calls.sendMcpCall(session, tool, input, signal),
@@ -157,6 +167,8 @@ afterEach(async ({ task }) => {
 })
 afterAll(async () => {
   for (const controller of host.running.values()) controller.abort()
+  await Promise.all(host.pending)
+  await processExits.close()
   mock.sessions = []
   calls.rejectAllPending('test cleanup')
   for (const task of await tasks.mcpTasks.working())
@@ -245,7 +257,7 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
     expect(background).toMatchObject({ resultType: 'task', status: 'working' })
     const [, output] = await host.waitForOutput((id, text) => id === background.taskId && /pids=\d+,\d+/.test(text))
     const pids = /pids=(\d+),(\d+)/.exec(output)!.slice(1).map(Number)
-    const { exited } = await observeProcessExit(pids)
+    const { exited } = await processExits.observe(pids)
 
     const stranger = { ...session, id: 'other-pty' } as PtySession
     expect(foreground.interruptSessionToolCalls(stranger)).toBe(0)

@@ -54,7 +54,14 @@ export async function fixture(t: TestContext) {
     const spawn = async (tabId = `fixture-tab-${++request}`) => {
       const reply = await invoke('pty:spawn', { tabId, cwd: root, cols: 80, rows: 24, shellId: process.platform === 'win32' ? 'cmd' : 'sh' })
       assert.equal(reply.ok, true, String(reply.error))
-      return (reply.result as { ptyId: string }).ptyId
+      const ptyId = (reply.result as { ptyId: string }).ptyId
+      // ConPTY may accept writes before cmd initializes its input buffer.
+      // Observe the first prompt before sending a fixture program.
+      if (process.platform === 'win32') await until(() =>
+        frames.filter(f => f.channel === 'pty:data' && (f.args as any[])[0].ptyId === ptyId)
+          .map(f => (f.args as any[])[0].data).join('').includes(root + '>'),
+      'The fixture shell did not publish its initial prompt')
+      return ptyId
     }
     return { view, frames, invoke, send, spawn, rejectOutput: () => { accepting = false } }
   }

@@ -4,14 +4,18 @@ import path from 'node:path'
 import http from 'node:http'
 import { expect } from 'vitest'
 import { Hono } from 'hono'
-// Load the runtime while Vitest imports this fixture. A scenario's deadline
-// measures PTY and relay behavior, rather than a cold transform of the server.
-import { antigravityDriver } from './antigravity-launch'
-import * as gateway from './session-mcp-call'
-import * as core from './session-core'
-import { handleMcpRequest } from './mcp-http-handler'
-import { startMcpTaskDelivery } from './mcp-tasks'
-import { createHooksRoutes } from '../hooks/routes'
+// Keep every runtime dependency in the same module graph, including after a
+// simulated server restart. Initial loading happens outside scenario watchdogs.
+async function loadRuntime() {
+  const [driver, gateway, core, http, tasks, hooks, input] = await Promise.all([
+    import('./antigravity-launch'), import('./session-mcp-call'), import('./session-core'),
+    import('./mcp-http-handler'), import('./mcp-tasks'), import('../hooks/routes'),
+    import('./session-input-coordinator'),
+  ])
+  return { driver, gateway, core, http, tasks, hooks, input }
+}
+let runtime = await loadRuntime()
+export async function reloadRuntime() { runtime = await loadRuntime() }
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
 
@@ -35,10 +39,10 @@ interface StartOptions {
  *  hooks reach through the relay. */
 async function bridgeServer() {
   if (servers.length) return
-  startMcpTaskDelivery(() => [...core.sessions.values()])
+  runtime.tasks.startMcpTaskDelivery(() => [...runtime.core.sessions.values()])
   const app = new Hono()
-  app.post('/mcp/:sessionId', handleMcpRequest)
-  app.route('/', createHooksRoutes())
+  app.post('/mcp/:sessionId', runtime.http.handleMcpRequest)
+  app.route('/', runtime.hooks.createHooksRoutes())
   const server = http.createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
@@ -69,9 +73,9 @@ async function start(options: StartOptions = {}) {
       messages.push(message)
       if (message.type === 'mcp:call')
         queueMicrotask(() => {
-          if (message.input.file_path === 'denied.txt') gateway.handleMcpDenied(message.requestId, 'Denied on client')
+          if (message.input.file_path === 'denied.txt') runtime.gateway.handleMcpDenied(message.requestId, 'Denied on client')
           else
-            gateway.handleMcpResponse(message.requestId, { content: [{ type: 'text', text: 'Client file content' }] })
+            runtime.gateway.handleMcpResponse(message.requestId, { content: [{ type: 'text', text: 'Client file content' }] })
         })
     },
   }
@@ -112,27 +116,28 @@ async function start(options: StartOptions = {}) {
         })
         exits.set(s, new Promise<void>((resolve) => s.pty.onExit(() => resolve())))
         s.engine = 'antigravity'
-        core.sessions.set(s.id, s)
+        runtime.core.sessions.set(s.id, s)
         options.registered?.(s)
       },
       // The core's own finalizer: the exited session leaves the registry (the
       // gateway looks a live one up by endpoint) and SessionEnd settles with
-      // session:closed, as the production host wires it (session-core.ts).
-      finalizeExit: (id, exitCode) => core.finalizeSessionTeardown(id, 'pty-exit', exitCode),
+      // session:closed, as the production host wires it (session-runtime.core.ts).
+      finalizeExit: (id, exitCode) => runtime.core.finalizeSessionTeardown(id, 'pty-exit', exitCode),
       recordCompactLink: () => {},
       followCompactLinks: (id) => id,
       cleanupSessionDir: () => {},
     },
   }
-  session = await antigravityDriver.launch(launch)
+  session = await runtime.driver.antigravityDriver.launch(launch)
   if (options.prompt !== false) {
     await expect.poll(() => output, { timeout: 15000 }).toContain('? for shortcuts')
     // Bridge's own /mcp at agy's first prompt (loadBridgeTools) ends before a test types into agy.
-    const { getSessionInputSnapshot } = await import('./session-input-coordinator')
+    const { getSessionInputSnapshot } = runtime.input
     await expect
       .poll(
         () =>
           session.mcpInitialized === true &&
+          output.lastIndexOf('? for shortcuts') > output.lastIndexOf('MCP Servers') &&
           getSessionInputSnapshot(session).promptReady &&
           getSessionInputSnapshot(session).activeKind === null,
         {
