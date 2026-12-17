@@ -1,10 +1,19 @@
+import { optimisticPrompts, rememberOptimisticPrompt } from './submission-memory'
+import { settledIds, settle } from './submission-memory'
+import { isLiveDeliveryOutcome } from './submission-notices'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time. The
 // transitions themselves are @kamin/bridge-submissions' (transcript-settle.ts):
 // this view keeps its signals and what a settled send releases here.
-import { endSubmission, isFinal, obsoleteSubmission, settleFromTranscript as settleReceipts, transcriptHasUuid } from '@kamin/bridge-submissions'
+import {
+  endSubmission,
+  isFinal,
+  obsoleteSubmission,
+  settleFromTranscript as settleReceipts,
+  transcriptHasUuid,
+} from '@kamin/bridge-submissions'
 import { signal } from '@preact/signals'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
@@ -57,21 +66,8 @@ export const submissions = signal(new Map<string, Submission[]>())
 // final are remembered apart, well beyond the server's own replay window
 // (256 receipts per session), so a late or replayed receipt cannot revive them.
 const DISPLAY = 256
-const SETTLED = 4096
-const settledIds = new Map<string, Set<string>>()
-function settle(tabId: string, evicted: Submission[]): void {
-  let ids = settledIds.get(tabId)
-  for (const item of evicted) {
-    if (!isFinal(item)) continue
-    if (!ids) settledIds.set(tabId, (ids = new Set()))
-    ids.add(item.id)
-    if (ids.size > SETTLED) ids.delete(ids.values().next().value!)
-  }
-}
-
 // Retain the free prompt that this view temporarily hid for optimistic sends.
 // A local answer can restore it only if no CLI activity or pending send intervened.
-const optimisticPrompts = new Map<string, { tabId: string; ready: boolean; activity: unknown }>()
 
 /** Puts a live refusal's draft back; `own` is the draft when this view sent it. */
 export type RefusalRestorer = (tabId: string, id: string, own: WorkspaceDraft | undefined) => void
@@ -84,12 +80,7 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   updateSubmission(tabId, data)
 }
 
-function updateSubmission(
-  tabId: string,
-  data: SubmissionUpdate,
-  originatedHere = false,
-  draft?: WorkspaceDraft,
-): void {
+function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere = false, draft?: WorkspaceDraft): void {
   if (typeof data.capable === 'boolean') {
     modCapabilities.value = new Map(modCapabilities.value).set(tabId, data.capable)
     return
@@ -108,7 +99,10 @@ function updateSubmission(
   if (typeof data.preview === 'string') {
     // A truncated preview marks the row: its edit asks the host for the whole.
     const { preview, truncated, ...rest } = data
-    data = existing?.text || typeof rest.text === 'string' ? rest : { ...rest, text: preview, ...(truncated ? { truncated } : {}) }
+    data =
+      existing?.text || typeof rest.text === 'string'
+        ? rest
+        : { ...rest, text: preview, ...(truncated ? { truncated } : {}) }
   }
   if (!existing && settledIds.get(tabId)?.has(data.id)) return
   if (data.actionRejected) {
@@ -116,7 +110,14 @@ function updateSubmission(
       submissions.value = new Map(submissions.value).set(
         tabId,
         current.map((item) =>
-          item.id === data.id ? { ...item, warning: data.warning, dialogEpoch: data.dialogEpoch } : item,
+          item.id === data.id
+            ? {
+                ...item,
+                warning: data.warning,
+                dialogEpoch: data.dialogEpoch,
+                actions: data.actions ?? [],
+              }
+            : item,
         ),
       )
     return
@@ -128,7 +129,11 @@ function updateSubmission(
     return
   }
   if (data.kept) {
-    noteKept(tabId, { id: data.id, bytes: data.kept.bytes, warning: data.warning ?? '' })
+    noteKept(tabId, {
+      id: data.id,
+      bytes: data.kept.bytes,
+      warning: data.warning ?? '',
+    })
     return
   }
   if (obsoleteSubmission(existing, data)) return
@@ -138,7 +143,10 @@ function updateSubmission(
     // The draft the composer sent comes back, not the wire text (which carries
     // editor context and attachment paths).
     const own = existing?.originatedHere
-      ? (existing.draft ?? { text: data.text ?? existing.text ?? '', attachments: [] })
+      ? (existing.draft ?? {
+          text: data.text ?? existing.text ?? '',
+          attachments: [],
+        })
       : undefined
     if (restorer) {
       if (!data.snapshot) restorer(tabId, data.id, own)
@@ -147,7 +155,10 @@ function updateSubmission(
       returnToDraft(
         tabId,
         `submission:${data.id}:restore`,
-        existing?.draft ?? { text: data.text ?? existing?.text ?? '', attachments: [] },
+        existing?.draft ?? {
+          text: data.text ?? existing?.text ?? '',
+          attachments: [],
+        },
       )
     removeLocalQueueItem(tabId, data.id)
   }
@@ -156,28 +167,46 @@ function updateSubmission(
   if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
   const item: Submission = {
     text: '',
-    engine: tabs.peek().find(tab => tab.id === tabId)?.engine,
+    engine: tabs.peek().find((tab) => tab.id === tabId)?.engine,
     timestamp: new Date(data.createdAt ?? Date.now()).toISOString(),
     ...existing,
     ...data,
+    actions: data.actions ?? [],
     warning: data.warning,
     dialogEpoch: data.dialogEpoch,
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
   }
   item.originatedHere = existing?.originatedHere || originatedHere
-  if (originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho && tabPromptReady.value.get(tabId) &&
-      !tabActivity.value.get(tabId)?.isWorking && !item.text.trimStart().startsWith('/')) item.sentWhileReady = true
-  if (draft) item.draft = { text: draft.text, attachments: draft.attachments.map((a) => ({ ...a })) }
+  if (
+    originatedHere &&
+    capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
+    tabPromptReady.value.get(tabId) &&
+    !tabActivity.value.get(tabId)?.isWorking &&
+    !item.text.trimStart().startsWith('/')
+  )
+    item.sentWhileReady = true
+  if (draft)
+    item.draft = {
+      text: draft.text,
+      attachments: draft.attachments.map((a) => ({ ...a })),
+    }
   retainDeliveryProgress(existing, item)
   // Codex acknowledges delivery before the transcript reaches this view.
   // Even the server's stored UUID can precede the corresponding JSONL batch.
-  if (item.state === 'read' && item.originatedHere && capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
-      !item.rejected && item.localResponse === undefined && !item.text.trimStart().startsWith('/')) {
+  if (
+    item.state === 'read' &&
+    item.originatedHere &&
+    capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
+    !item.rejected &&
+    item.localResponse === undefined &&
+    !item.text.trimStart().startsWith('/')
+  ) {
     item.committed = !!existing?.committed
   } else if (item.state === 'read' && !item.uuid && modCapabilities.peek().get(tabId) !== true) item.committed = true
   // History can arrive before the UUID. Resolve it before deciding whether
   // to enqueue a fallback, and stop at the first match from the newest end.
-  if (item.uuid && !item.committed && transcriptHasUuid(jsonlEntriesByTab.peek().get(tabId) ?? [], item.uuid)) item.committed = true
+  if (item.uuid && !item.committed && transcriptHasUuid(jsonlEntriesByTab.peek().get(tabId) ?? [], item.uuid))
+    item.committed = true
   if (
     item.committed ||
     item.rejected ||
@@ -203,9 +232,11 @@ function updateSubmission(
   const next = existing ? current.map((old) => (old.id === item.id ? item : old)) : [...current, item]
   // Receipt retention is bounded independently of the transcript window.
   const retained = new Set(next.slice(-DISPLAY).map((item) => item.id))
-  const keep = (item: Submission): boolean =>
-    retained.has(item.id) || (!!item.originatedHere && !isFinal(item))
-  settle(tabId, next.filter((item) => !keep(item)))
+  const keep = (item: Submission): boolean => retained.has(item.id) || (!!item.originatedHere && !isFinal(item))
+  settle(
+    tabId,
+    next.filter((item) => !keep(item)),
+  )
   submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId, next.filter(keep)))
   const prompt = optimisticPrompts.get(item.id)
   if (item.state === 'read' || item.state === 'cancelled' || item.state === 'fallback' || item.state === 'uncertain') {
@@ -228,53 +259,11 @@ function updateSubmission(
   }
 }
 
-/** A delivery toast is for the view that sent the message, once per warning:
- *  a refusal, a terminal fallback, an engine declining the message, or a
- *  session that cannot confirm. A receipt this view never held (replayed after
- *  a reload, or sent from another view) or one repeating the warning already
- *  shown stays on its badge. */
-export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | undefined): boolean {
-  return !!data.warning && isLiveDeliveryOutcome(data, shown)
-}
-
-/** A handling notice is shown once, in the view that sent the message; a
- *  replayed receipt or another view keeps it silent. */
-export function shouldToastNotice(data: SubmissionUpdate, shown: Submission | undefined): boolean {
-  return !!data.notice && !data.snapshot && !!shown?.originatedHere && shown.notice !== data.notice
-}
-
-function isLiveDeliveryOutcome(data: SubmissionUpdate, shown: Submission | undefined): boolean {
-  if (data.snapshot) return false
-  // Action refusals are unicast to the view that performed the action, which
-  // may differ from the view that originally submitted this receipt.
-  if (data.actionRejected) return shown?.warning !== data.warning
-  if (!(
-    data.actionRejected ||
-    data.rejected ||
-    data.state === 'fallback' ||
-    data.state === 'cancelled' ||
-    data.capable === false
-  ))
-    return false
-
-  if (!data.id) return true
-  if (!shown?.originatedHere) return false
-  if (data.rejected || data.state === 'cancelled') return !shown.committed && !shown.rejected && shown.state !== 'cancelled'
-  return shown.warning !== data.warning
-}
+export { shouldToastDelivery, shouldToastNotice } from './submission-notices'
 
 export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft): string {
   const id = crypto.randomUUID()
-  const activity = tabActivity.value.get(tabId)
-  const inherited = [...optimisticPrompts.values()].some(
-    (prompt) => prompt.tabId === tabId && prompt.ready && prompt.activity === activity,
-  )
-  optimisticPrompts.set(id, {
-    tabId,
-    activity,
-    ready: tabPromptReady.value.get(tabId) === true || inherited,
-  })
-  if (optimisticPrompts.size > 256) optimisticPrompts.delete(optimisticPrompts.keys().next().value!)
+  rememberOptimisticPrompt(id, tabId, tabActivity.value.get(tabId), tabPromptReady.value.get(tabId) === true)
   updateSubmission(tabId, { id, text, state: 'queued', cancelable: true }, true, draft)
   return id
 }
@@ -306,7 +295,12 @@ function applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
   const current = submissions.peek().get(tabId)
   if (!current?.some((item) => lostAfterSnapshot(item, known))) return
   const next = current.map((item) =>
-    lostAfterSnapshot(item, known) ? endSubmission(item, { end: 'unconfirmed', warning: LOST_RECEIPT_WARNING }) : item,
+    lostAfterSnapshot(item, known)
+      ? endSubmission(item, {
+          end: 'unconfirmed',
+          warning: LOST_RECEIPT_WARNING,
+        })
+      : item,
   )
   submissions.value = new Map(submissions.peek()).set(tabId, settleFromTranscript(tabId, next))
 }

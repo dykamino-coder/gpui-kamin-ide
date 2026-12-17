@@ -129,6 +129,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
   entry.receipt = {
     ...receipt,
+    actions: receipt.actions ?? (receipt.state === 'uncertain' && !receipt.committed ? ['dismiss'] : []),
     text: entry.text,
     ...(restore ? { restore } : {}),
     ...(entry.notice ? { notice: entry.notice } : {}),
@@ -164,6 +165,7 @@ function sendDismissed(session: PtySession, id: string, receiptMissing = false):
     state: 'cancelled',
     committed: true,
     cancelable: false,
+    actions: [],
     ...(receiptMissing ? { receiptMissing: true } : {}),
   })
 }
