@@ -13,7 +13,7 @@ test('a resumed document reconciles unanswered questions and SDK sync reads one 
     resume: { ids: ['event:bridge:reconnected', 'send:workspace:sync', 'event:workspace:snapshot-start',
       'event:workspace:snapshot-end', 'forward:packages/host/catch-up.ts#frame.channel'],
       assertion: 'After a real socket detach the kept document requests sync and applies only the surviving prompt without losing the unsent answer.' },
-    roundtrip: { ids: ['forward:browser-client/src/transport.ts#channel'],
+    roundtrip: { ids: ['forward:packages/browser-client/src/transport.ts#channel'],
       assertion: 'After persisted pagehide the same document can invoke tab:list and send an answer once. Final retirement blocks both paths.' },
     client: { ids: ['route:workspace:snapshot-start', 'route:workspace:snapshot-end', 'forward:packages/host/catch-up.ts#channel'],
       assertion: 'Two simultaneous SDK sync callers share one tagged replay, receive independent copies and observe the active transcript status and question before completion.' },
@@ -74,7 +74,7 @@ test('a resumed document reconciles unanswered questions and SDK sync reads one 
     assert.equal(frames[2].args[1].requestId, 'keep')
   })
   await evidence.prove('client', async () => {
-    const entry = fileURLToPath(new URL('../../browser-client/src/index.ts', import.meta.url))
+    const entry = fileURLToPath(new URL('../../packages/browser-client/src/index.ts', import.meta.url))
     const sdk = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'browser', format: 'esm' })
     await a.route('**/sync-sdk.js', route => route.fulfill({ body: sdk.outputFiles[0].text, contentType: 'text/javascript' }))
     const result = await a.evaluate(async () => {

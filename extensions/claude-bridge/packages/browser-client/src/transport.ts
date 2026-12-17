@@ -21,7 +21,7 @@ export interface BridgeTransport {
    *  An invoke rejects; a send is published on `transport:undelivered`. */
   undelivered(frame: unknown): void
 }
-import { joinParts } from './parts'
+import { joinParts } from '@kamin/bridge-contracts/message-parts'
 import { historyDelivery } from './history-delivery'
 type Listener = Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>
 interface ReplyFrame {

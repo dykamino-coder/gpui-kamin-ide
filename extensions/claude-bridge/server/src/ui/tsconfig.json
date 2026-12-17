@@ -15,6 +15,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@kamin/bridge-contracts/*": ["../../../packages/contracts/*.ts"],
+      "@kamin/bridge-ui/*": ["../../../packages/ui/*.ts"],
       "@kamin/bridge-submissions": ["../../../packages/submission-contract/index.ts"],
       "@kamin/bridge-elicitation": ["../../../packages/elicitation-contract/index.ts"],
       "@kamin/bridge-submissions/navigation": ["../../../packages/submission-contract/navigation.ts"],

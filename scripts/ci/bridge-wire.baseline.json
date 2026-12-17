@@ -1,7 +1,7 @@
 {
- "browser-client/src/client.ts\tfetch": 1,
- "browser-client/src/preview/hot.ts\tframe-parse": 1,
- "browser-client/src/preview/renderer.ts\tfetch": 1,
+ "packages/browser-client/src/client.ts\tfetch": 1,
+ "packages/browser-client/src/preview/hot.ts\tframe-parse": 1,
+ "packages/browser-client/src/preview/renderer.ts\tfetch": 1,
  "packages/client/host/chat-history-mirror.ts\twebcontents-send": 2,
  "packages/client/host/chat-history-replay.ts\twebcontents-send": 1,
  "packages/client/host/chat-history-store.ts\twebcontents-send": 5,

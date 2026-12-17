@@ -1,4 +1,4 @@
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { AttachmentReader } from './media'
 
 /** An engine's native session of one conversation. */

@@ -10,7 +10,7 @@ import type {
   ExternalResourceTemplateDefinition,
 } from '@kamin/bridge-contracts/client-frames-transfer'
 import type { PendingElicitation } from './elicitation'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
 import type { SessionAgentInput } from './session-agent-input'

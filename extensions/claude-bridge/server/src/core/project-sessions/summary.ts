@@ -2,7 +2,7 @@
 // counts advance by a bounded byte range and stay null until the cursor catches
 // up; a list of hundreds of agents must not read hundreds of whole transcripts.
 import type { Stats } from 'node:fs'
-import { isMainChatUserEntry } from '../../shared/transcript-roles'
+import { isMainChatUserEntry } from '@kamin/bridge-contracts/transcript-roles'
 import { headTail, openTranscript, readWindow } from './line-reader'
 import { engineOf, modelOf, parseEntry, promptText, timestampOf, type Entry } from './render'
 

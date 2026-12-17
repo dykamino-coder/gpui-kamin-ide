@@ -7,7 +7,7 @@
 // list request and to every open socket when a sign-in changes.
 import type { WebSocket as WS } from 'ws'
 import { runtimeCounter } from '../utils/runtime-counters'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { EngineBrandIcon } from '@kamin/bridge-contracts/engine-icons'
 import { chatMenu } from '@kamin/bridge-contracts/chat-menu'
 import { resolveToken } from '../auth/tokens'

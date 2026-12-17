@@ -8,7 +8,7 @@ import { showToast } from '../../../signals/toasts'
 import { HookTestRunner } from './HookTestRunner'
 
 import { HookEventSupport } from './HookEventSupport'
-import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '../../../../../server/src/shared/hook-events'
+import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 
 const eventOptions = [
   ...CLI_HOOK_EVENTS.map(value => ({ value, label: value, icon: 'fa-bolt' })),

@@ -1,6 +1,6 @@
 // Capacity belongs to a model of a driver. An unknown value is never replaced
 // with the window of another model (including when switching to a smaller one).
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 
 export interface NativeCapacity {
   windowTokens: number | null

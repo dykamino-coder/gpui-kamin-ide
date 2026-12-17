@@ -18,7 +18,7 @@
 //     a hostile client). It is refused, never run as Claude.
 // ============================================================================
 
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
