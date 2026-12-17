@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * A session path whose Claude project-folder name exceeds 200 characters. The
@@ -37,39 +37,32 @@ function cliProjectFolder(dir: string): string {
   return `${name.slice(0, 200)}-${Math.abs(hash).toString(36)}`
 }
 
-let root = ''
-let home = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
+// One private path per file lets the import graph finish during collection.
+// Its prefix hides the owner token in every hashed slug, the stricter case.
+const root = testDirectorySync(path.join(os.tmpdir(), 'long-session-path-'))
+const home = path.join(root, 'h'.repeat(Math.max(1, 201 - root.length)))
+const envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+process.env.HOME = home
+process.env.USERPROFILE = home
+holder.dataDir = path.join(home, 'data')
 
-beforeEach(() => {
-  // Deep enough that the folder name passes 200 characters on every OS.
-  root = testDirectorySync(path.join(os.tmpdir(), 'long-session-path-'))
-  home = path.join(root, 'h'.repeat(40))
-  fs.mkdirSync(home, { recursive: true })
-  holder.dataDir = path.join(home, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
-  vi.resetModules()
-})
+const helpers = await import('./session-resume-helpers')
+const { SESSIONS_BASE } = await import('./session-settings')
+const { projectOwner } = await import('../conversation/project-owner')
+const archive = await import('./transcript-archive')
+const { resolveScope, listTranscripts } = await import('../project-sessions/scope')
 
-afterEach(() => {
+beforeEach(() => fs.mkdirSync(home, { recursive: true }))
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+afterAll(() => {
   if (envBefore.HOME === undefined) delete process.env.HOME
   else process.env.HOME = envBefore.HOME
   if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
   else process.env.USERPROFILE = envBefore.USERPROFILE
-  fs.rmSync(root, { recursive: true, force: true })
 })
-
-function hideTokenInSlug(): void {
-  home = path.join(root, 'h'.repeat(Math.max(1, 201 - root.length)))
-  process.env.HOME = home
-  process.env.USERPROFILE = home
-}
 
 /** A settings directory exactly as the server lays it out, with the CLI's transcript. */
 async function seed(): Promise<{ settingsDir: string; folder: string; jsonl: string }> {
-  const { SESSIONS_BASE } = await import('./session-settings')
   const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-${'w'.repeat(80)}`, SESSION)
   fs.mkdirSync(settingsDir, { recursive: true })
   const folder = cliProjectFolder(path.resolve(settingsDir))
@@ -83,8 +76,6 @@ async function seed(): Promise<{ settingsDir: string; folder: string; jsonl: str
 describe('a session path whose project folder name the CLI hashes', () => {
   it('resume after a restart finds the existing settings directory and its transcript', async () => {
     const { settingsDir } = await seed()
-    const helpers = await import('./session-resume-helpers')
-    const { SESSIONS_BASE } = await import('./session-settings')
 
     expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
     // No settings directory was invented next to the real one.
@@ -93,10 +84,9 @@ describe('a session path whose project folder name the CLI hashes', () => {
   })
 
   it('uses surviving settings when even the owner id was cut off, including archive recovery', async () => {
-    hideTokenInSlug()
     const { settingsDir, folder, jsonl } = await seed()
     expect(folder).not.toContain(TOKEN)
-    const { findOrRecreateSettingsDir } = await import('./session-resume-helpers')
+    const { findOrRecreateSettingsDir } = helpers
     const other = '8a07ae2d-9d0f-4c1e-9a55-000000000002'
     fs.mkdirSync(settingsDir.replace(TOKEN, other), { recursive: true })
     expect(await findOrRecreateSettingsDir(CONV, other)).toBeNull()
@@ -109,9 +99,6 @@ describe('a session path whose project folder name the CLI hashes', () => {
   })
 
   it('refuses a hashed folder shared by two settings directories', async () => {
-    hideTokenInSlug()
-    const { SESSIONS_BASE } = await import('./session-settings')
-    const { projectOwner } = await import('../conversation/project-owner')
     // These pairs have identical character sums under the CLI's base-31 hash.
     const first = path.join(SESSIONS_BASE, TOKEN, 'Aa')
     const second = path.join(SESSIONS_BASE, TOKEN, 'BB')
@@ -127,7 +114,6 @@ describe('a session path whose project folder name the CLI hashes', () => {
   it('a settings directory that is gone is not rebuilt under a name the CLI would not use', async () => {
     const { settingsDir } = await seed()
     fs.rmSync(settingsDir, { recursive: true })
-    const helpers = await import('./session-resume-helpers')
     const rebuilt = await helpers.findOrRecreateSettingsDir(CONV, TOKEN)
     if (rebuilt !== null)
       expect(cliProjectFolder(path.resolve(rebuilt))).toBe(cliProjectFolder(path.resolve(settingsDir)))
@@ -135,7 +121,6 @@ describe('a session path whose project folder name the CLI hashes', () => {
 
   it('the transcript is archived when the session ends', async () => {
     const { settingsDir, folder } = await seed()
-    const archive = await import('./transcript-archive')
 
     expect(await archive.archiveTranscriptForSession(settingsDir, CONV)).toBe(true)
     expect(archive.readArchiveMeta(CONV)?.slug).toBe(folder)
@@ -143,8 +128,6 @@ describe('a session path whose project folder name the CLI hashes', () => {
 
   it("the project's session tools list the conversation", async () => {
     const { settingsDir } = await seed()
-    const { resolveScope, listTranscripts } = await import('../project-sessions/scope')
-    const { SESSIONS_BASE } = await import('./session-settings')
     const ctx = {
       tokenId: TOKEN,
       cwd: 'w'.repeat(80),

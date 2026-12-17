@@ -21,7 +21,7 @@ export async function observeProcessExit(pids: number[]): Promise<{ exited: Prom
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      `$ErrorActionPreference='Stop'; $targets=@(${pids.map((pid) => `[System.Diagnostics.Process]::GetProcessById(${pid})`).join(';')}); [Console]::Out.WriteLine('ready'); foreach($target in $targets){$target.WaitForExit()}`,
+      `$ErrorActionPreference='Stop'; $targets=@(${pids.map((pid) => `[System.Diagnostics.Process]::GetProcessById(${pid})`).join(';')}); foreach($target in $targets){$null=$target.Handle}; [Console]::Out.WriteLine('ready'); try {foreach($target in $targets){$target.WaitForExit()}} finally {foreach($target in $targets){$target.Dispose()}}`,
     ],
     { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
   )

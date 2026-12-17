@@ -113,9 +113,7 @@ function alive(pid: number): boolean {
 async function startLong(mode: Mode, id: number) {
   const before = new Set(host.output.keys())
   const pending = Promise.resolve(bash(mode, LONG, id)).then((response) => response.text())
-  const [requestId, output] = await host.waitForOutput(
-    (key, text) => !before.has(key) && /pids=\d+,\d+/.test(text),
-  )
+  const [requestId, output] = await host.waitForOutput((key, text) => !before.has(key) && /pids=\d+,\d+/.test(text))
   const pids = /pids=(\d+),(\d+)/.exec(output)!.slice(1).map(Number)
   expect(pids.every(alive)).toBe(true)
   const { exited } = await observeProcessExit(pids)
