@@ -19,6 +19,8 @@
     "noPropertyAccessFromIndexSignature": false,
     // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
     "paths": {
+      // The host package's tests reach vitest from this application's install.
+      "vitest": ["./node_modules/vitest/dist/index.d.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],
       "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],
