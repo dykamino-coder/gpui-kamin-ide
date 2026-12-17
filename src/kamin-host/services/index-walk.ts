@@ -1,6 +1,6 @@
 import { readdir, lstat } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
-import { LocalMetadata } from "../../../extensions/claude-bridge/server/src/shared/local-metadata.js"
+import { LocalMetadata } from "../../../extensions/claude-bridge/packages/host/local-metadata.js"
 import type { IndexedFile } from "./file-index.js"
 import { isProfileSizedRoot } from "./profile-root.js"
 

@@ -317,6 +317,13 @@ export type ServerMessage =
       requestId: string
     }
   | {
+      /** After a reattach replay: the questions and tool calls the server still
+       *  holds for this session. The client closes any other open card of it. */
+      type: 'session:open-requests'
+      elicitations: string[]
+      mcpCalls: string[]
+    }
+  | {
       type: 'session:agent-spawned'
       parentSessionId: string
       childSessionId: string
@@ -334,7 +341,7 @@ export type ServerMessage =
       model?: string
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
-      engineSwitch?: import('@kamin/bridge-contracts/engine-switch-timing').EngineSwitchTiming
+      engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }

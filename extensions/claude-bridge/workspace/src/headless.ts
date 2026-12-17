@@ -11,7 +11,7 @@ import { WorkspaceAuth, serverTokenResolver, type WorkspaceAuthPolicy } from './
 import { createBrowserEnvironment } from './browser-environment.js'
 import { withBrowserServer } from './browser-server.js'
 import { loadCredentials, resetCredentials, SESSION_FILE } from './credentials.js'
-import { invalidateFileCache } from '../../extension/src/main/utils/file-read-cache'
+import { invalidateFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { WorkspaceFiles } from './files.js'
 import { WorkspacePreview } from './preview.js'
 import { createSharedBackend } from './runtime.js'

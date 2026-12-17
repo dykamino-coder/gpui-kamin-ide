@@ -1,7 +1,7 @@
 // Spawn only synthetic Node programs. Never load a user shell or profile.
 import fs from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { runForegroundCommand } from './shell-foreground'
+import { runForegroundCommand } from '@kamin/bridge-host/main/mcp/tools/shell-foreground'
 import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
 
 // A tree kill is slow on Windows: `taskkill /T` took 2.1-2.5 s for a Git Bash

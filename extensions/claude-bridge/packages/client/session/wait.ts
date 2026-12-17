@@ -20,6 +20,8 @@ export type SessionErrorCode =
   | 'changed'
   /** The request could not go: no open session socket, or the identity is on hold. */
   | 'unsent'
+  /** The server's answer does not have the protocol's shape (a history page whose records are not a list). */
+  | 'invalid'
 
 export class SessionError extends Error {
   override readonly name = 'SessionError'

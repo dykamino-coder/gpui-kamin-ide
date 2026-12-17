@@ -1,19 +1,22 @@
-import { createWorkspaceRedactor } from './workspace-credentials.js'
+import { createWorkspaceRedactor } from '@kamin/bridge-host/workspace-credentials'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ExtensionContext, Webview } from 'vscode'
-import { configureOwnedNotices, configureToastGate, configureTransientNotice } from '../../extension/src/main/notifications/toast-window'
-import { disposeShellTools } from '../../extension/src/main/mcp/tools/shell-prewarm'
-import { BridgeHost } from '../../extension/src/bridge-host'
-import { ipcMain } from '../../extension/src/shim/host-compat'
+import { configureOwnedNotices, configureToastGate, configureTransientNotice } from '@kamin/bridge-host/main/notifications/toast-window'
+import { disposeShellTools } from '@kamin/bridge-host/main/mcp/tools/shell-prewarm'
+import { BridgeHost } from '@kamin/bridge-host/bridge-host'
+import { ipcMain } from '@kamin/bridge-host/shim/host-compat'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
 import { WorkspaceSessionState } from './session-state.js'
-import { WorkspaceSubmissionState } from './submission-state.js'
-import { isAgentEngine } from '../../extension/src/shared/types.js'
-import { openSessionRecord, sessionChoice } from '../../extension/src/session-record'
-import { catchUp } from '../../extension/src/catch-up'
+import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
+import { isAgentEngine } from '@kamin/bridge-host/shared/types'
+import { catchUp } from '@kamin/bridge-host/catch-up'
+import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
+import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
+import type { WebSocket } from 'ws'
 
 export interface SharedBackendOptions {
   root: string
@@ -69,17 +72,19 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   config.set({ ...config.get(), serverUrl, token, cwd: root })
   let disposed = false
   let restoring = true
-  const manager = host.getTabManager()
+  // The workspace reaches, switches and creates its chats as the library's
+  // sessions (SessionTabs of SessionTab), restored ones included.
+  const sessions: SessionTabs<TabInfo, WebSocket> = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
-  function persistSessions(tabs?: ReturnType<typeof manager.listTabs>): void {
+  function persistSessions(tabs?: ReturnType<typeof sessions.listTabs>): void {
     if (disposed || restoring) return
-    try { sessionState.save(tabs ?? manager.listTabs(), manager.getActiveTabId()) }
+    try { sessionState.save(tabs ?? sessions.listTabs(), sessions.getActiveTabId()) }
     catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
   }
   // A permission choice, including one a restored chat migrates to, is saved
   // when it is made, as the desktop saves it into its session metadata.
-  const priorPermissionHook = manager.hooks.onWorkspacePermission
-  manager.hooks.onWorkspacePermission = (tabId, mode) => {
+  const priorPermissionHook = sessions.hooks.onWorkspacePermission
+  sessions.hooks.onWorkspacePermission = (tabId, mode) => {
     priorPermissionHook?.(tabId, mode)
     persistSessions()
   }
@@ -104,25 +109,22 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try {
       const engine = tab.engine
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
-      openSessionRecord(manager, config.get(), { cwd: projectDirectory(root, tab.cwd),
-        conversationId: tab.conversationId, title: tab.sessionTitle,
-        ...(engine ? { engine } : {}),
-        ...sessionChoice(tab),
-        workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection },
-      { background: true, restored: tab })
+      openSessionRecord(sessions, config.get(),
+        sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
+        { background: true, restored: tab })
     } catch (error) {
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
   }
-  host.restoreDelivery(new Set(manager.listTabs().map(tab => tab.id)))
-  const active = saved.active && manager.getTab(saved.active) ? saved.active : manager.listTabs()[0]?.id
-  if (active) manager.switchTab(active)
+  host.restoreDelivery(new Set(sessions.listTabs().map(tab => tab.id)))
+  const active = saved.active && sessions.getConnection(saved.active) ? saved.active : sessions.listTabs()[0]?.id
+  if (active) sessions.switchTab(active)
   restoring = false
   // A restored chat whose saved permissions were migrated (an old Antigravity
   // chat's automatic 'ask') is saved now, so the reset and its notice happen
   // once, not at every start.
   const savedSelection = new Map(saved.tabs.map(tab => [tab.id, JSON.stringify(tab.permissionSelection ?? null)]))
-  if (manager.listTabs().some(tab => savedSelection.has(tab.id) &&
+  if (sessions.listTabs().some(tab => savedSelection.has(tab.id) &&
       savedSelection.get(tab.id) !== JSON.stringify(tab.permissionSelection ?? null))) persistSessions()
 
   // The shared core exposes desktop server administration helpers with arbitrary
@@ -156,7 +158,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     // captured now, so later live events queue behind it in the view's queue.
     // A chat shown after the start comes with its receipts.
     function snapshot(tabId?: string, full = false, syncId?: number): void {
-      const id = tabId || manager.getActiveTabId()
+      const id = tabId || sessions.getActiveTabId()
       catchUp(host, [webview], { ...(full ? { bracket: { recovery: sessionState.recovery, syncId }, delivery: true } : {}),
         ...(id ? { transcript: { tabId: id, source: 'window' as const } } : {}),
         ...(!full && id ? { receipts: id } : {}) })
@@ -173,14 +175,14 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           }
           // A network client names only drafts of the tabs this workspace has.
           if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update') &&
-              (typeof frame.args[0] !== 'string' || !manager.getTab(frame.args[0]))) throw new Error('Unknown draft session')
+              (typeof frame.args[0] !== 'string' || !sessions.getConnection(frame.args[0]))) throw new Error('Unknown draft session')
           if (frame.kind === 'send' && frame.channel === 'jsonl:request-replay') { snapshot(typeof frame.args[0] === 'string' ? frame.args[0] : undefined); return }
           if (blocked.has(frame.channel)) throw new Error(`Missing pinned browser adapter for ${frame.channel}`)
           if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw Object.assign(new Error(`Unsupported workspace invoke: ${frame.channel}`), { code: 'UNSUPPORTED_CHANNEL' })
           if (frame.kind === 'send' && ipcMain.listenerCount(frame.channel) === 0) throw new Error(`Unsupported workspace send: ${frame.channel}`)
           const args = [...frame.args]
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
-          if (frame.channel === 'pty-submit-text' && !host.getTabManager().getConnection(String(args[0]))) throw new Error('Unknown submission session')
+          if (frame.channel === 'pty-submit-text' && !sessions.getConnection(String(args[0]))) throw new Error('Unknown submission session')
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
@@ -204,7 +206,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     dispose() {
       if (disposed) return
       disposed = true
-      manager.hooks.onWorkspacePermission = priorPermissionHook
+      sessions.hooks.onWorkspacePermission = priorPermissionHook
       for (const attachment of [...attachments]) attachment.dispose()
       observation.dispose()
       configureToastGate(null)

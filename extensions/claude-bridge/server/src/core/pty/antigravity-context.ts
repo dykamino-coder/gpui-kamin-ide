@@ -10,7 +10,7 @@
 //  - while starting: context_window_size 0.
 // The occupancy is the percentage of the window, not total_input_tokens: in
 // Claude's status line that field is a running sum over the session.
-import { engineContextFact, type EngineContextFact } from '../../shared/engine-accounting'
+import { engineContextFact, type EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 
 export interface AgyContextReading {
   /** The model's window agy names. */

@@ -2,6 +2,7 @@
 // recording ports: tool calls, questions, the Commands view and deletion.
 import { afterEach, expect, it, vi } from 'vitest'
 import {
+  CONNECTION_LOST,
   ConversationDeletion,
   TabCommands,
   TabElicitations,
@@ -93,13 +94,59 @@ it('reports running calls and shells, and answers hooks and cancels', () => {
   expect(tab.receive({ type: 'session:output' })).toBe(false)
 })
 
-it('withdraws unanswered asks when the session is lost', () => {
+it('keeps an unanswered card through a transport loss and its reattach, and ends it with the session', () => {
   const { tab, results } = calls()
+  tab.confirmed('s1')
+  const finishPermissionHook = vi.fn()
+  const finishTaskHook = vi.fn()
+  tab.calls.set('r1', { ...call(), finishPermissionHook, finishTaskHook })
   const asked = vi.fn()
   tab.permissions.set('r1', asked)
+  // Two cuts and the reattach of the same server session: the server keeps the
+  // call (the reattach reports it), so the person's card stays answerable.
   tab.lost()
-  expect(results.detach).toHaveBeenCalledOnce()
+  tab.lost()
+  tab.confirmed('s1')
+  expect(results.detach).toHaveBeenCalledTimes(2)
+  expect(asked).not.toHaveBeenCalled()
+  expect(tab.permissions.get('r1')).toBe(asked)
+  // A check that waits on the server's own answer cannot get it over the lost socket.
+  expect(finishPermissionHook).toHaveBeenCalledWith(false, 'Permission request disconnected')
+  expect(finishTaskHook).toHaveBeenCalledWith(false, 'Permission request disconnected')
+  // Another session closes it automatically, with the connection's reason.
+  tab.confirmed('s2')
   expect(asked).toHaveBeenCalledWith('disconnected')
+})
+
+it('closes an open approval with the connection reason when its session ends for good', () => {
+  const { tab } = calls()
+  tab.confirmed('s1')
+  tab.calls.set('r1', call())
+  const asked = vi.fn()
+  tab.permissions.set('r1', asked)
+  tab.detached(false)
+  expect(asked).not.toHaveBeenCalled()
+  tab.detached(true)
+  expect(asked).toHaveBeenCalledWith('disconnected')
+})
+
+it('after a reattach closes only the approvals the server no longer holds', () => {
+  const { tab } = calls()
+  tab.confirmed('s1')
+  const held = vi.fn()
+  const gone = vi.fn()
+  const task = vi.fn()
+  tab.calls.set('held', call())
+  tab.calls.set('gone', call())
+  tab.calls.set('task', call('owner'))
+  tab.permissions.set('held', held)
+  tab.permissions.set('gone', gone)
+  tab.permissions.set('task', task)
+  tab.reconcile(['held'])
+  expect(held).not.toHaveBeenCalled()
+  expect(gone).toHaveBeenCalledWith('disconnected')
+  // A task-owned call reconciles through the executor journal instead.
+  expect(task).not.toHaveBeenCalled()
 })
 
 it('answers only the questions this session asked and offers an undelivered answer again', () => {
@@ -115,6 +162,20 @@ it('answers only the questions this session asked and offers an undelivered answ
   questions.asked({ requestId: 'q2', toolName: 't', message: 'm' })
   questions.withdrawAll()
   expect(questions.has('q2')).toBe(false)
+  expect(port.resolved).toHaveBeenLastCalledWith('q2', CONNECTION_LOST)
+})
+
+it('after a reattach closes the questions the server no longer asks, as lost with the connection', () => {
+  const port = { send: vi.fn(() => true), asked: vi.fn(), resolved: vi.fn(), undelivered: vi.fn() }
+  const questions = new TabElicitations(port)
+  questions.asked({ requestId: 'kept', toolName: 't', message: 'm' })
+  questions.asked({ requestId: 'gone', toolName: 't', message: 'm' })
+  questions.reconcile(['kept'])
+  expect(questions.has('kept')).toBe(true)
+  expect(questions.has('gone')).toBe(false)
+  expect(port.resolved).toHaveBeenCalledExactlyOnceWith('gone', CONNECTION_LOST)
+  // The closed card takes no answer any more.
+  expect(questions.respond('gone', 'accept')).toBe('unknown')
 })
 
 it('settles a deletion by the server, replaces an older one and times out as unknown', async () => {
