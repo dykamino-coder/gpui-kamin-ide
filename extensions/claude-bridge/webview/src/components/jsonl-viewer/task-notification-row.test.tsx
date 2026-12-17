@@ -28,3 +28,21 @@ it.each(['claude', 'codex', 'antigravity'])('%s renders task updates as compact 
     act(() => render(null, root))
   }
 })
+
+it.each(['claude', 'codex', 'antigravity'])('%s keeps queued task envelopes out of user bubbles', engine => {
+  const contents = [
+    `MCP task ${id} (user-tools/PowerShell) failed.`,
+    `<task-notification><task-id>${id}</task-id><status>failed</status><summary>Background task failed</summary></task-notification>`,
+  ]
+  for (const prompt of contents) {
+    const entry = { type: 'attachment', uuid: `${engine}-queued`, attachment: {
+      type: 'queued_command', prompt,
+    } } as JsonlEntryData
+    expect(isPromptRow(entry)).toBe(false)
+    const root = document.createElement('div')
+    act(() => render(<div>{prepareJsonlRow({ entry })!()}</div>, root))
+    expect(root.querySelector('.user-message')).toBeNull()
+    expect(root.querySelector('.task-notification-header')).not.toBeNull()
+    act(() => render(null, root))
+  }
+})

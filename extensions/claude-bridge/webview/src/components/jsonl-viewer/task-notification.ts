@@ -52,7 +52,8 @@ export function parseTaskNotification(text: string): TaskNotification | null {
 /** Отдельная служебная запись, включая неизвестный/повреждённый payload.
  *  Смешанный текст пользователя сохраняет обычную карточку и границу хода. */
 export function taskNotificationText(entry: JsonlEntryData): string | null {
-  if (entry.type !== 'user' && entry.type !== 'system') return null
-  const content = entry.type === 'system' ? entry.content : entry.message?.content
+  const content = entry.type === 'attachment' && entry.attachment?.type === 'queued_command'
+    ? entry.attachment.prompt : entry.type === 'system' ? entry.content
+      : entry.type === 'user' ? entry.message?.content : undefined
   return taskNotificationContent(content)
 }
