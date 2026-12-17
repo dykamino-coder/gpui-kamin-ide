@@ -19,9 +19,10 @@ import { debugLog, errorLog, warnLog } from '../logging'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { registerWsRoute } from '../server/ws'
 import type { PtySession, SessionConfig } from '../types/pty'
-import { continueFrom } from './session-history-preview'
+import { sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
+import { attachLiveSession } from './session-ws-live'
 import type { ClientToServerMsg } from '../types/ws'
-import { flushedPristineTranscript, publishClaudePermissions } from './claude-permissions'
+import { publishClaudePermissions } from './claude-permissions'
 import { onCommandsChanged } from './commands-change'
 import { engineDriver } from './engine-drivers'
 import { OpeningAgentPreview } from './opening-agent-preview'
@@ -34,7 +35,6 @@ import { inputBudget } from './session-input-budget'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { resendSessionTitle, sendToClient } from './session-io'
 import {
-  createSession,
   destroySession,
   detachGraceMs,
   detachSession,
@@ -48,6 +48,7 @@ import { ConfigMailbox } from './session-ws-opening'
 import { wsDeflateOptions } from './ws-compression'
 import { untilInputReady as waitForInput } from './until-input-ready'
 import { periodic } from '../utils/periodic-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
@@ -60,10 +61,6 @@ const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
 
-/**
- * Map: sessionId → WS client.
- * Used by MCP HTTP handler to find the correct KaminIDE client.
- */
 /** Transcript download chunk size, in bytes. Small enough that each frame
  *  serialises quickly and progress moves visibly; large enough that a 36MB
  *  transcript is ~36 frames rather than thousands. */
@@ -79,13 +76,15 @@ const SEGMENT_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 
 const sessionWsMap = new Map<string, WS>()
 
-/**
- * Map: tokenId → Set of WS clients (for broadcasting tree updates).
- */
+/** Token clients receiving session-tree broadcasts. */
 const tokenWsMap = new Map<string, Set<WS>>()
 // In-flight session:resume по `${tokenId}:${conversationId}` — сериализация
 // конкурентных резюмов одного диалога (см. комментарий в case 'session:resume').
 const resumeLocks = new Map<string, Promise<void>>()
+runtimeCounter('sessionSockets', () => sessionWsMap.size)
+runtimeCounter('tokenSocketSets', () => tokenWsMap.size)
+runtimeCounter('tokenSockets', () => [...tokenWsMap.values()].reduce((n, clients) => n + clients.size, 0))
+runtimeCounter('resumeLocks', () => resumeLocks.size)
 // Страховка от повисшего лока, если владелец упал вне внутреннего try.
 const RESUME_LOCK_SAFETY_MS = 30_000
 
@@ -103,49 +102,6 @@ eventBus.on('codex:account-updated', pushAgentAuth)
  *  first, `pass` needs no CLI, `ignore` has nothing to act on (its effect, if
  *  any, is kept for the wake), `release` drops the sleeping chat from this
  *  socket (a new chat, or an explicit end). */
-/** What a sleeping chat keeps: enough to respawn it as it was. The stopped
- *  session object (output buffer, watchers, MCP log) is left to the GC. */
-type SleepingChat = Pick<
-  PtySession,
-  | 'id'
-  | 'tokenId'
-  | 'cliConversationId'
-  | 'settingsDir'
-  | 'engine'
-  | 'effort'
-  | 'model'
-  | 'streamProtocol'
-  | 'host'
-  | 'bearerHash'
-  | 'conversation'
-  | 'launchConfig'
-  | 'registeredTools'
-  | 'registeredResources'
-  | 'registeredResourceTemplates'
-  | 'registeredPrompts'
-> & { history?: SessionConfig['history'] }
-
-function sleepingChat(s: PtySession): SleepingChat {
-  return {
-    id: s.id,
-    tokenId: s.tokenId,
-    cliConversationId: s.cliConversationId,
-    settingsDir: s.settingsDir,
-    engine: s.engine,
-    effort: s.effort,
-    model: s.model,
-    streamProtocol: s.streamProtocol,
-    host: s.host,
-    bearerHash: s.bearerHash,
-    conversation: s.conversation,
-    launchConfig: s.launchConfig,
-    registeredTools: s.registeredTools,
-    registeredResources: s.registeredResources,
-    registeredResourceTemplates: s.registeredResourceTemplates,
-    registeredPrompts: s.registeredPrompts,
-    history: continueFrom(s.jsonlWatcher?.historyEnd?.()), // the woken chat goes on from what the client shows
-  }
-}
 // Twenty CLIs booting at once on a small server can take well over ten seconds;
 // waiting is better than falling back to terminal typing with a warning.
 const WAKE_INPUT_READY_MS = 30_000
@@ -416,52 +372,17 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         try {
           await sleeping.done
           if (!ownsStartup(operation)) return false
-          // Another socket may have resumed this chat meanwhile (reconnect on
-          // a new connection): never run two CLIs on one transcript.
-          const launch = old.launchConfig ?? {}
-          const identity = old.cliConversationId ?? launch.pristineClaudeId
-          if (identity && findSessionByConversation(old.tokenId, identity))
-            throw new Error('chat already running elsewhere')
-          // A conversation the engine never wrote (an empty chat whose id agy
-          // names at start) cannot be continued: it starts afresh, as a restart does.
-          const nativeId =
-            old.cliConversationId &&
-            (old.conversation ||
-              engineDriver(engineOrLegacy(old.engine)).hasNativeConversation?.(
-                old.settingsDir,
-                old.cliConversationId,
-              ) !== false)
-              ? old.cliConversationId
-              : undefined
-          const resumeId =
-            nativeId ??
-            (launch.pristineClaudeId && flushedPristineTranscript(old.settingsDir, launch.pristineClaudeId)
-              ? launch.pristineClaudeId
-              : undefined)
-          const fresh = await createSession(ws, authenticatedUser!, old.tokenId, {
-            ...launch,
-            cols: sleeping.cols,
-            rows: sleeping.rows,
-            effort: old.effort || undefined,
-            model: old.model || undefined,
-            protocolVersion: old.streamProtocol ?? 0,
-            host: old.host,
-            bearerHash: old.bearerHash,
-            carryRegistrations: old,
-            history: old.history,
-            noSpawnOnNotFound: launch.claudePermissionMode && resumeId ? true : undefined,
-            segmentStart: undefined,
-            deferTranscript: undefined,
-            // An empty chat had nothing to resume: it starts fresh, same cwd/model.
-            resumeConversationId: resumeId,
-            reuseSettingsDir: old.cliConversationId || launch.pristineClaudeId ? old.settingsDir : undefined,
-            conversation: old.conversation,
-          })
+          const { session: fresh, reused } = await wakeConversationSession(
+            ws,
+            authenticatedUser!,
+            old,
+            sleeping.cols,
+            sleeping.rows,
+          )
           if (!ownsStartup(operation)) {
-            releaseLateSession(fresh, operation)
+            if (!reused) releaseLateSession(fresh, operation)
             return false
           }
-          fresh.streamProtocol = old.streamProtocol ?? 0
           spawnedAt = Date.now()
           // The slot is held until the CLI takes input: a CLI boot is CPU-bound
           // well past the spawn, and twenty at once would all finish late.
@@ -469,26 +390,49 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           // way; delivered earlier they would fall back to terminal typing.
           await untilInputReady(fresh, WAKE_INPUT_READY_MS)
           if (!ownsStartup(operation)) {
-            releaseLateSession(fresh, operation)
+            if (!reused) releaseLateSession(fresh, operation)
             return false
           }
           sleeping.pendingEnd.cancel()
           asleep = null
           authenticatedSessionId = fresh.id
-          sessionWsMap.set(fresh.id, ws)
           authenticatedTokenId = old.tokenId
-          if (!tokenWsMap.has(old.tokenId)) tokenWsMap.set(old.tokenId, new Set())
-          tokenWsMap.get(old.tokenId)!.add(ws)
-          ws.send(
-            JSON.stringify({
-              type: 'session:restarted',
-              sessionId: fresh.id,
-              mcpTaskOwner: fresh.mcpEndpoint?.id,
-              codexCollaboration: codexBinding(fresh)?.agent.collaboration,
-              effort: fresh.effort,
-              model: fresh.model,
-            }),
-          )
+          if (reused) {
+            attachLiveSession({
+              ...liveAttach,
+              live: fresh,
+              tokenId: old.tokenId,
+              msg: {
+                type: 'session:resume',
+                token: '',
+                conversationId: old.conversation?.id ?? old.cliConversationId ?? fresh.id,
+                protocolVersion: old.streamProtocol ?? 0,
+                host: old.host,
+                history: old.history,
+                externalTools: old.registeredTools,
+                basePrompt: old.launchConfig?.basePrompt,
+                workspacePermission: old.launchConfig?.workspacePermission,
+                hookSyncFailed: old.launchConfig?.hookSyncFailed,
+                codexHookProtocol: old.launchConfig?.codexHookProtocol,
+              },
+              created: { type: 'session:restarted' },
+            })
+          } else {
+            fresh.streamProtocol = old.streamProtocol ?? 0
+            sessionWsMap.set(fresh.id, ws)
+            if (!tokenWsMap.has(old.tokenId)) tokenWsMap.set(old.tokenId, new Set())
+            tokenWsMap.get(old.tokenId)!.add(ws)
+            ws.send(
+              JSON.stringify({
+                type: 'session:restarted',
+                sessionId: fresh.id,
+                mcpTaskOwner: fresh.mcpEndpoint?.id,
+                codexCollaboration: codexBinding(fresh)?.agent.collaboration,
+                effort: fresh.effort,
+                model: fresh.model,
+              }),
+            )
+          }
           sendHibernationState(fresh.id, 'awake')
           publishAttachedState(fresh)
           const now = Date.now()

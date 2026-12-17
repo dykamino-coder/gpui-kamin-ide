@@ -19,6 +19,8 @@ export interface PtySessionInfo {
   /** 'claude' | 'codex' (absent from older servers = claude). */
   engine?: string
   cliConversationId?: string | null
+  conversationId?: string | null
+  duplicateSessionIds?: string[]
   // Live transcript counters, refreshed alongside CPU/RSS every 5s.
   userMessages?: number
   assistantMessages?: number

@@ -13,9 +13,11 @@ import { resolveToken } from '../auth/tokens'
 import { debugLog, warnLog } from '../logging'
 import { deleteSessionByConversationId } from './session-core'
 import { deletionFailure } from './deletion-error'
+import { createConversationTitleRoutes } from './conversation-title-routes'
 
 export function createConversationRoutes(): Hono {
   const api = new Hono()
+  api.route('/', createConversationTitleRoutes())
   api.delete('/api/conversations/:conversationId', async (c) => {
     const auth = c.req.header('Authorization') ?? ''
     const resolved = auth.startsWith('Bearer ') ? await resolveToken(auth.slice(7)) : null
