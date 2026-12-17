@@ -85,6 +85,7 @@ export async function handleMcpCall<D extends string>(
     controller,
   }
   ctx.pendingMcpCalls.set(msg.requestId, call)
+  ctx.commandsChanged?.()
   if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner))
   if (msg.cancelRequested) controller.abort()
 
@@ -150,7 +151,9 @@ export async function handleMcpCall<D extends string>(
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,
       onOutput: (chunk) => {
-        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= tools.outputTail()).push(chunk)
+        if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+        (call.output ??= tools.outputTail()).push(chunk)
+        ctx.commandsChanged?.()
       },
     })
   } catch (err) {
@@ -177,6 +180,9 @@ export async function handleMcpCall<D extends string>(
     ctx.reportDeliveryFailure()
     activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: 'failed', result: `Delivery failed: ${String(error)}` })
   } finally {
-    if (ctx.pendingMcpCalls.get(msg.requestId) === call) ctx.pendingMcpCalls.delete(msg.requestId)
+    if (ctx.pendingMcpCalls.get(msg.requestId) === call) {
+      ctx.pendingMcpCalls.delete(msg.requestId)
+      ctx.commandsChanged?.()
+    }
   }
 }

@@ -74,7 +74,7 @@ it('lists, reads and stops local legacy shells without any server snapshot', () 
   expect(new ClientCommands('b', publish).localAction('stop', shell.id)).toBe(false)
   expect(commands.localAction('stop', task.id)).toBe(false)
 })
-it('merges server tasks without duplicate or stale legacy shells, and expires unavailable snapshots', () => {
+it('merges server tasks and keeps connected snapshots until disconnect or replacement', () => {
   fixture.shells.mockReturnValue([shell])
   const publish = vi.fn()
   const commands = new ClientCommands('a', publish)
@@ -99,9 +99,10 @@ it('merges server tasks without duplicate or stale legacy shells, and expires un
   })
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16000)
   commands.list('s')
-  expect(publish.mock.lastCall?.[1].serverAvailable).toBe(false)
+  expect(publish.mock.lastCall?.[1].serverAvailable).toBe(true)
   commands.reset()
   commands.list('s')
+  expect(publish.mock.lastCall?.[1].serverAvailable).toBe(false)
   expect(publish.mock.lastCall?.[1].commands).toEqual([expect.objectContaining({ id: shell.id, status: 'failed' })])
 })
 
@@ -143,7 +144,7 @@ it('clears only finished records from both sources without losing active tasks o
   })
 })
 
-it('publishes only changed snapshots unless a view asks to refresh, and asks the server only when its rounds went quiet', () => {
+it('publishes only changed snapshots and requests the server only for a missing connection snapshot', () => {
   fixture.shells.mockReturnValue([shell])
   const publish = vi.fn()
   const commands = new ClientCommands('a', publish)
@@ -162,36 +163,36 @@ it('publishes only changed snapshots unless a view asks to refresh, and asks the
   expect(publish).toHaveBeenCalledTimes(3)
   const now = Date.now()
   vi.spyOn(Date, 'now').mockReturnValue(now + 13000)
-  expect(commands.needsServerList('s')).toBe(true)
+  expect(commands.needsServerList('s')).toBe(false)
   commands.list('s')
   expect(publish).toHaveBeenCalledTimes(3)
   vi.spyOn(Date, 'now').mockReturnValue(now + 16000)
   commands.list('s')
-  expect(publish).toHaveBeenCalledTimes(4)
-  expect(publish.mock.lastCall?.[1].serverAvailable).toBe(false)
+  expect(publish).toHaveBeenCalledTimes(3)
+  expect(publish.mock.lastCall?.[1].serverAvailable).toBe(true)
 })
-// The page no longer asks every second: the host publishes what changes by
-// itself — a local shell that starts, ends or stops, and a server snapshot
-// that goes stale.
 it('publishes a local shell change of its own tab without being asked', () => {
   fixture.shells.mockReturnValue([shell])
   const publish = vi.fn()
+  const ask = vi.fn()
   const listening = fixture.changed.size
-  const commands = new ClientCommands('a', publish)
+  const commands = new ClientCommands('a', publish, ask)
   expect(fixture.changed.size).toBe(listening + 1)
   commands.list('s')
   expect(publish).toHaveBeenCalledTimes(1)
   fixture.shells.mockReturnValue([{ ...shell, running: false, exitCode: 0, finishedAt: 5 }])
   for (const listener of fixture.changed) listener('b')
   expect(publish).toHaveBeenCalledTimes(1)
+  expect(ask).not.toHaveBeenCalled()
   for (const listener of fixture.changed) listener('a')
   expect(publish).toHaveBeenCalledTimes(2)
+  expect(ask).toHaveBeenCalledTimes(1)
   expect(publish.mock.lastCall?.[1].commands[0]).toMatchObject({ id: shell.id, status: 'completed' })
   commands.dispose()
   expect(fixture.changed.size).toBe(listening)
 })
 
-it('republishes a server snapshot that went stale and asks the server again', () => {
+it('schedules no idle work for connected snapshots, including a long-running command', () => {
   vi.useFakeTimers()
   try {
     fixture.shells.mockReturnValue([])
@@ -200,15 +201,15 @@ it('republishes a server snapshot that went stale and asks the server again', ()
     const commands = new ClientCommands('a', publish, ask)
     commands.receive({ sessionId: 's', commands: [task] })
     expect(publish.mock.lastCall?.[1].serverAvailable).toBe(true)
-    vi.advanceTimersByTime(14_000)
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(3_600_000)
     expect(ask).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(2_000)
-    expect(publish.mock.lastCall?.[1]).toMatchObject({ serverAvailable: false, commands: [] })
-    expect(ask).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(publish.mock.lastCall?.[1]).toMatchObject({ serverAvailable: true, commands: [task] })
     commands.receive({ sessionId: 's', commands: [task] })
     commands.dispose()
     vi.advanceTimersByTime(20_000)
-    expect(ask).toHaveBeenCalledTimes(1)
+    expect(ask).not.toHaveBeenCalled()
   } finally {
     vi.useRealTimers()
   }

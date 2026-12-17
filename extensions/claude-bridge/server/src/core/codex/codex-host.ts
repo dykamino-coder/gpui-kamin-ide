@@ -18,7 +18,9 @@ import { CodexAppServer, type CodexAppServerOptions } from './app-server'
 import { JsonRpcError, METHOD_NOT_FOUND, type JsonRpcConnection } from './jsonrpc'
 import type { RequestId } from './protocol'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.codex-host')
 /** What the host needs from a process; CodexAppServer in production, a fake in tests. */
 export interface CodexProcess {
   readonly rpc: JsonRpcConnection
@@ -26,7 +28,6 @@ export interface CodexProcess {
   onExit(listener: (exit: CodexExit) => void): () => void
   close(graceMs?: number): Promise<CodexExit>
 }
-
 export interface ThreadSink {
   onNotification(method: string, params: unknown, emittedAtMs: unknown): void
   onGap(dropped: number): void
@@ -37,7 +38,6 @@ export interface ThreadSink {
    *  answer, or undefined when this thread cannot ask it (it is declined). */
   onElicitation?(params: unknown, requestId: RequestId): Promise<unknown> | undefined
 }
-
 type Frame = { method: string; params: unknown; emittedAtMs: unknown; order: number }
 type EarlyThread = {
   parent?: string

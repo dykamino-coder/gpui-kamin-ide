@@ -50,17 +50,17 @@ afterEach(() => {
 })
 
 describe('process-owned rewind provenance', () => {
-  it.each([0, 4096])('rejects rewritten prefix with unchanged consumed tail and %s new bytes', (growth) => {
+  it.each([0, 4096])('rejects rewritten prefix with unchanged consumed tail and %s new bytes', async (growth) => {
     const f = fixture()
     f.rawAppend('a'.repeat(4096) + 'z'.repeat(4095) + '\n')
     f.log.arm(old, 'owner')
     const stat = fs.statSync(f.file)
     fs.writeFileSync(f.file, 'b'.repeat(4096) + 'z'.repeat(4095) + '\n' + 'x'.repeat(growth))
     fs.utimesSync(f.file, stat.atime, new Date(stat.mtimeMs + 1000))
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
     expect(f.log.caughtUp).toBe(false)
   })
-  it('rejects same-size modification even when sampled bytes survive', () => {
+  it('rejects same-size modification even when sampled bytes survive', async () => {
     const f = fixture()
     f.rawAppend('a'.repeat(16384))
     f.log.arm(old, 'owner')
@@ -71,19 +71,20 @@ describe('process-owned rewind provenance', () => {
     fs.utimesSync(f.file, stat.atime, new Date(stat.mtimeMs + 1000))
     expect(f.log.caughtUp).toBe(false)
   })
-  it.each([0, 4096])('rejects same-inode rewrite and regrowth by %s bytes', (extra) => {
+  it.each([0, 4096])('rejects same-inode rewrite and regrowth by %s bytes', async (extra) => {
     const f = fixture()
     f.rawAppend('a'.repeat(4095) + '\n')
     f.log.arm(old, 'owner')
     const before = fs.statSync(f.file)
     fs.writeFileSync(f.file, 'b'.repeat(4095 + extra) + '\n')
     expect(fs.statSync(f.file).ino).toBe(before.ino)
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
     expect(f.log.caughtUp).toBe(false)
     f.log.arm(old, 'next')
+    await f.log.poll()
     expect(f.log.caughtUp).toBe(true)
   })
-  it('checks continuity even when caughtUp is queried before poll', () => {
+  it('checks continuity even when caughtUp is queried before poll', async () => {
     const f = fixture()
     f.rawAppend('original\n')
     f.log.arm(old, 'owner')
@@ -103,7 +104,7 @@ describe('process-owned rewind provenance', () => {
       )
       await new Promise((resolve) => setTimeout(resolve, 15))
       f.append(selected() + stream())
-      const proof = f.log.poll()
+      const proof = await f.log.poll()
       expect(proof).toEqual({ requestId: 'first-resume', from: '', to: next })
       expect(f.log.caughtUp).toBe(true)
       nav.confirm(proof!)
@@ -114,14 +115,14 @@ describe('process-owned rewind provenance', () => {
     }
   })
 
-  it.each([0, 100])('replacement log with %i extra bytes cannot prove quiescence', (extra) => {
+  it.each([0, 100])('replacement log with %i extra bytes cannot prove quiescence', async (extra) => {
     const f = fixture()
     const replacement = stamped(selected() + stream())
     f.rawAppend(' '.repeat(replacement.length))
     f.log.arm(old, 'owner', next)
     fs.renameSync(f.file, f.file + '.old')
     fs.writeFileSync(f.file, replacement + ' '.repeat(extra))
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
     expect(f.log.caughtUp).toBe(false)
   })
   it.each(['rewind', 'resume'] as const)(
@@ -152,13 +153,13 @@ describe('process-owned rewind provenance', () => {
         nav.output(picker + composer)
         await turn()
         f.append(text, base + 0.4) // late first request, same millisecond
-        const late = f.log.poll()
+        const late = await f.log.poll()
         expect(late).toBeUndefined()
         if (late) nav.confirm(late)
         nav.poll('', Date.now() + 100)
         expect(finish).toHaveBeenCalledTimes(1)
         f.append(text, base + 0.9)
-        const fresh = f.log.poll()!
+        const fresh = (await f.log.poll())!
         nav.confirm(fresh)
         nav.poll('fresh')
         expect(finish).toHaveBeenLastCalledWith(
@@ -183,11 +184,11 @@ describe('process-owned rewind provenance', () => {
     { name: 'foreign stream', text: rewind() + revert() + stream(foreign) + stream(old), accepted: false },
     { name: 'different step', text: rewind() + revert(old, 4) + stream(old), accepted: false },
     { name: 'stopped before stream', text: rewind() + revert() + stop + stream(old), accepted: false },
-  ])('same-root revert: $name', ({ text, accepted }) => {
+  ])('same-root revert: $name', async ({ text, accepted }) => {
     const f = fixture()
     f.log.arm(old)
     f.append(text)
-    expect(f.log.poll()).toEqual(accepted ? { requestId: old, from: old, to: old } : undefined)
+    expect(await f.log.poll()).toEqual(accepted ? { requestId: old, from: old, to: old } : undefined)
   })
 
   it.each([
@@ -199,21 +200,21 @@ describe('process-owned rewind provenance', () => {
     { name: 'current conversation', text: start() + create(old) + stream(old), accepted: false },
     { name: 'created only', text: start() + create(), accepted: false },
     { name: 'child interleaved', text: start() + start(true) + create() + stream(), accepted: false },
-  ])('$name', ({ text, accepted }) => {
+  ])('$name', async ({ text, accepted }) => {
     const f = fixture()
     f.log.arm(old)
     if (text !== start() + create() + stream() || accepted) {
       f.append(stop + exit())
-      f.log.poll()
+      await f.log.poll()
       expect(f.log.rootExited).toBe(true)
     }
     f.append(text + sent())
-    expect(f.log.poll()).toEqual(accepted ? { requestId: old, from: old, to: next } : undefined)
+    expect(await f.log.poll()).toEqual(accepted ? { requestId: old, from: old, to: next } : undefined)
   })
 
   it.each(['unarmed', 'before confirmation', 'cancelled', 'other process'])(
     'rejects a matching sequence %s',
-    (scope) => {
+    async (scope) => {
       const f = fixture()
       const text = stop + start() + create() + stream()
       if (scope === 'before confirmation') f.append(text)
@@ -221,88 +222,91 @@ describe('process-owned rewind provenance', () => {
       if (scope === 'cancelled') f.log.cancel()
       if (scope === 'other process') fixture().append(text)
       else if (scope !== 'before confirmation') f.append(text)
-      expect(f.log.poll()).toBeUndefined()
+      expect(await f.log.poll()).toBeUndefined()
     },
   )
 
-  it('preserves split lines and retries publication until acknowledged', () => {
+  it('preserves split lines and retries publication until acknowledged', async () => {
     const f = fixture()
     f.log.arm(old)
     f.append(stop + exit())
-    f.log.poll()
+    await f.log.poll()
     const text = stamped(start() + create() + stream() + sent())
     for (const ch of text.slice(0, -1)) {
       f.rawAppend(ch)
-      expect(f.log.poll()).toBeUndefined()
+      expect(await f.log.poll()).toBeUndefined()
     }
     f.rawAppend('\n')
-    expect(f.log.poll()).toEqual({ requestId: old, from: old, to: next })
-    expect(f.log.poll()).toEqual({ requestId: old, from: old, to: next })
+    expect(await f.log.poll()).toEqual({ requestId: old, from: old, to: next })
+    expect(await f.log.poll()).toEqual({ requestId: old, from: old, to: next })
     f.log.cancel()
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
   })
 
-  it.each(['no text', 'foreign exit', 'foreign cancel'])('root transition ownership: %s', (scope) => {
+  it.each(['no text', 'foreign exit', 'foreign cancel'])('root transition ownership: %s', async (scope) => {
     const f = fixture()
     f.log.arm(old, 'owner')
     f.append(stop + exit(scope === 'foreign exit' ? foreign : old))
-    f.log.poll()
+    await f.log.poll()
     f.log.cancel('other-request')
     f.append(start() + create() + stream() + (scope === 'no text' ? sent(foreign) : sent()))
-    expect(f.log.poll()).toEqual(scope === 'foreign cancel' ? { requestId: 'owner', from: old, to: next } : undefined)
+    expect(await f.log.poll()).toEqual(
+      scope === 'foreign cancel' ? { requestId: 'owner', from: old, to: next } : undefined,
+    )
   })
 
-  it.each([next, null])('resume %s ignores an old stream and accepts only a fresh target', (target) => {
+  it.each([next, null])('resume %s ignores an old stream and accepts only a fresh target', async (target) => {
     const f = fixture()
     f.append(selected() + stream())
     f.log.arm(old, 'resume', target)
     f.append(stream(old))
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
     f.log.cancel('foreign-request')
     f.append(start(true) + create(foreign) + stream(foreign))
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
     f.append(selected() + stream())
-    expect(f.log.poll()).toEqual({ requestId: 'resume', from: old, to: next })
+    expect(await f.log.poll()).toEqual({ requestId: 'resume', from: old, to: next })
   })
 
-  it('does not consume an older branch or a truncated log', () => {
+  it('does not consume an older branch or a truncated log', async () => {
     const f = fixture()
     f.append(stop + start() + create() + stream())
     f.log.arm(old)
     fs.writeFileSync(f.file, '')
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
     expect(f.log.caughtUp).toBe(false)
     f.append(stop + start() + create() + stream())
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
   })
 
   it.each(['missing at arm', 'removed', 'partial line'])(
     'does not classify an unreadable source as drained: %s',
-    (state) => {
+    async (state) => {
       const f = fixture()
       if (state === 'missing at arm') fs.unlinkSync(f.file)
       f.log.arm(old, 'owner')
       if (state === 'removed') fs.unlinkSync(f.file)
       if (state === 'partial line') f.rawAppend('I1204 partial')
-      expect(f.log.poll()).toBeUndefined()
+      expect(await f.log.poll()).toBeUndefined()
       expect(f.log.caughtUp).toBe(false)
       fs.writeFileSync(f.file, '')
-      f.log.poll()
+      await f.log.poll()
       expect(f.log.caughtUp).toBe(false)
       f.log.arm(old, 'next')
+      await f.log.poll()
       expect(f.log.caughtUp).toBe(true)
     },
   )
 
-  it.each(['rewind', 'resume'] as const)('rejects delayed records of an earlier %s to the same UUID', (kind) => {
+  it.each(['rewind', 'resume'] as const)('rejects delayed records of an earlier %s to the same UUID', async (kind) => {
     const f = fixture()
     const text = kind === 'rewind' ? rewind() + revert() + stream(old) : selected() + stream()
     f.log.arm(old, 'first', kind === 'resume' ? next : undefined)
     f.log.cancel('first')
     f.log.arm(old, 'second', kind === 'resume' ? next : undefined)
     f.append(text, Date.now() - 1000)
-    expect(f.log.poll()).toBeUndefined()
+    expect(await f.log.poll()).toBeUndefined()
     f.append(text)
-    expect(f.log.poll()).toEqual({ requestId: 'second', from: old, to: kind === 'rewind' ? old : next })
+    expect(await f.log.poll()).toEqual({ requestId: 'second', from: old, to: kind === 'rewind' ? old : next })
   })
 })

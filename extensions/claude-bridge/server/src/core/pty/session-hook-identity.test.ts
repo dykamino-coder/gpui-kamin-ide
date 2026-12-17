@@ -64,6 +64,7 @@ vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: h.streamin
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
 vi.mock('../hooks/dispatcher', () => ({
+  cancelSessionLocalExecs: vi.fn(),
   dispatchHook: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 1 })),
 }))
 
@@ -205,7 +206,7 @@ it('removes only the exiting CLI settings file, preserving the other resumed pro
   const firstFile = first[1][first[1].indexOf('--settings') + 1]!
   const secondFile = second[1][second[1].indexOf('--settings') + 1]!
   expect(firstFile).not.toBe(secondFile)
-  h.spawn.mock.results[0]!.value.onExit.mock.calls[0]![0]({ exitCode: 0 })
+  for (const [exited] of h.spawn.mock.results[0]!.value.onExit.mock.calls) exited({ exitCode: 0 })
   expect(fs.existsSync(firstFile)).toBe(false)
   expect(fs.existsSync(secondFile)).toBe(true)
   expect(await hookStatus(second, 'PreToolUse')).toBe(200)

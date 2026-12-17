@@ -3,6 +3,9 @@ import { ADMIN_ENGINES } from '../engine/engines'
 import { publicRoute, type NetworkTransport } from './transport'
 import { probeAddress, sanitizeNetworkError } from './probe'
 import type { NetworkEndpoint, NetworkGroup, NetworkRoute, NetworkSnapshot } from '../../shared/network-check'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.network.check')
 
 export interface NetworkInventory {
   id: string

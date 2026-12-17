@@ -51,7 +51,7 @@ vi.mock('./session-hibernation', () => ({
   promoteWake: (ticket: { urgent: boolean }) => h.promote(ticket),
   registerHibernationHandle: (handle: any) => {
     h.handles.push(handle)
-    return () => {}
+    return Object.assign(() => {}, { refresh: vi.fn() })
   },
 }))
 vi.mock('../auth/tokens', () => ({ resolveToken: h.resolve }))
@@ -61,7 +61,7 @@ vi.mock('../events/bus', () => ({
     emit: (name: string, data: any) => h.events.get(name)?.({ data }),
     on: (name: string, fn: (data: any) => void) => {
       h.events.set(name, fn)
-      return () => {}
+      return Object.assign(() => {}, { refresh: vi.fn() })
     },
   },
 }))
@@ -176,7 +176,7 @@ const makeSession = (id: string, ws: Socket, extra: Record<string, unknown> = {}
   cliConversationId: 'conv-1',
   streamProtocol: 2,
   lastActivityAt: new Date(0),
-  pty: { cols: 100, rows: 30 },
+  pty: { cols: 100, rows: 30, onExit: vi.fn(() => ({ dispose: vi.fn() })) },
   registeredTools: [{ name: 'user_tool', description: '', inputSchema: {} }],
   registeredResources: [],
   registeredResourceTemplates: [],
@@ -601,8 +601,8 @@ describe('idle hibernation on the session socket', () => {
   })
 })
 
-describe('command report polling', () => {
-  it('asks an idle chat for its command report every 10 s, not every second', async () => {
+describe('command report activity', () => {
+  it('does not poll an idle chat for its command report', async () => {
     const session = makeSession('s1', socket)
     h.sessions.set(session.id, session)
     h.create.mockResolvedValueOnce(session)
@@ -610,8 +610,7 @@ describe('command report polling', () => {
     vi.mocked(sendToClient).mockClear()
     await vi.advanceTimersByTimeAsync(25_000)
     const requests = vi.mocked(sendToClient).mock.calls.filter(([, m]) => (m as any).type === 'commands:request')
-    expect(requests.length).toBeGreaterThanOrEqual(2)
-    expect(requests.length).toBeLessThanOrEqual(3)
+    expect(requests).toHaveLength(0)
   })
 })
 

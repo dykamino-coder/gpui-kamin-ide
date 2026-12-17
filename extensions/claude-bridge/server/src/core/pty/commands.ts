@@ -6,7 +6,7 @@ import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
 import { shellCommand, type CommandReport, type CommandSnapshot } from '@kamin/bridge-contracts/commands'
 
-const reports = new Map<string, { shells: CommandReport['shells']; at: number }>()
+const reports = new Map<string, { shells: CommandReport['shells']; ws: PtySession['ws'] }>()
 const output = new Map<string, string>()
 const OUTPUT_CAP = 16 * 1024
 const MAX_RETAINED = 256
@@ -70,10 +70,10 @@ export async function acceptCommandReport(session: PtySession, report: CommandRe
       tool: s.tool.slice(0, 64),
       output: s.output.slice(-OUTPUT_CAP),
     }))
-  const latest = { shells, at: Date.now() }
+  const latest = { shells, ws: session.ws }
   reports.delete(key)
   reports.set(key, latest)
-  // Bounded metadata; active sessions refresh their entries each second.
+  // Bounded metadata, refreshed when the execution owner changes.
   while (reports.size > MAX_RETAINED) reports.delete(reports.keys().next().value!)
   for (const shell of shells) {
     retain(session, shell.id, shell.output)
@@ -143,7 +143,7 @@ export async function commandSnapshot(session: PtySession): Promise<CommandSnaps
   const latest = reports.get(owner(session))
   for (const shell of latest?.shells ?? []) {
     if (shell.hiddenFromCommands) continue
-    commands.push(shellCommand(shell, Date.now() - latest!.at > 5000))
+    commands.push(shellCommand(shell, latest!.ws !== session.ws || session.ws.readyState !== 1))
   }
   commands.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt)
   return { sessionId: session.id, commands }

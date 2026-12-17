@@ -16,7 +16,7 @@ vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi
 let tasks: typeof import('./mcp-tasks')
 
 beforeAll(async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-delivery-'))
   tasks = await import('./mcp-tasks')
 })
@@ -65,4 +65,26 @@ it('backs off a failing task delivery and reports store outages in the service s
   scan.mockRestore()
   await at(9000)
   expect(tasks.mcpTaskDeliveryHealth()).toEqual({ failingTasks: 0, scanFailures: 0 })
+})
+
+it('does not scan an empty task store on a periodic clock', async () => {
+  const scan = vi.spyOn(tasks.mcpTasks, 'working').mockResolvedValue([])
+  await tasks.drainMcpTasks()
+  scan.mockClear()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(scan).not.toHaveBeenCalled()
+  scan.mockRestore()
+})
+
+it('waits for a settlement event without re-reading the task on a clock', async () => {
+  const task = await tasks.mcpTasks.create('b'.repeat(64), 'Bash', {}, { durable: true })
+  const read = vi.spyOn(tasks.mcpTasks, 'get')
+  const controller = new AbortController()
+  const waiting = tasks.awaitMcpTask(task.owner, task.taskId, 60_000, controller.signal)
+  await vi.waitFor(() => expect(read).toHaveResolvedTimes(1))
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(read).toHaveBeenCalledTimes(1)
+  controller.abort()
+  expect((await waiting)?.taskId).toBe(task.taskId)
+  read.mockRestore()
 })

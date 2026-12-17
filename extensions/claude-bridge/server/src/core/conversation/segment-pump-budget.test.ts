@@ -55,7 +55,7 @@ describe('segment pump catch-up is bounded per pass (audit H09)', () => {
     const passBytes = Buffer.byteLength(line('a0')) * 3
     const read = vi.spyOn(fs, 'readSync')
     const log = new UnifiedLog(path.join(root, 'out', 'L.jsonl'))
-    const pump = new SegmentPump({ dir: native, log, from: { file: null, pos: 0 }, since: 0, pollMs: 10, passBytes })
+    const pump = new SegmentPump({ dir: native, log, from: { file: null, pos: 0 }, since: 0, passBytes })
     pump.start()
     const first = uuids(log.file)
     expect(first.length).toBeGreaterThan(0)

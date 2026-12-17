@@ -1,6 +1,10 @@
 import type { TerminalCursor } from './terminal-frame'
 import { lastAntigravityModels } from './antigravity-catalog'
 import { parseInputRegions, type TerminalInputGrammar } from './terminal-input-screen'
+import { lastRow, nonemptyLine, nonemptyRows } from './line-index'
+
+const selectedLine = (line: string) => /^\s*>\s+\S/.test(line)
+const blankLine = (line: string) => !line.trim()
 
 /** Match the complete native model suffix, using the CLI's own catalog. A
  * prefix left by a redraw (including a partial busy hint) is never a model. */
@@ -24,6 +28,11 @@ export function antigravityPromptFrame(lines: readonly string[], cursor?: Termin
   return !!footer && !footer.some((line) => /^\s*esc to cancel/.test(line))
 }
 
+/** A finished agy frame: its prompt footer shows the permission mode. */
+export function antigravityModeFrame(lines: readonly string[], cursor?: TerminalCursor): boolean {
+  return antigravityPromptFrame(lines, cursor) && !!antigravityPermissionMode(lines)
+}
+
 /** Only the footer of the bottom bordered composer belongs to input readiness.
  * Conversation text above it may contain arbitrary picker titles and hints. */
 export function antigravityPromptFooter(
@@ -31,7 +40,7 @@ export function antigravityPromptFooter(
   cursor?: TerminalCursor,
 ): readonly string[] | undefined {
   const regions = parseInputRegions(lines, antigravityInputGrammar, cursor)
-  return regions?.kind === 'composer' ? lines.slice(regions.bottom + 1) : undefined
+  return regions?.kind === 'composer' ? nonemptyRows(lines, regions.bottom).map((row) => lines[row]!) : undefined
 }
 
 const navigationFooter = /^\s*(?:Keyboard:\s*)?↑\/?↓\s+Navigate\b.*\benter\s+Select\b/i
@@ -44,17 +53,14 @@ const surveySkipOption = /\[\s*0\s*\]\s+Skip\b/i
  * status line: the busy hint, or the mode and model footer (a picker opened
  * under the composer, live 10.12), with blank lines between. */
 function navigationPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
-  let end = lines.length - 1
-  while (end >= 0 && !lines[end]!.trim()) end--
-  let above = end - 1
-  while (above >= 0 && !lines[above]!.trim()) above--
+  const end = lastRow(lines, nonemptyLine)
+  const above = lastRow(lines, nonemptyLine, end)
   const status = end >= 0 && (/^\s*esc to cancel\s*$/i.test(lines[end]!) || modelFooter(lines[end]!))
   for (const bottom of status ? [end, above] : [end]) {
     if (bottom < 0) continue
     if (!navigationFooter.test(lines[bottom]!) && !/^\s*\[\d+-\d+ of \d+ items\]\s*$/.test(lines[bottom]!)) continue
-    for (let top = bottom - 1; top >= 0; top--) {
-      if (/^\s*>\s+\S/.test(lines[top]!)) return { top, bottom: end }
-    }
+    const top = lastRow(lines, selectedLine, bottom)
+    if (top >= 0) return { top, bottom: end }
   }
 }
 
@@ -70,11 +76,9 @@ function navigationPanel(lines: readonly string[]): { top: number; bottom: numbe
 const keyControlRow = /^\s*(?:Keyboard:|↑\/?↓)\s.*\besc\s+(?:Exit|Close)\s*$/i
 
 function keyControlPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
-  let bottom = lines.length - 1
-  while (bottom >= 0 && !lines[bottom]!.trim()) bottom--
+  const bottom = lastRow(lines, nonemptyLine)
   if (bottom < 0 || !keyControlRow.test(lines[bottom]!) || /\benter\s+Select\b/i.test(lines[bottom]!)) return undefined
-  let top = bottom
-  while (top > 0 && lines[top - 1]!.trim()) top--
+  const top = lastRow(lines, blankLine, bottom) + 1
   return { top, bottom }
 }
 
@@ -83,8 +87,7 @@ function keyControlPanel(lines: readonly string[]): { top: number; bottom: numbe
  *  own terminal input until answered, even without a bordered composer or
  *  arrow-key navigation footer. */
 function inlineChoicePanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
-  let end = lines.length - 1
-  while (end >= 0 && !lines[end]!.trim()) end--
+  const end = lastRow(lines, nonemptyLine)
   if (end < 0) return undefined
   const bottomLine = lines[end]!
   const matches = bottomLine.match(inlineChoiceOption)
@@ -120,7 +123,7 @@ function antigravityPanel(lines: readonly string[]): { top: number; bottom: numb
 }
 
 export function antigravityPermissionMode(lines: readonly string[]): string | undefined {
-  const bottom = [...lines].reverse().find((line) => line.trim())
+  const bottom = lines[lastRow(lines, nonemptyLine)]
   const footer = bottom && /^\s*(?:\? for shortcuts|esc to cancel)\s*(.*\S)\s*$/.exec(bottom)?.[1]
   const match = footer && /^(accept-edits|auto|plan)\s*·\s*\S/.exec(footer)
   if (match) return match[1] === 'accept-edits' ? 'acceptEdits' : match[1]

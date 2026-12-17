@@ -1,4 +1,6 @@
 // Tasks remain owned by the token's settings directory across PTY replacement.
+import { startingEndpoints } from './mcp-endpoints'
+export { holdMcpEndpoint } from './mcp-endpoints'
 import { taskRoot } from './mcp-identity'
 import path from 'node:path'
 import type { PtySession } from '../types/pty'
@@ -8,31 +10,35 @@ import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
 import { McpTaskStore, taskDeadline, taskPending, taskView, type TaskRecord } from './mcp-task-store'
 import { errorLog } from '../logging'
+import { commandsChanged } from './commands-change'
+import { waitForTask } from './mcp-task-wait'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-tasks')
 export const mcpTasks = new McpTaskStore(path.join(taskRoot, 'tasks'))
 export { mcpIdentity } from './mcp-identity'
-
 let liveSessions: () => PtySession[] = () => []
-let timer: ReturnType<typeof setInterval> | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+let wakeAt = Infinity
 let draining = false
 export function startMcpTaskDelivery(sessions: () => PtySession[]): void {
   liveSessions = sessions
-  timer ??= setInterval(() => {
-    void drainTasks()
-  }, 1000)
-  timer.unref?.()
+  void drainTasks()
 }
-// Sessions whose agent is still starting. codex connects to the Bridge MCP
-// server while it creates the thread, before the session is registered.
-const startingEndpoints = new Map<string, PtySession>()
-/** Answers the session's MCP endpoint until it is registered; returns the release. */
-export function holdMcpEndpoint(session: PtySession): () => void {
-  const id = session.mcpEndpoint?.id
-  if (!id) return () => undefined
-  startingEndpoints.set(id, session)
-  return () => {
-    if (startingEndpoints.get(id) === session) startingEndpoints.delete(id)
-  }
+// One process deadline, present only for work awaiting execution/receipt/retry.
+function wakeDelivery(at: number): void {
+  if (at >= wakeAt) return
+  clearTimeout(timer)
+  wakeAt = at
+  timer = setTimeout(
+    () => {
+      timer = undefined
+      wakeAt = Infinity
+      void drainTasks()
+    },
+    Math.max(0, at - Date.now()),
+  )
+  timer.unref?.()
 }
 export function resolveMcpEndpoint(id: string): PtySession | undefined {
   const live = liveSessions().find((session) => session.mcpEndpoint?.id === id && !session.teardown)
@@ -169,6 +175,9 @@ async function drainTasks(): Promise<void> {
     return
   }
   draining = true
+  clearTimeout(timer)
+  timer = undefined
+  wakeAt = Infinity
   try {
     do {
       drainRequested = false
@@ -186,13 +195,17 @@ async function drainOnce(): Promise<void> {
   } catch (error) {
     scanFailures++
     errorLog('Task delivery scan failed; will retry', { failures: scanFailures, error: String(error) })
+    wakeDelivery(Date.now() + Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (scanFailures - 1)))
     return
   }
   const present = new Set(working.map((task) => task.taskId))
   for (const id of failures.keys()) if (!present.has(id)) failures.delete(id)
   for (let task of working) {
     const failure = failures.get(task.taskId)
-    if (failure && Date.now() < failure.retryAt) continue
+    if (failure && Date.now() < failure.retryAt) {
+      wakeDelivery(failure.retryAt)
+      continue
+    }
     try {
       const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
       if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
@@ -209,11 +222,17 @@ async function drainOnce(): Promise<void> {
       if (!taskPending(task)) continue
       const session = resolveMcpEndpoint(task.owner)
       if (session) await dispatch(task, session)
+      if (Date.now() < taskDeadline(task)) wakeDelivery(taskDeadline(task))
+      // An offer/cancellation needs a receipt; a running executor sends its
+      // outcome itself. Reconnect registration reconciles disconnected work.
+      if (session?.ws.readyState === 1 && (task.cancelRequested || (!task.delivered && !task.delivery?.accepted)))
+        wakeDelivery(Date.now() + RETRY_FIRST_MS)
       failures.delete(task.taskId)
     } catch (error) {
       const count = (failure?.count ?? 0) + 1
       const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (count - 1))
       failures.set(task.taskId, { count, retryAt: Date.now() + delay })
+      wakeDelivery(Date.now() + delay)
       errorLog('Task delivery failed; will retry', {
         taskId: task.taskId,
         failures: count,
@@ -231,10 +250,10 @@ export async function createMcpTask(
 ): Promise<Record<string, unknown>> {
   if (!session.mcpEndpoint) throw new Error('Task identity unavailable')
   const task = await mcpTasks.create(session.mcpEndpoint.id, toolName, input, { ...options, durable: true })
+  commandsChanged(session.id)
   void drainTasks()
   return { ...taskView(task), resultType: 'task' }
 }
-
 /** Stops a task the user interrupted: an undelivered one never starts, a
  *  delivered one is cancelled on the client host (the drain loop repeats the
  *  cancel until the client settles it). */
@@ -249,6 +268,8 @@ export async function cancelMcpTask(session: PtySession, taskId: string): Promis
     }
   })
   if (task && taskPending(task)) sendToClient(session.ws, { type: 'mcp:cancel', requestId: taskId, taskOwner: owner })
+  if (task) commandsChanged(session.id)
+  void drainTasks()
   return task
 }
 
@@ -267,9 +288,6 @@ export async function cancelEndedSessionTasks(session: PtySession): Promise<void
   }
 }
 
-/** Safety re-read of a waiting task in case a wake-up was missed. */
-const AWAIT_RECHECK_MS = 5_000
-
 /** Waits up to `graceMs` for a task to leave `working`; returns the latest record.
  *  Woken by the store the moment the settled record is saved — a 200 ms poll
  *  used to add 0–200 ms (and a disk read per tick) to every short command. */
@@ -279,33 +297,7 @@ export async function awaitMcpTask(
   graceMs: number,
   signal?: AbortSignal,
 ): Promise<TaskRecord | undefined> {
-  const deadline = Date.now() + graceMs
-  for (;;) {
-    let wake!: () => void
-    const woken = new Promise<void>((resolve) => (wake = resolve))
-    // Subscribe before reading so a settlement between the read and the wait
-    // still wakes us.
-    const unsubscribe = mcpTasks.onSettled(taskId, wake)
-    try {
-      const task = await mcpTasks.get(owner, taskId)
-      if (!task || task.status !== 'working' || Date.now() >= deadline || signal?.aborted) return task
-      let timer: ReturnType<typeof setTimeout> | undefined
-      signal?.addEventListener('abort', wake, { once: true })
-      try {
-        await Promise.race([
-          woken,
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, Math.min(AWAIT_RECHECK_MS, Math.max(0, deadline - Date.now())))
-          }),
-        ])
-      } finally {
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', wake)
-      }
-    } finally {
-      unsubscribe()
-    }
-  }
+  return waitForTask(mcpTasks, owner, taskId, graceMs, signal)
 }
 
 export async function settleMcpTask(
@@ -337,6 +329,8 @@ export async function settleMcpTask(
 }
 
 export function notifyMcpTask(sessionId: string, task: TaskRecord): void {
+  commandsChanged(sessionId)
+  void drainTasks()
   notifyTaskChanged(
     sessionId,
     taskView(task),
