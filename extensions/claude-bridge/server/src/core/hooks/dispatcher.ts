@@ -116,7 +116,6 @@ export async function dispatchHook(
     totalMs: Date.now() - start,
     hostMs: result.durationMs,
   })
-
   // Audit-log every dispatched hook (success/error/timeout/cancel) so the
   // UI Log tab and downstream compliance tooling can see what happened.
   appendExecution({
