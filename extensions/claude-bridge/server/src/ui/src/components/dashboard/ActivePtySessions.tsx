@@ -144,6 +144,14 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                           <small>
                             {s.id.slice(0, 8)} <EngineBadge engine={asEngine(s.engine)} />
                           </small>
+                          {s.conversationId && (
+                            <small title={s.conversationId}>Conversation: {s.conversationId.slice(0, 8)}</small>
+                          )}
+                          {!!s.duplicateSessionIds?.length && (
+                            <small class={styles.detached} title={s.duplicateSessionIds.join(', ')}>
+                              ⚠ Duplicate conversation
+                            </small>
+                          )}
                         </td>
                         <td class={styles.folder} title={s.cwd}>
                           {s.cwd?.split(/[/\\]/).pop() || '—'}
