@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { mainPromptText, normalizePrompt } from '@kamin/bridge-submissions'
+import { mainPromptText, normalizePrompt, promptDisplayText } from '@kamin/bridge-submissions'
 
 const row = (content: string) =>
   ({
@@ -27,5 +27,30 @@ describe('stored prompts', () => {
 
   it('leaves text without the wrapper as typed', () => {
     expect(normalizePrompt(mainPromptText(row('a  <pasted_content> b'))!)).toBe('a <pasted_content> b')
+  })
+})
+
+describe('promptDisplayText', () => {
+  const upload = (name: string) => 'C:\\Temp\\bridge-upload-' + 'b'.repeat(64) + '\\payload\\' + name
+  const folder = '/srv/kamin/chat-folders/0f6a2c1e-7b9d-4c3a-9e1f-2a4b6c8d0e1f/My folder'
+
+  it('shows each attachment path the client appended as its name', () => {
+    expect(promptDisplayText(`compare these\n${upload('a b.txt')}\n${folder}`)).toBe(
+      'compare these\na b.txt\nMy folder',
+    )
+  })
+
+  it('drops the paste wrapper, also an unpaired tag, and the hidden context', () => {
+    expect(promptDisplayText('<pasted_content id="9">\nhello\n</pasted_content id="9">')).toBe('hello')
+    expect(promptDisplayText('<pasted_content id="9"> hello')).toBe('hello')
+    expect(
+      promptDisplayText(
+        'ask\n<!-- bridge-context hmac=' + 'c'.repeat(64) + ' length=3 -->\n<bridge-context>\nx\n</bridge-context>',
+      ),
+    ).toBe('ask')
+  })
+
+  it('keeps a path the person typed that is not an attachment', () => {
+    expect(promptDisplayText('open C:\\work\\notes.txt\n/etc/hosts')).toBe('open C:\\work\\notes.txt\n/etc/hosts')
   })
 })
