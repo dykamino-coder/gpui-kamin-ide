@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { tokenHash } from '../../server/src/shared/sync-namespace.js'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { createWorkspaceRedactor, workspaceScope } from '../src/workspace-credentials.js'
 
 test('preserves the sync namespace and the independent local storage scope', () => {

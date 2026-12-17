@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync, opendirSync } from 'node:fs'
-import { READ_NOFOLLOW, readSnapshot } from '../../../../../server/src/shared/bounded-file'
+import { READ_NOFOLLOW, readSnapshot } from '@kamin/bridge-host/bounded-file'
 import { sameRevision, type ReadBytes } from '../../utils/file-read-cache'
-import { LocalMetadata } from '../../../../../server/src/shared/local-metadata'
+import { LocalMetadata } from '@kamin/bridge-host/local-metadata'
 
 // Only remember a complete, single-file leaf. The parent is still enumerated
 // and the file is always checked independently for edits and opt-outs.

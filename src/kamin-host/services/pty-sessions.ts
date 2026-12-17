@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import type { IPty } from "@homebridge/node-pty-prebuilt-multiarch"
-import { endProcessTree } from "../../../extensions/claude-bridge/server/src/shared/process-tree.js"
+import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import { discoverShells, type ShellProfile } from "./shells.js"
 
 const DEFAULT_COLS = 80

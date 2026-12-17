@@ -13,6 +13,7 @@ export default {
       { find: '@kaminide/host-compat', replacement: path.resolve(dir, 'src/shim/host-compat.ts') },
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       { find: /^@kamin\/bridge-contracts\/(.+)$/, replacement: path.resolve(dir, '../packages/contracts') + '/$1.ts' },
+      { find: /^@kamin\/bridge-host\/(.+)$/, replacement: path.resolve(dir, '../packages/host') + '/$1.ts' },
       { find: '@kamin/bridge-submissions/navigation', replacement: path.resolve(dir, '../packages/submission-contract/navigation.ts') },
       { find: '@kamin/bridge-elicitation/fixtures', replacement: path.resolve(dir, '../packages/elicitation-contract/fixtures.ts') },
       { find: '@kamin/bridge-elicitation', replacement: path.resolve(dir, '../packages/elicitation-contract/index.ts') },

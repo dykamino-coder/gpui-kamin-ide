@@ -1,4 +1,4 @@
-import { withPathAccess } from '../../../../../server/src/shared/file-access'
+import { withPathAccess } from '@kamin/bridge-host/file-access'
 import { errorResult, type McpResult } from '../tool-result'
 
 export function withFileAccess(

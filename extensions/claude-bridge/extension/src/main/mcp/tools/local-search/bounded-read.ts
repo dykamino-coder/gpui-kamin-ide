@@ -1,4 +1,4 @@
-import { READ_FLAGS } from '../../../../../../server/src/shared/bounded-file'
+import { READ_FLAGS } from '@kamin/bridge-host/bounded-file'
 import fs from 'node:fs'
 import { WalkAbort, WalkBudgetExceeded } from './walk'
 

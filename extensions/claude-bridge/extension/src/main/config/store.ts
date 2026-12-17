@@ -7,7 +7,7 @@
 // and session callbacks work unchanged.
 import fs from "fs"
 import path from "path"
-import { tokenHash } from "../../../../server/src/shared/sync-namespace"
+import { tokenHash } from "@kamin/bridge-host/sync-namespace"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }

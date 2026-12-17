@@ -8,6 +8,7 @@ export function bridgePackageAliases(dir) {
   return {
     "@kamin/bridge-client": path.resolve(dir, "../packages/client"),
     "@kamin/bridge-contracts": path.resolve(dir, "../packages/contracts"),
+    "@kamin/bridge-host": path.resolve(dir, "../packages/host"),
     "@kamin/bridge-submissions": path.resolve(dir, "../packages/submission-contract"),
     "@kamin/bridge-elicitation": path.resolve(dir, "../packages/elicitation-contract"),
   }

@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events'
 import type { ChildProcess } from 'node:child_process'
 import { expect, it, vi } from 'vitest'
-import { endProcessTree } from '../../../../../server/src/shared/process-tree'
+import { endProcessTree } from '@kamin/bridge-host/process-tree'
 import { afterBackgroundDrain, stopBackgroundProcess } from './shell-stop'
 
-vi.mock('../../../../../server/src/shared/process-tree', () => ({
+vi.mock('@kamin/bridge-host/process-tree', () => ({
   endProcessTree: vi.fn(),
   TREE_KILL_DEADLINE_MS: 100,
 }))

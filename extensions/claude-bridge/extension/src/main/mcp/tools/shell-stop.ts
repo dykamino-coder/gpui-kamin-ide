@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { endProcessTree, TREE_KILL_DEADLINE_MS } from '../../../../../server/src/shared/process-tree'
+import { endProcessTree, TREE_KILL_DEADLINE_MS } from '@kamin/bridge-host/process-tree'
 import { windowsJobRunner } from './windows-job-runner'
 
 // Ending the runner closes its Windows Job Object, including MSYS descendants

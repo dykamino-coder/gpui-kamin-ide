@@ -1,12 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { expect, it, vi } from 'vitest'
-import { endProcessTree } from '../../../../../server/src/shared/process-tree'
+import { endProcessTree } from '@kamin/bridge-host/process-tree'
 import { disposeBackgroundProcess, spawnBackground, stopBackgroundProcess } from './shell-stop'
 
 const spawn = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ spawn }))
 vi.mock('./windows-job-runner', () => ({ windowsJobRunner: () => 'fixture-runner' }))
-vi.mock('../../../../../server/src/shared/process-tree', () => ({
+vi.mock('@kamin/bridge-host/process-tree', () => ({
   endProcessTree: vi.fn(async () => ({tree:true, via:'tree'})),
   TREE_KILL_DEADLINE_MS: 1000,
 }))

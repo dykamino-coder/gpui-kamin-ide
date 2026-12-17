@@ -23,7 +23,7 @@ import os from 'os'
 import path from 'path'
 import { spawn, type ChildProcess } from 'child_process'
 import { resolveWorkingDirectory } from './utils/working-directory'
-import { endProcessTree } from '../../../server/src/shared/process-tree'
+import { endProcessTree } from '@kamin/bridge-host/process-tree'
 import { assertCmdLineFits } from './utils/script-file'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import {
@@ -356,7 +356,7 @@ async function terminate(child: ChildProcess): Promise<boolean> {
   const pid = child.pid
   if (!pid || exited(child)) return exited(child) || !pid
   if (process.platform === 'win32') {
-    // The shared tree end (server/src/shared/process-tree.ts) ends the shell
+    // The shared tree end (packages/host/process-tree.ts) ends the shell
     // and everything it started. Only a confirmed tree counts as stopped: when
     // it could end only the shell, the program may live on, so that is
     // reported as not stopped.

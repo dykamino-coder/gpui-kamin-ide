@@ -19,8 +19,8 @@ import { resolveWorkingDirectory } from '../utils/working-directory'
 import { scriptInvocation, type ScriptInvocation } from '../utils/script-file'
 import { tryWarmShell, warmKey } from '../mcp/tools/warm-shell'
 import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from './direct-node'
-import { collectHookResult, type HookProcessResult } from '../../../../server/src/shared/hook-process'
-export { HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS } from '../../../../server/src/shared/hook-process'
+import { collectHookResult, type HookProcessResult } from '@kamin/bridge-host/hook-process'
+export { HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
 
 export interface HookExecuteRequest {
   type: 'hook:execute'

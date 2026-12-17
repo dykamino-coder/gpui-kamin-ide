@@ -15,7 +15,7 @@ const roots = [
   'extensions/claude-bridge/workspace/test',
   'src/kamin-host',
 ]
-const MECHANISM = 'extensions/claude-bridge/server/src/shared/process-tree.ts'
+const MECHANISM = 'extensions/claude-bridge/packages/host/process-tree.ts'
 // Running the tool (test doubles and assertions only name it).
 const RUNS_TASKKILL = /\b(spawn|spawnSync|execFile|execFileSync|exec|execSync|run)\(\s*['"`]taskkill\b/
 
@@ -96,7 +96,7 @@ describe('stopping a process tree', () => {
   ])('%s stops its trees through the shared mechanism', (file) => {
     const text = fs.readFileSync(path.join(repo, file), 'utf8')
     expect(text).toMatch(
-      /import \{[^}]*\bendProcessTree(Sync)?\b[^}]*\} from '[./]+[^']*shared\/process-tree(\.js)?'|from "[./]+[^"]*shared\/process-tree\.js"/,
+      /import \{[^}]*\bendProcessTree(Sync)?\b[^}]*\} from '(?:@kamin\/bridge-host\/process-tree|[./]+[^']*packages\/host\/process-tree(\.js)?)'|from "[./]+[^"]*packages\/host\/process-tree\.js"/,
     )
     expect(text).toMatch(/\bendProcessTree(Sync)?\(/)
   })

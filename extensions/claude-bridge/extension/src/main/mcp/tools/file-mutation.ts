@@ -1,4 +1,4 @@
-import { readVersion, writeRange } from '../../../../../server/src/shared/bounded-file'
+import { readVersion, writeRange } from '@kamin/bridge-host/bounded-file'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import type { Stats } from 'node:fs'

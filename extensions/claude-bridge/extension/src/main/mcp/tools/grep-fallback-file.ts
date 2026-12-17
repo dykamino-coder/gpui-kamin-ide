@@ -1,4 +1,4 @@
-import { READ_FLAGS } from '../../../../../server/src/shared/bounded-file'
+import { READ_FLAGS } from '@kamin/bridge-host/bounded-file'
 import fsp, { type FileHandle } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
 import type { NewestFiles } from './file-order'

@@ -1,6 +1,6 @@
 import fsp from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { READ_FLAGS } from '../../../server/src/shared/bounded-file'
+import { READ_FLAGS } from '@kamin/bridge-host/bounded-file'
 
 const LARGE_DOCUMENT = 32 * 1024
 

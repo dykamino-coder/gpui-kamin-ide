@@ -20,7 +20,7 @@
 import { writeShellSnapshot } from '../../utils/script-file'
 import { spawn } from 'child_process'
 import { windowsJobRunner } from './windows-job-runner'
-import { endProcessTree } from '../../../../../server/src/shared/process-tree'
+import { endProcessTree } from '@kamin/bridge-host/process-tree'
 
 type Snapshot = { file: string; remove: () => void }
 let capture: { owner: AbortController; result: Promise<Snapshot | null> } | undefined

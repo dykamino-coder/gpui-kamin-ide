@@ -2,7 +2,7 @@ import fs, { type FileHandle } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { readAtMost, readInto, readVersion, readVirtualFile } from '../../../../server/src/shared/bounded-file'
+import { readAtMost, readInto, readVersion, readVirtualFile } from '@kamin/bridge-host/bounded-file'
 import { readTextCached } from './file-read-cache'
 
 afterEach(() => { vi.restoreAllMocks() })

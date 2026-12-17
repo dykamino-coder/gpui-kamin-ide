@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { spawn as realSpawn } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { endProcessTree, endProcessTreeSync, TREE_KILL_DEADLINE_MS, type TreeRoot } from './process-tree'
+import { endProcessTree, endProcessTreeSync, TREE_KILL_DEADLINE_MS, type TreeRoot } from '../process-tree'
 
 type Killer = EventEmitter & { kill: ReturnType<typeof vi.fn>; args: string[] }
 

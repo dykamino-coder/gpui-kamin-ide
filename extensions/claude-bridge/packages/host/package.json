@@ -1,0 +1,15 @@
+{
+  "name": "@kamin/bridge-host",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Bridge application host shared by KaminIDE and the browser workspace (Node only, never packed with the SDK). Each entry is listed; the other files are internal.",
+  "type": "module",
+  "exports": {
+    "./bounded-file": "./bounded-file.ts",
+    "./file-access": "./file-access.ts",
+    "./hook-process": "./hook-process.ts",
+    "./local-metadata": "./local-metadata.ts",
+    "./process-tree": "./process-tree.ts",
+    "./sync-namespace": "./sync-namespace.ts"
+  }
+}

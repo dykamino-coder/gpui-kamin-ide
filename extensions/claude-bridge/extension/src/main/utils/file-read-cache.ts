@@ -1,8 +1,8 @@
 // File identity and change time also catch same-size replacements that preserve
 // mtime. Explicit invalidation still covers Bridge writes on coarse filesystems.
 import { MAX_READ_BYTES } from '../mcp/tools/fs-shared'
-import { readVirtualFile, readSnapshot, sameRevision, type Revision } from '../../../../server/src/shared/bounded-file'
-export { sameRevision } from '../../../../server/src/shared/bounded-file'
+import { readVirtualFile, readSnapshot, sameRevision, type Revision } from '@kamin/bridge-host/bounded-file'
+export { sameRevision } from '@kamin/bridge-host/bounded-file'
 import fs from 'node:fs/promises'
 import type { Stats } from 'node:fs'
 import { decodeText, detectEncoding, looksBinary, type TextEncoding } from '../mcp/tools/text-codec'

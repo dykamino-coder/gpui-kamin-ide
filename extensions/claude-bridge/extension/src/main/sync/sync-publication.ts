@@ -1,5 +1,5 @@
 import { PublicationBudget } from './publication-budget'
-import { tokenHash } from '../../../../server/src/shared/sync-namespace'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { homeSyncSettings, withoutDisabled } from './home-sync'
 import { explainHomeSyncOnce, reportSyncFailure } from './home-sync-notices'

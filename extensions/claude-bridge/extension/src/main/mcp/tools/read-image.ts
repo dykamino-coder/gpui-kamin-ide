@@ -1,5 +1,5 @@
 import { promises as fsp, type Stats } from 'node:fs'
-import { READ_FLAGS, readVersion, sameRevision } from '../../../../../server/src/shared/bounded-file'
+import { READ_FLAGS, readVersion, sameRevision } from '@kamin/bridge-host/bounded-file'
 import type { ToolCallContext } from '../tool-context'
 import { errorResult, type McpResult } from '../tool-result'
 import { formatKb } from './read-format'

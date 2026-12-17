@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { endProcessTree } from './process-tree'
+import { endProcessTree } from '../process-tree'
 
 const proc = vi.hoisted(() => ({ readdir: vi.fn(), readFile: vi.fn(), readlink: vi.fn() }))
 vi.mock('node:fs/promises', () => proc)

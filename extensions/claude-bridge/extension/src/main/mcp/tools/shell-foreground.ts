@@ -5,7 +5,7 @@ import { errorResult, textResult } from '../tool-result'
 import type { McpResult } from './shell'
 import { windowsJobRunner } from './windows-job-runner'
 import { StreamCapture } from './shell-output'
-import { endProcessTree } from '../../../../../server/src/shared/process-tree'
+import { endProcessTree } from '@kamin/bridge-host/process-tree'
 
 const TERMINATION_GRACE_MS = 1000
 const EXIT_PIPE_IDLE_MS = 1500
@@ -143,7 +143,7 @@ export function runForegroundCommand(
         // The shared tree end lets the tree killer enumerate the live parent
         // before it ends anything (killing the shell first can orphan its
         // descendants), and ends the root itself when the tree killer fails or
-        // outlives the ceiling (server/src/shared/process-tree.ts).
+        // outlives the ceiling (packages/host/process-tree.ts).
         treeKilling = true
         void endProcessTree(child, { deadlineMs: TREE_KILL_CEILING_MS }).finally(() => {
           treeKilling = false

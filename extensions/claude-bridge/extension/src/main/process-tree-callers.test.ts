@@ -12,7 +12,7 @@ const endProcessTree = vi.hoisted(() =>
     return { tree: true, via: 'tree' as const }
   }),
 )
-vi.mock('../../../server/src/shared/process-tree', () => ({ endProcessTree }))
+vi.mock('@kamin/bridge-host/process-tree', () => ({ endProcessTree }))
 
 vi.mock('./mcp/tools/windows-job-runner', () => ({ windowsJobRunner: () => null }))
 

@@ -1,4 +1,4 @@
-import { READ_FLAGS, readInto, sameRevision, type Revision } from '../../../../../server/src/shared/bounded-file'
+import { READ_FLAGS, readInto, sameRevision, type Revision } from '@kamin/bridge-host/bounded-file'
 // Line numbering matches split('\n'), including an empty final line.
 // Explicit pages stop after the last requested line. An implicit limit
 // also counts the unread tail for the continuation notice.

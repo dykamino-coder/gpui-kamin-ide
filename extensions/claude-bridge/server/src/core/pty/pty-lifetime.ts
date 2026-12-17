@@ -17,7 +17,7 @@ import { fork } from 'node:child_process'
 import { createRequire } from 'node:module'
 import type { IPty } from 'node-pty'
 import { trackPty } from './active-ptys'
-import { endProcessTree, TREE_KILL_DEADLINE_MS } from '../../shared/process-tree'
+import { endProcessTree, TREE_KILL_DEADLINE_MS } from '@kamin/bridge-host/process-tree'
 import { errorLog, warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
 
