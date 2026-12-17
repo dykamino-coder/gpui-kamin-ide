@@ -392,6 +392,7 @@ async function createAdmittedSession(
       // session's watcher will tail, while preparation and the engine start go on.
       if (opening && !config.segmentStart) {
         opening.placed({
+          settingsDir: manifest?.dir ?? settingsDir,
           sessionId,
           conversationId: manifest?.id ?? resumeId,
           engine,
