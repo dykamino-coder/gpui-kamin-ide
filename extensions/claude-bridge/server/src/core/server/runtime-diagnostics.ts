@@ -5,15 +5,17 @@ import { getHeapStatistics } from 'node:v8'
 import type { PtySession } from '../types/pty'
 import { sessionChunkStats } from '../pty/chunk-stats'
 import { activePtyCount } from '../pty/active-ptys'
+import { ptyWorkDiagnostics } from '../pty/pty-work'
 import { fileActivityCounts } from '../utils/file-activity'
 import { periodicCounts, periodicIntervals } from '../utils/periodic-timers'
 import { registeredTimerCounts } from '../utils/registered-timers'
 import { runtimeCounterValues } from '../utils/runtime-counters'
 
-// One native process-wide sampler, no per-session clock or JS callback. Histogram
-// values and ELU cover this server process's lifetime; health reads do not reset it.
+// One native process-wide sampler, no per-session clock or JS callback.
+// Intervals are shared by all health readers; cumulative ELU stays available.
 const delay = monitorEventLoopDelay({ resolution: 100 })
 delay.enable()
+let previousLoop = performance.eventLoopUtilization()
 
 /** Active handles are inspected only when health is requested, never on output.
  * Node exposes no public enumeration API. These are direct child-process handles,
@@ -26,6 +28,16 @@ export function runtimeDiagnostics(sessions: readonly PtySession[], handles = ac
   const memory = process.memoryUsage()
   const heap = getHeapStatistics()
   const loop = performance.eventLoopUtilization()
+  const interval = performance.eventLoopUtilization(loop, previousLoop)
+  previousLoop = loop
+  const loopDelay = {
+    samples: delay.count,
+    meanMs: delay.count ? delay.mean / 1e6 : 0,
+    p50Ms: delay.count ? delay.percentile(50) / 1e6 : 0,
+    p99Ms: delay.count ? delay.percentile(99) / 1e6 : 0,
+    maxMs: delay.count ? delay.max / 1e6 : 0,
+  }
+  delay.reset()
   const sockets = new Set(sessions.map((s) => s.ws).filter(Boolean))
   return {
     memory: {
@@ -41,13 +53,8 @@ export function runtimeDiagnostics(sessions: readonly PtySession[], handles = ac
       utilization: loop.utilization,
       activeMs: loop.active,
       idleMs: loop.idle,
-      delay: {
-        samples: delay.count,
-        meanMs: delay.count ? delay.mean / 1e6 : 0,
-        p50Ms: delay.count ? delay.percentile(50) / 1e6 : 0,
-        p99Ms: delay.count ? delay.percentile(99) / 1e6 : 0,
-        maxMs: delay.max / 1e6,
-      },
+      interval: { utilization: interval.utilization, activeMs: interval.active, idleMs: interval.idle },
+      delay: loopDelay,
     },
     sockets: { sessionWebSockets: sockets.size, processSockets: handles.filter((h) => h instanceof Socket).length },
     timers: {
@@ -60,9 +67,17 @@ export function runtimeDiagnostics(sessions: readonly PtySession[], handles = ac
     ptys: activePtyCount(),
     structures: runtimeCounterValues(),
     children: { directHandles: handles.filter((h) => h instanceof ChildProcess).length },
+    sessionCounts: { total: sessions.length, running: sessions.filter((s) => s.state === 'running').length },
     sessions: sessions.map((s) => ({
       id: s.id,
       chunks: sessionChunkStats(s) ?? null,
+      buffers: {
+        outputLines: s.outputBuffer?.length ?? 0,
+        // The existing counter counts UTF-16 code units, excluding line separators.
+        outputUtf16Bytes: 2 * (s.outputBufferBytes ?? 0),
+        webSocketQueuedBytes: s.ws?.bufferedAmount ?? 0,
+      },
+      work: ptyWorkDiagnostics(s.pty),
     })),
   }
 }

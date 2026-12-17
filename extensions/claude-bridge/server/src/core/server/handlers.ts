@@ -9,6 +9,7 @@ import { getAllSessions } from '../pty/session-manager'
 import { codexRuntime } from '../codex/codex-runtime'
 import { mcpTaskDeliveryHealth } from '../pty/mcp-tasks'
 import { runtimeDiagnostics } from './runtime-diagnostics'
+import { logRuntimeResources } from './runtime-resource-log'
 
 export async function handleHealth(c: Context) {
   const sessions = getAllSessions()
@@ -23,12 +24,15 @@ export async function handleHealth(c: Context) {
           .catch(() => undefined)
       : undefined
 
+  const runtime = runtimeDiagnostics(sessions)
+  if (c.req.query('resources') === 'log') logRuntimeResources(runtime)
+
   return c.json({
     status: 'ok',
     service: SERVICE_NAME,
     version: VERSION,
     mode: 'pty',
-    runtime: runtimeDiagnostics(sessions),
+    runtime,
     sessions: {
       total: sessions.length,
       active: activeSessions.length,
