@@ -65,6 +65,46 @@ it('deletes through a chat only on a server without the route, not on one that l
   expect(await deleteConversationOnServer(server, 'c1', () => null, old)).toMatchObject({ ok: false, error: expect.stringContaining('open chat') })
 })
 
+it('isolates a transcript whose range or sink fails, and counts only transcripts read to their end', async () => {
+  const bytes = (text: string) => new TextEncoder().encode(text)
+  let cancelled = 0
+  const listed = (ids: string[]) => response(JSON.stringify({ transcripts: ids.map((conversationId) => ({ conversationId, size: 2 })) }))
+  const body = (url: string): HttpResponse => {
+    const chunks = url.includes('/short?') ? [bytes('a')] : [bytes('o'), bytes('k')]
+    const base = response(chunks, { headers: { 'x-total-size': '2' } })
+    return { ...base, body: { getReader: () => ({ ...base.body!.getReader(), cancel: async () => void (cancelled += 1) }) } }
+  }
+  const server = (ids: string[]): HttpFetch => async (url) => (url.endsWith('/transcripts') ? listed(ids) : body(url))
+  const http = (ids: string[]) => new BridgeHttp('https://bridge.example', 'tok', { fetch: server(ids) })
+  // A plain sink that lets the range error through: the next transcript is still exported.
+  const saved: string[] = []
+  const plain = async (state: { conversationId: string }, ranges: AsyncIterable<Uint8Array>) => {
+    for await (const _chunk of ranges) void _chunk
+    saved.push(state.conversationId)
+    return {}
+  }
+  const broken = await exportTranscripts(http(['short', 'whole']), 'tok', plain, () => {})
+  expect(saved).toEqual(['whole'])
+  expect(broken).toMatchObject({ success: false, count: 1, error: expect.stringContaining('short: Incomplete transcript range') })
+  // A sink that reads nothing, or stops early, has not exported the transcript.
+  const lazy = await exportTranscripts(http(['whole']), 'tok', async () => ({}), () => {})
+  expect(lazy).toMatchObject({ success: false, count: 0, error: expect.stringContaining('whole: ') })
+  cancelled = 0
+  const early = await exportTranscripts(http(['whole']), 'tok', async (_state, ranges) => {
+    for await (const _chunk of ranges) break
+    return {}
+  }, () => {})
+  expect(early).toMatchObject({ success: false, count: 0 })
+  expect(cancelled).toBe(1) // the open range is released
+  // A sink that throws fails its transcript only.
+  const throwing = await exportTranscripts(http(['whole', 'whole2']), 'tok', async (state, ranges) => {
+    if (state.conversationId === 'whole') throw new Error('disk full')
+    for await (const _chunk of ranges) void _chunk
+    return {}
+  }, () => {})
+  expect(throwing).toEqual({ success: false, count: 1, error: '1/2 failed: whole: disk full' })
+})
+
 it('exports into any sink and never reports an incomplete transcript as done', async () => {
   const bytes = (text: string) => new TextEncoder().encode(text)
   const fetch: HttpFetch = async (url) => {

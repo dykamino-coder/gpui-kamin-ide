@@ -22,7 +22,9 @@ export interface TranscriptProgress extends Transcript {
 export type FetchRange = (offset: number, len: number) => Promise<HttpResponse>
 
 /** Takes one transcript's bytes. Resolves with the error that failed it, if any;
- *  `progress.size` is final once `ranges` is done. */
+ *  `progress.size` is final once `ranges` is done. The transcript counts as
+ *  exported only when the sink read `ranges` to its end without an error; an
+ *  error the ranges or the sink throw fails this transcript, not the export. */
 export type TranscriptSink = (progress: TranscriptProgress, ranges: AsyncIterable<Uint8Array>) => Promise<{ error?: string | undefined }>
 
 /** A listed transcript a file may be named after (no reserved device names). */
@@ -83,6 +85,7 @@ export async function exportTranscripts(http: BridgeHttp, token: string, sink: T
   if (!Array.isArray(items)) return { success: false, error: 'Invalid transcript list' }
   const seen = new Set<string>()
   const errors: string[] = []
+  let done = 0
   for (const [fileIndex, item] of items.entries()) {
     if (!validTranscript(item) || seen.has(item.conversationId.toLowerCase())) {
       errors.push('Invalid or duplicate transcript at index ' + fileIndex)
@@ -92,10 +95,49 @@ export async function exportTranscripts(http: BridgeHttp, token: string, sink: T
     seen.add(conversationId.toLowerCase())
     const state: TranscriptProgress = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 }
     const get: FetchRange = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + '/' + conversationId + '?offset=' + offset + '&len=' + len, { headers }, 30000)
-    const result = await sink(state, transcriptRanges(state, get, report))
-    if (result.error) errors.push(conversationId + ': ' + result.error)
+    const error = await exportOne(state, transcriptRanges(state, get, report), sink)
+    if (error) errors.push(conversationId + ': ' + error)
+    else done += 1
     report({ ...state, fileIndex: fileIndex + 1 })
   }
-  const count = items.length - errors.length
-  return errors.length ? { success: false, count, error: errors.length + '/' + items.length + ' failed: ' + errors.slice(0, 3).join('; ') } : { success: true, count }
+  return errors.length ? { success: false, count: done, error: errors.length + '/' + items.length + ' failed: ' + errors.slice(0, 3).join('; ') } : { success: true, count: done }
+}
+
+/** One transcript into `sink`: the error that failed it, or null when the
+ *  sink read its ranges to their natural end and reported no error. A range
+ *  that fails fails this transcript, whether the sink let the error through or
+ *  swallowed it; a sink that threw or stopped early has not exported it. The
+ *  ranges are closed in every case, so an open response body is released. */
+async function exportOne(state: TranscriptProgress, ranges: AsyncGenerator<Uint8Array>, sink: TranscriptSink): Promise<string | null> {
+  let finished = false
+  let failure: unknown
+  const watched: AsyncIterable<Uint8Array> = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        try {
+          const step = await ranges.next()
+          if (step.done) finished = true
+          return step
+        } catch (error) {
+          failure ??= error
+          throw error
+        }
+      },
+      return: async () => {
+        await ranges.return(undefined)
+        return { done: true, value: undefined }
+      },
+    }),
+  }
+  let result: { error?: string | undefined } | undefined
+  try {
+    result = await sink(state, watched)
+  } catch (error) {
+    failure ??= error
+  } finally {
+    await ranges.return(undefined).catch(() => {})
+  }
+  if (result?.error) return result.error
+  if (failure !== undefined) return failure instanceof Error ? failure.message : String(failure)
+  return finished ? null : 'The sink did not read the transcript to its end'
 }
