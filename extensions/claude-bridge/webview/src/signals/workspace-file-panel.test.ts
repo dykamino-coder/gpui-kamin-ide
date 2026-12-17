@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { batch } from '@preact/signals'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
-import type { FilePanelState } from '../../shared/file-panel-state'
+import type { FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 
 const host = vi.hoisted(() => ({ receivers: new Set<(frame: unknown) => void>(), postMessage: vi.fn() }))
 const getItem = vi.hoisted(() => vi.fn((_key: string): string | null => null))

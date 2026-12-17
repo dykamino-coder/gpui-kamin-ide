@@ -4,7 +4,7 @@
 // Claude subagent belongs to its CLI: the session claims it, hears it,
 // interrupts it with its own Stop and lets it go when the session ends.
 // Without an owner its frames sat in the host's early buffer and were lost.
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { CodexHost, ThreadSink } from './codex-host'
 import { CodexEventNormalizer } from './normalize'
 import { warnLog } from '../logging'

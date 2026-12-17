@@ -6,8 +6,8 @@ import {
 } from '@kamin/bridge-client'
 import { ReconnectSchedule } from '@kamin/bridge-client/transport/schedule'
 import { SOCKET_OPEN_TIMEOUT_MS } from '@kamin/bridge-client/transport/policy'
-import { joinParts } from './parts'
-import { MAX_BUFFER, MAX_FRAME } from './socket-limits'
+import { joinParts } from '@kamin/bridge-contracts/message-parts'
+import { MAX_BUFFER, MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
 import type { HostPort } from './host-port'
 export type { HostPort } from './host-port'
 

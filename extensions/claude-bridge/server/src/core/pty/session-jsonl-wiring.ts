@@ -5,7 +5,7 @@
 import { noteScheduledWakeups } from './scheduled-wakeup'
 import { notePlanTranscript } from './plan-transcript'
 import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'

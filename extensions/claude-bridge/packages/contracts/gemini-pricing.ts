@@ -16,7 +16,7 @@
 // Shared by the server (dashboard) and the webview (chat cost bar).
 // ============================================================================
 
-import type { EngineTokens } from './openai-pricing'
+import type { EngineTokens } from './openai-pricing.js'
 
 export const GEMINI_PRICES_SOURCE = 'https://aistudio.google.com/docs/pricing'
 export const GEMINI_PRICES_AS_OF = '2026-12-02'

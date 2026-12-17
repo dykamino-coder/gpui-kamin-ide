@@ -5,7 +5,7 @@
 // the same set (a switch back and forth, a reconnect) never shows it twice.
 import { createHash, randomUUID } from 'node:crypto'
 import { runtimeCounter } from '../utils/runtime-counters'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { trySendToClient } from '../pty/session-io'

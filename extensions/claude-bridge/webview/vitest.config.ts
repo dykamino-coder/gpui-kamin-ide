@@ -10,6 +10,8 @@ export default {
       '@bridge/storage': fileURLToPath(new URL('./src/lib/storage.ts', import.meta.url)),
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
+      '@kamin/bridge-ui': fileURLToPath(new URL('../packages/ui', import.meta.url)),
+      '@kamin/bridge-browser-client': fileURLToPath(new URL('../packages/browser-client/src', import.meta.url)),
       '@kamin/bridge-submissions/navigation': fileURLToPath(
         new URL('../packages/submission-contract/navigation.ts', import.meta.url),
       ),

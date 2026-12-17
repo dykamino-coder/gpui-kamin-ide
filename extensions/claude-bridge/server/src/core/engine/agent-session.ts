@@ -8,7 +8,7 @@
 // so its normalized stream carries lifecycle events only.
 // ============================================================================
 
-import type { AgentEngineId, AgentEvent } from '../../shared/agent-events'
+import type { AgentEngineId, AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { EventStream } from './event-stream'
 
 export type { AgentEngineId, AgentEvent }
