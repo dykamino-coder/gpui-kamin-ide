@@ -31,6 +31,7 @@
     "./codex-chat-commands": "./codex-chat-commands.ts",
     "./collaboration": "./collaboration.ts",
     "./commands": "./commands.ts",
+    "./conversation-messages": "./conversation-messages.ts",
     "./component-limits": "./component-limits.ts",
     "./context-occupancy": "./context-occupancy.ts",
     "./conversation-records": "./conversation-records.ts",
