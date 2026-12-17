@@ -1,6 +1,6 @@
 // Cost + context estimation using Anthropic's published base API rates: the
 // rate table and the money formula are shared with the dashboard
-// (server shared/anthropic-pricing.ts); this file derives their inputs from raw usage.
+// (@kamin/bridge-contracts/anthropic-pricing); this file derives their inputs from raw usage.
 // Every other engine's usage lines are priced by the table the server's engine
 // registry names for it (agent:preferences `engines[].pricing`), with the list
 // prices shared with the dashboard (server shared/engine-pricing.ts). An engine
@@ -12,12 +12,12 @@ import { EngineCostProjection } from '../../../server/src/shared/engine-cost-pro
 import { legacyServiceUsage, type LegacyUsageState } from '../../../server/src/shared/legacy-usage'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
-import { anthropicCost, anthropicRate, type AnthropicRate } from '../../../server/src/shared/anthropic-pricing'
+import { anthropicCost, anthropicRate, type AnthropicRate } from '@kamin/bridge-contracts/anthropic-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import { engines } from '../signals/agent'
 import { contextOccupancy } from '../../../server/src/shared/context-occupancy'
 
-/** A model's Anthropic rates (shared with the dashboard: server shared/anthropic-pricing.ts). */
+/** A model's Anthropic rates (shared with the dashboard). */
 export type CostTier = AnthropicRate
 
 /** Infer pricing tier from a model identifier (the shared rate table). */

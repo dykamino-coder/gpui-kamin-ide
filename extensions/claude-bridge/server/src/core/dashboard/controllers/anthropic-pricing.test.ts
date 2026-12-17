@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { tableCost } from '../core/dashboard/controllers/engine-spend'
-import { anthropicCost, anthropicRate } from './anthropic-pricing'
+import { tableCost } from './engine-spend'
+import { anthropicCost, anthropicRate } from '@kamin/bridge-contracts/anthropic-pricing'
 
 describe('the shared Anthropic money formula', () => {
   it('prices long prompts, 1-hour cache writes and fast turns by the model rate', () => {

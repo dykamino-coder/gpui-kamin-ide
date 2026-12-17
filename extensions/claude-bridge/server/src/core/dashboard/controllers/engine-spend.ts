@@ -22,7 +22,7 @@ import {
   pricingNote,
   type PricingTable,
 } from '../../../shared/engine-pricing'
-import { anthropicCost, anthropicRate } from '../../../shared/anthropic-pricing'
+import { anthropicCost, anthropicRate } from '@kamin/bridge-contracts/anthropic-pricing'
 import type { EngineSpend } from '../../../shared/engine-spend'
 import { engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 

@@ -12,6 +12,7 @@
 // Shared by the server (dashboard) and the webview (chat cost bar).
 // ============================================================================
 
+import type { AnthropicBaseRate } from '@kamin/bridge-contracts/anthropic-pricing'
 import { GEMINI_PRICES_AS_OF, geminiCost } from './gemini-pricing'
 import { OPENAI_PRICES_AS_OF, openAiCost, type EngineTokens } from './openai-pricing'
 
@@ -23,13 +24,7 @@ export function isPricingTable(value: unknown): value is PricingTable {
   return (PRICING_TABLES as readonly unknown[]).includes(value)
 }
 
-/** Anthropic base rates of a model, per 1M tokens. */
-export interface AnthropicBaseRate {
-  input: number
-  output: number
-  cacheWrite: number
-  cacheRead: number
-}
+export type { AnthropicBaseRate } from '@kamin/bridge-contracts/anthropic-pricing'
 
 /** An Anthropic model id as another provider's CLI names it (`claude-opus-5-5-high`). */
 export function isAnthropicModel(model: string | null | undefined): boolean {

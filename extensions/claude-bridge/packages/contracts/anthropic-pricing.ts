@@ -7,7 +7,13 @@
 // carries a long-prompt flag and no speed).
 // ============================================================================
 
-import type { AnthropicBaseRate } from './engine-pricing'
+/** Anthropic's base rates of a model per 1M tokens. */
+export interface AnthropicBaseRate {
+  input: number
+  output: number
+  cacheWrite: number
+  cacheRead: number
+}
 
 /** A model's rates per 1M tokens. */
 export interface AnthropicRate extends AnthropicBaseRate {
