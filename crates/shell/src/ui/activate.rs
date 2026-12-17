@@ -2,7 +2,7 @@
 //! Space не повторяется при удержании; drag-aware строки сохраняют on_click.
 
 use crate::actions::PressEnter;
-use gpui::{App, StatefulInteractiveElement, Window, prelude::*};
+use gpui::{App, StatefulInteractiveElement, Window};
 use std::rc::Rc;
 
 pub(crate) trait Activate: StatefulInteractiveElement + Sized {
@@ -17,7 +17,6 @@ pub(crate) trait Activate: StatefulInteractiveElement + Sized {
             }
         })
         .on_key_down({
-            let callback = callback.clone();
             move |event, window, cx| {
                 if event.keystroke.key == "space" && !event.keystroke.modifiers.modified() {
                     cx.stop_propagation();

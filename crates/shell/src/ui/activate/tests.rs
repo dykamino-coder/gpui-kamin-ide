@@ -121,7 +121,7 @@ fn enabled_and_disabled_hover_render_different_backgrounds(cx: &mut TestAppConte
         });
         draw(cx);
         cx.update(|window, _| {
-            let blue = gpui::Hsla::from(gpui::blue());
+            let blue = gpui::blue();
             let hovered = window
                 .painted_quads()
                 .iter()
