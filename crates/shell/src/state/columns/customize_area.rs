@@ -13,6 +13,7 @@ impl RootView {
         p: &'static Palette,
         log_filter_focused: bool,
         design_input_focused: bool,
+        viewport: [f32; 2],
     ) -> E
     where
         E: gpui::ParentElement + gpui::Styled + gpui::prelude::Element,
@@ -138,6 +139,7 @@ impl RootView {
                                 self.theme == kamin_theme::ThemeKind::Light,
                                 &self.tx,
                                 p,
+                                viewport,
                             )
                         },
                     )

@@ -20,18 +20,18 @@ let nextId = 1
 // present; the local `toasts` signal + ToastContainer stay only as the standalone
 // dashboard fallback (unused in KaminIDE — ToastContainer is not mounted there).
 export function showToast(opts: Omit<Toast, 'id'>): string {
+  const duration = opts.type === 'error' ? 0 : opts.duration ?? 5000
   const bridge = (window as { kaminBridge?: { showNotification?: (severity: string, message: string, durationMs?: number) => void } }).kaminBridge
   if (bridge?.showNotification) {
     const severity = opts.type === 'error' ? 'error' : 'info'
     try {
       // The duration rides along so the shared toast keeps it (BR-23).
-      bridge.showNotification(severity, opts.message ? `${opts.title}: ${opts.message}` : opts.title, opts.duration ?? 5000)
+      bridge.showNotification(severity, opts.message ? `${opts.title}: ${opts.message}` : opts.title, duration)
       return ''
     } catch { /* disconnected browser: show the existing local toast instead */ }
   }
   const id = `toast-${nextId++}`
-  toasts.value = [...toasts.value, { ...opts, id }]
-  const duration = opts.duration ?? 5000
+  toasts.value = [...toasts.value, { ...opts, duration, id }]
   if (duration > 0) {
     setTimeout(() => dismissToast(id), duration)
   }

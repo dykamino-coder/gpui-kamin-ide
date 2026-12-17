@@ -3,8 +3,9 @@
 use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::events::ShellEvent;
-use crate::ui::fmenu::items::{FA_FOLDER_OPEN, FA_TERMINAL, FA_WINDOW, MARGIN, SUB_W, item};
+use crate::ui::fmenu::items::{FA_FOLDER_OPEN, FA_TERMINAL, FA_WINDOW, SUB_W, item};
 use crate::ui::fmenu::model::FileMenu;
+use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
 use gpui::{div, px};
 use kamin_metrics as m;
@@ -40,26 +41,13 @@ pub(crate) fn open_in(
                 menu_w - 8.0,
                 31.6,
             ]);
-        // `side: "right", offset: 2` (`clamp-popup.ts:103-106`)
-        let sub_right = row_x + row_w + 2.0;
-        // Флип — ТОЛЬКО если слева реально влезает (`clamp-popup.ts:92-94`);
-        // главную ось оригинал не клампит, каскад свисает.
-        let sub_left = row_x - 2.0 - SUB_W;
-        let sub_x = if sub_right + SUB_W > viewport_w - MARGIN && sub_left >= MARGIN {
-            sub_left
-        } else {
-            sub_right
-        };
-        // `side: "right"` центрирует каскад по строке-якорю:
-        // `top = row.top + row.height/2 − sub.height/2` (`clamp-popup.ts:103`)
-        let sub_h = crate::probe::registry::bounds_of("file-submenu")
-            .map(|[_, _, _, h]| h + 2.0)
-            .unwrap_or(120.0);
-        let sub_y = crate::ui::popover::placement::axis(
-            row_y + row_h / 2.0 - sub_h / 2.0,
-            sub_h,
-            viewport_h,
-            MARGIN,
+        let sub_h = 120.0;
+        let frame = fit(
+            [row_x, row_y, row_w, row_h],
+            [SUB_W, sub_h],
+            [viewport_w, viewport_h],
+            Side::Right,
+            2.0,
         );
         let term_dir = if is_dir {
             menu.path.clone()
@@ -72,17 +60,11 @@ pub(crate) fn open_in(
         let mut sub = div()
             .id("file-menu-sub")
             .occlude()
-            .absolute()
-            .left(px(sub_x))
-            .top(px(sub_y))
-            // Замер собственной коробки для якоря следующего кадра
+            .map(|d| frame.apply(d, [0.0; 2]))
+            // Коробка каскада для диагностики размещения.
             .child(crate::probe::registry::probe_area("file-submenu"))
-            .min_w(px(SUB_W))
             // `.menu { max-width: calc(100vw − 16px); overflow-y: auto }` —
             // длинный каскад скроллится, а не режется
-            .max_w(px((viewport_w - 16.0).max(SUB_W)))
-            .max_h(px((viewport_h - 16.0).max(80.0)))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(1.0))
