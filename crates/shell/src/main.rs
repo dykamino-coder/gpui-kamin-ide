@@ -28,6 +28,7 @@
 mod actions;
 mod activity;
 mod assets;
+mod atomic_file;
 mod colors;
 #[cfg(windows)]
 mod contrib_keys;

@@ -53,10 +53,11 @@ fn work(rx: Receiver<Command>, path: &Path) {
             command = next;
         };
         // После сбоя сохраняем патч до следующего изменения или явного Flush.
-        if let Some(patch) = &pending
-            && write_merged(path, patch).is_ok()
-        {
-            pending = None;
+        if let Some(patch) = &pending {
+            match write_merged(path, patch) {
+                Ok(()) => pending = None,
+                Err(error) => eprintln!("[layout] {}: {error}", path.display()),
+            }
         }
         if let Some(tx) = reply {
             let _ = tx.send(pending.is_none());
@@ -105,16 +106,7 @@ fn write_merged(path: &Path, patch: &Value) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     merge_shallow(&mut base, patch);
-    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
-    replace(path, &tmp, &serde_json::to_vec_pretty(&base)?)
-}
-
-pub(super) fn replace(path: &Path, tmp: &Path, bytes: &[u8]) -> io::Result<()> {
-    let result = fs::write(tmp, bytes).and_then(|_| fs::rename(tmp, path));
-    if result.is_err() {
-        let _ = fs::remove_file(tmp);
-    }
-    result
+    crate::atomic_file::replace(path, &serde_json::to_vec_pretty(&base)?)
 }
 
 #[cfg(test)]
