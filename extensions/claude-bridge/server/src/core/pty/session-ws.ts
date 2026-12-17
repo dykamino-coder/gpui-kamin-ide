@@ -48,6 +48,7 @@ import { ConfigMailbox } from './session-ws-opening'
 import { wsDeflateOptions } from './ws-compression'
 import { untilInputReady as waitForInput } from './until-input-ready'
 import { periodic } from '../utils/periodic-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
@@ -60,10 +61,6 @@ const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
 
-/**
- * Map: sessionId → WS client.
- * Used by MCP HTTP handler to find the correct KaminIDE client.
- */
 /** Transcript download chunk size, in bytes. Small enough that each frame
  *  serialises quickly and progress moves visibly; large enough that a 36MB
  *  transcript is ~36 frames rather than thousands. */
@@ -79,13 +76,15 @@ const SEGMENT_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 
 const sessionWsMap = new Map<string, WS>()
 
-/**
- * Map: tokenId → Set of WS clients (for broadcasting tree updates).
- */
+/** Token clients receiving session-tree broadcasts. */
 const tokenWsMap = new Map<string, Set<WS>>()
 // In-flight session:resume по `${tokenId}:${conversationId}` — сериализация
 // конкурентных резюмов одного диалога (см. комментарий в case 'session:resume').
 const resumeLocks = new Map<string, Promise<void>>()
+runtimeCounter('sessionSockets', () => sessionWsMap.size)
+runtimeCounter('tokenSocketSets', () => tokenWsMap.size)
+runtimeCounter('tokenSockets', () => [...tokenWsMap.values()].reduce((n, clients) => n + clients.size, 0))
+runtimeCounter('resumeLocks', () => resumeLocks.size)
 // Страховка от повисшего лока, если владелец упал вне внутреннего try.
 const RESUME_LOCK_SAFETY_MS = 30_000
 

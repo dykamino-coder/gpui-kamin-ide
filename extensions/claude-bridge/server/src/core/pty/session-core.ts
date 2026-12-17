@@ -1,4 +1,6 @@
 import { repaintReattachedPty } from './reconnect-repaint'
+import { loadCompactLinks, recordCompactLink, followCompactLinks } from './compact-links'
+export { recordCompactLink, followCompactLinks } from './compact-links'
 import { disposePtyWork } from './pty-work'
 import { replayReattachedSession } from './session-reattach-replay'
 // ============================================================================
@@ -90,7 +92,11 @@ import { RestartFailedError } from './session-restart-error'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
 import type { CarriedSubmission } from './cli-submissions'
-import { continueConversationIdentity, conversationIdentityStamp } from './session-conversation-identity'
+import {
+  closeConversationIdentity,
+  continueConversationIdentity,
+  conversationIdentityStamp,
+} from './session-conversation-identity'
 import { holdConversationIdentity } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
@@ -260,6 +266,8 @@ async function createAdmittedSession(
   signal?: AbortSignal,
   opening?: SessionOpening,
 ): Promise<PtySession> {
+  await loadCompactLinks()
+  signal?.throwIfAborted()
   const sessionId = randomUUID()
   // The joining engine's start set waits with the chat's held summary.
   if (config.replaces) continueHookNotices(sessionId, config.replaces.id)
@@ -1687,6 +1695,7 @@ function cleanupSession(sessionId: string): void {
   const session = sessions.get(sessionId)
   if (!session) return
 
+  closeConversationIdentity(session)
   disposePtyWork(session.pty)
   session.outputDebounce?.dispose()
   session.jsonlWatcher?.stop()
