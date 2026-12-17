@@ -16,7 +16,7 @@ import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
-import { QUESTION_CHANNELS, type QuestionFrame } from '../../webview/shared/question-ledger'
+import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-contracts/question-ledger'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"

@@ -1,6 +1,6 @@
 import headless from '@xterm/headless'
 import serialization from '@xterm/addon-serialize'
-import { TerminalColors } from '../../webview/shared/terminal-colors.js'
+import { TerminalColors } from '@kamin/bridge-contracts/terminal-colors'
 
 const { Terminal } = headless
 const { SerializeAddon } = serialization
