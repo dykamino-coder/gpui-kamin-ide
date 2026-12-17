@@ -71,6 +71,16 @@ const unset: DeletionResult = await deleteConversationOnServer({}, 'c')
 if (target !== 'http://127.0.0.1:9/health' || unset.ok) throw new Error('http entry')
 `,
 )
+// So does ./transcript, the wire model @kamin/bridge-contracts re-exports.
+writeFileSync(
+  path.join(consumer, 'src', 'transcript-probe.ts'),
+  `import { appendStreamingText, type JsonlEntry } from '@kamin/bridge-client/transcript'
+const entry = { __streaming: true, message: { id: 'm', content: [{ type: 'text', text: 'a' }] } }
+const grown = appendStreamingText(entry, { msgId: 'm', blockIdx: 0, appendText: 'b', kind: 'text' })
+const record: Pick<JsonlEntry, 'type'> = { type: 'assistant' }
+if (!grown || entry.message.content[0]!.text !== 'ab' || record.type !== 'assistant') throw new Error('transcript entry')
+`,
+)
 const compilerOptions = {
   target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM'], types: [],
   strict: true, outDir: 'dist', rootDir: 'src',
@@ -78,6 +88,7 @@ const compilerOptions = {
 writeFileSync(path.join(consumer, 'tsconfig.json'), JSON.stringify({ compilerOptions, include: ['src'] }, null, 2))
 run([tsc, '-p', '.'], consumer)
 run([path.join('dist', 'http-probe.js')], consumer)
+run([path.join('dist', 'transcript-probe.js')], consumer)
 
 // 4. The public entry has no internal names.
 const probe = path.join(out, 'probe')

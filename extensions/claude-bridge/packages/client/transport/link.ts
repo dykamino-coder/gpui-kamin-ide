@@ -27,6 +27,8 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   private readonly lostFrames = new LostFrames()
   readonly degraded = new DegradedFrames()
   private peerWire: SubmissionWireVersion = 1 // the server's submission format, stated at each session start
+  /** Each connect and halt starts a new attempt; an older one stops at its next step. */
+  private attempts = 0
 
   constructor(
     private readonly factory: SocketFactory<S>,
@@ -59,11 +61,18 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     return this.retry.timer
   }
 
-  /** Open a socket to `url`. The owner has torn down the previous one. */
+  /** Open a socket to `url`. The owner has torn down the previous one. The
+   *  owner's callbacks run synchronously and may stop the link (halt) or start
+   *  another attempt: after each one this attempt goes on only if it is still
+   *  the current one, so no socket opens, no session starts and no timer is
+   *  armed for an attempt the owner left. */
   connect(url: string): void {
     this.cancelReconnect()
     this.intentional = false
+    const attempt = ++this.attempts
+    const current = () => attempt === this.attempts && !this.intentional
     this.host.connecting()
+    if (!current()) return
     const route: { to: SocketListener | null } = { to: null }
     const listener: SocketListener = {
       open: () => route.to?.open(),
@@ -76,8 +85,15 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     try {
       socket = this.factory(url, listener)
     } catch (error) {
+      if (!current()) return
       this.host.unreachable(error)
       this.scheduleReconnect()
+      return
+    }
+    if (!current()) {
+      // The factory ran user code that left this attempt: the socket is stale.
+      socket.release?.()
+      socket.close()
       return
     }
     this.socket = socket
@@ -85,6 +101,8 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     route.to = {
       open: () => {
         this.host.opened(socket)
+        // The owner may have closed or replaced the link from its open handler.
+        if (this.socket !== socket || !current()) return
         // After the start frame: the first probe asks whether the server answers pings.
         this.liveness.start({
           socket: () => this.socket,
@@ -117,6 +135,7 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   /** Intentional stop: no retry, no watchdog. The socket itself is closed by teardown(). */
   halt(): void {
     this.intentional = true
+    this.attempts += 1 // a connect in progress is no longer current
     this.cancelReconnect()
     this.liveness.stop()
     this.clearEstablish()
@@ -184,6 +203,7 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   /** Watchdog for a socket that opened but never got its session confirmed. */
   armEstablish(): void {
     this.clearEstablish()
+    if (this.intentional || !this.socket) return // stopped: nothing to establish
     this.establishTimer = setTimeout(() => {
       this.establishTimer = null
       if (this.host.established()) return
