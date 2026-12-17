@@ -73,7 +73,7 @@ let clearHooks: typeof import('../hooks/registry').clearSession
 let app: ReturnType<typeof import('../hooks/routes').createHooksRoutes>
 const socket = { readyState: 1, send: vi.fn() } as any
 const conversation = '00000000-0000-4000-8000-000000000001'
-
+const sibling = '00000000-0000-4000-8000-000000000002'
 beforeEach(async () => {
   vi.resetModules()
   h.root = testDirectorySync(path.join(os.tmpdir(), 'bridge-hook-identity-'))
@@ -162,7 +162,7 @@ it('keeps overlapping resumes bound to their own session across shared settings 
   })
   await paused
   try {
-    await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: conversation, bearerHash: 'owner' })
+    await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: sibling, bearerHash: 'owner' })
   } finally {
     release()
   }
@@ -189,7 +189,7 @@ it('keeps a running CLI bound to its hooks after a later resume rewrites persist
   const config = { resumeConversationId: conversation, bearerHash: 'owner' }
   await core.createSession(socket, 'synthetic', 'owner', config)
   const firstLaunch = h.spawn.mock.calls[0]!
-  await core.createSession(socket, 'synthetic', 'owner', config)
+  await core.createSession(socket, 'synthetic', 'owner', { ...config, resumeConversationId: sibling })
   expect(await hookStatus(firstLaunch, 'PreToolUse')).toBe(200)
   const project = JSON.parse(fs.readFileSync(projectFile, 'utf8'))
   expect(project).not.toHaveProperty('hooks')
@@ -200,7 +200,7 @@ it('keeps a running CLI bound to its hooks after a later resume rewrites persist
 it('removes only the exiting CLI settings file, preserving the other resumed process', async () => {
   const config = { resumeConversationId: conversation, bearerHash: 'owner' }
   await core.createSession(socket, 'synthetic', 'owner', config)
-  await core.createSession(socket, 'synthetic', 'owner', config)
+  await core.createSession(socket, 'synthetic', 'owner', { ...config, resumeConversationId: sibling })
   const first = h.spawn.mock.calls[0]!
   const second = h.spawn.mock.calls[1]!
   const firstFile = first[1][first[1].indexOf('--settings') + 1]!
@@ -300,7 +300,7 @@ it('respawns a resumed conversation with its recorded effort instead of the defa
   const args = h.spawn.mock.calls[0]![1]
   expect(args[args.indexOf('--effort') + 1]).toBe('xhigh')
   expect(session.effort).toBe('xhigh')
-
+  for (const [exited] of h.spawn.mock.results[0]!.value.onExit.mock.calls) exited({ exitCode: 0 })
   // An explicit level from the caller (effort restart) still wins.
   await core.createSession(socket, 'synthetic', 'owner', {
     resumeConversationId: conversation,

@@ -346,7 +346,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
           }),
       )
       const request = socket.message({ type, token: 'synthetic', conversationId: 'conversation' })
-      await Promise.resolve()
+      await vi.waitFor(() => expect(h.create).toHaveBeenCalledOnce())
       // Started for a conversation the client holds: a blip keeps it for the
       // grace window although this process has not received input yet.
       const session = {

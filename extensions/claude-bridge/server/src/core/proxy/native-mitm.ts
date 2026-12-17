@@ -43,6 +43,7 @@ import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
 import { warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
 import { runtimeCounter } from '../utils/runtime-counters'
+import { BoundedMap } from '../utils/bounded-map'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.proxy.native-mitm')
 const ANTHROPIC_HOST = 'api.anthropic.com'
@@ -108,9 +109,8 @@ let dispatcherAcquisition: Promise<unknown> = Promise.resolve()
 // Cache the TLS SecureContext per host so we don't rebuild an OpenSSL SSL_CTX on
 // EVERY handshake. Every session's CLI hits the same host (api.anthropic.com)
 // with the same leaf cert, so one context is reused across all sessions +
-// keep-alive reconnects. Keyed by the leaf's certPem so it auto-invalidates when
-// the leaf rotates in the mint LRU.
-const secureContextByHost = new Map<string, { certPem: string; ctx: tls.SecureContext }>()
+// keep-alive reconnects. A changed certificate invalidates the host's context.
+const secureContextByHost = new BoundedMap<string, { certPem: string; ctx: tls.SecureContext }>(256)
 runtimeCounter('secureContexts', () => secureContextByHost.size)
 
 function getDispatcher(proxyUrl: string | undefined): Promise<DispatcherGeneration> {

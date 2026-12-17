@@ -72,6 +72,7 @@ vi.mock('./session-hibernation', () => ({
 }))
 
 import { attachSessionWebSocket } from './session-ws'
+import { runtimeCounterValues } from '../utils/runtime-counters'
 
 class FakeSocket extends EventEmitter {
   readyState = 1
@@ -162,6 +163,29 @@ describe('hibernated session socket: stay asleep and deferred SessionEnd on clos
     expect(listSession(id)).toEqual([])
     return { session, hook }
   }
+
+  it('reports socket registry ownership and releases every closed connection', async () => {
+    socket.close()
+    for (let round = 0; round < 6; round++) {
+      for (let i = 0; i < 50; i++) {
+        socket = new FakeSocket()
+        h.wss.emit('connection', socket, { url: '/ws/session', headers: {} })
+        const { session } = makeSession(`resource-${round}-${i}`, 'claude', socket)
+        h.create.mockResolvedValueOnce(session)
+        await socket.message({ type: 'session:create', token: 'tok', cwd: '/work' })
+        expect(runtimeCounterValues()).toMatchObject({ sessionSockets: 1, tokenSocketSets: 1, tokenSockets: 1 })
+        socket.close()
+        expect(runtimeCounterValues()).toMatchObject({
+          sessionSockets: 0,
+          tokenSocketSets: 0,
+          tokenSockets: 0,
+          resumeLocks: 0,
+        })
+        clearSession(session.id)
+        h.sessions.delete(session.id)
+      }
+    }
+  })
 
   it('stays asleep on executor announcements, receipts, conversation acks and hook responses', async () => {
     await sleepSession('s-quiet', 'antigravity')
