@@ -2,7 +2,7 @@
 // the card shows, and when the card keeps polling. Kept free of Preact so the
 // server's vitest suite can test it without the dashboard dependencies.
 
-import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../../shared/engine-account'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
 
 export type CodexErrorKind = EngineAccountError['kind']
 export type CodexErrorInfo = EngineAccountError

@@ -23,10 +23,10 @@ import {
   type PricingTable,
 } from '@kamin/bridge-contracts/engine-pricing'
 import { anthropicCost, anthropicRate } from '@kamin/bridge-contracts/anthropic-pricing'
-import type { EngineSpend } from '../../../shared/engine-spend'
+import type { EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 import { engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 
-export type { EngineSpend } from '../../../shared/engine-spend'
+export type { EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 
 /** The shared Anthropic rates of a model (also the chat cost bar's). Aggregated
  *  rows carry no speed, so fast-mode turns are priced at the standard rate. */

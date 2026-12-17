@@ -3,7 +3,7 @@ export function parseMcpTaskNotification(text: string): {
   taskId: string; tool: string; status: 'completed' | 'failed' | 'stopped' | 'running'
 } | null {
   const match = /^MCP task ([\w-]+) \(([^()\r\n]+)\) (completed|failed|stopped|running)\.$/.exec(text.trim())
-  return match ? { taskId: match[1], tool: match[2].split('/').at(-1)!,
+  return match ? { taskId: match[1]!, tool: match[2]!.split('/').at(-1)!,
     status: match[3] as 'completed' | 'failed' | 'stopped' | 'running' } : null
 }
 
