@@ -182,6 +182,7 @@ export class BridgeSession extends SessionEvents {
 
   /** The session start on `socket`: resume the bound conversation, or create one. */
   private start(fresh = false): void {
+    if (this.life.ended) return // closed from a state listener: no session starts
     const previous = this.leaving && fresh ? undefined : this.core.authenticatedSessionId
     this.core.link.send(this.bond.startFrame({ ...this.options, token: this.token }, previous))
     this.core.link.armEstablish()
