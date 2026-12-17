@@ -27,9 +27,9 @@ import type { InputSurface } from './terminal-input-screen'
 import type { SubmissionTransport } from './submission-transport'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
+import { logSubmissionHold } from './submission-hold-log'
 const { setTimeout, clearTimeout } = registeredTimers('cli-submissions.deadline')
 export type { SubmissionTransport } from './submission-transport'
-
 import {
   final,
   releasePrepared,
@@ -610,7 +610,7 @@ export class CliSubmissions {
     if (refusal) return this.refuse(item, refusal)
     const wait = (warning: string) => {
       if (item.warning === warning) return
-      item.warning = warning
+      item.warning = logSubmissionHold(this.session, item.id, warning, this.handOffAt)
       this.emit(item)
     }
     if (this.mod.holdsWhileBusy) {

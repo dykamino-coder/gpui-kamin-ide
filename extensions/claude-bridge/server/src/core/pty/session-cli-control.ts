@@ -272,7 +272,7 @@ export class SessionCliControl {
     return this.turnId !== null && this.turnId !== this.oscDoneTurnId
   }
 
-  private busy(): boolean {
+  busy(): boolean {
     // OSC is synchronous with PTY output; the mod heartbeat can arrive later.
     return (
       this.inputScreen?.current.kind === 'panel' ||

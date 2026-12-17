@@ -144,12 +144,12 @@ export class CliModTransport {
               } else pending.accepted?.()
             }
           }
-          const commands = this.takeCommands()
-          if (!commands.length && data.wait === true && !this.held) {
+          const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
+          if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)
             return
           }
-          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ commands }))
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ commands: commands ?? [] }))
         } catch {
           res.writeHead(400).end()
         } finally {
