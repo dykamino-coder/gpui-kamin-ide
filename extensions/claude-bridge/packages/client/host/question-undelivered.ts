@@ -1,3 +1,4 @@
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 // An answer to a question the chat could not take (its connection was down):
 // the question stays open and its card is offered again, with the reason, so
 // the answer is never shown as given while its chat never received it.
@@ -13,7 +14,7 @@ export function publishQuestionUndelivered(
   reason = ANSWER_NOT_DELIVERED,
 ): void {
   try {
-    if (window && !window.isDestroyed?.()) window.webContents.send('question-undelivered', tabId, { requestId, kind, reason })
+    if (window && !window.isDestroyed?.()) emitPageEvent(window.webContents, 'question-undelivered', tabId, { requestId, kind, reason })
   } catch {
     // A detached view gets the open question again from the next snapshot.
   }

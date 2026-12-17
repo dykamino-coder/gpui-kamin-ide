@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
-import { EVENT } from '../lib/bridge-channels'
+import { EVENT } from '@kamin/bridge-contracts/page-events'
 
 const state = vi.hoisted(() => ({
   effects: [] as Array<() => void>,
@@ -103,7 +103,7 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   }
   const transport = createBridgeTransport(port, hostWindow as unknown as Window)
   const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name.startsWith('on')) return (callback: (...args: unknown[]) => void) => transport.sub(EVENT[name], callback)
+    if (name.startsWith('on')) return (callback: (...args: unknown[]) => void) => transport.sub(EVENT[name as keyof typeof EVENT], callback)
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false })

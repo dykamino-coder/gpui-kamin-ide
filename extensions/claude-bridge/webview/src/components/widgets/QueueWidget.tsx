@@ -67,7 +67,7 @@ export function QueueWidget(): JSX.Element | null {
     if (!list) return
     if (list.find(item => item.id === id)?.hostOwned) {
       // Host обновляет receipt всех страниц, без interrupt и повторной отправки CLI.
-      void bridge.invoke('workspace:queue-dismiss', tabId, [id]).catch(() => {
+      void bridge.dismissQueued(tabId, [id]).catch(() => {
         showToast({ type: 'error', title: 'Queue removal failed', message: 'Reconnect and try again.' })
       })
     } else removeLocalQueueItem(tabId, id)

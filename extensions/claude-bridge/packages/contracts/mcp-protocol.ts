@@ -1,7 +1,7 @@
 import type { CommandReport, CommandSnapshot } from './commands'
 import type { SessionCreateMessage } from './session-create-message'
 import type { ChatPermissionPolicy } from './permission-policy'
-import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, TabInfo } from './types'
+import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, SessionUsage, TabInfo } from './types'
 // VSIX bridge host → Server
 export type ClientMessage =
   | { type: 'mcp:permission-check'; requestId: string }
@@ -365,7 +365,7 @@ export type ServerMessage =
       agentId?: string
     }
   | { type: 'session:title'; title: string }
-  | { type: 'session:usage'; sessionId: string; usage: unknown }
+  | { type: 'session:usage'; sessionId: string; usage: SessionUsage }
   | {
       type: 'session:conversation-id'
       sessionId: string

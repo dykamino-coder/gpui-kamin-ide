@@ -2,6 +2,17 @@
 /** Internal catch-up projection. Omit it to restore every tab after reconnect. */
 export type DeliveryScope = { shown: string } | { receipts: string }
 
+/** What a browser page sends its workspace host outside the page API: the arguments of each channel. */
+export interface WorkspacePageSends {
+  /** A host effect (a download, a confirmation) ended: its value, or why it failed. */
+  'workspace:effect-result': [id: string, value: unknown, error?: string]
+  /** The effect waits for the person (true) or not. */
+  'workspace:effect-state': [id: string, waiting: boolean]
+  'workspace:terminal-sync': [tabId: string]
+  'workspace:sync': []
+  'workspace:file-panel': [state: import('./file-panel-state.js').FilePanelState]
+}
+
 export interface InvokeFrame {
   kind: 'invoke'
   id: number

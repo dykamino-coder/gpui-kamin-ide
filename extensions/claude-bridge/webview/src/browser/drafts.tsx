@@ -1,6 +1,7 @@
 // Хостовые черновики подключаются только к браузерной оболочке общего composer.
 import { signal } from '@preact/signals'
 import { inv, sub } from '../lib/bridge-transport'
+import { INVOKE } from '@kamin/bridge-contracts/page-channels'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
 import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
@@ -34,8 +35,8 @@ function migrateLegacy(id: string): void {
     error => console.warn('An earlier draft stays in this document until the host takes it', error))
 }
 const client = new WorkspaceDraftClient({
-  get: id => inv('workspace:draft:get', id) as Promise<WorkspaceDraftState>,
-  update: (id, base, value) => inv('workspace:draft:update', id, base, value) as Promise<WorkspaceDraftWireReply>,
+  get: id => inv(INVOKE.getWorkspaceDraft, id) as Promise<WorkspaceDraftState>,
+  update: (id, base, value) => inv(INVOKE.updateWorkspaceDraft, id, base, value) as Promise<WorkspaceDraftWireReply>,
 }, () => { revision.value++ })
 
 export function connectDrafts(): void {

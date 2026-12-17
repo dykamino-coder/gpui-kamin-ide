@@ -11,6 +11,7 @@ import { rememberResume, matchesResume } from './resume-identity'
 import { hostGeneration } from './host-generation'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
 import type { AgentEngine, ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export interface Tab {
   id: string
@@ -77,7 +78,7 @@ export class TabManager {
   }
 
   private emitSwitched(tabId: string | null): void {
-    this.window.webContents.send('tab:switched', tabId, ++this.switchSeq, this.generation)
+    emitPageEvent(this.window.webContents, 'tab:switched', tabId, ++this.switchSeq, this.generation)
     this.publishState()
   }
   private window: BrowserWindow
@@ -141,7 +142,7 @@ export class TabManager {
 
     if (resume) rememberResume(tab, resume.conversationId)
     this.registerTab(tab, opts)
-    this.window.webContents.send('tab:created', this.getTabInfo(tab))
+    emitPageEvent(this.window.webContents, 'tab:created', this.getTabInfo(tab))
     if (!opts.background) this.emitSwitched(tabId)
     this.notifyTabListChanged()
 
@@ -243,7 +244,7 @@ export class TabManager {
     // broadcast, not an in-webview call. Only the MANUAL reconnect path fires
     // this; auto-reconnect (ConnectionManager.scheduleReconnect → connect) does
     // NOT, so a transient blip that reattaches the live PTY keeps its scrollback.
-    this.window.webContents.send('bridge:console-reset', tabId)
+    emitPageEvent(this.window.webContents, 'bridge:console-reset', tabId)
     tab.connection.reconnect()
   }
 
@@ -267,7 +268,7 @@ export class TabManager {
   closeTab(tabId: string): void {
     const tab = this.tabs.get(tabId)
     if (!tab) {
-      if (typeof tabId === 'string' && tabId) this.window.webContents.send('tab:closed', tabId)
+      if (typeof tabId === 'string' && tabId) emitPageEvent(this.window.webContents, 'tab:closed', tabId)
       return
     }
     this.pendingConnect.delete(tabId)
@@ -298,7 +299,7 @@ export class TabManager {
       }
     }
 
-    this.window.webContents.send('tab:closed', tabId)
+    emitPageEvent(this.window.webContents, 'tab:closed', tabId)
     this.notifyTabListChanged()
 
     // Emit project-closed only when no other tab still references this cwd.
@@ -520,8 +521,8 @@ export class TabManager {
 
   private settleQuestion(kind: 'permission' | 'elicitation', tabId: string, requestId: string): void {
     try {
-      if (kind === 'permission') this.window.webContents.send('permission-resolved', tabId, { requestId })
-      else this.window.webContents.send('elicitation-resolved', tabId, { requestId })
+      if (kind === 'permission') emitPageEvent(this.window.webContents, 'permission-resolved', tabId, { requestId })
+      else emitPageEvent(this.window.webContents, 'elicitation-resolved', tabId, { requestId })
     } catch {
       // A detached view reconciles its cards on the next workspace snapshot.
     }
@@ -758,7 +759,7 @@ export class TabManager {
     this.publishState()
     this.listRevision++
     if (this.window.isDestroyed()) return
-    this.window.webContents.send('tab:list-changed', this.listTabs(), this.listRevision)
+    emitPageEvent(this.window.webContents, 'tab:list-changed', this.listTabs(), this.listRevision)
   }
 
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */
