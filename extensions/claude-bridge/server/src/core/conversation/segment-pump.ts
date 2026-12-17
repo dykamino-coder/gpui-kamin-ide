@@ -394,7 +394,7 @@ export class SegmentPump {
       this.options.onProgress?.(this.at)
     }
     const skip = (raw: Buffer, start: number, end: number, reason: string) =>
-      skipped.push({ file, from: start, to: end, reason, raw })
+      skipped.push({ file, from: start, to: end, reason, raw: Buffer.from(raw.subarray(0, KEEP_RAW_BYTES)) })
     const take = (bytes: Buffer, start: number, end: number) => {
       batchBytes += end - start
       lastLineAnchored = true
@@ -414,7 +414,7 @@ export class SegmentPump {
     const hold = (piece: Buffer) => {
       if (oversized) return
       if (carryBytes + piece.length > maxLine) {
-        oversized = Buffer.concat([...carry, piece]).subarray(0, KEEP_RAW_BYTES)
+        oversized = Buffer.concat([...carry, piece], Math.min(KEEP_RAW_BYTES, carryBytes + piece.length))
         carry = []
         carryBytes = 0
         return
