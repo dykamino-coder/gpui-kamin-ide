@@ -111,8 +111,9 @@ export type RouteQuery = Record<string, string | number | boolean | undefined>
 /** The method and path of `name`, its params encoded in and `query` appended (undefined entries dropped). */
 export function routeTarget<N extends HttpRouteName>(
   name: N,
-  params?: { readonly [K in RouteParams<N>]: string },
-  query?: RouteQuery,
+  ...[params, query]: [RouteParams<N>] extends [never]
+    ? [params?: undefined, query?: RouteQuery]
+    : [params: { readonly [K in RouteParams<N>]: string }, query?: RouteQuery]
 ): { method: HttpMethod; path: string } {
   const route: HttpRoute = HTTP_ROUTES[name]
   const filled = route.path.replace(/:([A-Za-z]+)/g, (_, key: string) => {

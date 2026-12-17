@@ -316,7 +316,7 @@ export class BridgeHttp {
 
   /** The request of a declared route (./http-routes.ts). */
   private routeRequest<N extends HttpRouteName>(name: N, call: RouteCall<N>): { path: string; init: HttpInit } {
-    const { method, path } = routeTarget(name, call.params as never, call.query)
+    const { method, path } = routeTarget(name, ...([call.params, call.query] as never))
     const body = call.form ?? call.body ?? (call.json === undefined ? undefined : JSON.stringify(call.json))
     return {
       path,
