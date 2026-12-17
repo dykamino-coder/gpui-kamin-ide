@@ -114,7 +114,15 @@ test('long assistant prose stays complete and readable across streaming and cano
       assert.equal(await thinking.locator('.block-text').isVisible(), false, 'individual thoughts can still be folded')
       await steps.click()
       assert.equal(await prose.count(), 3, 'folding steps keeps prose visible')
-      await page.waitForFunction(markers => markers.every(marker => document.querySelector('#content-area').innerText.includes(marker)), markers)
+      // Offscreen entries use content-visibility:auto, so the whole feed's
+      // innerText deliberately excludes prose that has not been laid out.
+      // Read each paragraph in view rather than requiring all pages at once.
+      for (let i = 0; i < markers.length; i++) {
+        await prose.nth(i).scrollIntoViewIfNeeded()
+        await page.waitForFunction(({ index, marker }) =>
+          document.querySelectorAll('.jsonl-entry-assistant > .block-text')[index]?.innerText.includes(marker),
+        { index: i, marker: markers[i] })
+      }
       const texts = await prose.allTextContents()
       assert.equal(texts.length, 3)
       for (const marker of markers) assert.equal(texts.join('\n').split(marker).length - 1, 1)
