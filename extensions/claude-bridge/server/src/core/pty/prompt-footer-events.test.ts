@@ -46,6 +46,26 @@ it('notifies once when a freshly rendered composer settles, then has no idle tim
   }
 })
 
+it('retains the admission wakeup when the timer fires before the wall-clock deadline', async () => {
+  vi.useFakeTimers({ now: 1000 })
+  const f = fixture()
+  try {
+    f.publish('composer')
+    // Timer scheduling and Date.now can disagree by a clock tick.
+    vi.setSystemTime(999)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(f.footer.ready(0)).toBe(false)
+    expect(f.changed).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.changed).toHaveBeenCalledOnce()
+    expect(f.footer.ready(0)).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    f.footer.dispose()
+  }
+})
+
 it.each(['unknown', 'panel'] as const)(
   'cancels admission on a %s frame and disposes pending deadlines',
   async (kind) => {

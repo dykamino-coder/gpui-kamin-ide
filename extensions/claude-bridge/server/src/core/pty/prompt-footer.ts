@@ -42,13 +42,22 @@ export class PromptFooter {
         this.redraws = 0
         if (!this.options.changed) return
         this.settled = timers
-          .setTimeout(() => {
-            this.settled = undefined
-            this.options.changed?.()
-          }, SETTLE_MS)
+          .setTimeout(() => this.settlePrompt(), SETTLE_MS)
           .unref()
       }
     })
+  }
+
+  private settlePrompt(): void {
+    this.settled = undefined
+    // A timer can fire a clock tick before Date.now reaches admission's
+    // deadline. Keep its wakeup: an idle prompt may produce no more output.
+    const remaining = this.shownAt + SETTLE_MS - Date.now()
+    if (remaining > 0) {
+      this.settled = timers.setTimeout(() => this.settlePrompt(), remaining).unref()
+      return
+    }
+    this.options.changed?.()
   }
 
   resize(cols: number, rows: number): void {
