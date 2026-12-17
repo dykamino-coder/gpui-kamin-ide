@@ -165,6 +165,7 @@ async function dispatchLocal(
       resolve(result)
     }
     const disconnected = () => {
+      if (!pendingLocalExecs.has(requestId)) return
       // This line is the report of the disconnect; later hooks stay quiet.
       absentClientReported.add(reg.sessionId)
       finish({ ...errorResult('Client-host WS disconnected during local hook', start, reg), receipt: 'unacknowledged' })

@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
 import { clearSession, listSession, registerSessionHooks } from './registry'
@@ -7,6 +8,42 @@ import { runtimeCounterValues } from '../utils/runtime-counters'
 
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
 afterEach(() => vi.useRealTimers())
+
+it('ignores send errors delivered after session teardown without retaining closed session ids', async () => {
+  vi.useFakeTimers()
+  for (let round = 0; round < 6; round++) {
+    const pending = []
+    for (let index = 0; index < 50; index++) {
+      const id = `late-send-${round}-${index}`
+      registerSessionHooks(
+        id,
+        { PreToolUse: [{ hooks: [{ type: 'command', command: 'true', host: 'local' }] }] },
+        { kind: 'user' },
+      )
+      let sent: ((error: Error) => void) | undefined
+      const ws = Object.assign(new EventEmitter(), {
+        readyState: 1,
+        send: (_data: string, callback: (error: Error) => void) => {
+          sent = callback
+        },
+      })
+      pending.push(dispatchHook(id, listSession(id)[0]!.id, { hook_event_name: 'PreToolUse' } as never, ws as never))
+      expect(sent).toBeDefined()
+      cancelSessionLocalExecs(id)
+      clearSession(id)
+      sent!(new Error('late socket write failure'))
+      expect(ws.listenerCount('close') + ws.listenerCount('error')).toBe(0)
+    }
+    expect((await Promise.all(pending)).every((result) => result.outcome === 'cancelled')).toBe(true)
+    expect(registeredTimerCounts().total).toBe(0)
+    expect(runtimeCounterValues()).toMatchObject({
+      hookReattachWaits: 0,
+      hookAbsentClients: 0,
+      hookReattachGivenUp: 0,
+      hookPendingLocalExecs: 0,
+    })
+  }
+})
 
 it('cancels disconnected hook waits without resurrecting closed session bookkeeping', async () => {
   vi.useFakeTimers()
