@@ -26,6 +26,29 @@ const panel =
 const flush = (f: PromptFooter) => new Promise<void>((resolve) => f.screen.flush(resolve))
 
 describe('retained input ownership', () => {
+  it.each([antigravityInputGrammar, claudeInputGrammar])(
+    'observes a freshly repainted identical composer after a handoff: %s',
+    async (grammar) => {
+      const f = footer({ grammar })
+      const prompt = grammar === claudeInputGrammar ? '❯ ' : '> '
+      const hint = grammar === claudeInputGrammar ? '? for shortcuts' : 'Gemini 4 Neon · low'
+      const repaint = `\x1b[2;1H────────────\x1b[3;1H${prompt}\x1b[4;1H────────────\x1b[5;1H${hint}`
+      try {
+        f.output('\x1b[H\x1b[2Jhistory' + repaint)
+        await flush(f)
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 450 })
+        const handoff = Date.now()
+        expect(f.ready(handoff)).toBe(false)
+        vi.setSystemTime(handoff + 1)
+        f.output(repaint)
+        await flush(f)
+        vi.setSystemTime(handoff + 451)
+        expect(f.ready(handoff)).toBe(true)
+      } finally {
+        f.dispose()
+      }
+    },
+  )
   it.each([
     [antigravityInputGrammar, frame()],
     [claudeInputGrammar, '\x1b[H\x1b[2Jhistory\r\n────────────\r\n❯ input\r\n────────────\r\n? for shortcuts'],
