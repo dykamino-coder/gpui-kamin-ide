@@ -84,8 +84,26 @@ const HTTP = [
   'exportTranscripts',
 ]
 
+/** The ./transcript entry: the transcript wire model (contracts re-export it). */
+const TRANSCRIPT = [
+  'AttachmentBlock',
+  'ContentBlock',
+  'ImageBlock',
+  'JsonlEntry',
+  'JsonlStatus',
+  'RedactedThinkingBlock',
+  'STREAM_STUB_TTL_MS',
+  'StreamingTextDelta',
+  'TextBlock',
+  'ThinkingBlock',
+  'ToolReferenceBlock',
+  'ToolResultBlock',
+  'ToolUseBlock',
+  'appendStreamingText',
+]
+
 // One program for every check: building it takes seconds on a loaded machine.
-let built: { names: string[]; http: string[]; local: string[]; errors: string[]; views: Record<string, string[]> } | undefined
+let built: { names: string[]; http: string[]; transcript: string[]; local: string[]; errors: string[]; views: Record<string, string[]> } | undefined
 function entry() {
   return (built ??= program())
 }
@@ -93,11 +111,11 @@ function entry() {
 function program() {
   const config = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root)
-  const entries = ['index.ts', 'http.ts'].map((file) => path.join(root, file))
+  const entries = ['index.ts', 'http.ts', 'transcript.ts'].map((file) => path.join(root, file))
   const program = ts.createProgram([...entries, path.join(root, 'runtime.d.ts')], { ...options, noEmit: true })
   const checker = program.getTypeChecker()
   const modules = entries.map((entry) => checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(entry)!)!))
-  const [names, http] = modules.map((symbols) => symbols.map((s) => s.name))
+  const [names, http, transcript] = modules.map((symbols) => symbols.map((s) => s.name))
   // What a program reaches through the session's nested objects.
   const session = checker.getDeclaredTypeOfSymbol(modules[0]!.find((s) => s.name === 'BridgeSession')!)
   const members = (property: string) =>
@@ -107,7 +125,7 @@ function program() {
     .getSourceFiles()
     .map((f) => path.relative(root, f.fileName).replaceAll('\\', '/'))
     .filter((f) => !f.startsWith('..') && !f.includes('node_modules'))
-  return { names: names!, http: http!, local, views, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
+  return { names: names!, http: http!, transcript: transcript!, local, views, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
 }
 
 it('exports exactly the public contract, version 4', { timeout: 60_000 }, () => {
@@ -119,6 +137,10 @@ it('exports exactly the public contract, version 4', { timeout: 60_000 }, () => 
 
 it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {
   expect([...entry().http].sort()).toEqual([...HTTP].sort())
+})
+
+it('exports exactly the transcript model from ./transcript', { timeout: 60_000 }, () => {
+  expect([...entry().transcript].sort()).toEqual([...TRANSCRIPT].sort())
 })
 
 it('keeps host and Node modules out of the public import graphs', { timeout: 60_000 }, () => {

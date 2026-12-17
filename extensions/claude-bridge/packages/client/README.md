@@ -101,6 +101,13 @@ A chat client that never imports it does not carry it.
 | `deleteConversationOnServer`, `DeletionResult`, `DeletionServer`, `DeletionConnection` | Delete a conversation by the token. A `not-found` answer counts as deleted. A server older than the route also answers 404, and only there is the chat connection used. A confirmed deletion also drops the conversation from the server's statistics (best effort, not awaited). |
 | `exportTranscripts`, `Transcript`, `TranscriptProgress`, `TranscriptSink`, `ExportResult` | Every transcript of the token, in byte ranges into the caller's sink. The size is frozen at the first range. A range that is longer than asked, ends early or shrinks fails that transcript, never the export. |
 
+The third public entry, `@kamin/bridge-client/transcript`, is the transcript wire model: the
+record and block types (`JsonlEntry`, `ContentBlock` and its kinds, `JsonlStatus`) and the
+pure rule that grows a streaming message by a delta (`appendStreamingText`, `StreamingTextDelta`,
+`STREAM_STUB_TTL_MS`). `@kamin/bridge-contracts` re-exports it (`jsonl-types`,
+`streaming-delta`), so the shared contracts depend on a supported entry of this package, never on
+its internal paths; `scripts/pack.mjs` resolves and runs it from the tarball.
+
 Internal entries, for this repository only and not covered by
 `CLIENT_API_VERSION`: `@kamin/bridge-client/host` (everything above plus the
 session machine — `SessionCore`, `SessionLink`, `SubmissionDesk`, its queues,
@@ -139,7 +146,7 @@ while it is private; the Bridge release version is not tied to it.
   `changed` when the session leaves the conversation that took the message, sends
   nothing for an aborted or closed wait, and a local command answer names the bound
   conversation.
-- 8: a malformed history page fails its request with `invalid` (it was handed on as a page);
+- 8: the `./transcript` entry (added). A malformed history page fails its request with `invalid` (it was handed on as a page);
   identical page requests keep their own signal and deadline; `createToken` returns a
   `BridgeToken` and `serverVersion` a `ServerVersion` or null; `request` and the methods
   above it throw `HttpError` with a `reason`; `fetchResponse` keeps the request's signal and
