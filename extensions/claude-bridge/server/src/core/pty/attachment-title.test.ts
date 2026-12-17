@@ -5,6 +5,7 @@ it('removes native paste markup and attachment lines before selecting a prompt t
   expect(
     promptTitle({
       type: 'user',
+      uuid: 'attachment-title-test',
       message: {
         role: 'user',
         content:
