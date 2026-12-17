@@ -92,6 +92,11 @@ pub fn focused_id() -> Option<String> {
     FRAME.lock().unwrap().1.clone()
 }
 
+/// Хэндл живого элемента для подписки на фокус его поддерева.
+pub(crate) fn handle(id: &str) -> Option<gpui::FocusHandle> {
+    registry::lookup(id)
+}
+
 /// Актуальный фокус на момент нажатия, включая переход Tab между кадрами.
 pub(crate) fn is_focused(id: &str, window: &Window) -> bool {
     registry::lookup(id).is_some_and(|h| h.is_focused(window))

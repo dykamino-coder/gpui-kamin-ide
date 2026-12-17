@@ -9,10 +9,15 @@
 //   undercounts). Linux-only via `/proc`; returns null elsewhere (dev on
 //   Win/macOS) so the UI shows "—".
 //
-// Dashboard requests share one sample, at most every 2s. No work without readers.
+// Dashboard requests sample at most once per 2s; idle snapshots expire after 10s.
 import * as os from 'os'
 import { readdir, readFile } from 'fs/promises'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { setTimeout, clearTimeout } = registeredTimers('core.dashboard.system-stats')
+
 const SAMPLE_INTERVAL_MS = 2000
+const IDLE_EXPIRY_MS = 10_000
 // Linux clock ticks/sec (getconf CLK_TCK) — 100 on effectively every modern
 // kernel; the container is Linux, so hardcoding avoids a getconf spawn.
 const CLK_TCK = 100
@@ -28,13 +33,13 @@ function cpuTotals(): { idle: number; total: number } {
   }
   return { idle, total }
 }
-let lastCpu = cpuTotals()
+let lastCpu: ReturnType<typeof cpuTotals> | undefined
 let systemCpuPercent = 0
 
 function sampleSystemCpu(): void {
   const now = cpuTotals()
-  const dIdle = now.idle - lastCpu.idle
-  const dTotal = now.total - lastCpu.total
+  const dIdle = lastCpu ? now.idle - lastCpu.idle : 0
+  const dTotal = lastCpu ? now.total - lastCpu.total : 0
   lastCpu = now
   systemCpuPercent = dTotal > 0 ? Math.max(0, Math.min(100, 100 * (1 - dIdle / dTotal))) : 0
 }
@@ -109,8 +114,9 @@ async function sampleProc(): Promise<Map<number, { ticks: number; ppid: number; 
   return out
 }
 
-async function sampleProcTree(): Promise<void> {
+async function sampleProcTree(generation: number): Promise<void> {
   const sample = await sampleProc()
+  if (generation !== sampleGeneration) return
   const now = Date.now()
   const dt = latestAt ? (now - latestAt) / 1000 : 0
   const byPid = new Map<number, PidInfo>()
@@ -168,23 +174,33 @@ export function getProcessTreeStats(rootPid: number | undefined): ProcTreeStats 
 
 // ─── Lifecycle ──────────────────────────────────────────────────────
 let sampling = false
-let requestedAt = Number.NEGATIVE_INFINITY
-/** Request a shared refresh; callers read the last completed snapshot. */
+let sampledAt = Number.NEGATIVE_INFINITY
+let sampleGeneration = 0
+let expiry: ReturnType<typeof setTimeout> | undefined
+/** Request a sample without polling after dashboard clients leave. */
 export function startSystemStatsSampler(): void {
-  const now = Date.now()
-  if (sampling || now - requestedAt < SAMPLE_INTERVAL_MS) return
-  requestedAt = now
-  sampling = true
+  if (expiry) clearTimeout(expiry)
+  expiry = setTimeout(() => {
+    expiry = undefined
+    sampleGeneration++ // an outstanding /proc read must not repopulate idle caches
+    latestByPid.clear()
+    prevTicks.clear()
+    childrenByPid = undefined
+    latestAt = 0
+    sampledAt = Number.NEGATIVE_INFINITY
+    lastCpu = undefined
+    systemCpuPercent = 0
+  }, IDLE_EXPIRY_MS)
+  expiry.unref?.()
+  if (sampling || Date.now() - sampledAt < SAMPLE_INTERVAL_MS) return
+  sampledAt = Date.now()
   try {
     sampleSystemCpu()
   } catch {
-    /* best-effort OS accounting */
+    /* sampling is best-effort; do not fail the dashboard request */
   }
-  void sampleProcTree()
-    .catch(() => {
-      /* keep the last completed snapshot on failure */
-    })
-    .finally(() => {
-      sampling = false
-    })
+  sampling = true
+  void sampleProcTree(sampleGeneration).finally(() => {
+    sampling = false
+  })
 }

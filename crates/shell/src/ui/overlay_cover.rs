@@ -4,7 +4,7 @@
 //! закрывали страницу лишь те карты, что сами звали `occlude`: клик по пустому
 //! месту меню, по скриму модалки или по карте без него доходил и до страницы
 //! под ней, а фокус клавиатуры оставался у страницы. Теперь каждый оверлей
-//! входит через [`OverlayLayer::child`] (слой главного окна) или [`overlay`]
+//! входит через [`OverlayLayer::child`] (слой главного окна) или [`window_overlay`]
 //! (выпадающие меню, отложенные на месте кнопки): обёртка берёт раскладку
 //! самого оверлея, ставит в его границах блокирующий hit-test GPUI и отмечает
 //! их в `web::occlusion` для решения о фокусе. Обычный `gpui::deferred` для
@@ -41,10 +41,23 @@ impl OverlayLayer {
     }
 }
 
-/// Оверлей вне слоя главного окна (выпадающее меню кнопки): рисуется поверх
-/// дерева с приоритетом `priority` и закрывает страницу под собой.
+/// Скрим главного окна сохраняет координаты и размеры родительского слоя.
 pub(crate) fn overlay(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
-    gpui::deferred(Cover(menu.into_any_element())).with_priority(priority)
+    defer(Cover(menu.into_any_element()), priority)
+}
+
+/// Меню кнопки в координатах окна: перенос родителя не сдвигает карту.
+pub(crate) fn window_overlay(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
+    defer(
+        gpui::anchored()
+            .position(gpui::point(gpui::px(0.), gpui::px(0.)))
+            .child(Cover(menu.into_any_element())),
+        priority,
+    )
+}
+
+fn defer(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
+    gpui::deferred(menu).with_priority(priority)
 }
 
 /// Оверлей в своих собственных границах: раскладку не добавляет.

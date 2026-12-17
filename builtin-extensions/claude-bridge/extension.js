@@ -9842,6 +9842,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
         );
       const result = textResult(parts.join("\n") || `(${label} completed with no output)`);
       result.exitCode = code;
+      if (stderr) result.stderr = normalizeOutput(stderr);
       if (cancelled) result.cancelled = true;
       if (timedOut || cancelled || code !== 0) result.isError = true;
       resolve2(result);
