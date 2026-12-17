@@ -9417,7 +9417,7 @@ var init_client_tools = __esm({
   }
 });
 
-// ../server/src/shared/todos.ts
+// ../packages/contracts/todos.ts
 function parseTodos(input) {
   if (!Array.isArray(input)) return "todos must be an array";
   const seen = /* @__PURE__ */ new Set();
@@ -9443,19 +9443,19 @@ function parseTodos(input) {
 }
 var TODO_ID;
 var init_todos = __esm({
-  "../server/src/shared/todos.ts"() {
+  "../packages/contracts/todos.ts"() {
     "use strict";
     init_client_tools();
     TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
   }
 });
 
-// ../webview/shared/todos.ts
+// ../packages/contracts/todo-view.ts
 function serializeTodos(items) {
   return items.length ? JSON.stringify(items, null, 2) : void 0;
 }
-var init_todos2 = __esm({
-  "../webview/shared/todos.ts"() {
+var init_todo_view = __esm({
+  "../packages/contracts/todo-view.ts"() {
     "use strict";
     init_todos();
   }
@@ -40103,10 +40103,10 @@ var init_git = __esm({
   }
 });
 
-// ../webview/shared/plan-approval.ts
+// ../packages/contracts/plan-approval.ts
 var PLAN_APPROVED, PLAN_REJECTED;
 var init_plan_approval = __esm({
-  "../webview/shared/plan-approval.ts"() {
+  "../packages/contracts/plan-approval.ts"() {
     "use strict";
     PLAN_APPROVED = "Approved";
     PLAN_REJECTED = "Rejected";
@@ -40361,7 +40361,7 @@ var init_notifications = __esm({
     "use strict";
     init_toast_window();
     init_tool_result();
-    init_todos2();
+    init_todo_view();
   }
 });
 
@@ -48871,7 +48871,7 @@ var FolderChanges = class {
   }
 };
 
-// ../browser-client/src/invoke-policy.ts
+// ../packages/contracts/invoke-policy.ts
 var MAX_PENDING_INVOKES = 2048;
 var INVOKE_DEADLINE_MS = 3e5;
 var InvokeDeadline = class {
@@ -57539,7 +57539,7 @@ function installIncidentDiagnostics(logDir, subscribe) {
 }
 
 // src/shared/session-todos.ts
-init_todos2();
+init_todo_view();
 
 // ../packages/client/host/commands.ts
 var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
@@ -58887,7 +58887,7 @@ function hostGeneration() {
   return Number.isSafeInteger(value2) && value2 >= 0 ? value2 : 0;
 }
 
-// ../webview/shared/session-settings.ts
+// ../packages/contracts/session-settings.ts
 function sessionSettings(current2, report) {
   const engine = report.engine ?? current2.engine;
   const changed2 = engine !== (current2.engine ?? LEGACY_ENGINE) && engine !== void 0;
@@ -60286,7 +60286,7 @@ function registerTabsIPC(ctx) {
 var import_node_crypto17 = require("node:crypto");
 init_host_compat();
 
-// ../workspace/src/draft-recovery.ts
+// ../packages/host/draft-recovery.ts
 var import_node_crypto13 = require("node:crypto");
 var digest = (id) => (0, import_node_crypto13.createHash)("sha256").update(id).digest("base64url");
 var ReturnMarker = class _ReturnMarker {
@@ -60345,12 +60345,12 @@ var PendingReturns = class extends Map {
   }
 };
 
-// ../workspace/src/draft-state.ts
+// ../packages/host/draft-state.ts
 var import_node_fs42 = __toESM(require("node:fs"), 1);
 var import_node_path51 = __toESM(require("node:path"), 1);
 var import_node_crypto16 = require("node:crypto");
 
-// ../workspace/src/atomic-state.ts
+// ../packages/host/atomic-state.ts
 var import_node_fs41 = __toESM(require("node:fs"), 1);
 var import_node_path50 = __toESM(require("node:path"), 1);
 var import_node_crypto14 = require("node:crypto");
@@ -60381,13 +60381,13 @@ function replaceState(file, data) {
   syncDirectory2(import_node_path50.default.dirname(file));
 }
 
-// ../workspace/src/workspace-credentials.ts
+// ../packages/host/workspace-credentials.ts
 var import_node_crypto15 = require("node:crypto");
 function workspaceScope(root, serverUrl, token) {
   return (0, import_node_crypto15.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
 }
 
-// ../workspace/src/draft-state.ts
+// ../packages/host/draft-state.ts
 var MAX_DRAFT = MAX_DRAFT_BYTES;
 var MAX_STORE = 32 * 1024 * 1024;
 var object2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -60615,7 +60615,7 @@ var WorkspaceDrafts = class {
   }
 };
 
-// ../workspace/src/refusal-restores.ts
+// ../packages/host/refusal-restores.ts
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce, notice = () => {
@@ -60970,10 +60970,10 @@ var TranscriptClaims = class extends Map {
   }
 };
 
-// ../workspace/src/presentation.ts
+// ../packages/host/presentation.ts
 var import_node_crypto18 = require("node:crypto");
 
-// ../workspace/src/submission-window.ts
+// ../packages/host/submission-window.ts
 var DEFAULT_WINDOW_LIMITS = {
   open: 1e3,
   openBytes: 16 * 1024 * 1024,
@@ -61142,7 +61142,7 @@ var SubmissionWindow = class {
 };
 var droppedKey = (tabId, id) => JSON.stringify([tabId, id]);
 
-// ../workspace/src/presentation.ts
+// ../packages/host/presentation.ts
 function consumeCommitted(receipt) {
   if (receipt.state === "fallback" && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
     receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true };
@@ -61592,7 +61592,7 @@ var WorkspacePresentation = class {
   }
 };
 
-// ../workspace/src/submission-state.ts
+// ../packages/host/submission-state.ts
 var import_node_crypto19 = require("node:crypto");
 var import_node_fs43 = __toESM(require("node:fs"), 1);
 var import_node_path52 = __toESM(require("node:path"), 1);
@@ -61883,7 +61883,7 @@ var NativeSubmissions = class {
   }
 };
 
-// ../workspace/src/view-outbox.ts
+// ../packages/host/view-outbox.ts
 var SEND_WINDOW = 8;
 var MAX_WAITING = 4096;
 var FRAME_BUDGET = 4 * 1024 * 1024;
@@ -62102,7 +62102,7 @@ function* windowFrames(tabs, id) {
   for (const entry of state?.streams ?? []) yield event("streaming-entry", id, entry);
 }
 
-// ../webview/shared/chat-preview.ts
+// ../packages/contracts/chat-preview.ts
 var KEEP_PREFIX = 16384;
 function looksLikeImage(s) {
   const t = s.trimStart();
@@ -69595,7 +69595,7 @@ var InvokeDiagnostics = class {
 // src/bridge-host.ts
 init_bridge_state();
 
-// ../browser-client/src/message-parts.ts
+// ../packages/contracts/message-parts.ts
 var PART_CHARS = 256 * 1024;
 var MAX_PARTS = 512;
 var serial = 0;
