@@ -1,4 +1,4 @@
-import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import type { AskForApproval, SandboxMode, SandboxPolicy } from './protocol'
 
 /** Bridge tools operate on the client's host, outside the app-server filesystem.

@@ -1,6 +1,6 @@
 import type { CodexHost } from './codex-host'
 
-import { isCollaborationMode, type CollaborationMode } from '../../shared/collaboration'
+import { isCollaborationMode, type CollaborationMode } from '@kamin/bridge-contracts/collaboration'
 export { isCollaborationMode, type CollaborationMode }
 
 const catalogs = new WeakMap<CodexHost, Promise<CollaborationMode[]>>()

@@ -1,5 +1,5 @@
 import type { Hono } from 'hono'
-import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
+import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import { ADMIN_ENGINES, engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 import { engineCliStatus } from '../../engine/cli-status'
 import { engineEnabled, LastEnabledEngineError, setEngineEnabled } from '../../engine/engine-enablement'

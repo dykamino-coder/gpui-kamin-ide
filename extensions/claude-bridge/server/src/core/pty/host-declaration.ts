@@ -3,7 +3,7 @@
 // host platform and the name of the place where they run come from the host.
 // A session without a declaration (older clients) keeps the full list and the
 // legacy texts.
-import { unavailableClientTool } from '../../shared/client-tools'
+import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import type { HostDeclaration } from '../types/pty'
 import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY } from './mcp-tools-defs'
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'

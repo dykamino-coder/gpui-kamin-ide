@@ -1,5 +1,5 @@
 // Grep uses a bounded local walk, ripgrep, or the in-process fallback when rg is missing.
-import { GREP_RANGES, rangeError } from '../../../../../server/src/shared/file-tool-contract'
+import { GREP_RANGES, rangeError } from '@kamin/bridge-contracts/file-tool-contract'
 import fs from 'node:fs'
 import { pathError } from './file-input'
 import { brokenSearchLinks } from './grep-links'

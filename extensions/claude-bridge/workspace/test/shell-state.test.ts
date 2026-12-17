@@ -5,7 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { applyShellOperation, defaultShellState, validateShellState } from '../../webview/shared/workspace-shell.js'
 import { withWorkspaceShell } from '../src/shell-state.js'
-import type { ClientFrame, HostFrame } from '../src/protocol.js'
+import type { ClientFrame, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 test('dock moves keep every tool mounted in exactly one slot and select a valid fallback', () => {
   let state = defaultShellState()

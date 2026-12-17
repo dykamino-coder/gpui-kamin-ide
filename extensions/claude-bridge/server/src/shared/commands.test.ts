@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { shellCommand, shellStatus } from './commands'
+import { shellCommand, shellStatus } from '@kamin/bridge-contracts/commands'
 
 const shell = { id: 'shell:1', tool: 'Bash', command: 'echo', startedAt: 1, output: 'private', running: false }
 it.each([

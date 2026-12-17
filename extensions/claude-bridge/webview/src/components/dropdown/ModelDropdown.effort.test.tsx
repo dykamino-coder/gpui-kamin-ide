@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import { KNOWN_ENGINES, type CodexModelInfo, type TabInfo } from '../../../shared/types'
+import { KNOWN_ENGINES, type CodexModelInfo, type TabInfo } from '@kamin/bridge-contracts/types'
 
 const bridge = vi.hoisted(() => ({
   changeModel: vi.fn(),

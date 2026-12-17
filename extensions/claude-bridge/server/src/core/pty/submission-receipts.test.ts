@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
+import type { SubmissionState } from '@kamin/bridge-submissions'
 import {
   beginSubmissionDelivery,
   dismissSubmissionReceipt,
@@ -15,7 +16,7 @@ vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(
 function fixture(engine = 'codex') {
   const frames: any[] = []
   const session = { id: 'session', engine, ws: { send: (frame: any) => frames.push(frame) } } as unknown as PtySession
-  const publish = (state: string, extra = {}) =>
+  const publish = (state: SubmissionState, extra = {}) =>
     publishSubmission(session, {
       type: 'session:submission',
       sessionId: session.id,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KNOWN_ENGINES, type CodexModelInfo } from '../../shared/types'
+import { KNOWN_ENGINES, type CodexModelInfo } from '@kamin/bridge-contracts/types'
 import {
   FALLBACK_MODELS,
   entryOf,

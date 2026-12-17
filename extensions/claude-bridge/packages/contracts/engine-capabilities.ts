@@ -11,7 +11,7 @@
 // Shared by the server, its UI and the extension: no imports beyond shared/.
 // ============================================================================
 
-import type { DashboardEngineId } from './dashboard-engines'
+import type { DashboardEngineId } from './dashboard-engines.js'
 
 export type Fact = boolean | 'unverified'
 

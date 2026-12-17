@@ -4,7 +4,7 @@
 // call has no business doing. Every transition has an outcome in
 // signals/segment-nav: loaded, or failed with its reason and the same transition
 // to retry, while the reader keeps the view they had.
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import type { DisplaySegment } from '../signals/compact-segments'
 import { setActiveSegment } from '../signals/compact-segments'
 import { setArchivedView, archivedViewTs, archivedRange } from '../signals/jsonl'

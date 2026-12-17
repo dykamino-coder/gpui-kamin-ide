@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { TabInfo } from '../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { JsonlEntryData } from '../types/jsonl'
 
 beforeEach(() => {

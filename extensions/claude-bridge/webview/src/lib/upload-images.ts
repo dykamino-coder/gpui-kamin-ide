@@ -1,4 +1,4 @@
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 type Receive = (src: string | null) => void
 type Read = { listeners: Set<Receive>; started: boolean }

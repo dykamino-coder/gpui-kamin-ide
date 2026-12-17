@@ -1,5 +1,5 @@
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
-import { createResourceBudget, SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '../../../../server/src/shared/component-limits'
+import { createResourceBudget, SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '@kamin/bridge-contracts/component-limits'
 
 type Snapshot = SyncUserData | SyncProjectData
 type Files = Record<string, string>

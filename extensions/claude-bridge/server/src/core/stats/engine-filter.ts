@@ -1,7 +1,7 @@
 // `?engine=` of the dashboard stats endpoints: all engines, or one of them.
 // The value is whitelisted, so the SQL fragment is a literal, never user text.
 
-import type { DashboardEngineId } from '../../shared/dashboard-engines'
+import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import { isDashboardEngineId } from '../engine/engines'
 
 export type EngineFilter = DashboardEngineId | null

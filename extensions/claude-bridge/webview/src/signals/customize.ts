@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
-import type { ExternalMcpServerInfo } from '../../shared/types'
+import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 
-export type { SkillItem } from '../../shared/skill-item'
+export type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 
 export const mcpServers = signal<ExternalMcpServerInfo[]>([])

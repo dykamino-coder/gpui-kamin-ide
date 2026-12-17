@@ -24,8 +24,8 @@ import { attachFiles } from '../../lib/attach-files'
 import { pendingAttachments } from '../../signals/ui'
 import { storage } from '../../lib/storage'
 import { toasts } from '../../signals/toasts'
-import type { KaminBridgeApi } from '../../../shared/types'
-import type { TabInfo } from '../../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 let root: HTMLDivElement
 let serial = 0
 const tick = async () => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }) }

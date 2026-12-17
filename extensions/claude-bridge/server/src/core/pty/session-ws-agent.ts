@@ -7,7 +7,7 @@
 // list request and to every open socket when a sign-in changes.
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { EngineBrandIcon } from '../../shared/engine-icons'
+import type { EngineBrandIcon } from '@kamin/bridge-contracts/engine-icons'
 import { chatMenu } from '../../shared/chat-menu'
 import { resolveToken } from '../auth/tokens'
 import { classifyCodexError } from '../codex/codex-errors'

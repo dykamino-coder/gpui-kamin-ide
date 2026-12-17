@@ -4,7 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createBrowserEnvironment } from '../src/browser-environment.js'
-import type { InvokeFrame, HostAttachment, HostFrame, WorkspaceBackend } from '../src/protocol.js'
+import type { HostAttachment, WorkspaceBackend } from '../src/protocol.js'
+import type { InvokeFrame, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 test('noninteractive notifications release immediately and cannot exhaust picker capacity', async () => {
   const browser = createBrowserEnvironment({ root: os.tmpdir(), timeoutMs: 20 })

@@ -1,7 +1,7 @@
 import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { completedReplays } from './tab-load'
 import { PendingHistory } from '@kamin/bridge-client/session/pending-history'
-import type { HistoryRange } from '../../shared/history-range'
+import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { bumpStructureVersion, forgetStructure } from './jsonl-structure'
 import { signal, computed } from '@preact/signals'
 import { setGeneratingImage } from './image-generation'

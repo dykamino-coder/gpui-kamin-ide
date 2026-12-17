@@ -8,7 +8,7 @@ import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { WorkspaceDrafts } from '../src/draft-state.js'
 import { WorkspaceRefusalRestores } from '../src/refusal-restores.js'
-import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
+import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 function fixture(t: TestContext, held: Record<string, WorkspaceDraft> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-restores-'))

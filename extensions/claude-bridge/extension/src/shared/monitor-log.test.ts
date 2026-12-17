@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { CircularBuffer } from './circular-buffer'
-import { MonitorLog } from './monitor-log'
+import { CircularBuffer } from '@kamin/bridge-contracts/circular-buffer'
+import { MonitorLog } from '@kamin/bridge-contracts/monitor-log'
 
 const line = (seq: number, text = 'same') => ({ seq, ts: 1, text, stream: 'stdout' as const })
 

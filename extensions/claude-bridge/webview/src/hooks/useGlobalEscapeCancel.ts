@@ -29,7 +29,7 @@
 //      back through the draft owner under their submission operation.
 
 import { useEffect } from 'preact/hooks'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { activeTabId } from '../signals/tabs'
 import { turnBusy } from '../lib/turn-busy'
 import { localQueue, clearLocalQueue } from '../signals/queue'

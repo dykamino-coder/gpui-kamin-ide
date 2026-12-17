@@ -7,7 +7,7 @@ import { activeTabId, applyTabSwitch } from '../signals/tabs'
 import { tabPromptReady } from '../signals/connection'
 import { tabAgentTrees, tabAgentHistory } from '../signals/agents'
 import { partitionAgents } from '../signals/agent-partition'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 afterEach(() => { for (const cleanup of effects.splice(0)) cleanup(); vi.clearAllTimers(); vi.useRealTimers() })
 it('BR-04 rebinds the retained Agents panel and publishes completed teams from the replacement child', async () => {
