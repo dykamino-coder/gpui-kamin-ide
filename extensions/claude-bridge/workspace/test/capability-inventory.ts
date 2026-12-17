@@ -139,7 +139,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
            ['broadcast', 'publish'].includes(node.expression.name.text)) ||
           expression === 'broadcast' ||
           // The library composes a view's catch-up through local `send` and `event`.
-          relative === 'extension/src/catch-up.ts' && ['send', 'event'].includes(expression) ||
+          relative === 'packages/host/catch-up.ts' && ['send', 'event'].includes(expression) ||
           // The transcript replay sends through a local `send` that targets one view or the window.
           relative === 'packages/client/host/session-tab.ts' && expression === 'send') {
           outbound('event', file, node.arguments[0], node)
@@ -195,7 +195,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
       add(['handle', 'handleOnce'].includes(operation) ? 'invoke' : 'send', registered, file, node, shared.has(file))
     })
   }
-  const registry = path.join(base, 'extension/src/main/mcp/tool-registry.ts')
+  const registry = path.join(base, 'packages/host/main/mcp/tool-registry.ts')
   let foundRegistry = false
   walk(source(registry), node => {
     if (!ts.isVariableDeclaration(node) || name(node.name) !== 'toolRegistry') return

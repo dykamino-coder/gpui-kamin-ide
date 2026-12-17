@@ -12,7 +12,7 @@ import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } 
 import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
-import { catchUp } from '../../extension/src/catch-up'
+import { catchUp } from '@kamin/bridge-host/catch-up'
 import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
 import { openSessionRecord, sessionChoice } from '@kamin/bridge-client/host/session-record'
 import type { TabInfo } from '@kamin/bridge-contracts/types'

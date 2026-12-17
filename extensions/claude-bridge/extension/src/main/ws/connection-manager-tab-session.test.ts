@@ -3,7 +3,7 @@ import { manager } from './connection-test-manager'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: vi.fn() }))
 
 // A tab without a conversation names the session it had when its socket comes
 // back, so the server keeps one session per tab instead of an orphan per drop.

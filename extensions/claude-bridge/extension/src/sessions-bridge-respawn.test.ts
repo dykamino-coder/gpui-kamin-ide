@@ -41,7 +41,7 @@ vi.mock('kaminide', () => ({
   },
 }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { removeListener: vi.fn(), on: vi.fn() } }))
-vi.mock('./main/ws/kaminide-tab', () => ({
+vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     constructor(private config: { engine?: string }) {}
@@ -64,7 +64,7 @@ vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({
   syncProjectData: vi.fn(),
   resetSyncTimers: vi.fn(),
 }))
-import { TabManager } from './main/tab-manager'
+import { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { syncUserData } from '@kamin/bridge-host/main/sync/sync-client'
 import { SessionsBridge } from './sessions-bridge'
 

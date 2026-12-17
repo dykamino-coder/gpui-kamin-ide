@@ -60,7 +60,7 @@ describe('stopping a process tree', () => {
 
   it('routes background cancellation and disposal through the shell tree helper', () => {
     const shell = fs.readFileSync(
-      path.join(repo, 'extensions/claude-bridge/extension/src/main/mcp/tools/shell.ts'),
+      path.join(repo, 'extensions/claude-bridge/packages/host/main/mcp/tools/shell.ts'),
       'utf8',
     )
     expect(shell).toMatch(
@@ -86,7 +86,7 @@ describe('stopping a process tree', () => {
     'extensions/claude-bridge/server/src/core/codex/app-server.ts',
     'extensions/claude-bridge/packages/host/main/plugin-monitors.ts',
     'extensions/claude-bridge/packages/host/main/mcp/tools/shell-stop.ts',
-    'extensions/claude-bridge/extension/src/main/mcp/tools/shell-foreground.ts',
+    'extensions/claude-bridge/packages/host/main/mcp/tools/shell-foreground.ts',
     'src/kamin-host/exthost-bridge/parent.ts',
     'src/kamin-host/services/pty-sessions.ts',
     'extensions/claude-bridge/workspace/test/fixtures/runtime-process.ts',

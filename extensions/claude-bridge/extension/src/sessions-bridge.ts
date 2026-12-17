@@ -16,7 +16,7 @@ import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host/session-record'
-import { catchUp, resyncParts } from './catch-up'
+import { catchUp, resyncParts } from '@kamin/bridge-host/catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
 // in the background, and how many at most. The delay keeps the boot bandwidth

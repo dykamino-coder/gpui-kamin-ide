@@ -20,7 +20,7 @@ import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-p
 import type { ToolCallContext } from '@kamin/bridge-host/main/mcp/tool-context'
 import type { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
 import type { PermissionMode } from '@kamin/bridge-client/host/session-tab'
-import { hostTools } from './host-tools'
+import { hostTools } from '@kamin/bridge-host/main/ws/host-tools'
 
 export { callTiming, outcomeActivity, withUserWait, type PendingMcpExecution, type PermissionOutcome }
 

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { availableParallelism } from 'node:os'
 import { expect } from 'vitest'
-import { ripgrepArgs, grepOptions } from '../grep-tool'
+import { ripgrepArgs, grepOptions } from '@kamin/bridge-host/main/mcp/tools/grep-tool'
 import { globQuery, ripgrepListArgs } from '@kamin/bridge-host/main/mcp/tools/glob-tool'
 import { localGrep } from '@kamin/bridge-host/main/mcp/tools/local-search/local-grep'
 import { localGlobFiles } from '@kamin/bridge-host/main/mcp/tools/local-search/local-glob'

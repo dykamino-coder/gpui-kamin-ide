@@ -82,7 +82,6 @@
     ["type-only","workspace/src/file-views.ts","webview/shared/file-panel-state.ts"],
     ["runtime","workspace/src/files.ts","webview/shared/file-panel-state.ts"],
     ["runtime","workspace/src/runtime.ts","extension/src/bridge-host.ts"],
-    ["runtime","workspace/src/runtime.ts","extension/src/catch-up.ts"],
     ["runtime","workspace/src/server.ts","browser-client/src/socket-limits.ts"],
     ["runtime","workspace/src/shell-state.ts","webview/shared/workspace-shell.ts"],
     ["runtime","workspace/src/socket-frames.ts","browser-client/src/socket-limits.ts"],

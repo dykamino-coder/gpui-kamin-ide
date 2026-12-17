@@ -17,7 +17,7 @@ import type { PtySession } from '../../server/src/core/types/pty'
 
 vi.mock('vscode', () => ({}))
 const execute = vi.hoisted(() => vi.fn())
-vi.mock('../src/main/mcp/executor', () => ({ executeTool: execute }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: execute }))
 vi.mock('../../server/src/core/pty/session-input-coordinator', () => ({}))
 vi.mock('../../server/src/core/logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 
@@ -93,7 +93,7 @@ async function loopback() {
 
 describe('INC-2026-0080 local transport acceptance', () => {
   it('separates the permission card wait from a real TodoWrite across the socket', async () => {
-    const { executeTool } = await vi.importActual<typeof import('../src/main/mcp/executor')>('../src/main/mcp/executor')
+    const { executeTool } = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/executor')>('@kamin/bridge-host/main/mcp/executor')
     execute.mockImplementationOnce(executeTool)
     const bridge = await loopback()
     bridge.ctx.todos = new SessionTodos()
@@ -192,7 +192,7 @@ describe('INC-2026-0080 local transport acceptance', () => {
   })
 
   it('delivers concurrent file edits once and reads the resulting UTF-8 range', async () => {
-    const { executeTool } = await vi.importActual<typeof import('../src/main/mcp/executor')>('../src/main/mcp/executor')
+    const { executeTool } = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/executor')>('@kamin/bridge-host/main/mcp/executor')
     execute.mockImplementation(executeTool)
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-edit-'))
     cleanups.push(() => fs.rm(dir, { recursive: true, force: true }))
@@ -215,7 +215,7 @@ describe('INC-2026-0080 local transport acceptance', () => {
   })
 
   it('edits separate notebook cells by the IDs returned by Read and rejects mismatched selectors', async () => {
-    const { executeTool } = await vi.importActual<typeof import('../src/main/mcp/executor')>('../src/main/mcp/executor')
+    const { executeTool } = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/executor')>('@kamin/bridge-host/main/mcp/executor')
     execute.mockImplementation(executeTool)
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-notebook-'))
     cleanups.push(() => fs.rm(dir, { recursive: true, force: true }))

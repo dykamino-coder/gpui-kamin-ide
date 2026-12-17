@@ -4,7 +4,7 @@
 import { createHash } from 'crypto'
 import * as kaminide from 'kaminide'
 import type { DraftChats } from '@kamin/bridge-host/main/ipc/drafts'
-import type { TabManager } from './main/tab-manager'
+import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
 
 /** A store name for the session's chat: fixed length, valid whatever the id. */
 export const sessionDraftKey = (sessionId: string): string =>

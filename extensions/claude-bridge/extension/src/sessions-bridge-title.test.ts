@@ -4,7 +4,7 @@ import type { BridgeHost } from './bridge-host'
 const updateSession = vi.hoisted(() => vi.fn())
 vi.mock('kaminide', () => ({ sessions: { updateSession } }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: {} }))
-vi.mock('./main/ws/kaminide-tab', () => ({ ConnectionManager: {} }))
+vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({ ConnectionManager: {} }))
 import { SessionsBridge } from './sessions-bridge'
 
 describe('native title regeneration integration', () => {

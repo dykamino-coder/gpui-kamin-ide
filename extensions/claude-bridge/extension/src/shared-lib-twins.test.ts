@@ -37,7 +37,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   // for; everything a host remembered reopens through one opener.
   // (The page's own bridge API has methods of the same names; hosts only.)
   { what: 'a remembered chat reopened beside the session opener', pattern: /\.(resumeSession|createTab)\(/,
-    owners: ['extension/src/session-record.ts', 'extension/src/main/ipc/sessions.ts'], hostsOnly: true },
+    owners: ['extension/src/session-record.ts', 'packages/host/main/ipc/sessions.ts'], hostsOnly: true },
   { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
     owners: ['packages/contracts/workspace-draft.ts'] },
   // How a submission ends and how it meets its draft again is one rule for
@@ -53,14 +53,14 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   // A view that missed frames is caught up by one composer, whatever the host.
   { what: 'a catch-up composed beside the library one',
     pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,
-    owners: ['extension/src/catch-up.ts', 'extension/src/bridge-host.ts', 'packages/host/view-outbox.ts'] },
+    owners: ['packages/host/catch-up.ts', 'extension/src/bridge-host.ts', 'packages/host/view-outbox.ts'] },
   // A reopened chat runs on its remembered model and effort, read one way.
   { what: 'a remembered model or effort read beside the session record',
     pattern: /\bbridge(Model|Effort)\b|\?\s*\{\s*(model|effort):\s*tab\.(model|effort)\s*\}/,
     owners: ['extension/src/sessions-bridge.ts'] },
   // Disconnect resets every session's receipts in the library, on both hosts.
   { what: 'a delivery reset beside the library disconnect', pattern: /\.forgetSessions\(|forgetDeliverySessions(\?\.)?\(/,
-    owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/sessions.ts', 'packages/host/main/native-submissions.ts',
+    owners: ['extension/src/bridge-host.ts', 'packages/host/main/ipc/sessions.ts', 'packages/host/main/native-submissions.ts',
       'packages/host/presentation.ts'] },
   // Every frame to a KaminIDE view goes through that view's ordered queue.
   // (The browser host's page transport posts on its own socket.)

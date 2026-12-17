@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SessionTodos } from '@kamin/bridge-host/shared/session-todos'
 import { checkTaskChanges } from '@kamin/bridge-client/host'
 import type { PendingMcpExecution } from './mcp-call-ctx.test-support'
-import { executeTool } from '../mcp/executor'
+import { executeTool } from '@kamin/bridge-host/main/mcp/executor'
 
 vi.mock('vscode', () => ({}))
 afterEach(() => vi.useRealTimers())

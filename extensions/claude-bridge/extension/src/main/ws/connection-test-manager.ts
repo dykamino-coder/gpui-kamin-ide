@@ -1,5 +1,5 @@
 import { afterEach, vi } from 'vitest'
-import { ConnectionManager } from './kaminide-tab'
+import { ConnectionManager } from '@kamin/bridge-host/main/ws/kaminide-tab'
 import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'

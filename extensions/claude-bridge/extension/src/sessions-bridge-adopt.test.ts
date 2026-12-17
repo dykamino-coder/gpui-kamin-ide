@@ -49,7 +49,7 @@ vi.mock('kaminide', () => {
   return { sessions }
 })
 vi.mock('@kaminide/host-compat', async () => ({ ipcMain: new (await import('node:events')).EventEmitter() }))
-vi.mock('./main/ws/kaminide-tab', () => ({
+vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     constructor(private config: { engine?: string }) {}
@@ -69,7 +69,7 @@ vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn
 import * as kaminide from 'kaminide'
 import { ipcMain } from '@kaminide/host-compat'
 import { activateSessionForTab } from '@kamin/bridge-host/session-activation'
-import { TabManager } from './main/tab-manager'
+import { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }

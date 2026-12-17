@@ -8,7 +8,7 @@ import { clearUserDenyRuleCache } from '@kamin/bridge-host/main/mcp/user-deny-ru
 import { McpResultOutbox } from '@kamin/bridge-client/host'
 
 const execute = vi.hoisted(() => vi.fn())
-vi.mock('../mcp/executor', () => ({ executeTool: execute }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: execute }))
 
 afterEach(() => vi.clearAllMocks())
 

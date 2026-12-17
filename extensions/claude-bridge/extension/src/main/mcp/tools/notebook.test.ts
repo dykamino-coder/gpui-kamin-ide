@@ -5,8 +5,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MCP_TOOLS } from '../../../../../server/src/core/pty/mcp-tools-defs'
 import { clearFileCache, readTextCached } from '@kamin/bridge-host/main/utils/file-read-cache'
-import { notebookEdit } from './notebook'
-import { editFile, readFile } from './file-system'
+import { notebookEdit } from '@kamin/bridge-host/main/mcp/tools/notebook'
+import { editFile, readFile } from '@kamin/bridge-host/main/mcp/tools/file-system'
 
 let dir: string
 let file: string

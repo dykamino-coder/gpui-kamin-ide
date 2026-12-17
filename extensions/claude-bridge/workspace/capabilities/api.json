@@ -455,7 +455,7 @@
     "id": "api:getEditorSelection",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [
       "invoke:get-editor-selection"
     ],
@@ -1298,7 +1298,7 @@
     "id": "api:onEditorSelection",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [
       "event:editor-selection"
     ],
@@ -1914,7 +1914,7 @@
     "id": "api:openChat",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [
       "send:bridge:open-chat"
     ],
@@ -1948,7 +1948,7 @@
     "id": "api:openFolder",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [
       "send:open-folder"
     ],
@@ -1971,7 +1971,7 @@
     "id": "api:openInVscode",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [],
     "sources": {
       "packages/contracts/api-app.ts": 1
@@ -1981,7 +1981,7 @@
     "id": "api:openSkill",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [
       "invoke:skills:open"
     ],
@@ -2404,7 +2404,7 @@
     "id": "api:revealInExplorer",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [
       "send:reveal-in-explorer"
     ],
@@ -2685,7 +2685,7 @@
     "id": "api:showSkillInFolder",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "extension/src/core-ipc.ts",
+    "evidence": "packages/host/core-ipc.ts",
     "routes": [
       "invoke:skills:show-in-folder"
     ],

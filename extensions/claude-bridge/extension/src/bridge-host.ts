@@ -19,10 +19,10 @@ import { withHumanWait } from '@kamin/bridge-host/human-interaction'
 import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/session/question-ledger'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
-import { TabManager } from "./main/tab-manager"
+import { TabManager } from "@kamin/bridge-host/main/tab-manager"
 import { ConfigStore } from "@kamin/bridge-host/main/config/store"
-import { registerSessionsIPC } from "./main/ipc/sessions"
-import { registerConfigIPC } from "./main/ipc/config"
+import { registerSessionsIPC } from "@kamin/bridge-host/main/ipc/sessions"
+import { registerConfigIPC } from "@kamin/bridge-host/main/ipc/config"
 import { registerTabsIPC } from "@kamin/bridge-host/main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "@kamin/bridge-host/main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "@kamin/bridge-host/main/sent-draft"
@@ -31,32 +31,32 @@ import type { SubmissionStorage } from "@kamin/bridge-host/submission-state"
 import type { DeliveryScope, HostFrame } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "@kamin/bridge-host/view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "@kamin/bridge-host/view-frames"
-import { catchUp } from "./catch-up"
+import { catchUp } from "@kamin/bridge-host/catch-up"
 import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
 import { projectForTools } from "@kamin/bridge-client/session/tools-projection"
 import { bridgeStatePath } from "@kamin/bridge-host/main/bridge-state"
-import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
+import { registerSkillsAgentsIPC } from "@kamin/bridge-host/main/ipc/skills-agents"
 import { registerHooksIPC } from "@kamin/bridge-host/main/ipc/hooks"
 import { registerLogsIPC } from "@kamin/bridge-host/main/ipc/logs"
 import { clearDisplayedTab } from "@kamin/bridge-host/displayed-tab"
-import { registerMcpIPC } from "./main/ipc/mcp"
-import { registerPluginsIPC } from "./main/ipc/plugins"
+import { registerMcpIPC } from "@kamin/bridge-host/main/ipc/mcp"
+import { registerPluginsIPC } from "@kamin/bridge-host/main/ipc/plugins"
 import { registerMarketplaceIPC } from "@kamin/bridge-host/main/ipc/marketplaces"
 import { registerMonitorsIPC } from "@kamin/bridge-host/main/ipc/monitors"
 import { setMonitorsWindow, startMonitorsForTab, stopMonitorsForTab } from "@kamin/bridge-host/main/plugin-monitors"
 import { pluginLspManager, setPluginLspProjectResolver } from "@kamin/bridge-host/main/plugin-lsp"
 import { resetSyncTimers, syncUserData } from "@kamin/bridge-host/main/sync/sync-client"
-import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "./main/mcp/tools/ui-tools"
+import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "@kamin/bridge-host/main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "@kamin/bridge-host/main/notifications/toast-window"
 import { setPermissionStorageDir } from "@kamin/bridge-host/main/mcp/permission-manager"
-import { McpServerManager } from "./main/mcp/manager"
+import { McpServerManager } from "@kamin/bridge-host/main/mcp/manager"
 import { probeHostDeclaration, USER_MACHINE_TRAITS, HostToolCatalog, type HostTraits } from "@kamin/bridge-host/main/mcp/host-declaration"
-import { setExternalMcpManager } from "./main/mcp/executor"
+import { setExternalMcpManager } from "@kamin/bridge-host/main/mcp/executor"
 import { registerShimWindow, unregisterShimWindow } from "@kaminide/host-compat"
 import { setHookEmitConfigStore } from "@kamin/bridge-host/main/hooks/emit-bridge-event"
-import { ConnectionManager } from "./main/ws/kaminide-tab"
-import { registerCoreIpc, wireConnectionCallbacks } from "./core-ipc"
-import { registerSyncIPC } from "./main/ipc/sync"
+import { ConnectionManager } from "@kamin/bridge-host/main/ws/kaminide-tab"
+import { registerCoreIpc, wireConnectionCallbacks } from "@kamin/bridge-host/core-ipc"
+import { registerSyncIPC } from "@kamin/bridge-host/main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "@kamin/bridge-host/incident-diagnostics"
 import { InvokeDiagnostics } from '@kamin/bridge-host/invoke-diagnostics'
 import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
@@ -412,7 +412,7 @@ export class BridgeHost {
     // monitors after its bridge session authenticates; stop them on close.
     setMonitorsWindow(this.sink)
     registerMonitorsIPC()
-    const startTabMonitors = (tab: import('./main/tab-manager').Tab): void => {
+    const startTabMonitors = (tab: import('@kamin/bridge-host/main/tab-manager').Tab): void => {
       if (this.disposed) return
       void startMonitorsForTab(tab.id, tab.config.cwd, (pluginId, monitorName, line) => {
         if (tab.connection.getExtendedState().status !== 'authenticated') return
@@ -482,7 +482,7 @@ export class BridgeHost {
     // Declare what this host can execute (registered tools minus the ones with
     // no shell, git or preview behind them); the connection caches the result.
     this.tabManager.hooks.hostTools = new HostToolCatalog(async () => {
-      const { getRegisteredTools } = await import("./main/mcp/tool-registry")
+      const { getRegisteredTools } = await import("@kamin/bridge-host/main/mcp/tool-registry")
       return probeHostDeclaration(getRegisteredTools(), opts?.hostTraits ?? USER_MACHINE_TRAITS)
     })
     // The user's standing instructions ride every session:create/resume and are

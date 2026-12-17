@@ -7,7 +7,7 @@ import { handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
 import type { McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
 import { readImage } from '@kamin/bridge-host/main/mcp/tools/read-image'
-import { readFile } from '../mcp/tools/file-system'
+import { readFile } from '@kamin/bridge-host/main/mcp/tools/file-system'
 
 vi.mock('vscode', () => ({}))
 
