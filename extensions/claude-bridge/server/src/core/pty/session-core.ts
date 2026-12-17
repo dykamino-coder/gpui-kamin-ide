@@ -90,7 +90,11 @@ import { RestartFailedError } from './session-restart-error'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
 import type { CarriedSubmission } from './cli-submissions'
-import { continueConversationIdentity, conversationIdentityStamp } from './session-conversation-identity'
+import {
+  closeConversationIdentity,
+  continueConversationIdentity,
+  conversationIdentityStamp,
+} from './session-conversation-identity'
 import { holdConversationIdentity } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
@@ -1691,6 +1695,7 @@ function cleanupSession(sessionId: string): void {
   const session = sessions.get(sessionId)
   if (!session) return
 
+  closeConversationIdentity(session)
   disposePtyWork(session.pty)
   session.outputDebounce?.dispose()
   session.jsonlWatcher?.stop()
