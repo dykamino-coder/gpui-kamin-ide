@@ -17,6 +17,8 @@ const holder = vi.hoisted(() => ({
   dataDir: '',
   sync: vi.fn<(...args: unknown[]) => Promise<ContinuationOutcome>>(),
   inputLimit: null as number | null,
+  queued: vi.fn<() => void>(),
+  driverSelected: vi.fn<() => void>(),
   // The driver's own budget: 100k tokens, one per 4 characters of text.
   budget: {
     tokens: 100_000,
@@ -25,15 +27,29 @@ const holder = vi.hoisted(() => ({
   },
 }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
+vi.mock('../conversation/continuation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../conversation/continuation')>()
+  return {
+    ...actual,
+    serialized<T>(id: string, step: () => Promise<T>): Promise<T> {
+      const result = actual.serialized(id, step)
+      holder.queued()
+      return result
+    },
+  }
+})
 vi.mock('./engine-drivers', () => ({
-  engineDriver: (engine: string) => ({
-    continuation: { sync: holder.sync, budget: holder.budget, batchUntilReply: engine === 'codex' },
-    nativeCapacity: async () => ({
-      windowTokens: null,
-      reserveTokens: 20_000,
-      requestInputLimitTokens: holder.inputLimit,
-    }),
-  }),
+  engineDriver: (engine: string) => {
+    holder.driverSelected()
+    return {
+      continuation: { sync: holder.sync, budget: holder.budget, batchUntilReply: engine === 'codex' },
+      nativeCapacity: async () => ({
+        windowTokens: null,
+        reserveTokens: 20_000,
+        requestInputLimitTokens: holder.inputLimit,
+      }),
+    }
+  },
 }))
 
 import {
@@ -45,9 +61,15 @@ import {
   slugDirOf,
   unifiedLogPath,
 } from '../conversation/conversation'
-import { activeSegment, loadManifest, resetManifestCacheForTests } from '../conversation/manifest'
+import {
+  activeSegment,
+  loadManifest,
+  resetManifestCacheForTests,
+  type ConversationManifest,
+} from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
+import { serialized } from '../conversation/continuation'
 import {
   holdConversationSync,
   noteRetiring,
@@ -59,12 +81,17 @@ import {
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
+// Живая сессия держит манифест целиком; ссылка только на сегмент не удерживает
+// его родителя в слабом кэше и теряет незаписанное состояние после сборки мусора.
+const liveManifests: ConversationManifest[] = []
 
 beforeEach(() => {
   home = testDirectorySync(path.join(os.tmpdir(), 'bridge-sync-'))
   holder.dataDir = path.join(home, 'data')
   holder.sync.mockReset()
   holder.inputLimit = null
+  holder.queued.mockReset()
+  holder.driverSelected.mockReset()
   holder.sync.mockResolvedValue({ kind: 'delivered' })
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home
@@ -75,6 +102,7 @@ afterEach(() => {
   resetConversationSyncForTests()
   vi.useRealTimers()
   resetManifestCacheForTests()
+  liveManifests.length = 0
   UnifiedLog.resetForTests()
   for (const k of ['HOME', 'USERPROFILE'] as const) {
     if (envBefore[k] === undefined) delete process.env[k]
@@ -104,6 +132,7 @@ async function codexRunning() {
     target: { engine: 'codex', model: null },
   }))!
   const manifest = commitSwitch(plan)
+  liveManifests.push(manifest)
   activeSegment(manifest).nativeId = 'thread-1'
   return { ref: plan.ref, settingsDir, manifest, log: UnifiedLog.of(unifiedLogPath(plan.ref)) }
 }
@@ -112,6 +141,13 @@ const uuids = (call = holder.sync.mock.calls.at(-1)!) =>
   (call[1] as Array<{ entry: { uuid: string; type: string } }>)
     .filter((i) => i.entry.type !== 'system') // the switch marker
     .map((i) => i.entry.uuid)
+
+// Таймер запускает void async sync: часы не ждут его динамических импортов.
+// Барьер той же очереди подтверждает завершение запущенной операции.
+async function advanceSync(id: string, milliseconds: number) {
+  await vi.advanceTimersByTimeAsync(milliseconds)
+  await serialized(id, async () => {})
+}
 
 describe('background sync of the other engines', () => {
   async function backgroundCodex() {
@@ -130,16 +166,16 @@ describe('background sync of the other engines', () => {
     const before = idle.syncedTo
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(10_000)
+    await advanceSync(ref.id, 10_000)
     expect(holder.sync).not.toHaveBeenCalled()
     expect(idle.syncedTo).toBe(before)
     expect(idle.syncDelivery).toBeFalsy()
     log.append([line('reply', 'assistant', 'answer') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await advanceSync(ref.id, 2_000)
     expect(uuids()).toEqual(['ask', 'reply'])
     expect(idle.syncedTo).toBe(log.size())
-    await vi.advanceTimersByTimeAsync(60_000)
+    await advanceSync(ref.id, 60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })
 
@@ -147,7 +183,7 @@ describe('background sync of the other engines', () => {
     const { ref, log, manifest, idle } = await backgroundCodex()
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await advanceSync(ref.id, 2_000)
     expect(holder.sync).not.toHaveBeenCalled()
 
     const release = holdConversationSync(ref)
@@ -172,7 +208,7 @@ describe('background sync of the other engines', () => {
     expect(back.segment.syncedTo).toBe(log.size())
     const count = holder.sync.mock.calls.length
     release()
-    await vi.advanceTimersByTimeAsync(60_000)
+    await advanceSync(ref.id, 60_000)
     const codexCalls = holder.sync.mock.calls.filter(([target]) => (target as { engine: string }).engine === 'codex')
     expect(codexCalls).toHaveLength(count)
     expect(codexCalls.flatMap(uuids)).toEqual(['ask', 'reply'])
@@ -185,7 +221,7 @@ describe('background sync of the other engines', () => {
     manifest.active++
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await advanceSync(ref.id, 2_000)
     expect(holder.sync).toHaveBeenCalledOnce()
     expect(holder.sync.mock.calls[0]![0]).toMatchObject({ engine: 'claude' })
     expect(other.syncedTo).toBe(log.size())
@@ -200,7 +236,7 @@ describe('background sync of the other engines', () => {
     expect(idle.syncFallback).toBe('native_sync_failed')
     expect(idle.syncDelivery).toBeTruthy()
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await advanceSync(ref.id, 2_000)
     expect(holder.sync).toHaveBeenCalledTimes(2)
     expect(uuids()).toEqual(['ask'])
     expect(idle.syncedTo).toBe(log.size())
@@ -210,13 +246,13 @@ describe('background sync of the other engines', () => {
     const { ref, log, idle } = await backgroundCodex()
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await advanceSync(ref.id, 2_000)
     expect(holder.sync).not.toHaveBeenCalled()
     if (explicit) await syncConversation(ref)
-    else await vi.advanceTimersByTimeAsync(30_000)
+    else await advanceSync(ref.id, 30_000)
     expect(uuids()).toEqual(['ask'])
     expect(idle.syncedTo).toBe(log.size())
-    await vi.advanceTimersByTimeAsync(60_000)
+    await advanceSync(ref.id, 60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })
 
@@ -280,14 +316,14 @@ describe('background sync of the other engines', () => {
     })
     vi.useFakeTimers()
     scheduleConversationSync(ref, 1)
-    await vi.advanceTimersByTimeAsync(1)
+    await advanceSync(ref.id, 1)
     expect(first.syncedTo).toBe(log.size())
     expect(second.syncedTo).toBeLessThan(log.size())
     unavailable = false
-    await vi.advanceTimersByTimeAsync(10_000)
+    await advanceSync(ref.id, 10_000)
     expect(second.syncedTo).toBe(log.size())
     const calls = holder.sync.mock.calls.length
-    await vi.advanceTimersByTimeAsync(60_000)
+    await advanceSync(ref.id, 60_000)
     expect(holder.sync).toHaveBeenCalledTimes(calls)
   })
 
@@ -454,11 +490,20 @@ describe('background sync of the other engines', () => {
     const { ref, manifest, log } = await codexRunning()
     log.append([line('c1', 'user', 'teal') as never])
     let release!: () => void
-    holder.sync.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ kind: 'delivered' }))))
+    const entered = new Promise<void>((started) => {
+      holder.sync.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve({ kind: 'delivered' })
+            started()
+          }),
+      )
+    })
     const background = syncConversation(ref)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await entered
     expect(holder.sync).toHaveBeenCalledTimes(1)
     const order: string[] = []
+    const queued = new Promise<void>((resolve) => holder.queued.mockImplementationOnce(resolve))
     const switching = planSwitch({
       manifest,
       sessionsDir: path.dirname(manifest.dir),
@@ -471,7 +516,7 @@ describe('background sync of the other engines', () => {
         },
       },
     })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await queued
     order.push('write ends')
     release()
     await background
@@ -489,8 +534,9 @@ describe('background sync of the other engines', () => {
 
     let exited!: () => void
     noteRetiring(settingsDir, new Promise<void>((resolve) => (exited = resolve)))
+    const selected = new Promise<void>((resolve) => holder.driverSelected.mockImplementationOnce(resolve))
     const running = syncConversation(ref)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await selected
     expect(holder.sync).not.toHaveBeenCalled()
     exited()
     await running

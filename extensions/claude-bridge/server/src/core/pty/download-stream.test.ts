@@ -21,7 +21,9 @@ function file(content: string): { path: string; size: number } {
   return { path, size: Buffer.byteLength(content) }
 }
 
-const drain = { limit: 1024, pollMs: 1, timeoutMs: 1000 }
+// Здесь проверяется чтение чанков; переходы буфера и дедлайн покрыты отдельно.
+// Даже свободный буфер уступает управление через внедрённый sleep(0).
+const drain = { limit: 1024, pollMs: 1, timeoutMs: 1000, now: () => 0, sleep: async () => {} }
 
 describe('streamFileChunks', () => {
   it('reassembles exactly, with multi-byte characters split across chunk edges', async () => {

@@ -18,7 +18,7 @@ class Client extends SessionClient {
   mcpResponse?: (frame: Frame) => Promise<void>
 
   static override async open(port: number) {
-    return new Client(await this.connect(port), 20_000)
+    return this.connect(port, (ws) => new Client(ws, 20_000))
   }
 
   protected override respond(frame: Frame) {

@@ -4,6 +4,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
+const inputHandled = vi.hoisted(() => ({ after: undefined as (() => void) | undefined }))
+vi.mock('./session-ws-input-handlers', async (original) => {
+  const actual = await original<typeof import('./session-ws-input-handlers')>()
+  return {
+    ...actual,
+    handleSessionInput: async (...args: Parameters<typeof actual.handleSessionInput>) => {
+      await actual.handleSessionInput(...args)
+      inputHandled.after?.()
+    },
+  }
+})
+
 describe('codex chat over the Bridge session WebSocket', () => {
   it('a lone Escape typed in the console stops the turn; an escape sequence does not', async () => {
     const client = await Client.open(port)
@@ -13,8 +25,16 @@ describe('codex chat over the Bridge session WebSocket', () => {
     const interrupted = (e: any) => e.type === 'system' && e.interruptedByUser === true
     const from = client.frames.length
     // Arrow keys and other sequences start with ESC; only Escape itself stops.
+    // Проверяем отсутствие interrupt после обработки ввода сервером, а не паузы.
+    const handled = new Promise<void>((resolve) => {
+      inputHandled.after = resolve
+    })
     client.send({ type: 'session:input', data: '\x1b[A' })
-    await new Promise((resolve) => setTimeout(resolve, 400))
+    await handled
+    inputHandled.after = undefined
+    expect(fs.readFileSync(path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl'), 'utf8')).not.toContain(
+      '"method":"turn/interrupt"',
+    )
     expect(client.frames.slice(from).some((f: any) => f.type === 'jsonl:entries' && f.entries?.some(interrupted))).toBe(
       false,
     )
@@ -42,7 +62,6 @@ describe('codex chat over the Bridge session WebSocket', () => {
     // As in a Claude or Antigravity chat: it waits, nothing reaches the thread.
     client.send({ type: 'session:submitText', data: 'after the turn', submissionId: 'later' })
     expect(await receipt('later', 'queued')).toMatchObject({ cancelable: true })
-    await new Promise((resolve) => setTimeout(resolve, 300))
     expect([calls('turn/start'), calls('turn/steer')]).toEqual([starts, steers])
     // The clarification goes into the running turn (codex turn/steer).
     client.send({ type: 'session:submitText', data: 'clarify now', submissionId: 'steer' })
@@ -69,7 +88,11 @@ describe('codex chat over the Bridge session WebSocket', () => {
     await receipt('back', 'queued', mark)
     client.send({ type: 'session:interrupt', returnQueue: true })
     expect(await receipt('back', 'cancelled', mark)).toMatchObject({ rejected: true })
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    await client.next(
+      (f) => f.type === 'session:activity' && f.promptReady === true && f.isWorking === false,
+      10_000,
+      mark,
+    )
     expect(client.entries().some((e) => text(e).includes('take it back'))).toBe(false)
     client.send({ type: 'session:end' })
     client.close()
@@ -122,7 +145,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
 
     await say(client, 'hello console', 'sub-console')
     await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: hello console'))
-    await vi.waitFor(() => expect(consoleText(client)).toContain('turn completed'), { timeout: 5_000 })
+    await client.output('turn completed')
     const log = consoleText(client)
     expect(log).toContain('hello console')
     expect(log).toContain('echo: hello console')

@@ -18,11 +18,19 @@ function fixture(count = 4, steers = 2) {
   homes.push(home)
   const store = new NavigationStore(path.join(home, 'navigation.json'))
   let turns: HistoryTurn[] = []
+  // Начальная история публикуется одной транзакцией. Инкрементальная запись
+  // remember/accepted проверяется отдельным тестом с повторным открытием.
+  if (count)
+    store.update((state) => {
+      for (let i = 0; i < count; i++)
+        for (let j = 0; j <= steers; j++)
+          state.sources[`s${i}-${j}`] = {
+            draft: { text: `original ${i}-${j}\n────\n(current)`, attachments: [] },
+            turnId: `t${i}`,
+            boundary: j === 0,
+          }
+    })
   for (let i = 0; i < count; i++) {
-    for (let j = 0; j <= steers; j++) {
-      store.remember(`s${i}-${j}`, { text: `original ${i}-${j}\n────\n(current)`, attachments: [] })
-      store.accepted(`s${i}-${j}`, `t${i}`)
-    }
     turns.unshift({
       id: `t${i}`,
       status: 'completed',
@@ -82,25 +90,27 @@ describe('native turn navigation', () => {
       choices: [],
     })
   })
-  it('removes whole turns for arbitrary steer multiplicities and preserves the exact Bridge original', async () => {
-    for (let count = 1; count <= 6; count++)
-      for (let steers = 0; steers <= 3; steers++)
-        for (let target = 0; target < count; target++) {
-          const f = fixture(count, steers)
-          const command = await f.choose(count - target - 1)
-          const result = await f.navigation.run(command, 'operation')
-          expect(f.api.revert).toHaveBeenCalledExactlyOnceWith(`t${target}`)
-          expect(f.api.historyTurn.mock.calls.every((call) => /^t\d+$/.test(call[0]))).toBe(true)
-          expect(result.restore?.draft).toEqual({ text: `original ${target}-0\n────\n(current)`, attachments: [] })
-          expect(Object.keys(f.store.state.sources)).toHaveLength(target * (steers + 1))
-          expect(f.navigation.blocked).toBe(false)
-          expect(f.hooks.apply).toHaveBeenCalledTimes(1)
-          expect(f.release).toHaveBeenCalledTimes(1)
-        }
-    // 84 cases persist the store with a write+rename per remembered prompt:
-    // 0.7 s on Linux CI, 5 s alone on Windows (slower file renames) and about
-    // 15 s inside a full parallel run. The bound covers the work, not a retry.
-  }, 30_000)
+  it.each(
+    Array.from({ length: 6 }, (_, i) => i + 1).flatMap((count) =>
+      Array.from({ length: 4 }, (_, steers) =>
+        Array.from({ length: count }, (_, target) => ({ count, steers, target })),
+      ).flat(),
+    ),
+  )(
+    'removes whole turns and preserves the original (count=$count, steers=$steers, target=$target)',
+    async ({ count, steers, target }) => {
+      const f = fixture(count, steers)
+      const command = await f.choose(count - target - 1)
+      const result = await f.navigation.run(command, 'operation')
+      expect(f.api.revert).toHaveBeenCalledExactlyOnceWith(`t${target}`)
+      expect(f.api.historyTurn.mock.calls.every((call) => /^t\d+$/.test(call[0]))).toBe(true)
+      expect(result.restore?.draft).toEqual({ text: `original ${target}-0\n────\n(current)`, attachments: [] })
+      expect(Object.keys(f.store.state.sources)).toHaveLength(target * (steers + 1))
+      expect(f.navigation.blocked).toBe(false)
+      expect(f.hooks.apply).toHaveBeenCalledTimes(1)
+      expect(f.release).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it.each(['busy', 'changed head', 'changed first item'])('refuses %s before any mutation', async (reason) => {
     const f = fixture()

@@ -17,8 +17,29 @@ import { computeProjectSlug } from '../conversation/native-paths'
  * pin that the rebuilt path keeps the slug AND reuses the real token dir.
  */
 
-const holder = vi.hoisted(() => ({ dataDir: '' }))
+const holder = vi.hoisted(() => ({ dataDir: '', home: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
+vi.mock('../conversation/native-paths', async (original) => {
+  const actual = await original<typeof import('../conversation/native-paths')>()
+  // Здесь проверяется восстановление обратимого имени, а не длина HOME машины.
+  // Оставляем настоящий алгоритм CLI, задавая ему короткое логическое имя корня;
+  // файлы остаются в private HOME. Хешированные имена проверяет long-session-path.
+  const logical = (dir: string) =>
+    holder.home && dir.startsWith(holder.home + path.sep)
+      ? path.join(path.parse(holder.home).root, 'fixture', path.relative(holder.home, dir))
+      : dir
+  const computeProjectSlug = (dir: string) => actual.computeProjectSlug(logical(dir))
+  const slugDirOf = (settingsDir: string, projects = actual.projectsDir()) =>
+    path.join(projects, computeProjectSlug(settingsDir))
+  return {
+    ...actual,
+    computeProjectSlug,
+    projectSlugPrefix: (dir: string) => actual.projectSlugPrefix(logical(dir)),
+    slugDirOf,
+    transcriptPathOf: (settingsDir: string, conversationId: string, projects = actual.projectsDir()) =>
+      path.join(slugDirOf(settingsDir, projects), `${conversationId}.jsonl`),
+  }
+})
 
 const TOKEN = '8a07ae2d-9d0f-4c1e-9a55-000000000001'
 const SESSION = '00000000-0000-4000-8000-0000000000aa'
@@ -38,6 +59,7 @@ beforeEach(() => {
   // long-session-path.test.ts covers the irreversible, hashed variant.
   const parent = process.env.BRIDGE_TEST_ISOLATED_ROOT || os.tmpdir()
   home = testDirectorySync(path.join(parent, 's-'))
+  holder.home = home
   holder.dataDir = path.join(home, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home
