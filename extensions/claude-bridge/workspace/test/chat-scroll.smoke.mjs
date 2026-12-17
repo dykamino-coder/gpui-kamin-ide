@@ -117,8 +117,14 @@ test('long assistant prose stays complete and readable across streaming and cano
       // Offscreen entries use content-visibility:auto, so the whole feed's
       // innerText deliberately excludes prose that has not been laid out.
       // Read each paragraph in view rather than requiring all pages at once.
+      // Release bottom-follow with real reader input first: toggling the
+      // thoughts schedules a bottom snap, which can otherwise race a test's
+      // programmatic scroll. Target the opening paragraph, not a multi-screen
+      // prose block whose centre need not contain its opening marker.
+      await page.locator('.chat-panel').hover()
+      await page.mouse.wheel(0, -450)
       for (let i = 0; i < markers.length; i++) {
-        await prose.nth(i).scrollIntoViewIfNeeded()
+        await prose.nth(i).locator('p').first().scrollIntoViewIfNeeded()
         await page.waitForFunction(({ index, marker }) =>
           document.querySelectorAll('.jsonl-entry-assistant > .block-text')[index]?.innerText.includes(marker),
         { index: i, marker: markers[i] })
