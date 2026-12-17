@@ -96,24 +96,28 @@ describe('PTY input coordinator', () => {
     expect(delivered).toHaveBeenCalledExactlyOnceWith(true)
     control.close()
   })
-  it.each(['ordinary', 'blocked', 'unavailable'] as const)(
-    'keeps %s input out of the busy composer', (kind) => {
-      const f = fakePty()
-      const control = new SessionCliControl(f.session, undefined, undefined, {
-        promptWait: () => 'Waiting for the current turn',
-        steering: { key: '\x1bm', wait: () => kind === 'unavailable' ? 'Native input unavailable' : undefined },
-      })
-      if (kind === 'blocked') control.nativeStatus('blocked')
-      const delivered = vi.fn()
-      submitCoordinatedText(f.session, 'must not send', delivered, undefined, undefined,
-        kind === 'ordinary' ? undefined : '\x1bm')
-      finishSubmission(f, 'must not send')
-      expect(f.pastes()).toEqual([])
-      expect(f.writes).not.toContain('\x1bm')
-      expect(delivered).not.toHaveBeenCalledWith(true)
-      control.close()
-    },
-  )
+  it.each(['ordinary', 'blocked', 'unavailable'] as const)('keeps %s input out of the busy composer', (kind) => {
+    const f = fakePty()
+    const control = new SessionCliControl(f.session, undefined, undefined, {
+      promptWait: () => 'Waiting for the current turn',
+      steering: { key: '\x1bm', wait: () => (kind === 'unavailable' ? 'Native input unavailable' : undefined) },
+    })
+    if (kind === 'blocked') control.nativeStatus('blocked')
+    const delivered = vi.fn()
+    submitCoordinatedText(
+      f.session,
+      'must not send',
+      delivered,
+      undefined,
+      undefined,
+      kind === 'ordinary' ? undefined : '\x1bm',
+    )
+    finishSubmission(f, 'must not send')
+    expect(f.pastes()).toEqual([])
+    expect(f.writes).not.toContain('\x1bm')
+    expect(delivered).not.toHaveBeenCalledWith(true)
+    control.close()
+  })
   it.each(['rewind', 'model', 'permissions'])(
     'owns the admitted composer before its recorded clear redraw following native %s',
     async () => {
