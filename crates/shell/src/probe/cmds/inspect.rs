@@ -17,6 +17,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
             | "overlay"
             | "ping"
             | "resize"
+            | "resources"
             | "rpc"
             | "screen"
             | "screenshot"
@@ -36,6 +37,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
                 "version": env!("CARGO_PKG_VERSION"),
             }),
             "tree" => json!({"ok": true, "regions": registry::snapshot()}),
+            "resources" => crate::probe::resources::snapshot(),
             "metric" => {
                 let Some(id) = req.get("id").and_then(Value::as_str) else {
                     return json!({"ok": false, "err": "missing id"});
