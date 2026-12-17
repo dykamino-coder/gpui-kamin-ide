@@ -4,8 +4,8 @@
 //! uninstall (не builtin). Disabled-строка приглушена 0.55.
 //! (Реальные иконки расширений — data-URL с хоста — фаза расширений.)
 
-use crate::ui::ext_row::ExtDesc;
-pub use crate::ui::focus_ring::FocusRing;
+pub use crate::ui::ext_row::ExtDesc;
+use crate::ui::focus_ring::FocusRing;
 
 use crate::events::CzEvent;
 use crate::ui::activate::Activate;

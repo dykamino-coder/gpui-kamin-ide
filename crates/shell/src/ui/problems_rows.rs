@@ -25,7 +25,7 @@ pub(crate) fn file_row(
     is_collapsed: bool,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::AnyElement {
     let tx = tx.clone();
     let uri_owned = uri.to_string();
     div()
@@ -105,6 +105,7 @@ pub(crate) fn file_row(
                 .text_color(rgba(p.text_muted))
                 .child(format!("{count}")),
         )
+        .into_any_element()
 }
 
 /// `.row`: min-h22, pl26/pr8, gap6, hover surface 60 % + text-primary.
@@ -114,7 +115,7 @@ pub(crate) fn diag_row(
     d: &Diag,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::AnyElement {
     let (glyph, color) = match d.severity {
         0 => ("\u{ea87}", rgba(p.accent_red)),    // error
         1 => ("\u{ea6c}", rgba(p.accent_yellow)), // warning
@@ -178,4 +179,5 @@ pub(crate) fn diag_row(
                 .text_color(rgba(p.text_muted))
                 .child(format!("[Ln {}, Col {}]", d.line + 1, d.character + 1)),
         )
+        .into_any_element()
 }

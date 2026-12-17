@@ -4,9 +4,9 @@
 //! Открывается «...»-кнопкой стрипа и «Open Tool»-пилюлей плейсхолдера.
 //! Рендер — overlay-слой; скрим-закрытие делает main.
 
-pub use crate::ui::activate::Activate;
+use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
-use crate::ui::tool_picker_items::picker_anchor_id;
+pub use crate::ui::tool_picker_items::picker_anchor_id;
 
 use crate::ui::popover::placement::{Side, fit};
 use crate::ui::tool_picker_items::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
@@ -198,4 +198,3 @@ pub fn tool_picker(
     }
     col.into_any_element()
 }
-use crate::ui::{activate::Activate, focus_ring::FocusRing};
