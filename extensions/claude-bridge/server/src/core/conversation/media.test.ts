@@ -8,7 +8,7 @@ import { mediaData, nativeMedia, readMedia } from './media'
 import { mediaPage, saveMedia } from './media-sidecar'
 import { portableTurns } from './portable-turns'
 import { rememberAttachments } from './submission-attachments'
-import type { ContentBlock } from '../../shared/jsonl-types'
+import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { LogItem } from './unified-log'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
 

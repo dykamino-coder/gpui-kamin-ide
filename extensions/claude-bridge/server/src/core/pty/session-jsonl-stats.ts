@@ -6,7 +6,7 @@
 // inputCount / insertRequest path in session-stats-recorder.
 
 import type { PtySession } from '../types/pty'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { engineContextOf, isServiceUsage, isEngineUsageLine, isUsagelessItemLine } from '../../shared/engine-accounting'
 import { EngineCostProjection, type CostLine } from '../../shared/engine-cost-projection'
 import { legacyServiceUsage } from '../../shared/legacy-usage'

@@ -1,5 +1,5 @@
 import { isTranscriptRecord } from '../../shared/jsonl-record'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readJsonlLines } from './jsonl-lines'
 import { readHistoryPage } from './jsonl-page'
 import { sendActionError } from './session-error'

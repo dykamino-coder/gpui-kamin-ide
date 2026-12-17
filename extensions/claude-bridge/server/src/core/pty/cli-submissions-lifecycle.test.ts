@@ -3,7 +3,7 @@ import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
 import { inputActivity } from './input-activity'
 import { closeTerminalCommands, driverSettles, settleTerminalCommand } from './terminal-command-receipts'
 import type { PtySession } from '../types/pty'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 vi.mock('./session-input-coordinator', () => ({
   getSessionInputSnapshot: () => ({ rawInputDirty: false, activeKind: null, queuedSubmissions: 0 }),

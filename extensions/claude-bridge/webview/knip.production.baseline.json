@@ -6,7 +6,6 @@
   "[\"package.json\",\"devDependencies\",\"webpack-dev-server\"]",
   "[\"shared/browser-file-limits.ts\",\"exports\",\"BROWSER_DOWNLOAD_ERROR\"]",
   "[\"shared/chat-preview.ts\",\"exports\",\"projectForChat\"]",
-  "[\"shared/jsonl-types.ts\",\"types\",\"JsonlStatus\"]",
   "[\"shared/session-activity.ts\",\"files\"]",
   "[\"shared/todos.ts\",\"exports\",\"serializeTodos\"]",
   "[\"shared/types.ts\",\"types\",\"ElicitationResponse\"]",
