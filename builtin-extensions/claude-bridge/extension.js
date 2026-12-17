@@ -9340,6 +9340,22 @@ var init_host_compat = __esm({
   }
 });
 
+// ../packages/contracts/page-events.ts
+function emitPageEvent(target, channel, ...args) {
+  target.send(channel, ...args);
+}
+function pageEventSender(target) {
+  return (channel, ...args) => target.send(channel, ...args);
+}
+function tabEventPublisher(target, tabId) {
+  return (channel, ...args) => target.send(channel, tabId, ...args);
+}
+var init_page_events = __esm({
+  "../packages/contracts/page-events.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/contracts/shell-limits.ts
 function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
@@ -10805,9 +10821,9 @@ __export(plugin_monitors_exports, {
 function setMonitorsWindow(w) {
   mainWindow = w;
 }
-function broadcast(channel, payload) {
+function broadcast(channel, ...args) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send(channel, payload);
+  emitPageEvent(mainWindow.webContents, channel, ...args);
 }
 function flushClaudeNotifications(inst) {
   if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
@@ -11214,6 +11230,7 @@ var init_plugin_monitors = __esm({
     init_script_file();
     init_plugin_helpers();
     init_monitor_log();
+    init_page_events();
     nextLine = 0;
     MAX_PENDING_LINE_CHARS = 64 * 1024;
     MAX_NOTIFICATION_LINES = 50;
@@ -40150,7 +40167,7 @@ function receiveAnswer(_event, requestId, answer, tabId) {
 }
 function publishResolved(tabId, requestId) {
   try {
-    if (mainWindow2 && !mainWindow2.isDestroyed()) mainWindow2.webContents.send("ask-user-resolved", tabId, { requestId });
+    if (mainWindow2 && !mainWindow2.isDestroyed()) emitPageEvent(mainWindow2.webContents, "ask-user-resolved", tabId, { requestId });
   } catch {
   }
 }
@@ -40181,7 +40198,7 @@ function askInTab(tabId, card, signal) {
     pendingQuestions.set(requestId, entry);
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      mainWindow2.webContents.send("ask-user-question", tabId, { requestId, ...card });
+      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card });
     } catch (error) {
       reject(error);
       stop();
@@ -40293,6 +40310,7 @@ var init_ui_tools = __esm({
     init_tool_result();
     import_crypto2 = require("crypto");
     init_plan_approval();
+    init_page_events();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     STOPPED = "The question was withdrawn before the user answered it.";
@@ -49485,6 +49503,7 @@ var TabElicitations = class {
 };
 
 // ../packages/client/host/mcp-permission.ts
+init_page_events();
 function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
   if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
   const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
@@ -49540,7 +49559,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
       ctx.pendingPermissions.delete(requestId);
       resolve2(outcome);
       try {
-        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
+        emitPageEvent(ctx.window.webContents, "permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
       return true;
@@ -49555,7 +49574,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     };
     ctx.pendingPermissions.set(requestId, respond);
     try {
-      ctx.window.webContents.send("permission-request", ctx.tabId, { requestId, toolName, input, category });
+      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -49608,6 +49627,7 @@ function progressReporter(ctx, requestId, call) {
 }
 
 // ../packages/client/host/mcp-pipeline.ts
+init_page_events();
 var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
 var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
 function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
@@ -49652,7 +49672,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   if (msg.cancelRequested) controller.abort();
   const activity = (value2) => {
     try {
-      ctx.window.webContents.send("mcp-activity", ctx.tabId, value2);
+      emitPageEvent(ctx.window.webContents, "mcp-activity", ctx.tabId, value2);
     } catch (error) {
       console.warn("[Bridge] MCP activity view unavailable", error);
     }
@@ -53335,6 +53355,7 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
 };
 
 // ../packages/client/host/chat-history-mirror.ts
+init_page_events();
 var MIRROR_PAINT_RECORDS = 200;
 async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
   this.ensureMirror();
@@ -53347,7 +53368,7 @@ async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
   if (!records2.length || stale() || this.memoryReaches(cursor.pos)) return 0;
   this.todos.restoreMirror(records2);
   if (to) to("jsonl-entries", this.tabId, records2);
-  else this.window.webContents.send("jsonl-entries", this.tabId, records2);
+  else emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, records2);
   return records2.length;
 }
 function memoryReaches(copyEnd) {
@@ -53391,7 +53412,7 @@ async function loadOlderPage(beforePos, count, range) {
     console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return;
-  this.window.webContents.send("jsonl:older-page", this.tabId, {
+  emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, {
     beforePos,
     records: records2,
     ...records2.length === 0 && beforePos > 0 ? { unavailable: true } : {},
@@ -53484,6 +53505,7 @@ var EntryQueue = class {
 };
 
 // ../packages/client/host/jsonl-batcher.ts
+init_page_events();
 var BATCH_MS = 50;
 var JsonlBatcher = class {
   constructor(window8, tabId) {
@@ -53543,7 +53565,7 @@ var JsonlBatcher = class {
       return false;
     }
     const chunk = this.mainBatch.take();
-    if (chunk.length > 0) this.window.webContents.send("jsonl-entries", this.tabId, chunk);
+    if (chunk.length > 0) emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, chunk);
     return true;
   }
   /** Normal path: one chunk per turn, yielding so the renderer keeps pumping. */
@@ -53634,7 +53656,7 @@ var JsonlBatcher = class {
     const chunk = slot.entries.take();
     this.subagentBatch.delete(key2);
     if (slot.entries.length) this.subagentBatch.set(key2, slot);
-    this.window.webContents.send("jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
+    emitPageEvent(this.window.webContents, "jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
   }
   drainSubagent() {
     this.subagentTimer = null;
@@ -53788,6 +53810,7 @@ var LiveStreamCache = class {
 };
 
 // ../packages/client/host/chat-history-replay.ts
+init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
 function getViewSnapshot(maxRecords = 200) {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
@@ -53808,7 +53831,7 @@ function getViewSnapshot(maxRecords = 200) {
   };
 }
 function replayJsonlToRenderer(opts = {}) {
-  const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
+  const send = opts.to ?? pageEventSender(this.window.webContents);
   this.host.replayHandoff();
   this.batcher.flushMain();
   this.batcher.flushSubagent();
@@ -54143,6 +54166,7 @@ var TranscriptDownload = class {
 };
 
 // ../packages/client/host/chat-history-store.ts
+init_page_events();
 var ChatHistoryStore = class {
   constructor(host) {
     this.host = host;
@@ -54194,7 +54218,7 @@ var ChatHistoryStore = class {
   batcher;
   download = new TranscriptDownload(
     (msg) => this.host.sendRaw(msg),
-    (p) => this.window.webContents.send("jsonl:download-progress", this.tabId, p)
+    (p) => emitPageEvent(this.window.webContents, "jsonl:download-progress", this.tabId, p)
   );
   mirror = null;
   mirrorHead = null;
@@ -54235,7 +54259,7 @@ var ChatHistoryStore = class {
   stopImageProgress() {
     if (!this.streams.imageProgress?.__streaming) return;
     this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted);
-    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send("streaming-entry", this.tabId, this.streams.imageProgress);
+    if (!this.rendererMuted && !this.window.isDestroyed()) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, this.streams.imageProgress);
   }
   clearJsonlCache() {
     if (!this.disposed) this.stopImageProgress();
@@ -54256,13 +54280,13 @@ var ChatHistoryStore = class {
     if (!this.lastUsage) return;
     try {
       if (to) to("session:usage", this.tabId, this.lastUsage);
-      else this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
+      else emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
     } catch {
     }
   }
   loadBoundaries() {
     const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] };
-    this.window.webContents.send("jsonl:boundaries-result", this.tabId, index);
+    emitPageEvent(this.window.webContents, "jsonl:boundaries-result", this.tabId, index);
   }
   loadSegment(fromTs, toTs) {
     this.host.sendRaw(segmentRequest(fromTs, toTs));
@@ -54314,7 +54338,7 @@ var ChatHistoryStore = class {
     this.lastSegmentIndex = null;
     this.batcher.clear();
     if (!this.disposed && !this.window.isDestroyed())
-      this.window.webContents.send("jsonl-status", this.tabId, { status: "searching", compacted: true });
+      emitPageEvent(this.window.webContents, "jsonl-status", this.tabId, { status: "searching", compacted: true });
   }
 };
 
@@ -54923,6 +54947,7 @@ var SessionActivity = class {
 };
 
 // ../packages/client/host/info-frames.ts
+init_page_events();
 function infoFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
@@ -54932,17 +54957,17 @@ function infoFrame(msg, ctx) {
       const { type: _type, ...data } = msg;
       if (rules.isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
       if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => rules.isAgentEngine(info?.id)));
-      ctx.window.webContents.send("agent-preferences", ctx.tabId, data);
+      emitPageEvent(ctx.window.webContents, "agent-preferences", ctx.tabId, data);
       break;
     }
     case "codex:models": {
       const { type: _type, ...data } = msg;
-      ctx.window.webContents.send("codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
+      emitPageEvent(ctx.window.webContents, "codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
       break;
     }
     case "engine:models": {
       const { type: _type, ...data } = msg;
-      ctx.window.webContents.send("engine-models", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "engine-models", ctx.tabId, {
         ...data,
         engine: rules.isAgentEngine(data.engine) ? data.engine : null,
         models: Array.isArray(data.models) ? data.models : []
@@ -54951,7 +54976,7 @@ function infoFrame(msg, ctx) {
     }
     case "codex:auth": {
       const { type: _type, sessionId: _sessionId, ...data } = msg;
-      ctx.window.webContents.send("codex-auth", ctx.tabId, data);
+      emitPageEvent(ctx.window.webContents, "codex-auth", ctx.tabId, data);
       break;
     }
     case "mcp:call":
@@ -54964,7 +54989,7 @@ function infoFrame(msg, ctx) {
       const requestId = msg.requestId;
       const toolName = msg.toolName;
       const message = msg.message;
-      ctx.window.webContents.send("elicitation-request", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "elicitation-request", ctx.tabId, {
         requestId,
         toolName,
         message,
@@ -54987,7 +55012,7 @@ function infoFrame(msg, ctx) {
       break;
     }
     case "session:agent-spawned":
-      ctx.window.webContents.send("agent-spawned", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "agent-spawned", ctx.tabId, {
         parentSessionId: msg.parentSessionId,
         childSessionId: msg.childSessionId,
         agentName: msg.agentName,
@@ -54998,14 +55023,14 @@ function infoFrame(msg, ctx) {
       const usage = msg.usage;
       if (usage && typeof usage === "object") {
         ctx.noteUsage(usage);
-        ctx.window.webContents.send("session:usage", ctx.tabId, usage);
+        emitPageEvent(ctx.window.webContents, "session:usage", ctx.tabId, usage);
       }
       break;
     }
     case "session:title": {
       const title = msg.title;
       if (title) {
-        ctx.window.webContents.send("session:title", ctx.tabId, title);
+        emitPageEvent(ctx.window.webContents, "session:title", ctx.tabId, title);
         ctx.notifySessionTitle(title);
       }
       break;
@@ -55021,11 +55046,11 @@ function infoFrame(msg, ctx) {
       ctx.notifyTreeUpdate(msg.tree);
       break;
     case "session:submission":
-      ctx.window.webContents.send("session:submission", ctx.tabId, msg);
+      emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
       break;
     case "session:activity": {
       const activity = (ctx.activity ??= new SessionActivity()).read(msg);
-      ctx.window.webContents.send("session:activity", ctx.tabId, activity);
+      emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
       if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
       ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
       ctx.notifyActivity(msg.isWorking, activity.hookDriven);
@@ -55060,13 +55085,14 @@ function infoFrame(msg, ctx) {
 }
 
 // ../packages/client/host/session-frames.ts
+init_page_events();
 function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
     case "session:created": {
       ctx.resetReconnectAttempt();
       ctx.noteSessionCreated();
-      ctx.window.webContents.send("jsonl-status", ctx.tabId, { status: "searching" });
+      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
       ctx.noteIdentityConfirmed();
       const inputBytes = msg.inputBytes;
       ctx.setState({
@@ -55079,7 +55105,7 @@ function sessionFrame(msg, ctx) {
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
       if (msg.effort || msg.model || engine || engineNotice) {
-        ctx.window.webContents.send("session-restarted", ctx.tabId, {
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
           sessionId: msg.sessionId,
           effort: msg.effort,
           model: msg.model,
@@ -55101,7 +55127,7 @@ function sessionFrame(msg, ctx) {
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55115,12 +55141,12 @@ function sessionFrame(msg, ctx) {
     }
     case "session:output": {
       const mark = ctx.markConsoleFrame?.(msg.total);
-      if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
-      else ctx.window.webContents.send("pty-output", ctx.tabId, msg.data, mark);
+      if (mark === void 0) emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data);
+      else emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data, mark);
       break;
     }
     case "session:exit":
-      ctx.window.webContents.send("pty-exit", ctx.tabId, msg.code);
+      emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
       ctx.setState({ status: "disconnected" });
       ctx.noteSessionExit();
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
@@ -55131,14 +55157,14 @@ function sessionFrame(msg, ctx) {
         break;
       }
       if (msg.fatal === false)
-        ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
       else {
         if (msg.retry === false) ctx.holdRefusal(msg.error);
         ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
       }
       break;
     case "session:model-changed":
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55154,7 +55180,7 @@ function sessionFrame(msg, ctx) {
       ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55171,7 +55197,7 @@ function sessionFrame(msg, ctx) {
     }
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         inPlace: true,
         engineNotice: `Could not switch the agent: ${msg.error}`
       });
@@ -55183,6 +55209,7 @@ function sessionFrame(msg, ctx) {
 }
 
 // ../packages/client/host/transcript-frames.ts
+init_page_events();
 var JSONL_CACHE_MAX = 2e4;
 var JSONL_CACHE_SLACK = 1e3;
 function trimJsonlCache(cached3) {
@@ -55206,7 +55233,7 @@ function transcriptFrame(msg, ctx) {
       if (entry) {
         const muted = !!ctx.isRendererMuted?.();
         ctx.streams?.set(entry, muted);
-        if (!muted) ctx.window.webContents.send("streaming-entry", ctx.tabId, entry);
+        if (!muted) emitPageEvent(ctx.window.webContents, "streaming-entry", ctx.tabId, entry);
       }
       break;
     }
@@ -55215,7 +55242,7 @@ function transcriptFrame(msg, ctx) {
       const muted = !!ctx.isRendererMuted?.();
       ctx.streams?.append(d, muted);
       if (muted) break;
-      ctx.window.webContents.send("streaming-delta", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "streaming-delta", ctx.tabId, {
         msgId: d.msgId,
         blockIdx: d.blockIdx,
         appendText: d.appendText,
@@ -55224,7 +55251,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "streaming:status": {
-      ctx.window.webContents.send("streaming-status", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
         code: msg.code,
         retryAfterMs: msg.retryAfterMs
       });
@@ -55246,7 +55273,7 @@ function transcriptFrame(msg, ctx) {
         filePath: msg.filePath,
         error: msg.error,
         compacted: msg.compacted,
-        replayComplete,
+        ...replayComplete === void 0 ? {} : { replayComplete },
         // Live byte-progress of the historical replay → the renderer's "loading
         // history … N%". Transient like `compacted`: NOT cached below, or a
         // renderer reload would replay a frozen bar at whatever % it last saw.
@@ -55263,7 +55290,7 @@ function transcriptFrame(msg, ctx) {
       const segmentIndex = history.segmentIndex;
       if (segmentIndex) {
         ctx.setSegmentIndex(segmentIndex);
-        ctx.window.webContents.send("jsonl:boundaries-result", ctx.tabId, segmentIndex);
+        emitPageEvent(ctx.window.webContents, "jsonl:boundaries-result", ctx.tabId, segmentIndex);
       }
       if (statusData.replayComplete || statusData.compacted) {
         ctx.batcher.flushMain();
@@ -55273,14 +55300,14 @@ function transcriptFrame(msg, ctx) {
       if (statusData.status !== "watching" || replayComplete !== void 0) {
         ctx.setCachedJsonlStatus(cacheableStatus);
       }
-      ctx.window.webContents.send("jsonl-status", ctx.tabId, statusData);
+      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
       break;
     }
     case "jsonl:segment-response": {
       const answer = historyPage(msg);
       if (answer.kind === "invalid") console.warn(`[Bridge] ${answer.page.reason}`);
-      else if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
-      else ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, answer.page);
+      else if (answer.kind === "older") emitPageEvent(ctx.window.webContents, "jsonl:older-page", ctx.tabId, answer.page);
+      else emitPageEvent(ctx.window.webContents, "jsonl:segment-page", ctx.tabId, answer.page);
       break;
     }
     case "jsonl:subagent-entries": {
@@ -55497,10 +55524,11 @@ function hostStartFields(basePrompt, externalTools, host) {
 }
 
 // ../packages/client/host/question-undelivered.ts
+init_page_events();
 var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
 function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
   try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
+    if (window8 && !window8.isDestroyed?.()) emitPageEvent(window8.webContents, "question-undelivered", tabId, { requestId, kind, reason });
   } catch {
   }
 }
@@ -55628,6 +55656,7 @@ var TerminalDrawnRelay = class {
 };
 
 // ../packages/client/host/session-tab.ts
+init_page_events();
 var MIRROR_PAINT_RECORDS2 = 200;
 var OPEN2 = 1;
 var CONNECTING = 0;
@@ -55715,7 +55744,7 @@ var SessionTab = class {
     });
     this.commands = ports.commands(
       tabId,
-      (event, value2) => window8.webContents.send(event, tabId, value2),
+      tabEventPublisher(window8.webContents, tabId),
       () => this.commandReporter.changed()
     );
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(this.tabId, entry));
@@ -55830,7 +55859,7 @@ var SessionTab = class {
     resolved: (requestId, closed) => {
       this.tabHooks.onElicitationResolved?.(this.tabId, requestId);
       try {
-        this.window.webContents.send("elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
+        emitPageEvent(this.window.webContents, "elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
     },
@@ -55978,7 +56007,7 @@ var SessionTab = class {
     this.rendererShown = true;
     const withheld = this.streams.takeWithheld();
     if (returning && behind) this.replayJsonlToRenderer();
-    else if (returning) for (const entry of withheld) this.window.webContents.send("streaming-entry", this.tabId, entry);
+    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
   }
   getLastModel() {
     return this.tabEngine.getLastModel();
@@ -56098,7 +56127,7 @@ var SessionTab = class {
         this.history.resetForNewConversation();
         if (kind === "started-new") {
           this.tabHooks.onConversationId?.(this.tabId, null);
-          this.window.webContents.send("bridge:console-reset", this.tabId);
+          emitPageEvent(this.window.webContents, "bridge:console-reset", this.tabId);
           return;
         }
         this.unsentEffort = void 0;
@@ -56111,7 +56140,7 @@ var SessionTab = class {
         this.hibernating = false;
       },
       desk: {
-        emit: (update) => this.window.webContents.send("session:submission", this.tabId, update),
+        emit: (update) => emitPageEvent(this.window.webContents, "session:submission", this.tabId, update),
         keep: (id, text4, drafts) => this.restores.note(
           id,
           drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text4, attachments: [] }, unrestored: [] }
@@ -56128,7 +56157,7 @@ var SessionTab = class {
     this.idleTracker.armSettle();
     if (this.resync.opened()) {
       try {
-        this.window.webContents.send("bridge:reconnected");
+        emitPageEvent(this.window.webContents, "bridge:reconnected");
       } catch {
       }
     }
@@ -56184,7 +56213,7 @@ var SessionTab = class {
     this.link.armEstablish();
   }
   publishState(state = this.getState()) {
-    this.window.webContents.send("connection-state-changed", this.tabId, state);
+    emitPageEvent(this.window.webContents, "connection-state-changed", this.tabId, state);
     this.tabHooks.onStatus?.(this.tabId, state.status);
   }
   noteSessionExit() {
@@ -56229,7 +56258,7 @@ var SessionTab = class {
       existingExecutor: () => this.executor,
       announce: () => this.mcp.announce(),
       run: (offer) => handleMcpCall(this.mcpCallCtx(), offer),
-      activity: (id, call, ending) => this.window.webContents.send("mcp-activity", this.tabId, mcpActivity(id, call, ending)),
+      activity: (id, call, ending) => emitPageEvent(this.window.webContents, "mcp-activity", this.tabId, mcpActivity(id, call, ending)),
       commandsChanged: () => this.commandReporter.changed(),
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
@@ -56646,7 +56675,7 @@ var SessionTab = class {
         },
         notifyTreeUpdate: (tree) => {
           this.tabHooks.lastTree = tree;
-          this.window.webContents.send("tree-update", this.tabHooks.currentTree());
+          emitPageEvent(this.window.webContents, "tree-update", this.tabHooks.currentTree());
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) => this.idleTracker.track(rawTitle, isWorking, hookDriven),
         noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
@@ -57725,7 +57754,7 @@ var TabCommands = class {
       return true;
     }
     if (msg.type !== "commands:output") return false;
-    this.publish("commands:output", { id: msg.id, output: msg.output });
+    if (typeof msg.id === "string" && typeof msg.output === "string") this.publish("commands:output", { id: msg.id, output: msg.output });
     return true;
   }
   /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
@@ -57779,7 +57808,7 @@ var TabCommands = class {
     const shell2 = this.shells.snapshot(action === "output", id).find((s) => s.id === id);
     if (!shell2) return false;
     if (action === "stop") this.shells.stop(id);
-    else this.publish("commands:output", { id, output: shell2.output });
+    else this.publish("commands:output", { id, output: shell2.output ?? "" });
     return true;
   }
 };
@@ -59189,6 +59218,7 @@ function sessionSettings(current2, report) {
 }
 
 // ../packages/host/main/tab-manager.ts
+init_page_events();
 var TabManager = class {
   /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
   hooks = new TabHooks();
@@ -59224,7 +59254,7 @@ var TabManager = class {
     return { tabId: this.activeTabId, seq: this.switchSeq, generation: this.generation };
   }
   emitSwitched(tabId) {
-    this.window.webContents.send("tab:switched", tabId, ++this.switchSeq, this.generation);
+    emitPageEvent(this.window.webContents, "tab:switched", tabId, ++this.switchSeq, this.generation);
     this.publishState();
   }
   window;
@@ -59286,7 +59316,7 @@ var TabManager = class {
     };
     if (resume) rememberResume(tab, resume.conversationId);
     this.registerTab(tab, opts);
-    this.window.webContents.send("tab:created", this.getTabInfo(tab));
+    emitPageEvent(this.window.webContents, "tab:created", this.getTabInfo(tab));
     if (!opts.background) this.emitSwitched(tabId);
     this.notifyTabListChanged();
     try {
@@ -59359,7 +59389,7 @@ var TabManager = class {
     if (!tab) return;
     this.pendingConnect.delete(tabId);
     this.dormant.delete(tabId);
-    this.window.webContents.send("bridge:console-reset", tabId);
+    emitPageEvent(this.window.webContents, "bridge:console-reset", tabId);
     tab.connection.reconnect();
   }
   /**
@@ -59379,7 +59409,7 @@ var TabManager = class {
   closeTab(tabId) {
     const tab = this.tabs.get(tabId);
     if (!tab) {
-      if (typeof tabId === "string" && tabId) this.window.webContents.send("tab:closed", tabId);
+      if (typeof tabId === "string" && tabId) emitPageEvent(this.window.webContents, "tab:closed", tabId);
       return;
     }
     this.pendingConnect.delete(tabId);
@@ -59399,7 +59429,7 @@ var TabManager = class {
         this.emitSwitched(null);
       }
     }
-    this.window.webContents.send("tab:closed", tabId);
+    emitPageEvent(this.window.webContents, "tab:closed", tabId);
     this.notifyTabListChanged();
     if (closedCwd) {
       const stillOpen = [...this.tabs.values()].some((t) => t.config.cwd === closedCwd);
@@ -59576,8 +59606,8 @@ var TabManager = class {
   }
   settleQuestion(kind, tabId, requestId) {
     try {
-      if (kind === "permission") this.window.webContents.send("permission-resolved", tabId, { requestId });
-      else this.window.webContents.send("elicitation-resolved", tabId, { requestId });
+      if (kind === "permission") emitPageEvent(this.window.webContents, "permission-resolved", tabId, { requestId });
+      else emitPageEvent(this.window.webContents, "elicitation-resolved", tabId, { requestId });
     } catch {
     }
   }
@@ -59762,7 +59792,7 @@ var TabManager = class {
     this.publishState();
     this.listRevision++;
     if (this.window.isDestroyed()) return;
-    this.window.webContents.send("tab:list-changed", this.listTabs(), this.listRevision);
+    emitPageEvent(this.window.webContents, "tab:list-changed", this.listTabs(), this.listRevision);
   }
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */
   notifyTabListChangedPublic() {
@@ -60127,6 +60157,7 @@ function loadTabsState(token) {
 }
 
 // ../packages/host/main/ipc/sessions.ts
+init_page_events();
 function tabConfigProblem(config) {
   if (!config || typeof config !== "object") return "a connection config is required";
   const { serverUrl, token } = config;
@@ -60367,7 +60398,7 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on("tree:request", (event) => {
     const tree = tm()?.hooks.currentTree();
-    if (tree) event.sender.send("tree-update", tree);
+    if (tree) emitPageEvent(event.sender, "tree-update", tree);
   });
   ipcMain.on("jsonl:request-replay", (event, tabId) => {
     const mgr = tm();
@@ -60384,7 +60415,7 @@ function registerSessionsIPC(ctx) {
         }
         const win = ctx.getMainWindow();
         if (win && !win.isDestroyed()) {
-          win.webContents.send("jsonl-status", id, status);
+          emitPageEvent(win.webContents, "jsonl-status", id, status);
         }
         continue;
       }
@@ -60449,7 +60480,7 @@ function registerSessionsIPC(ctx) {
       cfg.serverUrl,
       cfg.token,
       picked.filePaths[0],
-      (progress) => win.webContents.send("jsonl:download-all-progress", progress)
+      (progress) => emitPageEvent(win.webContents, "jsonl:download-all-progress", progress)
     );
   });
   ipcMain.handle("diag:save", async (_event, fileName, content) => {
@@ -63776,6 +63807,7 @@ init_bridge_state();
 init_plugin_snapshot();
 init_plugin_helpers();
 var import_crypto6 = __toESM(require("crypto"), 1);
+init_page_events();
 function hookReviewMarker(hashes) {
   const digest2 = import_crypto6.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
   return `reviewed:${digest2}`;
@@ -63822,7 +63854,7 @@ async function requestHookApproval(pluginId, pluginRoot, catalog) {
   const pending5 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
   if (!pending5) return;
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send("plugin-hooks:awaiting-approval", pending5);
+    if (!win.isDestroyed()) emitPageEvent(win.webContents, "plugin-hooks:awaiting-approval", pending5);
   }
 }
 async function requestDependencyHookApprovals(data, dependencyIds) {
@@ -64235,6 +64267,7 @@ init_circular_buffer();
 var LOG_CAPACITY = 500;
 
 // ../packages/host/main/error-log.ts
+init_page_events();
 var entries = new CircularBuffer(LOG_CAPACITY);
 var targetWindow = null;
 var sequence = 0;
@@ -64244,7 +64277,7 @@ function pushLog(level, source, message, stack) {
   const win = targetWindow;
   if (win && !win.isDestroyed()) {
     try {
-      win.webContents.send("logs:entry", entry);
+      emitPageEvent(win.webContents, "logs:entry", entry);
     } catch {
     }
   }
@@ -64257,7 +64290,7 @@ function clearLogs() {
   const win = targetWindow;
   if (win && !win.isDestroyed()) {
     try {
-      win.webContents.send("logs:cleared", sequence);
+      emitPageEvent(win.webContents, "logs:cleared", sequence);
     } catch {
     }
   }
@@ -65135,6 +65168,7 @@ init_host_compat();
 var import_path25 = __toESM(require("path"), 1);
 var import_fs22 = __toESM(require("fs"), 1);
 var import_os16 = __toESM(require("os"), 1);
+init_page_events();
 function registerBrowseHandlers() {
   ipcMain.handle("plugins:browse-marketplace", async (event, marketplaceName) => {
     const knownFile = import_path25.default.join(import_os16.default.homedir(), ".claude", "plugins", "known_marketplaces.json");
@@ -65216,7 +65250,7 @@ function registerBrowseHandlers() {
             });
             const total = uniquePlugins.length;
             const progressChannel = "plugins:browse-progress";
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: 0, total, current: null });
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total, current: null });
             const buildPluginRow = async (p, pluginName) => {
               const resolved = await resolvePluginSource(p, marketplaceName, baseDir);
               if (!resolved.dir) {
@@ -65300,17 +65334,17 @@ function registerBrowseHandlers() {
                 if (idx >= total) return;
                 const p = uniquePlugins[idx];
                 const pluginName = p.name || "unknown";
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
                 rows[idx] = await buildPluginRow(p, pluginName);
                 done++;
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
               }
             };
             await Promise.all(
               Array.from({ length: Math.min(CLONE_CONCURRENCY, total || 1) }, () => worker())
             );
             for (const row of rows) if (row) results.push(row);
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: total, total, current: null });
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null });
             const seen = /* @__PURE__ */ new Set();
             const deduped = results.filter((p) => {
               if (seen.has(p.name)) return false;
@@ -65667,6 +65701,7 @@ ${stdout}`
 
 // ../packages/host/main/marketplace/refresh.ts
 var import_fs26 = __toESM(require("fs"), 1);
+init_page_events();
 async function refreshMarketplaceOnce(name, onPublish) {
   if (!import_fs26.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
   assertValidName(name, "marketplace name");
@@ -65753,7 +65788,7 @@ async function refreshAllMarketplaces(window8, reloadPlugins, review) {
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
     if (window8 && !window8.isDestroyed()) {
-      window8.webContents.send("marketplaces:updated", {
+      emitPageEvent(window8.webContents, "marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -67794,6 +67829,7 @@ async function dispatchRpcRequest(ctx, id, method, params) {
 // ../packages/host/main/mcp/server-elicitation.ts
 var import_crypto10 = require("crypto");
 init_elicitation_callers();
+init_page_events();
 var CANCELLED = /* @__PURE__ */ Symbol("cancelled MCP request");
 function relayed(state, params, signal) {
   const caller = callerOf((name) => state.tools.some((raw) => exposedToolName(state, raw) === name));
@@ -67840,7 +67876,7 @@ function elicit(ctx, serverId, state, msg, signal) {
         } catch {
         }
         try {
-          ctx.window.webContents.send("mcp-elicitation-resolved", requestId);
+          emitPageEvent(ctx.window.webContents, "mcp-elicitation-resolved", requestId);
         } catch {
         }
       }
@@ -67865,7 +67901,7 @@ function elicit(ctx, serverId, state, msg, signal) {
       detach = () => ipcMain2.removeListener(channel, listener);
       timer = setTimeout(dismiss, MCP_ELICITATION_TIMEOUT_MS);
       timer.unref?.();
-      ctx.window.webContents.send("mcp-elicitation-request", {
+      emitPageEvent(ctx.window.webContents, "mcp-elicitation-request", {
         requestId,
         serverId,
         serverName: state.config.name,
@@ -67877,6 +67913,7 @@ function elicit(ctx, serverId, state, msg, signal) {
 }
 
 // ../packages/host/main/mcp/server-message-handlers.ts
+init_page_events();
 function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
   const state = ctx.servers.get(serverId);
   if (!state) return;
@@ -67953,7 +67990,7 @@ function handleServerNotification(ctx, serverId, msg) {
   if (method === "notifications/progress") {
     noteMcpProgress(state, msg.params?.progressToken);
     try {
-      ctx.window.webContents.send("mcp-progress", {
+      emitPageEvent(ctx.window.webContents, "mcp-progress", {
         serverId,
         serverName: state.config.name,
         progressToken: msg.params?.progressToken,
@@ -68050,6 +68087,7 @@ function handleServerNotification(ctx, serverId, msg) {
 }
 
 // ../packages/host/main/mcp/test-log.ts
+init_page_events();
 var TEST_LOG_CAP = 300;
 function appendLog(window8, state, id, level, msg) {
   if (!state) return;
@@ -68059,7 +68097,7 @@ function appendLog(window8, state, id, level, msg) {
     state.testLog.shift();
   }
   if (!window8.isDestroyed()) {
-    window8.webContents.send("mcp:test-log", { id, entry });
+    emitPageEvent(window8.webContents, "mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
@@ -68069,12 +68107,13 @@ function clearTestLog(window8, state, id) {
   if (!state) return;
   state.testLog = [];
   if (!window8.isDestroyed()) {
-    window8.webContents.send("mcp:test-log-cleared", { id });
+    emitPageEvent(window8.webContents, "mcp:test-log-cleared", { id });
   }
 }
 
 // ../packages/host/main/mcp/manager.ts
 init_tool_result();
+init_page_events();
 var MAX_RECONNECT_ATTEMPTS = 10;
 function mcpConnectionFingerprint(c) {
   return JSON.stringify([
@@ -69047,7 +69086,7 @@ var McpServerManager = class _McpServerManager {
       this.notifyLastAt = Date.now();
       this.harvestSchemaCache();
       if (this.window.isDestroyed()) return;
-      this.window.webContents.send("mcp-servers-changed", this.getServers());
+      emitPageEvent(this.window.webContents, "mcp-servers-changed", this.getServers());
       this.publishToolsIfChanged();
     }, wait3);
   }
