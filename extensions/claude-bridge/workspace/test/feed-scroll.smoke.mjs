@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { createInterface } from 'node:readline'
 import { feedFixture, prompt } from './feed-fixture.mjs'
+import { traceFrames } from './feed-trace.mjs'
 
 const before = process.env.FEED_VARIANT === 'before'
 const check = (condition, message) => { if (!before) assert(condition, message) }
 const linked = (id, text, ord, parentUuid) => ({ ...prompt(id, text, ord), parentUuid })
-const rows = Array.from({ length: 1000 }, (_, n) => linked(`row-${n}`, `Message ${n}: synthetic layout fixture.`, n + 1, n ? `row-${n - 1}` : undefined))
+const rows = Array.from({ length: 1000 }, (_, n) => linked(`row-${n}`, `Message ${n}: synthetic layout fixture.`, n + 1, n ? `row-${n - 1}` : 'earlier-49'))
 
 async function frameSample(page, entry) {
   return page.evaluate(async entry => {
@@ -38,6 +40,7 @@ test('first paint, null rows, history anchoring and smooth follow use real layou
   }))
   await page.waitForTimeout(150)
   await emit('jsonl-entries', rows)
+  await emit('jsonl-status', { status: 'watching', replayComplete: true })
   await page.waitForTimeout(900)
   const opening = await page.evaluate(() => window.__feedFrames)
   const openingShift = Math.max(...opening.map(s => s.bottom)) - Math.min(...opening.map(s => s.bottom))
@@ -75,7 +78,10 @@ test('first paint, null rows, history anchoring and smooth follow use real layou
   const top = await page.locator('.chat-panel').evaluate(el => el.scrollTop)
   await emit('jsonl-entries', [linked('unpinned-new', 'Do not move the reader.', 1002, 'new-message')])
   await page.waitForTimeout(250)
-  check(await page.locator('.chat-panel').evaluate(el => el.scrollTop) === top, 'unpinned reader stays put')
+  const afterAppend = await anchor()
+  t.diagnostic(JSON.stringify({ beforeAppend: b, afterAppend, topBefore: top,
+    topAfter: await page.locator('.chat-panel').evaluate(el => el.scrollTop) }))
+  check(afterAppend.key === b.key && Math.abs(afterAppend.y - b.y) < 1, 'unpinned reader stays put')
   // A skipped thinking-only slot must never become a spacer in the DOM.
   await emit('jsonl-entries', [{ type: 'assistant', uuid: 'null-thinking', _ord: 1003,
     message: { role: 'assistant', content: [{ type: 'thinking', thinking: '' }] } }])
@@ -121,26 +127,29 @@ test('live tools keep one status node and constant height through streamed argum
 
 test('per-frame CPU on 1000 rows and optional private owner transcript', { timeout: 120000 }, async t => {
   let input = rows
+  let journalRows
   if (process.env.OWNER_TRANSCRIPT) {
     // Private journal stays in the read-only mount; diagnostics contain counts only.
-    input = (await readFile(process.env.OWNER_TRANSCRIPT, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line))
+    const tail = []; journalRows = 0
+    for await (const line of createInterface({ input: createReadStream(process.env.OWNER_TRANSCRIPT), crlfDelay: Infinity })) {
+      if (!line.trim()) continue
+      journalRows++; tail.push(line)
+      if (tail.length > 1000) tail.shift()
+    }
+    input = tail.map(line => JSON.parse(line))
   }
   const { page, emit } = await feedFixture(t, input)
   await page.waitForTimeout(1000)
-  const cdp = await page.context().newCDPSession(page); await cdp.send('Performance.enable')
-  const get = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]))
-  const samples = [], counts = []
-  for (let n = 0; n < 40; n++) {
-    const previous = await get()
-    await emit('jsonl-entries', [linked(`perf-${n}`, `Performance fixture ${n}`, 100000 + n, n ? `perf-${n - 1}` : input.at(-1)?.uuid)])
-    await page.evaluate(() => new Promise(requestAnimationFrame))
-    const next = await get()
-    samples.push((next.TaskDuration - previous.TaskDuration) * 1000)
-    counts.push(await page.locator('[data-row-key]').count())
-  }
-  samples.sort((a, b) => a - b)
-  const report = { inputRows: input.length, samples: samples.length, maxFrameCpuMs: samples.at(-1),
-    p95FrameCpuMs: samples[Math.floor(samples.length * 0.95)], maxDrawn: Math.max(...counts) }
+  const report = await traceFrames(page, async () => {
+    for (let n = 0; n < 40; n++) {
+      await emit('jsonl-entries', [linked(`perf-${n}`, `Performance fixture ${n}`, 100000 + n, n ? `perf-${n - 1}` : input.at(-1)?.uuid)])
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+    }
+  })
+  report.inputRows = input.length
+  if (journalRows) report.journalRows = journalRows
+  check(report.samples > 0 && report.taskCount > 0, 'trace must contain real rendered frames')
+  check(await page.locator('[data-row-key="perf-39"]').count() === 1, 'measured updates must reach the rendered window')
   t.diagnostic(JSON.stringify(report))
   check(report.maxFrameCpuMs <= 16, 'per-frame CPU must fit 16ms')
 })
