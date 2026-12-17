@@ -2,7 +2,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { expect, it, vi } from 'vitest'
-import type { KaminBridgeApi, TabInfo } from '../../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { TerminalContainer } from '../terminal/TerminalContainer'
 import { InputBar } from './InputBar'

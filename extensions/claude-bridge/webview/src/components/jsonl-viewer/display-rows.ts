@@ -5,6 +5,7 @@ import type { RenderModel } from './derived-cache'
 import { isHideableSystemLine } from './system-line-filter'
 import type { TurnBoundaryContext } from './turn-boundary-context'
 import { foldTurnSteps, type TurnStepsEntry } from './turn-steps'
+import { separateThinkingRows } from './thinking-rows'
 
 export interface DisplayRows {
   model: RenderModel
@@ -61,7 +62,7 @@ export function displayRows(
   const filter = hideSys && (model.systemLineCount > 0 || pending.length > 0)
   const shown = filter ? visible.filter(row => !isHideableSystemLine(row)) : visible
   const hiddenSystemCount = visible.length - shown.length
-  const { rows, folds } = foldTurnSteps(shown, {
+  const { rows, folds } = foldTurnSteps(separateThinkingRows(shown), {
     working, toolResults: model.toolResults, previous: previous?.folds, known, turnStartAt,
   })
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''

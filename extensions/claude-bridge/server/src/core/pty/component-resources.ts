@@ -1,5 +1,5 @@
 import type { PtySession } from '../types/pty'
-import { CATALOG_MAX_BYTES } from '../../shared/component-limits'
+import { CATALOG_MAX_BYTES } from '@kamin/bridge-contracts/component-limits'
 
 interface Resources {
   files: Map<string, string>

@@ -3,13 +3,13 @@
 // tab. The server serializes Ctrl+U → bracketed paste → Enter; this layer owns
 // the optimistic promptReady flip so Send transitions to Stop immediately.
 
-import type { KaminBridgeApi } from '../../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { pendingAttachments as attachSignal } from '../../signals/ui'
 import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
 import { sendMessageToTab, rememberOriginal } from '../../lib/send-message'
-import type { WorkspaceDraft } from '../../../shared/workspace-draft'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 export interface TabSendHandle {
   buildMessage: (textarea: HTMLTextAreaElement | null, draft?: WorkspaceDraft, target?: string) => string | null

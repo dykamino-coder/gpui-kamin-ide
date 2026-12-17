@@ -38,7 +38,7 @@ import { ModelDropdown } from './ModelDropdown'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { engineCatalogs, engines, lastModelNames } from '../../signals/agent'
-import { KNOWN_ENGINES, type TabInfo } from '../../../shared/types'
+import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 function label(tab: Partial<TabInfo>, entries: unknown[]): string {

@@ -7,9 +7,9 @@ import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
 import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
 import type { DraftReturn, Returned } from '../../../../workspace/src/draft-recovery'
-import type { HostFrame } from '../../../../workspace/src/protocol'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import type { DraftRef } from '../../../../workspace/src/submission-window'
-import type { CheckedDraft, WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
+import type { CheckedDraft, WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 export interface DraftsIpcContext {
   storageDir: () => string

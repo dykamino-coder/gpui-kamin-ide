@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import type { SavedSession } from '../../shared/types'
+import type { SavedSession } from '@kamin/bridge-contracts/types'
 
 // Saved sessions store. Sourced from `bridge.getSavedSessions()` and
 // kept in sync via `onSavedSessionsChanged`. Promoted to a signal so

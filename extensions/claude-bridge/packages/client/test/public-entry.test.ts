@@ -11,6 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ts = createRequire(path.join(root, '..', '..', 'extension', 'package.json'))('typescript') as typeof import('typescript')
 
 const PUBLIC = [
+  'ACTION_NOT_SENT',
   'ASK_WAIT_MS',
   'ActionRefusal',
   'AssistantReply',
@@ -47,6 +48,7 @@ const PUBLIC = [
   'ToolCallHandler',
   'TranscriptRecord',
   'TurnChange',
+  'UNREADABLE_REFUSAL',
   'Unsubscribe',
   'WaitOptions',
   'WaitSignal',
@@ -107,7 +109,7 @@ it('exports exactly the public contract, version 4', { timeout: 60_000 }, () => 
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
-  expect(CLIENT_API_VERSION).toBe(4)
+  expect(CLIENT_API_VERSION).toBe(5)
 })
 
 it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import type { DisplaySegment } from '../signals/compact-segments'
 import { archivedViewTs, setArchivedView } from '../signals/jsonl'
 import { activeTabId } from '../signals/tabs'

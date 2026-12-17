@@ -11,7 +11,7 @@ import { EngineCostProjection } from '../../../server/src/shared/engine-cost-pro
 import { legacyServiceUsage, type LegacyUsageState } from '../../../server/src/shared/legacy-usage'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
-import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '../../shared/types'
+import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import { engines } from '../signals/agent'
 import { contextOccupancy } from '../../../server/src/shared/context-occupancy'
 

@@ -1,5 +1,5 @@
-import { ENGINE_OBSERVATION_GROUPS, type DashboardEngine } from './dashboard-engines'
-import { normalizeAccountSnapshot, type EngineAccountSnapshot } from './engine-account-snapshot'
+import { ENGINE_OBSERVATION_GROUPS, type DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
+import { normalizeAccountSnapshot, type EngineAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
 
 /** Each branch replaces an entire source group, including absent optional fields. */
 export function mergeEngineObservation(

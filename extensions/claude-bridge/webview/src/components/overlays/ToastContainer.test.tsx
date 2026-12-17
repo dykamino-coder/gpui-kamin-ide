@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { KNOWN_ENGINES } from '../../../shared/types'
+import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 import { toasts } from '../../signals/toasts'
 import { EngineIcon } from '../common/EngineIcon'
 import { ToastContainer } from './ToastContainer'

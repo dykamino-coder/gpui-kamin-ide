@@ -1,5 +1,5 @@
-import { isModelSelection } from '../../../../webview/shared/agent-preferences'
-import type { HistoryRange } from '../../../../webview/shared/history-range'
+import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
+import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import fs from 'fs'
 import { exportTranscripts } from '../export-transcripts'

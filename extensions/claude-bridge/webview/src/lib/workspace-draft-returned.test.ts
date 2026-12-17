@@ -3,7 +3,7 @@
 // choice loses the typed text, and nothing calls it another page's draft.
 import { expect, it } from 'vitest'
 import { WorkspaceDraftClient } from './workspace-draft-client'
-import type { WorkspaceDraftReply, WorkspaceDraftState } from '../../shared/workspace-draft'
+import type { WorkspaceDraftReply, WorkspaceDraftState } from '@kamin/bridge-contracts/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })
 const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }

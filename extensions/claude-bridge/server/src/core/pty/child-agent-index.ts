@@ -13,6 +13,7 @@ import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { AgentHistoryIndex, type AgentLink } from './agent-history-index'
 import { readJsonlLines } from './jsonl-lines'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import { childJournalModel } from '../../../../packages/agent-journal/model'
 
 /** Journals followed per session; older ones beyond it are retired by id. */
 export const MAX_CHILD_AGENTS = 256
@@ -22,7 +23,7 @@ export const CHILD_SCAN_BUDGET = 4 * 1024 * 1024
 const MAX_DEPTH = 64
 const FILE = /^agent-([A-Za-z0-9_-]{1,160})\.jsonl$/
 // Only these records can name a model, a spawn, a receipt or an end.
-const MARKERS = ['"assistant"', 'tool_result', 'task_notification', 'task-notification', 'teammate-message']
+const MARKERS = ['"assistant"', '"model"', 'tool_result', 'task_notification', 'task-notification', 'teammate-message']
 const STAMP = /"timestamp":"([^"]{1,40})"/
 
 /** `unknown`: no transcript in view links the child (yet). */
@@ -96,6 +97,7 @@ export class ChildAgentIndex {
           const meta = await readSubagentMeta(path.join(dir, `agent-${id}.meta.json`))
           if (!live()) return this.mark(changed)
           if (meta) journal.meta = { type: meta.agentType?.slice(0, 128), call: meta.toolUseId }
+          journal.model ??= childJournalModel(meta)
           changed ||= !!meta
         }
         if (stat.size > journal.offset) {
@@ -199,9 +201,9 @@ export class ChildAgentIndex {
         } catch {
           continue
         }
-        const model = entry.type === 'assistant' ? (entry.message as { model?: unknown } | undefined)?.model : undefined
-        if (typeof model === 'string' && model && !model.startsWith('<') && model !== journal.model) {
-          journal.model = model.slice(0, 128)
+        const model = childJournalModel(entry)
+        if (model && model !== journal.model) {
+          journal.model = model
           changed = true
         }
         journal.agents.add(entry)

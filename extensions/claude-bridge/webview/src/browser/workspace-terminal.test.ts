@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import type { WebviewApi } from '../lib/webview-api'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { attachWorkspaceTerminal } from './workspace-terminal'
 import { guardTerminalQueries } from './terminal-query-guards'
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
 import { signal } from '@preact/signals'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 const state = vi.hoisted(() => ({ send: vi.fn(() => 'claim-request') }))
 vi.mock('./send-message', () => ({ sendMessageToTab: state.send }))

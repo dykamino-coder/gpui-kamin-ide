@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { sendMessageToTab } from './send-message'
 import { installCommandApi, type BridgeCommandApi } from './command-api'
 import { jsonlEntriesByTab, setArchivedView } from '../signals/jsonl'

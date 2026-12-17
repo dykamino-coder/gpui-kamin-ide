@@ -1,4 +1,4 @@
-// РљРѕРЅС‚СЂР°РєС‚ С‡РµСЂРЅРѕРІРёРєР°: С‚РѕР»СЊРєРѕ С‚РµРєСЃС‚ Рё СЃСЃС‹Р»РєРё РЅР° СѓР¶Рµ Р·Р°РіСЂСѓР¶РµРЅРЅС‹Рµ С„Р°Р№Р»С‹.
+// Draft contract: only text and references to files that are already uploaded.
 import type { WorkspaceDraft } from '@kamin/bridge-submissions'
 export type { WorkspaceDraft } from '@kamin/bridge-submissions'
 export type WorkspaceDraftUpdate = { text: string; attachments?: WorkspaceDraft['attachments'] }
