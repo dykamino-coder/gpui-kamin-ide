@@ -1,8 +1,7 @@
-import * as pty from "@homebridge/node-pty-prebuilt-multiarch"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PtySessions } from "./pty-sessions.js"
+import { PtySessions, type PtyModule, type PtyProcess } from "./pty-sessions.js"
 
-vi.mock("@homebridge/node-pty-prebuilt-multiarch", () => ({ spawn: vi.fn() }))
+const pty = { spawn: vi.fn<PtyModule["spawn"]>() }
 vi.mock("./shells.js", () => ({ discoverShells: () => Promise.resolve([]) }))
 
 describe.skipIf(process.platform === "win32")("owned POSIX PTY disposal", () => {
@@ -16,14 +15,14 @@ describe.skipIf(process.platform === "win32")("owned POSIX PTY disposal", () => 
 
   function fixture() {
     const exited = vi.fn()
-    const sessions = new PtySessions({ onData: vi.fn(), onExit: exited })
+    const sessions = new PtySessions({ onData: vi.fn(), onExit: exited }, () => Promise.resolve(pty))
     async function spawn(pid: number) {
       let onExit!: (info: { exitCode: number; signal?: number }) => void
       const proc = {
         pid, kill: vi.fn(), write: vi.fn(), resize: vi.fn(), onData: vi.fn(),
         onExit: vi.fn((callback: typeof onExit) => { onExit = callback }),
       }
-      vi.mocked(pty.spawn).mockReturnValueOnce(proc as unknown as pty.IPty)
+      pty.spawn.mockReturnValueOnce(proc as unknown as PtyProcess)
       const id = await sessions.createSession({})
       return { id, proc, exit: () => { onExit({ exitCode: 0 }) } }
     }
