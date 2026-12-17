@@ -127,3 +127,19 @@ it('does not serialize client state, view fields or attachment previews', () => 
   })
   expect(serializeSubmissionFrame(frame)).toBe(sample.json)
 })
+
+it('round-trips authoritative queue actions and drops malformed capabilities', () => {
+  const frame = {
+    type: 'session:submission',
+    sessionId: 's',
+    id: 'q',
+    state: 'queued',
+    actions: ['cancel', 'push', 'interrupt'],
+  }
+  expect(JSON.parse(serializeSubmissionFrame(frame))).toEqual(frame)
+  expect(readSubmissionFrame({ ...frame, actions: ['future-action'] })).toEqual({
+    ok: true,
+    frame: { type: 'session:submission', sessionId: 's', id: 'q', state: 'queued' },
+    dropped: ['actions'],
+  })
+})
