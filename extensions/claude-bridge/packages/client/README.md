@@ -7,7 +7,13 @@ no dependency on KaminIDE, the DOM or Node: they run in a browser page,
 Node 22+, Deno and Bun, and on any
 socket through a small transport port.
 
-`session/` also holds the tab's permission and engine policies. `host/` holds
+`session/` also holds the tab's permission and engine policies, and the
+history rules every host and view shares: the display order of transcript rows
+(`order-entries`, by file position, one time scale and parent), the live rows
+kept while a view reads an archive (`pending-history`), the transition a view
+is in between segments (`range-transitions`), the open question cards a host
+keeps for every page (`question-ledger`) and the bounded index of transcript
+rows that settled a submission (`transcript-claims`). `host/` holds
 the Node history store, transcript files and handler context assembly shared by
 the IDE and workspace hosts. Windows and renderer events enter through
 `WindowPort` and `TabPort`; the package never imports an application.

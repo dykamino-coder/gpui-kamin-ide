@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { appendJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, getJsonlEntries } from './jsonl'
 import { activeTabId } from './tabs'
-import { orderEntries } from './order-entries'
+import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 import type { JsonlEntryData } from '../types/jsonl'
 
 let n = 0
