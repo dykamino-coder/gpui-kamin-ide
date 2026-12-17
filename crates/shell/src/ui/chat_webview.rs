@@ -5,7 +5,7 @@
 //!   расширение → вебвью: kamin:webview:post {batch} →
 //!     evaluate_script(window.__kaminDeliver([...]))
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};

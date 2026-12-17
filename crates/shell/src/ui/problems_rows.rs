@@ -1,7 +1,7 @@
 //! Строки панели Problems: заголовок файла и одна диагностика.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;

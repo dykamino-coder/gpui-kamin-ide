@@ -1,6 +1,6 @@
 //! One pending status refresh per shell event channel. The deadline belongs to
 //! the first notification, so a continuous registry stream cannot postpone it.
-use super::events::ShellEvent;
+use crate::events::ShellEvent;
 use smol::channel::Sender;
 use std::sync::Mutex;
 

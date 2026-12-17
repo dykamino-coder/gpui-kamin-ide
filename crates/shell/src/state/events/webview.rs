@@ -3,7 +3,7 @@
 //! Вызывается диспетчером `state/events/dispatch.rs` — он и решает,
 //! чьё это событие, по варианту `ShellEvent`.
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use gpui::Context;
 

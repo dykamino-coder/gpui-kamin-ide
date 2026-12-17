@@ -15,7 +15,7 @@ use kamin_ws::RpcFrame;
 use serde_json::{Value, json};
 use tungstenite::Message;
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::chat_webview::{CHAT_VIEW_ID, html_rev, stage_html};
 

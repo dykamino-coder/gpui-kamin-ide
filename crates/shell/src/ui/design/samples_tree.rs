@@ -2,7 +2,7 @@
 
 use crate::colors::rgba;
 use crate::colors::tint;
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::ds::state::DesignState;
 use gpui::prelude::*;

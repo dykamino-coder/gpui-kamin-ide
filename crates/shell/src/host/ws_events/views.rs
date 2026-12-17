@@ -1,6 +1,6 @@
 //! Реестр расширений и вебвью: HTML, доставка сообщений.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 
@@ -148,9 +148,7 @@ mod respawn_tests {
             .filter(|event| {
                 matches!(
                     event,
-                    crate::host_link::ShellEvent::Term(
-                        crate::host::events::TermEvent::WebviewHtml(_, _)
-                    )
+                    crate::host_link::ShellEvent::Term(crate::events::TermEvent::WebviewHtml(_, _))
                 )
             })
             .count();

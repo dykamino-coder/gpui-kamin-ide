@@ -98,7 +98,7 @@ pub(crate) fn row_of(
         row = row.on_drop(move |df: &DraggedFile, _, _| {
             if let Some(tx) = crate::host_link::event_tx() {
                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                    crate::host::events::EdEvent::FsDropMove {
+                    crate::events::EdEvent::FsDropMove {
                         dest: dest.clone(),
                         paths: df.paths.to_vec(),
                         copy: false,
@@ -122,7 +122,7 @@ pub(crate) fn row_of(
                     .map(|p| p.display().to_string())
                     .collect();
                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                    crate::host::events::EdEvent::FsDropMove {
+                    crate::events::EdEvent::FsDropMove {
                         dest: dest_ext.clone(),
                         paths,
                         copy: true,

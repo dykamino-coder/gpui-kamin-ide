@@ -1,6 +1,6 @@
 //! Один адрес владения для RPC, памяти, документов и дисковой очереди.
 //! Короткий id — только индекс активного проекта, никогда ключ снимка.
-use super::events::ShellEvent;
+use crate::events::ShellEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use smol::channel::Sender;

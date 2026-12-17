@@ -4,7 +4,7 @@
 //! `match` намеренно без `_`: новый вариант не соберётся без имени, иначе
 //! кадры от него в логе остались бы безымянными.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 
 pub(crate) fn name(event: &ShellEvent) -> &'static str {

@@ -1,6 +1,6 @@
 //! Дропдаун профилей у кнопки «+» терминала (PowerShell / cmd / Git Bash).
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;

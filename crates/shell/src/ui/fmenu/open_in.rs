@@ -1,8 +1,8 @@
 //! Каскад «Open In ▸»: отдельный бокс справа от меню (влево при нехватке).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
-use crate::host::events::ShellEvent;
+use crate::events::EdEvent;
+use crate::events::ShellEvent;
 use crate::ui::fmenu::items::{FA_FOLDER_OPEN, FA_TERMINAL, FA_WINDOW, MARGIN, SUB_W, item};
 use crate::ui::fmenu::model::FileMenu;
 use gpui::prelude::*;

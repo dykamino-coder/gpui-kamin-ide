@@ -1,7 +1,7 @@
 //! Части тулбара терминала: вогнутый угол, кнопки прокрутки, ширина меню.
 
 use crate::colors::rgba;
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};

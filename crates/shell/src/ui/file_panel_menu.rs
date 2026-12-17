@@ -10,7 +10,7 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::picker_parts::{CHECK, PICKER_W};
 use crate::ui::tool_picker::MARGIN;

@@ -4,7 +4,7 @@
 //! «default»-тег у дефолтного; новые табы «+»-кнопкой без выбора — им.
 //! (Overflow-шевроны табов — след. итерация.)
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::ui::term_tb_parts::{TAB_W, scroll_btn};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
