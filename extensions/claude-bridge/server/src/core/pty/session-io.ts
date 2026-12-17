@@ -1,3 +1,5 @@
+import { startupAutoResponse } from './startup-auto-response'
+import { disposePtyWork } from './pty-work'
 import { encodeClientFrame } from './session-wire'
 import {
   beginSubmissionDelivery,
@@ -585,55 +587,8 @@ export function resizeSessionTerminal(session: PtySession, cols: number, rows: n
  * Self-disables after startup is complete (main prompt appears or timeout).
  */
 export function attachStartupAutoResponder(session: PtySession): void {
-  let accumulated = ''
-  let disposed = false
-  let respondCount = 0
-
-  // Auto-disable after 30 seconds (startup should be done by then)
-  const timeout = setTimeout(() => {
-    disposed = true
-  }, 30_000)
-
-  const disposable = session.pty.onData((data: string) => {
-    if (disposed) return
-    accumulated += data
-
-    // "Enter to confirm" → trust folder prompt, send Enter
-    if (accumulated.includes('Enter to confirm')) {
-      respondCount++
-      debugLog('Auto-responding to trust prompt', { sessionId: session.id })
-      setTimeout(() => {
-        if (session.state === 'running') {
-          writeInputToSession(session, '\r')
-        }
-      }, 200)
-      accumulated = ''
-    }
-
-    // Effort level prompt — "Use high effort" — send Enter (option 1 selected)
-    if (accumulated.includes('Use high effort') || accumulated.includes('Use medium effort')) {
-      respondCount++
-      debugLog('Auto-responding to effort prompt', { sessionId: session.id })
-      setTimeout(() => {
-        if (session.state === 'running') {
-          writeInputToSession(session, '\r')
-        }
-      }, 200)
-      accumulated = ''
-    }
-
-    // Main prompt appeared (> or ❯) — startup is done, stop watching
-    // Also stop after 3 auto-responses to prevent infinite loops
-    if (respondCount >= 3 || accumulated.includes('\n> ') || accumulated.includes('\n❯ ')) {
-      disposed = true
-      clearTimeout(timeout)
-      disposable.dispose()
-    }
-
-    // Keep buffer reasonable
-    if (accumulated.length > 4096) {
-      accumulated = accumulated.slice(-2048)
-    }
+  startupAutoResponse(session, () => {
+    writeInputToSession(session, '\r')
   })
 }
 
@@ -716,6 +671,7 @@ export function attachOutputDebounce(session: PtySession): void {
       disposed = true
       reset()
       subscription.dispose()
+      disposePtyWork(pty)
     },
   }
 
