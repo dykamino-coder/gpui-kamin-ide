@@ -1,15 +1,21 @@
-// Packs @kamin/bridge-submissions and @kamin/bridge-client as a program outside
-// this repository gets them, and proves the packed client on its own: a clean
-// project in a temporary folder installs only the two tarballs (offline),
-// type-checks the headless example against the public entry, compiles it, and
-// fails to type-check an import of an internal name.
+// Packs @kamin/bridge-client as a program outside this repository gets it: the
+// GitHub Release asset kaminide-bridge-client-<version>.tgz, one tarball with
+// its only dependency @kamin/bridge-submissions bundled inside (both names are
+// private and never published to a registry). Then proves that tarball on its
+// own: a clean project in a temporary folder installs only that file
+// (offline), type-checks the headless example against the public entry,
+// compiles it, runs the ./http and ./transcript probes, bundles the browser
+// example for the browser, and fails to type-check an import of an internal
+// name.
 //
-//   node scripts/pack.mjs [out dir]
+//   node scripts/pack.mjs [--version <semver>] [--out <dir> | <dir>]
 //
-// The last stdout line is JSON: { consumer, runner, tarballs }. Run it with
-// HOME/USERPROFILE set to a folder of your own: npm writes its cache there.
+// <version> defaults to the Bridge server version of this checkout (the
+// release's other embedding packages carry the same one). The last stdout line
+// is JSON: { consumer, runner, tarball }. Run it with HOME/USERPROFILE set to a
+// folder of your own: npm writes its cache there.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,7 +25,21 @@ const client = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const packages = path.dirname(client)
 const submissions = path.join(packages, 'submission-contract')
 const bridge = path.dirname(packages)
-const out = path.resolve(process.argv[2] ?? mkdtempSync(path.join(os.tmpdir(), 'bridge-client-packed-')))
+
+const option = (name) => {
+  const index = process.argv.indexOf(name)
+  if (index < 0) return undefined
+  const value = process.argv[index + 1]
+  if (!value || value.startsWith('--')) throw new Error(`${name} needs a value`)
+  return value
+}
+const positional = process.argv.slice(2).find((arg, i, all) => !arg.startsWith('--') && !all[i - 1]?.startsWith('--'))
+const out = path.resolve(option('--out') ?? positional ?? mkdtempSync(path.join(os.tmpdir(), 'bridge-client-packed-')))
+const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
+const serverVersion = readJson(path.join(bridge, 'server', 'package.json')).version
+const version = option('--version') ?? serverVersion
+if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version)) throw new Error('--version must be semver')
+const asset = `kaminide-bridge-client-${version}.tgz`
 
 function tool(file) {
   for (const app of ['extension', 'server']) {
@@ -46,21 +66,43 @@ for (const dir of [submissions, client]) {
   run([tsc, '-p', 'tsconfig.build.json'], dir)
 }
 
-// 2. The tarballs: only dist/ (and the README); no host or Node module.
+// 2. The release tarball, staged: the client's dist/ and README with
+//    @kamin/bridge-submissions (its dist/ and manifest) bundled under
+//    node_modules, so `npm install <file>` needs no registry. Both manifests
+//    keep `private: true`, which blocks an accidental registry publish.
+const stage = path.join(out, 'stage')
+rmSync(stage, { recursive: true, force: true })
+const bundled = path.join(stage, 'node_modules', '@kamin', 'bridge-submissions')
+cpSync(path.join(client, 'dist'), path.join(stage, 'dist'), { recursive: true })
+cpSync(path.join(client, 'README.md'), path.join(stage, 'README.md'))
+cpSync(path.join(submissions, 'dist'), path.join(bundled, 'dist'), { recursive: true })
+const submissionsManifest = readJson(path.join(submissions, 'package.json'))
+writeFileSync(path.join(bundled, 'package.json'), JSON.stringify(submissionsManifest, null, 2) + '\n')
+writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
+  ...readJson(path.join(client, 'package.json')),
+  version,
+  dependencies: { '@kamin/bridge-submissions': submissionsManifest.version },
+  bundleDependencies: ['@kamin/bridge-submissions'],
+  bridge: { server: serverVersion },
+}, null, 2) + '\n')
 const tarballs = path.join(out, 'tarballs')
+rmSync(tarballs, { recursive: true, force: true })
 mkdirSync(tarballs, { recursive: true })
-const packed = [submissions, client].map((dir) => JSON.parse(npm(['pack', '--json', '--pack-destination', tarballs], dir))[0])
-for (const { name, files } of packed) {
-  const leaked = files.map((f) => f.path).filter((f) => !/^(dist\/.*\.(js|d\.ts)|package\.json|README\.md)$/.test(f) || /^dist\/(host|node)\b/.test(f))
-  if (leaked.length) throw new Error(`${name} packs files outside its public dist: ${leaked.join(', ')}`)
-}
+const [packed] = JSON.parse(npm(['pack', '--json', '--pack-destination', tarballs], stage))
+const leaked = packed.files.map((f) => f.path).filter((f) =>
+  !/^(dist\/.*\.(js|d\.ts)|package\.json|README\.md|node_modules\/@kamin\/bridge-submissions\/(dist\/.*\.(js|d\.ts)|package\.json))$/.test(f) ||
+  /^dist\/(host|node)\b/.test(f))
+if (leaked.length) throw new Error(`The client tarball packs files outside its public dist: ${leaked.join(', ')}`)
+if (!packed.bundled?.includes('@kamin/bridge-submissions')) throw new Error('@kamin/bridge-submissions is not bundled in the client tarball')
+const tarball = path.join(tarballs, asset)
+renameSync(path.join(tarballs, packed.filename), tarball)
 
-// 3. A clean project with nothing but the two tarballs.
+// 3. A clean project with nothing but the release tarball.
 const consumer = path.join(out, 'consumer')
 rmSync(consumer, { recursive: true, force: true })
 mkdirSync(path.join(consumer, 'src'), { recursive: true })
 writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'packed-consumer', private: true, type: 'module' }, null, 2))
-npm(['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', ...readdirSync(tarballs).map((f) => path.join(tarballs, f))], consumer)
+npm(['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumer)
 for (const file of ['headless.ts', 'run-headless.ts']) cpSync(path.join(client, 'examples', file), path.join(consumer, 'src', file))
 // The ./http entry resolves by its export map, types and runtime both.
 writeFileSync(
@@ -71,6 +113,16 @@ const unset: DeletionResult = await deleteConversationOnServer({}, 'c')
 if (target !== 'http://127.0.0.1:9/health' || unset.ok) throw new Error('http entry')
 `,
 )
+// So does ./transcript, the wire model @kamin/bridge-contracts re-exports.
+writeFileSync(
+  path.join(consumer, 'src', 'transcript-probe.ts'),
+  `import { appendStreamingText, type JsonlEntry } from '@kamin/bridge-client/transcript'
+const entry = { __streaming: true, message: { id: 'm', content: [{ type: 'text', text: 'a' }] } }
+const grown = appendStreamingText(entry, { msgId: 'm', blockIdx: 0, appendText: 'b', kind: 'text' })
+const record: Pick<JsonlEntry, 'type'> = { type: 'assistant' }
+if (!grown || entry.message.content[0]!.text !== 'ab' || record.type !== 'assistant') throw new Error('transcript entry')
+`,
+)
 const compilerOptions = {
   target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM'], types: [],
   strict: true, outDir: 'dist', rootDir: 'src',
@@ -78,8 +130,20 @@ const compilerOptions = {
 writeFileSync(path.join(consumer, 'tsconfig.json'), JSON.stringify({ compilerOptions, include: ['src'] }, null, 2))
 run([tsc, '-p', '.'], consumer)
 run([path.join('dist', 'http-probe.js')], consumer)
+run([path.join('dist', 'transcript-probe.js')], consumer)
 
-// 4. The public entry has no internal names.
+// 4. The browser example bundles for the browser from the installed package alone.
+const browser = path.join(out, 'browser')
+rmSync(browser, { recursive: true, force: true })
+mkdirSync(browser)
+cpSync(path.join(client, 'examples', 'browser.ts'), path.join(browser, 'browser.ts'))
+const { build } = createRequire(tool('esbuild/package.json'))('esbuild')
+await build({
+  entryPoints: [path.join(browser, 'browser.ts')], bundle: true, format: 'esm', platform: 'browser',
+  nodePaths: [path.join(consumer, 'node_modules')], outfile: path.join(browser, 'browser.js'), logLevel: 'silent',
+})
+
+// 5. The public entry has no internal names.
 const probe = path.join(out, 'probe')
 rmSync(probe, { recursive: true, force: true })
 mkdirSync(probe)
@@ -90,4 +154,4 @@ cpSync(path.join(consumer, 'node_modules'), path.join(probe, 'node_modules'), { 
 const internal = spawnSync(process.execPath, [tsc, '-p', '.'], { cwd: probe, env, encoding: 'utf8' })
 if (internal.status === 0 || !/SessionCore/.test(internal.stdout)) throw new Error('The packed public entry exports an internal name: ' + internal.stdout)
 
-console.log(JSON.stringify({ consumer, runner: path.join(consumer, 'dist', 'run-headless.js'), tarballs: readdirSync(tarballs) }))
+console.log(JSON.stringify({ consumer, runner: path.join(consumer, 'dist', 'run-headless.js'), tarball }))

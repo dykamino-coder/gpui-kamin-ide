@@ -1,4 +1,4 @@
-import { endProcessTreeSync } from '../../server/src/shared/process-tree.js'
+import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

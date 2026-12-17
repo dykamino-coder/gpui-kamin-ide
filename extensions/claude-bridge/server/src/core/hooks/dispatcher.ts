@@ -7,7 +7,7 @@
 //   http   → forward as-is to user's URL (rare; usually pre-resolved)
 
 import { spawn } from 'node:child_process'
-import { collectHookResult } from '../../shared/hook-process'
+import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
 import { getHook } from './registry'
@@ -23,7 +23,7 @@ const { clearTimeout, setTimeout } = registeredTimers('core.hooks.dispatcher')
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000.
 // Long-running hooks (formatters, test runners) need this room.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
-export { HOOK_OUTPUT_DRAIN_MS } from '../../shared/hook-process'
+export { HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
 interface PendingHookExec {
   ws: WS
   sessionId: string
@@ -31,10 +31,10 @@ interface PendingHookExec {
   startedAt: number
 }
 const pendingLocalExecs: Map<string, PendingHookExec> = new Map()
-/** How long a local hook waits for a dropped client to reattach before it is
- * given up. The client retries after 1 s and then 2 s, so this covers its
- * first two attempts without holding a turn for long. */
-export const LOCAL_HOOK_REATTACH_WAIT_MS = 5000
+/** How long (capped by the hook's timeout) a local hook waits for its client
+ * host: a full reconnect and resume, so a hook that comes first only by
+ * ordering (resume, wake, server replacement) still runs once on the client. */
+export const LOCAL_HOOK_CLIENT_WAIT_MS = 60_000
 const REATTACH_POLL_MS = 100
 
 /** The client socket of a session: a fixed socket, or a reader of the current
@@ -55,11 +55,11 @@ function openClientWs(source: ClientWsSource): WS | null {
   return ws?.readyState === 1 ? ws : null
 }
 
-async function waitForReattach(sessionId: string, source: ClientWsSource): Promise<WS | null> {
+async function waitForReattach(sessionId: string, source: ClientWsSource, limitMs: number): Promise<WS | null> {
   if (typeof source !== 'function' || reattachGivenUp.has(sessionId)) return null
   // The wait ends before the hook is sent, never after: a command that was
   // sent may already have had its side effect and is not sent again.
-  const deadline = Date.now() + LOCAL_HOOK_REATTACH_WAIT_MS
+  const deadline = Date.now() + Math.min(LOCAL_HOOK_CLIENT_WAIT_MS, limitMs)
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, REATTACH_POLL_MS))
     const ws = openClientWs(source)
@@ -99,7 +99,7 @@ export async function dispatchHook(
       result = { stdout: '', stderr: reg.blockedReason, exitCode: 2, outcome: 'error', durationMs: 0 }
     } else if (reg.effectiveHost === 'local') {
       // An open socket is used at once, in the same tick as before.
-      const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource))
+      const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource, timeoutMs))
       if (ws) {
         absentClientReported.delete(sessionId)
         reattachGivenUp.delete(sessionId)

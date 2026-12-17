@@ -1,3 +1,5 @@
+// The client library's durable task journal (@kamin/bridge-client/node), across real processes.
+// It stays in the extension: the cross-process case bundles the journal with this application's esbuild.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
@@ -5,8 +7,8 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { EXECUTOR_LIMITS, McpExecutorJournal } from './mcp-executor-journal'
-import { McpTaskExecutor } from '@kamin/bridge-client/host'
+import { McpExecutorJournal } from '@kamin/bridge-client/node'
+import { EXECUTOR_LIMITS, McpTaskExecutor } from '@kamin/bridge-client/host'
 import type { McpOutcome } from '@kamin/bridge-client/host'
 
 let directory: string
@@ -27,7 +29,7 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
 it('allows exactly one independent process to execute the same receipt key', async () => {
   const fixture = path.join(directory, 'journal.mjs')
   const effect = path.join(directory, 'effect.txt')
-  await build({ entryPoints: [fileURLToPath(new URL('./mcp-executor-journal.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', outfile: fixture })
+  await build({ entryPoints: [fileURLToPath(new URL('../../../../packages/client/node.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', outfile: fixture })
   const source = `
     import { McpExecutorJournal } from ${JSON.stringify(pathToFileURL(fixture).href)};
     import { appendFile } from 'node:fs/promises';

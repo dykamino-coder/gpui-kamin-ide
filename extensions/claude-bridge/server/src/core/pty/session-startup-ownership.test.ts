@@ -41,6 +41,10 @@ vi.mock('./effort-selection', () => ({
   forgetEffortSelection: vi.fn(),
   rememberEffortSelection: h.rememberEffort,
 }))
+vi.mock('./antigravity-catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./antigravity-catalog')>()),
+  loadAntigravityModels: vi.fn(async () => ['first-pick', 'second-pick', 'last-pick'].map((id) => ({ id, name: id }))),
+}))
 vi.mock('../server/ws', () => ({ registerWsRoute: vi.fn() }))
 vi.mock('../auth/tokens', () => ({ resolveToken: h.resolve }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))

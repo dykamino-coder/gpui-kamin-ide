@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { collectHookResult } from '../../shared/hook-process'
+import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, expect, it, vi } from 'vitest'

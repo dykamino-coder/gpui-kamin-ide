@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
-import { runForegroundCommand } from './shell-foreground'
+import { runForegroundCommand } from '@kamin/bridge-host/main/mcp/tools/shell-foreground'
 import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
 
 // A tree kill is slow on Windows: `taskkill /T` took 2.1-2.5 s for a Git Bash

@@ -4,7 +4,7 @@
 // so the renderer-facing method table routes calls into the child, plus a
 // `ready` promise the boot sequence waits on.
 import { type ChildProcess, fork } from "node:child_process"
-import { endProcessTree } from "../../../extensions/claude-bridge/server/src/shared/process-tree.js"
+import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { EnvCollectionSnapshot, HostFs, IndexedFileRef, WatchEvent } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"

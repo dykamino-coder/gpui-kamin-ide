@@ -45,7 +45,7 @@ mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-interrupt-'))
 const tasks = await import('./mcp-tasks')
 const calls = await import('./session-mcp-call')
 const foreground = await import('./mcp-foreground-calls')
-const executor = new URL('../../../../extension/src/main/mcp/tools/shell-foreground.ts', import.meta.url).href
+const executor = new URL('../../../../packages/host/main/mcp/tools/shell-foreground.ts', import.meta.url).href
 const { runForegroundCommand } = (await import(/* @vite-ignore */ executor)) as {
   runForegroundCommand: RunForeground
 }

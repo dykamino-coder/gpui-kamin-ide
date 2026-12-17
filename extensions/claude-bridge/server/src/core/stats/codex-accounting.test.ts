@@ -177,7 +177,7 @@ describe('codex in Bridge accounting', () => {
     )
     const users = (await json('/api/dashboard/users')) as Array<any>
     const alice = users.find((u) => u.userName === user)
-    const rate = (await import('../../shared/openai-pricing')).openAiRateFor('gpt-5.5')!
+    const rate = (await import('@kamin/bridge-contracts/openai-pricing')).openAiRateFor('gpt-5.5')!
     // gpt-5.5: 200K fresh input, plus the earlier response's 1000 in / 3000 cached / 200 out.
     const expected = 0.2 * rate.input + (1000 * rate.input + 3000 * rate.cachedInput! + 200 * rate.output) / 1_000_000
     expect(alice.apiEquivalent.codex.apiEquivalentUsd).toBeCloseTo(expected, 9)

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
+import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 
 // Oracle = the raw jsonl_accounting_events SQL the endpoints ran before the
 // rollup. Every rollup-derived number must match it on a synthetic corpus.
