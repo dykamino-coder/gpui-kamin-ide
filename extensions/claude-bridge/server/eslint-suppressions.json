@@ -402,7 +402,7 @@
   },
   "src/core/pty/jsonl-watcher.ts": {
     "no-empty": {
-      "count": 5
+      "count": 4
     }
   },
   "src/core/pty/launch-phase.test.ts": {
@@ -659,7 +659,7 @@
   },
   "src/core/pty/subagent-jsonl-watcher.ts": {
     "no-empty": {
-      "count": 3
+      "count": 1
     }
   },
   "src/core/pty/subagent-transcript-path.test.ts": {
@@ -675,6 +675,16 @@
   "src/core/pty/terminal-command-receipts.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
+    }
+  },
+  "src/core/pty/terminal-screen-rows.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/core/pty/testing/frame-socket.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
     }
   },
   "src/core/pty/usage-publisher.ts": {
