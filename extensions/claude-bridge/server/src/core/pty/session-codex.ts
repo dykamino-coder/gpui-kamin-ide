@@ -1,4 +1,4 @@
-import { showCodexStatus } from './codex-local-status'
+import { interruptCodexInput, showCodexStatus } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
@@ -1288,10 +1288,11 @@ export class CodexSessionBinding {
 
   /** Ctrl+C, or Escape typed in the console (as a CLI console stops its turn). */
   input(data: string): boolean {
-    if (!data.includes('\x03') && data !== '\x1b') return false
-    void this.agent.interrupt().catch(() => undefined)
-    this.activity(false)
-    return true
+    return interruptCodexInput(
+      data,
+      () => this.agent.interrupt(),
+      () => this.activity(false),
+    )
   }
 
   /** Receipts carry `userText`: the client's identity of this submission. */

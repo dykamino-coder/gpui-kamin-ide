@@ -1,3 +1,4 @@
+import { settledIds, settle } from './submission-memory'
 import { isLiveDeliveryOutcome } from './submission-notices'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
@@ -64,18 +65,6 @@ export const submissions = signal(new Map<string, Submission[]>())
 // final are remembered apart, well beyond the server's own replay window
 // (256 receipts per session), so a late or replayed receipt cannot revive them.
 const DISPLAY = 256
-const SETTLED = 4096
-const settledIds = new Map<string, Set<string>>()
-function settle(tabId: string, evicted: Submission[]): void {
-  let ids = settledIds.get(tabId)
-  for (const item of evicted) {
-    if (!isFinal(item)) continue
-    if (!ids) settledIds.set(tabId, (ids = new Set()))
-    ids.add(item.id)
-    if (ids.size > SETTLED) ids.delete(ids.values().next().value!)
-  }
-}
-
 // Retain the free prompt that this view temporarily hid for optimistic sends.
 // A local answer can restore it only if no CLI activity or pending send intervened.
 const optimisticPrompts = new Map<string, { tabId: string; ready: boolean; activity: unknown }>()

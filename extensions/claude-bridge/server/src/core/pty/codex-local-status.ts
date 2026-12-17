@@ -7,3 +7,10 @@ export function showCodexStatus(
   const status = `ChatGPT status · account: ${auth} · model: ${agent.model ?? 'default'} · next-turn effort: ${agent.reasoningEffort ?? 'engine default'}`
   reply(status)
 }
+
+export function interruptCodexInput(data: string, interrupt: () => Promise<unknown>, idle: () => void): boolean {
+  if (!data.includes('\x03') && data !== '\x1b') return false
+  void interrupt().catch(() => undefined)
+  idle()
+  return true
+}

@@ -1,3 +1,4 @@
+import { cleanupModPaths } from './cli-mod-cleanup'
 // Per-process private UDS transport. A claimed prompt is never silently replayed.
 import http from 'node:http'
 import fs from 'node:fs'
@@ -399,32 +400,7 @@ export class CliModTransport {
     }
     this.server.close()
     this.server.closeAllConnections()
-    // Only paths created by this instance; never recursively remove a session directory.
-    try {
-      fs.unlinkSync(this.socketPath)
-    } catch {
-      /* already closed */
-    }
-    for (const file of this.created.splice(0)) {
-      try {
-        fs.unlinkSync(file)
-      } catch {
-        /* already removed */
-      }
-    }
-    const root = path.join(this.directory, 'plugin')
-    for (const dir of [path.join(root, 'hooks'), path.join(root, '.claude-plugin'), root]) {
-      try {
-        fs.rmdirSync(dir)
-      } catch {
-        /* not created */
-      }
-    }
-    try {
-      fs.rmdirSync(this.directory)
-    } catch {
-      /* listen failed or still closing */
-    }
+    cleanupModPaths(this.directory, this.socketPath, this.created)
   }
 }
 
