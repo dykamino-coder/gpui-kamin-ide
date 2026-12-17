@@ -1,7 +1,7 @@
 import { AgentHistoryIndex } from './agent-history-index'
 import type { ChildAgentIndex } from './child-agent-index'
 import { isPromptEntry, isVisibleEntry, type SegmentBoundary, type SegmentIndex } from './segment-index'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export type { SegmentIndex } from './segment-index'
 

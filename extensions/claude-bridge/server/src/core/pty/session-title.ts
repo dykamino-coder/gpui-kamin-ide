@@ -8,7 +8,7 @@
 //   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
 
 import type { PtySession } from '../types/pty'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { isMainChatUserEntry, userText } from '../../shared/transcript-roles'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'

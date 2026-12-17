@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { isMainChatUserEntry, isPeerEnvelope, isPeerMessage, PEER_PREFIX } from './transcript-roles'
 import { deriveTitleFromEntries } from '../core/pty/session-rename'
-import type { JsonlEntry } from './jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { extractTranscriptTitle, acceptSessionTitle, carrySessionTitle } from '../core/pty/session-title'
 import type { PtySession } from '../core/types/pty'
 

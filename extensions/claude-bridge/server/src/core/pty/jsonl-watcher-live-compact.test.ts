@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, statSync, rmSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
-import type { JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 /** A live `/compact` appends a compact_boundary to the SAME transcript file, so
  *  it rides the tail reader — not switchToFile (a new file, which re-runs the

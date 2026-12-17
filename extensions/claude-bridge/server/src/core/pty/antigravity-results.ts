@@ -1,5 +1,5 @@
 import { createdChild } from './antigravity-child'
-import type { ContentBlock, ToolResultBlock } from '../../shared/jsonl-types'
+import type { ContentBlock, ToolResultBlock } from '@kamin/bridge-contracts/jsonl-types'
 
 /** Pending result at step `after`, position `k`, with extra cards in `also`. */
 export type PendingCall = {

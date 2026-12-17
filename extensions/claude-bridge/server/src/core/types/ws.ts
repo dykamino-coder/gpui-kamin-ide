@@ -5,8 +5,8 @@
 import type { ToolDefinition } from './pty'
 import type { HistoryRequest } from './history'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
-import type { WsMsgSessionCreate } from './session-create-message'
-export type { WsMsgSessionCreate } from './session-create-message'
+import type { SessionCreateMessage as WsMsgSessionCreate } from '@kamin/bridge-contracts/session-create-message'
+export type { WsMsgSessionCreate }
 // -- Client host → Server --
 
 export interface WsMsgSessionInput {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
 import { TranscriptTail } from './jsonl-tail'
-import type { JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 const rec = (value: unknown): string => `${JSON.stringify(value)}\n`
 const user = (uuid: string, text = 'synthetic'): string =>

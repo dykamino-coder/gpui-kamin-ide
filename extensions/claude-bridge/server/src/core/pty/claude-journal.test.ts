@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 
-import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { commitSwitch, discardSeeded, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
 import { activeSegment, resetManifestCacheForTests, saveManifest } from '../conversation/manifest'
 import { noteRetiring, resetConversationSyncForTests, syncConversation } from './conversation-sync'
