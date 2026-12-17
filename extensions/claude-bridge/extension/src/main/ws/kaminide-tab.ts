@@ -15,7 +15,7 @@ import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
 import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell'
 import { showOwnedNotice, tabConditionOwner } from '@kamin/bridge-host/main/notifications/toast-window'
-import { refreshComponents } from '../sync/sync-client'
+import { refreshComponents } from '@kamin/bridge-host/main/sync/sync-client'
 import { resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
 import { ClientCommands } from './client-commands'
 import { hostTools } from './host-tools'
@@ -38,14 +38,14 @@ const GENERATION = Number.isSafeInteger(parsedGeneration) && parsedGeneration >=
 async function runHook(msg: any, cwd: string | undefined, tabId: string): Promise<HookResult> {
   let verifiedPluginRoot: string | undefined
   if (msg.codexToolHook) {
-    const { verifyCodexToolHook } = await import('../hooks/verify-codex-tool-hook')
+    const { verifyCodexToolHook } = await import('@kamin/bridge-host/main/hooks/verify-codex-tool-hook')
     verifiedPluginRoot = await verifyCodexToolHook(msg, msg.codexToolHook, cwd)
     msg = { ...msg, cwd, payload: { ...msg.payload, cwd }, env: { CLAUDE_BRIDGE_HOOK: '1' } }
   }
-  const { handleMonitorTriggerCommand } = await import('../plugin-monitors')
+  const { handleMonitorTriggerCommand } = await import('@kamin/bridge-host/main/plugin-monitors')
   if (await handleMonitorTriggerCommand(tabId, String(msg.command ?? ''), msg.payload ?? {}, msg.pluginId))
     return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
-  const { executeHook } = await import('../hooks/executor')
+  const { executeHook } = await import('@kamin/bridge-host/main/hooks/executor')
   return (await executeHook(msg, cwd, { verifiedPluginRoot })) as HookResult
 }
 
@@ -75,7 +75,7 @@ export const kaminTabPorts: SessionTabPorts<WebSocket, Skills> = {
   workingDirectory: (cwd) => resolveWorkingDirectory(cwd),
   commands: (tabId, publish, ask) => new ClientCommands(tabId, publish, ask),
   shells: {
-    prewarm: () => import('../mcp/tools/shell-prewarm').then((m) => m.prewarmShellTools()),
+    prewarm: () => import('@kamin/bridge-host/main/mcp/tools/shell-prewarm').then((m) => m.prewarmShellTools()),
     snapshot: backgroundShellSnapshot,
     stop: (tabId, owner, id) => void stopBackgroundShellForOwner(tabId, owner, id),
     disposeAll: disposeBackgroundShells,

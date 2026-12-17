@@ -1,8 +1,8 @@
-import { registerContentHandlers } from './plugins/handlers-content'
-import { registerOptionsHandlers } from './plugins/handlers-options'
-import { registerBrowseHandlers } from './plugins/handlers-browse'
-import { registerInstallHandlers } from './plugins/handlers-install'
-import { registerSourceHandlers } from './plugins/handlers-source'
+import { registerContentHandlers } from '@kamin/bridge-host/main/ipc/plugins/handlers-content'
+import { registerOptionsHandlers } from '@kamin/bridge-host/main/ipc/plugins/handlers-options'
+import { registerBrowseHandlers } from '@kamin/bridge-host/main/ipc/plugins/handlers-browse'
+import { registerInstallHandlers } from '@kamin/bridge-host/main/ipc/plugins/handlers-install'
+import { registerSourceHandlers } from '@kamin/bridge-host/main/ipc/plugins/handlers-source'
 import { invalidateSkillsCache } from './skills-agents'
 
 /** Context passed to registerPluginsIPC — provides side-effect entry points

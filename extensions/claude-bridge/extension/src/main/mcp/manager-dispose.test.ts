@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
-import type { TransportContext } from './transports/context'
+import type { TransportContext } from '@kamin/bridge-host/main/mcp/transports/context'
 import { executeTool, setExternalMcpManager } from './executor'
 import { McpServerManager } from './manager'
 
@@ -14,19 +14,19 @@ vi.mock('@kamin/bridge-host/main/mcp/state-persistence', () => ({
   saveToolSchemaCache: vi.fn(),
 }))
 vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({ migrateLegacyStore: () => 0 }))
-vi.mock('./discovery', () => ({
+vi.mock('@kamin/bridge-host/main/mcp/discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
   discoverFromClaudeJsonAsync: vi.fn(async () => []),
   discoverProjectConfigs: vi.fn(async () => []),
   resolveEnvVars: (value: unknown) => value,
 }))
-vi.mock('./transports/stdio', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./transports/stdio')>(),
+vi.mock('@kamin/bridge-host/main/mcp/transports/stdio', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@kamin/bridge-host/main/mcp/transports/stdio')>(),
   connectStdio: vi.fn(),
 }))
 
-import { discoverFromClaudeJsonAsync } from './discovery'
-import { connectStdio } from './transports/stdio'
+import { discoverFromClaudeJsonAsync } from '@kamin/bridge-host/main/mcp/discovery'
+import { connectStdio } from '@kamin/bridge-host/main/mcp/transports/stdio'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -178,7 +178,7 @@ it.each([false, true])('ignores a late handshake failure after disconnect (re-en
 })
 
 it('tests the live peer without replacing it, even when the peer rejects a ping', async () => {
-  const transport = await vi.importActual<typeof import('./transports/stdio')>('./transports/stdio')
+  const transport = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/transports/stdio')>('@kamin/bridge-host/main/mcp/transports/stdio')
   vi.mocked(connectStdio).mockImplementation(transport.connectStdio)
   const script = `
     let pings = 0
@@ -214,7 +214,7 @@ it('tests the live peer without replacing it, even when the peer rejects a ping'
 })
 
 it('reports the missing dependency from a real stdio process after an unchanged rescan', async () => {
-  const transport = await vi.importActual<typeof import('./transports/stdio')>('./transports/stdio')
+  const transport = await vi.importActual<typeof import('@kamin/bridge-host/main/mcp/transports/stdio')>('@kamin/bridge-host/main/mcp/transports/stdio')
   vi.mocked(connectStdio).mockImplementation(transport.connectStdio)
   const fixture = { ...config, autoDiscovered: true, workingDirectory: os.tmpdir(),
     command: process.execPath, args: ['-e', "require('missing-synthetic-bridge-dependency')"] }

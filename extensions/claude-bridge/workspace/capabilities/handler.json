@@ -24,7 +24,7 @@
   {"id":"handler:pushNotification","status":"supported-in-browser-host","provider":"shared-host","requires":["finished-toast-route"],"sources":{"extension/src/main/mcp/tools/notifications.ts":1}},
   {"id":"handler:readBackgroundOutput","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/tools/shell.ts":1}},
   {"id":"handler:readFile","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/tools/file-system.ts":1}},
-  {"id":"handler:readImage","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/tools/read-image.ts":1}},
+  {"id":"handler:readImage","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/read-image.ts":1}},
   {"id":"handler:runForegroundCommand","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/tools/shell-foreground.ts":1}},
   {"id":"handler:showWidget","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/tools/widget.ts":1}},
   {"id":"handler:todoList","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/tools/notifications.ts":1}},

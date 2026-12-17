@@ -16,7 +16,7 @@ vi.mock('@kamin/bridge-host/process-tree', () => ({ endProcessTree }))
 
 vi.mock('@kamin/bridge-host/main/mcp/tools/windows-job-runner', () => ({ windowsJobRunner: () => null }))
 
-const { executeHook } = await import('./hooks/executor')
+const { executeHook } = await import('@kamin/bridge-host/main/hooks/executor')
 const { runForegroundCommand } = await import('./mcp/tools/shell-foreground')
 
 afterEach(() => endProcessTree.mockClear())

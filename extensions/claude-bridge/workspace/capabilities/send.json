@@ -29,7 +29,7 @@
   {"id":"send:jsonl:subagent-select","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"send:layout:set","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/config.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"send:mcp-deny","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1}},
-  {"id":"send:mcp-elicitation-response:*","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/server-elicitation.ts":1,"webview/src/bridge-shim.ts":2}},
+  {"id":"send:mcp-elicitation-response:*","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/server-elicitation.ts":1,"webview/src/bridge-shim.ts":2}},
   {"id":"send:mcp-respond","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1}},
   {"id":"send:notifications:set","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/config.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"send:open-folder","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE host feature, not Bridge","evidence":"extension/src/core-ipc.ts","sources":{"extension/src/core-ipc.ts":1,"webview/src/lib/bridge-channels.ts":1}},

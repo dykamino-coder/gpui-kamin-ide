@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { clearFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { readFile } from './file-system'
-import { lineWindow } from './read-range'
+import { lineWindow } from '@kamin/bridge-host/main/mcp/tools/read-range'
 
 it('seeks forward and backward across uneven UTF-16 lines and the final LF', () => {
   const rows = Array.from({ length: 4400 }, (_, i) => i % 7 ? '漢😀 ' + i + '\r' : '')

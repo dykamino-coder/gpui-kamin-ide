@@ -7,7 +7,7 @@
 // files/editor/terminal/themes are all KaminIDE-native.
 // See docs/BRIDGE_VSIX_INTEGRATION.md.
 import * as vscode from "vscode"
-import { disposeShellTools } from "./main/mcp/tools/shell-prewarm"
+import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
 import { loadWebviewHtml, PAGES_DIR } from "./webview-html"

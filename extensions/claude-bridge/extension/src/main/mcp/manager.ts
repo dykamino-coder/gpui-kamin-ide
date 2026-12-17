@@ -6,8 +6,8 @@
 // Auto-discovery (plugins / ~/.claude.json / project .mcp.json) lives in ./discovery.ts.
 // Test-log ring buffer helpers live in ./test-log.ts.
 
-import { contentCatalog, exposedToolName, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
-export type { ExternalContentCatalog } from './content-catalog'
+import { contentCatalog, exposedToolName, publishedPrompt, publishedResource, type ExternalContentCatalog } from '@kamin/bridge-host/main/mcp/content-catalog'
+export type { ExternalContentCatalog } from '@kamin/bridge-host/main/mcp/content-catalog'
 
 import { randomUUID } from 'crypto'
 import path from 'path'
@@ -33,26 +33,26 @@ import {
   type OAuthServerMetadata,
 } from '@kamin/bridge-host/main/mcp/oauth-flow'
 import { loadTokens, deleteTokens, migrateLegacyStore, type StoredTokens } from '@kamin/bridge-host/main/mcp/oauth-store'
-import * as oauthBridge from './oauth-bridge'
-import { teardownServer, dispatchRpcRequest } from './connection-lifecycle'
-import { handleServerMessage as handleServerMessageImpl, type MessageHandlerCtx } from './server-message-handlers'
+import * as oauthBridge from '@kamin/bridge-host/main/mcp/oauth-bridge'
+import { teardownServer, dispatchRpcRequest } from '@kamin/bridge-host/main/mcp/connection-lifecycle'
+import { handleServerMessage as handleServerMessageImpl, type MessageHandlerCtx } from '@kamin/bridge-host/main/mcp/server-message-handlers'
 import {
   discoverPluginConfigs,
   discoverProjectConfigs,
   discoverFromClaudeJsonAsync,
   resolveEnvVars,
-} from './discovery'
+} from '@kamin/bridge-host/main/mcp/discovery'
 import {
   appendLog as appendLogShared,
   clearTestLog as clearTestLogShared,
   getTestLog as getTestLogShared,
   type McpTestLogEntry,
 } from '@kamin/bridge-host/main/mcp/test-log'
-import { connectStdio, callStdioTool, stdioWorkingDirectory } from './transports/stdio'
-import { retryableHttpHandshake, connectHttp, callHttpTool } from './transports/http'
-import { connectSseLegacy, sseJsonRpcRequest } from './transports/sse-legacy'
-import { connectWs, callWsTool } from './transports/ws'
-import type { McpServerState, TransportContext } from './transports/context'
+import { connectStdio, callStdioTool, stdioWorkingDirectory } from '@kamin/bridge-host/main/mcp/transports/stdio'
+import { retryableHttpHandshake, connectHttp, callHttpTool } from '@kamin/bridge-host/main/mcp/transports/http'
+import { connectSseLegacy, sseJsonRpcRequest } from '@kamin/bridge-host/main/mcp/transports/sse-legacy'
+import { connectWs, callWsTool } from '@kamin/bridge-host/main/mcp/transports/ws'
+import type { McpServerState, TransportContext } from '@kamin/bridge-host/main/mcp/transports/context'
 import { errorResult, externalToolResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 

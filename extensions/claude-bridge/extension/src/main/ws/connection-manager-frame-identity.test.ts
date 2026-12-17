@@ -4,7 +4,7 @@ import { manager } from './connection-test-manager'
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-vi.mock('../mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
 
 it.each(['session:activity', 'streaming:entry', 'streaming:delta', 'streaming:status', 'session:model-changed'])(
   'diagnoses rejected %s identities without exposing the frame payload', type => {

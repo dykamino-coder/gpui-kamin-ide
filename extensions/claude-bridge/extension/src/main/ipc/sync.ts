@@ -1,6 +1,6 @@
 import { ipcMain } from '@kaminide/host-compat'
-import { forceSync } from '../sync/force-sync'
-import { bindHomeSync, homeSyncView, setHomeSync, type HomeSyncContext } from '../sync/home-sync-control'
+import { forceSync } from '@kamin/bridge-host/main/sync/force-sync'
+import { bindHomeSync, homeSyncView, setHomeSync, type HomeSyncContext } from '@kamin/bridge-host/main/sync/home-sync-control'
 
 export function registerSyncIPC(ctx: HomeSyncContext): void {
   bindHomeSync(ctx)

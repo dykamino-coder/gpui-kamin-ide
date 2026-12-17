@@ -24,7 +24,7 @@ vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
   sendInput = vi.fn(() => this.open)
   open = true
 } }))
-vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
 import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'

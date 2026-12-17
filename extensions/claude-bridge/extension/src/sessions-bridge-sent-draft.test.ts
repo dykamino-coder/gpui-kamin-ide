@@ -68,12 +68,12 @@ vi.mock('./main/ws/kaminide-tab', () => ({
     replayJsonlToRenderer = vi.fn()
   },
 }))
-vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 import { TabManager } from './main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
 import { registerDraftsIPC, type NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
-import { acceptSent, bindSentDrafts } from './main/sent-draft'
+import { acceptSent, bindSentDrafts } from '@kamin/bridge-host/main/sent-draft'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 let dir: string

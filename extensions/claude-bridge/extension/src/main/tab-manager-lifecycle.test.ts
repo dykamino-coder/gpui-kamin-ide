@@ -29,7 +29,7 @@ vi.mock('./ws/kaminide-tab', () => ({
     getExtendedState = () => ({ status: this.status })
   },
 }))
-vi.mock('./sync/sync-client', () => ({
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({
   syncUserData: vi.fn(async () => ({ ok: true })),
   syncProjectData: vi.fn(async () => ({ ok: true })),
   resetSyncTimers: vi.fn(),

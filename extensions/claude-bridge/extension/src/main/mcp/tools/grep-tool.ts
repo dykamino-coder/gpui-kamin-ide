@@ -224,7 +224,7 @@ async function grepFallback(o: GrepOptions, denied: ((file: string) => boolean) 
   } catch {
     return errorResult(`Path does not exist: ${o.searchPath}`)
   }
-  const { walkFallback } = await import('./grep-fallback-walk')
+  const { walkFallback } = await import('@kamin/bridge-host/main/mcp/tools/grep-fallback-walk')
   const walk = await walkFallback(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied, isFile, o.onProgress)
   return fallbackResult(walk.results, o.offset, o.headLimit, walk.timedOut, FALLBACK_TIMEOUT_MS, fallbackNotice(o.globs), o)
 }

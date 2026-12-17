@@ -17,7 +17,7 @@ import {
   readEffectivePluginManifest,
 } from '@kamin/bridge-host/main/plugin-helpers'
 import type { TabManager } from '../tab-manager'
-import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
+import { createSkillFile, deleteSkillFile, type SkillRoots } from '@kamin/bridge-host/main/ipc/skill-files'
 
 export interface SkillsAgentsContext {
   getTabManager: () => TabManager | null

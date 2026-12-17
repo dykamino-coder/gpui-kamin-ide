@@ -70,7 +70,7 @@ describe('stopping a process tree', () => {
     expect(shell).toMatch(/\bdisposeBackgroundProcess\(child\)/)
   })
 
-  it.each(['extension/src/main/hooks/executor.ts', 'server/src/core/hooks/dispatcher.ts'])(
+  it.each(['packages/host/main/hooks/executor.ts', 'server/src/core/hooks/dispatcher.ts'])(
     '%s delegates timeouts to the shared hook process group',
     (file) => {
       const caller = fs.readFileSync(path.join(repo, 'extensions/claude-bridge', file), 'utf8')
@@ -84,7 +84,7 @@ describe('stopping a process tree', () => {
 
   it.each([
     'extensions/claude-bridge/server/src/core/codex/app-server.ts',
-    'extensions/claude-bridge/extension/src/main/plugin-monitors.ts',
+    'extensions/claude-bridge/packages/host/main/plugin-monitors.ts',
     'extensions/claude-bridge/packages/host/main/mcp/tools/shell-stop.ts',
     'extensions/claude-bridge/extension/src/main/mcp/tools/shell-foreground.ts',
     'src/kamin-host/exthost-bridge/parent.ts',

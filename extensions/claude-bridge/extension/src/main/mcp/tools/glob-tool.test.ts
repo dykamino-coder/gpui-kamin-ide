@@ -9,7 +9,7 @@ vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', async (importOriginal)
 })
 import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
 import { newestPaths } from '@kamin/bridge-host/main/mcp/tools/file-order'
-import { globQuery, listGlob, ripgrepListArgs } from './glob-tool'
+import { globQuery, listGlob, ripgrepListArgs } from '@kamin/bridge-host/main/mcp/tools/glob-tool'
 import * as local from '@kamin/bridge-host/main/mcp/tools/local-search/local-glob'
 import { warmSearch } from '@kamin/bridge-host/main/mcp/tools/warm-search'
 import { globSearch } from './file-system'

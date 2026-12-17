@@ -9,7 +9,7 @@ vi.mock('vscode', () => ({
   Position: class { constructor(public line: number, public character: number) {} },
   commands: { executeCommand: providers.execute },
 }))
-vi.mock('../../plugin-lsp', () => ({ pluginLspManager: { getDiagnostics: providers.plugin, request: providers.request } }))
+vi.mock('@kamin/bridge-host/main/plugin-lsp', () => ({ pluginLspManager: { getDiagnostics: providers.plugin, request: providers.request } }))
 import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './lsp'
 
 beforeEach(() => { providers.native.mockReturnValue([]); providers.plugin.mockResolvedValue([]); providers.request.mockResolvedValue([]); providers.execute.mockResolvedValue([]) })

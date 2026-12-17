@@ -3,9 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-vi.mock('../plugin-monitors', () => ({ handleMonitorTriggerCommand: vi.fn(async () => false) }))
+vi.mock('@kamin/bridge-host/main/plugin-monitors', () => ({ handleMonitorTriggerCommand: vi.fn(async () => false) }))
 const executeHook = vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, outcome: 'success', durationMs: 3 }))
-vi.mock('../hooks/executor', () => ({ executeHook }))
+vi.mock('@kamin/bridge-host/main/hooks/executor', () => ({ executeHook }))
 import { ConnectionManager } from './kaminide-tab'
 import { closeSessionEndTransports } from '@kamin/bridge-client/host'
 

@@ -6,7 +6,7 @@ import { bashExecute, powerShellExecute } from './shell'
 import { disposeShellSnapshot } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
 import { disposeWarmShells } from '@kamin/bridge-host/main/mcp/tools/warm-shell'
 import { findPowerShellExecutable } from '@kamin/bridge-host/main/utils/command-runtime'
-import { executeHook } from '../../hooks/executor'
+import { executeHook } from '@kamin/bridge-host/main/hooks/executor'
 
 // A pre-started shell must be indistinguishable from a cold one: same folder,
 // empty stdin, no positional parameters, exit status and stderr intact.

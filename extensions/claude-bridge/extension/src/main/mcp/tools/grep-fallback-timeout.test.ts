@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fallbackResult } from './grep-tool'
-import { walkFallback } from './grep-fallback-walk'
+import { walkFallback } from '@kamin/bridge-host/main/mcp/tools/grep-fallback-walk'
 
 // The no-ripgrep fallback must tell the model when its deadline cut the walk
 // short, instead of returning a partial list or "No matches found." as if the

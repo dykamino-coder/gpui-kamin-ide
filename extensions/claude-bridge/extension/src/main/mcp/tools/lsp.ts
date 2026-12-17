@@ -8,7 +8,7 @@
 import path from 'path'
 import * as vscode from 'vscode'
 import type { McpResult, ToolContext } from '../tool-registry'
-import { pluginLspManager } from '../../plugin-lsp'
+import { pluginLspManager } from '@kamin/bridge-host/main/plugin-lsp'
 import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 
 interface LocationDto { uri: string; range: { startLine: number; startChar: number; endLine: number; endChar: number } }

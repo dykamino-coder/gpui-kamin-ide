@@ -5,7 +5,7 @@ import { MCP_TOOL_NAMES, NATIVE_REPLACED_TOOL_NAMES } from '../../../../server/s
 import { GATEWAY_PLAN_TOOLS } from '../../../../server/src/core/pty/plan-tool-definitions'
 import { getRegisteredTools } from './tool-registry'
 import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
-import { rewritePluginMcpMatchers } from '../sync/plugin-snapshot'
+import { rewritePluginMcpMatchers } from '@kamin/bridge-host/main/sync/plugin-snapshot'
 
 vi.mock('vscode', () => ({}))
 

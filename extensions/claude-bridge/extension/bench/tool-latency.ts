@@ -14,7 +14,7 @@ import { findBashExecutable, findPowerShellExecutable } from '@kamin/bridge-host
 import { listEnabledPluginBinDirs } from '@kamin/bridge-host/main/plugin-helpers'
 import { resetRipgrepPathForTests } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
 import { getOrCreateSnapshot } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
-import { prewarmShellTools } from '../src/main/mcp/tools/shell-prewarm'
+import { prewarmShellTools } from '@kamin/bridge-host/main/mcp/tools/shell-prewarm'
 
 type Row = { tool: string; op: string; runs: number; p50: number | null; p95: number | null; first: number; note?: string }
 const rows: Row[] = []

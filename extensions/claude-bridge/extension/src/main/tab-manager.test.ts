@@ -14,10 +14,10 @@ vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
   setRendererMuted = vi.fn()
   getExtendedState = () => ({ status: this.status })
 } }))
-vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
-import { resetSyncTimers, syncUserData, syncProjectData, type SyncResult } from './sync/sync-client'
+import { resetSyncTimers, syncUserData, syncProjectData, type SyncResult } from '@kamin/bridge-host/main/sync/sync-client'
 import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 const config = { cwd: '/synthetic-project' } as ConnectionConfig

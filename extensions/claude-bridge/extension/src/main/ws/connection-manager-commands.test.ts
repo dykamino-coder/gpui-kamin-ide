@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
   clear: vi.fn(),
   refresh: vi.fn(),
 }))
-vi.mock('../sync/sync-client', () => ({ refreshComponents: fixture.refresh }))
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ refreshComponents: fixture.refresh }))
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/tools/shell', () => ({

@@ -33,7 +33,7 @@ vi.mock('./main/ws/kaminide-tab', () => ({
     getEngine = () => 'claude' as const
   },
 }))
-vi.mock('./main/sync/sync-client', () => ({
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({
   syncUserData: vi.fn(),
   syncProjectData: vi.fn(),
   resetSyncTimers: vi.fn(),

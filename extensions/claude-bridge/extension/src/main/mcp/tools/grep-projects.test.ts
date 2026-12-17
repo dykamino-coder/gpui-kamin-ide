@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { grepSearch } from './grep-tool'
-import { walkFallback } from './grep-fallback-walk'
+import { walkFallback } from '@kamin/bridge-host/main/mcp/tools/grep-fallback-walk'
 
 vi.mock('@kamin/bridge-host/main/mcp/tools/local-search/local-grep', () => ({ localGrep: () => null }))
 vi.mock('@kamin/bridge-host/main/mcp/tools/ripgrep-path', () => ({ ripgrepPath: async () => null }))

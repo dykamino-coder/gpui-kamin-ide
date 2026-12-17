@@ -24,16 +24,16 @@ vi.mock('@kamin/bridge-host/main/mcp/state-persistence', () => ({
 }))
 vi.mock('@kamin/bridge-host/main/mcp/oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
 vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
-vi.mock('./discovery', () => ({
+vi.mock('@kamin/bridge-host/main/mcp/discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
   discoverFromClaudeJsonAsync: vi.fn(async () => []),
   discoverProjectConfigs: vi.fn(async () => []),
   resolveEnvVars: (value: unknown) => value,
 }))
-vi.mock('./transports/stdio', () => ({ connectStdio: vi.fn(), stdioWorkingDirectory: () => '/fixture' }))
+vi.mock('@kamin/bridge-host/main/mcp/transports/stdio', () => ({ connectStdio: vi.fn(), stdioWorkingDirectory: () => '/fixture' }))
 
-import { discoverPluginConfigs } from './discovery'
-import { connectStdio } from './transports/stdio'
+import { discoverPluginConfigs } from '@kamin/bridge-host/main/mcp/discovery'
+import { connectStdio } from '@kamin/bridge-host/main/mcp/transports/stdio'
 
 const managers: McpServerManager[] = []
 function manager() {

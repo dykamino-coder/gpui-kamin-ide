@@ -1,0 +1,49 @@
+import fs from 'node:fs'
+import { readJsonObject } from '../json-settings'
+import path from 'path'
+import { changePlugins } from './registry'
+import { ownedCache } from './cache-paths'
+import { assertCanEnablePlugins, ensureDependencyClosure, pluginDefaultEnabled } from './dependencies'
+
+export interface PluginInstall {
+  source: string
+  marketplace: string
+  name?: string
+  version?: string
+  preserveEnabled?: boolean
+  update?: { revision: string; manifest: Record<string, unknown> }
+}
+
+/** Resolve metadata once inside the registry transaction. Only a manual
+ * folder selection derives its name from the manifest or directory. */
+export function publishPlugin(input: PluginInstall) {
+  const { source, marketplace, preserveEnabled, update } = input
+  return changePlugins(async data => {
+    const folder = path.join(source, '.claude-plugin')
+    const file = path.join(folder, 'plugin.json')
+    if (!fs.existsSync(file) && fs.existsSync(path.join(folder, 'marketplace.json'))) {
+      throw new Error('This folder is a marketplace. Use "Add Marketplace" and select a plugin.')
+    }
+    const manifest = update?.manifest ?? readJsonObject(file)
+    const declared = typeof manifest.name === 'string' ? manifest.name.trim() : ''
+    const pluginName = input.name ?? (declared || path.basename(source))
+    const version = String(input.version || manifest.version ||
+      (marketplace !== 'local' && data.catalog.entry(pluginName, marketplace)?.version) || '1.0.0')
+    const key = pluginName + '@' + marketplace
+    if (update) {
+      const previous = data.plugins[key]?.[0]
+      if (!previous) return null
+      if (previous.sourceRevision === update.revision && previous.version === version &&
+          ownedCache(pluginName, marketplace, previous.installPath)) return null
+    }
+    const dependencies = await ensureDependencyClosure(data, key, manifest)
+    const activate = (preserveEnabled ? data.enabled[key] : undefined)
+      ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest)
+    if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
+    const cacheDir = await data.stage(pluginName, marketplace, version, source, update?.revision)
+    data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
+    return { data, dependencies, cacheDir, key, pluginName, version }
+  })
+}
+
+export type PluginPublication = NonNullable<Awaited<ReturnType<typeof publishPlugin>>>
