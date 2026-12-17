@@ -21,6 +21,7 @@ import path from 'path'
 import type { HistoryRequest } from '../types/history'
 import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { SubagentFiles } from './subagent-files'
+import { logSubagentScan } from './subagent-scan-log'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { replacedTranscript, transcriptStat, type TranscriptStat } from './subagent-revision'
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
@@ -204,7 +205,6 @@ export class JsonlWatcher {
   // A file switch invalidates discoveries as well as already running readers.
   private subagentGeneration = 0
   private subagentScanTimer = new ActivityGroup(() => this.scanSubagents())
-  private loggedScanSkip = false
 
   /**
    * @param sessionCreatedAt — timestamp when PTY session was created
@@ -445,10 +445,9 @@ export class JsonlWatcher {
     return this.subagentsDirOf?.() ?? path.join(this.slugDir, path.basename(this.filePath, '.jsonl'), 'subagents')
   }
 
+  /** One line per change of the scanned directory's state (subagent-scan-log.ts). */
   private logScanOnce(text: string): void {
-    if (this.loggedScanSkip) return
-    this.loggedScanSkip = true
-    console.log(`[subagent] ${text}`)
+    logSubagentScan(this.childDir() ?? `skip:${this.filePath ?? ''}`, text)
   }
 
   private activeSubagentId: string | null = null
