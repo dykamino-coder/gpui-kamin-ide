@@ -5,6 +5,8 @@
 //! загрузки (`webview_skeleton::load_error`): иконка, заголовок, подсказка и
 //! кнопка в стиле Retry; действие — перезапуск приложения.
 
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -79,6 +81,7 @@ pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElem
         .child(
             div()
                 .id("wv-restart")
+                .focus_ring("wv-restart", 4.0, rgba(p.accent_primary))
                 .relative()
                 .flex()
                 .items_center()
@@ -93,7 +96,7 @@ pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElem
                 .text_color(rgba(p.text_primary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::Term(TermEvent::RestartForWeb(true)));
                 })

@@ -3,7 +3,9 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::editor::tab_name::base_name;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_theme::Palette;
@@ -29,10 +31,11 @@ pub(crate) fn overflow(
     bar = bar.child(strip);
     if !fit_all {
         let mut btn = super::tab_overflow_chrome::button("ftabs-overflow".into(), p)
+            .focus_ring("ftabs-overflow", 4.0, rgba(p.accent_primary))
             .tooltip(crate::ui::tooltip::tooltip("More open files"))
-            .on_mouse_down(gpui::MouseButton::Left, {
+            .on_press({
                 let tx = tx.clone();
-                move |_, _, cx| {
+                move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow));
                 }
@@ -57,13 +60,14 @@ pub(crate) fn overflow(
                         i == active,
                         p,
                     )
+                    .focus_ring(&format!("ftov-{i}"), 4.0, rgba(p.accent_primary))
                     // `title={t.path}` — усечённое имя иначе не прочитать
                     .tooltip(crate::ui::tooltip::tooltip(path.clone()))
                     // `.pinIcon { font-size: 11px; opacity: .7 }`
                     .when(*pinned, |el| {
                         el.child(crate::ui::icon::codicon("\u{eba0}", 16.0).opacity(0.7))
                     })
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                    .on_press(move |_, cx| {
                         cx.stop_propagation();
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::SelectEditorTab(i)));
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow));

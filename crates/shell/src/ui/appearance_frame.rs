@@ -2,6 +2,8 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -57,6 +59,7 @@ pub(crate) fn frame(
             let tx = tx.clone();
             div()
                 .id("ap-system")
+                .focus_ring("ap-system", 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -75,7 +78,7 @@ pub(crate) fn frame(
                     "Follow the OS light/dark setting",
                 ))
                 .hover(move |s| s.bg(sys_hover).text_color(rgba(p.text_primary)))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::SetThemeChoice("system"));
                 })

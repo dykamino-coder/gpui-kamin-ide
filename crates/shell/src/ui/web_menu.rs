@@ -4,6 +4,8 @@
 //! ховер text-primary 10 % (`feedback_popover_surface`).
 
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 use gpui::px;
@@ -92,14 +94,22 @@ pub fn web_menu(
                     let tx = tx.clone();
                     let view = menu.view.clone();
                     let cmd = *cmd;
-                    row.text_color(rgba(p.text_primary))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
-                        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-                            let _ = tx.try_send(ShellEvent::WebMenuCmd(view.clone(), cmd));
-                        })
+                    row.focus_ring(
+                        &format!("web-ctx-{i}"),
+                        m::RADIUS_SM,
+                        rgba(p.accent_primary),
+                    )
+                    .text_color(rgba(p.text_primary))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover_bg))
+                    .on_press(move |_, _| {
+                        let _ = tx.try_send(ShellEvent::WebMenuCmd(view.clone(), cmd));
+                    })
+                    .into_any_element()
                 } else {
                     row.text_color(tint(rgba(p.text_primary), 0.35))
+                        .cursor(gpui::CursorStyle::OperationNotAllowed)
+                        .into_any_element()
                 });
             }
         }

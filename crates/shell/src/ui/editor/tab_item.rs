@@ -3,7 +3,9 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::editor::tab_name::base_name;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_theme::Palette;
@@ -46,6 +48,12 @@ pub(crate) fn tab_item(
                     f32::from(e.position.x),
                     f32::from(e.position.y),
                 )));
+            }
+        })
+        .on_keyboard_activate({
+            let tx = tx.clone();
+            move |_, _| {
+                let _ = tx.try_send(ShellEvent::Ed(EdEvent::SelectEditorTab(i)));
             }
         })
         // middle-click закрывает (как оригинал)
@@ -130,6 +138,11 @@ pub(crate) fn tab_item(
             is_active,
             p,
         )
+        .focus_ring(&format!("ftabx-{i}"), 4.0, rgba(p.accent_primary))
+        .when(
+            crate::ui::focus_ring::focused_id().as_deref() == Some(&format!("ftabx-{i}")),
+            |c| c.opacity(0.7),
+        )
         // `FileViewerTabs.tsx:188`: у грязного таба подсказка
         // предупреждает о потере правок
         .tooltip(crate::ui::tooltip::tooltip(if *dirty {
@@ -137,12 +150,12 @@ pub(crate) fn tab_item(
         } else {
             "Close"
         }))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseEditorTab(i)));
         });
         tab = tab.child(close);
     }
-    strip = strip.child(tab);
+    strip = strip.child(tab.focus_ring(&format!("ftab-{i}"), 8.0, rgba(p.accent_primary)));
     strip
 }

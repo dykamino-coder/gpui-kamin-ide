@@ -4,6 +4,8 @@
 //! [Ln, Col]), капы 100 файлов / 200 строк + «Show more».
 
 use crate::events::CzEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::problem_filters::{FILE_CAP_STEP, ROW_CAP};
 pub use crate::ui::problems_diag::Diag;
 use std::collections::{HashMap, HashSet};
@@ -127,6 +129,7 @@ pub fn problems_panel(
         list_el = list_el.child(
             div()
                 .id("prob-show-more")
+                .focus_ring("prob-show-more", 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -140,7 +143,7 @@ pub fn problems_panel(
                     let hb = tint(rgba(p.bg_surface), 0.55);
                     move |s| s.bg(hb).text_color(rgba(p.text_primary))
                 })
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::Cz(CzEvent::ProblemsShowMore));
                 })

@@ -3,6 +3,7 @@
 use crate::colors::{rgba, tint};
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::design_samples::COLOR_MODE;
 use crate::ui::design_samples::DEVICE_DESKTOP;
 use crate::ui::design_samples::LIGHTBULB;
@@ -10,6 +11,7 @@ use crate::ui::design_samples::{CHECK, CHEVRON_DOWN};
 use crate::ui::ds::buttons::menu_group_label;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::ds::state::DesignAction;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
@@ -50,7 +52,7 @@ pub fn sample_dropdown(
         .child(codicon(COLOR_MODE, m::FS_MD))
         .child("Theme")
         .child(codicon(CHEVRON_DOWN, m::FS_MD))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             let _ = tx_t.try_send(ShellEvent::Cz(CzEvent::DesignSample(
                 DesignAction::ToggleDropdown,
             )));
@@ -136,7 +138,7 @@ pub fn sample_dropdown(
                 item = item.hover(move |s| s.bg(hover_bg));
             }
             let ev_id = id.to_string();
-            let item = item.on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            let item = item.on_press(move |_, _| {
                 let _ = tx_i.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Pick(
                     ev_id.clone(),
                 ))));
@@ -200,6 +202,7 @@ pub fn sample_checkbox_dropdown(
         menu = menu.child(
             div()
                 .id(*label)
+                .focus_ring(label, 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -213,7 +216,7 @@ pub fn sample_checkbox_dropdown(
                 .hover(move |s| s.bg(hover_bg))
                 .child(check)
                 .child(div().flex_1().child(*label))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+                .on_press(move |_, _| {
                     let _ = tx_i.try_send(ShellEvent::Cz(CzEvent::DesignSample(
                         DesignAction::ToggleCheck(i),
                     )));

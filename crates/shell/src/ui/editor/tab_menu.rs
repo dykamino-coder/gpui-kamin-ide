@@ -3,6 +3,8 @@
 use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -43,6 +45,7 @@ pub fn editor_tab_menu(
         let hover_bg = tint(rgba(p.text_primary), 0.08);
         div()
             .id(id)
+            .focus_ring(id, 4.0, rgba(p.accent_primary))
             .flex_shrink_0()
             .flex()
             .items_center()
@@ -53,7 +56,7 @@ pub fn editor_tab_menu(
             .text_color(rgba(p.text_secondary))
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Ed(ev(i)));
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseEditorTabMenu));
@@ -113,6 +116,7 @@ pub fn editor_tab_menu(
             // Файловые действия дерева по этому path (Copy Path и т.д.)
             div()
                 .id("etm-file")
+                .focus_ring("etm-file", 4.0, rgba(p.accent_primary))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -123,10 +127,10 @@ pub fn editor_tab_menu(
                 .text_color(rgba(p.text_secondary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-                .on_mouse_down(gpui::MouseButton::Left, {
+                .on_press({
                     let tx = tx.clone();
                     let [mx, my] = frame.origin;
-                    move |_, _, cx| {
+                    move |_, cx| {
                         cx.stop_propagation();
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseEditorTabMenu));
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFileMenu(

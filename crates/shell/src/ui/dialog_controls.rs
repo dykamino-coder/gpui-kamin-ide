@@ -1,6 +1,7 @@
 //! Текст с разметкой и кнопки диалога.
 
 use crate::colors::rgba;
+use crate::ui::activate::Activate;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -119,7 +120,7 @@ pub(crate) fn dialog_button(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| on_click(w, cx))
+        .on_press(on_click)
         .child(label.into());
     // Кнопки диалога — `<button>` оригинала: таб-стопы + `:focus-visible`
     crate::ui::focus_ring::focusable(b, id, m::RADIUS_SM, rgba(p.accent_primary)).into_any_element()
@@ -149,11 +150,16 @@ pub(crate) fn dialog_button_bg(
         .when(!disabled, |b| {
             b.cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| on_click(w, cx))
+                .on_press(on_click)
         })
-        // `:disabled { opacity: .5; cursor: not-allowed }` — курсора
-        // «not-allowed» в gpui нет, остаётся гашение и отсутствие реакции
-        .when(disabled, |b| b.opacity(0.5))
+        .when(disabled, |b| {
+            b.opacity(0.5)
+                .cursor(gpui::CursorStyle::OperationNotAllowed)
+        })
         .child(label.into());
-    crate::ui::focus_ring::focusable(b, id, m::RADIUS_SM, accent).into_any_element()
+    if disabled {
+        b.into_any_element()
+    } else {
+        crate::ui::focus_ring::focusable(b, id, m::RADIUS_SM, accent).into_any_element()
+    }
 }

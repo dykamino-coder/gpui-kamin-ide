@@ -8,6 +8,8 @@
 //! ретрай идёт) и карточка ошибки с Retry.
 
 use crate::events::TermEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -114,6 +116,7 @@ pub fn error_card(
         .child(
             div()
                 .id("wv-retry")
+                .focus_ring("wv-retry", 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -129,7 +132,7 @@ pub fn error_card(
                 .text_color(rgba(p.text_primary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(retry.clone());
                 })

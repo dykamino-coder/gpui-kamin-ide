@@ -6,6 +6,7 @@ use crate::ui::icon::codicon;
 use crate::ui::layout_popover::CHECK;
 use crate::ui::layout_popover::POP_W;
 use crate::ui::panel_placeholder::{SlotIcon, slot_glyph_small};
+use crate::ui::{activate::Activate, focus_ring::FocusRing};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -121,12 +122,17 @@ pub fn toggle_row(
         row = row
             .cursor_pointer()
             .hover(move |st| st.bg(hover_bg))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation(); // поповер не закрывается на toggle
                 let _ = tx.try_send(ev.clone());
             });
     }
-    row.into_any_element()
+    if disabled {
+        row.into_any_element()
+    } else {
+        row.focus_ring(id, m::RADIUS_SM, rgba(p.accent_primary))
+            .into_any_element()
+    }
 }
 /// .menuLabel: заголовок секции (uppercase, fs-xs, muted).
 pub fn menu_label(text: &'static str, p: &Palette) -> AnyElement {
@@ -165,7 +171,7 @@ pub fn menu_item(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |st| st.bg(hover_bg))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ev.clone());
         })
@@ -173,5 +179,6 @@ pub fn menu_item(
         // `.codicon { font-size: 16px }` (skeleton.css:2), а не 12
         .child(codicon(glyph, 16.0).text_color(rgba(p.text_muted)))
         .child(label)
+        .focus_ring(id, m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }

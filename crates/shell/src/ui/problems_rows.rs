@@ -2,6 +2,8 @@
 
 use crate::events::CzEvent;
 use crate::events::EdEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -28,6 +30,7 @@ pub(crate) fn file_row(
     let uri_owned = uri.to_string();
     div()
         .id(SharedString::from(format!("prob-file-{uri}")))
+        .focus_ring(&format!("prob-file-{uri}"), 4.0, rgba(p.accent_primary))
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -42,7 +45,7 @@ pub(crate) fn file_row(
             let hb = tint(rgba(p.bg_surface), 0.6);
             move |s| s.bg(hb)
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleProblemsFile(
                 uri_owned.clone(),
@@ -124,6 +127,7 @@ pub(crate) fn diag_row(
     let origin = d.origin();
     div()
         .id(SharedString::from(format!("prob-{uri}-{idx}")))
+        .focus_ring(&format!("prob-{uri}-{idx}"), 4.0, rgba(p.accent_primary))
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -139,7 +143,7 @@ pub(crate) fn diag_row(
             let hb = tint(rgba(p.bg_surface), 0.6);
             move |s| s.bg(hb).text_color(rgba(p.text_primary))
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFileAt(
                 uri_owned.clone(),
                 line + 1,
