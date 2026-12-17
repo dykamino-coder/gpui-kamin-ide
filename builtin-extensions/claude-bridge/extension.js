@@ -51078,7 +51078,6 @@ var ReconnectSchedule = class {
 
 // ../packages/client/transport/link.ts
 var SessionLink = class {
-  // the server's submission format, stated at each session start
   constructor(factory, host, timing) {
     this.factory = factory;
     this.host = host;
@@ -51102,6 +51101,9 @@ var SessionLink = class {
   lostFrames = new LostFrames();
   degraded = new DegradedFrames();
   peerWire = 1;
+  // the server's submission format, stated at each session start
+  /** Each connect and halt starts a new attempt; an older one stops at its next step. */
+  attempts = 0;
   /** Last proof of life of the owned socket. */
   get lastHeartbeatAt() {
     return this.liveness.lastHeardAt;
@@ -51122,11 +51124,18 @@ var SessionLink = class {
   get reconnectTimer() {
     return this.retry.timer;
   }
-  /** Open a socket to `url`. The owner has torn down the previous one. */
+  /** Open a socket to `url`. The owner has torn down the previous one. The
+   *  owner's callbacks run synchronously and may stop the link (halt) or start
+   *  another attempt: after each one this attempt goes on only if it is still
+   *  the current one, so no socket opens, no session starts and no timer is
+   *  armed for an attempt the owner left. */
   connect(url) {
     this.cancelReconnect();
     this.intentional = false;
+    const attempt = ++this.attempts;
+    const current2 = () => attempt === this.attempts && !this.intentional;
     this.host.connecting();
+    if (!current2()) return;
     const route = { to: null };
     const listener = {
       open: () => route.to?.open(),
@@ -51139,8 +51148,14 @@ var SessionLink = class {
     try {
       socket = this.factory(url, listener);
     } catch (error) {
+      if (!current2()) return;
       this.host.unreachable(error);
       this.scheduleReconnect();
+      return;
+    }
+    if (!current2()) {
+      socket.release?.();
+      socket.close();
       return;
     }
     this.socket = socket;
@@ -51148,6 +51163,7 @@ var SessionLink = class {
     route.to = {
       open: () => {
         this.host.opened(socket);
+        if (this.socket !== socket || !current2()) return;
         this.liveness.start({
           socket: () => this.socket,
           send: (frame) => this.send(frame),
@@ -51176,6 +51192,7 @@ var SessionLink = class {
   /** Intentional stop: no retry, no watchdog. The socket itself is closed by teardown(). */
   halt() {
     this.intentional = true;
+    this.attempts += 1;
     this.cancelReconnect();
     this.liveness.stop();
     this.clearEstablish();
@@ -51234,6 +51251,7 @@ var SessionLink = class {
   /** Watchdog for a socket that opened but never got its session confirmed. */
   armEstablish() {
     this.clearEstablish();
+    if (this.intentional || !this.socket) return;
     this.establishTimer = setTimeout(() => {
       this.establishTimer = null;
       if (this.host.established()) return;
@@ -57568,6 +57586,9 @@ function installIncidentDiagnostics(logDir, subscribe) {
 
 // ../packages/host/shared/session-todos.ts
 init_todo_view();
+
+// ../packages/client/session/order-entries.ts
+var MAX = Number.MAX_SAFE_INTEGER;
 
 // ../packages/client/host/commands.ts
 var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
