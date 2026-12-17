@@ -35,7 +35,7 @@ describe('command refusal screen', () => {
         t.delivered('compact-id')
         t.output(`${marker} Nothing to compact yet.\r\n? for shortcuts`)
         await painted(t.input)
-      expect(t.refused.mock.calls).toEqual([['compact-id']])
+        expect(t.refused.mock.calls).toEqual([['compact-id']])
         t.delivered('next-id')
         t.output(`\x1b[2J\x1b[H${marker} Nothing to compact yet.\r\n? for shortcuts`)
         await painted(t.input)
