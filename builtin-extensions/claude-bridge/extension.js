@@ -52019,13 +52019,18 @@ var SessionCore = class extends CoreBase {
     return frame;
   }
   /** A history frame stamped with an identity revision: true when it must wait
-   *  (a newer identity) or be dropped (another session or conversation). */
+   *  (a newer identity, or a session the tab is not told about yet) or be
+   *  dropped (an older revision or another conversation). A woken chat's new
+   *  session streams before session:restarted names it: dropped, those rows
+   *  were missing from the view. Waiting frames of a session the tab left go. */
   holdsHistory(frame) {
     if (frame.revision === void 0) return false;
     const revision3 = frame.revision;
-    if (frame.sessionId !== this.host.sessionId() || !Number.isSafeInteger(revision3) || revision3 < 1) return true;
+    if (typeof frame.sessionId !== "string" || !Number.isSafeInteger(revision3) || revision3 < 1) return true;
     const current2 = this.identity.stamp;
-    if (!current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
+    const held = this.host.sessionId();
+    if (frame.sessionId !== held || !current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
+      this.deferred = this.deferred.filter((f) => f.sessionId === frame.sessionId || f.sessionId === held);
       this.deferred.push(frame);
       if (this.deferred.length > DEFERRED_LIMIT) this.deferred.shift();
       return true;
@@ -52034,8 +52039,10 @@ var SessionCore = class extends CoreBase {
   }
   /** After an identity announcement: the history that waited for it, in order. */
   releaseHistory(dispatch) {
-    const deferred = this.deferred;
-    this.deferred = [];
+    const held = this.host.sessionId();
+    const ours = (frame) => frame.sessionId === held;
+    const deferred = this.deferred.filter(ours);
+    this.deferred = this.deferred.filter((frame) => !ours(frame));
     for (const frame of deferred) dispatch(frame);
   }
   /** The confirmed session is the one the last confirmed socket had (a reattach). */

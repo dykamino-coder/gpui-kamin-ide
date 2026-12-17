@@ -68,10 +68,13 @@ export function previewHistory(options: {
   watcher.start(transcript)
   return {
     done,
-    continuation: () => {
-      const end = watcher.historyEnd()
-      return end ? { mode: 'paged', cursor: end, continued: true } : undefined
-    },
+    continuation: () => continueFrom(watcher.historyEnd()),
     stop: finish,
   }
+}
+
+/** The history a later watcher of the same file goes on from: the client shows it up to `end`.
+ *  Without an end (no paged page was delivered) the new watcher sends the history as before. */
+export function continueFrom(end: { head: string; pos: number } | null | undefined): History | undefined {
+  return end ? { mode: 'paged', cursor: end, continued: true } : undefined
 }
