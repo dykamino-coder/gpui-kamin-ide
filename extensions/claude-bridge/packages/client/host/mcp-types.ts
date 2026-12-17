@@ -5,8 +5,8 @@
 export interface McpCall {
   toolName: string
   input: Record<string, unknown>
-  taskOwner?: string
-  executorId?: string
+  taskOwner?: string | undefined
+  executorId?: string | undefined
   /** A read made while a resume prepares, before any server session exists. */
   preparation?: boolean
   /** A legacy renderer already answered it. */
@@ -79,6 +79,8 @@ export interface McpCallsPort<C, O> {
   deliveryFailed(): void
   /** A new server session took over: per-session tool state starts again. */
   nextSession(): void
+  /** A pending command was removed. */
+  commandsChanged?: () => void
   /** The tab's background shells, for `commands:request` and `commands:stop-shell`. */
   shells: {
     snapshot(owner: string | undefined): unknown

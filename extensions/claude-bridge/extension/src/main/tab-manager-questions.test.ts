@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 // A card's answer names its tab: only that tab's connection answers, and an
 // answer for a request the tab no longer holds still settles the card.
 
-vi.mock('./ws/connection-manager', () => ({ ConnectionManager: class {
+vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
   pending = new Set<string>()
   connect = vi.fn()
   disconnect = vi.fn()

@@ -13,6 +13,9 @@ import { Hono } from 'hono'
 import { getAllSessions, getSession, getSessionTree, sendMcpCall } from '../pty/session-manager'
 import { getSessionWs } from '../pty/session-ws'
 import { createToken, listTokens } from '../auth/tokens'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.test-api.routes')
 
 export function createTestRoutes(): Hono {
   const api = new Hono()

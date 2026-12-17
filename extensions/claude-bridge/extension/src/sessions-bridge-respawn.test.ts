@@ -41,7 +41,7 @@ vi.mock('kaminide', () => ({
   },
 }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { removeListener: vi.fn(), on: vi.fn() } }))
-vi.mock('./main/ws/connection-manager', () => ({
+vi.mock('./main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     constructor(private config: { engine?: string }) {}

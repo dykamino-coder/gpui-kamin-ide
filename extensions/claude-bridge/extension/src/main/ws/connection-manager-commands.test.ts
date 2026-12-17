@@ -3,7 +3,7 @@ import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ConnectionConfig } from '../../shared/types'
 const fixture = vi.hoisted(() => ({
   local: vi.fn(),
-  report: vi.fn(),
+  report: vi.fn(() => []),
   stop: vi.fn(),
   remoteStop: vi.fn(),
   clear: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('../mcp/tools/shell', () => ({
   stopLocalBackgroundShell: fixture.stop,
   stopBackgroundShellForOwner: fixture.remoteStop,
 }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 const managers: ConnectionManager[] = []
 
 function connected() {
@@ -172,4 +172,24 @@ it('reuses Tools order until the cache changes and releases the previous transcr
   expect(positions()).toEqual([])
   append(20)
   expect(positions()).toEqual([20])
+})
+
+it('reports command additions and the final empty transition without repeated empty frames', () => {
+  const { manager, frames } = connected()
+  const internal = manager as any
+  internal.state = { status: 'authenticated', sessionId: 's' }
+  fixture.report.mockReturnValue([])
+  internal.commandReporter.report()
+  expect(frames).toEqual([])
+  internal.pendingMcpCalls.set('call', { toolName: 'Read', input: {} })
+  internal.commandReporter.report()
+  expect(frames.at(-1)).toMatchObject({ type: 'commands:report', report: { calls: [{ id: 'call' }] } })
+  internal.pendingMcpCalls.clear()
+  internal.commandReporter.report()
+  expect(frames.at(-1)).toMatchObject({ type: 'commands:report', report: { calls: [], shells: [] } })
+  expect(frames).toHaveLength(2)
+  internal.commandReporter.report()
+  expect(frames).toHaveLength(2)
+  internal.dispatchMessage({ type: 'commands:request' })
+  expect(frames).toHaveLength(3)
 })

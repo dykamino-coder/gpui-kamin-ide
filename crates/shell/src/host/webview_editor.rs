@@ -47,7 +47,7 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, value: &Value) -> b
             };
             super::webview_page::publish(owner, document, roots);
             let html = super::webview_html::prepare(id, value["html"].as_str().unwrap_or_default());
-            crate::ui::chat_webview::stage_html(owner, html);
+            crate::host::webview_documents::stage_html(owner, html);
         }
         "kamin:webview:create" | "kamin:webview:options" => {
             super::webview_page::grant(owner, roots)
@@ -63,7 +63,7 @@ pub(crate) fn close(id: &str) {
     let owner = super::webview_owner::key(id);
     VIEW_STATES.lock().unwrap().remove(&owner);
     crate::web::dispose(id);
-    crate::ui::chat_webview::drop_html(&owner);
+    crate::host::webview_documents::drop_html(&owner);
     super::webview_state::forget(&owner);
     super::webview_page::forget(&owner);
 }

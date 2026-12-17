@@ -30,7 +30,7 @@ type PlanApprover = (tabId: string) => (() => boolean) | undefined
 let captureApproval: PlanApprover | undefined
 let enterPlan: ((tabId: string) => boolean) | undefined
 
-type PlanConnection = Pick<import('../../ws/connection-manager').ConnectionManager,
+type PlanConnection = Pick<import('../../ws/kaminide-tab').ConnectionManager,
   'getPermissionSelection' | 'getConversationId' | 'getSessionId' | 'finishPlanMode'>
 
 export function planApprovalFor(current: () => PlanConnection | undefined) {

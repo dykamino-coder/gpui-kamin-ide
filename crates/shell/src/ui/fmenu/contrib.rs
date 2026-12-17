@@ -1,8 +1,8 @@
 //! Пункты меню от расширений.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
-use crate::host::events::ShellEvent;
+use crate::events::EdEvent;
+use crate::events::ShellEvent;
 use crate::ui::fmenu::items::{divider, icon_slot};
 use crate::ui::fmenu::model::ContribMenuItem;
 use crate::ui::fmenu::model::{group_key, when_allows};

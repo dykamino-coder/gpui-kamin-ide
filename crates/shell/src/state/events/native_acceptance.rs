@@ -47,7 +47,7 @@ impl RootView {
                     }
                     Action::Waiting => {
                         crate::web::reset_fixture();
-                        crate::ui::chat_webview::drop_html(VIEW);
+                        crate::host::webview_documents::drop_html(VIEW);
                         self.pending_html.remove(VIEW);
                         self.webviews_alive.remove(VIEW);
                         self.webview_cover.remove(VIEW);
@@ -69,7 +69,7 @@ impl RootView {
                     }
                     Action::Error => {
                         crate::web::reset_fixture();
-                        crate::ui::chat_webview::drop_html(VIEW);
+                        crate::host::webview_documents::drop_html(VIEW);
                         self.pending_html.remove(VIEW);
                         self.webviews_alive.remove(VIEW);
                         self.view_resolve_tries.insert(VIEW.into(), 45);
@@ -79,7 +79,7 @@ impl RootView {
                     Action::Clear => {
                         self.activity.unpin(slot, TOOL);
                         self.activity.unpin(slot, LOADERS);
-                        crate::ui::chat_webview::drop_html(VIEW);
+                        crate::host::webview_documents::drop_html(VIEW);
                         crate::web::reset_fixture();
                         self.pending_html.remove(VIEW);
                         self.webviews_alive.remove(VIEW);

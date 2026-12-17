@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { projectAgentReplayRow, projectForTools } from '../../shared/tools-projection'
+import { projectAgentReplayRow, projectForTools } from '@kamin/bridge-client/session/tools-projection'
 import { createAgentTree, parseAgentEntriesInto } from './useAgentTree'
 
 it.each([undefined, 'Reviewer'])('keeps parallel agents distinct in live and replay panels (name=%s)', name => {

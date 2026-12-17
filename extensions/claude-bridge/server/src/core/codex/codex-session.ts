@@ -17,17 +17,17 @@ import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
 import { textInput } from './protocol'
 import type { RequestId, ThreadStartResponse, TurnStartResponse, TurnSteerResponse, UserInput } from './protocol'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.codex-session')
 /** Reasoning summary requested on every turn: what the chat shows as thinking. */
 export const CODEX_REASONING_SUMMARY = 'auto' as const
-
 /** Text a new turn carries in front of the user's message (Bridge session
  *  context the thread has not seen yet); `delivered` runs once codex took it. */
 export interface TurnContext {
   text: string
   delivered(): void
 }
-
 export interface HistoryTurn {
   id: string
   status?: string

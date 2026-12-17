@@ -96,7 +96,7 @@ export interface McpCallCtx<D extends string = string> {
   window: McpView
   tabId: string
   todos?: unknown
-  availableTools?: readonly string[]
+  availableTools?: readonly string[] | undefined
   send: (msg: { type: string; [field: string]: unknown }) => void
   reportDeliveryFailure: () => void
   deliverResult: (outcome: McpOutcome) => Promise<McpOutcome>
@@ -108,5 +108,7 @@ export interface McpCallCtx<D extends string = string> {
   permissionManager: McpPermissionPolicy
   denyMcp: (requestId: string, reason: string) => void
   registerCancellation?: (owner: string, id: string, cancel: () => void) => void
+  /** Running command admission, output or removal changed the view. */
+  commandsChanged?: () => void
   tools: McpToolsPort
 }

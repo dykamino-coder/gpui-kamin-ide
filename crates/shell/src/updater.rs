@@ -4,7 +4,7 @@
 //! придёт с фазой дистрибуции; канал задаётся `KAMIN_GPUI_UPDATE_URL`
 //! (дистрибуции GPUI-бинаря ещё нет — dev-сборка без URL канал не опрашивает).
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 

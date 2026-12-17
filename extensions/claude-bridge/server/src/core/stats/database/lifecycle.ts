@@ -18,19 +18,19 @@ import { initSchema } from './schema'
 import { warnLog, debugLog, infoLog } from '../../logging'
 import { insideStatsWrite, trackWriteCall, withStatsWrite } from './write-lock'
 import { duckDbBudget } from './memory-budget'
+import { registeredTimers } from '../../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.lifecycle')
 const DATA_DIR = path.join(process.cwd(), 'data')
 const SQLITE_PATH = path.join(DATA_DIR, 'proxy.db')
 const SQLITE_BACKUP_PATH = path.join(DATA_DIR, 'proxy.db.pre-duckdb-backup')
 const DUCKDB_PATH = path.join(DATA_DIR, 'proxy.duckdb')
-
 export function getDataDir(): string {
   return DATA_DIR
 }
 export function getDuckDbPath(): string {
   return DUCKDB_PATH
 }
-
 // Exclusive maintenance window.
 //
 // CHECKPOINT, retention and compaction need a point where NO other write

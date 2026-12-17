@@ -8,9 +8,12 @@ import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
 import type { InputSurface } from './terminal-input-screen'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { commandObserver, forgetCommandObserver } from './terminal-command-observers'
+import { inputActivity } from './input-activity'
+export { driverNavigation, driverSettles, terminalTextDelivered } from './terminal-command-observers'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
-type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
+export type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
 export type TerminalCommandOutcome =
   | { committed: true }
   | { rejected: true; warning: string }
@@ -32,6 +35,8 @@ export interface PendingCommand {
   /** Owning queue stores and publishes the final receipt, including replay. */
   onSettled?: (outcome: TerminalCommandOutcome) => void
   onProgress?: (warning: string) => void
+  /** The command left the pending list, whatever its outcome (a watcher's disarm). */
+  onEnd?: () => void
   outcome?: TerminalCommandOutcome
 }
 
@@ -41,28 +46,10 @@ const MAX_SETTLED = 32
 
 const pending = new WeakMap<PtySession, PendingCommand[]>()
 const settled = new WeakMap<PtySession, SubmissionReceipt[]>()
-/** A session observer serializes delivery until its completion/refusal arrives. */
-const delivered = new WeakMap<PtySession, (command: PendingCommand) => void>()
-const observers = new WeakSet<PtySession>()
-const admission = new WeakMap<PtySession, (source: SessionStartSource) => string | undefined>()
-const textDelivered = new WeakMap<PtySession, () => void>()
-
-export function driverNavigation(
-  session: PtySession,
-  check: (source: SessionStartSource) => string | undefined,
-  onText?: () => void,
-): void {
-  admission.set(session, check)
-  if (onText) textDelivered.set(session, onText)
-}
 
 export function terminalCommandAdmission(session: PtySession, text: string): string | undefined {
   const command = sessionStartCommand(text, session)
-  return command && admission.get(session)?.(command.source)
-}
-
-export function terminalTextDelivered(session: PtySession): void {
-  textDelivered.get(session)?.()
+  return command && commandObserver(session)?.admission?.(command.source)
 }
 
 export function terminalCommandProgress(session: PtySession, id: string, warning: string, allowText = false): void {
@@ -70,12 +57,7 @@ export function terminalCommandProgress(session: PtySession, id: string, warning
   if (!item) return
   item.awaitingHistory = allowText
   item.onProgress?.(warning)
-}
-
-/** A driver that observes the native command's completion or cancellation. */
-export function driverSettles(session: PtySession, onDelivered?: (command: PendingCommand) => void): void {
-  observers.add(session)
-  if (onDelivered) delivered.set(session, onDelivered)
+  queueMicrotask(() => inputActivity(session))
 }
 
 /** Which SessionStart source completes this command text, if any. */
@@ -111,9 +93,9 @@ export function trackTerminalCommand(
   const list = pending.get(session) ?? []
   if (list.some((item) => item.id === id)) return
   list.push({ id, text, createdAt, deliveredAt: Date.now(), onSettled, onProgress, inputBoundary, ...command })
-  if (list.length > MAX_PENDING) list.shift()
+  if (list.length > MAX_PENDING) list.shift()?.onEnd?.()
   pending.set(session, list)
-  delivered.get(session)?.(list[list.length - 1]!)
+  commandObserver(session)?.delivered?.(list[list.length - 1]!)
   // The chat's /compact reached the CLI: PreCompact (manual), before the CLI
   // compacts. A CLI with its own PreCompact runs it itself (no Bridge hook).
   if (command.source === 'compact') void runObservedLifecycle(session, { event: 'PreCompact', trigger: 'manual' })
@@ -123,12 +105,13 @@ export function trackTerminalCommand(
 export function untrackTerminalCommand(session: PtySession, id: string): void {
   const list = pending.get(session)
   const index = list?.findIndex((item) => item.id === id) ?? -1
-  if (index >= 0) list!.splice(index, 1)
+  if (index >= 0) list!.splice(index, 1)[0]!.onEnd?.()
+  if (index >= 0) queueMicrotask(() => inputActivity(session))
 }
 
 /** Only one command may own the driver's completion/refusal observer. */
 export function hasPendingTerminalCommand(session: PtySession): boolean {
-  return observers.has(session) && !!pending.get(session)?.some((item) => !item.awaitingHistory)
+  return !!commandObserver(session)?.settles && !!pending.get(session)?.some((item) => !item.awaitingHistory)
 }
 
 /** A native selection may fill the prompt without changing history yet. */
@@ -144,6 +127,7 @@ export function awaitTerminalCommandHistory(
   if (!item) return
   if (conversationId) item.target = conversationId.toLowerCase()
   item.awaitingHistory = true
+  queueMicrotask(() => inputActivity(session))
 }
 
 /** Only the selected conversation's history completes a history selection.
@@ -274,10 +258,7 @@ export function terminalCommandPromptReady(session: PtySession): void {
 export function closeTerminalCommands(session: PtySession): void {
   for (const item of [...(pending.get(session) ?? [])])
     finish(session, item, { state: 'uncertain', warning: 'Session ended before this command completed.' })
-  delivered.delete(session)
-  observers.delete(session)
-  admission.delete(session)
-  textDelivered.delete(session)
+  forgetCommandObserver(session)
 }
 
 /** Reattach: a client that missed a completion still learns it. */

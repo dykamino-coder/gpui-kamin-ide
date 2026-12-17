@@ -6,8 +6,8 @@ import { SOCKET_OPEN } from '../transport/socket.js'
 import type { HistoryRange } from '../session/history-range.js'
 import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import { recentToolUsage } from '../session/recent-tool-usage.js'
-interface HistoryTodos { historyChanged(reset?: boolean): void; restoreMirror(records: any[]): void }
-interface HistorySocket { readyState: number; pause(): void; resume(): void }
+export interface HistoryTodos { historyChanged(reset?: boolean): void; restoreMirror(records: any[]): void }
+export interface HistorySocket { readyState: number; pause(): void; resume(): void }
 import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror.js'
 import { getViewSnapshot, replayJsonlToRenderer } from './chat-history-replay.js'
 import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'

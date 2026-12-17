@@ -24,16 +24,18 @@
 //! Событие идёт по кругу: клик в `ui` → канал → `state/events/dispatch.rs` →
 //! обработчик правит `RootView` → следующий кадр собирается заново.
 //!
-//! Глобальный mimalloc настраивает `kamin-alloc`.
 mod actions;
 mod activity;
 mod assets;
+mod atomic_file;
+mod bounded_cache;
 mod colors;
 #[cfg(windows)]
 mod contrib_keys;
 mod drag_flag;
 mod editor_file;
 mod editor_lsp;
+mod events;
 mod file_names;
 mod fs_watch;
 mod host;
@@ -70,7 +72,7 @@ mod web;
 mod when;
 mod win_integration;
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use gpui::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use gpui_component::Root;
 use kamin_metrics as m;

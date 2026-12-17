@@ -1,6 +1,6 @@
 //! Пилюля апдейта в статус-баре: «Update X» и прогресс установки.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use gpui::prelude::*;
 use gpui::{div, px};
 use kamin_metrics as m;

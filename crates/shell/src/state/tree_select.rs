@@ -1,8 +1,8 @@
 //! Выбор пути в дереве файлов: раскрытие родителей и подгрузка.
 
+use crate::events::EdEvent;
+use crate::events::TreeEvent;
 use crate::file_names::{file_name_error, is_reserved_name};
-use crate::host::events::EdEvent;
-use crate::host::events::TreeEvent;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use crate::ui::modal::{Modal, ModalAction};

@@ -14,6 +14,9 @@
 // gets SIGKILL by default. Signal 0 checks when the group is empty.
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from 'node:child_process'
 import { readFile, readdir, readlink } from 'node:fs/promises'
+import { registeredTimers } from '../../../packages/runtime/registered-timers.js'
+
+const { clearTimeout, setTimeout } = registeredTimers('shared.process-tree')
 
 /** A spawned child, or just a pid (`kill` and the exit fields are optional). */
 export interface TreeRoot {

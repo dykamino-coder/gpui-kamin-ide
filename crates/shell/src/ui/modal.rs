@@ -4,9 +4,9 @@
 //! danger=accent-red). Esc/бэкдроп-клик закрывают. (Переименование сессии —
 //! inline в строке, НЕ модалка — см. sessions_list.)
 
+use crate::ui::dialog_controls::dialog_button_bg;
+use crate::ui::dialog_controls::{body_text, dialog_button};
 pub use crate::ui::modal_model::{Modal, ModalAction};
-use crate::ui::modal_parts::dialog_button_bg;
-use crate::ui::modal_parts::{body_text, dialog_button};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use gpui_component::Sizable as _;

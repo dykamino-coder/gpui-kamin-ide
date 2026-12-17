@@ -1,7 +1,7 @@
 //! Сессии, статус-бар, декорации файлов, индекс и диагностика.
 
-use crate::host::events::CzEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+use crate::events::TreeEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 

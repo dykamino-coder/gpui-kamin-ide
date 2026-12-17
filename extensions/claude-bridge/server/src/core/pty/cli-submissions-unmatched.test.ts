@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { CliSubmissions } from './cli-submissions'
+import { inputActivity } from './input-activity'
 import type { CliModTransport } from './cli-mod-transport'
 import type { PtySession } from '../types/pty'
 
@@ -42,8 +43,14 @@ function fixture() {
   return {
     queue,
     readSince,
-    setBusy: (value: boolean) => (busy = value),
-    passReachedEnd: () => (readThrough = Date.now()),
+    setBusy: (value: boolean) => {
+      busy = value
+      inputActivity(session)
+    },
+    passReachedEnd: () => {
+      readThrough = Date.now()
+      inputActivity(session)
+    },
     states: (id: string) => frames.filter((frame) => frame.id === id).map((frame) => frame.state),
   }
 }

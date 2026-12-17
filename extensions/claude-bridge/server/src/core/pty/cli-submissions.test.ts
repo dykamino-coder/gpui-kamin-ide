@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions } from './cli-submissions'
+import { inputActivity } from './input-activity'
 import type { SubmissionTransport } from './cli-submissions'
 import type { PtySession } from '../types/pty'
 import {
@@ -30,7 +31,7 @@ vi.mock('./session-input-coordinator', async (importOriginal) => ({
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
 
 function fixture(busy = true, dialogEpoch: () => string | undefined = () => undefined) {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask'] })
   input.rawInputDirty = false
   input.activeKind = null
   input.queuedSubmissions = 0
@@ -67,6 +68,30 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('does no readiness work while waiting for an input event and releases its deadline on cancel', () => {
+    const f = fixture(true)
+    Object.assign(f.mod, { holdsWhileBusy: true })
+    f.mod.healthy = vi.fn(() => true)
+    f.queue.submit('wait', 'hello')
+    const calls = vi.mocked(f.mod.healthy).mock.calls.length
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(60_000)
+    expect(f.mod.healthy).toHaveBeenCalledTimes(calls)
+    inputActivity(f.session)
+    expect(f.mod.healthy).toHaveBeenCalledTimes(calls + 1)
+    f.queue.action('wait', 'cancel')
+    inputActivity(f.session)
+    expect(f.mod.healthy).toHaveBeenCalledTimes(calls + 1)
+    expect(vi.getTimerCount()).toBe(0)
+    f.queue.close()
+    const unavailable = fixture(false)
+    Object.assign(unavailable.mod, { holdsWhileBusy: true, healthy: () => false })
+    unavailable.queue.submit('startup', 'hello')
+    expect(vi.getTimerCount()).toBe(1)
+    unavailable.queue.action('startup', 'cancel')
+    expect(vi.getTimerCount()).toBe(0)
+    unavailable.queue.close()
+  })
   it.each(['read', 'cancelled', 'rejected', 'dismissed'])(
     'retains queue-owned %s outcome through registry churn',
     (outcome) => {
@@ -136,6 +161,7 @@ describe('hybrid message receipts', () => {
     // A second client repeats the ID while the original question is held.
     f.queue.submit('same-id', 'a duplicate must not replace it')
     epoch = undefined
+    inputActivity(f.session)
     vi.advanceTimersByTime(100)
     expect(f.mod.submit).toHaveBeenCalledTimes(2)
     expect(vi.mocked(f.mod.submit).mock.calls[1]![0]).toBe('original question')
@@ -156,6 +182,7 @@ describe('hybrid message receipts', () => {
     vi.advanceTimersByTime(10_000)
     expect(f.mod.submit).not.toHaveBeenCalled()
     f.mod.healthy = () => true
+    inputActivity(f.session)
     vi.advanceTimersByTime(100)
     expect(f.mod.submit).toHaveBeenCalledOnce()
     expect(deliver).not.toHaveBeenCalled()

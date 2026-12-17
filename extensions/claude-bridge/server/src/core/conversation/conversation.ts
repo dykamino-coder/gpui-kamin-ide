@@ -64,14 +64,14 @@ import {
   wholeLinesEnd,
   type LogItem,
 } from './unified-log'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.conversation.conversation')
 export interface ConversationRef {
   id: string
   dir: string
 }
-
 export { nativeTranscriptPath, slugDirOf } from './native-paths'
-
 /** The conversation's unified log (its client-facing transcript). */
 export function unifiedLogPath(ref: ConversationRef): string {
   return path.join(slugDirOf(ref.dir), `${ref.id}.jsonl`)

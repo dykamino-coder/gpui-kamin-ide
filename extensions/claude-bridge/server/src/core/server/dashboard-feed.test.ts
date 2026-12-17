@@ -148,7 +148,17 @@ describe('a dashboard that fell behind is marked and resynced (audit H41)', () =
     try {
       const resync = vi.fn()
       const lagged = vi.fn()
-      const fanout = new DashboardFanout({ maxBuffered: 100, resync, lagged, checkMs: 50 })
+      let writable!: () => void
+      const stop = vi.fn()
+      const fanout = new DashboardFanout({
+        maxBuffered: 100,
+        resync,
+        lagged,
+        writable: (_ws, callback) => {
+          writable = callback
+          return stop
+        },
+      })
       const slow = { ...socket(), bufferedAmount: 500 }
       const fast = socket()
       fanout.send([slow, fast], JSON.stringify({ seq: 1 }))
@@ -158,7 +168,9 @@ describe('a dashboard that fell behind is marked and resynced (audit H41)', () =
       expect(lagged).toHaveBeenCalledTimes(1)
       // Caught up, with no further event to reveal the gap.
       slow.bufferedAmount = 0
-      vi.advanceTimersByTime(50)
+      expect(vi.getTimerCount()).toBe(0)
+      writable()
+      expect(stop).toHaveBeenCalledTimes(1)
       expect(resync).toHaveBeenCalledTimes(1)
       expect(resync).toHaveBeenCalledWith(slow)
       fanout.send([slow, fast], JSON.stringify({ seq: 3 }))
@@ -169,4 +181,38 @@ describe('a dashboard that fell behind is marked and resynced (audit H41)', () =
       vi.useRealTimers()
     }
   })
+})
+
+it('resumes command snapshots on a write completion without another command event', async () => {
+  vi.useFakeTimers()
+  const stop = vi.fn()
+  let writable!: () => void
+  const snapshot = vi.fn(async () => ({ sessionId: 's', commands: [] }))
+  const feed = new CommandFeed({
+    sessions: () => [session('s')],
+    snapshot,
+    allowed: async () => true,
+    writable: (_ws, callback) => {
+      writable = callback
+      return stop
+    },
+  })
+  try {
+    const slow = { ...socket(), bufferedAmount: 2 * 1024 * 1024 }
+    feed.subscribe(slow, 't')
+    await feed.tick()
+    expect(snapshot).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+    slow.bufferedAmount = 0
+    writable()
+    await feed.tick()
+    expect(snapshot).toHaveBeenCalledTimes(1)
+    expect(slow.sent).toHaveLength(1)
+    expect(stop).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(snapshot).toHaveBeenCalledTimes(1)
+  } finally {
+    feed.dispose()
+    vi.useRealTimers()
+  }
 })

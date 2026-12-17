@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { McpResultOutbox, MCP_RESULT_LIMITS } from './mcp-result-outbox'
+import { McpResultOutbox, MCP_RESULT_LIMITS, type McpOutcome } from '@kamin/bridge-client/host'
 
 afterEach(() => vi.useRealTimers())
 
@@ -89,7 +89,7 @@ it('drains blocked frames on acknowledgement without a second send of in-flight 
 
 it('rebinds only the session envelope without decoding the serialized tool result', async () => {
   const frames: string[] = []
-  const queue = new McpResultOutbox(frame => { frames.push(frame); return true })
+  const queue = new McpResultOutbox<McpOutcome & { sessionId?: string }>(frame => { frames.push(frame); return true })
   const old = 'old"\n😀'
   const next = 'new\\Ж'
   queue.attach(old, 'owner')

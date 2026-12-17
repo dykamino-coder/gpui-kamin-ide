@@ -4,7 +4,7 @@
 //! ховер text-primary 10 % (`feedback_popover_surface`).
 
 use crate::host_link::ShellEvent;
-use crate::overlay::dropdown_shadow;
+use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 use gpui::px;
 use kamin_metrics as m;
@@ -66,7 +66,7 @@ pub fn web_menu(
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
         .max_h(px((vh - 16.0).max(64.0)))
-        .shadow(dropdown_shadow())
+        .shadow(dropdown())
         .child(crate::probe::registry::probe_area("web-ctx-menu"));
 
     for (i, item) in menu.items.iter().enumerate() {

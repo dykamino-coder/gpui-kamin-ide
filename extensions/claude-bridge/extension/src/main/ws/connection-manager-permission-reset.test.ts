@@ -6,8 +6,8 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
-import { ConnectionManager } from './connection-manager'
-import { TabHooks } from './tab-hooks'
+import { ConnectionManager } from './kaminide-tab'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()
 
 function makeWindow() {
@@ -130,7 +130,6 @@ describe('Antigravity permission reset notice and hibernation heartbeat', () => 
   it('does not send mcp:executor-ready on heartbeat while hibernating', async () => {
     vi.useFakeTimers()
     const { manager, internal, frames } = createManager('sleeping', { engine: 'antigravity' })
-    internal.announceExecutor = (ConnectionManager.prototype as any).announceExecutor.bind(manager)
     Object.defineProperty(manager, 'taskExecutor', {
       value: { id: async () => 'exec-1', reconcile: async () => {} },
       configurable: true,
@@ -141,12 +140,12 @@ describe('Antigravity permission reset notice and hibernation heartbeat', () => 
 
     internal.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'asleep', isWorking: false })
     frames.length = 0
-    internal.announceExecutor()
+    internal.mcp.announce()
     await vi.advanceTimersByTimeAsync(0)
     expect(frames.some((m) => m.type === 'mcp:executor-ready')).toBe(false)
 
     internal.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'awake', isWorking: false })
-    internal.announceExecutor()
+    internal.mcp.announce()
     await vi.advanceTimersByTimeAsync(0)
     expect(frames.some((m) => m.type === 'mcp:executor-ready')).toBe(true)
   })

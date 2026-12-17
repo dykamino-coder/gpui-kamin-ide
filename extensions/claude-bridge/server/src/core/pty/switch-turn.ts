@@ -5,8 +5,13 @@ import { visitLinesBackwards } from '../conversation/unified-log'
 import type { EngineDriver } from './engine-driver'
 import type { PtySession } from '../types/pty'
 import { freezeShown, readShown, retainShown, shownText, type ShownMessage } from './switch-shown'
+import { registeredTimers } from '../utils/registered-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
+
+const { setTimeout } = registeredTimers('core.pty.switch-turn')
 
 const turns = new Map<string, Map<string, ShownMessage>>()
+runtimeCounter('switchTurns', () => turns.size)
 const observed = new WeakSet<object>()
 
 /** Capture semantic text actually sent to a client, never terminal escape sequences. */

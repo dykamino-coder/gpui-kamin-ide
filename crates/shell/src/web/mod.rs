@@ -74,6 +74,8 @@ mod profile_probe;
 mod pump;
 mod relaunch;
 mod render_handler;
+#[cfg(feature = "probe")]
+pub(crate) mod resource_counts;
 mod resources;
 mod respawn;
 mod scheme;
@@ -105,10 +107,7 @@ static DIRTY: AtomicBool = AtomicBool::new(false);
 pub(crate) fn repaint_requested() {
     diag_why::tick("wake/repaint");
     DIRTY.store(true, Ordering::Relaxed);
-    // Будим цикл gpui: без этого окно не перерисовывается, пока не придёт
-    // ввод — кадр есть, а на экране старый, «зависает, пока не кликну»
-    // (поймано на живом прогоне). Канал будит ждущую задачу, а её пробуждение
-    // само поднимает цикл сообщений окна.
+    // Канал будит задачу pump и цикл сообщений без ожидания ввода.
     wake_pump();
 }
 

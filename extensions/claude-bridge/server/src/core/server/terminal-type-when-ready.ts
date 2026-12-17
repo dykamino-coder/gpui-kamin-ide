@@ -1,4 +1,7 @@
 // Types a TUI command into a console once the CLI shows its input prompt
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal-type-when-ready')
 // (EngineTerminalLaunch.typeWhenReady). The prompt is matched on the visible
 // text: TUIs draw it with colours and cursor moves instead of spaces, so every
 // escape sequence and all whitespace are removed before comparing.

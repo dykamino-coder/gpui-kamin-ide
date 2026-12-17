@@ -4,8 +4,9 @@ import fs from 'node:fs'
 import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as settle } from 'node:timers/promises'
+import { notifyFileActivity } from '../utils/file-activity'
 import { JsonlWatcher } from './jsonl-watcher'
 import type { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 
@@ -20,7 +21,7 @@ describe('retired subagent transcripts', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.spyOn(fs, 'watch').mockImplementation(() => {
-      throw new Error('use polling in tests')
+      throw new Error('native events are supplied explicitly in this test')
     })
     send.mockClear()
     dir = mkdtempSync(join(tmpdir(), 'subagent-retire-'))
@@ -75,7 +76,7 @@ describe('retired subagent transcripts', () => {
     await discover()
     await retire()
     for (let i = 0; i < 5; i++) {
-      await vi.advanceTimersByTimeAsync(4000)
+      vi.setSystemTime(Date.now() + 4000)
       await watcher.scanSubagents()
       await settle(30)
     }
@@ -117,7 +118,8 @@ describe('retired subagent transcripts', () => {
     renameSync(file, join(dir, 'previous.jsonl'))
     writeFileSync(file, line('NEW'))
     send.mockReturnValueOnce(false)
-    await vi.advanceTimersByTimeAsync(1000)
+    notifyFileActivity(dirname(file))
+    await vi.advanceTimersByTimeAsync(20)
     await waitForSends(2)
     expect(revision(1)).not.toBe(revision(0))
     await vi.advanceTimersByTimeAsync(400)
@@ -163,6 +165,7 @@ describe('retired subagent transcripts', () => {
     }
     await watcher.scanSubagents()
     await waitForSends(50)
+    await settle(100) // finish initial watcher registration and its first reconciliation
     const stat = vi.spyOn(fsp, 'stat')
     await retire()
     expect(stat).toHaveBeenCalledTimes(50)
@@ -170,12 +173,12 @@ describe('retired subagent transcripts', () => {
     for (let cycle = 0; cycle < 3; cycle++) {
       for (let scan = 0; scan < 14; scan++) {
         stat.mockClear()
-        await vi.advanceTimersByTimeAsync(4000)
+        vi.setSystemTime(Date.now() + 4000)
         await watcher.scanSubagents()
         expect(stat).not.toHaveBeenCalled()
       }
       stat.mockClear()
-      await vi.advanceTimersByTimeAsync(4000)
+      vi.setSystemTime(Date.now() + 4000)
       await watcher.scanSubagents()
       expect(stat).toHaveBeenCalledTimes(50)
     }

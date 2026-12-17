@@ -1,4 +1,7 @@
 import type { PtySession } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.prompt-wait')
 
 const waiters = new WeakMap<PtySession, Set<() => void>>()
 const ended = new WeakSet<PtySession>()

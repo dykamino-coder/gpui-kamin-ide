@@ -65,9 +65,8 @@ fn watch(root: PathBuf) {
     super::diag_sink::emit_line("[cef] profile released by the previous instance".into());
     loop {
         if let Some(tx) = crate::host_link::event_tx() {
-            let event = crate::host_link::ShellEvent::Term(
-                crate::host::events::TermEvent::RestartForWeb(false),
-            );
+            let event =
+                crate::host_link::ShellEvent::Term(crate::events::TermEvent::RestartForWeb(false));
             let _ = tx.try_send(event);
             return;
         }

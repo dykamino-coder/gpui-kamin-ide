@@ -3,7 +3,7 @@
 //! h24 pad 0/10 gap5, codicon files/globe + label; active = accent-градиент
 //! 90° 26→14% + бордер 45% + primary-текст. Переключает filePanelMode (persist).
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, linear_color_stop, linear_gradient, px};
 use kamin_metrics as m;

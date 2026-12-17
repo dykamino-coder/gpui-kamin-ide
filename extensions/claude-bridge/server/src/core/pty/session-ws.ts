@@ -21,9 +21,8 @@ import { registerWsRoute } from '../server/ws'
 import type { PtySession, SessionConfig } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
 import { flushedPristineTranscript, publishClaudePermissions } from './claude-permissions'
-import { runningShellCount } from './commands'
+import { onCommandsChanged } from './commands-change'
 import { engineDriver } from './engine-drivers'
-import { mcpTasks } from './mcp-tasks'
 import { OpeningAgentPreview } from './opening-agent-preview'
 import { sessionCliControl } from './session-cli-control'
 import { codexBinding } from './session-codex'
@@ -43,10 +42,11 @@ import {
   getSessionTree,
   hibernateSession,
 } from './session-manager'
-import { hasInflightMcpCall } from './session-mcp-call'
 import { broadcastAgentPreferences } from './session-ws-agent'
 import { ConfigMailbox } from './session-ws-opening'
 import { wsDeflateOptions } from './ws-compression'
+import { untilInputReady as waitForInput } from './until-input-ready'
+import { periodic } from '../utils/periodic-timers'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
@@ -153,16 +153,12 @@ const WAKE_INPUT_READY_MS = 30_000
 
 /** Resolves once the CLI accepts input (or after `limitMs`: delivery then
  *  takes the ordinary fallback path rather than waiting forever). */
-async function untilInputReady(session: PtySession, limitMs: number): Promise<void> {
-  const deadline = Date.now() + limitMs
-  while (Date.now() < deadline && session.state === 'running') {
+function untilInputReady(session: PtySession, limitMs: number): Promise<void> {
+  return waitForInput(session, limitMs, () => {
     const control = sessionCliControl(session)
-    if (!control || control.inputReady()) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
+    return !control || control.inputReady()
+  })
 }
-
-const IDLE_COMMANDS_REQUEST_MS = 10_000
 
 // Preparation can read attachments through the source's workspace executor.
 // Its outcomes must settle before the switch can commit; only new commands wait.
@@ -268,6 +264,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         if (reason === 'ended') startup.destroyReason ??= 'explicit_end'
       }
       startup = undefined
+      unregisterHibernation.refresh()
     }
     const dropTokenIndex = () => {
       if (!authenticatedTokenId) return
@@ -319,7 +316,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     ws.on('pong', () => {
       isAlive = true
     })
-    const heartbeat = setInterval(() => {
+    const heartbeat = periodic('session-ws.heartbeat', 15_000, () => {
       if (!isAlive) {
         debugLog('Session WS heartbeat timeout — terminating', { sessionId: authenticatedSessionId })
         try {
@@ -335,29 +332,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       } catch {
         /* socket already closing */
       }
-    }, 15_000)
+    })
 
-    // The client's command report drives redelivery of lost calls and the
-    // running-commands view. It is only time-critical while something runs:
-    // a call in flight, an MCP task, or a background shell. An idle chat is
-    // asked every 10 s instead of every second (200 chats × 2 frames/s was a
-    // steady share of the main thread).
-    let lastCommandsRequest = 0
-    const commandsTimer = setInterval(() => {
-      if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
-      const session = getSession(authenticatedSessionId)
-      const now = Date.now()
-      const live =
-        !!session &&
-        (hasInflightMcpCall(session.id) ||
-          runningShellCount(session) > 0 ||
-          (!!session.mcpEndpoint && mcpTasks.hasWorkingOwner(session.mcpEndpoint.id)))
-      if (!live && now - lastCommandsRequest < IDLE_COMMANDS_REQUEST_MS) return
-      lastCommandsRequest = now
+    // The client reports on attach and shell changes; server-owned calls
+    // request reconciliation when their state changes.
+    const offCommands = onCommandsChanged((sessionId) => {
+      if (sessionId !== authenticatedSessionId || sessionWsMap.get(sessionId) !== ws) return
       sendToClient(ws, { type: 'commands:request' })
-    }, 1000)
-    commandsTimer.unref?.()
-    ws.once('close', () => clearInterval(commandsTimer))
+    })
+    ws.once('close', offCommands)
 
     // ── Idle hibernation (session-hibernation.ts) ──────────────────────────
     // While asleep the chat has no CLI: `asleep` keeps the stopped session's
@@ -384,6 +367,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       const { cols, rows } = session.pty
       const pendingEnd = captureSleepingSessionEnd(session, () => ws)
       asleep = { session: sleepingChat(session), done: hibernateSession(id), cols, rows, pendingEnd }
+      unregisterHibernation.refresh()
       sendHibernationState(id, 'asleep')
       return true
     }
@@ -532,12 +516,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         } finally {
           release()
           if (startup === operation) startup = undefined
+          unregisterHibernation.refresh()
         }
       })()
       engineSwitch = run
       waking = { ticket, run }
       void run.finally(() => {
         if (engineSwitch === run) engineSwitch = null
+        unregisterHibernation.refresh()
         if (waking?.run === run) waking = null
       })
       return run
@@ -637,6 +623,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       },
       set engineSwitch(value) {
         engineSwitch = value
+        unregisterHibernation.refresh()
       },
       get cliPending() {
         return cliPending
@@ -661,6 +648,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       },
       set startup(value) {
         startup = value
+        unregisterHibernation.refresh()
       },
       ws,
       beginStartup,
@@ -829,7 +817,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     // instant destroySession here was the root cause of JSONL corruption
     // (mid-write kill + instant-reconnect double writer).
     const handleSocketGone = () => {
-      clearInterval(heartbeat)
+      heartbeat.clear()
       socketGone = true
       cancelStartup('disconnected')
       dropTokenIndex()
