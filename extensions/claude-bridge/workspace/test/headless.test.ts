@@ -180,7 +180,9 @@ test('the packed host contains the exact cli composition and declarations genera
   assert.equal(manifest.name, '@kaminide/bridge-workspace-host')
   assert.equal(manifest.bridge.server, JSON.parse(fs.readFileSync(path.join(here, '../../server/package.json'), 'utf8')).version)
   for (const name of ['ws', '@homebridge/node-pty-prebuilt-multiarch']) assert.ok(manifest.dependencies[name], name)
-  const listing = spawnSync('tar', ['-tzf', packed.stdout.trim()], { encoding: 'utf8' })
+  // GNU tar interprets a Windows drive prefix as a remote host name.
+  const listing = spawnSync('tar', ['-tzf', path.basename(packed.stdout.trim())], { cwd: out, encoding: 'utf8' })
+  assert.equal(listing.status, 0, listing.error?.message ?? listing.stderr)
   assert.deepEqual(listing.stdout.trim().split(/\r?\n/).sort(), ['package/README.md', 'package/headless.cjs', 'package/headless.d.ts', 'package/package.json'])
 
   // An embedder type-checks against the generated declarations alone.
