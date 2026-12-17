@@ -1,3 +1,4 @@
+@import './assistant-caption.css';
 /* ─── JSONL Entry Cards ──────────────────────── */
 .jsonl-entry {
   margin: var(--chat-msg-gap) 0;

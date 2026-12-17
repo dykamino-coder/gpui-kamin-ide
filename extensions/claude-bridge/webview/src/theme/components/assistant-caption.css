@@ -1,0 +1,42 @@
+/* The text column stays aligned with steps; the author lives in its gutter. */
+.jsonl-entry.assistant-message {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.jsonl-entry.assistant-message > .assistant-caption {
+  order: 2;
+  padding: 0;
+  margin-top: 4px;
+  min-height: 14px;
+  line-height: 14px;
+  gap: 4px;
+  overflow: visible;
+}
+.jsonl-entry.assistant-message .entry-role {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  margin: 0;
+  gap: 4px;
+}
+.assistant-message .assistant-caption span[title] {
+  color: var(--text-subtext) !important;
+}
+.assistant-message > .block-text {
+  padding: 0;
+}
+.assistant-message .assistant-author-icon {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 420px) {
+  .assistant-message .assistant-author-icon {
+    position: static;
+  }
+}
