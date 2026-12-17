@@ -201,10 +201,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private readonly elicitations = new TabElicitations({
     send: (frame) => this.trySend(frame as ClientMessage),
     asked: (question) => this.tabHooks.onElicitationRequest?.(this.tabId, question),
-    resolved: (requestId) => {
+    resolved: (requestId, closed) => {
       this.tabHooks.onElicitationResolved?.(this.tabId, requestId)
       try {
-        this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+        this.window.webContents.send('elicitation-resolved', this.tabId, { requestId, ...(closed ? { closed } : {}) })
       } catch {
         // A detached view reconciles its cards on its next catch-up.
       }
@@ -974,6 +974,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         isRendererMuted: () => this.rendererMuted,
         notifyElicitationRequest: (p) => this.elicitations.asked(p),
         settleElicitation: (requestId) => this.elicitations.settle(requestId),
+        reconcileOpenRequests: (open) => {
+          this.elicitations.reconcile(open.elicitations)
+          this.mcp.reconcile(open.mcpCalls)
+        },
         notifySessionTitle: (t) => this.tabHooks.onSessionTitle?.(this.tabId, t),
         notifyConversationId: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
         settleDeletion: (id, ok, error) => this.deletion.settle(id, ok, error),

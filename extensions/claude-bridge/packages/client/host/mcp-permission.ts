@@ -1,6 +1,7 @@
 // The permission gate of one MCP tool call, and the task hooks a TodoWrite
 // waits on. Policy, rules and the card live in the host (McpCallCtx).
 import type { McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
+import { CONNECTION_LOST } from './elicitations.js'
 
 export type PermissionOutcome = { allowed: true } | { allowed: false; reason: string }
 
@@ -75,13 +76,13 @@ export function checkToolPermission<D extends string>(
 
   if (call) call.askedAt = performance.now()
   return new Promise<PermissionOutcome>((resolve) => {
-    const settle = (outcome: PermissionOutcome): boolean => {
+    const settle = (outcome: PermissionOutcome, closed?: typeof CONNECTION_LOST): boolean => {
       // Replies saved by an old renderer or teardown cannot grant a session rule.
       if (ctx.pendingPermissions.get(requestId) !== respond) return false
       ctx.pendingPermissions.delete(requestId)
       resolve(outcome)
       try {
-        ctx.window.webContents.send('permission-resolved', ctx.tabId, { requestId })
+        ctx.window.webContents.send('permission-resolved', ctx.tabId, { requestId, ...(closed ? { closed } : {}) })
       } catch {
         // A detached view receives the reconciled workspace snapshot on attach.
       }
@@ -93,7 +94,8 @@ export function checkToolPermission<D extends string>(
         : decision === 'disconnected' ? 'Permission request cancelled: connection disconnected'
         : decision === 'allow_once' || decision === 'allow_session' || decision === 'always' ? undefined
         : 'Invalid permission decision'
-      if (!settle(reason ? { allowed: false, reason } : { allowed: true })) return
+      const closed = decision === 'disconnected' ? CONNECTION_LOST : undefined
+      if (!settle(reason ? { allowed: false, reason } : { allowed: true }, closed)) return
       if (decision === 'allow_session' || decision === 'always') {
         ctx.permissionManager.setSessionPermission(toolName, 'allow')
       }
