@@ -29,11 +29,14 @@ export const turnStepsMode = signal<TurnStepsMode>(readStoredTurnSteps())
 
 /** Per-turn choices of this page, by fold key: true = open. */
 export const turnStepsOpen = signal<ReadonlyMap<string, boolean>>(new Map())
+/** Explicit expand/collapse-all resets nested choices; ordinary replay does not. */
+export const turnStepsRevision = signal(0)
 
 let userChose = false
 
 /** Expand or collapse every turn's steps, and remember it as the default. */
 export function setTurnStepsMode(mode: TurnStepsMode, bridge?: TurnStepsLayoutBridge): void {
+  turnStepsRevision.value++
   userChose = true
   turnStepsMode.value = mode
   turnStepsOpen.value = new Map()
@@ -91,6 +94,7 @@ export function revealEntry(uuid: string): boolean {
 }
 
 export function resetTurnStepsState(): void {
+  turnStepsRevision.value++
   userChose = false
   turnStepsMode.value = readStoredTurnSteps()
   turnStepsOpen.value = new Map()

@@ -1,6 +1,6 @@
 import { resultChars, type ToolResult } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useStepExpansion } from './step-expansion'
 import { JsonlToolIcon } from './JsonlToolIcon'
 import { formatTokens } from './utils'
 import { EditToolRender } from './tool-renderers/EditToolRender'
@@ -124,8 +124,8 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
   // Dispatch key = MCP-stripped short name. Falls through to the raw
   // name if there's no MCP prefix, so built-in tools work unchanged.
   const { short: shortName, server } = parseToolName(toolName)
-  const [expanded, setExpanded] = useState(AUTO_EXPAND_TOOLS.has(shortName))
-  const [resultExpanded, setResultExpanded] = useState(false)
+  const [expanded, setExpanded] = useStepExpansion(`tool-${toolUseId}`, AUTO_EXPAND_TOOLS.has(shortName))
+  const [resultExpanded, setResultExpanded] = useStepExpansion(`result-${toolUseId}`)
   // ── Streaming-aware placeholders ─────────────────────────────────────
   // Live MITM-proxy stream: input arrives as `input_json_delta` chunks.
   // Until `content_block_stop` we cannot JSON.parse — so the synthesizer

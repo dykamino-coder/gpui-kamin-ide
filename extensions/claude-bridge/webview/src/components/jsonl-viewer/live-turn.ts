@@ -27,7 +27,13 @@ export function liveProse(row: JsonlEntryData): JsonlEntryData | undefined {
 }
 
 function step(row: JsonlEntryData): boolean {
-  return !row.isApiErrorMessage && isStep(row.__streaming === undefined ? row : { ...row, __streaming: undefined })
+  // History keeps every prose row outside its folds. During a live turn the
+  // same row also owns activity, so classify its non-prose blocks and emit its
+  // text separately. Reader tools and media retain their standalone UI.
+  const activity = row.type === 'assistant' && liveProse(row)
+    ? { ...row, __streaming: undefined, message: { ...row.message!, content: blocks(row).filter(b => b.type !== 'text') } }
+    : row.__streaming === undefined ? row : { ...row, __streaming: undefined }
+  return !row.isApiErrorMessage && isStep(activity)
 }
 
 export function liveTurn(entries: JsonlEntryData[], key: string, results?: ToolResultMap): LiveTurn {
