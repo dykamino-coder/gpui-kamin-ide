@@ -9,7 +9,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import type { SyncUserData, SyncProjectData } from '../types/pty'
+import type { PtySession, SyncUserData, SyncProjectData } from '../types/pty'
 import { getAllSessions } from '../pty/session-core'
 import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
 import { engineDriver } from '../pty/engine-drivers'
@@ -204,6 +204,15 @@ function unchangedSkills(incoming: Record<string, string> | undefined): SkillsSn
   return { present: incoming !== undefined, changed: false, count: Object.keys(incoming ?? {}).length }
 }
 
+/** A session whose CLI may already hold the previous skills: a running one,
+ *  and one still starting, whose CLI can have read the skills before this
+ *  upload (every session restored or resumed before its client's first sync
+ *  after a reconnect or a server replacement). The coordinator holds the
+ *  reload until the CLI runs and its prompt is ready. */
+function reloadable(session: PtySession): boolean {
+  return session.state === 'running' || session.state === 'starting'
+}
+
 /** Called while the authenticated upload still owns the snapshot lock. */
 function refreshUserConfigurations(
   tokenHash: string,
@@ -254,11 +263,11 @@ function refreshUserConfigurations(
         continue
       }
       const changed = capability.refresh(session)
-      if (session.state === 'running' && capability.reloadSkillsCommand && (changed || telemetry?.changed))
+      if (reloadable(session) && capability.reloadSkillsCommand && (changed || telemetry?.changed))
         requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, true)
     } catch (error) {
       if (capability.retainOnRefreshFailure) {
-        if (session.state === 'running' && capability.reloadSkillsCommand && telemetry?.changed)
+        if (reloadable(session) && capability.reloadSkillsCommand && telemetry?.changed)
           requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, false)
       } else if (session.ws)
         sendToClient(session.ws, {
