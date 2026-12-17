@@ -1,10 +1,16 @@
-import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+const root = await vi.hoisted(async () => {
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const os = await vi.importActual<typeof import('node:os')>('node:os')
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'admission-test-'))
+})
 const h = vi.hoisted(() => ({
-  root: '',
+  root,
+  exits: [] as Promise<void>[],
   spawn: vi.fn(),
   settings: vi.fn(),
   sync: vi.fn(),
@@ -13,6 +19,10 @@ const h = vi.hoisted(() => ({
   stream: vi.fn(async () => ({ enabled: false })),
   room: vi.fn(),
 }))
+vi.mock('os', async (original) => {
+  const real = await original<typeof import('os')>()
+  return { ...real, default: { ...real, homedir: () => h.root }, homedir: () => h.root }
+})
 vi.mock('./session-hibernation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./session-hibernation')>()
   return {
@@ -74,13 +84,29 @@ vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: h.stream }
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
 let core: typeof import('./session-core')
+let configuredLimit: number
+async function loadCore(limit: number) {
+  vi.stubEnv('BRIDGE_MAX_SESSIONS', String(limit))
+  if (configuredLimit !== limit) {
+    vi.resetModules()
+    core = await import('./session-core')
+    configuredLimit = limit
+  }
+}
 const socket = { readyState: 1, send: vi.fn() } as any
+// Transform the runtime graph before any case's setup/startup budget begins.
+await loadCore(2)
 beforeEach(async () => {
-  vi.resetModules()
-  vi.stubEnv('BRIDGE_MAX_SESSIONS', '2')
-  h.root = testDirectorySync(path.join(os.tmpdir(), 'admission-test-'))
+  fs.mkdirSync(h.root, { recursive: true })
+  h.exits = []
   h.spawn.mockReset().mockImplementation(() => {
     const exits = new Set<(event: { exitCode: number }) => void>()
+    let exited!: () => void
+    h.exits.push(
+      new Promise<void>((resolve) => {
+        exited = resolve
+      }),
+    )
     return {
       pid: 1,
       onData: vi.fn(() => ({ dispose() {} })),
@@ -91,6 +117,7 @@ beforeEach(async () => {
       kill: vi.fn(() =>
         queueMicrotask(() => {
           for (const callback of [...exits]) callback({ exitCode: 0 })
+          exited()
         }),
       ),
     }
@@ -100,13 +127,13 @@ beforeEach(async () => {
   h.watcher.mockReset()
   h.env.mockReset().mockReturnValue({})
   h.stream.mockReset().mockResolvedValue({ enabled: false })
-  core = await import('./session-core')
+  await loadCore(2)
 })
 
-afterEach(() => {
-  for (const session of core.sessions.values()) {
-    if (session.pty && !vi.isMockFunction(session.pty.kill)) session.pty.kill()
-  }
+afterEach(async () => {
+  await Promise.all([...core.sessions.values()].filter((s) => s.pty).map((s) => core.hibernateSession(s.id)))
+  expect([...core.sessions.values()].every((s) => !s.pty)).toBe(true)
+  // Quota-only placeholder records have no PTY or lifecycle resources.
   core.sessions.clear()
   if (
     path.dirname(path.resolve(h.root)) !== path.resolve(os.tmpdir()) ||
@@ -190,11 +217,8 @@ describe('INC-2026-0012 actual core admission', () => {
     expect(core.sessions.size).toBe(2)
   })
   it('applies the per-token cap to cold resume in the shared core', async () => {
-    for (let i = 0; i < 10; i++) core.sessions.set(`existing-${i}`, { tokenId: 'token', state: 'running' } as any)
     // Raise global budget by reloading, leaving the per-token budget authoritative.
-    vi.stubEnv('BRIDGE_MAX_SESSIONS', '200')
-    vi.resetModules()
-    core = await import('./session-core')
+    await loadCore(200)
     for (let i = 0; i < 10; i++) core.sessions.set(`existing-${i}`, { tokenId: 'token', state: 'running' } as any)
     await expect(
       core.createSession(socket, 'tester', 'token', { resumeConversationId: 'conversation' }),
@@ -258,8 +282,8 @@ describe('INC-2026-0012 actual core admission', () => {
     const next = await core.createSession(socket, 'tester', 'token', { replaces: first })
     expect(core.sessions.get(next.id)).toBe(next)
     // A session that is not the live one of this token takes no one's place.
-    core.sessions.delete(first.id)
-    core.sessions.delete(next.id)
+    await core.hibernateSession(first.id)
+    await core.hibernateSession(next.id)
     await core.createSession(socket, 'tester', 'token')
     await expect(core.createSession(socket, 'tester', 'token', { replaces: first })).rejects.toThrow(
       'Server session limit reached',
@@ -286,9 +310,7 @@ describe('INC-2026-0012 actual core admission', () => {
     expect(h.spawn).toHaveBeenCalledTimes(2)
   })
   it('counts per-token reservations across distinct cold conversations', async () => {
-    vi.stubEnv('BRIDGE_MAX_SESSIONS', '200')
-    vi.resetModules()
-    core = await import('./session-core')
+    await loadCore(200)
     const results = await Promise.allSettled(
       Array.from({ length: 11 }, (_, i) =>
         core.createSession(socket, 'tester', 'token', {
@@ -304,9 +326,7 @@ describe('INC-2026-0012 actual core admission', () => {
     // Live 05.12: a new Antigravity tab that never sent a message left one
     // detached engine per retry until "Max sessions reached (10)".
     vi.useFakeTimers()
-    vi.stubEnv('BRIDGE_MAX_SESSIONS', '200')
-    vi.resetModules()
-    core = await import('./session-core')
+    await loadCore(200)
     const filled = []
     for (let i = 0; i < 10; i++) filled.push(await core.createSession(socket, 'tester', 'token'))
     // Somebody typed into the first; the second continues a conversation the
@@ -356,9 +376,7 @@ describe('INC-2026-0012 actual core admission', () => {
     })
     await expect(core.createSession(socket, 'tester', 'token')).rejects.toThrow('watcher failed')
     expect([...core.sessions.values()].every((s) => s.state === 'exiting')).toBe(true)
-    // The fake PTY reports exit in a microtask. Let that notification release
-    // admission instead of running the unrelated five-second kill watchdog.
-    await Promise.resolve()
+    await h.exits[0]
     expect(core.sessions.size).toBe(0)
     await core.createSession(socket, 'tester', 'token')
     await core.createSession(socket, 'tester', 'other')

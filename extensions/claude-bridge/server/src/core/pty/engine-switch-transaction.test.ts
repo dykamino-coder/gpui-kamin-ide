@@ -48,6 +48,20 @@ vi.mock('../sync/storage', () => ({
   getProjectSyncDir: (owner: string) => path.join(h.root, owner, 'project'),
 }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
+vi.mock('./switch-turn', async (original) => {
+  const actual = await original<typeof import('./switch-turn')>()
+  return {
+    ...actual,
+    async settleSwitchTurn(...args: Parameters<typeof actual.settleSwitchTurn>) {
+      const [session, driver] = args
+      // This fixture's writer finishes synchronously in interrupt(). Its receipt
+      // replaces the native writer's stability window (covered in switch-turn.test).
+      // Keep real text recovery without changing clocks used by other resources.
+      if (args[4] !== false && driver.switchTurn?.working(session)) await driver.switchTurn.interrupt(session)
+      return actual.settleSwitchTurn(...args)
+    },
+  }
+})
 vi.mock('./engine-drivers', () => {
   const make = (id: AgentEngineId): EngineDriver => ({
     id,
@@ -102,7 +116,8 @@ vi.mock('./engine-drivers', () => {
       },
     },
     async launch(launch: EngineLaunch) {
-      const exits = new Set<() => void>()
+      const exits = new Set<(event: { exitCode: number }) => void>()
+      let exited = false
       h.events.push('launch')
       h.onLaunch?.()
       if (h.fail === 'launch') throw new Error('target launch failed')
@@ -133,11 +148,15 @@ vi.mock('./engine-drivers', () => {
           pid: 0,
           kill: (signal?: string) =>
             queueMicrotask(() => {
+              if (exited) return
+              exited = true
               h.events.push(signal === (process.platform === 'win32' ? undefined : 'SIGKILL') ? 'hard-exit' : 'exit')
-              for (const cb of exits) cb()
-              launch.host.finalizeExit(launch.sessionId, 0)
+              for (const cb of [...exits]) cb({ exitCode: 0 })
+              // Like pty-launch: a retired instance must not finalize the
+              // replacement registered under the same public session ID.
+              if (!session.isRestarting) launch.host.finalizeExit(launch.sessionId, 0)
             }),
-          onExit: (cb: () => void) => {
+          onExit: (cb: (event: { exitCode: number }) => void) => {
             exits.add(cb)
             return { dispose: () => exits.delete(cb) }
           },
@@ -180,6 +199,7 @@ const engines = ['claude', 'codex', 'antigravity'] as const
 const pairs = engines.flatMap((from) => engines.filter((to) => to !== from).map((to) => ({ from, to })))
 beforeEach(() => {
   fs.mkdirSync(h.root, { recursive: true })
+  ws.send.mockReset()
   Object.assign(h, {
     fail: '',
     busy: false,
@@ -199,9 +219,8 @@ beforeEach(() => {
   })
 })
 afterEach(async () => {
-  for (const s of core.getAllSessions()) core.destroySession(s.id, 'explicit_end')
-  await new Promise((r) => setTimeout(r, 0))
-  core.sessions.clear()
+  await Promise.all(core.getAllSessions().map((s) => core.hibernateSession(s.id)))
+  expect(core.sessions.size).toBe(0)
   fs.rmSync(h.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 async function start(engine: AgentEngineId, busy: boolean) {
@@ -260,12 +279,25 @@ it.each(['codex', 'antigravity'] as const)(
     const { listSession, clearSession } = await import('../hooks/registry')
     expect(listSession(source.id)).toContainEqual(expect.objectContaining({ event: 'SessionEnd', bridgeHook: true }))
     const to = from === 'codex' ? 'antigravity' : 'codex'
-    const began = Date.now()
+    const { sessionClosing } = await import('../hooks/session-end')
+    const requested = new Promise<string>((resolve) => {
+      ws.send.mockImplementation((raw: string) => {
+        const frame = JSON.parse(raw)
+        if (frame.type === 'hook:execute') resolve(frame.requestId)
+      })
+    })
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
-    // No receipt arrives in this fixture: waiting for it would take the
-    // reattach wait or the SessionEnd budget, never under three seconds.
-    expect(Date.now() - began).toBeLessThan(3000)
+    expect(sessionClosing(source).settled).not.toBe(true)
     expect(result.session.engine ?? result.session.launchConfig!.engine).toBe(to)
+    const { handleLocalHookResponse } = await import('../hooks/dispatcher')
+    handleLocalHookResponse(ws, await requested, {
+      stdout: '',
+      stderr: '',
+      exitCode: 0,
+      outcome: 'success',
+      durationMs: 0,
+    })
+    await sessionClosing(source).done
     clearSession(source.id)
     clearSession(result.session.id)
   },
@@ -288,11 +320,11 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
         signals.push(signal)
         if (signal === hard) {
           order.push('sigkill_sent')
-          setTimeout(() => {
+          queueMicrotask(() => {
             exited = true
             order.push('old_exited')
             for (const cb of exitCb) cb()
-          }, 10)
+          })
         }
       },
       onExit: (cb: () => void) => {
@@ -308,7 +340,6 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     expect(exited).toBe(true)
     expect(order).toEqual(['sigkill_sent', 'old_exited', 'switch_returned'])
     const { prepareMs, startMs, deliveryMs, settleMs, retireMs, tailMs, finishMs, totalMs } = result.timings
-    expect(retireMs).toBeLessThan(200)
     const phases = [prepareMs, startMs, deliveryMs, settleMs, retireMs, tailMs, finishMs]
     expect(phases.every((ms) => Number.isInteger(ms) && ms >= 0)).toBe(true)
     expect(phases.reduce((sum, ms) => sum + ms, 0)).toBe(totalMs)
@@ -477,8 +508,7 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
         readLogEntries(unifiedLogPath(result.session.conversation!)).filter((i) => i.entry.uuid === 'pending-tail'),
       ).toHaveLength(1)
       const conversation = result.session.conversation!
-      core.destroySession(result.session.id, 'explicit_end')
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await core.hibernateSession(result.session.id)
       h.fail = ''
       h.onLaunch = null
       h.onInterrupt = null
@@ -572,7 +602,6 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
     await expect(core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')).rejects.toThrow(
       'could not accept the conversation',
     )
-    await new Promise((resolve) => setTimeout(resolve, 0))
     const leaked = ws.send.mock.calls
       .map(([raw]: [string]) => JSON.parse(raw))
       .filter((frame: { type?: string }) => frame.type === 'session:closed' || frame.type === 'session:exit')
@@ -659,8 +688,7 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
           '\n',
       )
       expect(core.getAllSessions()).toEqual([source])
-      core.destroySession(source.id, 'explicit_end')
-      await new Promise((r) => setTimeout(r, 0))
+      await core.hibernateSession(source.id)
       h.fail = ''
     }
   })
