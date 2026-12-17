@@ -133,8 +133,10 @@ Evidence, checked against installed clients on 2026-12-05:
   runs this path for every engine; for Claude, whose CLI never sees it, Bridge
   runs the command and http declarations itself. The client cancelling (the MCP
   server's `notifications/cancelled`, the tool call stopped, the turn stopped),
-  the socket closing or the tab closing answers it `cancel` once and withdraws
-  the card. This is the only source for Antigravity; the gateway's own
+  the tab closing or the session's end answers it `cancel` once and withdraws
+  the card. As an approval card, it survives a reconnect of the same session
+  (the server advertises `clientElicitationReconnect`); an older client's question
+  is cancelled with its socket. This is the only source for Antigravity; the gateway's own
   `elicitation/create` route uses the same path, but nothing sends to it, and a
   server agy runs itself is not reported by any of agy's hook callbacks.
   MessageDisplay (no matcher) runs in `message-display.ts` when a record of the
