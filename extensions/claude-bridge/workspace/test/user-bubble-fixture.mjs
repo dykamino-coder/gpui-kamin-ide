@@ -4,6 +4,8 @@ import { serveShippedPage } from './shipped-page.mjs'
 
 // Только синтетические сообщения и скрытый Chromium, без рабочего стола.
 export async function userBubbleFixture(t, rows) {
+  const link = entries => entries.map((entry, i) => ({ ...entry, parentUuid: entries[i - 1]?.uuid ?? null }))
+  let history = link(rows)
   const tab = { id: 'bubble-fixture', status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: 'Bubble fixture' }
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const replies = {
@@ -34,11 +36,19 @@ export async function userBubbleFixture(t, rows) {
         setTimeout(() => window.postMessage({ kind: 'event', channel: 'jsonl-entries', args: [tabId, rows] }, '*'), 100)
       }
     } })
-  }, { replies, rows, tabId: tab.id })
+  }, { replies, rows: history, tabId: tab.id })
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   await page.waitForFunction(() => window.__jsonlEntries?.['bubble-fixture']?.length > 0)
-  const emit = (channel, value) => page.evaluate(frame => window.postMessage(frame, '*'),
-    { kind: 'event', channel, args: [tab.id, value] })
+  const emit = (channel, value) => {
+    if (channel === 'jsonl-entries') {
+      // The host delivers a full snapshot, with ancestry connecting its rows.
+      const merged = new Map(history.map(entry => [entry.uuid, entry]))
+      for (const entry of value) merged.set(entry.uuid, entry)
+      value = history = link([...merged.values()])
+    }
+    return page.evaluate(frame => window.postMessage(frame, '*'),
+      { kind: 'event', channel, args: [tab.id, value] })
+  }
   return { page, emit }
 }
 

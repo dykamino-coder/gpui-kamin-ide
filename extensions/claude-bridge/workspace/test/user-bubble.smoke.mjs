@@ -44,7 +44,8 @@ test('user bubble owns its metadata and server actions without moving on deliver
   await emit('session:submission', { id: 'second', state: 'queued', text: 'Second queued question', actions: ['cancel'] })
   await emit('session:submission', { id: 'third', state: 'queued', text: 'Third queued question', actions: [] })
   await page.waitForFunction(() => document.body.innerText.includes('2 of 2'))
-  assert.match(await page.locator('.user-message-meta').allInnerTexts().then(v => v.join(' ')), /1 of 2.*next/)
+  await page.waitForFunction(() => document.body.innerText.includes('1 of 2'))
+  assert.match(await page.locator('.user-message-meta').allInnerTexts().then(v => v.join(' ')), /1 of 2[\s\S]*next/)
   await emit('session:submission', { id: 'second', state: 'cancelled', actions: [] })
   await page.waitForFunction(() => !document.body.innerText.includes('Second queued question'))
 })
@@ -84,4 +85,24 @@ test('rendered line threshold, ten-line clipping, full copy and expansion surviv
     const lines = Math.round(text.scrollHeight / parseFloat(getComputedStyle(text).lineHeight))
     return row.querySelector('.user-text-toggle').textContent === `Expand (${lines} lines)`
   })
+})
+
+test('large pasted messages count rendered lines across measurement chunks', { timeout: 60000 }, async t => {
+  const { page, emit } = await userBubbleFixture(t, [bubblePrompt('intro', 'Large paste verification')])
+  const examples = [
+    'Words near a chunk boundary must wrap exactly as the complete paragraph. '.repeat(700),
+    Array.from({ length: 700 }, (_, i) => `Line ${i}: pasted text\n`).join(''),
+    'unbroken'.repeat(6000),
+  ]
+  for (const [index, text] of examples.entries()) {
+    await emit('jsonl-entries', [bubblePrompt(`paste-${index}`, text, index + 2)])
+    const bubble = page.locator('.user-bubble').last()
+    const toggle = bubble.getByRole('button', { name: /^Expand \(\d+ lines\)$/ })
+    await toggle.waitFor()
+    const label = await toggle.textContent()
+    await toggle.click()
+    const actual = await bubble.locator('.entry-text').evaluate(el =>
+      Math.round(el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight)))
+    assert.equal(label, `Expand (${actual} lines)`, `large paste ${index} uses the full rendered line count`)
+  }
 })
