@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { JsonlWatcher, type TranscriptSwitchReason } from './jsonl-watcher'
 import { CompactionScanner } from './compaction-scanner'
-import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 /** INC-2026-0102: an inline `/resume <id>` writes nothing to the resumed
  *  transcript, so discovery (newer file, born after the PTY) never selects it.

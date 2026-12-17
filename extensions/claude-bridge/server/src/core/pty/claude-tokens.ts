@@ -2,7 +2,7 @@
 // once, by the count the Claude CLI applies itself (continuation.ts
 // DeliveryBudget): Claude's window and estimate, not the core's.
 
-import type { ContentBlock } from '../../shared/jsonl-types'
+import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { DeliveryBudget } from '../conversation/continuation'
 
 /** Tokens of content by the estimate the Claude CLI applies to messages it

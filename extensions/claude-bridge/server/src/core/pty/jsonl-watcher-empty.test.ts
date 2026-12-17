@@ -4,7 +4,7 @@ import { writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
-import type { JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 /** A brand-new session's transcript is empty by definition, so this path is the
  *  common case, not an edge one. */

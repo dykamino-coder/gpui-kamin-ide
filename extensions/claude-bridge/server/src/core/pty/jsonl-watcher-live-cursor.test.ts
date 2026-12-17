@@ -4,7 +4,7 @@ import { appendFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
-import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { fingerprintTranscript } from './jsonl-fingerprint'
 
 type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number }

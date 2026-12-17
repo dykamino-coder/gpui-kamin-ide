@@ -32,7 +32,7 @@ vi.mock('./engine-drivers', async () => {
   }
 })
 
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { wire } from '../native-format-map/protobuf'
 import { antigravityContinuation, antigravityDatabase } from './antigravity-journal'
 import { claudeContinuation } from './claude-journal'

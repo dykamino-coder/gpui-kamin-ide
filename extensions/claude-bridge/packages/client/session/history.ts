@@ -16,23 +16,14 @@ export interface SegmentIndex {
   counts: number[]
 }
 
-/** One block of a transcript message. Known kinds are typed; others keep their fields. */
-export interface ContentBlock {
-  type: 'text' | 'thinking' | 'tool_use' | 'tool_result' | 'image' | (string & {})
-  text?: string
-  thinking?: string
-  [field: string]: unknown
-}
+import type { JsonlEntry } from './transcript-model.js'
 
-/** One record of a conversation's transcript, as history pages and live entries carry it. */
-export interface TranscriptRecord {
-  type: 'user' | 'assistant' | 'system' | (string & {})
-  uuid?: string
-  timestamp?: string
-  isSidechain?: boolean
-  message?: { id?: string; role?: string; content?: string | ContentBlock[] }
-  [field: string]: unknown
-}
+/** One block of a transcript message: the transcript model's block (transcript-model.ts). */
+export type { ContentBlock } from './transcript-model.js'
+
+/** One record of a conversation's transcript, as history pages and live entries
+ *  carry it: the transcript model's record (transcript-model.ts). */
+export type TranscriptRecord = JsonlEntry
 
 /** A page of records older than `beforePos` (scrolling up), or the newest page
  *  of an archived segment [fromTs, toTs) when `beforePos` is absent. */

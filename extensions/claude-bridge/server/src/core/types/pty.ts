@@ -3,6 +3,7 @@
 // ============================================================================
 
 import type { WebSocket as WS } from 'ws'
+import type { ToolDefinition } from '@kamin/bridge-contracts/session-create-message'
 import type { PendingElicitation } from './elicitation'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
@@ -237,13 +238,7 @@ export interface PtySession {
 // Tool definitions
 // ---------------------------------------------------------------------------
 
-export interface ToolDefinition {
-  name: string
-  description: string
-  inputSchema: Record<string, unknown>
-  /** Routing metadata from the client MCP manager; not part of tools/list JSON. */
-  serverName?: string
-}
+export type { ToolDefinition }
 
 export interface ExternalResourceDefinition {
   uri: string

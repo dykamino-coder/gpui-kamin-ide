@@ -2,7 +2,7 @@
 // CLI is stopped (nativeSerialized). A crash after append is recovered by
 // reading the bytes after the last committed offset, including their UUIDs.
 import fs from 'node:fs'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { isTurnEntry } from '../conversation/continuation'
 import { estimateTokens } from './claude-tokens'
 import { repairJsonlTail } from './jsonl-repair'

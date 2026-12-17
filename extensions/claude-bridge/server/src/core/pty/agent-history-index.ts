@@ -1,5 +1,5 @@
 import { agentReceipt, agentNotices, isAgentTerminal } from '../../shared/agent-receipt'
-import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from '../../shared/jsonl-types'
+import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from '@kamin/bridge-contracts/jsonl-types'
 
 // A bounded lifecycle projection for the Agents panel. No prompt, output,
 // image, thinking or parent transcript is retained by the background scan.

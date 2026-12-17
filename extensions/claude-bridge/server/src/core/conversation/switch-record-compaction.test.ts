@@ -11,7 +11,7 @@ const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { wire } from '../native-format-map/protobuf'
 import { buildHandoff } from '../engine/handoff'
 import { resetDigestsForTests } from '../engine/transcript-digest'
