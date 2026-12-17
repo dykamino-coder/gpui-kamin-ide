@@ -7,11 +7,12 @@ Status: implementation in progress; the current live suite passed, while full pa
 ## Assembling the workspace host from shared packages (review §3.5)
 
 Goal: the browser workspace runtime assembles its chats from shared packages
-only, and the KaminIDE extension uses the same handlers. When this is done the
-import gate forbids `workspace -> extension` outright.
+only, and the KaminIDE extension uses the same handlers. Done: the runtime
+reaches no extension file, and the import gate forbids `workspace -> extension`
+outright (tests included).
 
-**What it reaches today.** Measured with esbuild on `workspace/src/runtime.ts`
-(sources only, packages external), the runtime pulls in 218 extension files
+**What it reached before.** Measured with esbuild on `workspace/src/runtime.ts`
+(sources only, packages external), the runtime pulled in 218 extension files
 (26.7k non-blank lines):
 
 - 192 under `extension/src/main`: MCP tools and their manager (98), IPC
@@ -45,8 +46,14 @@ chat.
 - Activation (`index.ts`) and the webview roles of `vscode`.
 - The native session strip and its menu (`sessions-bridge.ts`,
   `session-menu.ts`, `native-respawn-state.ts`, `delete-native-session.ts`).
-- Native toast and human windows, the displayed tab, and the `vscode`
-  binding of the IPC facade.
+- The `BridgeHost` adapter (`bridge-host.ts`): the profile's one-time Electron
+  import, the palette commands, the chat and console panels it opens, the
+  status bar's server count, and the frames KaminIDE's shell gives again after
+  a restart.
+
+The toast and human windows, the displayed tab and the IPC facade moved to the
+host package: the workspace runtime reaches them too (it configures the toast
+gate and notices itself).
 
 **What stays workspace-only.** The browser server and its sign-in, socket
 frames and limits, file views, the terminal screen, and the workspace
@@ -54,7 +61,8 @@ environment that stands in for `vscode`.
 
 **Order.** Bottom-up, because a shared package may import no application
 (the gate's FORBIDDEN rule). Each move takes its dependencies along or after
-them:
+them. The extension's files reference each other in cycles, so steps 4 and 5
+went by layers of the import graph (a cycle moves as one), not by area:
 
 1. Restored chats are created through the library's `SessionTabs`
    (`createTab`/`resumeSession`), and `session-record` moves to the library.
@@ -76,10 +84,9 @@ Until step 6 the gate's `--base` rule already keeps the count of
 `workspace -> extension` pairs from growing.
 
 **Size.** About 400 file moves: 198 production files and 215 tests under
-`extension/src/main`, plus the 26 host files. Limited to 20 files per PR, that
-is 20–25 PRs. A pure move is a rename plus its import paths, with no logic
-change, so one area can be reviewed in one PR regardless of its file count.
-Logic changes stay within 20 files per PR.
+`extension/src/main`, plus the 26 host files. A pure move is a rename plus its
+import paths, with no logic change, so one layer was reviewed in one PR
+regardless of its file count; logic changes stay within 20 files per PR.
 ## Host text-area size query follow-up
 
 Terminal applications can query the current character dimensions with `CSI 18 t`.

@@ -274,7 +274,7 @@ export class SessionsBridge {
     const tab = this.host.getTabManager().getTab(tabId)
     if (!tab || tab.connection.isIdentityHeld()) return
     if (kaminId) void kaminide.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } })
-    this.host.cmdRegenerateTitle(tabId)
+    this.host.regenerateTitle(tabId)
   }
   /** From the native session context menu (host renderer → command). */
   regenerateTitleByKamin(kaminId: string): void {

@@ -12,9 +12,11 @@ Use these names in new code and reviews:
   it owns host services and forks the extension-host child.
 - **extension host** — the child Node process that loads VSIX-compatible
   extensions.
-- **VSIX bridge host** or **client host** — `extension/src/bridge-host.ts` and
-  the vendored client-side handlers that execute files, shell, hooks, MCP, LSP,
-  and monitors on the user's machine.
+- **VSIX bridge host** or **client host** — `packages/host/bridge-host.ts`
+  (`@kamin/bridge-host`; KaminIDE runs it through its adapter
+  `extension/src/bridge-host.ts`, the browser workspace directly) and the
+  client-side handlers in the same package that execute files, shell, hooks,
+  MCP, LSP, and monitors on the user's machine.
 - **bridge server** — the service that owns Claude CLI PTY sessions.
 - **Kamin bridge API** — the webview-to-VSIX postMessage API. New code may use
   `window.kaminBridge` / `KaminBridgeApi`.

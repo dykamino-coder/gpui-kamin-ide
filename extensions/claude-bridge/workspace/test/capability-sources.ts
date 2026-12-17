@@ -67,7 +67,7 @@ export function inventoryFiles(base: string, source: (file: string) => ts.Source
       }
     })
   }
-  visit(path.join(base, 'extension/src/bridge-host.ts'))
+  visit(path.join(base, 'packages/host/bridge-host.ts'))
   const shared = new Set(all)
   visit(path.join(base, 'extension/src/index.ts'))
   function includeSources(directory: string) {

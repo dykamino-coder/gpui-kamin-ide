@@ -12,7 +12,7 @@ describe('native title regeneration integration', () => {
 
   function fixture(live: boolean, missing = false) {
     const submit = vi.fn()
-    const host = { getTabManager: () => ({ getTab: () => live ? { connection: { isIdentityHeld: () => missing } } : undefined }), cmdRegenerateTitle: submit }
+    const host = { getTabManager: () => ({ getTab: () => live ? { connection: { isIdentityHeld: () => missing } } : undefined }), regenerateTitle: submit }
     const sessions = new SessionsBridge(host as unknown as BridgeHost, vi.fn())
     // Native session mappings are established by install/onActive in production.
     Object.assign(sessions, { tabToKamin: new Map([['tab', 'native-session']]), kaminToTab: new Map([['native-session', 'tab']]) })

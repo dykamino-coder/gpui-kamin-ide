@@ -159,6 +159,34 @@ test("a shared module is free to import from, and imports no application", () =>
   }
 });
 
+test("the workspace imports no file of the extension, tests included", () => {
+  const files = {
+    "workspace/tsconfig.json": JSON.stringify({ compilerOptions: { module: "ESNext", moduleResolution: "Bundler" }, include: ["src", "test"] }),
+    "workspace/src/runtime.ts": "import { own } from '../../extension/src/own'\nexport const x = own\n",
+    "workspace/test/host.test.ts": "import type { own } from '../../extension/src/own'\nexport type O = typeof own\n",
+    "workspace/src/limits.ts": "import { LIMIT } from '../../server/src/shared/limits'\nexport const y = LIMIT\n",
+  };
+  const { root, files: names } = tree(files);
+  try {
+    const { pairs, forbidden } = collectPairs({ root, files: names });
+    // Another direction stays a pair the list records.
+    assert.deepEqual(pairs.map((pair) => `${pair.kind}: ${pair.consumer} -> ${pair.imported}`),
+      [`runtime: workspace/src/limits.ts -> ${LIMITS}`]);
+    assert.deepEqual(forbidden.map((pair) => `${pair.kind}: ${pair.consumer} -> ${pair.imported}`), [
+      "runtime: workspace/src/runtime.ts -> extension/src/own.ts",
+      "test: workspace/test/host.test.ts -> extension/src/own.ts",
+    ]);
+    const run = (...args) => spawnSync(process.execPath, [CLI, "--root", root, ...args], { encoding: "utf8" });
+    execFileSync("git", ["-C", root, "init", "-q"]);
+    for (const result of [run(), run("--update")]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /FORBIDDEN runtime: workspace\/src\/runtime\.ts -> extension\/src\/own\.ts/);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a shared package reaches an application's install only for a declared peer", () => {
   const files = {
     "packages/host/package.json": JSON.stringify({ name: "@bridge/host", exports: {}, peerDependencies: { ws: "^8", "@scope/kit": "^1" } }),

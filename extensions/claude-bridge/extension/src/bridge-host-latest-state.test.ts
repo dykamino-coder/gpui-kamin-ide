@@ -45,7 +45,7 @@ it('exposes the missing conversation to native callers and refuses sends before 
   const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
   expect(host.cmdGetSessionInfo()).toEqual({ tabId: 'chat', engine: 'claude', model: null, effort: null, status: 'error', resumeNotFound: true })
   expect(host.cmdSendMessage('hello', 'chat')).toBe(false)
-  expect(host.cmdRegenerateTitle('chat')).toBe(false)
+  expect(host.regenerateTitle('chat')).toBe(false)
   expect(tabManager.submitText).not.toHaveBeenCalled()
 })
 

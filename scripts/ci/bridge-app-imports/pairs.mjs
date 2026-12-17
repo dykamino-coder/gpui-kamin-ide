@@ -16,6 +16,10 @@ export const PACKAGES = ["server", "extension", "webview", "workspace", "browser
 // Shared modules every application may import. They import no application:
 // such an import is never a baseline pair, it fails the check outright.
 export const SHARED = "packages";
+// Directions no import may take, tests included: a FORBIDDEN line, never a
+// baseline entry. The browser workspace assembles its host from the shared
+// packages alone; KaminIDE's extension is one embedder of them, not a library.
+export const FORBIDDEN_DIRECTIONS = [["workspace", "extension"]];
 export const KINDS = ["runtime", "type-only", "test"];
 export const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
@@ -53,13 +57,18 @@ function declaredPeer(base, shared, consumer, imported) {
 }
 
 /**
- * @param {{root: string, files: string[], packages?: string[], shared?: string, bridge?: string}} input
+ * @param {{root: string, files: string[], packages?: string[], shared?: string, bridge?: string,
+ *   forbiddenDirections?: string[][]}} input
  *   `files` are source files relative to `root`/`bridge`, with forward slashes.
  * @returns `pairs` between applications, `forbidden`: imports of an
- *   application's file from the shared modules, and `unlisted`: imports of a
- *   shared package by an entry its package.json does not export.
+ *   application's file from the shared modules or along a forbidden direction,
+ *   and `unlisted`: imports of a shared package by an entry its package.json
+ *   does not export.
  */
-export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED, bridge = BRIDGE }) {
+export function collectPairs({
+  root, files, packages = PACKAGES, shared = SHARED, bridge = BRIDGE, forbiddenDirections = FORBIDDEN_DIRECTIONS,
+}) {
+  const barred = new Set(forbiddenDirections.map(([from, to]) => `${from}\0${to}`));
   const base = realpathSync.native(path.join(root, bridge));
   const prefix = `${base.replaceAll("\\", "/")}/`;
   const resolver = new Resolver([...packages, shared].map((name) => path.join(base, name)));
@@ -91,7 +100,7 @@ export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED
         if (!target.exists) unresolved.push({ consumer, imported });
         const key = `${consumer}\0${imported}`;
         const kind = test ? "test" : reference.typeOnly ? "type-only" : "runtime";
-        const into = from === shared ? forbidden : found;
+        const into = from === shared || barred.has(`${from}\0${to}`) ? forbidden : found;
         if (into.get(key)?.kind !== "runtime") into.set(key, { consumer, imported, kind });
       }
     }

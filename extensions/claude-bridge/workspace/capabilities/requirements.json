@@ -17,7 +17,7 @@
     "state": "implemented",
     "owner": "bridgeweb/lead",
     "reason": "Shared BridgeHost registers bridge:regenerate-title and reuses cmdRegenerateTitle /rename submission; the native metadata callback remains optional.",
-    "file": "extension/src/bridge-host.ts",
+    "file": "packages/host/bridge-host.ts",
     "test": "extension/src/sessions-bridge-title.test.ts"
   },
   "finished-toast-route": {
