@@ -33,7 +33,11 @@ export async function changeAntigravitySettings(
     // server: the chat's agy restarts with --model instead. A restart would
     // kill a running turn, so it waits for the turn to end.
     if (inTurn) return refused('Antigravity changes the model between turns: wait for this turn to end.')
-    return { kind: 'restart', model: change.model, effort: agyEffortOf(change.model)?.level ?? null }
+    const models = await loadAntigravityModels().catch(() => null)
+    if (!models) return refused('The Antigravity model list is unavailable; try again.')
+    // Выбор семейства сохраняет усилие чата, если новое семейство его поддерживает.
+    const model = (session.effort && agyVariant(models, change.model, session.effort)) || change.model
+    return { kind: 'restart', model, effort: agyEffortOf(model)?.level ?? null }
   }
   const level = change.effort
   if (!(AGY_EFFORTS as readonly string[]).includes(level))
