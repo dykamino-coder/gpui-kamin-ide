@@ -14,6 +14,27 @@ export function withoutPasteWrapper(text: string): string {
   return unwrapped === text ? text : unwrapped.trim()
 }
 
+// The paths the client appends after a prompt for its attachments (webview
+// useTabSend): an uploaded file and a dropped folder. They are references for
+// the engine; a person reads their names. Shape only, never an authority.
+const ATTACHMENT =
+  /^(?:[a-z]:[\\/]|\/).*[/\\](?:bridge-upload-[a-z0-9]+[/\\]payload|chat-folders[/\\][0-9a-f-]{36})[/\\]([^/\\\r\n]+?)[/\\]?$/i
+const PASTE_TAG = /<\/?pasted_content id="[^"]*">/g
+
+/** A user prompt as a person reads it outside the chat (a title, a
+ *  notification): without the context Bridge adds and the CLI's paste
+ *  wrapper, also a tag left unpaired, and with each attachment path shown as
+ *  its file or folder name. The one projection for every such place. */
+export function promptDisplayText(text: string): string {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text)).replace(PASTE_TAG, '')
+  if (!/bridge-upload-|chat-folders/.test(visible)) return visible.trim()
+  return visible
+    .split(/\r?\n/)
+    .map((line) => ATTACHMENT.exec(line.trim())?.[1] ?? line)
+    .join('\n')
+    .trim()
+}
+
 // Compare the whole prompt. A preview or common prefix is not a receipt.
 export function normalizePrompt(text: string): string {
   const visible = withoutPasteWrapper(withoutBridgeContext(text)).trim()
