@@ -8,8 +8,7 @@ import { VERSION, SERVICE_NAME } from '../config'
 import { getAllSessions } from '../pty/session-manager'
 import { codexRuntime } from '../codex/codex-runtime'
 import { mcpTaskDeliveryHealth } from '../pty/mcp-tasks'
-import { runtimeDiagnostics } from './runtime-diagnostics'
-import { logRuntimeResources } from './runtime-resource-log'
+import { logRuntimeResources, runtimeDiagnostics } from './runtime-diagnostics'
 
 export async function handleHealth(c: Context) {
   const sessions = getAllSessions()

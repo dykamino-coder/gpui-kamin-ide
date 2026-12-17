@@ -2,8 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { performance } from 'node:perf_hooks'
 import type { PtySession } from '../types/pty'
 import { disposePtyWork, registerPtyWork } from '../pty/pty-work'
-import { runtimeDiagnostics } from './runtime-diagnostics'
-import { logRuntimeResources } from './runtime-resource-log'
+import { logRuntimeResources, runtimeDiagnostics } from './runtime-diagnostics'
 
 afterEach(() => vi.useRealTimers())
 

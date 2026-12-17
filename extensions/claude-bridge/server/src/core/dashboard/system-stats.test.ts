@@ -86,4 +86,17 @@ describe('per-session process accounting', () => {
     expect(getProcessTreeStats(30)).toBeNull()
     expect(getProcessTreeStats(80)?.memBytes).toBe(10 * 4096)
   })
+  it('samples on demand, coalesces requests and performs no work after the dashboard leaves', async () => {
+    await vi.advanceTimersByTimeAsync(2000)
+    const baseline = proc.readdir.mock.calls.length
+    for (let i = 0; i < 20; i++) startSystemStatsSampler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(proc.readdir).toHaveBeenCalledTimes(baseline + 1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(proc.readdir).toHaveBeenCalledTimes(baseline + 1)
+    expect(vi.getTimerCount()).toBe(0)
+    for (let i = 0; i < 20; i++) startSystemStatsSampler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(proc.readdir).toHaveBeenCalledTimes(baseline + 2)
+  })
 })
