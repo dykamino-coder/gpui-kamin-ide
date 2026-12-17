@@ -51,12 +51,12 @@ export class CodexEventNormalizer {
     switch (method) {
       case 'thread/started': {
         const name = typeof p.thread?.name === 'string' ? p.thread.name.trim() : ''
-        return name ? [{ ...base, kind: 'session.title', title: name, source: 'custom' }] : []
+        return name ? [{ ...base, kind: 'session.title', title: name, source: 'ai' }] : []
       }
       case 'thread/name/updated': {
         const raw = typeof p.threadName === 'string' ? p.threadName : typeof p.name === 'string' ? p.name : ''
         const name = raw.trim()
-        return name ? [{ ...base, kind: 'session.title', title: name, source: 'custom' }] : []
+        return name ? [{ ...base, kind: 'session.title', title: name, source: 'ai' }] : []
       }
       case 'turn/started':
         return [{ ...base, kind: 'turn.started', turnId: p.turn.id }]

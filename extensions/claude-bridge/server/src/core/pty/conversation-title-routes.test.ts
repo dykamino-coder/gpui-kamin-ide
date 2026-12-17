@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
-import { acceptSessionTitle, extractTranscriptTitle } from './session-title'
+import { acceptSessionTitle, extractTranscriptTitle, type TitleSource } from './session-title'
 import { buildDashboardInit } from '../server/dashboard-feed'
 
 const h = vi.hoisted(() => ({ session: undefined as PtySession | undefined, root: '' }))
@@ -14,7 +14,8 @@ vi.mock('./session-core', () => ({
   findSessionByConversation: (token: string) => (token === 'owner' ? h.session : undefined),
 }))
 vi.mock('./session-io', () => ({
-  publishSessionTitle: (session: PtySession, title: string) => acceptSessionTitle(session, title, 'custom'),
+  publishSessionTitle: (session: PtySession, title: string, source: TitleSource) =>
+    acceptSessionTitle(session, title, source),
 }))
 vi.mock('../conversation/native-paths', async (original) => ({
   ...(await original<typeof import('../conversation/native-paths')>()),
@@ -36,11 +37,11 @@ function root() {
   h.root = dir
   return dir
 }
-function rename(title: string, token = 'owner', id = 'conversation') {
+function rename(title: string, token = 'owner', id = 'conversation', source = 'custom') {
   return createConversationTitleRoutes().request(`/api/conversations/${id}/title`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ title, source }),
   })
 }
 
@@ -86,4 +87,27 @@ it('renames an owned closed transcript without creating an engine or touching fo
   expect((await rename('No', 'stranger')).status).toBe(401)
   expect((await rename('No', 'owner', 'missing')).status).toBe(404)
   expect((await rename('')).status).toBe(400)
+})
+
+it.each(['claude', 'codex', 'antigravity'])('%s native prompt echoes never lock out engine titles', async (engine) => {
+  const dir = root()
+  h.session = {
+    id: 'live',
+    tokenId: 'owner',
+    engine,
+    settingsDir: dir,
+    cliConversationId: 'conversation',
+    sessionTitle: null,
+  } as PtySession
+  acceptSessionTitle(h.session, 'First question', 'prompt')
+  expect((await rename('First question', 'owner', 'conversation', 'saved')).status).toBe(200)
+  expect(fs.readdirSync(dir)).toEqual([])
+  acceptSessionTitle(h.session, 'Engine topic', engine === 'claude' ? 'osc' : 'ai')
+  expect(h.session.sessionTitle).toBe('Engine topic')
+  expect((await rename('Stale cached topic', 'owner', 'conversation', 'saved')).status).toBe(200)
+  expect(h.session.sessionTitle).toBe('Engine topic')
+  expect(fs.readdirSync(dir)).toEqual([])
+  expect((await rename('Human topic')).status).toBe(200)
+  acceptSessionTitle(h.session, 'Late generated topic', 'ai')
+  expect(h.session.sessionTitle).toBe('Human topic')
 })

@@ -1,9 +1,10 @@
 // Unified session title authority shared by all three engines.
 //
 // Precedence (highest wins):
-//   custom   (4) — explicit user /rename <name> or native custom-title / Codex thread.name
+//   custom   (4) — explicit user /rename <name> or native custom-title
 //   ai       (3) — engine-generated title (Claude ai-title, Antigravity summary DB)
 //   osc      (2) — PTY OSC 0/2 terminal title
+//   saved  (1.5) — native IDE cache with unknown original title provenance
 //   prompt   (1) — first prompt, only when there is no saved or generated name
 //   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
 
@@ -13,13 +14,14 @@ import { isMainChatUserEntry, userText } from '../../shared/transcript-roles'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'
 
-export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'
+export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'saved' | 'custom'
 
 const SOURCE_RANK: Record<TitleSource, number> = {
   fallback: 0,
   osc: 2,
   ai: 3,
   prompt: 1,
+  saved: 1.5,
   custom: 4,
 }
 
@@ -31,10 +33,14 @@ interface TitleState {
 
 const titleStates = new WeakMap<PtySession, TitleState>()
 
+function withoutTitleWrappers(text: string): string {
+  return text.replace(/<\/?pasted_content\b[^>]*>/gi, ' ')
+}
+
 /** Strip control characters, collapse whitespace and bound length. */
 export function sanitizeSessionTitle(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
-  const cleaned = raw
+  const cleaned = withoutTitleWrappers(raw)
     .replace(/[\x00-\x1f\x7f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -48,7 +54,7 @@ export function sanitizeSessionTitle(raw: unknown): string | null {
  * filtering out default "Claude Code" status titles and leading spinner glyphs.
  */
 export function parseOscSessionTitle(rawOscTitle: string): string | null {
-  const trimmed = rawOscTitle.trim()
+  const trimmed = withoutTitleWrappers(rawOscTitle).trim()
   if (!trimmed) return null
   // Default status title: only "Claude Code" plus non-letter/non-number glyphs.
   const withoutBrand = trimmed.replace(/Claude Code/g, '').replace(/[^\p{L}\p{N}]/gu, '')
@@ -141,7 +147,7 @@ export function carrySessionTitle(
 }
 
 function stripNoise(text: string): string {
-  return text
+  return withoutTitleWrappers(text)
     .replace(/<bridge_session_context>[\s\S]*?<\/bridge_session_context>/g, ' ')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -191,7 +197,7 @@ export function extractTranscriptTitle(entry: JsonlEntry): { title: string; sour
   }
   if (entry.type === 'ai-title') {
     const title = sanitizeSessionTitle(raw.aiTitle)
-    return title ? { title, source: 'ai' } : null
+    return title ? { title, source: raw.nativeSaved === true ? 'saved' : 'ai' } : null
   }
   return null
 }

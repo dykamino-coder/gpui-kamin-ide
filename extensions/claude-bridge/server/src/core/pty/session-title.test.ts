@@ -202,17 +202,17 @@ describe('session title authority and precedence', () => {
     const normalizer = new CodexEventNormalizer(() => 1_700_000_000_000)
     const started = normalizer.normalize('thread/started', { thread: { id: 't1', name: 'Codex Initial' } })
     expect(started).toEqual([
-      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Initial', source: 'custom' },
+      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Initial', source: 'ai' },
     ])
     const updated = normalizer.normalize('thread/name/updated', { threadId: 't1', threadName: 'Codex Renamed' })
     expect(updated).toEqual([
-      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Renamed', source: 'custom' },
+      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Renamed', source: 'ai' },
     ])
 
     const projector = new CodexTranscriptProjector('/work')
     const rows = projector.project(updated[0]!)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ type: 'custom-title', customTitle: 'Codex Renamed', engine: 'codex' })
+    expect(rows[0]).toMatchObject({ type: 'ai-title', aiTitle: 'Codex Renamed', engine: 'codex' })
 
     // Antigravity transcript writes both ai-title and custom-title; custom wins on carry-over.
     const dir = tempDir('agy-transcript-')

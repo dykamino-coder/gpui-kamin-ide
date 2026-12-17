@@ -12,7 +12,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { findSessionByConversation } from './session-core'
 import { SESSIONS_BASE } from './session-settings'
 import { publishSessionTitle } from './session-io'
-import { sanitizeSessionTitle } from './session-title'
+import { getSessionTitleState, sanitizeSessionTitle } from './session-title'
 
 export function createConversationTitleRoutes(): Hono {
   const api = new Hono()
@@ -25,20 +25,40 @@ export function createConversationTitleRoutes(): Hono {
     const id = c.req.param('conversationId')
     const body: unknown = await c.req.json().catch(() => null)
     const raw = body && typeof body === 'object' && 'title' in body ? body.title : null
+    const source = body && typeof body === 'object' && 'source' in body ? body.source : 'custom'
     const title = sanitizeSessionTitle(raw)
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !title || typeof raw !== 'string' || raw.length > 256) {
+    if (
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
+      !title ||
+      typeof raw !== 'string' ||
+      raw.length > 256 ||
+      (source !== 'custom' && source !== 'saved')
+    ) {
       return c.json({ error: 'Invalid conversation title' }, 400)
     }
     const session = findSessionByConversation(owner.tokenId, id)
-    const record = { type: 'custom-title', customTitle: title, sessionId: id }
+    const record =
+      source === 'custom'
+        ? { type: 'custom-title', customTitle: title, sessionId: id }
+        : { type: 'ai-title', aiTitle: title, nativeSaved: true, sessionId: id }
     if (session) {
+      // A server title echoed through the native store must not become a rename.
+      // Cached names can fill missing history, but cannot demote engine/user titles.
+      const current = getSessionTitleState(session)
+      if (
+        source === 'saved' &&
+        current &&
+        (current.title === title || !['fallback', 'prompt', 'saved'].includes(current.source))
+      ) {
+        return c.json({ ok: true as const })
+      }
       const file = session.conversation
         ? unifiedLogPath(session.conversation)
         : transcriptPathOf(session.settingsDir, session.cliConversationId || id)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       if (session.conversation) UnifiedLog.of(file).append([record as unknown as JsonlEntry])
       else fs.appendFileSync(file, JSON.stringify(record) + '\n')
-      publishSessionTitle(session, title, 'custom')
+      publishSessionTitle(session, title, source)
       return c.json({ ok: true as const })
     }
     // Rename a saved, closed chat without starting its engine. Only owned slugs
