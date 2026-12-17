@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { openSessionRecord } from './session-record'
+import { openSessionRecord } from '../host/session-record.js'
 
 const base = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential', engine: 'claude', model: 'profile-model' } as const
 function tabs() {

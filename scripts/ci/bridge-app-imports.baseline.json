@@ -146,7 +146,6 @@
     ["runtime","workspace/src/runtime.ts","extension/src/catch-up.ts"],
     ["runtime","workspace/src/runtime.ts","extension/src/main/mcp/tools/shell-prewarm.ts"],
     ["runtime","workspace/src/runtime.ts","extension/src/main/notifications/toast-window.ts"],
-    ["runtime","workspace/src/runtime.ts","extension/src/session-record.ts"],
     ["runtime","workspace/src/runtime.ts","extension/src/shared/types.ts"],
     ["runtime","workspace/src/runtime.ts","extension/src/shim/host-compat.ts"],
     ["runtime","workspace/src/server.ts","browser-client/src/socket-limits.ts"],

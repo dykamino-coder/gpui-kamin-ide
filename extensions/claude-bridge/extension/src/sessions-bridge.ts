@@ -15,7 +15,7 @@ import { isAgentEngine } from './shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from './main/ipc/drafts'
-import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from './session-record'
+import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host/session-record'
 import { catchUp, resyncParts } from './catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed

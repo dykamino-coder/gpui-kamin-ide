@@ -2,12 +2,10 @@
 // becomes a tab again. Every embedder keeps the open set where its platform
 // keeps it: the browser host in its workspace file (workspace/src/
 // session-state.ts), KaminIDE in the native session strip it does not own
-// (sessions-bridge.ts) and in the journal a replaced child reads back
-// (native-respawn-state.ts). What a remembered chat reopens as is decided here.
-import type { TabManager } from './main/tab-manager'
-import type { AgentEngine, ConnectionConfig } from './shared/types'
-
-type Creation = NonNullable<Parameters<TabManager['createTab']>[1]>
+// (extension/src/sessions-bridge.ts) and in the journal a replaced child
+// reads back (extension/src/native-respawn-state.ts). What a remembered chat reopens as is decided here.
+import type { AgentEngine } from '../session/engine-description.js'
+import type { SessionTabs, TabConfig as ConnectionConfig, TabCreation as Creation } from './session-tabs.js'
 
 export interface SessionRecord {
   /** The chat's project folder (absent: none is known). */
@@ -49,7 +47,7 @@ export function choiceUpdate(kid: string | undefined, tab: Pick<SessionRecord, '
 /** The tab a remembered chat reopens as: its conversation resumed, or a new
  *  chat in its folder when it never had one. */
 export function openSessionRecord(
-  tabs: Pick<TabManager, 'createTab' | 'resumeSession'>,
+  tabs: Pick<SessionTabs, 'createTab' | 'resumeSession'>,
   base: ConnectionConfig,
   record: SessionRecord,
   creation: Omit<Creation, 'workspacePermission' | 'permissionSelection'> = {},

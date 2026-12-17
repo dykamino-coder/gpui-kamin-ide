@@ -12,9 +12,9 @@ import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } 
 import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
-import { openSessionRecord, sessionChoice } from '../../extension/src/session-record'
 import { catchUp } from '../../extension/src/catch-up'
 import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
+import { openSessionRecord, sessionChoice } from '@kamin/bridge-client/host/session-record'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { WebSocket } from 'ws'
 
@@ -72,10 +72,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   config.set({ ...config.get(), serverUrl, token, cwd: root })
   let disposed = false
   let restoring = true
-  // The workspace reaches its chats as the library's sessions (SessionTab);
-  // the host's tab manager only creates the restored ones below.
-  const registry = host.getTabManager()
-  const sessions: SessionTabs<TabInfo, WebSocket> = registry
+  // The workspace reaches, switches and creates its chats as the library's
+  // sessions (SessionTabs of SessionTab), restored ones included.
+  const sessions: SessionTabs<TabInfo, WebSocket> = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
   function persistSessions(tabs?: ReturnType<typeof sessions.listTabs>): void {
     if (disposed || restoring) return
@@ -110,7 +109,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try {
       const engine = tab.engine
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
-      openSessionRecord(registry, config.get(), { cwd: projectDirectory(root, tab.cwd),
+      openSessionRecord(sessions, config.get(), { cwd: projectDirectory(root, tab.cwd),
         conversationId: tab.conversationId, title: tab.sessionTitle,
         ...(engine ? { engine } : {}),
         ...sessionChoice(tab),

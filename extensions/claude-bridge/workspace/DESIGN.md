@@ -4,6 +4,82 @@ Task: [INC-2026-0087](../runtime-issues/INC-2026-0087.md).
 Runtime overview: [README.md](README.md). Podman runbook: [PACKAGING.md](PACKAGING.md).
 Status: implementation in progress; the current live suite passed, while full parity and final composed acceptance remain open.
 
+## Assembling the workspace host from shared packages (review §3.5)
+
+Goal: the browser workspace runtime assembles its chats from shared packages
+only, and the KaminIDE extension uses the same handlers. When this is done the
+import gate forbids `workspace -> extension` outright.
+
+**What it reaches today.** Measured with esbuild on `workspace/src/runtime.ts`
+(sources only, packages external), the runtime pulls in 218 extension files
+(26.7k non-blank lines):
+
+- 192 under `extension/src/main`: MCP tools and their manager (98), IPC
+  handlers (22), sync (11), marketplace (9), plugins and LSP (15), hooks (4),
+  config and state helpers, the tab manager and the tab adapter;
+- 26 from the rest of `extension/src`: `bridge-host.ts`, `core-ipc.ts`,
+  catch-up, view frames and resyncs, diagnostics, attachments, and the
+  `host-compat` IPC facade.
+
+That is the whole application host: the workspace serves every IDE feature in
+the browser. The host and KaminIDE already share it at runtime; only its home
+is the extension.
+
+**Home.** A new shared package, `packages/host` (`@kamin/bridge-host`),
+Node-only and never packed with the SDK. It is not the client library's
+`host/` folder:
+
+- the library is the protocol SDK for third-party programs, under
+  `CLIENT_API_VERSION` and its portability tests;
+- the application host (config store, tool executors that run shells and edit
+  files, plugins, marketplaces, sync, LSP, monitors, hooks) is a Node
+  application layer about twice the library's size, with Node-only
+  dependencies.
+
+The parts that are pure tab policy belong with `SessionTabs` and go to the
+library: in this step, `host/session-record.ts`, which reopens a remembered
+chat.
+
+**What stays KaminIDE-only (extension).**
+
+- Activation (`index.ts`) and the webview roles of `vscode`.
+- The native session strip and its menu (`sessions-bridge.ts`,
+  `session-menu.ts`, `native-respawn-state.ts`, `delete-native-session.ts`).
+- Native toast and human windows, the displayed tab, and the `vscode`
+  binding of the IPC facade.
+
+**What stays workspace-only.** The browser server and its sign-in, socket
+frames and limits, file views, the terminal screen, and the workspace
+environment that stands in for `vscode`.
+
+**Order.** Bottom-up, because a shared package may import no application
+(the gate's FORBIDDEN rule). Each move takes its dependencies along or after
+them:
+
+1. Restored chats are created through the library's `SessionTabs`
+   (`createTab`/`resumeSession`), and `session-record` moves to the library.
+2. The Node helpers that server, extension and workspace share move to
+   `@kamin/bridge-host`: `bounded-file`, `process-tree`, `file-access`,
+   `sync-namespace`, `local-metadata`, `hook-process`.
+3. The webview and workspace modules the host imports move to contracts or
+   the host: todos, plan approval, session settings, the tool name, draft
+   state, refusal restores, submission state and presentation.
+4. `extension/src/main` moves by area: utilities, config and state; hooks;
+   sync; plugins and marketplaces; MCP tools (about five steps); IPC; the tab
+   adapter and the tab manager.
+5. `BridgeHost` splits: its neutral core (view outbox, catch-up, invoke
+   routing, handler registration) goes to the host package. KaminIDE keeps a
+   thin adapter.
+6. The gate forbids `workspace -> extension`.
+
+Until step 6 the gate's `--base` rule already keeps the count of
+`workspace -> extension` pairs from growing.
+
+**Size.** About 400 file moves: 198 production files and 215 tests under
+`extension/src/main`, plus the 26 host files. Limited to 20 files per PR, that
+is 20–25 PRs. A pure move is a rename plus its import paths, with no logic
+change, so one area can be reviewed in one PR regardless of its file count.
+Logic changes stay within 20 files per PR.
 ## Host text-area size query follow-up
 
 Terminal applications can query the current character dimensions with `CSI 18 t`.
