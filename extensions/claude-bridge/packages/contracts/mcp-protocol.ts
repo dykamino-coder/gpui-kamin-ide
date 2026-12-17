@@ -1,5 +1,12 @@
 import type { CommandSnapshot } from './commands'
-import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, TabInfo } from './types'
+import type {
+  AgentEngine,
+  AgentPreferencesPayload,
+  CodexAccountInfo,
+  CodexModelsPayload,
+  EngineModelsPayload,
+  TabInfo,
+} from './types'
 // Client → server frames: client-frames.ts.
 export type { ClientMessage } from './client-frames'
 
@@ -73,8 +80,8 @@ export type ServerMessage =
       mcpTaskOwner?: string
       resumeNotFound?: boolean
       sessionId: string
-      effort?: string
-      model?: string
+      effort?: string | null
+      model?: string | null
       settingsDir?: string
       engine?: AgentEngine
       /** The requested engine is signed out; this chat runs the other one. */
@@ -94,8 +101,8 @@ export type ServerMessage =
       mcpTaskOwner?: string
       resumeNotFound?: boolean
       sessionId: string
-      effort?: string
-      model?: string
+      effort?: string | null
+      model?: string | null
       settingsDir?: string
       engine?: AgentEngine
     }
@@ -179,7 +186,8 @@ export type ServerMessage =
       requestedSchema?: Record<string, unknown>
       /** A tool waits for the person's permission (Allow / Always / Deny). */
       permission?: { input: Record<string, unknown>; always: boolean }
-    }  | {
+    }
+  | {
       /** The server no longer asks this request: the client withdraws its card. */
       type: 'elicitation:resolved'
       requestId: string
@@ -205,8 +213,8 @@ export type ServerMessage =
       codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       sessionId: string
-      effort?: string
-      model?: string
+      effort?: string | null
+      model?: string | null
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
       engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
@@ -234,8 +242,8 @@ export type ServerMessage =
     }
   /** Answers to jsonl:sync-request: start over, or the missing tail between begin and end. */
   | { type: 'jsonl:sync-reset'; reason?: 'no-transcript'; head?: string; size?: number }
-  | { type: 'jsonl:sync-begin'; from: number; head?: string; size?: number }
-  | { type: 'jsonl:sync-end'; head?: string; size: number }
+  | { type: 'jsonl:sync-begin'; from?: number; head?: string; size?: number }
+  | { type: 'jsonl:sync-end'; head?: string; size?: number }
   /** The answer to session:ping, at once. */
   | { type: 'session:pong' }
   | { type: 'session:title'; sessionId?: string; title: string }
@@ -244,11 +252,14 @@ export type ServerMessage =
       type: 'session:conversation-id'
       sessionId: string
       conversationId: string
-      revision?: number; continues?: string // continues: the identity of this chat it takes over (its history entry)
+      revision?: number
+      continues?: string // continues: the identity of this chat it takes over (its history entry)
     }
   | import('@kamin/bridge-client/session/session-activity-frame').SessionActivityFrame
   | {
       type: 'jsonl:download-response'
+      /** Echoed from the request, so the client tells transfers apart. */
+      transferId?: string
       content: string | null
       fileName: string | null
       error?: string
@@ -256,11 +267,13 @@ export type ServerMessage =
   | import('@kamin/bridge-submissions').SubmissionReceipt
   | import('@kamin/bridge-elicitation').ClientElicitationAnswer
   | { type: 'session:handoff'; sessionId: string; transferable: string[] }
-  | { type: 'jsonl:download-begin'; fileName: string | null; total: number }
-  | { type: 'jsonl:download-chunk'; chunk: string; sent: number; total: number }
-  | { type: 'jsonl:download-end'; fileName: string | null; total: number }
+  | { type: 'jsonl:download-begin'; transferId?: string; fileName: string | null; total: number }
+  | { type: 'jsonl:download-chunk'; transferId?: string; chunk: string; sent: number; total: number }
+  | { type: 'jsonl:download-end'; transferId?: string; fileName: string | null; total: number; sent?: number }
   | {
       type: 'hook:execute'
+      /** A Codex tool hook: the client runs it as Codex would (source, matcher, handler). */
+      codexToolHook?: { source: string; matcher?: string; handler: unknown }
       requestId: string
       sessionId: string
       hookId: string
@@ -268,7 +281,8 @@ export type ServerMessage =
       command: string
       args?: string[]
       pluginId?: string
-      shell?: 'bash' | 'powershell' | 'sh' | 'zsh'
+      /** Unset: the client picks (Git Bash, else PowerShell on Windows). */
+      shell?: string
       cwd?: string
       env?: Record<string, string>
       payload: Record<string, unknown>

@@ -28,7 +28,7 @@ it.each(['failure', 'timeout', 'disconnect', 'send-error', 'missing-protocol'])(
       if (mode === 'failure') box.deliver({ hookSyncFailed: true, codexHookProtocol: 1 }, attachId)
       if (mode === 'missing-protocol') box.deliver({ hookSyncFailed: false }, attachId)
     })
-    const result = box.forAttach({ send } as never, { configPending: true, configOnAttach: true })
+    const result = box.forAttach({ readyState: 1, send } as never, { configPending: true, configOnAttach: true })
     const failed = expect(result).rejects.toThrow('synchronized')
     if (mode === 'disconnect') box.reset()
     if (mode === 'timeout') await vi.advanceTimersByTimeAsync(15000)

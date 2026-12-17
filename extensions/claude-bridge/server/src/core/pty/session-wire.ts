@@ -86,11 +86,34 @@ function refuse(
   else answer(ws, { type: 'session:submission', ...session, id, actionRejected: true, warning })
 }
 
+/** A frame written at once, outside the send budget and the switch hold: the
+ *  start, error and liveness frames of the binding itself, and transfers whose
+ *  caller drains the socket between chunks. False when it was not written.
+ *  With written, a write that throws is reported there instead. */
+export function sendFrameNow(
+  ws: { readyState: number; send(data: string, written?: (error?: Error) => void): void },
+  frame: ServerMessage,
+  written?: (error?: Error) => void,
+): boolean {
+  if (ws.readyState !== 1 /* OPEN */) return false
+  const json = encodeClientFrame(ws, frame)
+  if (json === 'oversized') return false
+  if (!written) ws.send(json)
+  else {
+    try {
+      ws.send(json, written)
+    } catch (error) {
+      written(error instanceof Error ? error : new Error(String(error)))
+    }
+  }
+  return true
+}
+
 /** One server frame as the socket's client reads it, or `oversized` when it
  *  can never be sent (callers that redeliver split or replace it). A receipt
  *  with a field that fails is sent without it and the field is logged, so the
  *  client's row still settles; one without an id cannot be sent. */
-export function encodeClientFrame(ws: WS, frame: ServerMessage): string | 'oversized' {
+export function encodeClientFrame(ws: object, frame: ServerMessage): string | 'oversized' {
   const msg = frame as Readonly<Record<string, unknown>>
   try {
     const { json, dropped } = encodeSubmissionFrame(msg, peerWire.get(ws) ?? 1)

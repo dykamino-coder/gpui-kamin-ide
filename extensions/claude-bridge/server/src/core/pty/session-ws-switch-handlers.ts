@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { codexRuntime } from '../codex/codex-runtime'
 import { mainAgentRefusal } from '../engine/engine-auth'
 import { isAgentEngineId } from '../engine/engines'
@@ -77,19 +78,17 @@ export async function handleSessionSwitchEngine(
     ctx.sessionWsMap.delete(oldSessionId)
     ctx.authenticatedSessionId = next.id
     ctx.sessionWsMap.set(next.id, ctx.ws)
-    ctx.ws.send(
-      JSON.stringify({
-        type: 'session:restarted',
-        sessionId: next.id,
-        mcpTaskOwner: next.mcpEndpoint?.id,
-        codexCollaboration: codexBinding(next)?.agent.collaboration,
-        effort: next.effort,
-        model: next.model || model,
-        engine: next.engine ?? 'claude',
-        engineSwitch: { ...timings, contextBytes },
-        ...(engineNotice ? { engineNotice } : {}),
-      }),
-    )
+    sendFrameNow(ctx.ws, {
+      type: 'session:restarted',
+      sessionId: next.id,
+      mcpTaskOwner: next.mcpEndpoint?.id,
+      codexCollaboration: codexBinding(next)?.agent.collaboration,
+      effort: next.effort,
+      model: next.model || model,
+      engine: next.engine ?? 'claude',
+      engineSwitch: { ...timings, contextBytes },
+      ...(engineNotice ? { engineNotice } : {}),
+    })
     ctx.publishAttachedState(next)
     // The leaving CLI's queue, after the client knows the new session
     // and before the gate lets later prompts through (their order).

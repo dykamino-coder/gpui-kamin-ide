@@ -1,4 +1,4 @@
-import { readClientFrame } from './session-wire'
+import { readClientFrame, sendFrameNow } from './session-wire'
 import { changePermissionMode } from './permission-mode-change'
 import type { SocketContext } from './session-ws-context'
 import { dispatchSocketMessage } from './session-ws-dispatch'
@@ -479,16 +479,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           authenticatedTokenId = old.tokenId
           if (!tokenWsMap.has(old.tokenId)) tokenWsMap.set(old.tokenId, new Set())
           tokenWsMap.get(old.tokenId)!.add(ws)
-          ws.send(
-            JSON.stringify({
-              type: 'session:restarted',
-              sessionId: fresh.id,
-              mcpTaskOwner: fresh.mcpEndpoint?.id,
-              codexCollaboration: codexBinding(fresh)?.agent.collaboration,
-              effort: fresh.effort,
-              model: fresh.model,
-            }),
-          )
+          sendFrameNow(ws, {
+            type: 'session:restarted',
+            sessionId: fresh.id,
+            mcpTaskOwner: fresh.mcpEndpoint?.id,
+            codexCollaboration: codexBinding(fresh)?.agent.collaboration,
+            effort: fresh.effort,
+            model: fresh.model,
+          })
           sendHibernationState(fresh.id, 'awake')
           publishAttachedState(fresh)
           const now = Date.now()
@@ -545,7 +543,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         )
         return
       }
-      if (msg.type === 'session:ping') return void ws.send('{"type":"session:pong"}') // liveness: at once, wakes nothing
+      if (msg.type === 'session:ping') return void sendFrameNow(ws, { type: 'session:pong' }) // liveness: at once, wakes nothing
       // In arrival order: an answer for an earlier resume is void; one while this resume awaits its token is kept.
       if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()
       const waited = holdWhileWaiting(msg)
@@ -876,13 +874,7 @@ function broadcastTree(tokenId: string): void {
   if (!clients || clients.size === 0) return
 
   const tree = getSessionTree(tokenId)
-  const msg = JSON.stringify({ type: 'session:tree-update', tree })
-
-  for (const ws of clients) {
-    if (ws.readyState === WS.OPEN) {
-      ws.send(msg)
-    }
-  }
+  for (const ws of clients) sendFrameNow(ws, { type: 'session:tree-update', tree })
 }
 
 // Listen for tree changes and broadcast to affected clients.
