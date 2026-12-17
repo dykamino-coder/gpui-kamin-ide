@@ -637,15 +637,13 @@ export function seedUnifiedLog(file: string, source: string, switchesSource: str
       return extra
     }
     try {
-      // A file copy, not a read into memory: the chat so far can be hundreds of MB.
-      // Bounded: its CLI may still write it (utils/bounded-copy.md).
+      // A bounded file copy (its CLI may still write it), not a read into memory: hundreds of MB.
       copyBoundedSync(source, staged)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
       /* an empty chat has no transcript yet */
       fs.writeFileSync(staged, '', { mode: 0o600 })
     }
-    fs.chmodSync(staged, 0o600)
     // A torn last line (process killed mid-write) is dropped, not copied.
     const fd = fs.openSync(staged, 'r+')
     try {

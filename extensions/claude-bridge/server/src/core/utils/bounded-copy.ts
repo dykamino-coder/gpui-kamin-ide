@@ -16,7 +16,7 @@ function sourceLimit(source: string, stat: fs.Stats, limit?: number): number {
   return limit ?? stat.size
 }
 
-/** Copy `source` to `target` (created or truncated, `mode`). Copies at most
+/** Copy `source` to `target` (created or truncated; `mode`, default 0600, also on an existing one). Copies at most
  *  `limit` bytes (default: the source's size when opened); returns how many
  *  were copied, fewer when the source shrank. Errors are those of open/read/
  *  write: a missing source still fails with ENOENT. */
@@ -30,6 +30,7 @@ export async function copyBounded(
     const limit = sourceLimit(source, await from.stat(), options.limit)
     const to = await fsp.open(target, 'w', options.mode ?? 0o600)
     try {
+      await to.chmod(options.mode ?? 0o600) // an existing target keeps no wider mode
       const buf = Buffer.allocUnsafe(Math.max(1, Math.min(CHUNK, limit)))
       let pos = 0
       while (pos < limit) {
@@ -61,6 +62,7 @@ export function copyBoundedSync(
     const limit = sourceLimit(source, fs.fstatSync(from), options.limit)
     const to = fs.openSync(target, 'w', options.mode ?? 0o600)
     try {
+      fs.fchmodSync(to, options.mode ?? 0o600)
       const buf = Buffer.allocUnsafe(Math.max(1, Math.min(CHUNK, limit)))
       let pos = 0
       while (pos < limit) {

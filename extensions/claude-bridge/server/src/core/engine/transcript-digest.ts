@@ -539,7 +539,6 @@ export function forgetDigest(file: string): void {
 export function copyDigest(from: string, to: string): void {
   try {
     copyBoundedSync(sidecarOf(from), sidecarOf(to))
-    fs.chmodSync(sidecarOf(to), 0o600)
   } catch {
     /* none yet: built on first use */
   }

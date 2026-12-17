@@ -3,7 +3,6 @@
 // повтор строки, перечитывание укороченного файла и возобновление не дают
 // дублей. Битые строки и неизвестные статусы — в диагностике.
 import fs from 'node:fs'
-import { copyBoundedSync } from '../utils/bounded-copy'
 import path from 'node:path'
 import { hash } from 'node:crypto'
 import type { AntigravityImports } from './antigravity-import-reader'
@@ -207,7 +206,7 @@ export class AntigravityTranscript {
       const encoded = merged.map((entry) => JSON.stringify(entry) + '\n').join('')
       fs.writeFileSync(`${this.output}.migrate`, encoded, { mode: 0o600 })
       fs.renameSync(`${this.output}.migrate`, this.output)
-      copyBoundedSync(`${full.mapper.output}.steps`, `${this.output}.steps`)
+      fs.copyFileSync(`${full.mapper.output}.steps`, `${this.output}.steps`)
       const previous = this.cursor
       this.cursor = {
         ...full.mapper.cursor,
