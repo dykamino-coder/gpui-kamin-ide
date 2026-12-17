@@ -139,6 +139,36 @@ it('defers history stamped with an identity the tab has not adopted, then replay
   expect(t.core.holdsHistory(page(1))).toBe(false)
 })
 
+// NOT-LOADED: a woken chat's new session streams its history (and the rows its
+// CLI wrote while starting) before session:restarted names it. Dropped, those
+// rows were missing from the view; they wait for the session instead.
+it('keeps history of a session the tab is about to be told about until it adopts that session', () => {
+  const t = tab('A')
+  t.core.connect()
+  t.net.latest().open()
+  t.receive({ type: 'session:created', sessionId: 's1' })
+  t.core.adopt('B', 1, 's1')
+  const page = (sessionId: string) => ({ type: 'session:history', revision: 1, sessionId, conversationId: 'B' })
+  expect(t.core.holdsHistory(page('s2'))).toBe(true)
+  const early: Frame[] = []
+  t.core.releaseHistory((frame) => early.push(frame))
+  expect(early, 'still not the tab session').toEqual([])
+  t.receive({ type: 'session:created', sessionId: 's2' })
+  t.core.adopt('B', 1, 's2')
+  const replayed: Frame[] = []
+  t.core.releaseHistory((frame) => replayed.push(frame))
+  expect(replayed).toEqual([page('s2')])
+  expect(t.core.holdsHistory(page('s2'))).toBe(false)
+  // A frame of a session the tab left does not wait behind the next one.
+  expect(t.core.holdsHistory(page('s1'))).toBe(true)
+  expect(t.core.holdsHistory(page('s3'))).toBe(true)
+  t.receive({ type: 'session:created', sessionId: 's3' })
+  t.core.adopt('B', 1, 's3')
+  const third: Frame[] = []
+  t.core.releaseHistory((frame) => third.push(frame))
+  expect(third).toEqual([page('s3')])
+})
+
 it('answers the hook upload only when both the upload and the server request are in', async () => {
   const sent: Frame[] = []
   let upload!: (ok: boolean) => void
