@@ -6,7 +6,7 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { engineCatalogs, receiveEngineModels } from '../../signals/agent'
 import { SystemEntry } from './SystemEntry'
 import { systemEntryDraws } from './entry-draws'
-import { KNOWN_ENGINES } from '../../../shared/types'
+import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 import { EngineIcon } from '../common/EngineIcon'
 
 interface VNodeLike { type: unknown; props: Record<string, unknown> & { children?: unknown } }

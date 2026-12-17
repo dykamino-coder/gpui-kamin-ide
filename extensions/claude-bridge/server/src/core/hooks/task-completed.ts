@@ -1,4 +1,4 @@
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { parseTodos } from '../../shared/todos'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import type { PtySession } from '../types/pty'

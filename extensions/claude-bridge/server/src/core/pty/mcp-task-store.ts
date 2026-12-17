@@ -1,5 +1,5 @@
 // Persist admission and settlement before HTTP replies and WebSocket acknowledgements.
-import { SHELL_MAX_MS } from '../../shared/shell-limits'
+import { SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'

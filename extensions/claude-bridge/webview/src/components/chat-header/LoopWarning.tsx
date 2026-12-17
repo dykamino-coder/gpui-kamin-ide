@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import type { KaminBridgeApi } from '../../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { loopObservations } from '../../signals/loop-observation'
 import { tabJsonlLive } from '../../signals/agents'
 import { archivedViewTs } from '../../signals/jsonl'

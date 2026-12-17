@@ -36,7 +36,7 @@ vi.mock('../../incident-diagnostics', async (importOriginal) => {
   }
 })
 
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import { conversationRef } from '@kamin/bridge-client/node'
 import '@kamin/bridge-client/node'
 import { TranscriptMirror } from '@kamin/bridge-client/host/transcript-mirror'
@@ -44,7 +44,7 @@ import { configureOwnedNotices } from '../notifications/toast-window'
 import { formatIncidentLine, normalizeConversationIdentity } from '../../incident-diagnostics'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { TabHooks } from './tab-hooks'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()
 
 const A = '00000000-0000-4000-8000-000000000001'

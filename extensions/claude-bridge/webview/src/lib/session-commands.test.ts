@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { chatCommands, skillCommands } from './session-commands'
 import { sessionHelp } from '../../shared/session-commands'
 import { chatMenuCommand } from '../../../server/src/shared/chat-menu'
-import { KNOWN_ENGINES } from '../../shared/types'
+import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 
 it('offers the ChatGPT commands executed by the native session', () => {
   const commands = chatCommands(KNOWN_ENGINES.find((info) => info.id === 'codex')!)

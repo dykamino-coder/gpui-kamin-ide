@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { KNOWN_ENGINES, type AgentEngineInfo } from '../../../shared/types'
+import { KNOWN_ENGINES, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import { engines } from '../../signals/agent'
 import { EngineIcon } from './EngineIcon'
 

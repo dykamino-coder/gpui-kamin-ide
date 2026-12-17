@@ -17,7 +17,7 @@ import { bindWorkspaceDraft } from './workspace-draft-binding'
 import { pendingAttachments } from '../../signals/ui'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
-import type { KaminBridgeApi, TabInfo } from '../../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
 class Textarea extends EventTarget { value = ''; readOnly = false; style = { height: '' }; focus() {} }
 const tick = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }

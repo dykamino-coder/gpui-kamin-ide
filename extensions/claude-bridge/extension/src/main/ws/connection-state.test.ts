@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { normalizeConnectionTransition } from '../../incident-diagnostics'
 import { toRendererConnectionState } from '@kamin/bridge-client/host'
-import { handleServerMessage, type HandlerCtx } from './handle-server-message'
+import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
+import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 
 describe('renderer connection state', () => {
   it('maps only a server-authenticated session to input-ready connected', () => {

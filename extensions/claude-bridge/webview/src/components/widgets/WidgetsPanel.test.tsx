@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { activeWidgets, beginQuestionSnapshot, endQuestionSnapshot, markAnswered, showQuestion, submitQuestion, reopenQuestion, settleQuestion } from '../../signals/widgets'
 import { activeTabId, tabs } from '../../signals/tabs'
-import type { TabInfo } from '../../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { WidgetsPanel } from './WidgetsPanel'
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({}) }))

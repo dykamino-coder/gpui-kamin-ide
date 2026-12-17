@@ -18,7 +18,7 @@ vi.mock('@kaminide/host-compat', () => ({
 import { registerDraftsIPC, type NativeDrafts } from './ipc/drafts'
 import { NativeSubmissions } from './native-submissions'
 import { acceptSent, bindSentDrafts } from './sent-draft'
-import type { HostFrame } from '../../../workspace/src/protocol'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 const TAB = 'chat-a'

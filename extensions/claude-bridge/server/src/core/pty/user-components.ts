@@ -5,7 +5,7 @@ import { logger } from '../logger'
 import { CONTEXT_TAG, withLeadingContextBlock } from '../engine/handoff'
 import { substituteArguments } from './component-arguments'
 import { bridgePromptText } from './bridge-prompts'
-import type { ChatCommandEntry } from '../../shared/bridge-prompt-commands'
+import type { ChatCommandEntry } from '@kamin/bridge-contracts/bridge-prompt-commands'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 
 export { COMPONENT_URI }

@@ -7,6 +7,7 @@
 // least one reference loads the other file.
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { packageEntries, unlistedEntry } from "./entries.mjs";
 import { moduleReferences } from "./references.mjs";
 import { Resolver } from "./resolve.mjs";
 
@@ -39,8 +40,9 @@ function provider(file) {
 /**
  * @param {{root: string, files: string[], packages?: string[], shared?: string, bridge?: string}} input
  *   `files` are source files relative to `root`/`bridge`, with forward slashes.
- * @returns `pairs` between applications and `forbidden`: imports of an
- *   application's file from the shared modules.
+ * @returns `pairs` between applications, `forbidden`: imports of an
+ *   application's file from the shared modules, and `unlisted`: imports of a
+ *   shared package by an entry its package.json does not export.
  */
 export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED, bridge = BRIDGE }) {
   const base = realpathSync.native(path.join(root, bridge));
@@ -50,6 +52,8 @@ export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED
   const forbidden = new Map();
   const opaque = [];
   const unresolved = [];
+  const unlisted = [];
+  const entries = packageEntries(path.join(base, shared));
 
   for (const consumer of files.filter((file) => SOURCE.test(file)).sort()) {
     const from = owner(consumer, [...packages, shared]);
@@ -60,6 +64,8 @@ export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED
     if (scan.opaque > 0) opaque.push({ consumer, count: scan.opaque });
     const test = isTestFile(consumer);
     for (const reference of scan.references) {
+      const entry = unlistedEntry(reference.specifier, entries);
+      if (entry) unlisted.push({ consumer, specifier: reference.specifier });
       for (const target of resolver.resolve(reference.specifier, absolute)) {
         // Case-insensitive file systems accept a path that differs only in case.
         if (target.file.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase()) continue;
@@ -75,7 +81,7 @@ export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED
     }
   }
   return {
-    pairs: sortPairs([...found.values()]), forbidden: sortPairs([...forbidden.values()]), opaque, unresolved,
+    pairs: sortPairs([...found.values()]), forbidden: sortPairs([...forbidden.values()]), opaque, unresolved, unlisted,
   };
 }
 

@@ -14,7 +14,7 @@ const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: ""
 /** Older clients stored `messageCount: 0` in every entry; it never was a count. */
 const withoutCount = ({ messageCount: _, ...entry }: SavedSession & { messageCount?: unknown }): SavedSession => entry
 
-export type LayoutState = import("../../../../webview/shared/types").LayoutState
+export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
 export interface NotificationsConfig {
   backgroundToasts: boolean

@@ -6,7 +6,7 @@
 // config does not alias, so a test importing it fails to load there. Same reason
 // `signals/replay-progress` lives in its own module.
 
-import type { ConnectionRefusal, ConnectionState } from '../../shared/types'
+import type { ConnectionRefusal, ConnectionState } from '@kamin/bridge-contracts/types'
 
 export interface BridgeState {
   /** Live transport of the active tab, or null before the tab is registered. */

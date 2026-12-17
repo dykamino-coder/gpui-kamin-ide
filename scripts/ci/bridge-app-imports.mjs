@@ -5,7 +5,9 @@
 // The applications are the packages under extensions/claude-bridge (server,
 // extension, webview, workspace, browser-client). Shared modules live in
 // extensions/claude-bridge/packages: any application may import them, and they
-// import no application file (a FORBIDDEN line, never a baseline entry). The
+// import no application file (a FORBIDDEN line, never a baseline entry). A
+// shared package is imported only by an entry its package.json `exports` lists
+// (an UNLISTED line otherwise; a wildcard entry is refused). The
 // existing cross-package
 // imports are listed in bridge-app-imports.baseline.json; the check fails when
 // the tree has a pair the list lacks, when the list has a pair the tree lacks,
@@ -61,8 +63,11 @@ function main(argv) {
     }
   }
 
-  const { pairs, forbidden, opaque, unresolved } = collectPairs({ root: REPO, files: sourceFiles() });
-  const shared = forbidden.map((pair) => `FORBIDDEN ${pair.kind}: ${pair.consumer} -> ${pair.imported}`);
+  const { pairs, forbidden, opaque, unresolved, unlisted } = collectPairs({ root: REPO, files: sourceFiles() });
+  const shared = [
+    ...forbidden.map((pair) => `FORBIDDEN ${pair.kind}: ${pair.consumer} -> ${pair.imported}`),
+    ...unlisted.map((use) => `UNLISTED entry: ${use.consumer} -> ${use.specifier} (not in the package's exports)`),
+  ];
   const file = path.join(REPO, BASELINE);
   const baseline = existsSync(file) ? parseBaseline(readFileSync(file, "utf8")) : [];
   const problems = [];
@@ -70,7 +75,7 @@ function main(argv) {
   if (args.has("--update")) {
     if (shared.length > 0) {
       for (const line of shared) console.log(line);
-      console.log("ERROR a shared module may not import an application; the list cannot record it");
+      console.log("ERROR a shared module may not import an application, nor an application an unlisted entry of a shared package; the list cannot record it");
       return 1;
     }
     const grown = existsSync(file) ? growth(pairs, baseline) : [];

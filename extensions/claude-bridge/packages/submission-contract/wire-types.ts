@@ -1,3 +1,10 @@
+/** Network draft: uploaded file references, without client preview data. */
+export interface SubmissionDraft {
+  text: string
+  attachments: { path: string; name: string; ext: string }[]
+}
+
+/** Client composer state may retain image previews locally. */
 export interface WorkspaceDraft {
   text: string
   attachments: { path: string; name: string; ext: string; dataUri?: string }[]
@@ -10,6 +17,6 @@ export interface NavigationPanel {
   detail: string
   cancel?: string
   choices?: Array<{ label: string; command: string }>
-  restore?: { requestId: string; draft: WorkspaceDraft; acknowledge: string }
-  restoreGrant?: { requestId: string; draft: WorkspaceDraft }
+  restore?: { requestId: string; draft: SubmissionDraft; acknowledge: string }
+  restoreGrant?: { requestId: string; draft: SubmissionDraft }
 }

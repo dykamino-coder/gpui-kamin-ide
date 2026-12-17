@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { WorkspaceDrafts } from '../src/draft-state.js'
 import { WorkspaceRefusalRestores } from '../src/refusal-restores.js'
-import { MAX_DRAFT_BYTES, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
+import { MAX_DRAFT_BYTES, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 test('a refusal the input cannot take is kept whole and announced, the input unchanged', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-kept-'))

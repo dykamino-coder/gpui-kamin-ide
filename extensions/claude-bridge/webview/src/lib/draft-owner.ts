@@ -4,7 +4,7 @@ import { activeTabId } from '../signals/tabs'
 import type { FileAttachment } from '../signals/ui'
 import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
-import { emptyDraft, type WorkspaceDraft } from '../../shared/workspace-draft'
+import { emptyDraft, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
 import { ReturnOnce, withReturned, type ReturnedBlock } from '@kamin/bridge-submissions'
 

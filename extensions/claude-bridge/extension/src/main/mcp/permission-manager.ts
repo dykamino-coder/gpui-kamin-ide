@@ -4,11 +4,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { clientTool, type ToolCategory } from '../../../../server/src/shared/client-tools'
+import { clientTool, type ToolCategory } from '@kamin/bridge-contracts/client-tools'
 
 export type PermissionDecision = 'allow' | 'deny' | 'ask'
 
-export type { ToolCategory } from '../../../../server/src/shared/client-tools'
+export type { ToolCategory } from '@kamin/bridge-contracts/client-tools'
 
 interface PermissionRule {
   decision: 'allow' | 'deny'

@@ -4,7 +4,7 @@ export class FrameIdentity {
   private sessionId?: string | undefined
   private readonly warned = new Set<string>()
 
-  accept(frame: { type: string; sessionId?: string }, state: { status: string; sessionId?: string }): boolean {
+  accept(frame: { type: string; sessionId?: string }, state: { status: string; sessionId?: string | undefined }): boolean {
     if (this.sessionId !== state.sessionId) {
       this.sessionId = state.sessionId
       this.warned.clear()

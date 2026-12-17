@@ -7,7 +7,7 @@
 // could only ever be "it hung". Marks are recorded per tab, FIRST occurrence
 // wins (this is the open, not a running log), and the cover renders them — a
 // screenshot of the hang is then a full diagnosis, with no devtools involved.
-import type { EngineSwitchTiming } from '../../../extension/src/shared/engine-switch-timing'
+import type { EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
 import { signal } from '@preact/signals'
 
 export interface OpenMark {

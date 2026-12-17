@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { handleServerMessage, type HandlerCtx } from './handle-server-message'
+import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
+import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 
 /** Idle hibernation: the server reports a chat as asleep / waking / awake on
  *  the activity frame. The webview needs the state (it shows the wake and warms

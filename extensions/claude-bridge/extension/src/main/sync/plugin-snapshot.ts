@@ -1,4 +1,4 @@
-import { toolsForRoute } from '../../../../server/src/shared/client-tools'
+import { toolsForRoute } from '@kamin/bridge-contracts/client-tools'
 import fs from 'fs'
 import crypto from 'crypto'
 import os from 'os'
@@ -15,7 +15,7 @@ import { buildMonitorTriggerHooks } from '../plugin-monitors'
 import { collectPluginModuleTree } from './plugin-modules'
 import { orderedFiles, walkComponentTree } from './component-walk'
 import { attachSkillResources, componentText, skippedComponent } from './component-resources'
-import { createResourceBudget, type ResourceBudget } from '../../../../server/src/shared/component-limits'
+import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
 
 const MAX_TEXT_FILE_BYTES = 100_000
 

@@ -5,7 +5,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { KNOWN_ENGINES, type TabInfo } from '../../../shared/types'
+import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { engines } from '../../signals/agent'
 import { TerminalContainer } from './TerminalContainer'

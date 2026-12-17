@@ -1,7 +1,7 @@
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../shared/engine-account'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
-import type { DashboardEngine, EngineCardDetails } from '../../shared/dashboard-engines'
-import type { EngineAccountSnapshot } from '../../shared/engine-account-snapshot'
+import type { DashboardEngine, EngineCardDetails } from '@kamin/bridge-contracts/dashboard-engines'
+import type { EngineAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
 
 export type EngineAuthObservation = DashboardEngine['account'] & {
   observedAt?: string

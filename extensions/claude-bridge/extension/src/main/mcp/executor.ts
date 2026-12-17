@@ -1,6 +1,6 @@
 // MCP Tool Executor — dispatches tool calls to appropriate handlers
 
-import { unavailableClientTool } from '../../../../server/src/shared/client-tools'
+import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import { toolRegistry, type McpResult } from './tool-registry'
 import type { ToolCallContext } from './tool-context'
 export type { ToolCallContext } from './tool-context'

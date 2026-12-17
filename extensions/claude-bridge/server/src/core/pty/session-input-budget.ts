@@ -67,6 +67,6 @@ export function inputBudget(owner: PtySession | object): SessionInputBudget {
 }
 
 /** A receipt that ends Bridge's hold on a message. */
-export function releasesInput(receipt: Record<string, unknown>): boolean {
+export function releasesInput(receipt: { rejected?: boolean; committed?: boolean; state?: string }): boolean {
   return !!receipt.rejected || !!receipt.committed || !['queued', 'sending'].includes(String(receipt.state))
 }

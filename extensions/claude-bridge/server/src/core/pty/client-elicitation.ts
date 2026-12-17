@@ -16,15 +16,18 @@ import {
   parseClientElicitationRequest,
   type ClientElicitationRequest,
 } from '@kamin/bridge-elicitation'
+import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
 import type { McpElicitation, McpElicitationAnswer } from '../types/elicitation'
 import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
 import { elicitInChat } from './mcp-elicitation'
 import { sendToClient } from './session-io'
 
-/** The session protocol fields every `session:created` carries. */
+/** The session protocol fields every `session:created` and `session:started`
+ *  carries, the submission format this server reads among them. */
 export const SESSION_PROTOCOLS = {
   sessionEndProtocol: 1,
+  submissionWire: SUBMISSION_WIRE,
   [CLIENT_ELICITATION_FEATURE]: CLIENT_ELICITATION_VERSION,
 } as const
 

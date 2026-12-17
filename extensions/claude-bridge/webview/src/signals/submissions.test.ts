@@ -17,7 +17,7 @@ import {
 import type { JsonlEntryData } from '../types/jsonl'
 import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, sweepStaleQueue } from './queue'
 import { storage } from '../lib/storage'
-import { KNOWN_ENGINES, type TabInfo } from '../../shared/types'
+import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 import { tabs } from './tabs'
 
 beforeEach(() => {

@@ -1,7 +1,7 @@
 // Bundle the extension host for the native GPUI shell.
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { bridgePackageAliases } from "./build-packages.mjs"
+import { bridgeContractEntries, bridgePackageAliases } from "./build-packages.mjs"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
@@ -24,5 +24,7 @@ export const extensionBuildOptions = {
     "@kaminide/host-compat": hostCompat,
     ...bridgePackageAliases(dir),
   },
+  // A contracts name not listed in that package's exports fails the build.
+  plugins: [bridgeContractEntries(dir)],
   logLevel: "info",
 }
