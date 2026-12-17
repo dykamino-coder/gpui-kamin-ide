@@ -1,3 +1,4 @@
+import { readClientMessage } from '@kamin/bridge-contracts/client-frame-reader'
 // The session socket's submission wire on the server: what the client reads,
 // how its frames are read, and what is answered when one is refused.
 //
@@ -35,7 +36,18 @@ export function readClientFrame(
   const text = typeof raw === 'string' ? raw : raw.toString()
   let read: ReturnType<typeof readSubmissionFrame>
   try {
-    read = readSubmissionFrame(JSON.parse(text))
+    const parsed: unknown = JSON.parse(text)
+    const envelope = readClientMessage(parsed)
+    if (!envelope.ok && envelope.type !== undefined) {
+      // A field of the wrong kind: the handler would misread it. Refused by type and field only.
+      warnLog('Session WS: refused a client frame that breaks its contract', {
+        sessionId,
+        type: envelope.type,
+        field: envelope.field,
+      })
+      return null
+    }
+    read = readSubmissionFrame(parsed)
   } catch (error) {
     warnLog('Session WS: unparseable client frame, closing', {
       sessionId,
