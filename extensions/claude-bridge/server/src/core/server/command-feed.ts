@@ -1,5 +1,5 @@
 import type { PtySession } from '../types/pty'
-import type { CommandSnapshot } from '../../shared/commands'
+import type { CommandSnapshot } from '@kamin/bridge-contracts/commands'
 import type { FeedSocket } from './dashboard-feed'
 import { eventBus } from '../events/bus'
 import { onCommandsChanged } from '../pty/commands-change'
