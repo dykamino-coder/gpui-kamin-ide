@@ -5,7 +5,7 @@
 // directory. The kind is `test` for a test or fixture consumer, otherwise
 // `type-only` when the compiler erases every reference and `runtime` when at
 // least one reference loads the other file.
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { packageEntries, unlistedEntry } from "./entries.mjs";
 import { moduleReferences } from "./references.mjs";
@@ -35,6 +35,21 @@ const owner = (file, packages) => packages.find((name) => file.startsWith(`${nam
 function provider(file) {
   const match = /^(.*?\/node_modules\/(?:@[^/]+\/)?[^/]+)/.exec(file);
   return match ? match[1] : file;
+}
+
+// A shared package is source only. The npm packages its package.json declares as
+// peerDependencies resolve from the consuming application's installed
+// dependencies, wherever that install is: such an import is no pair.
+function declaredPeer(base, shared, consumer, imported) {
+  const installed = /\/node_modules\/((?:@[^/]+\/)?[^/]+)$/.exec(imported);
+  if (!installed) return false;
+  const types = /^@types\/(.+)$/.exec(installed[1]);
+  const name = types ? (types[1].includes("__") ? `@${types[1].replace("__", "/")}` : types[1]) : installed[1];
+  const dir = consumer.split("/").slice(0, 2).join("/");
+  if (!dir.startsWith(`${shared}/`)) return false;
+  const manifest = path.join(base, dir, "package.json");
+  if (!existsSync(manifest)) return false;
+  return Object.hasOwn(JSON.parse(readFileSync(manifest, "utf8")).peerDependencies ?? {}, name);
 }
 
 /**
@@ -72,6 +87,7 @@ export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED
         const imported = provider(target.file.slice(prefix.length));
         const to = owner(imported, packages);
         if (!to || to === from) continue;
+        if (from === shared && declaredPeer(base, shared, consumer, imported)) continue;
         if (!target.exists) unresolved.push({ consumer, imported });
         const key = `${consumer}\0${imported}`;
         const kind = test ? "test" : reference.typeOnly ? "type-only" : "runtime";
