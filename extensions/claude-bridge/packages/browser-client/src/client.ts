@@ -9,6 +9,7 @@ import { deferred } from './deferred'
 import { workspaceSync } from './workspace-sync'
 import { mintTabId, openTab } from './tab-open'
 import { hostAddresses, type HostBase } from './address'
+import { BridgeHttp, type HttpFetch } from '@kamin/bridge-client/transport/http'
 import type {
   Agent,
   BrowseProgress,
@@ -241,7 +242,12 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   const origin = new URL(options.origin ?? location.origin).origin
   const addresses = hostAddresses(options.base, origin)
   const socketUrl = addresses.ws('/bridge')
-  const request = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))
+  // The host's HTTP routes, with the page's session cookie; a passed fetch replaces the runtime's.
+  const request = options.fetch
+  const http = new BridgeHttp(addresses.http('/').href, undefined, {
+    session: true,
+    ...(request ? { fetch: ((url, init) => request(url, init as RequestInit)) as HttpFetch } : {}),
+  })
   const stateListeners = new Set<(state: ConnectionState) => void>()
   let connectionState: ConnectionState = 'closed'
   let socket: BridgeSocket | undefined
@@ -581,20 +587,14 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
         return on('workspace:preview-state', (state) => listener(state as PreviewState))
       },
       async fetchState() {
-        const response = await request(addresses.http('/preview/state'), {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        if (!response.ok)
-          throw new Error(response.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
-        return (await response.json()) as PreviewState
+        const answer = await http.call('workspace.preview.state')
+        if (!answer.ok)
+          throw new Error(answer.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
+        return answer.data as PreviewState
       },
       async unmount() {
-        const response = await request(addresses.http('/preview/unmount'), {
-          method: 'POST',
-          credentials: 'same-origin',
-        })
-        if (!response.ok) throw new Error('Preview unmount failed')
+        const answer = await http.call('workspace.preview.unmount')
+        if (!answer.ok) throw new Error('Preview unmount failed')
       },
     },
   }

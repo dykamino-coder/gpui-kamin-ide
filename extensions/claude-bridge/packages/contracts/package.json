@@ -58,6 +58,7 @@
     "./model-id": "./model-id.ts",
     "./monitor-log": "./monitor-log.ts",
     "./openai-pricing": "./openai-pricing.ts",
+    "./http-routes": "./http-routes.ts",
     "./permission-policy": "./permission-policy.ts",
     "./plan-approval": "./plan-approval.ts",
     "./plugin-contents": "./plugin-contents.ts",

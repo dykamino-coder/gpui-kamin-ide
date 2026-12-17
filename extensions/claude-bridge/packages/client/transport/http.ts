@@ -2,6 +2,7 @@
 // URL, a route pinned to that origin, a bounded body, a deadline joined with
 // the caller's signal, and the token on the routes that need it. The transport
 // is the runtime's fetch or one the host passes (a proxy, a test).
+import { routeTarget, type HttpRouteName, type RouteParams, type RouteQuery } from './http-routes.js'
 
 type Signal = AbortController['signal']
 
@@ -16,14 +17,23 @@ export interface HttpResponse {
   body: HttpBody | null
   text(): Promise<string>
 }
+/** A multipart body (a page's FormData); the runtime sets its content type. */
+export interface HttpForm {
+  append(name: string, value: unknown, fileName?: string): void
+}
 export interface HttpRequest {
   method?: string
   headers?: Record<string, string>
   body?: string
   signal?: Signal
-  redirect?: 'error'
+  redirect?: 'error' | 'manual'
+  /** A page's cookie session (the browser workspace host). */
+  credentials?: 'same-origin'
+  cache?: 'no-store'
 }
 export type HttpFetch = (url: string, init: HttpRequest) => Promise<HttpResponse>
+/** A request this client sends: a multipart form reaches only a fetch that takes one (the runtime's). */
+export type HttpInit = Omit<HttpRequest, 'body'> & { body?: string | HttpForm }
 
 /** The runtime's fetch (every Node 18+, browser, Deno and Bun has one). */
 export function runtimeFetch(): HttpFetch {
@@ -34,14 +44,14 @@ export function runtimeFetch(): HttpFetch {
   }
 }
 
-/** The HTTP origin of a session URL: http(s) for ws(s), without /ws/session,
+/** The HTTP origin of a socket URL: http(s) for ws(s), without its /ws path,
  *  localhost as 127.0.0.1 (the address the session socket uses). */
 export function bridgeHttpBase(serverUrl: string): string {
   return serverUrl
     .trim()
     .replace(/^ws/i, 'http')
     .replace(/\/+$/, '')
-    .replace(/\/ws\/session$/, '')
+    .replace(/\/ws(?:\/[a-z]+)?$/, '')
     .replace(/\/\/localhost(?=[:/]|$)/i, '//127.0.0.1')
 }
 
@@ -137,7 +147,9 @@ export async function responseText(response: HttpResponse, maxBytes?: number): P
 }
 
 /** Sync routes always authenticate with the token the client host owns. */
-export function withSyncAuthorization(path: string, init: HttpRequest | undefined, token: string | undefined): HttpRequest | undefined {
+export function withSyncAuthorization(path: string, init: HttpRequest | undefined, token: string | undefined): HttpRequest | undefined
+export function withSyncAuthorization(path: string, init: HttpInit | undefined, token: string | undefined): HttpInit | undefined
+export function withSyncAuthorization(path: string, init: HttpInit | undefined, token: string | undefined): HttpInit | undefined {
   if (!path.startsWith('/api/sync/') || !token) return init
   return { ...init, headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${token}` } }
 }
@@ -148,7 +160,32 @@ export interface BridgeHttpOptions {
   /** Bodies read by request() and serverFetch() are refused past this size. */
   maxBytes?: number
   fetch?: HttpFetch
+  /** The bearer token of every route the call does not authorize itself (a signed-in dashboard). */
+  bearer?: () => string | null | undefined
+  /** The deadline of a call that names none (default 8 s). */
+  timeoutMs?: number
+  /** Every request carries the page's cookies and skips the HTTP cache (the browser workspace host). */
+  session?: boolean
 }
+
+/** One call of a declared route: its `:name` params, query, JSON or multipart
+ *  body, extra headers, deadline (default 8 s) and the caller's signal. */
+export type RouteCall<N extends HttpRouteName> = ([RouteParams<N>] extends [never]
+  ? { params?: undefined }
+  : { params: { readonly [K in RouteParams<N>]: string } }) & {
+  query?: RouteQuery
+  json?: unknown
+  /** A body already encoded as JSON (a budgeted upload). */
+  body?: string
+  form?: HttpForm
+  headers?: Record<string, string>
+  /** `manual`: a redirect is an answer (its 3xx status), not followed. */
+  redirect?: 'manual'
+  timeoutMs?: number
+  signal?: Signal
+}
+/** The arguments after a route's name: its call, required when the route has params. */
+export type RouteArgs<N extends HttpRouteName> = [RouteParams<N>] extends [never] ? [call?: RouteCall<N>] : [call: RouteCall<N>]
 
 export interface HttpAnswer {
   ok: boolean
@@ -250,18 +287,25 @@ export class BridgeHttp {
    *  caller's `signal` bound it until its body is read, and every listener
    *  and timer goes when the body ends, fails or is cancelled. The request's
    *  `redirect` is kept; a pinned origin always refuses redirects. */
-  async fetchResponse(route: string, init?: HttpRequest, timeoutMs = 8000, signal?: Signal): Promise<HttpResponse> {
+  async fetchResponse(route: string, init?: HttpInit, timeoutMs = this.options.timeoutMs ?? 8000, signal?: Signal): Promise<HttpResponse> {
     const authenticated = withSyncAuthorization(route, init, this.token)
-    const headers = authenticated?.headers ?? (authenticated?.body ? { 'Content-Type': 'application/json' } : undefined)
+    // A string body is JSON unless the caller says otherwise; a form sets its own type.
+    const bearer = this.options.bearer?.()
+    const headers = {
+      ...(typeof authenticated?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      ...(authenticated?.headers ?? {}),
+    }
     const redirect = this.options.pinned ? 'error' : authenticated?.redirect
     const limit = deadline(timeoutMs, authenticated?.signal, signal)
     try {
-      const response = await this.fetch(this.target(route), {
+      const response = await this.fetch(this.target(route), <HttpRequest>{
         method: authenticated?.method ?? 'GET',
         ...(authenticated?.body !== undefined ? { body: authenticated.body } : {}),
-        ...(headers ? { headers } : {}),
+        ...(Object.keys(headers).length ? { headers } : {}),
         signal: limit.signal,
         ...(redirect ? { redirect } : {}),
+        ...(this.options.session ? { credentials: 'same-origin', cache: 'no-store' } : {}),
       })
       return boundedBy(response, limit)
     } catch (error) {
@@ -270,14 +314,41 @@ export class BridgeHttp {
     }
   }
 
+  /** The request of a declared route (./http-routes.ts). */
+  private routeRequest<N extends HttpRouteName>(name: N, call: RouteCall<N>): { path: string; init: HttpInit } {
+    const { method, path } = routeTarget(name, call.params as never, call.query)
+    const body = call.form ?? call.body ?? (call.json === undefined ? undefined : JSON.stringify(call.json))
+    return {
+      path,
+      init: {
+        method,
+        ...(body !== undefined ? { body } : {}),
+        ...(call.headers ? { headers: call.headers } : {}),
+        ...(call.redirect ? { redirect: call.redirect } : {}),
+      },
+    }
+  }
+
+  /** A declared route read whole, as request() reads one. */
+  call<N extends HttpRouteName>(name: N, ...[call]: RouteArgs<N>): Promise<HttpAnswer> {
+    const { path, init } = this.routeRequest(name, (call ?? {}) as RouteCall<N>)
+    return this.request(path, init, call?.signal, call?.timeoutMs)
+  }
+
+  /** A declared route's response, for a caller that reads its headers or streams its body. */
+  callResponse<N extends HttpRouteName>(name: N, ...[call]: RouteArgs<N>): Promise<HttpResponse> {
+    const { path, init } = this.routeRequest(name, (call ?? {}) as RouteCall<N>)
+    return this.fetchResponse(path, init, call?.timeoutMs, call?.signal)
+  }
+
   /** `route` read whole: its JSON, or its text when it is not JSON. An error
    *  status is an answer, not a failure; a failure to get one throws an
    *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
-  async request(route: string, init?: HttpRequest, signal?: Signal): Promise<HttpAnswer> {
+  async request(route: string, init?: HttpInit, signal?: Signal, timeoutMs?: number): Promise<HttpAnswer> {
     let response: HttpResponse
     let text: string
     try {
-      response = await this.fetchResponse(route, init, undefined, signal)
+      response = await this.fetchResponse(route, init, timeoutMs, signal)
       text = await responseText(response, this.options.maxBytes)
     } catch (error) {
       if (error instanceof HttpError) throw error
@@ -305,7 +376,7 @@ export class BridgeHttp {
    *  HttpError: `status` with the server's error text and body, `invalid-answer`
    *  when the answer is not a token, or why no answer came. */
   async createToken(name: string, signal?: Signal): Promise<BridgeToken> {
-    const result = await this.request('/api/dashboard/tokens', { method: 'POST', body: JSON.stringify({ name }) }, signal)
+    const result = await this.call('tokens.create', { json: { name }, ...(signal ? { signal } : {}) })
     if (!result.ok) throw new HttpError('status', errorText(result), result.status, result.data)
     const token = bridgeToken(result.data)
     if (!token) throw new HttpError('invalid-answer', 'The server did not answer with a token', result.status, result.data)
@@ -315,10 +386,10 @@ export class BridgeHttp {
   /** The server's version, or null when neither route answers with one (the
    *  legacy /health is asked second; a cancel ends the search). */
   async serverVersion(signal?: Signal): Promise<ServerVersion | null> {
-    for (const route of ['/api/bridge-version', '/health']) {
+    for (const route of ['server.version', 'server.health'] as const) {
       if (signal?.aborted) return null
       try {
-        const result = await this.request(route, undefined, signal)
+        const result = await this.call(route, signal ? { signal } : {})
         const version = result.ok ? serverVersionOf(result.data) : null
         if (version) return version
       } catch {
