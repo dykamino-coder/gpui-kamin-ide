@@ -20,6 +20,7 @@ pub fn appearance_popover(
     icon_themes: &[(String, String, String)],
     icon_active: Option<&str>,
     vw: f32,
+    vh: f32,
     window: &mut gpui::Window,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -45,6 +46,7 @@ pub fn appearance_popover(
         let hover_bg = tint(rgba(p.text_primary), 0.10);
         let mut row = div()
             .id(id)
+            .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(m::SPACE_2))
@@ -241,6 +243,7 @@ pub fn appearance_popover(
         builtin_active,
         theme_choice,
         vw,
+        vh,
         column,
         tx,
         p,

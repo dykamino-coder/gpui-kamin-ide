@@ -112,3 +112,9 @@ pub mod webview_skeleton;
 pub mod webview_theme;
 pub mod welcome;
 pub mod workspace_symbols;
+
+pub(crate) mod new_session_menu;
+#[cfg(test)]
+mod popup_fixture;
+#[cfg(test)]
+pub(crate) mod popup_tests;

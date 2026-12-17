@@ -20,6 +20,7 @@ pub(crate) fn frame(
     builtin_active: bool,
     theme_choice: &str,
     vw: f32,
+    vh: f32,
     column: impl Fn(&'static str, Vec<AnyElement>, f32) -> AnyElement,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -37,6 +38,7 @@ pub(crate) fn frame(
     };
     // Без pb: вертикальный ритм даёт gap(space-2) самого поповера
     let header = div()
+        .flex_shrink_0()
         .flex()
         .items_center()
         // `.header { gap: var(--space-3) }` — минимальный зазор
@@ -90,17 +92,21 @@ pub(crate) fn frame(
     // триггера, а не от зашитого офсета (был 250 → 11px мимо).
     let [tx_x, tx_y, tx_w, tx_h] =
         crate::probe::registry::bounds_of("theme-toggle").unwrap_or([vw - 250.0, 7.0, 28.0, 28.0]);
+    let frame = crate::ui::popover::placement::fit(
+        [tx_x + tx_w - pop_w / 2.0, tx_y, 0.0, tx_h],
+        [pop_w, 400.0],
+        [vw, vh],
+        crate::ui::popover::placement::Side::Below,
+        4.0,
+    );
     div()
         .id("appearance-popover")
         .occlude()
-        .absolute()
-        .top(px(tx_y + tx_h + 4.0))
+        .map(|d| frame.apply(d, [0.0; 2]))
         // ⚠ ТОЛЬКО left-анкор. `.right()` резолвится к вьюпорту OVERLAY-окна,
         // который шире main, — поповер уезжал за правый край и обрезался
         // (регрессия: левый край 1316.8 при окне 1400).
         // Правый край держим на правом крае триггера через известную ширину.
-        .left(px((tx_x + tx_w - pop_w).max(m::SPACE_2)))
-        .w(px(pop_w))
         .flex()
         .flex_col()
         .gap(px(m::SPACE_2))
@@ -113,6 +119,7 @@ pub(crate) fn frame(
         .child(header)
         .child(
             div()
+                .flex_shrink_0()
                 .flex()
                 .gap(px(m::SPACE_2))
                 .child(column("Dark", dark_rows, w_dark))

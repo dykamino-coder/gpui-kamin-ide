@@ -44,7 +44,21 @@ impl OverlayLayer {
 /// Оверлей вне слоя главного окна (выпадающее меню кнопки): рисуется поверх
 /// дерева с приоритетом `priority` и закрывает страницу под собой.
 pub(crate) fn overlay(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
-    gpui::deferred(Cover(menu.into_any_element())).with_priority(priority)
+    defer(Cover(menu.into_any_element()), priority)
+}
+
+/// Меню кнопки в координатах окна: перенос родителя не сдвигает карту.
+pub(crate) fn window_overlay(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
+    defer(
+        gpui::anchored()
+            .position(gpui::point(gpui::px(0.), gpui::px(0.)))
+            .child(Cover(menu.into_any_element())),
+        priority,
+    )
+}
+
+fn defer(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
+    gpui::deferred(menu).with_priority(priority)
 }
 
 /// Оверлей в своих собственных границах: раскладку не добавляет.

@@ -104,11 +104,16 @@ pub fn find_in_files(
             // Измеряемый бокс: без него закрытие по клику мимо
             // невозможно проверить кадром (приём с модалки)
             .child(crate::probe::registry::probe_area("fif-box"))
-            .w(px(BOX_W))
-            // `min(640, 100vw − 32)` — пола у оригинала нет
-            .max_w(px(viewport_w - 32.0))
-            .max_h(px(0.76 * viewport_h)) // 76vh без клампа
-            .relative()
+            .id("findfiles-panel")
+            .map(|panel| {
+                picker_frame::placement(
+                    [viewport_w, viewport_h],
+                    BOX_W,
+                    0.76 * viewport_h,
+                    0.10 * viewport_h,
+                )
+                .apply(panel, [0.0; 2])
+            })
             .child(crate::probe::registry::probe_area("ov-fif"))
             .child(
                 div()

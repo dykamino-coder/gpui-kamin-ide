@@ -6,6 +6,7 @@
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
+use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
 use gpui::px;
 use kamin_metrics as m;
@@ -45,23 +46,19 @@ pub(crate) fn submenu(
     // `side: "right"` с флипом: справа не влезает, а слева влезает →
     // `left = a.left − offset − w` (`clamp-popup.ts:92-94`); кламп по X
     // накрывал родительское меню
-    let sub_right = x + menu_w - 1.0;
-    let sub_left = x + 1.0 - menu_w;
-    let sub_x = if sub_right + menu_w > vw - 8.0 && sub_left >= 8.0 {
-        sub_left
-    } else {
-        sub_right
-    };
     // `side: "right"` центрирует сабменю по СТРОКЕ-якорю:
     // `top = row.top + row.height/2 − sub.height/2` (`clamp-popup.ts:105`);
     // мы ставили его верхом на верх строки — на пяти пунктах это ~71px
     // выше. Верх строки = рамка 1 + паддинг 4 + первый пункт + gap 1.
     let row_top = y + 1.0 + m::SPACE_1 + row_h + 1.0;
-    let sub_y =
-        crate::ui::popover::placement::axis(row_top + row_h / 2.0 - sub_h / 2.0, sub_h, vh, 8.0);
-    let mut sub = box_style(gpui::div().id("tool-tab-submenu"))
-        .left(px(sub_x))
-        .top(px(sub_y));
+    let anchor = crate::probe::registry::bounds_of("tool-menu-move-row").unwrap_or([
+        x + 5.0,
+        row_top,
+        menu_w - 10.0,
+        row_h,
+    ]);
+    let frame = fit(anchor, [menu_w, sub_h], [vw, vh], Side::Right, 4.0);
+    let mut sub = box_style(gpui::div().id("tool-tab-submenu")).map(|d| frame.apply(d, [0.0; 2]));
     for (dst, icon, label) in entries {
         if *dst == slot {
             continue;
@@ -72,6 +69,7 @@ pub(crate) fn submenu(
         sub = sub.child(
             gpui::div()
                 .id(gpui::SharedString::from(format!("ttm-{}", dst.as_str())))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
