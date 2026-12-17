@@ -7,7 +7,7 @@
 // app-server pipe (FakeCodexProcess) and the gateway's HTTP listener (Hono).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession } from '../types/pty'
 
 const live = vi.hoisted(() => ({ sessions: new Map<string, unknown>() }))

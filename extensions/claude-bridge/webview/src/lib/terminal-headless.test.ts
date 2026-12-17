@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import { SerializeAddon } from '@xterm/addon-serialize'
-import { CONSOLE_SCROLLBACK, configureTerminalInteraction } from '../../../server/src/ui/src/lib/terminal-console/interaction'
+import { CONSOLE_SCROLLBACK, configureTerminalInteraction } from '@kamin/bridge-ui/terminal-console/interaction'
 import type { Terminal as BrowserTerminal } from '@xterm/xterm'
-import { createOsc52ClipboardProvider } from '../../../server/src/ui/src/lib/terminal-console/clipboard'
+import { createOsc52ClipboardProvider } from '@kamin/bridge-ui/terminal-console/clipboard'
 
 const terminals: Terminal[] = []
 function create(): Terminal {

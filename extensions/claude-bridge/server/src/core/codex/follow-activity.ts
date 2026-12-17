@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { CodexAgentSession } from './codex-session'
 import { MAX_SUBAGENTS, type ChildIdleListener, type SubagentListener } from './codex-subagents'
 

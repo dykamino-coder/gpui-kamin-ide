@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { imageMime } from '../conversation/media'
 import { MAX_IMAGE_BYTES } from './codex-media'
 

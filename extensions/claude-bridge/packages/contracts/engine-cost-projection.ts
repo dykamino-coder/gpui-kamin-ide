@@ -1,7 +1,7 @@
 // Derived accounting only. Journals remain the immutable source; this state can
 // be checkpointed with a reader's byte offset and rebuilt at any time.
-import { engineCostOf, isEngineUsageLine, lineEngine } from './engine-accounting'
-import type { LegacyUsageState } from './legacy-usage'
+import { engineCostOf, isEngineUsageLine, lineEngine } from './engine-accounting.js'
+import type { LegacyUsageState } from './legacy-usage.js'
 
 export interface CostLine {
   type?: unknown

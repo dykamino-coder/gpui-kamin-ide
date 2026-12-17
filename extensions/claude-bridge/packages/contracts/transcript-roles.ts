@@ -16,7 +16,7 @@
 // Submission receipts use the shared submission-contract predicates. Keep
 // their row classification aligned with the chat when changing these rules.
 
-export { agentReceipt, agentNotices, isAgentTerminal } from './agent-receipt'
+export { agentReceipt, agentNotices, isAgentTerminal } from './agent-receipt.js'
 
 /** The line the Claude CLI puts before a mailbox delivery (CLI 2.1.x). */
 export const PEER_PREFIX = 'Another Claude session sent a message'

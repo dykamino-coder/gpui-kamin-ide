@@ -5,7 +5,7 @@
 // projection stay focused and under 250 lines each.
 // ============================================================================
 
-import type { AgentEvent, AgentToolOutput, AgentToolRef } from '../../shared/agent-events'
+import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'
 import { agentActivity } from './agent-activity'
 import type { ItemNotification, ThreadItem } from './protocol'
 

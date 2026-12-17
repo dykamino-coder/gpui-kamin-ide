@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import '@xterm/xterm/css/xterm.css'
-import { CONSOLE_OPTIONS, configureConsole, createOsc52ClipboardProvider } from '../../lib/terminal-console'
-import '../../lib/terminal-console/console.css'
+import * as tc from '@kamin/bridge-ui/terminal-console/index'
+import '@kamin/bridge-ui/terminal-console/console.css'
 import styles from './Terminal.module.css'
 import { api } from '../../services/api-client'
 import { codexAccountEventAt } from '../../signals/server'
@@ -245,7 +245,7 @@ export function Terminal() {
       if (disposed || !containerRef.current) return
 
       const term = new Terminal({
-        ...CONSOLE_OPTIONS,
+        ...tc.CONSOLE_OPTIONS,
         cursorBlink: true,
         fontFamily: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace",
         fontSize: 14,
@@ -279,9 +279,9 @@ export function Terminal() {
 
       const fitAddon = new FitAddon()
       term.loadAddon(fitAddon)
-      term.loadAddon(new ClipboardAddon(undefined, createOsc52ClipboardProvider(containerRef.current.ownerDocument)))
+      term.loadAddon(new ClipboardAddon(undefined, tc.createOsc52ClipboardProvider(containerRef.current.ownerDocument)))
       term.open(containerRef.current)
-      const disposeConsole = configureConsole(term, containerRef.current)
+      const disposeConsole = tc.configureConsole(term, containerRef.current)
       fitAddon.fit()
 
       termRef.current = term

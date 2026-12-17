@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { replaceState } from '@kamin/bridge-host/atomic-state'
-import { applyShellOperation, defaultShellState, validateShellState } from '../../webview/shared/workspace-shell.js'
+import { applyShellOperation, defaultShellState, validateShellState } from '@kamin/bridge-contracts/workspace-shell'
 import type { WorkspaceBackend, ClientView } from './protocol.js'
 
 /** Authoritative shell preferences survive browser disconnects and host restarts. */

@@ -4,7 +4,7 @@
 // start runs SubagentStart, its end (or the thread's end mid-turn) runs
 // SubagentStop with the last thing it said, matched by its role, as Claude
 // Code matches the subagent's type.
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession } from '../types/pty'
 import { runObservedLifecycle } from './bridge-lifecycle'
 
