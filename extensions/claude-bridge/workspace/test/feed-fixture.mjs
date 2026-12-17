@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { serveShippedPage } from './shipped-page.mjs'
 
 // Only synthetic text crosses the emulated IDE boundary. No desktop is opened.
-export async function feedFixture(t, rows = [], options = {}) {
+export async function feedFixture(t, rows = [], options = {}, beforeNavigate) {
   const tab = { id: 'feed-fixture', status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: 'Feed fixture' }
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const replies = {
@@ -32,6 +32,7 @@ export async function feedFixture(t, rows = [], options = {}) {
       }
     } })
   }, { replies, rows, tabId: tab.id })
+  if (beforeNavigate) await beforeNavigate(page)
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   await page.waitForFunction(() => document.querySelector('.chat-panel'))
   const emit = (channel, value) => page.evaluate(frame => window.postMessage(frame, '*'),

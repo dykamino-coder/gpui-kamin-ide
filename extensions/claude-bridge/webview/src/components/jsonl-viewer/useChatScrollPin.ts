@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { chatAtBottom } from '../../signals/ui'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { captureAnchor, restoreAnchor, type ScrollAnchor } from './scroll-anchor'
+import { rowKey } from './scroll-anchor'
+import { createScrollMotion } from './scroll-motion'
 
 const AT_BOTTOM_PX = 80
 const USER_INTENT_MS = 600
@@ -26,6 +28,9 @@ export function useChatScrollPin(
   const stickRef = useRef(true)
   const restoringRef = useRef(false)
   const prevTopRef = useRef(0)
+  const motionRef = useRef<ReturnType<typeof createScrollMotion> | null>(null)
+  if (!motionRef.current) motionRef.current = createScrollMotion(top => { prevTopRef.current = top })
+  const motion = motionRef.current
   const pendingSnapRef = useRef(false)
   const anchorRef = useRef<ScrollAnchor | null>(null)
   const tabRef = useRef<string | null>(currentTabId ?? null)
@@ -42,11 +47,11 @@ export function useChatScrollPin(
     const rows = containerRef.current
     return rows && typeof el.getBoundingClientRect === 'function' ? captureAnchor(el, rows) : null
   }
-  function settle(): void {
+  function settle(animate = false): void {
     const el = host(), rows = containerRef.current
     if (!el) return
-    if (stickRef.current) el.scrollTop = el.scrollHeight
-    else if (anchorRef.current && rows) restoreAnchor(el, rows, anchorRef.current)
+    if (stickRef.current) motion.follow(el, !animate)
+    else { motion.cancel(); if (anchorRef.current && rows) restoreAnchor(el, rows, anchorRef.current) }
     prevTopRef.current = el.scrollTop
   }
   // Позднее измерение content-visibility тоже проходит через тот же якорь.
@@ -57,14 +62,15 @@ export function useChatScrollPin(
     requestAnimationFrame(() => {
       pendingSnapRef.current = false
       if (tab !== tabRef.current) return
-      settle()
-      requestAnimationFrame(() => { if (tab === tabRef.current) settle() })
+      settle(true)
+      requestAnimationFrame(() => { if (tab === tabRef.current) settle(true) })
     })
   }
 
   const hasEntries = entries.length > 0
   useLayoutEffect(() => {
     if (!currentTabId) return
+    motion.cancel()
     const saved = tabScrollMemory.get(currentTabId)
     if (saved && !saved.atBottom && !hasEntries) {
       stickRef.current = false
@@ -102,8 +108,14 @@ export function useChatScrollPin(
     settle()
   }, [currentTabId, viewKey])
 
-  // До paint, в том числе при расширении окна без смены массива записей.
-  useLayoutEffect(() => { settle() })
+  const edges = useRef({ first: '', last: '' })
+  // Подкачка сверху восстанавливает якорь до paint; рост снизу плавно ведёт к низу.
+  useLayoutEffect(() => {
+    const first = rowKey(entries[0] ?? {}) ?? '', last = rowKey(entries.at(-1) ?? {}) ?? ''
+    const prepend = edges.current.last === last && edges.current.first !== first
+    edges.current = { first, last }
+    settle(!restoringRef.current && !prepend)
+  })
 
   useEffect(() => {
     const h = host()
@@ -113,7 +125,7 @@ export function useChatScrollPin(
     let upIntentAt = -Infinity
     let dragging = false
     const intendsUp = () => dragging || performance.now() - upIntentAt < USER_INTENT_MS
-    const markUp = () => { upIntentAt = performance.now() }
+    const markUp = () => { upIntentAt = performance.now(); motion.cancel() }
     function onWheel(e: WheelEvent): void { if (e.deltaY < 0) markUp() }
     function onKey(e: KeyboardEvent): void { if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) markUp() }
     function onPointerDown(e: PointerEvent): void { if (e.target === h) dragging = true }
@@ -155,7 +167,7 @@ export function useChatScrollPin(
       stickRef.current = true
       chatAtBottom.value = true
       anchorRef.current = null
-      settle()
+      settle(!opts?.onlyIfPinned)
       const id = tabRef.current
       if (id) rememberScroll(id, { scrollTop: h.scrollTop, atBottom: true })
     }
@@ -173,6 +185,7 @@ export function useChatScrollPin(
       doc?.removeEventListener('pointercancel', onPointerUp)
       mo?.disconnect()
       resize?.disconnect()
+      motion.cancel()
     }
   }, [currentTabId, hasEntries])
 
@@ -180,7 +193,7 @@ export function useChatScrollPin(
     stickRef.current = true
     chatAtBottom.value = true
     anchorRef.current = null
-    settle()
+    settle(true)
   }
   return { containerRef, scrollToBottom }
 }
