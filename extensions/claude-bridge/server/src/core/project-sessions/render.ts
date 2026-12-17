@@ -6,7 +6,7 @@
 // it, tools summarised) and `full` (every block: thinking, tool arguments, tool
 // results, attachments, system rows and any other row as JSON).
 
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { LEGACY_AGENT_ENGINE, parseEngineId } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/handoff'
 

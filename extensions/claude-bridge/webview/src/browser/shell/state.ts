@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { inv, sub } from '../../lib/bridge-transport'
-import { defaultShellState, validateShellState, type ShellOperation } from '../../../shared/workspace-shell'
+import { defaultShellState, validateShellState, type ShellOperation } from '@kamin/bridge-contracts/workspace-shell'
 
 export const shellState = signal(defaultShellState())
 export const shellError = signal('')

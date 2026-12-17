@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineLabel } from './engine-label'
 import { nativePortionLimit, type NativeCapacity } from '../engine/native-capacity'
 import { buildHandoff, readHandoff, type HandoffSource } from '../engine/handoff'

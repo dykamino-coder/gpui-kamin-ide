@@ -224,6 +224,7 @@ def check(args):
                     dups.append((filename, other, f"{old_count}->{count}"))
 
     bad.extend(bridge_size_debt(base, head))
+    bad.extend(("test-written file committed", name, "") for name in git("diff", "--name-only", "--diff-filter=A", base, head).decode().splitlines() if name.startswith("extensions/claude-bridge/server/.claude/"))
     bad.extend(wire_debt(base, head, REPO))
     for name, filename, detail in bad:
         print(f"RULE {name}: {filename}: {detail}")

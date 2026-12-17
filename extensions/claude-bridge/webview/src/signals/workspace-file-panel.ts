@@ -1,5 +1,5 @@
 import { batch, effect } from '@preact/signals'
-import { readFilePanelState, type FilePanelState } from '../../shared/file-panel-state'
+import { readFilePanelState, type FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 import { vscodeApi } from '../lib/webview-api'
 import { activeTabId } from './tabs'
 import { activeFileByTab, activeSelectionByTab, attachActiveFile, getOpenFiles,

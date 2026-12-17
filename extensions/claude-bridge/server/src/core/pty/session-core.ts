@@ -56,7 +56,7 @@ import {
   unifiedLogPath,
 } from '../conversation/conversation'
 import { holdConversationSync, nativeStoreFree, noteRetiring } from './conversation-sync'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
 import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
 import {
