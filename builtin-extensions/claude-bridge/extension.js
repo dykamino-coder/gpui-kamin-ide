@@ -57946,13 +57946,18 @@ var HTTP_DELETION_TIMEOUT_MS = 45e3;
 var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
 async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
   if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
+  const result = await deleteConversation(server.serverUrl, server.token, conversationId, connection, fetch2);
+  if (result.ok) void forgetConversationStats(server.serverUrl, server.token, conversationId, fetch2);
+  return result;
+}
+async function deleteConversation(serverUrl, token, conversationId, connection, fetch2) {
   const limit = deadline(HTTP_DELETION_TIMEOUT_MS);
   let status;
   let body = null;
   try {
-    const response = await fetch2(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
+    const response = await fetch2(`${bridgeHttpBase(serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${server.token}` },
+      headers: { Authorization: `Bearer ${token}` },
       signal: limit.signal
     });
     status = response.status;
@@ -57978,6 +57983,13 @@ async function deleteConversationOnServer(server, conversationId, connection = (
     return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
   }
   return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
+}
+async function forgetConversationStats(serverUrl, token, conversationId, fetch2) {
+  const route = `/api/dashboard/sessions/${encodeURIComponent(conversationId)}?rmFile=1`;
+  try {
+    await new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 }).serverFetch(route, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+  }
 }
 
 // ../packages/client/session/transcript-export.ts
