@@ -12,11 +12,16 @@
 //
 // A client sends a request only to a server that advertised the version; any
 // other server never receives one, and the client asks in its own dialog.
+// A server that also advertises `clientElicitationReconnect: true` keeps a
+// request marked `reconnect: true` across a reconnect of the same session and
+// answers it on the new socket; any other request is cancelled with its socket.
 // Unknown extra fields are ignored on both sides.
 
 export const CLIENT_ELICITATION_VERSION = 1
 /** The `session:created` field that advertises the version. */
 export const CLIENT_ELICITATION_FEATURE = 'clientElicitation'
+/** The `session:created` field that says the server keeps questions across a reconnect. */
+export const CLIENT_ELICITATION_RECONNECT = 'clientElicitationReconnect'
 export const CLIENT_ELICITATION_REQUEST = 'client-elicitation:request'
 export const CLIENT_ELICITATION_CANCEL = 'client-elicitation:cancel'
 export const CLIENT_ELICITATION_ANSWER = 'client-elicitation:answer'
@@ -47,6 +52,8 @@ export interface ClientElicitationRequest {
   /** URL mode only: an http or https address. */
   url?: string
   elicitationId?: string
+  /** The client keeps waiting across a reconnect of the same session. */
+  reconnect?: true
 }
 
 export interface ClientElicitationCancel {
@@ -118,7 +125,7 @@ export function parseClientElicitationRequest(value: unknown): ClientElicitation
   const elicitationId = msg.elicitationId === undefined ? undefined : text(msg.elicitationId, LIMITS.elicitationId)
   if (msg.elicitationId !== undefined && elicitationId === undefined) return { error: 'invalid elicitationId', id }
   const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message } as const
-  const extra = elicitationId ? { elicitationId } : {}
+  const extra = { ...(elicitationId ? { elicitationId } : {}), ...(msg.reconnect === true ? { reconnect: true as const } : {}) }
   if (msg.mode === 'url') {
     const url = httpUrl(msg.url)
     return url ? { ...common, mode: 'url', url, ...extra } : { error: 'url mode needs an http or https url', id }
@@ -161,4 +168,9 @@ export function clientElicitationAnswer(
 /** Whether a `session:created` frame advertises the version this side speaks. */
 export function advertisesClientElicitation(frame: unknown): boolean {
   return isRecord(frame) && frame[CLIENT_ELICITATION_FEATURE] === CLIENT_ELICITATION_VERSION
+}
+
+/** Whether a `session:created` frame says the server keeps questions across a reconnect. */
+export function keepsClientElicitations(frame: unknown): boolean {
+  return advertisesClientElicitation(frame) && (frame as Record<string, unknown>)[CLIENT_ELICITATION_RECONNECT] === true
 }

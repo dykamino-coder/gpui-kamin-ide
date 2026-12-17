@@ -97,13 +97,56 @@ it("the MCP server's cancellation withdraws the relayed question on the Bridge s
   expect(mcp.reply).not.toHaveBeenCalled()
 })
 
+/** A server that keeps questions across a reconnect. */
+const KEEPS = { clientElicitation: 1, clientElicitationReconnect: true }
+const cut = (tab: ReturnType<typeof fakeSocket>) => { tab.socket.readyState = 3; tab.socket.emit('close') }
+
+it('a reconnect of the same session keeps the question: the answer on the new socket is the reply', async () => {
+  const tab = fakeSocket('tab-8')
+  tab.serverSays({ type: 'session:created', sessionId: 'a', ...KEEPS })
+  call('tab-8')
+  const mcp = server()
+  mcp.ask(4)
+  const [request] = tab.requests()
+  expect(request.reconnect).toBe(true)
+  cut(tab)
+  await settled()
+  expect(mcp.reply).not.toHaveBeenCalled()
+  const again = fakeSocket('tab-8')
+  again.serverSays({ type: 'session:created', sessionId: 'a', ...KEEPS, reattached: true })
+  again.serverSays({ ...ACCEPT, id: request.id })
+  await settled()
+  expect(mcp.reply).toHaveBeenCalledExactlyOnceWith({ jsonrpc: '2.0', id: 4, result: { action: 'accept', content: { city: 'Oslo' } } })
+})
+
+it('a question the MCP server cancels while the link is down is cancelled on the server after the reconnect', async () => {
+  const tab = fakeSocket('tab-9')
+  tab.serverSays({ type: 'session:created', sessionId: 'a', ...KEEPS })
+  call('tab-9')
+  const mcp = server()
+  mcp.ask(5)
+  const [request] = tab.requests()
+  cut(tab)
+  mcp.cancel(5)
+  await settled()
+  const again = fakeSocket('tab-9')
+  again.serverSays({ type: 'session:created', sessionId: 'a', ...KEEPS, reattached: true })
+  expect(again.socket.frames).toEqual([{ type: 'client-elicitation:cancel', v: 1, id: request.id }])
+  expect(mcp.reply).not.toHaveBeenCalled()
+})
+
 it.each([
   ['the tool call ends', (tab: ReturnType<typeof fakeSocket>, end: () => void) => end()],
-  ['the socket closes', (tab: ReturnType<typeof fakeSocket>) => { tab.socket.readyState = 3; tab.socket.emit('close') }],
+  ['the link is cut and the tool call ends', (tab: ReturnType<typeof fakeSocket>, end: () => void) => { cut(tab); end() }],
+  ['the link to a server that does not keep questions is cut', (tab: ReturnType<typeof fakeSocket>) => { tab.serverSays({ type: 'session:created', sessionId: 'a', clientElicitation: 1 }); cut(tab) }],
   ['the chat gets a new session', (tab: ReturnType<typeof fakeSocket>) => tab.serverSays({ type: 'session:created', sessionId: 'b', clientElicitation: 1 })],
+  ['the link is cut and comes back on another session', (tab: ReturnType<typeof fakeSocket>) => {
+    cut(tab)
+    fakeSocket('tab-6').serverSays({ type: 'session:created', sessionId: 'b', ...KEEPS })
+  }],
 ])('when %s while waiting, the MCP server gets cancel once', async (_name, end) => {
   const tab = fakeSocket('tab-6')
-  tab.serverSays({ type: 'session:created', sessionId: 'a', clientElicitation: 1 })
+  tab.serverSays({ type: 'session:created', sessionId: 'a', ...KEEPS })
   const ended = call('tab-6')
   const mcp = server()
   mcp.ask(3)
