@@ -133,12 +133,12 @@ export interface PtySession {
   consoleShrunk: boolean
   /** Watcher of the status-line result file (live limits / context fill). */
   statusLineWatcher?: { stop(): void }
-  /** JSONL file watcher for streaming session logs */
   jsonlWatcher?: {
     stop(): void
     getFilePath(): string | null
     replayAll?(history?: SessionConfig['history']): void
     historyRewritten?(): void
+    historyEnd?(): { head: string; pos: number } | null // where the delivered paged history ends; a wake goes on from there
     /** Follow an inline /resume reported by the CLI's SessionStart hook. */
     adoptResumedTranscript?(conversationId: string): boolean
     /** An engine's projection moved to another conversation's file (agy's /clear). */

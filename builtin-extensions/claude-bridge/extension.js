@@ -52018,13 +52018,18 @@ var SessionCore = class extends CoreBase {
     return frame;
   }
   /** A history frame stamped with an identity revision: true when it must wait
-   *  (a newer identity) or be dropped (another session or conversation). */
+   *  (a newer identity, or a session the tab is not told about yet) or be
+   *  dropped (an older revision or another conversation). A woken chat's new
+   *  session streams before session:restarted names it: dropped, those rows
+   *  were missing from the view. Waiting frames of a session the tab left go. */
   holdsHistory(frame) {
     if (frame.revision === void 0) return false;
     const revision3 = frame.revision;
-    if (frame.sessionId !== this.host.sessionId() || !Number.isSafeInteger(revision3) || revision3 < 1) return true;
+    if (typeof frame.sessionId !== "string" || !Number.isSafeInteger(revision3) || revision3 < 1) return true;
     const current2 = this.identity.stamp;
-    if (!current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
+    const held = this.host.sessionId();
+    if (frame.sessionId !== held || !current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
+      this.deferred = this.deferred.filter((f) => f.sessionId === frame.sessionId || f.sessionId === held);
       this.deferred.push(frame);
       if (this.deferred.length > DEFERRED_LIMIT) this.deferred.shift();
       return true;
@@ -52033,8 +52038,10 @@ var SessionCore = class extends CoreBase {
   }
   /** After an identity announcement: the history that waited for it, in order. */
   releaseHistory(dispatch) {
-    const deferred = this.deferred;
-    this.deferred = [];
+    const held = this.host.sessionId();
+    const ours = (frame) => frame.sessionId === held;
+    const deferred = this.deferred.filter(ours);
+    this.deferred = this.deferred.filter((frame) => !ours(frame));
     for (const frame of deferred) dispatch(frame);
   }
   /** The confirmed session is the one the last confirmed socket had (a reattach). */
@@ -57288,7 +57295,7 @@ var import_node_crypto7 = require("node:crypto");
 var import_node_fs15 = require("node:fs");
 var import_node_path15 = require("node:path");
 
-// ../../../src/kamin-host/rolling-log.ts
+// ../packages/host/rolling-log.ts
 var import_node_fs14 = require("node:fs");
 function removeIfPresent(path93) {
   try {
@@ -71107,6 +71114,21 @@ function choiceUpdate(kid, tab, previous) {
   if (previous === key2 || !previous && !Object.keys(choice).length) return;
   return { key: key2, ...choice };
 }
+function sessionRecordOf(saved, choice, cwd = (dir) => dir) {
+  const chosen = sessionChoice(saved);
+  return {
+    cwd: cwd(saved.cwd),
+    conversationId: saved.conversationId ?? void 0,
+    title: saved.sessionTitle,
+    ...choice === "replace" ? { engine: saved.engine, model: chosen.model } : {
+      ...saved.engine ? { engine: saved.engine } : {},
+      ...chosen.model ? { model: chosen.model } : {}
+    },
+    ...chosen.effort ? { effort: chosen.effort } : {},
+    workspacePermission: saved.workspacePermission,
+    permissionSelection: saved.permissionSelection
+  };
+}
 function openSessionRecord(tabs, base, record3, creation = {}) {
   const config = { ...base, cwd: record3.cwd };
   for (const key2 of ["engine", "model", "effort"]) if (key2 in record3) Object.assign(config, { [key2]: record3[key2] });
@@ -71171,16 +71193,7 @@ var NativeRespawnState = class {
       openSessionRecord(
         this.tm,
         cfg,
-        {
-          cwd: tab.cwd,
-          conversationId: tab.conversationId ?? void 0,
-          title: tab.sessionTitle,
-          engine: tab.engine,
-          model: tab.model,
-          ...sessionChoice({ effort: tab.effort }),
-          workspacePermission: tab.workspacePermission,
-          permissionSelection: tab.permissionSelection
-        },
+        sessionRecordOf(tab, "replace"),
         {
           background: true,
           dormant: tab.dormant === true,

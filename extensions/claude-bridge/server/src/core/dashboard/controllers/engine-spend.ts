@@ -22,51 +22,15 @@ import {
   pricingNote,
   type PricingTable,
 } from '@kamin/bridge-contracts/engine-pricing'
+import { anthropicCost, anthropicRate } from '@kamin/bridge-contracts/anthropic-pricing'
 import type { EngineSpend } from '../../../shared/engine-spend'
 import { engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 
 export type { EngineSpend } from '../../../shared/engine-spend'
 
-interface CostTier {
-  input: number
-  output: number
-  cacheWrite: number
-  cacheRead: number
-}
-// Anthropic published base rates per 1M tokens. Keep aligned with the KaminIDE
-// webview's session-cost helper so dashboard cost ≈ client.
-const TIER_3_15: CostTier = { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 }
-const TIER_2_10: CostTier = { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 }
-const TIER_15_75: CostTier = { input: 15, output: 75, cacheWrite: 18.75, cacheRead: 1.5 }
-const TIER_5_25: CostTier = { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 }
-const TIER_4_20: CostTier = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }
-const TIER_FABLE_5_1: CostTier = { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }
-// Standard speed. Fast-mode turns cost 2× but the accounting rows carry no
-// speed, so the dashboard keeps the standard rate (the webview applies 2×).
-const TIER_FABLE_5_2: CostTier = { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 }
-const TIER_HAIKU: CostTier = { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 }
-// Haiku 5.5 up to a 100K-token prompt; above it every rate is 5× (long_prompt).
-const TIER_HAIKU_5_5: CostTier = { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 }
-
-export function tierForModel(model: string | null | undefined): CostTier {
-  const m = (model || '').toLowerCase()
-  if (m.includes('haiku-5')) return TIER_HAIKU_5_5
-  if (m.includes('haiku')) return TIER_HAIKU
-  if (m.includes('fable-5-2')) return TIER_FABLE_5_2
-  if (m.includes('fable-5-1')) return TIER_FABLE_5_1
-  if (m.includes('opus-5-5')) return TIER_4_20
-  // Opus 5 and legacy 4.5+ use the previous rate.
-  if (m.includes('opus-5')) return TIER_5_25
-  if (m.includes('opus-4')) {
-    // 4.x остаётся ТОЛЬКО для стоимости старых логов (из пикера выпилен).
-    if (m.includes('opus-4-5') || m.includes('opus-4-6') || m.includes('opus-4-7') || m.includes('opus-4-8'))
-      return TIER_5_25
-    return TIER_15_75
-  }
-  if (m.includes('sonnet-5-5')) return { ...TIER_2_10, cacheRead: 0.1 }
-  if (m.includes('sonnet-5')) return TIER_2_10
-  return TIER_3_15
-}
+/** The shared Anthropic rates of a model (also the chat cost bar's). Aggregated
+ *  rows carry no speed, so fast-mode turns are priced at the standard rate. */
+export const tierForModel = anthropicRate
 
 /** One (model, engine, rate flags) group of rollup tokens. */
 export interface SpendRow {
@@ -97,16 +61,10 @@ export function tableCost(table: PricingTable, r: SpendRow): number | null {
     cacheWrite: Number(r.cache_write_tokens ?? 0),
   }
   if (table !== 'anthropic') return apiEquivalentCost(table, r.model, t, Boolean(r.long_context), tierForModel)
-  const base = tierForModel(r.model)
-  const k = r.model.includes('haiku-5') && r.long_prompt ? 5 : 1
-  const hour = Number(r.cache_write_1h_tokens ?? 0)
-  return (
-    (t.input * base.input * k +
-      t.output * base.output * k +
-      t.cacheRead * base.cacheRead * k +
-      t.cacheWrite * base.cacheWrite * k +
-      hour * (2 * base.input - base.cacheWrite) * k) /
-    1_000_000
+  return anthropicCost(
+    anthropicRate(r.model),
+    { ...t, cacheWrite1h: Number(r.cache_write_1h_tokens ?? 0) },
+    { longPrompt: Boolean(r.long_prompt) },
   )
 }
 

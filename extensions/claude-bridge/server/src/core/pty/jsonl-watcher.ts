@@ -262,10 +262,10 @@ export class JsonlWatcher {
     this.startDiscovery()
   }
 
-  /** Where the delivered paged history ends: a later watcher of the same file
-   *  continues from here (session-history-preview.ts). Null before it is done. */
+  /** Where the delivered paged history ends, the tail included: a later watcher of the same
+   *  file continues from here (history preview, a wake). Null before the first page is done. */
   historyEnd(): { head: string; pos: number } | null {
-    return this.pagedEnd
+    return this.pagedEnd && { head: this.pagedEnd.head, pos: Math.max(this.pagedEnd.pos, this.lastOffset) }
   }
   private pagedEnd: { head: string; pos: number } | null = null
 

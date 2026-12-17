@@ -1,12 +1,8 @@
-// The single normalized transcript of a conversation that spans engines
-// (manifest.ts). It is an ordinary Bridge transcript file — one JsonlEntry per
-// line — so the client's replay, paging and local mirror work on it unchanged.
-//
-// Entries keep their uuids. Each segment's native transcript starts its own
-// parent chain, so the first entry of a segment (and any entry whose parent the
-// log does not hold) is re-parented onto the log's last entry: the client walks
-// one chain from the newest entry back, and a segment left on its own chain
-// would read as an abandoned branch and vanish from the chat.
+// The single normalized transcript of a conversation that spans engines (manifest.ts):
+// an ordinary Bridge transcript file, so the client's replay, paging and local mirror
+// work on it unchanged. Entries keep their uuids. A segment's first entry (and any entry
+// whose parent the log does not hold) is re-parented onto the log's last entry: the client
+// walks one chain back from the newest entry; a segment on its own chain would vanish.
 
 import fs from 'node:fs'
 import path from 'node:path'
