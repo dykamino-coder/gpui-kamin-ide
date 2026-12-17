@@ -391,7 +391,12 @@ describe('hybrid message receipts', () => {
     expect(steer).not.toHaveBeenCalled()
     f.queue.action('urgent', 'steer')
     f.queue.action('urgent', 'steer')
-    expect(steer).toHaveBeenCalledExactlyOnceWith('skip the next tool', expect.any(Function), expect.any(Function))
+    expect(steer).toHaveBeenCalledExactlyOnceWith(
+      'skip the next tool',
+      expect.any(Function),
+      expect.any(Function),
+      'urgent',
+    )
     expect(f.mod.submit).not.toHaveBeenCalled()
     expect(f.mod.arm).not.toHaveBeenCalled()
     expect(f.frames.filter((frame) => frame.id === 'urgent').at(-1)?.state).toBe('sending')
@@ -793,7 +798,7 @@ describe('hybrid message receipts', () => {
     expect(f.queue.ids()).toEqual(['first', 'second'])
   })
   it('explains an input wait and Send now retries immediately once it clears', () => {
-    const f = fixture()
+    const f = fixture(false)
     input.activeKind = 'maintenance'
     f.queue.submit('waiting', 'send now')
     expect(f.frames.at(-1)).toMatchObject({ state: 'queued', warning: expect.stringContaining('input transaction') })
@@ -802,17 +807,10 @@ describe('hybrid message receipts', () => {
     expect(f.frames).toHaveLength(count) // A waiting item does not flood receipt traffic.
     input.activeKind = null
     f.queue.action('waiting', 'push')
-    expect(f.armed).toHaveLength(1)
-    f.armed[0]!()
+    expect(f.mod.submit).toHaveBeenCalledOnce()
     f.queue.action('waiting', 'push')
     f.queue.submit('waiting', 'send now')
-    expect(deliver).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
-      'send now',
-      expect.any(Function),
-      undefined,
-      expect.any(Function),
-    )
+    expect(f.mod.submit).toHaveBeenCalledOnce()
   })
   it('explains a missing confirmation instead of leaving later items silently queued', () => {
     const f = fixture(false)

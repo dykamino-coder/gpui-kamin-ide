@@ -5,6 +5,7 @@ import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
 import { workedMs, workedText, type TurnStepsEntry as Fold } from './turn-steps'
 import { JsonlEntry } from './JsonlEntry'
 import { visibleStepEntries } from './thinking-rows'
+import { StepExpansion } from './step-expansion'
 
 /** How long the turn has worked: from its records, live while it runs. */
 function useWorkedMs(info: Fold['_turnSteps']): number | undefined {
@@ -68,7 +69,9 @@ export function TurnStepsEntry({
         <div id={bodyId} class="turn-steps-body asst-merge-container">
           {details.map((row, index) => (
             <div key={row.uuid ?? row.message?.id ?? index} class={index > 0 ? 'turn-steps-row asst-merge-top' : 'turn-steps-row'}>
-              <JsonlEntry entry={row} toolResults={toolResults} />
+              <StepExpansion.Provider value={String(row.uuid ?? row.message?.id ?? index)}>
+                <JsonlEntry entry={row} toolResults={toolResults} />
+              </StepExpansion.Provider>
             </div>
           ))}
         </div>

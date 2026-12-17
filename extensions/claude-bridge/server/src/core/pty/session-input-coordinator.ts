@@ -494,7 +494,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   // Clear, paste and Enter are coordinator-owned. No raw or programmatic input
   // can interleave while this transaction is active.
-  if (!sessionInputAllowed(session) || active.guard?.() === false) {
+  if (!sessionInputAllowed(session, active) || active.guard?.() === false) {
     finishSubmission(session, state, active, false)
     return
   }

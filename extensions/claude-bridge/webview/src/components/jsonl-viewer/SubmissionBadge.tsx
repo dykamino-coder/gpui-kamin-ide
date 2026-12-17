@@ -19,6 +19,11 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   if (!item || !tabId) return null
   const read = item.state === 'read'
   const uncertain = item.state === 'uncertain'
+  const allows = (name: NonNullable<typeof item.actions>[number]) => item.actions?.includes(name)
+  const warning =
+    allows('push') && item.warning === 'Waiting for the CLI to finish its current turn.'
+      ? 'Queued for the next turn. Send now adds it to the current turn.'
+      : item.warning
   // A delivered message needs no caption: the bubble is dimmed until the CLI has it (module CSS).
   // A wait reason left on the receipt from before delivery no longer applies.
   if (read && item.localResponse === undefined) return null
@@ -35,7 +40,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
               ? 'Sent'
               : 'Queued'
   const explanation =
-    item.warning ||
+    warning ||
     (item.localResponse !== undefined
       ? 'Local CLI information; no model turn was started.'
       : read
@@ -51,15 +56,15 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
       <span role="status" title={explanation}>
         {label}
       </span>
-      {(item.state === 'queued' || item.state === 'sending' || uncertain) && item.warning && (
+      {(item.state === 'queued' || item.state === 'sending' || uncertain) && warning && (
         <span class={styles.warning} role="status">
-          {item.warning}
+          {warning}
         </span>
       )}
       {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && (
         <OpenTerminalButton primary class={styles.action} />
       )}
-      {uncertain && !item.retryable && (
+      {allows('dismiss') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -69,7 +74,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Dismiss
         </Button>
       )}
-      {uncertain && item.retryable && (
+      {uncertain && item.retryable && allows('push') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -82,7 +87,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Retry
         </Button>
       )}
-      {item.cancelable && (
+      {allows('cancel') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -92,26 +97,27 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Cancel
         </Button>
       )}
-      {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && (
+      {allows('close-dialog') && item.dialogEpoch && (
         <Button
           variant="ghost"
           class={styles.action}
+          title="Close the terminal input panel by sending Escape"
           onClick={() => bridge.submissionAction(tabId, item.id, 'close-dialog', item.dialogEpoch)}
         >
           Close panel in terminal (Esc)
         </Button>
       )}
-      {!item.dialogEpoch && item.state === 'queued' && (
+      {allows('push') && !uncertain && (
         <Button
           variant="ghost"
           class={styles.action}
-          title="Deliver this message when the terminal composer is clear"
+          title="Deliver into the current turn without interrupting it"
           onClick={() => action('push')}
         >
           Send now
         </Button>
       )}
-      {!item.dialogEpoch && (item.state === 'queued' || item.state === 'native') && (
+      {allows('interrupt') && (
         <Button
           variant="ghost"
           class={styles.action}

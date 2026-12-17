@@ -43,15 +43,40 @@ export function endSubmission<T extends SubmissionUpdate>(receipt: T, how: Submi
   if (receipt.committed || receipt.rejected || receipt.state === 'cancelled') return receipt
   switch (how.end) {
     case 'delivered':
-      return { ...receipt, committed: true }
+      return { ...receipt, committed: true, actions: [] }
     case 'returned':
-      return { ...receipt, state: 'cancelled', rejected: true, cancelable: false, retryable: false,
-        warning: how.warning, ...(how.restore ? { restore: how.restore } : {}) }
+      return {
+        ...receipt,
+        state: 'cancelled',
+        rejected: true,
+        cancelable: false,
+        retryable: false,
+        actions: [],
+        warning: how.warning,
+        ...(how.restore ? { restore: how.restore } : {}),
+      }
     case 'unconfirmed':
-      return { ...receipt, state: 'uncertain', cancelable: !!how.cancel,
-        ...(how.retry ? { retryable: true } : {}), warning: how.warning }
+      return {
+        ...receipt,
+        state: 'uncertain',
+        cancelable: !!how.cancel,
+        actions: [
+          ...(how.retry ? ['push' as const] : []),
+          ...(how.cancel ? ['cancel' as const] : []),
+          ...(!how.retry && !how.cancel ? ['dismiss' as const] : []),
+        ],
+        ...(how.retry ? { retryable: true } : {}),
+        warning: how.warning,
+      }
     case 'withdrawn':
-      return { ...receipt, state: 'cancelled', retryable: false, cancelable: false, warning: undefined }
+      return {
+        ...receipt,
+        state: 'cancelled',
+        retryable: false,
+        cancelable: false,
+        actions: [],
+        warning: undefined,
+      }
   }
 }
 
@@ -61,11 +86,15 @@ export function obsoleteSubmission(previous: SubmissionUpdate | undefined, next:
   if (!previous || next.kept !== undefined || next.actionRejected) return false
   if (previous.committed || previous.fallbackQueue?.consumed) {
     if (next.rejected || next.state === 'cancelled') return true
-    if (next.state === 'uncertain' || next.state === 'queued' || next.state === 'sending' || next.state === 'native') return true
+    if (next.state === 'uncertain' || next.state === 'queued' || next.state === 'sending' || next.state === 'native')
+      return true
   }
   if (previous.rejected || previous.state === 'cancelled') return true
-  return previous.state === 'read' && !!next.snapshot &&
+  return (
+    previous.state === 'read' &&
+    !!next.snapshot &&
     (next.state === 'queued' || next.state === 'sending' || next.state === 'native')
+  )
 }
 
 /** Why a message was written back into a draft: a refusal, or the user
@@ -87,16 +116,25 @@ export function reconcileReturn(receipt: SubmissionUpdate, kind: ReturnKind | un
 }
 
 /** What the returns of a draft put at its top so far. */
-export interface ReturnedBlock { text: string; attachments: number }
-const join = (a: string, b: string): string => a && b ? `${a}\n${b}` : a || b
+export interface ReturnedBlock {
+  text: string
+  attachments: number
+}
+const join = (a: string, b: string): string => (a && b ? `${a}\n${b}` : a || b)
 
 /** A returned message was written before what the composer holds now, so it
  * goes in front of it; returns that follow each other keep their own order
  * (after the block the previous ones put there, while it is unedited). */
-export function withReturned(draft: WorkspaceDraft, returned: WorkspaceDraft, block?: ReturnedBlock):
-  { draft: WorkspaceDraft; block: ReturnedBlock } {
-  const continues = !!block && block.attachments <= draft.attachments.length &&
-    (!block.text || draft.text === block.text ||
+export function withReturned(
+  draft: WorkspaceDraft,
+  returned: WorkspaceDraft,
+  block?: ReturnedBlock,
+): { draft: WorkspaceDraft; block: ReturnedBlock } {
+  const continues =
+    !!block &&
+    block.attachments <= draft.attachments.length &&
+    (!block.text ||
+      draft.text === block.text ||
       (draft.text[block.text.length] === '\n' && draft.text.startsWith(block.text)))
   const head = continues ? block!.text : ''
   let rest = draft.text.slice(head.length)
@@ -104,8 +142,8 @@ export function withReturned(draft: WorkspaceDraft, returned: WorkspaceDraft, bl
   const at = continues ? block!.attachments : 0
   let attachments = draft.attachments
   if (returned.attachments.length) {
-    const held = new Set(attachments.map(item => item.path))
-    const fresh = returned.attachments.filter(item => {
+    const held = new Set(attachments.map((item) => item.path))
+    const fresh = returned.attachments.filter((item) => {
       if (held.has(item.path)) return false
       held.add(item.path)
       return true
@@ -115,12 +153,16 @@ export function withReturned(draft: WorkspaceDraft, returned: WorkspaceDraft, bl
   const text = join(head, returned.text)
   return {
     draft: { text: join(text, rest), attachments },
-    block: { text, attachments: at + (attachments.length - draft.attachments.length) },
+    block: {
+      text,
+      attachments: at + (attachments.length - draft.attachments.length),
+    },
   }
 }
 
 const sameFiles = (a: WorkspaceDraft, b: WorkspaceDraft): boolean =>
-  a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i]!.path)
+  a.attachments.length === b.attachments.length &&
+  a.attachments.every((item, i) => item.path === b.attachments[i]!.path)
 
 export type Returned =
   /** The message is in the draft now. */
@@ -140,8 +182,13 @@ export const NEWER_INPUT = 'the input holds what was written after this message 
  *  nobody edited, or in front of a draft nobody edited since the message was
  *  sent (`unedited`: the owner knows the draft's revision at the send). Only
  *  what was written after the send is newer input. */
-export function returnInto(draft: WorkspaceDraft, returned: WorkspaceDraft, block: ReturnedBlock | undefined,
-  asked: boolean, unedited = false): Returned {
+export function returnInto(
+  draft: WorkspaceDraft,
+  returned: WorkspaceDraft,
+  block: ReturnedBlock | undefined,
+  asked: boolean,
+  unedited = false,
+): Returned {
   if (!asked) {
     if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: 'held' }
     const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments

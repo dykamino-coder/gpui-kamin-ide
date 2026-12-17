@@ -33,6 +33,8 @@ export interface SubmissionReceiptFields {
   state?: SubmissionState
   uuid?: string
   cancelable?: boolean
+  /** Server-authoritative actions for this message; absent means none. */
+  actions?: SubmissionAction[]
   retryable?: boolean
   warning?: string | undefined
   notice?: string
@@ -53,7 +55,8 @@ export interface SubmissionReceiptFields {
   committed?: boolean
 }
 
-export type PublishedSubmissionReceipt = SubmissionReceiptFields & Partial<Pick<SubmissionReceipt, 'type' | 'sessionId' | 'wireVersion'>>
+export type PublishedSubmissionReceipt = SubmissionReceiptFields &
+  Partial<Pick<SubmissionReceipt, 'type' | 'sessionId' | 'wireVersion'>>
 
 export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVersion {
   type: 'session:submission'
@@ -65,7 +68,14 @@ export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVe
 export interface SubmissionClientState {
   engine?: string
   kept?: { bytes: number } | null
-  fallbackQueue?: { afterOrd: number; enqueuedAt: number; consumed?: boolean; dismissed?: boolean } | undefined
+  fallbackQueue?:
+    | {
+        afterOrd: number
+        enqueuedAt: number
+        consumed?: boolean
+        dismissed?: boolean
+      }
+    | undefined
 }
 
 export interface SubmissionPresentation {

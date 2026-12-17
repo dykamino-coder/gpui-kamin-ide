@@ -12,29 +12,40 @@ use windows::Win32::System::Threading::{
     GetGuiResources, GetProcessHandleCount,
 };
 
-struct ThreadSnapshot(HANDLE);
-impl Drop for ThreadSnapshot {
+struct ThreadSnapshot<C: FnMut(HANDLE) -> windows::core::Result<()>> {
+    handle: HANDLE,
+    close: C,
+}
+impl<C: FnMut(HANDLE) -> windows::core::Result<()>> ThreadSnapshot<C> {
+    fn open(close: C) -> windows::core::Result<Self> {
+        Ok(Self {
+            handle: unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)? },
+            close,
+        })
+    }
+}
+impl<C: FnMut(HANDLE) -> windows::core::Result<()>> Drop for ThreadSnapshot<C> {
     fn drop(&mut self) {
-        if let Err(error) = unsafe { CloseHandle(self.0) } {
+        if let Err(error) = (self.close)(self.handle) {
             log::warn!("CloseHandle(thread snapshot): {error}");
         }
     }
 }
 
 fn thread_count() -> windows::core::Result<usize> {
-    let snapshot = ThreadSnapshot(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)? });
+    let snapshot = ThreadSnapshot::open(|handle| unsafe { CloseHandle(handle) })?;
     let pid = unsafe { GetCurrentProcessId() };
     let mut entry = THREADENTRY32 {
         dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
         ..Default::default()
     };
-    let mut next = unsafe { Thread32First(snapshot.0, &mut entry) };
+    let mut next = unsafe { Thread32First(snapshot.handle, &mut entry) };
     let mut count = 0;
     loop {
         match next {
             Ok(()) => {
                 count += usize::from(entry.th32OwnerProcessID == pid);
-                next = unsafe { Thread32Next(snapshot.0, &mut entry) };
+                next = unsafe { Thread32Next(snapshot.handle, &mut entry) };
             }
             Err(error) if error.code() == ERROR_NO_MORE_FILES.to_hresult() => return Ok(count),
             Err(error) => return Err(error),
@@ -79,6 +90,18 @@ pub(super) fn snapshot() -> windows::core::Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    fn counted_snapshot(
+        closes: &Cell<usize>,
+    ) -> ThreadSnapshot<impl FnMut(HANDLE) -> windows::core::Result<()> + '_> {
+        ThreadSnapshot::open(move |handle| {
+            unsafe { CloseHandle(handle) }.expect("owned snapshot closes successfully");
+            closes.set(closes.get() + 1);
+            Ok(())
+        })
+        .expect("thread snapshot")
+    }
 
     #[test]
     fn process_metrics_are_available_without_a_window() {
@@ -95,16 +118,29 @@ mod tests {
 
     #[test]
     fn every_thread_snapshot_closes_its_handle() {
-        use windows::Win32::Foundation::GetHandleInformation;
-        for _ in 0..100 {
-            let snapshot = ThreadSnapshot(unsafe {
-                CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).expect("thread snapshot")
-            });
-            let handle = snapshot.0;
-            let mut flags = 0;
-            assert!(unsafe { GetHandleInformation(handle, &mut flags) }.is_ok());
+        let closes = Cell::new(0);
+        for expected in 1..=100 {
+            let snapshot = counted_snapshot(&closes);
+            assert_eq!(
+                closes.get(),
+                expected - 1,
+                "live owner must retain its handle"
+            );
             drop(snapshot);
-            assert!(unsafe { GetHandleInformation(handle, &mut flags) }.is_err());
+            assert_eq!(closes.get(), expected, "drop must close exactly once");
         }
+    }
+
+    #[test]
+    fn thread_snapshot_closes_on_early_error() {
+        fn fail_after_open(closes: &Cell<usize>) -> windows::core::Result<()> {
+            let _snapshot = counted_snapshot(closes);
+            Err(ERROR_NO_MORE_FILES.into())
+        }
+
+        let closes = Cell::new(0);
+        let result = fail_after_open(&closes);
+        assert!(result.is_err());
+        assert_eq!(closes.get(), 1);
     }
 }

@@ -1,6 +1,6 @@
 import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useStepExpansion } from './step-expansion'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { toolNamesInEntry, prettyToolName } from './utils'
 import { JsonlEntry } from './JsonlEntry'
@@ -23,7 +23,7 @@ interface ToolGroupEntryProps {
  *  accent + timestamp, and wears the assistant bubble shell so it fuses with
  *  the bubbles around it. */
 export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX.Element {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useStepExpansion(`group-${entry.uuid}`)
   const groupEntries = entry._groupEntries as JsonlEntryData[]
   if (!groupEntries?.length) return <></>
 

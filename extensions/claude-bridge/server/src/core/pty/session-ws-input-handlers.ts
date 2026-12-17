@@ -90,7 +90,7 @@ export async function handleSessionSubmissionAction(
   if (session && typeof msg.id === 'string') {
     const control = sessionCliControl(session)
     if (control) control.action(msg.id, msg.action, msg.dialogEpoch, ctx.ws)
-    else if (session.agentInput?.action && msg.action !== 'interrupt') session.agentInput.action(msg.id, msg.action)
+    else if (session.agentInput?.action) session.agentInput.action(msg.id, msg.action)
     else if (msg.action === 'interrupt')
       sendToClient(ctx.ws, {
         type: 'session:submission',
