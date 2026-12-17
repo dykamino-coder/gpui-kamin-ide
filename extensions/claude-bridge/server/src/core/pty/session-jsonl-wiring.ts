@@ -15,6 +15,7 @@ import { conversationSubagentsDirs, segmentSubagentsDir } from '../conversation/
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
+import { withBridgeNotices } from './restart-notice'
 import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } from './session-io'
 import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
@@ -44,10 +45,12 @@ export function transcriptFrames(engine: AgentEngineId | undefined, conversation
   return {
     reset: () => switchMerger.reset(),
     entries(entries: JsonlEntry[], replay: boolean | undefined, currentFile: string | null) {
-      const withSwitches: JsonlEntry[] =
+      const merged: JsonlEntry[] =
         replay && !conversation && capabilitiesOf(engine)?.switchMarkers === 'sidecar' && currentFile
           ? switchMerger.merge(currentFile, entries)
           : entries
+      // A turn a server restart cut shows its service row (restart-notice.ts).
+      const withSwitches = replay && currentFile ? withBridgeNotices(currentFile, merged) : merged
       return {
         type: 'jsonl:entries' as const,
         entries: leanEntries(replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches),
