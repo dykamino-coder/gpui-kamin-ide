@@ -1,4 +1,4 @@
-//! Вариантты `ShellEvent` домена `events_term`
+//! События терминалов и встроенных веб-представлений.
 
 #[derive(Clone)]
 pub enum TermEvent {

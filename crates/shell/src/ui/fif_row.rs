@@ -1,7 +1,7 @@
 //! Строка результата текстового поиска.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};

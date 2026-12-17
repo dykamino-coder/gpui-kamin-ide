@@ -40,10 +40,10 @@ fn host_audit_handoff_last_pending_value_and_clear_reach_next_document() {
         webview_state::bind(&id, "audit.provider");
         webview_state::begin_document(&id);
         let document = webview_state::document(&id).unwrap();
-        crate::ui::chat_webview::stage_html(&id, "<p>old</p>".into());
-        let revision = crate::ui::chat_webview::html_rev(&id).unwrap();
+        crate::host::webview_documents::stage_html(&id, "<p>old</p>".into());
+        let revision = crate::host::webview_documents::html_rev(&id).unwrap();
         let (incarnation, _browser) = super::super::browsers::ready_fixture(&id, &owner, revision);
-        crate::ui::chat_webview::stage_html(&id, "<p>new</p>".into());
+        crate::host::webview_documents::stage_html(&id, "<p>new</p>".into());
         super::super::lifecycle::ensure_html_view(&id);
         let token = PENDING
             .lock()

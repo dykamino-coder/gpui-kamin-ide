@@ -1,7 +1,7 @@
 //! Правая колонка панели Logs: содержимое выбранного канала.
 
 use crate::colors::rgba;
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::output_log::OutputChannels;
 use crate::ui::logs::parts::{filter_input, matches, tool_btn};

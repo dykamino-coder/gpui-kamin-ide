@@ -4,7 +4,7 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::{CzEvent, EdEvent, TreeEvent};
+use crate::events::{CzEvent, EdEvent, TreeEvent};
 use crate::host_link::{self, ShellEvent};
 use crate::root::RootView;
 use crate::state::fs_ops::fs_paste;
@@ -15,7 +15,6 @@ impl RootView {
     pub(crate) fn apply_tree_decorations(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
             ShellEvent::Tree(TreeEvent::ShowMoreDir(dir)) => {
-                // Оригинал: childCap += TREE_CHILD_STEP (не «раскрыть всё»)
                 self.tree_mut(cx, |tree| {
                     let cap = tree
                         .child_cap
@@ -65,7 +64,6 @@ impl RootView {
                 self.tree_mut(cx, |tree| tree.indexing = indexing);
             }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
-                // `applyClickSelection` (`file-selection.ts:26-47`)
                 if ctrl {
                     // Ctrl/Cmd — тоггл; кликнутый путь становится якорем
                     self.tree_mut(cx, |tree| {
@@ -100,12 +98,15 @@ impl RootView {
                 }
             }
             ShellEvent::Ed(EdEvent::FsCut(paths)) => {
-                // Дублируем в OS-клипборд (CF_HDROP) — вставится в Проводнике
-                let _ = crate::os_clipboard::write_files(&paths);
+                if let Err(error) = crate::os_clipboard::write_files(&paths) {
+                    eprintln!("clipboard: copy files failed: {error}");
+                }
                 self.fs_clipboard = Some((paths, true));
             }
             ShellEvent::Ed(EdEvent::FsCopy(paths)) => {
-                let _ = crate::os_clipboard::write_files(&paths);
+                if let Err(error) = crate::os_clipboard::write_files(&paths) {
+                    eprintln!("clipboard: copy files failed: {error}");
+                }
                 self.fs_clipboard = Some((paths, false));
             }
             ShellEvent::Ed(EdEvent::FsPaste(target_dir)) => {
@@ -256,8 +257,7 @@ impl RootView {
                 self.trees.entry(view).or_default().meta = meta;
             }
             ShellEvent::Tree(TreeEvent::TreeChanged(view)) => {
-                // Рефреш от провайдера: перечитываем корень и все раскрытые
-                // уровни (оригинал перемонтирует TreeLevel по version).
+                // Перечитываем корень и раскрытые уровни после смены провайдера.
                 if let Some(st) = self.trees.get(&view) {
                     // Старое содержимое остаётся на экране до прихода нового —
                     // оригинал не сбрасывает состояние уровня

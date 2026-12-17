@@ -23,6 +23,7 @@ impl RootView {
                         crate::ui::webview_body::webview_body_dyn(
                             id.clone(),
                             true,
+                            crate::host::webview_documents::has_html(&id),
                             (
                                 "Panel",
                                 crate::ui::panel_placeholder::SlotIcon::CenterBottom,

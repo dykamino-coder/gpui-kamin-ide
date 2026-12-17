@@ -3,7 +3,7 @@
 //! Вызывается диспетчером `state/events/dispatch.rs` — он и решает,
 //! чьё это событие, по варианту `ShellEvent`.
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use gpui::Context;
 
@@ -23,7 +23,7 @@ impl RootView {
                 let view = crate::host::webview_owner::view_id(&id);
                 crate::web::dispose_owner(&view, &id);
                 crate::host::webview_page::forget(&id);
-                crate::ui::chat_webview::drop_html(&id);
+                crate::host::webview_documents::drop_html(&id);
                 self.pending_html.remove(&id);
                 self.webviews_alive.remove(&id);
                 self.webview_cover.remove(&id);
@@ -54,7 +54,7 @@ impl RootView {
                 let id = crate::host::webview_owner::key(&id);
                 // Ветка загрузки живёт, только пока html НЕТ; 45 — порог
                 // `tries >= 45`, за которым вместо скелета карточка ошибки
-                crate::ui::chat_webview::drop_html(&id);
+                crate::host::webview_documents::drop_html(&id);
                 self.pending_html.remove(&id);
                 self.view_resolve_start
                     .insert(id.clone(), std::time::Instant::now());

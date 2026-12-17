@@ -1,6 +1,6 @@
-//! Вариантты `ShellEvent` домена `events_editor`
+//! События редактора и файловых операций.
 
-use super::events::*;
+use super::FsUndo;
 
 #[derive(Clone)]
 pub enum EdEvent {

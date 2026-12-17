@@ -1,6 +1,6 @@
 //! Клавиатура дерева файлов.
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use gpui::Context;

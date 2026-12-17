@@ -3,7 +3,7 @@
 //! RMB → меню (Close / Close Others / Close to the Right / Close All +
 //! файловые действия дерева). (Pointer-reorder и overflow ▾ — след. итерация.)
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 pub use crate::ui::editor::tab_menu::{EditorTabMenu, editor_tab_menu};
 pub use crate::ui::editor::tab_name::{base_name, tab_width};
 use gpui::prelude::*;

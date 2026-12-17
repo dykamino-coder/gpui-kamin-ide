@@ -38,9 +38,11 @@ pub fn load_presets() -> Vec<LayoutPreset> {
 /// Перезапись файла пресетов (atomic temp+rename).
 pub fn save_presets(presets: &[LayoutPreset]) {
     let path = presets_path();
-    let tmp = path.with_extension("json.tmp");
-    if let Ok(body) = serde_json::to_string_pretty(presets) {
-        let _ = writer::replace(&path, &tmp, body.as_bytes());
+    let result = serde_json::to_vec_pretty(presets)
+        .map_err(std::io::Error::from)
+        .and_then(|body| crate::atomic_file::replace(&path, &body));
+    if let Err(error) = result {
+        eprintln!("[layout] presets {}: {error}", path.display());
     }
 }
 
