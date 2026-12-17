@@ -43,7 +43,6 @@
     "./monitor-log": "./monitor-log.ts",
     "./permission-policy": "./permission-policy.ts",
     "./plugin-contents": "./plugin-contents.ts",
-    "./question-ledger": "./question-ledger.ts",
     "./shell-limits": "./shell-limits.ts",
     "./skill-item": "./skill-item.ts",
     "./streaming-delta": "./streaming-delta.ts",

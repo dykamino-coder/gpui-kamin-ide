@@ -18,7 +18,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
     owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/drafts.ts'] },
   { what: 'the question ledger', pattern: /\bnew QuestionLedger\(|\bclass QuestionLedger\b/,
-    owners: ['workspace/src/presentation.ts', 'packages/contracts/question-ledger.ts'] },
+    owners: ['workspace/src/presentation.ts', 'packages/client/session/question-ledger.ts'] },
   { what: 'the draft store', pattern: /\bnew WorkspaceDrafts\(|\bclass WorkspaceDrafts\b/,
     owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/draft-state.ts'] },
   { what: 'refusal to draft', pattern: /\bnew WorkspaceRefusalRestores\(|\bclass WorkspaceRefusalRestores\b/,

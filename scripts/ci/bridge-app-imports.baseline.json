@@ -70,7 +70,6 @@
     ["runtime","extension/src/main/native-submissions.ts","workspace/src/presentation.ts"],
     ["runtime","extension/src/main/native-submissions.ts","workspace/src/submission-state.ts"],
     ["type-only","extension/src/main/native-submissions.ts","workspace/src/submission-window.ts"],
-    ["runtime","extension/src/main/native-submissions.ts","workspace/src/transcript-claims.ts"],
     ["runtime","extension/src/main/plugin-lsp-documents.ts","server/src/shared/bounded-file.ts"],
     ["runtime","extension/src/main/plugin-monitors.ts","server/src/shared/process-tree.ts"],
     ["test","extension/src/main/process-tree-callers.test.ts","server/src/shared/process-tree.ts"],

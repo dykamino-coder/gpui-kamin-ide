@@ -23,7 +23,7 @@ async function fill(page) {
 test('a question survives reload and leaves both pages on answer or cancellation', { timeout: 45000 }, async t => {
   const evidence = fixtureEvidence('elicitation', {
     cli: { ids: ['api:onElicitationRequest', 'event:elicitation-request', 'api:onElicitationResolved',
-      'event:elicitation-resolved', 'api:respondElicitation', 'send:elicitation-response', 'forward:packages/contracts/question-ledger.ts#channel'],
+      'event:elicitation-resolved', 'api:respondElicitation', 'send:elicitation-response', 'forward:packages/client/session/question-ledger.ts#channel'],
       assertion: 'CLI receives one typed answer after reload. A late answer is ignored and remote resolution removes the next question.' },
     retry: { ids: ['api:onQuestionUndelivered', 'event:question-undelivered', 'event:workspace:question-resolved'],
       assertion: 'An offline answer reopens with the same input, retries once, and retires in both pages with its tab and kind.' },
