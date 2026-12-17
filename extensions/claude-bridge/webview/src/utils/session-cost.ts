@@ -7,15 +7,15 @@
 // that reports its own cost (`system/engine_cost` lines) is shown at that figure.
 //
 // Per-million-token rates in USD.
-import { engineContextFactOf, engineCostOf, isEngineUsageLine, isServiceUsage, lineEngine } from '../../../server/src/shared/engine-accounting'
-import { EngineCostProjection } from '../../../server/src/shared/engine-cost-projection'
-import { legacyServiceUsage, type LegacyUsageState } from '../../../server/src/shared/legacy-usage'
-import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
-import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
+import { engineContextFactOf, engineCostOf, isEngineUsageLine, isServiceUsage, lineEngine } from '@kamin/bridge-contracts/engine-accounting'
+import { EngineCostProjection } from '@kamin/bridge-contracts/engine-cost-projection'
+import { legacyServiceUsage, type LegacyUsageState } from '@kamin/bridge-contracts/legacy-usage'
+import { apiEquivalentCost, pricingNote, type PricingTable } from '@kamin/bridge-contracts/engine-pricing'
+import { isLongOpenAiRequest } from '@kamin/bridge-contracts/openai-pricing'
 import { anthropicCost, anthropicRate, type AnthropicRate } from '@kamin/bridge-contracts/anthropic-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import { engines } from '../signals/agent'
-import { contextOccupancy } from '../../../server/src/shared/context-occupancy'
+import { contextOccupancy } from '@kamin/bridge-contracts/context-occupancy'
 
 /** A model's Anthropic rates (shared with the dashboard). */
 export type CostTier = AnthropicRate

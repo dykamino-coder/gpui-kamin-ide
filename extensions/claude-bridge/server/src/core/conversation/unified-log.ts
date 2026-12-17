@@ -15,7 +15,11 @@ import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-typ
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
-import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
+import {
+  ENGINE_CONTEXT_SUBTYPE,
+  ENGINE_COST_SUBTYPE,
+  ENGINE_USAGE_SUBTYPE,
+} from '@kamin/bridge-contracts/engine-accounting'
 import {
   buildSwitchEntry,
   ENGINE_SWITCH_SUBTYPE,

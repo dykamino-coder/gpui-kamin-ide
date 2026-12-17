@@ -1,8 +1,8 @@
 // Pure status-line snapshot parsing, shared by the runtime and its wire/UI contract tests.
 import { parseStatusline } from '../server/utils/plan-usage'
 import { autoCompactThreshold } from './auto-compact'
-import { contextOccupancy } from '../../shared/context-occupancy'
-import type { EngineContextFact } from '../../shared/engine-accounting'
+import { contextOccupancy } from '@kamin/bridge-contracts/context-occupancy'
+import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 
 export interface SessionUsageWindow {
   scope?: string
