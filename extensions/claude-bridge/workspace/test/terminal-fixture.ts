@@ -1,4 +1,5 @@
 import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
+import { discoverShells } from '@kamin/bridge-host/shells'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,7 +7,6 @@ import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { TestContext } from 'node:test'
 import { TerminalWorkspaceBackend } from '../src/terminals.js'
-import { discoverShells } from '../../../../src/kamin-host/services/shells.js'
 import type { HostFrame, WorkspaceBackend } from '../src/protocol.js'
 
 export async function until(check: () => boolean | Promise<boolean>, message = 'Condition timed out'): Promise<void> {
