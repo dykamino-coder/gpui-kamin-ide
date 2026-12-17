@@ -77,7 +77,12 @@ it("a new server session drops the cards the old one asked; a reattach to the sa
   internal.dispatchMessage({ type: 'elicitation:request', requestId: 'old', toolName: 'Tool', message: '?' })
   internal.dispatchMessage({ type: 'session:created', sessionId: 'first', reattached: true })
   expect(receipts()).toEqual([])
+  // The reattach lists what the server still asks; a question it ended while the socket was away closes.
+  internal.dispatchMessage({ type: 'elicitation:request', requestId: 'ended', toolName: 'Tool', message: '?' })
+  internal.dispatchMessage({ type: 'session:open-requests', elicitations: ['old'], mcpCalls: [] })
+  expect(receipts()).toEqual([['tab', { requestId: 'ended', closed: 'connection-lost' }]])
+  publish.mockClear()
   internal.dispatchMessage({ type: 'session:created', sessionId: 'second' })
-  expect(receipts()).toEqual([['tab', { requestId: 'old' }]])
+  expect(receipts()).toEqual([['tab', { requestId: 'old', closed: 'connection-lost' }]])
   expect(manager.respondElicitation('old', 'accept')).toBe('unknown')
 })
