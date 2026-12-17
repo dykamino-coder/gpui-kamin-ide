@@ -154,7 +154,7 @@ function sizedStand() {
   })
   Object.assign(f.host, { partedPosts: true })
   const joined = async () => {
-    const { joinParts } = await import('@kamin/bridge-browser-client/parts')
+    const { joinParts } = await import('@kamin/bridge-contracts/message-parts')
     const out: Frame[] = []
     const join = joinParts((frame) => out.push(frame as Frame))
     for (const post of posts) join(post)
@@ -192,7 +192,7 @@ it('transcript frames over the 1 MiB post limit reach the page in parts instead 
   for (const channel of ['jsonl-entries', 'jsonl:older-page'])
     f.host.broadcast(channel, 'a', channel === 'jsonl-entries' ? rows : { beforePos: 9, records: rows })
   await settle()
-  const { joinParts } = await import('@kamin/bridge-browser-client/parts')
+  const { joinParts } = await import('@kamin/bridge-contracts/message-parts')
   const joined: Frame[] = []
   const join = joinParts((frame) => joined.push(frame as Frame))
   for (const post of posts) join(post)

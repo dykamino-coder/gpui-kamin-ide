@@ -65,6 +65,7 @@
     "./session-settings": "./session-settings.ts",
     "./shell-limits": "./shell-limits.ts",
     "./skill-item": "./skill-item.ts",
+    "./socket-limits": "./socket-limits.ts",
     "./streaming-delta": "./streaming-delta.ts",
     "./terminal-colors": "./terminal-colors.ts",
     "./todo-view": "./todo-view.ts",

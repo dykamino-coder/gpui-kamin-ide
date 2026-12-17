@@ -10,7 +10,7 @@ import { createPreviewFeed } from './preview-feed.js'
 import type { WorkspacePreview } from './preview.js'
 import { proxyHttp, proxyUpgrade } from './preview-proxy.js'
 import type { Duplex } from 'node:stream'
-import { MAX_FRAME } from '@kamin/bridge-browser-client/socket-limits'
+import { MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
 import { postFrame } from './socket-frames.js'
 import { ExportStream } from './export-stream.js'
 

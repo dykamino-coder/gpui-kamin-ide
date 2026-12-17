@@ -6,13 +6,11 @@
   "exports": {
     "./address": "./src/address.ts",
     "./file-view": "./src/file-view.ts",
-    "./parts": "./src/parts.ts",
     "./preview/entry": "./src/preview/entry.ts",
     "./preview/hot": "./src/preview/hot.ts",
     "./preview/renderer": "./src/preview/renderer.ts",
     "./preview/view": "./src/preview/view.ts",
     "./socket": "./src/socket.ts",
-    "./socket-limits": "./src/socket-limits.ts",
     "./tab-open": "./src/tab-open.ts",
     "./transport": "./src/transport.ts",
     "./types": "./src/types.ts"
