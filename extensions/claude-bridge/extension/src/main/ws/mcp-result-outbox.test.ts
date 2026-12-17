@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { McpResultOutbox, MCP_RESULT_LIMITS } from './mcp-result-outbox'
+import { McpResultOutbox, MCP_RESULT_LIMITS } from '@kamin/bridge-client/host'
 
 let outbox: McpResultOutbox
 let frames: string[]

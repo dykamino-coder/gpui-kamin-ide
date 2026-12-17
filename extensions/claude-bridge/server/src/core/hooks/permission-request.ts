@@ -1,4 +1,4 @@
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { parseRule, relayCondition } from './hook-condition'
 import { dispatchHook } from './dispatcher'
 import { listSession, registeredBy } from './registry'

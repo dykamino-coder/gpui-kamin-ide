@@ -1,7 +1,7 @@
 import { questionTitle } from './question-title'
 import { useRef, useEffect } from 'preact/hooks'
 import { formDraft } from './question-draft'
-import type { ElicitationRequest } from '../../../shared/types'
+import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 import { submitQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'

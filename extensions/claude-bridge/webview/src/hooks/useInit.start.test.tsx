@@ -7,7 +7,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi, StartState } from '../../shared/types'
+import type { KaminBridgeApi, StartState } from '@kamin/bridge-contracts/types'
 
 vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
 import { useInit } from './useInit'

@@ -55,7 +55,7 @@ test('host retains prompts and receipts, resolves them across views and never re
     { id: 'identity', text: 'once', state: 'native', cancelable: true, snapshot: true,
       createdAt: (events[0].args[1] as any).fallbackQueue.enqueuedAt,
       fallbackQueue: { afterOrd: -1, enqueuedAt: (events[0].args[1] as any).fallbackQueue.enqueuedAt } })
-  assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'allow_once' satisfies import('../../server/src/shared/permission-policy.js').PermissionDecision] }), true)
+  assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'allow_once' satisfies import('@kamin/bridge-contracts/permission-policy').PermissionDecision] }), true)
   assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'deny'] }), false)
   assert.equal(state.snapshot().some(frame => frame.channel === 'permission-request'), false)
   // The card stays until its recipient settles it.

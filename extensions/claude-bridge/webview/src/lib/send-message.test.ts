@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 import { vscodeApi } from './webview-api'
 
 const mocked = vi.hoisted(() => ({

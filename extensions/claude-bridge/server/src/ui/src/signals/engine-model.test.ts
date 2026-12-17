@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { ADMIN_ENGINES } from '../../../core/engine/engines'
-import type { DashboardEngine } from '../../../shared/dashboard-engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { dashboardEngines, mergeEngineSnapshots } from './engines'
 
 const groups = ['auth', 'quotas', 'settings', 'statistics', 'models', 'defaultModel', 'cli', 'network'] as const

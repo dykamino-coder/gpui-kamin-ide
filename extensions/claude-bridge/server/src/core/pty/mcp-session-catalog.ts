@@ -3,7 +3,7 @@
 // client's external tools. tools/list and engine permission hooks read this one
 // list, so an engine never denies a tool the gateway itself advertised.
 
-import { clientTool, isCatalogRelay } from '../../shared/client-tools'
+import { clientTool, isCatalogRelay } from '@kamin/bridge-contracts/client-tools'
 import type { PtySession } from '../types/pty'
 import { MCP_TOOLS } from './mcp-tools-defs'
 import { hasWorkspaceSkills, hostHasTool, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'

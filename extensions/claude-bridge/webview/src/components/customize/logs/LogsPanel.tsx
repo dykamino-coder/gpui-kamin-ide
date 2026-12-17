@@ -4,7 +4,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { copyWithToast } from '../../../lib/clipboard'
 import styles from './LogsPanel.module.css'
 
-import { LOG_CAPACITY, type LogEntry } from '../../../../shared/bridge-log'
+import { LOG_CAPACITY, type LogEntry } from '@kamin/bridge-contracts/bridge-log'
 
 type LevelFilter = 'all' | 'error' | 'warn' | 'info'
 

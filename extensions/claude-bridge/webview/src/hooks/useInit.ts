@@ -1,6 +1,6 @@
 import { useEffect } from 'preact/hooks'
 
-import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '@kamin/bridge-contracts/types'
 
 import { tabJsonlLive } from '../signals/agents'
 import { tabNeedsRefill } from '../signals/jsonl'

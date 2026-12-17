@@ -420,7 +420,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       - name: Test import extraction, resolution and the shrinking baseline
-        run: node --test scripts/ci/bridge-app-imports.test.mjs
+        run: node --test scripts/ci/bridge-app-imports.test.mjs scripts/ci/bridge-app-imports.entries.test.mjs
 
       - name: Enforce the cross-application import baseline
         env:

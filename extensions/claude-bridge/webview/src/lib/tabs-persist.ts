@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import type { TabInfo, PersistedTabState } from '../../shared/types'
+import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
 import { showToast } from '../signals/toasts'
 

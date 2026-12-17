@@ -10,9 +10,11 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
+const tabHooks = new TabHooks()
 
 const CONVERSATION = '00000000-0000-4000-8000-000000000001'
 const managers: ConnectionManager[] = []
@@ -24,7 +26,7 @@ function manager(stored?: string) {
   const sent: Array<{ channel: string; args: unknown[] }> = []
   const window = { webContents: { send: (channel: string, ...args: unknown[]) => sent.push({ channel, args }) } }
   const m = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as ConnectionConfig,
-    window as unknown as BrowserWindow, 'tab', stored)
+    window as unknown as BrowserWindow, 'tab', stored, undefined, undefined, tabHooks)
   managers.push(m)
   const frames: Array<Record<string, unknown>> = []
   const socket = {
@@ -146,16 +148,16 @@ it('session:started brings the running CLI without restarting the transcript', a
 
 const declaration = { platform: 'linux', place: 'workspace', tools: ['Read', 'Glob'] }
 afterEach(() => {
-  ConnectionManager.hostTools = undefined
-  ConnectionManager.whenExternalToolsReady = null
+  tabHooks.hostTools = undefined
+  tabHooks.whenExternalToolsReady = null
 })
 
 it('shares one local probe across 20 cold tabs while external discovery is pending', async () => {
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  ConnectionManager.whenExternalToolsReady = () => gate
+  tabHooks.whenExternalToolsReady = () => gate
   const probe = vi.fn(async () => declaration)
-  ConnectionManager.hostTools = new HostToolCatalog(probe)
+  tabHooks.hostTools = new HostToolCatalog(probe)
   const tabs = Array.from({ length: 20 }, () => manager(CONVERSATION))
   const starts = tabs.map(f => f.internal.startSession(f.socket))
   await flush()
@@ -168,8 +170,8 @@ it('shares one local probe across 20 cold tabs while external discovery is pendi
   const warm = manager(CONVERSATION)
   await warm.internal.startSession(warm.socket)
   expect(probe).toHaveBeenCalledTimes(1)
-  ConnectionManager.hostTools = new HostToolCatalog(async () => ({ ...declaration, tools: ['Bash'] }))
-  await ConnectionManager.hostTools.prepare()
+  tabHooks.hostTools = new HostToolCatalog(async () => ({ ...declaration, tools: ['Bash'] }))
+  await tabHooks.hostTools.prepare()
   warm.m.resume(CONVERSATION)
   expect(warm.frames.at(-1)?.host).toEqual(declaration)
   expect(warm.internal.mcpCallCtx().availableTools).toEqual(declaration.tools)
@@ -177,7 +179,7 @@ it('shares one local probe across 20 cold tabs while external discovery is pendi
 
 it('retries after a probe failure without blocking legacy sessions', async () => {
   const probe = vi.fn(async () => declaration).mockRejectedValueOnce(new Error('unavailable'))
-  ConnectionManager.hostTools = new HostToolCatalog(probe)
+  tabHooks.hostTools = new HostToolCatalog(probe)
   const f = manager(CONVERSATION)
   await f.internal.startSession(f.socket)
   expect(f.frames[0].host).toBeUndefined()
@@ -187,18 +189,18 @@ it('retries after a probe failure without blocking legacy sessions', async () =>
 
 it('discards late probes from a replaced host and does not start a stale hook upload', async () => {
   let release!: (value: typeof declaration) => void
-  ConnectionManager.hostTools = new HostToolCatalog(() => new Promise(resolve => { release = resolve }))
+  tabHooks.hostTools = new HostToolCatalog(() => new Promise(resolve => { release = resolve }))
   const old = manager(CONVERSATION)
   old.m.prepareHookSnapshot = vi.fn(async () => true)
   const start = old.internal.startSession(old.socket)
   await flush()
   old.internal.ws = null
-  ConnectionManager.hostTools = new HostToolCatalog(async () => declaration)
+  tabHooks.hostTools = new HostToolCatalog(async () => declaration)
   const fresh = manager(CONVERSATION)
   await fresh.internal.startSession(fresh.socket)
   release({ ...declaration, tools: ['Bash'] })
   await start
-  expect(ConnectionManager.hostTools.current).toEqual(declaration)
+  expect(tabHooks.hostTools.current).toEqual(declaration)
   expect(old.m.prepareHookSnapshot).not.toHaveBeenCalled()
   expect(old.frames).toEqual([])
 })

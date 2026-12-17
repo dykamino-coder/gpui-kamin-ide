@@ -10,26 +10,28 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import { ConfigStore } from '../config/store'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
+const tabHooks = new TabHooks()
 
 const roots: string[] = []
 const managers: ConnectionManager[] = []
 afterEach(() => {
   for (const m of managers.splice(0)) m.disconnect({ endSession: true })
-  ConnectionManager.onConversationId = null
+  tabHooks.onConversationId = null
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
 })
 
 function chat(store: ConfigStore) {
   const m = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as ConnectionConfig,
-    { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab')
+    { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab', undefined, undefined, undefined, tabHooks)
   managers.push(m)
   const internal = m as any
   internal.ws = { readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() }
-  ConnectionManager.onConversationId = (_tab, conversationId, continues) => {
+  tabHooks.onConversationId = (_tab, conversationId, continues) => {
     if (conversationId) store.addSavedSession({ conversationId, cwd: '/w', label: 'First request', folderName: 'w',
       model: '', lastActivity: '' }, continues)
   }

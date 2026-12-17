@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ADMIN_ENGINES } from '../engine/engines'
-import type { DashboardEngine } from '../../shared/dashboard-engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import type { NetworkSnapshot } from '../../shared/network-check'
 
 export const str = z.string()

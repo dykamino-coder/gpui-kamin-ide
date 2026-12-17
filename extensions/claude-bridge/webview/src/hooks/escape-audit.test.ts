@@ -10,7 +10,7 @@ vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 vi.mock('../signals/submissions', () => ({ submissions: { peek: () => new Map(), value: new Map() } }))
 vi.mock('../lib/draft-owner', () => ({ returnToDraft: vi.fn() }))
 import { useGlobalEscapeCancel } from './useGlobalEscapeCancel'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 let doc: EventTarget
 // Escape stops the turn through escapeSession (which also returns the queue).

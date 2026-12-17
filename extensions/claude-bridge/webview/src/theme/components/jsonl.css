@@ -308,10 +308,11 @@
   min-height: calc(var(--fs-md) * var(--lh-relaxed));
   max-width: calc(100% - var(--chat-pad-x)); margin-left: var(--chat-pad-x);
   padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  background: transparent; color: inherit; font: inherit; text-align: left;
 }
-.turn-steps-summary:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
-.turn-steps-summary:hover .turn-steps-note,
+button.turn-steps-summary { cursor: pointer; }
+button.turn-steps-summary:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+button.turn-steps-summary:hover .turn-steps-note,
 .turn-steps-summary:focus-visible .turn-steps-note { color: var(--text-primary); }
 .turn-steps-summary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
 .turn-steps-mark { flex: none; font-size: var(--fs-sm); color: var(--text-secondary); }

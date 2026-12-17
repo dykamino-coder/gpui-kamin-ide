@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { ENGINE_CAPABILITIES, capabilitiesOf } from '../../shared/engine-capabilities'
+import { ENGINE_CAPABILITIES, capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { ADMIN_ENGINES } from './engines'
 
 const BRIDGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')

@@ -98,7 +98,7 @@ it('settles a message whose final receipt came before the wait', async () => {
   const { chat, net } = session()
   const id = chat.submit('fast')!
   net.latest().frame({ type: 'session:submission', sessionId: 's1', id, text: 'fast', state: 'read' })
-  const settled = chat.settled(id, 1000)
+  const settled = chat.settled(id, { timeoutMs: 1000 })
   await vi.advanceTimersByTimeAsync(1000)
   await expect(settled).resolves.toMatchObject({ id, state: 'read' })
   chat.close()

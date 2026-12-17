@@ -2,6 +2,7 @@ import { inventoryFiles, inventoryReader, literal, sessionListeners, walk } from
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { apiMembers } from './capability-api.js'
 
 export interface CapabilitySource { file: string; line: number; shared?: boolean }
 export interface CapabilityItem {
@@ -26,18 +27,13 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
       line: source(file).getLineAndCharacterOfPosition(node.getStart()).line + 1, ...(shared === undefined ? {} : { shared }) })
     return item
   }
-  const apiPath = 'webview/shared/types.ts'
-  const apiFile = path.join(base, apiPath)
-  const api = source(apiFile).statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'KaminBridgeApi') as ts.InterfaceDeclaration
-  if (!api) throw new Error(`Missing KaminBridgeApi in ${apiPath}`)
-  if (api.heritageClauses?.length) throw new Error(`Unclassified inherited API members in ${apiPath}`)
   const names = new Set<string>()
-  for (const member of api.members) {
+  for (const { file, member } of apiMembers(base, source)) {
     const memberName = name(member.name)
     if (!memberName) throw new Error('Unclassified API member shape')
     if (names.has(memberName)) throw new Error(`Duplicate API member ${memberName}`)
     names.add(memberName)
-    add('api', memberName, apiFile, member)
+    add('api', memberName, file, member)
   }
   const methodRoutes = new Map<string, string[]>()
   function route(method: string, kind: string, channel: string, file: string, node: ts.Node) {
@@ -145,7 +141,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
           // The library composes a view's catch-up through local `send` and `event`.
           relative === 'extension/src/catch-up.ts' && ['send', 'event'].includes(expression) ||
           // The transcript replay sends through a local `send` that targets one view or the window.
-          relative === 'extension/src/main/ws/connection-manager.ts' && expression === 'send') {
+          relative === 'packages/client/host/session-tab.ts' && expression === 'send') {
           outbound('event', file, node.arguments[0], node)
         }
         if (['inv', 'snd', 'sub'].includes(expression) && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)

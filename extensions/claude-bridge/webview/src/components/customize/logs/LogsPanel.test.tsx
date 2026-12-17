@@ -2,7 +2,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { LogEntry } from '../../../../shared/bridge-log'
+import type { LogEntry } from '@kamin/bridge-contracts/bridge-log'
 import { LogsPanel } from './LogsPanel'
 
 const root = document.createElement('div')

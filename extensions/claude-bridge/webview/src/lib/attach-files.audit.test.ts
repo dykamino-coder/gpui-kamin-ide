@@ -7,7 +7,7 @@ import { splitDroppedFolders } from './transfer-files'
 import { attachFolder, droppedFolder } from './attach-folder'
 import { attachFiles } from './attach-files'
 import { draftOwner, draftValue, draftOperations } from './draft-owner'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 afterEach(() => { for (const op of draftOperations.peek()) op.discard(); vi.restoreAllMocks() })
 it('saves both namesakes once when the partial FileList contains only the second object', async () => {
   const owner = draftOwner('partial-twins')

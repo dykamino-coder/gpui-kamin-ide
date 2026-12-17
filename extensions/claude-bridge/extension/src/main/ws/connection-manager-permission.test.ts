@@ -10,22 +10,24 @@ const execute = vi.hoisted(() => vi.fn())
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: execute }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import * as vscode from 'vscode'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
+const tabHooks = new TabHooks()
 
 const managers: ConnectionManager[] = []
-const originalEngines = ConnectionManager.engines
+const originalEngines = tabHooks.engines
 afterEach(() => {
   for (const manager of managers.splice(0)) manager.dispose()
-  ConnectionManager.engines = originalEngines
-  ConnectionManager.onWorkspacePermission = null
+  tabHooks.engines = originalEngines
+  tabHooks.onWorkspacePermission = null
   vi.clearAllMocks()
 })
 
 function fixture(tab = 'parent', options?: { engine?: string; restored?: string; selection?: string; fresh?: boolean }) {
   const publish = vi.fn()
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic', engine: options?.engine } as ConnectionConfig,
-    { webContents: { send: publish } } as unknown as BrowserWindow, tab, undefined, options?.restored, options?.selection)
+    { webContents: { send: publish } } as unknown as BrowserWindow, tab, undefined, options?.restored, options?.selection, tabHooks)
   managers.push(manager)
   const frames: any[] = []
   const policies: any[] = []
@@ -337,7 +339,7 @@ it.each([
   'applies confirmed %s to a delegated gateway only',
   (selected, expected) => {
     for (const follows of [false, true]) {
-      ConnectionManager.engines = originalEngines.map((info) => ({
+      tabHooks.engines = originalEngines.map((info) => ({
         ...info,
         workspacePermissionsFollowMode: follows,
       }))
@@ -417,7 +419,7 @@ describe('one permission selection for engine and Bridge', () => {
   it.each(engines)('%s retains every explicit policy after restart, engine switch and return to bypass', engine => {
     for (const policy of policies) {
       const saved = vi.fn()
-      ConnectionManager.onWorkspacePermission = saved
+      tabHooks.onWorkspacePermission = saved
       const f = fixture('choice', { engine, fresh: true })
       report(f, engine, engine === 'claude' ? 'bypassPermissions' : 'default')
       f.manager.selectPermissionMode(policy)
@@ -462,7 +464,7 @@ describe('one effective permission state across engines (review 1440)', () => {
 
   it.each(engines)('%s: a new chat saves bypass with a default origin', engine => {
     const saved = vi.fn()
-    ConnectionManager.onWorkspacePermission = saved
+    tabHooks.onWorkspacePermission = saved
     const f = fixture('new', { engine, fresh: true })
     report(f, engine, idle(engine))
     expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', origin: 'default' })

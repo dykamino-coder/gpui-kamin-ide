@@ -4,7 +4,7 @@
 // differ by trigger, their order and their frames do not. Everything goes
 // through the host's per-view queue, so live frames wait behind it.
 import { entryFrames } from '../../workspace/src/view-outbox'
-import type { DeliveryScope, HostFrame } from '../../workspace/src/protocol'
+import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import type { TabManager } from './main/tab-manager'
 
 type Send = (channel: string, ...args: unknown[]) => void

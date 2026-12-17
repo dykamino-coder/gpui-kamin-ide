@@ -7,12 +7,20 @@ no dependency on KaminIDE, the DOM or Node: they run in a browser page,
 Node 22+, Deno and Bun, and on any
 socket through a small transport port.
 
-`session/` also holds the tab's permission and engine policies. `host/` holds
-the Node history store, transcript files and handler context assembly shared by
-the IDE and workspace hosts. Windows and renderer events enter through
-`WindowPort` and `TabPort`; the package never imports an application.
+`session/` also holds the tab's permission and engine policies, and the
+history rules every host and view shares: the display order of transcript rows
+(`order-entries`, by file position, one time scale and parent), the live rows
+kept while a view reads an archive (`pending-history`), the transition a view
+is in between segments (`range-transitions`), the open question cards a host
+keeps for every page (`question-ledger`) and the bounded index of transcript
+rows that settled a submission (`transcript-claims`). `host/` holds the chat
+tab a host runs (`host/session-tab.ts`: protocol, history store, permissions,
+engine, tool calls and their outcomes) with the Node history store, transcript
+files and handler context it uses. What only the host can do (its tools, shells,
+hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
+events through `WindowPort` and `TabPort`. The package never imports an application.
 
-Every Bridge client uses it: the KaminIDE extension (`extension/src/main/ws/connection-manager.ts`),
+Every Bridge client uses it: the KaminIDE extension (`extension/src/main/ws/kaminide-tab.ts`),
 the browser workspace host (`workspace/src/runtime.ts`, through the same
 connection manager), and the browser client of a workspace host
 (`browser-client/src/socket.ts`, published as `@kaminide/bridge-browser-client`
@@ -42,20 +50,21 @@ import { BridgeSession } from '@kamin/bridge-client'
 
 const chat = new BridgeSession({ serverUrl: 'https://bridge.example', token, cwd: '/work/project' })
 chat.connect()
-await chat.ready()
-const id = chat.submit('Hello')
-const receipt = await chat.settled(id!) // state 'read', or a refusal with its warning
-chat.close()
+await chat.ready({ timeoutMs: 20_000 })
+const reply = await chat.ask('Hello') // the engine's committed answer
+console.log(reply.text)
+chat.close() // every wait still open fails with SessionError 'closed'
 ```
 
 Working examples, run by the CI against a real Bridge server
 (`server/src/core/pty/client-library.e2e.test.ts`):
 
-- `examples/headless.ts` (`runHeadless`) — a script: send, drop the transport,
-  resume the same conversation, send again, read the conversation back as a
+- `examples/headless.ts` (`runHeadless`) — a script: ask, drop the transport,
+  resume the same conversation, ask again, read the conversation back as a
   history page. Command line: `examples/run-headless.ts`.
 - `examples/browser.ts` + `examples/browser.html` — a chat box on a page; the
-  page owns the DOM, `startChat(view, options)` wires it to a session.
+  page owns the DOM, `startChat(view, options)` wires it to a session and
+  shows the engine's reply as it streams.
 
 ## Public API
 
@@ -67,21 +76,33 @@ import graph.
 | Export | What it is |
 | --- | --- |
 | `CLIENT_API_VERSION` | Version of this contract (see below). |
-| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept) and rejects with `CLOSED_WARNING` when `close()` leaves the message without one. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`. |
+| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `ask`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onReply`, `onTurn`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`, `working`. `SessionState` is a union: `authenticated` always carries `sessionId`, no other status does. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept). `ask(text)` sends a message and resolves with the last committed reply of the turn that took it. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`. |
+| `SessionError`, `SessionErrorCode`, `WaitOptions`, `WaitSignal`, `READY_WAIT_MS`, `ASK_WAIT_MS`, `SETTLED_WAIT_MS`, `HISTORY_REQUEST_MS` | How every wait ends. `ready`, `ask`, `settled`, `history.olderPage` and `history.segmentPage` take `{ timeoutMs, signal }` and reject only with a `SessionError` whose `code` is `timeout`, `aborted` (the signal), `closed` (`close()`; its message is `CLOSED_WARNING`), `refused` (`ready`: a refusal that would repeat, with `refusal`), `returned` (`ask`: the message came back, with its warning), `changed` (a page request across a conversation change) or `unsent` (no open session). Each wait settles once and removes its listeners and timer; after `close()` no timer of the session is left. |
+| `AssistantReply`, `TurnChange`, `TranscriptRecord`, `ContentBlock`, `recordText` | The engine's answers. `onReply` hears a reply as it streams (`final: false`) and once committed to the transcript (`final: true`), once per message; `replayed` marks one from the history replay after a (re)connect; subagent messages are not replies. `onTurn` hears a turn start and end. Records of history pages are `TranscriptRecord`s; `recordText` joins a record's text and thinking blocks. |
 | `INVALID_TOKEN_NOTICE`, `NOT_FOUND_NOTICE` | The errors of those held states. |
-| `CLOSED_WARNING`, `CHANGED_WARNING`, `HOLD_WARNING`, `RECONNECTING_REFUSAL`, `RETURNED_BY_ESCAPE` | The warnings a returned or held message's receipt carries. |
+| `CLOSED_WARNING`, `CHANGED_WARNING`, `HOLD_WARNING`, `RECONNECTING_REFUSAL`, `RETURNED_BY_ESCAPE`, `UNREADABLE_REFUSAL` | The warnings a returned or held message's receipt carries (`UNREADABLE_REFUSAL`: the server's submission format cannot carry the message). |
 | `SubmissionUpdate`, `ActionRefusal`, `Unsubscribe` | A message row as receipts report it; a refused row action; a listener's remover. |
+| `ACTION_NOT_SENT` | The warning of a refused row action that did not reach the server while connected. |
 | `ToolCallHandler`, `ToolCallContext` | The `toolCall` option: one client tool call, with a `signal` the server's withdrawal aborts and the `sessionId` that asked. Each request id runs once; its outcome is re-sent until that server session acknowledges it. |
 | `SessionSocket`, `SocketListener`, `SocketFactory`, `webSocketFactory`, `webSocketPort`, `WebSocketLike`, `WebSocketConstructor` | The transport port and the standard WebSocket adapter (`webSocketPort` over sockets the caller makes). |
-| `BridgeSession.history` (`SessionHistory`, `HistoryAnswer`, `HistoryPage`, `HistoryStatus`, `SegmentIndex`) | Paged history of a session: `older(beforePos)`, `segment(fromTs, toTs)`, `onPage`, `onStatus`, `segmentIndex`, `replayComplete`. Pages go to listeners once; no records are kept. A new or changed conversation drops the index and reports a compacted status at once. |
-| `BridgeSession.conversation` (`SessionConversation`) | The conversation the session is bound to: `id`, `startNew()`, `retry()`. It runs the same identity rules as a KaminIDE tab. |
+| `BridgeSession.history` (`SessionHistoryView`, `HistoryAnswer`, `HistoryPage`, `HistoryStatus`, `SegmentIndex`) | Paged history of a session: `olderPage(beforePos)` and `segmentPage(fromTs, toTs)` resolve with their page (an identical open request shares it); `older`/`segment` only ask, `onPage`, `onStatus`, `segmentIndex`, `replayComplete`. Pages go to listeners once; no records are kept. A new or changed conversation drops the index and reports a compacted status at once. |
+| `BridgeSession.conversation` (`ConversationView`) | The conversation the session is bound to: `id`, `startNew()`, `retry()`. It runs the same identity rules as a KaminIDE tab. |
+
+The second public entry, `@kamin/bridge-client/http`, is the server's HTTP API.
+A chat client that never imports it does not carry it.
+
+| Export | What it is |
+| --- | --- |
+| `BridgeHttp`, `BridgeHttpOptions`, `HttpFetch`, `HttpRequest`, `HttpResponse`, `HttpBody`, `HttpAnswer` | The server at an origin. `pinned` keeps every route on that origin, with no redirects. The token goes only to `/api/sync/` routes. `maxBytes` bounds a body. A deadline also covers reading the body. `fetch` defaults to the runtime's. Methods: `request`, `serverFetch` (never throws), `fetchResponse`, `createToken`, `serverVersion`. |
+| `deleteConversationOnServer`, `DeletionResult`, `DeletionServer`, `DeletionConnection` | Delete a conversation by the token. A `not-found` answer counts as deleted. A server older than the route also answers 404, and only there is the chat connection used. |
+| `exportTranscripts`, `Transcript`, `TranscriptProgress`, `TranscriptSink`, `ExportResult` | Every transcript of the token, in byte ranges into the caller's sink. The size is frozen at the first range. A range that is longer than asked, ends early or shrinks fails that transcript, never the export. |
 
 Internal entries, for this repository only and not covered by
 `CLIENT_API_VERSION`: `@kamin/bridge-client/host` (everything above plus the
 session machine — `SessionCore`, `SessionLink`, `SubmissionDesk`, its queues,
 the identity machine, frames, reconnect and liveness policy values, transcript
 rules — and a tab's host pieces), `@kamin/bridge-client/node` (the Node storage
-of transcript copies and downloads, the executor journal's file store), and
+of transcript copies and downloads, the executor journal's file store, and the`nsession socket over the `ws` class the host passes: `nodeSocketFactory(WebSocket)`), and
 the `session/*`, `transport/*` and `host/*` module paths.
 `BridgeSession` is the simple policy: it resumes the known conversation after
 every reconnect and denies client tool calls unless `toolCall` answers them.
@@ -93,11 +114,21 @@ compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connecti
 
 ## Versioning
 
-`CLIENT_API_VERSION` is `3` (2 narrowed the root entry to the public chat API; the session machine moved to `/host`. 3: `onMessage` hears only admitted frames, `settled` rejects on close, `close-dialog` needs its `dialogEpoch`). Adding an export, an optional option or a new
+`CLIENT_API_VERSION` is `5`. Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
 change as every consumer in this repository. The package version stays `0.0.0`
 while it is private; the Bridge release version is not tied to it.
+
+- 2: the root entry narrowed to the public chat API; the session machine moved to `/host`.
+- 3: `onMessage` hears only admitted frames, `settled` rejects on close, `close-dialog` needs its `dialogEpoch`.
+- 4: waits take `{ timeoutMs, signal }` and reject with `SessionError`, `SessionState` is a union, `history` and `conversation` are narrow views, history records are typed, `ask`/`onReply`/`onTurn`.
+- 5: submission frames follow the shared contract and the format the server states at
+  session start. A receipt outside the contract no longer reattaches the session: it is
+  read without its failing fields, or skipped when it names no message (`/host`:
+  `readFrame` returns `ok` with `dropped`, or `skipped`, instead of `malformed`). A message
+  the server's format cannot carry comes back with `UNREADABLE_REFUSAL`; an action it lacks
+  reports `ACTION_NOT_SENT`; `DeskHost.send` returns whether the frame was sent.
 
 ## Rules
 

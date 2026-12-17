@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import type { ConnectionState, TabInfo } from '../../shared/types'
+import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
 import {
   applyConnectionEvent,
   CLOSED_TABS_REMEMBERED,

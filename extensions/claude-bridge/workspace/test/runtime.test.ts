@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
+import type { SubmissionReceipt } from '@kamin/bridge-submissions'
 import { assertProcessStopped, deadline, externalMcp } from './fixtures/external-mcp.js'
 import { assertTodoApproval } from './fixtures/runtime-todos.js'
 import { assertPermissionHook } from './fixtures/runtime-permission-hook.js'
@@ -41,6 +42,9 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   const upstreamEvents = new EventEmitter()
   const upstreamFrames: any[] = []
   let peer: WebSocket
+  function receipt(fields: Omit<SubmissionReceipt, 'type' | 'sessionId'>) {
+    peer!.send(JSON.stringify({ type: 'session:submission', sessionId: 'fixture-session', ...fields } satisfies SubmissionReceipt))
+  }
   upstream.on('connection', socket => {
     peer = socket
     socket.on('message', raw => {
@@ -189,26 +193,26 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     const rejectedText = 'one\ntwo\nthree\nfour'
     send('pty-submit-text', [activeTab, rejectedText, 'offline-refusal'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'offline-refusal')
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'offline-refusal', state: 'sending' }))
+    receipt({ id: 'offline-refusal', state: 'sending' })
     await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === 'offline-refusal' && frame.args[1].state === 'sending')
     assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, '')
     send('pty-submit-text', [activeTab, 'message once', 'stable-submission'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'stable-submission')
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'stable-submission', state: 'native', uuid: 'native-history' }))
+    receipt({ id: 'stable-submission', state: 'native', uuid: 'native-history' })
     send('pty-submit-text', [activeTab, 'dismiss this receipt', 'dismissed-submission'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'dismissed-submission')
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'dismissed-submission', state: 'uncertain', warning: 'No acknowledgement' }))
+    receipt({ id: 'dismissed-submission', state: 'uncertain', warning: 'No acknowledgement' })
     for (const [frames, events] of [[framesA, eventsA], [framesB, eventsB]] as const)
       await wait(frames, events, frame => frame.channel === 'session:submission' && frame.args[1].id === 'dismissed-submission' && frame.args[1].state === 'uncertain')
     send('submission-action', [activeTab, 'dismissed-submission', 'dismiss'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submission-action' && frame.id === 'dismissed-submission' && frame.action === 'dismiss')
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'dismissed-submission', state: 'cancelled', committed: true, cancelable: false }))
+    receipt({ id: 'dismissed-submission', state: 'cancelled', committed: true, cancelable: false })
     for (const [frames, events] of [[framesA, eventsA], [framesB, eventsB]] as const)
       await wait(frames, events, frame => frame.channel === 'session:submission' && frame.args[1].id === 'dismissed-submission' && frame.args[1].committed === true)
     for (const [identity, text] of [['fallback-accepted', 'fallback accepted with zero views'], ['fallback-pending', 'fallback still waiting']]) {
       send('pty-submit-text', [activeTab, text, identity])
       await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === identity)
-      peer!.send(JSON.stringify({ type: 'session:submission', id: identity, state: 'fallback' }))
+      receipt({ id: identity, state: 'fallback' })
       await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === identity && frame.args[1].state === 'fallback')
     }
     send('change-permission-mode', [activeTab, 'acceptEdits'])
@@ -247,8 +251,8 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     for (const pid of shellPids) assert.doesNotThrow(() => process.kill(pid, 0))
     assert.equal(peer!.readyState, WebSocket.OPEN, 'Socket loss must keep the upstream connection')
     assert.match(JSON.stringify((await tool('Read', { file_path: file })).result), /after/)
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'offline-refusal', text: rejectedText,
-      state: 'cancelled', rejected: true }))
+    receipt({ id: 'offline-refusal', text: rejectedText,
+      state: 'cancelled', rejected: true })
     peer!.send(JSON.stringify({ type: 'streaming:delta', sessionId: 'fixture-session', msgId: 'stream-turn', blockIdx: 0, appendText: ' during absence', kind: 'text' }))
     peer!.send(JSON.stringify({ type: 'jsonl:entries', entries: [
       { type: 'user', uuid: 'native-history', _ord: 0, message: { role: 'user', content: 'message once' } },
@@ -279,23 +283,23 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.equal(fallback(snapshot, 'fallback-accepted').fallbackQueue.consumed, true, 'Host must reconcile fallback receipts while no browser exists')
     assert.equal(fallback(snapshot, 'fallback-pending').fallbackQueue.consumed, undefined)
     assert.equal(fallback(snapshot, 'offline-refusal').snapshot, true)
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'offline-refusal', text: rejectedText,
-      state: 'cancelled', rejected: true, snapshot: true }))
+    receipt({ id: 'offline-refusal', text: rejectedText,
+      state: 'cancelled', rejected: true, snapshot: true })
     await tool('Read', { file_path: file })
     assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, rejectedText, 'Repeated terminal snapshots must not return the draft again')
     send('pty-submit-text', [activeTab, rejectedText, 'live-refusal'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'live-refusal')
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
+    receipt({ id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true })
     await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === 'live-refusal' &&
       frame.args[1].state === 'cancelled' && frame.args[1].rejected === true && !frame.args[1].snapshot, 'live refusal')
     const restored = (await invoke('workspace:draft:get', [activeTab])).result
     // A refusal restores the submitted draft once.
     assert.equal(restored.value.text, rejectedText, 'The host returns each refused message once, whichever page sent it')
-    peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
+    receipt({ id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true })
     await tool('Read', { file_path: file })
     assert.deepEqual((await invoke('workspace:draft:get', [activeTab])).result, restored, 'Repeated refusals cannot mutate the host draft')
     send('pty-submit-text', [activeTab, 'message once', 'stable-submission'])
-    send('permission-response', ['reopen-permission', 'allow_once' satisfies import('../../server/src/shared/permission-policy.js').PermissionDecision, activeTab])
+    send('permission-response', ['reopen-permission', 'allow_once' satisfies import('@kamin/bridge-contracts/permission-policy').PermissionDecision, activeTab])
     const permitted = await wait(upstreamFrames, upstreamEvents, frame => frame.requestId === 'reopen-permission' &&
       (frame.type === 'mcp:response' || frame.type === 'mcp:denied'), 'permission after reconnect')
     assert.equal(permitted.type, 'mcp:response')

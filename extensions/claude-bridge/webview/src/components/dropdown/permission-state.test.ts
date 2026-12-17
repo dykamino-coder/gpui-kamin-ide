@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bridgeToolsTabPermission, consoleTabPermission } from './permission-state'
-import type { TabInfo } from '../../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 
 function makeTab(overrides: Partial<TabInfo>): TabInfo {
   return {

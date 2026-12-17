@@ -1,14 +1,14 @@
 import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { completedReplays } from './tab-load'
-import { PendingHistory } from './pending-history'
-import type { HistoryRange } from '../../shared/history-range'
+import { PendingHistory } from '@kamin/bridge-client/session/pending-history'
+import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { bumpStructureVersion, forgetStructure } from './jsonl-structure'
 import { signal, computed } from '@preact/signals'
 import { setGeneratingImage } from './image-generation'
 import { noteCompactionStream } from './compaction'
 import { activeTabId } from './tabs'
 import type { JsonlEntryData } from '../types/jsonl'
-import { appendInOrder, carryOrder, orderEntries } from './order-entries'
+import { appendInOrder, carryOrder, orderEntries } from '@kamin/bridge-client/session/order-entries'
 import { mergeAssistantEntry, foldAssistantEntries, foldAssistantParts } from './merge-assistant'
 import { setReplayProgress } from './replay-progress'
 import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
@@ -92,7 +92,7 @@ function clearArchive(tabId: string): void {
   archivedViewByTab.value = next
 }
 const liveWindows = new Map<string, JsonlEntryData[]>()
-const archivedLiveEntries = new Map<string, PendingHistory>()
+const archivedLiveEntries = new Map<string, PendingHistory<JsonlEntryData>>()
 const archivedStreams = new Map<string, Map<string, JsonlEntryData>>()
 export function setArchivedView(tabId: string, ts: string | null, toTs = ''): void {
   if (ts === null) {

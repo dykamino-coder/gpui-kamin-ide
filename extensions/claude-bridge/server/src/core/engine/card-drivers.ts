@@ -1,6 +1,6 @@
 import type { EngineAdminDriver, EngineAuthObservation } from './admin-driver'
 import type { ClaudeAuthResult } from './engine-auth'
-import type { EngineCardDetails } from '../../shared/dashboard-engines'
+import type { EngineCardDetails } from '@kamin/bridge-contracts/dashboard-engines'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { tlsVerificationEnabled } from '../proxy/outbound-tls'
 import { antigravitySnapshot, claudeSnapshot, codexSnapshot } from './account-snapshot'

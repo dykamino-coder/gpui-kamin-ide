@@ -46,7 +46,7 @@ import {
   selectedOption,
   type ModelEngine,
 } from '../../lib/model-options'
-import { LEGACY_ENGINE, type AgentEngineInfo } from '../../../shared/types'
+import { LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 
 /** The submenu keys of the settings rows (engine rows use the engine id). */
 const EFFORT_ROW = 'effort-level'

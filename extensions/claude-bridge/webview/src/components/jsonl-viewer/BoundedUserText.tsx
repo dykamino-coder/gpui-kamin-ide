@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import type { JSX } from 'preact'
-import { formatBytes, utf8Bytes } from '../../../shared/workspace-draft'
+import { formatBytes, utf8Bytes } from '@kamin/bridge-contracts/workspace-draft'
 
 /** Characters a user message row draws until asked for the rest. A pasted
  *  4.8 MB message drawn whole blocked the page for about a second at every

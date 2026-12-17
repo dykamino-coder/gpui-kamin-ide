@@ -13,7 +13,7 @@ export { textResult, errorResult } from '../tool-result'
 /** 50 MiB per whole file or streamed line scan. */
 export const MAX_READ_BYTES = 50 * 1024 * 1024
 /** 256 KB — soft warn threshold; suggest offset/limit when crossed. */
-export { READ_TEXT_BYTES as WARN_READ_BYTES } from '../../../../../server/src/shared/file-tool-contract'
+export { READ_TEXT_BYTES as WARN_READ_BYTES } from '@kamin/bridge-contracts/file-tool-contract'
 /** 10 MB — ripgrep stdout cap before we kill the child and slice the buffer. */
 export const MAX_GREP_BYTES = 10 * 1024 * 1024
 /** Parallel `stat()` batch size for big glob results. */

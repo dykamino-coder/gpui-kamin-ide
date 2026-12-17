@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws'
 import { partsOf } from '../../browser-client/src/message-parts.js'
 import { MAX_BUFFER, MAX_FRAME } from '../../browser-client/src/socket-limits.js'
-import type { HostFrame } from './protocol.js'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 export async function postFrame(socket: WebSocket, frame: HostFrame): Promise<boolean> {
   if (socket.readyState !== WebSocket.OPEN) return false

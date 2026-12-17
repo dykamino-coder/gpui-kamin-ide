@@ -13,9 +13,9 @@
 // ============================================================================
 
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { CircularBuffer } from '../shared/circular-buffer'
+import { CircularBuffer } from '@kamin/bridge-contracts/circular-buffer'
 
-import { LOG_CAPACITY, type LogEntry } from '../../../webview/shared/bridge-log'
+import { LOG_CAPACITY, type LogEntry } from '@kamin/bridge-contracts/bridge-log'
 
 const entries = new CircularBuffer<LogEntry>(LOG_CAPACITY)
 let targetWindow: BrowserWindow | null = null

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type SessionUsage } from '../../shared/types'
+import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type SessionUsage } from '@kamin/bridge-contracts/types'
 
 // Live subscription limits (5-hour / 7-day) and context fill per tab, pushed by
 // the server from the CLI status line (`session:usage`). Own module, like
