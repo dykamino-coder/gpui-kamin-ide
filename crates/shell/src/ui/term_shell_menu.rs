@@ -9,7 +9,7 @@ use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::terminal_tab_controls::aw_fallback;
+use crate::ui::popover::placement::{Side, fit};
 
 /// Минимальная ширина меню — от неё считается кламп по вьюпорту.
 const MENU_MIN_W: f32 = 200.0;
@@ -22,25 +22,22 @@ pub(crate) fn shell_menu(
     p: &'static Palette,
     tx: &Sender<ShellEvent>,
 ) -> gpui::Stateful<gpui::Div> {
-    let menu_left_rel = match crate::probe::registry::bounds_of("term-add-btn") {
-        Some([ax, _, aw, _]) => {
-            let want = ax + aw / 2.0 - MENU_MIN_W / 2.0;
-            let clamped = crate::ui::popover::placement::axis(want, MENU_MIN_W, viewport_w, 8.0);
-            clamped - ax
-        }
-        None => aw_fallback(MENU_MIN_W),
-    };
+    let anchor =
+        crate::probe::registry::bounds_of("term-add-btn").unwrap_or([0.0, 0.0, 30.0, 30.0]);
+    let frame = fit(
+        anchor,
+        [
+            MENU_MIN_W,
+            crate::term::profiles().len().max(1) as f32 * 34.0 + 10.0,
+        ],
+        [viewport_w, viewport_h],
+        Side::Below,
+        6.0,
+    );
     let mut menu = div()
         .id("term-shell-menu")
         .occlude()
-        .absolute()
-        // `POPUP_OFFSET_PX = 6` от нижней кромки кнопки 28 в обёртке 30
-        .top(px(29.0 + 6.0))
-        // `left = a.left + a.width/2 − p.width/2` + кламп гуттером 8
-        // (`clamp-popup.ts:99-112`), пересчитанный в координаты якоря;
-        // до первого замера — прежний правый край
-        .left(px(menu_left_rel))
-        .min_w(px(MENU_MIN_W))
+        .map(|d| frame.apply(d, [0., 0.]))
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -51,13 +48,12 @@ pub(crate) fn shell_menu(
         .border_color(tint(rgba(p.text_primary), 0.06))
         .shadow(crate::ui::shadows::dropdown())
         // `max-height: calc(100vh - 16px); overflow-y: auto`
-        .max_h(px((viewport_h - 16.0).max(80.0)))
-        .overflow_y_scroll()
         .font_family(crate::root::UI_FONT);
     if crate::term::profiles().is_empty() {
         // `.menuEmpty` — 8/12, fs-sm, text-muted
         menu = menu.child(
             div()
+                .flex_shrink_0()
                 .px(px(m::SPACE_3))
                 .py(px(m::SPACE_2))
                 .text_size(px(m::FS_SM))
@@ -70,6 +66,7 @@ pub(crate) fn shell_menu(
         // `.menuRow { display: flex; gap: 2 }`
         menu = menu.child(
             div()
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(2.0))

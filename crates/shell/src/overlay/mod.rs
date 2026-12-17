@@ -23,6 +23,9 @@ pub fn set_main_hwnd(hwnd: isize) {
     MAIN_HWND.store(hwnd, Ordering::Relaxed);
 }
 
+#[cfg(test)]
+mod popup_tests;
+
 /// HWND главного окна (0 — ещё не найден).
 pub fn main_hwnd_isize() -> isize {
     use windows::Win32::Foundation::HWND;

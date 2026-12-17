@@ -84,6 +84,8 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::Toast(..) => "host/Toast",
         ShellEvent::ToastAction(..) => "host/ToastAction",
         ShellEvent::ToastGone(..) => "host/ToastGone",
+        ShellEvent::ExpireToast(..) => "host/ExpireToast",
+        ShellEvent::ShowToastDetails(..) => "host/ShowToastDetails",
         ShellEvent::ToggleAppearancePopover => "host/ToggleAppearancePopover",
         ShellEvent::ToggleFindInFiles => "host/ToggleFindInFiles",
         ShellEvent::ToggleLayoutFlag(..) => "host/ToggleLayoutFlag",

@@ -79,17 +79,17 @@ pub fn command_palette(
     .child(
         picker_frame::panel(Style::Modal, p)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(px(PALETTE_W))
-            // `min(640, 100vw − 32)` — пола у оригинала нет
-            .max_w(px(viewport_w - 32.0))
-            // `--layout-palette-max-height: 60vh` (оригинал), а не доля остатка
-            // `.scrim` не задаёт `align-items` ⇒ stretch: панель ВСЕГДА
-            // 60vh, а не по содержимому.
-            // `.scrim` не задаёт `align-items` → stretch, значит фактическая
-            // высота = `min(60vh, 100vh − 84)`; в QuickPick формула уже такая,
-            // здесь стоял голый 60vh
-            .h(px((0.6 * viewport_h).min(viewport_h - 84.0).max(120.0)))
-            .relative()
+            .id("palette-panel")
+            .h(px(0.6 * viewport_h))
+            .map(|panel| {
+                picker_frame::placement(
+                    [viewport_w, viewport_h],
+                    PALETTE_W,
+                    0.6 * viewport_h,
+                    PALETTE_TOP,
+                )
+                .apply(panel, [0.0; 2])
+            })
             .child(crate::probe::registry::probe_area("ov-palette"))
             // input-row
             .child(

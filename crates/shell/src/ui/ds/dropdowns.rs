@@ -11,6 +11,7 @@ use crate::ui::ds::buttons::menu_group_label;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::ds::state::DesignAction;
 use crate::ui::icon::codicon;
+use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -27,6 +28,7 @@ pub fn sample_dropdown(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
+    viewport: [f32; 2],
 ) -> AnyElement {
     let items: [(
         &'static str,
@@ -40,6 +42,8 @@ pub fn sample_dropdown(
     ];
     let tx_t = tx.clone();
     let trigger = ds_btn(DsBtn::Secondary, "ds-dropdown-trigger", "", p)
+        .relative()
+        .child(crate::probe::registry::probe_area("ds-dropdown-trigger"))
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -54,19 +58,12 @@ pub fn sample_dropdown(
 
     let mut anchor = div().relative().flex().child(trigger);
     if open {
+        let bounds =
+            crate::probe::registry::bounds_of("ds-dropdown-trigger").unwrap_or([0., 0., 30., 30.]);
+        let frame = fit(bounds, [220., 150.], viewport, Side::Below, m::SPACE_1);
         let mut menu = div()
-            .absolute()
-            // `top: calc(100% + 4px)` — низ триггера + 4
-            .top(gpui::relative(1.0))
-            .mt(px(m::SPACE_1))
-            .left(px(0.))
-            // `min-width: 220` + `.dropdownItem { width: 100% }`: у нас меню
-            // абсолютное, и процент ребёнка taffy не резолвит — заливка
-            // выбранного пункта была короче меню на 58 px, а hint с галкой
-            // не прижимались вправо. Даём ЯВНУЮ ширину.
-            // `.dropdownMenu { min-width: 220px }` — жёсткая ширина не
-            // давала меню расти под длинный пункт
-            .min_w(px(220.0))
+            .id("ds-dropdown-menu")
+            .map(|d| frame.apply(d, [0., 0.]))
             .flex()
             .flex_col()
             .gap(px(1.0))
@@ -81,6 +78,7 @@ pub fn sample_dropdown(
             let hover_bg = tint(rgba(p.bg_surface), 0.6);
             let mut item = div()
                 .id(id)
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -154,7 +152,7 @@ pub fn sample_dropdown(
         }
         // `z-index: var(--z-dropdown)` — в gpui порядок отрисовки задаётся
         // deferred-приоритетом, иначе следующие блоки семплов рисуются ПОВЕРХ
-        anchor = anchor.child(crate::ui::overlay_cover::overlay(menu, 60));
+        anchor = anchor.child(crate::ui::overlay_cover::window_overlay(menu, 60));
     }
     anchor.into_any_element()
 }
