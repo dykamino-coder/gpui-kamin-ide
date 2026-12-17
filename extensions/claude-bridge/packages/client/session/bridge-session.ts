@@ -52,7 +52,7 @@ export class BridgeSession extends SessionEvents {
     const conversation = (this.conversation = this.bond = new SessionConversation(this.core.identity, {
       startNew: () => this.core.chooseNewConversation(),
       retry: () => this.core.retryStoredConversation(),
-    }))
+    }, this.life))
     // Page requests go the way every frame does: refused while the identity is on hold.
     const history = (this.history = this.pager = new SessionHistory((frame) => this.core.send(frame), this.life, this.fault))
     this.replies = new SessionReplies({ conversationId: () => conversation.id, replayComplete: () => history.replayComplete }, this.fault)
@@ -236,7 +236,7 @@ export class BridgeSession extends SessionEvents {
         // 'started-new' confirms the leave the user chose (announced above).
         if (kind === 'changed') this.leaves.emit()
       },
-      adopted: () => {},
+      adopted: () => this.bond.adopted(),
       detached: () => {},
       disconnect: () => {
         this.core.link.halt()

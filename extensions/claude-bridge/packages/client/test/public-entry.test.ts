@@ -23,6 +23,7 @@ const PUBLIC = [
   'ContentBlock',
   'ConversationView',
   'HISTORY_REQUEST_MS',
+  'IDENTIFIED_WAIT_MS',
   'HOLD_WARNING',
   'HistoryAnswer',
   'HistoryPage',
@@ -113,7 +114,7 @@ it('exports exactly the public contract, version 4', { timeout: 60_000 }, () => 
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
-  expect(CLIENT_API_VERSION).toBe(7)
+  expect(CLIENT_API_VERSION).toBe(8)
 })
 
 it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {
@@ -130,6 +131,6 @@ it('gives programs narrow views of the history and the conversation', { timeout:
   // No receive/reset of the pager, no identity machine to move by hand.
   expect(entry().views).toEqual({
     history: ['older', 'olderPage', 'onPage', 'onStatus', 'replayComplete', 'segment', 'segmentIndex', 'segmentPage'],
-    conversation: ['id', 'retry', 'startNew'],
+    conversation: ['id', 'identified', 'retry', 'startNew'],
   })
 })

@@ -83,6 +83,26 @@ it('a local answer names the conversation the session is bound to', async () => 
   chat.close()
 })
 
+it('conversation.identified() waits, bounded, for the conversation the server names', async () => {
+  const { chat, server } = session()
+  const named = chat.conversation.identified()
+  const bounded = code(chat.conversation.identified({ timeoutMs: 10 }))
+  await vi.advanceTimersByTimeAsync(10)
+  expect(await bounded).toBe('timeout')
+  server(conversationId('s1', 'c1'))
+  await expect(named).resolves.toBe('c1')
+  await expect(chat.conversation.identified()).resolves.toBe('c1') // at once
+  // A new conversation chosen: the old id is not its name.
+  chat.conversation.startNew()
+  const next = chat.conversation.identified()
+  server({ type: 'session:created', sessionId: 's2' })
+  server(conversationId('s2', 'c2'))
+  await expect(next).resolves.toBe('c2')
+  const closing = code(chat.conversation.identified({ timeoutMs: 60_000 }).then(() => chat.conversation.startNew()).then(() => chat.conversation.identified()))
+  chat.close()
+  expect(await closing).toBe('closed')
+})
+
 it('an ask() after close() fails with `closed` and sends nothing', async () => {
   const { chat, submitted } = session()
   const receipts: unknown[] = []

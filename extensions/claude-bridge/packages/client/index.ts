@@ -7,13 +7,13 @@
 
 /** Version of this API contract. Additive changes keep it; removing or renaming
  *  an export, or changing a documented result or error, raises it. */
-export const CLIENT_API_VERSION = 7
+export const CLIENT_API_VERSION = 8
 
 // A chat on a Bridge server, for any shell.
 export { BridgeSession } from './session/bridge-session.js'
 export type { SessionHistoryView, HistoryAnswer } from './session/session-history.js'
 export { HISTORY_REQUEST_MS } from './session/session-history.js'
-export type { ConversationView } from './session/session-conversation.js'
+export { IDENTIFIED_WAIT_MS, type ConversationView } from './session/session-conversation.js'
 export type { ContentBlock, HistoryPage, HistoryStatus, SegmentIndex, TranscriptRecord } from './session/history.js'
 export { recordText, type AssistantReply, type TurnChange } from './session/replies.js'
 export { SessionError, type SessionErrorCode, type WaitOptions, type WaitSignal } from './session/wait.js'

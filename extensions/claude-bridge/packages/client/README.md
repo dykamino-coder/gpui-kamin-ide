@@ -49,11 +49,14 @@ example as its own process against a real Bridge server
 import { BridgeSession } from '@kamin/bridge-client'
 
 const chat = new BridgeSession({ serverUrl: 'https://bridge.example', token, cwd: '/work/project' })
-chat.connect()
-await chat.ready({ timeoutMs: 20_000 })
-const reply = await chat.ask('Hello') // the engine's committed answer
-console.log(reply.text)
-chat.close() // every wait still open fails with SessionError 'closed'
+try {
+  chat.connect()
+  await chat.ready({ timeoutMs: 20_000 })
+  const reply = await chat.ask('Hello') // the engine's committed answer
+  console.log(reply.text)
+} finally {
+  chat.close() // also on an error; every wait still open fails with SessionError 'closed'
+}
 ```
 
 Working examples, run by the CI against a real Bridge server
@@ -86,7 +89,7 @@ import graph.
 | `ToolCallHandler`, `ToolCallContext` | The `toolCall` option: one client tool call, with a `signal` the server's withdrawal aborts and the `sessionId` that asked. Each request id runs once; its outcome is re-sent until that server session acknowledges it. |
 | `SessionSocket`, `SocketListener`, `SocketFactory`, `webSocketFactory`, `webSocketPort`, `WebSocketLike`, `WebSocketConstructor` | The transport port and the standard WebSocket adapter (`webSocketPort` over sockets the caller makes). |
 | `BridgeSession.history` (`SessionHistoryView`, `HistoryAnswer`, `HistoryPage`, `HistoryStatus`, `SegmentIndex`) | Paged history of a session: `olderPage(beforePos)` and `segmentPage(fromTs, toTs)` resolve with their page (identical open requests share one network request and its answer; each call keeps its own signal and deadline); `older`/`segment` only ask, `onPage`, `onStatus`, `segmentIndex`, `replayComplete`. Pages go to listeners once; no records are kept. A new or changed conversation drops the index and reports a compacted status at once. |
-| `BridgeSession.conversation` (`ConversationView`) | The conversation the session is bound to: `id`, `startNew()`, `retry()`. It runs the same identity rules as a KaminIDE tab. |
+| `BridgeSession.conversation` (`ConversationView`, `IDENTIFIED_WAIT_MS`) | The conversation the session is bound to: `id`, `identified(options)` (a bounded wait for the id the server names), `startNew()`, `retry()`. It runs the same identity rules as a KaminIDE tab. |
 
 The second public entry, `@kamin/bridge-client/http`, is the server's HTTP API.
 A chat client that never imports it does not carry it.
@@ -115,7 +118,7 @@ compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connecti
 
 ## Versioning
 
-`CLIENT_API_VERSION` is `7` (7: see below). Adding an export, an optional option or a new
+`CLIENT_API_VERSION` is `8` (8: see below). Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
 change as every consumer in this repository. The package version stays `0.0.0`
@@ -136,6 +139,12 @@ while it is private; the Bridge release version is not tied to it.
   `changed` when the session leaves the conversation that took the message, sends
   nothing for an aborted or closed wait, and a local command answer names the bound
   conversation.
+- 8: a malformed history page fails its request with `invalid` (it was handed on as a page);
+  identical page requests keep their own signal and deadline; `createToken` returns a
+  `BridgeToken` and `serverVersion` a `ServerVersion` or null; `request` and the methods
+  above it throw `HttpError` with a `reason`; `fetchResponse` keeps the request's signal and
+  redirect; an export counts a transcript only when its sink read it whole. Added:
+  `conversation.identified()`.
 
 ## Rules
 
