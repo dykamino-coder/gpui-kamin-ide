@@ -1,6 +1,6 @@
 import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useStepExpansion } from './step-expansion'
 import type { ContentBlock } from '../../types/jsonl'
 import { JsonlToolUse } from './JsonlToolUse'
 import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
@@ -20,7 +20,7 @@ interface ToolUseGroupProps {
  *  same event from the user's side, so the same look. No `turns` here — these
  *  blocks are one message by definition, and "· 1 turns" says nothing. */
 export function ToolUseGroup({ blocks, toolResults }: ToolUseGroupProps): JSX.Element {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useStepExpansion(`tools-${blocks.map(block => block.id).join(',')}`)
   const counts = new Map<string, number>()
   for (const b of blocks) {
     const pretty = prettyToolName(b.name || 'unknown')
