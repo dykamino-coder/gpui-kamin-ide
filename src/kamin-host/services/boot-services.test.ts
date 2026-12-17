@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { PtySessions } from "../../../extensions/claude-bridge/packages/host/pty-sessions.js"
 import { isProfileSizedRoot } from "./profile-root.js"
-import { PtySessions } from "./pty-sessions.js"
 import { setRendererSink, stopWorkspaceWatch, watchWorkspace } from "./watcher.js"
 
 const mocks = vi.hoisted(() => ({
@@ -12,7 +12,7 @@ vi.mock("@homebridge/node-pty-prebuilt-multiarch", () => {
   mocks.loaded.add("pty")
   return { spawn: mocks.spawn }
 })
-vi.mock("./shells.js", () => ({ discoverShells: () => Promise.resolve([]) }))
+vi.mock("../../../extensions/claude-bridge/packages/host/shells.js", () => ({ discoverShells: () => Promise.resolve([]) }))
 vi.mock("chokidar", () => {
   mocks.loaded.add("chokidar")
   return { watch: mocks.watch }
@@ -35,7 +35,7 @@ it("does not load the terminal or watcher at host import", () => {
 })
 
 it("does not spawn a terminal after disposal during discovery", async () => {
-  const ptys = new PtySessions({ onData: vi.fn(), onExit: vi.fn() })
+  const ptys = new PtySessions({ onData: vi.fn(), onExit: vi.fn() }, () => import("@homebridge/node-pty-prebuilt-multiarch"))
   const pending = ptys.createSession({})
   ptys.disposeAllSessions()
   await expect(pending).rejects.toThrow("cancelled")

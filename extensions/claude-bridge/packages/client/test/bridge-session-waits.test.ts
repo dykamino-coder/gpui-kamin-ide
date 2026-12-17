@@ -83,6 +83,50 @@ it('a history page request resolves with its own answer, and an identical one sh
   chat.close()
 })
 
+it('identical page requests share one request but each keeps its own signal and deadline', async () => {
+  const { chat, net, server } = session()
+  const controller = new AbortController()
+  const kept = chat.history.olderPage(500)
+  const cancelled = code(chat.history.olderPage(500, { signal: controller.signal }))
+  const short = code(chat.history.olderPage(500, { timeoutMs: 10 }))
+  expect(net.latest().sent.filter((frame) => frame.type === 'jsonl:segment-request')).toHaveLength(1)
+  controller.abort()
+  await vi.advanceTimersByTimeAsync(10)
+  expect(await cancelled).toBe('aborted')
+  expect(await short).toBe('timeout')
+  server({ type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos: 500, records: [], nextPos: 0 })
+  await expect(kept).resolves.toMatchObject({ beforePos: 500 })
+  // Every wait ended: the next identical request is sent again.
+  void chat.history.olderPage(500).catch(() => {})
+  expect(net.latest().sent.filter((frame) => frame.type === 'jsonl:segment-request')).toHaveLength(2)
+  chat.close()
+})
+
+it('a malformed page answer fails its request with `invalid`; an empty page is a page', async () => {
+  const { chat, server } = session()
+  const pages: unknown[] = []
+  chat.history.onPage((answer) => pages.push(answer))
+  const bad = code(chat.history.olderPage(5))
+  server({ type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos: 5, records: 'bad', nextPos: 0 })
+  expect(await bad).toBe('invalid')
+  const badRecord = code(chat.history.segmentPage('a', 'b'))
+  server({ type: 'jsonl:segment-response', fromTs: 'a', toTs: 'b', records: [{ type: 'user' }, 'not a record'] })
+  expect(await badRecord).toBe('invalid')
+  const badPos = code(chat.history.olderPage(6))
+  server({ type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos: 6, records: [], nextPos: 'x' })
+  expect(await badPos).toBe('invalid')
+  expect(pages).toEqual([])
+  // Blocks of a kind the model does not name yet are kept.
+  const empty = chat.history.olderPage(7)
+  server({ type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos: 7, records: [], nextPos: 0 })
+  await expect(empty).resolves.toMatchObject({ beforePos: 7, records: [] })
+  const unknown = chat.history.segmentPage('c', 'd')
+  const record = { type: 'assistant', uuid: 'u', message: { content: [{ type: 'future_block', data: 1 }] } }
+  server({ type: 'jsonl:segment-response', fromTs: 'c', toTs: 'd', records: [record] })
+  expect((await unknown).records).toEqual([record])
+  chat.close()
+})
+
 it('a history page request fails with `unsent`, `changed` or `timeout`', async () => {
   const offline = new BridgeSession({ serverUrl: 'https://bridge.example', token: 'tok', cwd: '/work', socket: fakeSockets().factory })
   expect(await code(offline.history.olderPage(1))).toBe('unsent')

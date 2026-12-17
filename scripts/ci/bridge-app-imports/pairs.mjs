@@ -5,7 +5,7 @@
 // directory. The kind is `test` for a test or fixture consumer, otherwise
 // `type-only` when the compiler erases every reference and `runtime` when at
 // least one reference loads the other file.
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { packageEntries, unlistedEntry } from "./entries.mjs";
 import { moduleReferences } from "./references.mjs";
@@ -16,6 +16,10 @@ export const PACKAGES = ["server", "extension", "webview", "workspace", "browser
 // Shared modules every application may import. They import no application:
 // such an import is never a baseline pair, it fails the check outright.
 export const SHARED = "packages";
+// Directions no import may take, tests included: a FORBIDDEN line, never a
+// baseline entry. The browser workspace assembles its host from the shared
+// packages alone; KaminIDE's extension is one embedder of them, not a library.
+export const FORBIDDEN_DIRECTIONS = [["workspace", "extension"]];
 export const KINDS = ["runtime", "type-only", "test"];
 export const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
@@ -37,14 +41,34 @@ function provider(file) {
   return match ? match[1] : file;
 }
 
+// A shared package is source only. The npm packages its package.json declares as
+// peerDependencies resolve from the consuming application's installed
+// dependencies, wherever that install is: such an import is no pair.
+function declaredPeer(base, shared, consumer, imported) {
+  const installed = /\/node_modules\/((?:@[^/]+\/)?[^/]+)$/.exec(imported);
+  if (!installed) return false;
+  const types = /^@types\/(.+)$/.exec(installed[1]);
+  const name = types ? (types[1].includes("__") ? `@${types[1].replace("__", "/")}` : types[1]) : installed[1];
+  const dir = consumer.split("/").slice(0, 2).join("/");
+  if (!dir.startsWith(`${shared}/`)) return false;
+  const manifest = path.join(base, dir, "package.json");
+  if (!existsSync(manifest)) return false;
+  return Object.hasOwn(JSON.parse(readFileSync(manifest, "utf8")).peerDependencies ?? {}, name);
+}
+
 /**
- * @param {{root: string, files: string[], packages?: string[], shared?: string, bridge?: string}} input
+ * @param {{root: string, files: string[], packages?: string[], shared?: string, bridge?: string,
+ *   forbiddenDirections?: string[][]}} input
  *   `files` are source files relative to `root`/`bridge`, with forward slashes.
  * @returns `pairs` between applications, `forbidden`: imports of an
- *   application's file from the shared modules, and `unlisted`: imports of a
- *   shared package by an entry its package.json does not export.
+ *   application's file from the shared modules or along a forbidden direction,
+ *   and `unlisted`: imports of a shared package by an entry its package.json
+ *   does not export.
  */
-export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED, bridge = BRIDGE }) {
+export function collectPairs({
+  root, files, packages = PACKAGES, shared = SHARED, bridge = BRIDGE, forbiddenDirections = FORBIDDEN_DIRECTIONS,
+}) {
+  const barred = new Set(forbiddenDirections.map(([from, to]) => `${from}\0${to}`));
   const base = realpathSync.native(path.join(root, bridge));
   const prefix = `${base.replaceAll("\\", "/")}/`;
   const resolver = new Resolver([...packages, shared].map((name) => path.join(base, name)));
@@ -72,10 +96,11 @@ export function collectPairs({ root, files, packages = PACKAGES, shared = SHARED
         const imported = provider(target.file.slice(prefix.length));
         const to = owner(imported, packages);
         if (!to || to === from) continue;
+        if (from === shared && declaredPeer(base, shared, consumer, imported)) continue;
         if (!target.exists) unresolved.push({ consumer, imported });
         const key = `${consumer}\0${imported}`;
         const kind = test ? "test" : reference.typeOnly ? "type-only" : "runtime";
-        const into = from === shared ? forbidden : found;
+        const into = from === shared || barred.has(`${from}\0${to}`) ? forbidden : found;
         if (into.get(key)?.kind !== "runtime") into.set(key, { consumer, imported, kind });
       }
     }

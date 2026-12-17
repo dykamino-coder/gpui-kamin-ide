@@ -66,6 +66,15 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
     }
 
+    case 'session:open-requests': {
+      const ids = (list: unknown) => (Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : null)
+      const elicitations = ids(msg.elicitations)
+      const mcpCalls = ids(msg.mcpCalls)
+      // A malformed list proves nothing absent: no card closes on it.
+      if (elicitations && mcpCalls) ctx.reconcileOpenRequests({ elicitations, mcpCalls })
+      break
+    }
+
     case 'session:agent-spawned':
       ctx.window.webContents.send('agent-spawned', ctx.tabId, {
         parentSessionId: (msg as any).parentSessionId,

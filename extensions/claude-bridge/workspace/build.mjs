@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises'
 // application) instead of leaving them to `packages: 'external'`. A contracts
 // name resolves only through an entry that package exports.
 const contracts = JSON.parse(fs.readFileSync('../packages/contracts/package.json', 'utf8')).exports
+const host = JSON.parse(fs.readFileSync('../packages/host/package.json', 'utf8')).exports
 const bridgePackages = {
   name: 'bridge-packages',
   setup(builder) {
@@ -16,6 +17,11 @@ const bridgePackages = {
       const entry = contracts['.' + args.path.slice('@kamin/bridge-contracts'.length)]
       if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-contracts` }] }
       return { path: path.resolve('../packages/contracts', entry) }
+    })
+    builder.onResolve({ filter: /^@kamin\/bridge-host\// }, (args) => {
+      const entry = host['.' + args.path.slice('@kamin/bridge-host'.length)]
+      if (!entry) return { errors: [{ text: `${args.path} is not an entry of @kamin/bridge-host` }] }
+      return { path: path.resolve('../packages/host', entry) }
     })
     builder.onResolve({ filter: /^@kamin\/bridge-submissions\/navigation$/ }, () => ({
       path: path.resolve("../packages/submission-contract/navigation.ts"),
@@ -25,7 +31,7 @@ const bridgePackages = {
       path: path.resolve('../packages', folders[args.path.split('/')[1].slice('bridge-'.length)],
         args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
     }))
-    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/host|\/node|\/http|\/(?:session|host)\/[^/]+)?$/ }, args => ({
+    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/host|\/node|\/http|\/transcript|\/(?:session|host)\/[^/]+)?$/ }, args => ({
       path: path.resolve('../packages/client', args.path === '@kamin/bridge-client' ? 'index.ts' : args.path.slice('@kamin/bridge-client/'.length) + '.ts'),
     }))
   },
@@ -66,7 +72,7 @@ const result = await build({
   packages: 'external',
   alias: {
     vscode: path.resolve('src/environment.ts'),
-    '@kaminide/host-compat': path.resolve('../extension/src/shim/host-compat.ts'),
+    '@kaminide/host-compat': path.resolve('../packages/host/shim/host-compat.ts'),
   },
   plugins: [sharedComposition, bridgePackages],
   logOverride: { 'import-is-undefined': 'error' },

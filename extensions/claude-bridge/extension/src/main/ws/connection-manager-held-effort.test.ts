@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { manager } from './connection-test-manager'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: vi.fn() }))
 
 const changes = (frames: Array<Record<string, unknown>>) =>
   frames.filter(f => f.type === 'session:change-effort').map(f => f.effort)

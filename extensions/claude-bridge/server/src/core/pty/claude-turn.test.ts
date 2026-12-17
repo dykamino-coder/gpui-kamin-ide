@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const cliInterrupt = vi.fn<() => boolean>()
 const closeIdleDialog = vi.fn<() => boolean>()
+const busy = vi.fn()
+const returnQueue = vi.fn()
 const interruptToolCalls = vi.fn()
 const armSwitchConfirm = vi.fn()
 
 vi.mock('./session-cli-control', () => ({
-  sessionCliControl: (s: { cli?: boolean }) => (s.cli ? { interrupt: cliInterrupt, closeIdleDialog } : undefined),
+  sessionCliControl: (s: { cli?: boolean }) =>
+    s.cli ? { interrupt: cliInterrupt, closeIdleDialog, busy, returnQueue } : undefined,
 }))
 vi.mock('./mcp-foreground-calls', () => ({ interruptSessionToolCalls: interruptToolCalls }))
 vi.mock('./live-switch', () => ({
@@ -17,10 +20,24 @@ vi.mock('./effort-note', () => ({ noteEffortChanged: vi.fn() }))
 
 const { interruptClaudeTurn, changeClaudeSettings } = await import('./claude-turn')
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  busy.mockReturnValue(false)
+  returnQueue.mockReturnValue([])
+  closeIdleDialog.mockReturnValue(false)
+})
 
 describe('interruptClaudeTurn', () => {
+  it('returns an idle held message without sending control keys into the CLI', () => {
+    returnQueue.mockReturnValue(['held'])
+    const write = vi.fn(() => true)
+    interruptClaudeTurn('s', () => ({ cli: true }) as any, write)
+    expect(returnQueue).toHaveBeenCalledWith(false, expect.stringContaining('Not sent: stopped'))
+    expect(write).not.toHaveBeenCalled()
+    expect(cliInterrupt).not.toHaveBeenCalled()
+  })
   it('uses the CLI control channel when it takes the interrupt', () => {
+    busy.mockReturnValue(true)
     cliInterrupt.mockReturnValue(true)
     const session = { cli: true, streamingProxy: { interrupt: vi.fn() } } as any
     const write = vi.fn(() => true)
@@ -28,6 +45,7 @@ describe('interruptClaudeTurn', () => {
     expect(write).not.toHaveBeenCalled()
     expect(session.streamingProxy.interrupt).not.toHaveBeenCalled()
     expect(interruptToolCalls).toHaveBeenCalledWith(session)
+    expect(returnQueue).not.toHaveBeenCalled()
   })
 
   it('otherwise aborts the upstream stream and sends Ctrl+C', () => {
