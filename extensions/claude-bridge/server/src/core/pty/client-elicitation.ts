@@ -3,12 +3,16 @@
 // chat's session socket (packages/elicitation-contract). It goes the path
 // every engine's MCP question goes (mcp-elicitation.ts: Elicitation hooks,
 // the chat's card, ElicitationResult hooks) with the client as its source,
-// and the answer goes back exactly once. The client cancelling, the socket
-// closing or the session being gone answers `cancel` and leaves no card.
+// and the answer goes back exactly once. As an approval card does, the
+// question a client marks `reconnect` survives a reconnect of the same session:
+// an answer reached while the client is away is sent again on the reattach. An
+// older client's question is cancelled with its socket. The client cancelling or
+// the session's end (rejectPendingForSession) answers `cancel` and leaves no card.
 import type { WebSocket as WS } from 'ws'
 import {
   CLIENT_ELICITATION_CANCEL,
   CLIENT_ELICITATION_FEATURE,
+  CLIENT_ELICITATION_RECONNECT,
   CLIENT_ELICITATION_REQUEST,
   CLIENT_ELICITATION_VERSION,
   clientElicitationAnswer,
@@ -29,21 +33,36 @@ export const SESSION_PROTOCOLS = {
   sessionEndProtocol: 1,
   submissionWire: SUBMISSION_WIRE,
   [CLIENT_ELICITATION_FEATURE]: CLIENT_ELICITATION_VERSION,
+  [CLIENT_ELICITATION_RECONNECT]: true,
 } as const
 
 const CANCEL: McpElicitationAnswer = { action: 'cancel' }
-/** The questions each socket has open, by the client's id. */
-const open = new WeakMap<WS, Map<string, AbortController>>()
+interface Held {
+  controller: AbortController
+  /** Reached while no open socket could carry it: sent on the reattach. */
+  answer?: McpElicitationAnswer
+}
+/** The questions each session has open, by the client's id. */
+const held = new Map<string, Map<string, Held>>()
 
-function requestsOf(ws: WS): Map<string, AbortController> {
-  let requests = open.get(ws)
-  if (requests) return requests
-  const created = new Map<string, AbortController>()
-  open.set(ws, created)
-  ws.once('close', () => {
-    for (const controller of created.values()) controller.abort(new Error('the client disconnected'))
-  })
-  return created
+function deliver(session: PtySession, id: string, question: Held): void {
+  if (!question.answer || session.ws?.readyState !== 1 /* OPEN */) return
+  const questions = held.get(session.id)
+  questions?.delete(id)
+  if (questions?.size === 0) held.delete(session.id)
+  answer(session.ws, id, question.answer)
+}
+
+/** A reattached client gets the answers reached while it was away. */
+export function resendClientElicitationAnswers(session: PtySession): void {
+  for (const [id, question] of [...(held.get(session.id) ?? [])]) deliver(session, id, question)
+}
+
+/** The session ended or was replaced: no answer can reach its client any more. */
+export function dropClientElicitations(sessionId: string): void {
+  const questions = held.get(sessionId)
+  held.delete(sessionId)
+  for (const question of questions?.values() ?? []) question.controller.abort(new Error('the session ended'))
 }
 
 function toMcpElicitation(request: ClientElicitationRequest): McpElicitation {
@@ -74,7 +93,8 @@ export function handleClientWsMessage(
   const type = (msg as { type?: unknown }).type
   if (type === CLIENT_ELICITATION_CANCEL) {
     const cancel = parseClientElicitationCancel(msg)
-    if (!('error' in cancel)) open.get(ws)?.get(cancel.id)?.abort(new Error('cancelled by the client'))
+    if (!('error' in cancel) && session?.ws === ws)
+      held.get(session.id)?.get(cancel.id)?.controller.abort(new Error('cancelled by the client'))
     return
   }
   if (type !== CLIENT_ELICITATION_REQUEST) {
@@ -87,17 +107,19 @@ export function handleClientWsMessage(
     if (request.id) answer(ws, request.id, CANCEL)
     return
   }
-  const requests = requestsOf(ws)
-  // A repeated id is the same question: it is answered once.
-  if (requests.has(request.id)) return
   if (!session || session.ws !== ws) return answer(ws, request.id, CANCEL)
-  const controller = new AbortController()
-  requests.set(request.id, controller)
-  void ask(session, toMcpElicitation(request), controller.signal, 'client')
+  const questions = held.get(session.id) ?? new Map<string, Held>()
+  held.set(session.id, questions)
+  // A repeated id is the same question: it is answered once.
+  if (questions.has(request.id)) return
+  const question: Held = { controller: new AbortController() }
+  questions.set(request.id, question)
+  if (!request.reconnect) ws.once('close', () => question.controller.abort(new Error('the client disconnected')))
+  void ask(session, toMcpElicitation(request), question.controller.signal, 'client')
     .catch(() => CANCEL)
     .then((result) => {
-      if (requests.get(request.id) !== controller) return
-      requests.delete(request.id)
-      answer(ws, request.id, controller.signal.aborted ? CANCEL : result)
+      if (held.get(session.id)?.get(request.id) !== question) return
+      question.answer = question.controller.signal.aborted ? CANCEL : result
+      deliver(session, request.id, question)
     })
 }
