@@ -427,8 +427,7 @@ export function mergeAssistantEntriesByMessageId(entries: JsonlEntryData[]): Jso
         ...e.message,
         content: targetContent.concat(incomingContent),
       },
-      // ...e spread adopts the latest uuid so chain walks via `parentUuid`
-      // continue to resolve to the merged bubble.
+      __assistantParts: [...(target.__assistantParts ?? [target]), ...(e.__assistantParts ?? [e])],
     } as JsonlEntryData
   }
   return out

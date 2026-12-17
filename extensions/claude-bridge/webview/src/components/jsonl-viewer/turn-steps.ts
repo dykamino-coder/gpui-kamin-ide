@@ -15,11 +15,9 @@
 // the run where it stands. Rows arrive from every engine in the same projected
 // shape, so nothing here knows an engine.
 //
-// Time comes from record timestamps only (never a page timer), so a reload,
-// replay or restart shows the same "worked" time: start = the prompt's
-// timestamp, end = the latest stamped row of the turn. A running turn shows
-// now - start. A turn a compaction cut starts at its prompt in the earlier
-// segment (`turnStartAt`, from the server's segment index).
+// Each block owns a consecutive part of the engine's recorded work. Queued
+// time before its first engine record is excluded. Only the last block counts
+// to now while running; waits on the person are clipped to each block once.
 //
 // Where a turn begins does not depend on which rows are loaded: a step whose
 // record parent the store has never held answers a prompt that has not arrived
@@ -27,7 +25,7 @@
 // instead of joining the turn of whatever prompt row happens to sit above it.
 
 import type { JsonlEntryData } from '../../types/jsonl'
-import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, timeOf, toolUses, userWait } from './turn-step-rows'
+import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, userWait } from './turn-step-rows'
 import { isToolResultEntry } from './utils'
 
 export { isPromptRow, stepLabel, workedText } from './turn-step-rows'
@@ -41,7 +39,7 @@ export interface TurnSteps {
   steps: number
   /** Tool calls whose result is an error. */
   failed: number
-  /** Prompt timestamp (ms) and the latest stamped row of the turn (ms). */
+  /** This block's share of the engine's recorded time (ms). */
   startMs?: number
   endMs?: number
   /** Time the turn waited on the person (a question, a plan approval) until
@@ -99,18 +97,6 @@ function turnStarts(rows: readonly JsonlEntryData[], known: FoldOptions['known']
   })
 }
 
-/** The start of the turn that the rows before the first turn start continue. */
-function continuedStart(rows: readonly JsonlEntryData[], end: number, options: FoldOptions): number | undefined {
-  for (let k = 0; k < end; k++) {
-    const row = rows[k]!
-    if (row.type === 'system' && (row as { subtype?: string }).subtype === 'compact_boundary') {
-      const start = options.turnStartAt?.(row)
-      if (start !== undefined) return start
-    }
-  }
-  return earliestTime(rows.slice(0, end))
-}
-
 function sameRows(a: readonly JsonlEntryData[], b: readonly JsonlEntryData[]): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
@@ -135,7 +121,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   let turnEnd = 0
   let lastTool = -1
   let lastThought = -1
-  let timing: Pick<TurnSteps, 'startMs' | 'endMs' | 'waitMs' | 'waitingSince'> | undefined
+  let timing: { cursor?: number; end?: number; waits: ReturnType<typeof userWait> } | undefined
   // One pass per turn: where it ends, its last tool row and its last
   // thinking-only row (the answer comes after them). A turn with neither has no
   // steps to fold: its prose is the answer.
@@ -198,21 +184,27 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     if (!timing) {
       const turnRows = rows.slice(Math.max(0, promptIndex), turnEnd)
       timing = {
-        startMs: prompt ? timeOf(prompt)
-          : promptIndex >= 0 ? earliestTime(turnRows) : continuedStart(rows, turnEnd, options),
-        endMs: latestTime(turnRows),
-        ...userWait(turnRows),
+        cursor: earliestTime(turnRows),
+        end: latestTime(turnRows),
+        waits: userWait(turnRows),
       }
     }
+    let next = j
+    while (next <= foldEnd && !isStep(rows[next]!)) next++
+    const last = next > foldEnd
+    const endMs = last ? timing.end : latestTime(steps)
     const info: TurnSteps = {
       turn,
       // Tool calls and thoughts are the steps; notes between them are not.
       steps: calls.length + steps.filter(isThinkingOnly).length || steps.length,
       failed: calls.filter((b) => b.id && options.toolResults?.get(b.id)?.isError).length,
-      ...timing,
-      running,
+      startMs: timing.cursor,
+      endMs,
+      ...timing.waits(timing.cursor, endMs),
+      running: running && last,
       current: stepLabel(steps),
     }
+    timing.cursor = endMs ?? timing.cursor
     const old = options.previous?.get(key)
     const reuse =
       old && sameRows(old._stepEntries, steps) && JSON.stringify(old._turnSteps) === JSON.stringify(info)

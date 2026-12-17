@@ -20,6 +20,11 @@ export function members(entry: JsonlEntryData): JsonlEntryData[] {
   return entry.type === 'tool_group' && Array.isArray(entry._groupEntries) ? entry._groupEntries : [entry]
 }
 
+/** Original stamps survive assembly of several records of one API message. */
+function timedMembers(entry: JsonlEntryData): JsonlEntryData[] {
+  return members(entry).flatMap(row => row.__assistantParts ?? [row])
+}
+
 export function toolUses(entry: JsonlEntryData): ContentBlock[] {
   return members(entry).flatMap((row) => (row.type === 'assistant' ? blocks(row).filter((b) => b.type === 'tool_use') : []))
 }
@@ -81,7 +86,7 @@ function agentRow(row: JsonlEntryData): boolean {
 export function latestTime(rows: readonly JsonlEntryData[]): number | undefined {
   let latest: number | undefined
   for (const row of rows) {
-    for (const member of members(row)) {
+    for (const member of timedMembers(row)) {
       if (!agentRow(member)) continue
       const at = timeOf(member)
       if (at !== undefined && (latest === undefined || at > latest)) latest = at
@@ -119,7 +124,7 @@ function covered(spans: Array<[number, number]>): number {
 /** The turn's waits on the person: closed ones summed (a question or a plan
  *  open until answered, a permission a tool waited for; overlaps once), and
  *  the start of one still open. */
-export function userWait(rows: readonly JsonlEntryData[]): { waitMs?: number; waitingSince?: number } {
+export function userWait(rows: readonly JsonlEntryData[]): (from?: number, to?: number) => { waitMs?: number; waitingSince?: number } {
   const calls = new Map<string, { at?: number; waiting: boolean }>()
   const results = new Map<string, { at?: number; permission?: number }>()
   for (const row of rows) {
@@ -146,14 +151,18 @@ export function userWait(rows: readonly JsonlEntryData[]): { waitMs?: number; wa
     if (call.waiting) spans.push([call.at, result.at])
     else if (result.permission) spans.push([call.at, Math.min(result.at, call.at + result.permission)])
   }
-  const waitMs = covered(spans)
-  return { ...(waitMs ? { waitMs } : {}), ...(waitingSince !== undefined ? { waitingSince } : {}) }
+  return (from = -Infinity, to = Infinity) => {
+    const waitMs = covered(spans.map(([a, b]): [number, number] => [Math.max(a, from), Math.min(b, to)]).filter(([a, b]) => b > a))
+    const open = waitingSince !== undefined && waitingSince <= to ? Math.max(from, waitingSince) : undefined
+    return { ...(waitMs ? { waitMs } : {}), ...(open !== undefined ? { waitingSince: open } : {}) }
+  }
 }
 
 export function earliestTime(rows: readonly JsonlEntryData[]): number | undefined {
   let earliest: number | undefined
   for (const row of rows) {
-    for (const member of members(row)) {
+    for (const member of timedMembers(row)) {
+      if (!agentRow(member)) continue
       const at = timeOf(member)
       if (at !== undefined && (earliest === undefined || at < earliest)) earliest = at
     }
