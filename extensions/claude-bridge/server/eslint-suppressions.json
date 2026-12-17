@@ -465,6 +465,11 @@
       "count": 4
     }
   },
+  "src/core/pty/reconnect-repaint.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
   "src/core/pty/session-admission.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
@@ -654,6 +659,11 @@
       "count": 5
     },
     "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/core/pty/startup-auto-response.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
