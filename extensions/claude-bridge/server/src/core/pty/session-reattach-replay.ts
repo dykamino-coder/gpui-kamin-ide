@@ -8,6 +8,7 @@ import { engineDriver } from './engine-drivers'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { resendImageProgress } from './image-progress'
 import { pendingMcpCalls, resendUndeliveredMcpCalls } from './session-mcp-call'
+import { resendClientElicitationAnswers } from './client-elicitation'
 
 /** Restore outstanding state after the session has acquired its new socket. */
 export function replayReattachedSession(session: PtySession): void {
@@ -38,4 +39,5 @@ export function replayReattachedSession(session: PtySession): void {
     mcpCalls,
   })
   resendUndeliveredMcpCalls(session)
+  resendClientElicitationAnswers(session)
 }
