@@ -22,10 +22,10 @@ import {
   pricingNote,
   type PricingTable,
 } from '../../../shared/engine-pricing'
-import type { EngineSpend } from '../../../shared/engine-spend'
+import type { EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 import { engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 
-export type { EngineSpend } from '../../../shared/engine-spend'
+export type { EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 
 interface CostTier {
   input: number

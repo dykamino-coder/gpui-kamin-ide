@@ -13,7 +13,7 @@ import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../serv
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import { engines } from '../signals/agent'
-import { contextOccupancy } from '../../../server/src/shared/context-occupancy'
+import { contextOccupancy } from '@kamin/bridge-contracts/context-occupancy'
 
 export interface CostTier {
   input: number

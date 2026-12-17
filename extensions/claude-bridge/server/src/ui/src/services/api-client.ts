@@ -243,9 +243,9 @@ export interface UserEngineSummary {
 }
 
 import type { EngineRateLimits } from '../../../shared/engine-rate-limits'
-import type { CostSeries, EngineSpend } from '../../../shared/engine-spend'
+import type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 export type { EngineRateLimits, EngineLimitBucket, EngineLimitWindow } from '../../../shared/engine-rate-limits'
-export type { CostSeries, EngineSpend } from '../../../shared/engine-spend'
+export type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 
 export interface EngineCostSummary {
   apiEquivalentUsd: number
