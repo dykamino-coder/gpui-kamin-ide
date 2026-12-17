@@ -23,7 +23,7 @@ events through `WindowPort` and `TabPort`. The package never imports an applicat
 Every Bridge client uses it: the KaminIDE extension (through `packages/host/main/ws/kaminide-tab.ts`),
 the browser workspace host (`workspace/src/runtime.ts`, through the same
 connection manager), and the browser client of a workspace host
-(`browser-client/src/socket.ts`, published as `@kaminide/bridge-browser-client`
+(`packages/browser-client/src/socket.ts`, published as `@kaminide/bridge-browser-client`
 and used by the bundled browser UI), which reconnects with the same
 `ReconnectSchedule` over the same socket port. Shells without a host policy of
 their own use `BridgeSession`.
@@ -176,8 +176,8 @@ the release tarball carries the Bridge server version of its release.
 
 ## Rules
 
-- No import of an app (`server`, `extension`, `webview`, `workspace`,
-  `browser-client`); the import gate (`scripts/ci/bridge-app-imports.mjs`) forbids it.
+- No import of an app (`server`, `extension`, `webview`, `workspace`);
+  the import gate (`scripts/ci/bridge-app-imports.mjs`) forbids it.
 - The root API and `session/` use no runtime global beyond `runtime.d.ts`,
   Node built-in or DOM. The portable type check and browser bundle test
   (`test/portability.test.ts`) enforce this; `host/` is checked by the Node hosts.

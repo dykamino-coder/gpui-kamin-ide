@@ -3,7 +3,7 @@
 // settings. No row means the default engine. A stored engine this server does
 // not run (written by another server version) is a preference, not a chat: the
 // user gets the default, and the mismatch is logged instead of hidden.
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { warnLog } from '../logging'
 import { getDb } from '../stats/database/lifecycle'
 import { DEFAULT_AGENT_ENGINE, parseEngineId } from './engines'

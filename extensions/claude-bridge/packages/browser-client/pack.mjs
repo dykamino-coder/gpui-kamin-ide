@@ -17,7 +17,7 @@ const argument = name => {
   return value
 }
 
-const serverVersion = readJson('../server/package.json').version
+const serverVersion = readJson('../../server/package.json').version
 const version = argument('--version') ?? serverVersion
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version)) throw new Error('--version must be semver')
 const destination = path.resolve(argument('--out') ?? path.join(here, 'dist-packages'))
@@ -31,7 +31,7 @@ fs.copyFileSync(path.join(here, 'README.md'), path.join(stage, 'README.md'))
 
 // Preview rendering takes React and the federation runtime as arguments; the
 // peers document the versions the bundled UI is tested with.
-const webview = JSON.parse(fs.readFileSync(path.join(here, '../webview/package.json'), 'utf8')).dependencies
+const webview = JSON.parse(fs.readFileSync(path.join(here, '../../webview/package.json'), 'utf8')).dependencies
 fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
   name: '@kaminide/bridge-browser-client',
   version,

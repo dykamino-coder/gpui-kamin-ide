@@ -3,7 +3,7 @@
 // `engine: "codex"`); Claude CLI lines carry no such field. Dependency-free so
 // resume helpers can ask cheaply.
 import fs from 'fs'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { LEGACY_AGENT_ENGINE, parseEngineId } from '../engine/engines'
 
 /** `{ unknown }`: marked with an engine this server does not run; null: no line. */

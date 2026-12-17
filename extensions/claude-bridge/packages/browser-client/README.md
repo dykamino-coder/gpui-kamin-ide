@@ -1,7 +1,7 @@
 # @kaminide/bridge-browser-client
 
 Framework-agnostic browser client of a Kamin Bridge workspace host
-([`@kaminide/bridge-workspace-host`](../workspace/HEADLESS.md) or the bundled
+([`@kaminide/bridge-workspace-host`](../../workspace/HEADLESS.md) or the bundled
 workspace container). It is the transport the KaminIDE browser UI itself uses:
 the same `/bridge` socket, the same `invoke` / `send` / `event` frames and the
 same Module Federation preview renderer. No UI framework, no runtime

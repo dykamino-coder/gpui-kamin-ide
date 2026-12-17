@@ -12,9 +12,9 @@
 // Shared by the server (dashboard) and the webview (chat cost bar).
 // ============================================================================
 
-import type { AnthropicBaseRate } from './anthropic-pricing'
-import { GEMINI_PRICES_AS_OF, geminiCost } from './gemini-pricing'
-import { OPENAI_PRICES_AS_OF, openAiCost, type EngineTokens } from './openai-pricing'
+import type { AnthropicBaseRate } from './anthropic-pricing.js'
+import { GEMINI_PRICES_AS_OF, geminiCost } from './gemini-pricing.js'
+import { OPENAI_PRICES_AS_OF, openAiCost, type EngineTokens } from './openai-pricing.js'
 
 export type PricingTable = 'anthropic' | 'openai' | 'google' | 'unpriced'
 

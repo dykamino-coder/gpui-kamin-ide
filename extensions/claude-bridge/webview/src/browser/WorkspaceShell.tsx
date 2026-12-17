@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { Panel } from '../../shared/workspace-shell'
+import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import kaminoid from '../assets/kaminoid.svg'
 import { ChatRoot } from '../roots/ChatRoot'
 import { WorkspaceConsole, useSettingsPanels } from './shell/DeferredPanels'

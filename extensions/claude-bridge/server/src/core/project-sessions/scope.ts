@@ -19,7 +19,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { MANIFEST_FILE, readManifest, type ConversationManifest } from '../conversation/manifest'
 import { warnLog } from '../logging'
 import { computeProjectSlug } from '../conversation/native-paths'

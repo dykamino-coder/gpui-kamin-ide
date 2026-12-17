@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexConsoleRenderer, consoleBanner, plainText } from './console-render'
 
 const at = Date.UTC(2026, 10, 12, 10, 0, 0)

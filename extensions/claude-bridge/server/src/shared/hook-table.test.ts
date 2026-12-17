@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import type { AgentEngineId } from './agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import {
   BRIDGE_HOOK_EVENTS,
   CLI_HOOK_EVENTS,
@@ -15,7 +15,7 @@ import {
   hookExecutionMode,
   hookSupport,
   type HookEvent,
-} from './hook-events'
+} from '@kamin/bridge-contracts/hook-events'
 
 const DOC = fileURLToPath(new URL('../core/hooks/HOOK-CAPABILITIES.md', import.meta.url))
 const START = '<!-- hook-table:start -->'

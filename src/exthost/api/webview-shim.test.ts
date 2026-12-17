@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest"
-import { createBridgeTransport } from "../../../extensions/claude-bridge/browser-client/src/transport.js"
 import { fixture } from "./webview-shim-fixture.js"
 import { Webviews } from "./webview.js"
+import { createBridgeTransport } from "@kamin/bridge-browser-client/transport"
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("expected transport item was not emitted")

@@ -8,7 +8,7 @@
 // transcript; the console is the operator's view of what the engine is doing.
 // ============================================================================
 
-import type { AgentEvent, AgentToolOutput, AgentToolRef } from '../../shared/agent-events'
+import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'
 
 const RESET = '\x1b[0m'
 const DIM = '\x1b[2m'

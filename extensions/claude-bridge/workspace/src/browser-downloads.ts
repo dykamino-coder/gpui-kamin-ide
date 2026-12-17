@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { constants } from 'node:fs'
 import type { OfferExport } from './export-stream.js'
-import { BROWSER_FILE_BYTES, BROWSER_DOWNLOAD_ERROR } from '../../webview/shared/browser-file-limits.js'
+import { BROWSER_FILE_BYTES, BROWSER_DOWNLOAD_ERROR } from '@kamin/bridge-contracts/browser-file-limits'
 
 export interface DownloadContext {
   downloads: string[]
