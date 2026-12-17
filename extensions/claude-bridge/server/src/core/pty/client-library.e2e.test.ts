@@ -23,6 +23,11 @@ describe('@kamin/bridge-client examples', () => {
       ['first message', 'read'],
       ['after the reconnect', 'read'],
     ])
+    // ask() answered each message with the engine's committed reply.
+    expect(run.answers).toEqual([
+      expect.stringMatching(/^echo: first message /),
+      expect.stringMatching(/^echo: after the reconnect /),
+    ])
     expect(run.conversationId).toEqual(expect.any(String))
     // The history read back holds both messages (each was read before it settled).
     const said = JSON.stringify(run.history)
@@ -50,19 +55,27 @@ describe('@kamin/bridge-client examples', () => {
     ])
   }, 60_000)
 
-  it('browser: the chat view gets the status, its row and the receipts', async () => {
+  it('browser: the chat view gets the status, its row, the receipts and the reply', async () => {
     const states: SessionState[] = []
     const rows: SubmissionUpdate[] = []
+    const replies: Array<{ text: string; final: boolean }> = []
     const chat = startChat(
-      { status: (state) => states.push(state), row: (row) => rows.push(row), frame: () => {} },
+      {
+        status: (state) => states.push(state),
+        row: (row) => rows.push(row),
+        reply: (_id, text, final) => replies.push({ text, final }),
+      },
       { serverUrl: serverUrl(), token: 'tok-a', cwd: '/work/project', engine: 'codex' },
     )
     try {
-      await chat.session.ready(20_000)
+      await chat.session.ready({ timeoutMs: 20_000 })
       const id = chat.send('from the page')
       expect(id).toEqual(expect.any(String))
-      await chat.session.settled(id!, 20_000)
+      await chat.session.settled(id!, { timeoutMs: 20_000 })
       expect(rows.filter((row) => row.id === id).at(-1)).toMatchObject({ text: 'from the page', state: 'read' })
+      await expect
+        .poll(() => replies.find((reply) => reply.final)?.text, { timeout: 20_000 })
+        .toMatch(/^echo: from the page /)
       expect(states.map((state) => state.status)).toContain('authenticated')
     } finally {
       chat.close()

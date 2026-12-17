@@ -8,7 +8,17 @@ import { sessionStartFrame, type SessionStartFrame } from './start.js'
 export const STILL_RESUMING = 'Still trying to resume this conversation; conversation.startNew() leaves it'
 export const RESUME_KEEPS_FAILING = 'Resuming this conversation keeps failing; conversation.retry() or conversation.startNew()'
 
-export class SessionConversation {
+/** What a program sees of a session's conversation (BridgeSession.conversation). */
+export interface ConversationView {
+  /** The conversation the session is bound to (null until the server names a new one). */
+  readonly id: string | null
+  /** Leave the stored conversation for a new one (after a refusal to resume or a park). */
+  startNew(): void
+  /** Resume the stored conversation again (after the session parked). */
+  retry(): void
+}
+
+export class SessionConversation implements ConversationView {
   constructor(
     /** The identity state machine of the session's core. */
     readonly identity: ConversationIdentity,

@@ -1372,13 +1372,13 @@ var require_directives = __commonJS({
               onError(0, "%YAML directive should contain exactly one part");
               return false;
             }
-            const [version2] = parts;
-            if (version2 === "1.1" || version2 === "1.2") {
-              this.yaml.version = version2;
+            const [version] = parts;
+            if (version === "1.1" || version === "1.2") {
+              this.yaml.version = version;
               return true;
             } else {
-              const isValid = /^\d+\.\d+$/.test(version2);
-              onError(6, `Unsupported YAML version ${version2}`, isValid);
+              const isValid = /^\d+\.\d+$/.test(version);
+              onError(6, `Unsupported YAML version ${version}`, isValid);
               return false;
             }
           }
@@ -3362,7 +3362,7 @@ var require_string = __commonJS({
   "node_modules/yaml/dist/schema/common/string.js"(exports2) {
     "use strict";
     var stringifyString = require_stringifyString();
-    var string2 = {
+    var string = {
       identify: (value2) => typeof value2 === "string",
       default: true,
       tag: "tag:yaml.org,2002:str",
@@ -3372,7 +3372,7 @@ var require_string = __commonJS({
         return stringifyString.stringifyString(item, ctx, onComment, onChompKeep);
       }
     };
-    exports2.string = string2;
+    exports2.string = string;
   }
 });
 
@@ -3543,14 +3543,14 @@ var require_schema = __commonJS({
     var map = require_map();
     var _null = require_null();
     var seq = require_seq();
-    var string2 = require_string();
+    var string = require_string();
     var bool = require_bool();
     var float = require_float();
     var int = require_int();
     var schema2 = [
       map.map,
       seq.seq,
-      string2.string,
+      string.string,
       _null.nullTag,
       bool.boolTag,
       int.intOct,
@@ -4158,7 +4158,7 @@ var require_timestamp = __commonJS({
       resolve: (str) => parseSexagesimal(str, false),
       stringify: stringifySexagesimal
     };
-    var timestamp2 = {
+    var timestamp = {
       identify: (value2) => value2 instanceof Date,
       default: true,
       tag: "tag:yaml.org,2002:timestamp",
@@ -4167,7 +4167,7 @@ var require_timestamp = __commonJS({
       // assumed to be 00:00:00Z (start of day, UTC).
       test: RegExp("^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})(?:(?:t|T|[ \\t]+)([0-9]{1,2}):([0-9]{1,2}):([0-9]{1,2}(\\.[0-9]+)?)(?:[ \\t]*(Z|[-+][012]?[0-9](?::[0-9]{2})?))?)?$"),
       resolve(str) {
-        const match = str.match(timestamp2.test);
+        const match = str.match(timestamp.test);
         if (!match)
           throw new Error("!!timestamp expects a date, starting with yyyy-mm-dd");
         const [, year, month, day, hour, minute, second] = match.map(Number);
@@ -4186,7 +4186,7 @@ var require_timestamp = __commonJS({
     };
     exports2.floatTime = floatTime;
     exports2.intTime = intTime;
-    exports2.timestamp = timestamp2;
+    exports2.timestamp = timestamp;
   }
 });
 
@@ -4197,7 +4197,7 @@ var require_schema3 = __commonJS({
     var map = require_map();
     var _null = require_null();
     var seq = require_seq();
-    var string2 = require_string();
+    var string = require_string();
     var binary = require_binary();
     var bool = require_bool2();
     var float = require_float2();
@@ -4206,11 +4206,11 @@ var require_schema3 = __commonJS({
     var omap = require_omap();
     var pairs = require_pairs();
     var set = require_set();
-    var timestamp2 = require_timestamp();
+    var timestamp = require_timestamp();
     var schema2 = [
       map.map,
       seq.seq,
-      string2.string,
+      string.string,
       _null.nullTag,
       bool.trueTag,
       bool.falseTag,
@@ -4226,9 +4226,9 @@ var require_schema3 = __commonJS({
       omap.omap,
       pairs.pairs,
       set.set,
-      timestamp2.intTime,
-      timestamp2.floatTime,
-      timestamp2.timestamp
+      timestamp.intTime,
+      timestamp.floatTime,
+      timestamp.timestamp
     ];
     exports2.schema = schema2;
   }
@@ -4241,7 +4241,7 @@ var require_tags = __commonJS({
     var map = require_map();
     var _null = require_null();
     var seq = require_seq();
-    var string2 = require_string();
+    var string = require_string();
     var bool = require_bool();
     var float = require_float();
     var int = require_int();
@@ -4253,10 +4253,10 @@ var require_tags = __commonJS({
     var pairs = require_pairs();
     var schema$2 = require_schema3();
     var set = require_set();
-    var timestamp2 = require_timestamp();
+    var timestamp = require_timestamp();
     var schemas = /* @__PURE__ */ new Map([
       ["core", schema2.schema],
-      ["failsafe", [map.map, seq.seq, string2.string]],
+      ["failsafe", [map.map, seq.seq, string.string]],
       ["json", schema$1.schema],
       ["yaml11", schema$2.schema],
       ["yaml-1.1", schema$2.schema]
@@ -4267,11 +4267,11 @@ var require_tags = __commonJS({
       float: float.float,
       floatExp: float.floatExp,
       floatNaN: float.floatNaN,
-      floatTime: timestamp2.floatTime,
+      floatTime: timestamp.floatTime,
       int: int.int,
       intHex: int.intHex,
       intOct: int.intOct,
-      intTime: timestamp2.intTime,
+      intTime: timestamp.intTime,
       map: map.map,
       merge: merge.merge,
       null: _null.nullTag,
@@ -4279,7 +4279,7 @@ var require_tags = __commonJS({
       pairs: pairs.pairs,
       seq: seq.seq,
       set: set.set,
-      timestamp: timestamp2.timestamp
+      timestamp: timestamp.timestamp
     };
     var coreKnownTags = {
       "tag:yaml.org,2002:binary": binary.binary,
@@ -4287,7 +4287,7 @@ var require_tags = __commonJS({
       "tag:yaml.org,2002:omap": omap.omap,
       "tag:yaml.org,2002:pairs": pairs.pairs,
       "tag:yaml.org,2002:set": set.set,
-      "tag:yaml.org,2002:timestamp": timestamp2.timestamp
+      "tag:yaml.org,2002:timestamp": timestamp.timestamp
     };
     function getTags(customTags, schemaName, addMergeTag) {
       const schemaTags = schemas.get(schemaName);
@@ -4335,7 +4335,7 @@ var require_Schema = __commonJS({
     var identity2 = require_identity();
     var map = require_map();
     var seq = require_seq();
-    var string2 = require_string();
+    var string = require_string();
     var tags = require_tags();
     var sortMapEntriesByKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
     var Schema = class _Schema {
@@ -4346,7 +4346,7 @@ var require_Schema = __commonJS({
         this.tags = tags.getTags(customTags, this.name, merge);
         this.toStringOptions = toStringDefaults ?? null;
         Object.defineProperty(this, identity2.MAP, { value: map.map });
-        Object.defineProperty(this, identity2.SCALAR, { value: string2.string });
+        Object.defineProperty(this, identity2.SCALAR, { value: string.string });
         Object.defineProperty(this, identity2.SEQ, { value: seq.seq });
         this.sortMapEntries = typeof sortMapEntries === "function" ? sortMapEntries : sortMapEntries === true ? sortMapEntriesByKey : null;
       }
@@ -4480,14 +4480,14 @@ var require_Document = __commonJS({
           version: "1.2"
         }, options);
         this.options = opt;
-        let { version: version2 } = opt;
+        let { version } = opt;
         if (options?._directives) {
           this.directives = options._directives.atDocument();
           if (this.directives.yaml.explicit)
-            version2 = this.directives.yaml.version;
+            version = this.directives.yaml.version;
         } else
-          this.directives = new directives.Directives({ version: version2 });
-        this.setSchema(version2, options);
+          this.directives = new directives.Directives({ version });
+        this.setSchema(version, options);
         this.contents = value2 === void 0 ? null : this.createNode(value2, _replacer, options);
       }
       /**
@@ -4667,11 +4667,11 @@ var require_Document = __commonJS({
        *
        * Overrides all previously set schema options.
        */
-      setSchema(version2, options = {}) {
-        if (typeof version2 === "number")
-          version2 = String(version2);
+      setSchema(version, options = {}) {
+        if (typeof version === "number")
+          version = String(version);
         let opt;
-        switch (version2) {
+        switch (version) {
           case "1.1":
             if (this.directives)
               this.directives.yaml.version = "1.1";
@@ -4682,9 +4682,9 @@ var require_Document = __commonJS({
           case "1.2":
           case "next":
             if (this.directives)
-              this.directives.yaml.version = version2;
+              this.directives.yaml.version = version;
             else
-              this.directives = new directives.Directives({ version: version2 });
+              this.directives = new directives.Directives({ version });
             opt = { resolveKnownTags: true, schema: "core" };
             break;
           case null:
@@ -4693,7 +4693,7 @@ var require_Document = __commonJS({
             opt = null;
             break;
           default: {
-            const sv = JSON.stringify(version2);
+            const sv = JSON.stringify(version);
             throw new Error(`Expected '1.1', '1.2' or null as first argument, but found: ${sv}`);
           }
         }
@@ -6385,15 +6385,15 @@ var require_cst_scalar = __commonJS({
       }
       return null;
     }
-    function createScalarToken(value2, context3) {
-      const { implicitKey = false, indent, inFlow = false, offset = -1, type = "PLAIN" } = context3;
+    function createScalarToken(value2, context2) {
+      const { implicitKey = false, indent, inFlow = false, offset = -1, type = "PLAIN" } = context2;
       const source = stringifyString.stringifyString({ type, value: value2 }, {
         implicitKey,
         indent: indent > 0 ? " ".repeat(indent) : "",
         inFlow,
         options: { blockQuote: true, lineWidth: -1 }
       });
-      const end = context3.end ?? [
+      const end = context2.end ?? [
         { type: "newline", offset: -1, indent, source: "\n" }
       ];
       switch (source[0]) {
@@ -6417,8 +6417,8 @@ var require_cst_scalar = __commonJS({
           return { type: "scalar", offset, indent, source, end };
       }
     }
-    function setScalarValue(token, value2, context3 = {}) {
-      let { afterKey = false, implicitKey = false, inFlow = false, type } = context3;
+    function setScalarValue(token, value2, context2 = {}) {
+      let { afterKey = false, implicitKey = false, inFlow = false, type } = context2;
       let indent = "indent" in token ? token.indent : null;
       if (afterKey && typeof indent === "number")
         indent += 2;
@@ -8624,8 +8624,8 @@ function pluginSkillRefs(root, manifest) {
   return skillsRefs;
 }
 function pluginNameFromId(pluginId) {
-  const at2 = pluginId.lastIndexOf("@");
-  return at2 > 0 ? pluginId.slice(0, at2) : pluginId;
+  const at = pluginId.lastIndexOf("@");
+  return at > 0 ? pluginId.slice(0, at) : pluginId;
 }
 function assertUniqueEnabledPluginNames(pluginIds) {
   const byName = /* @__PURE__ */ new Map();
@@ -8738,9 +8738,9 @@ function loadPluginOptions(pluginId) {
     const installed3 = JSON.parse(import_fs.default.readFileSync(installedPath, "utf-8"));
     const root = installed3?.plugins?.[pluginId]?.[0]?.installPath;
     if (typeof root === "string") {
-      const at2 = pluginId.lastIndexOf("@");
-      const pluginName = at2 > 0 ? pluginId.slice(0, at2) : pluginId;
-      const marketplace = at2 > 0 ? pluginId.slice(at2 + 1) : "";
+      const at = pluginId.lastIndexOf("@");
+      const pluginName = at > 0 ? pluginId.slice(0, at) : pluginId;
+      const marketplace = at > 0 ? pluginId.slice(at + 1) : "";
       const schema2 = readEffectivePluginManifestSync(root, pluginName, marketplace).userConfig;
       if (schema2 && typeof schema2 === "object" && !Array.isArray(schema2)) {
         for (const [key2, spec] of Object.entries(schema2)) {
@@ -11659,9 +11659,9 @@ var require_extension = __commonJS({
         return configurations.map((params) => {
           return [extension2].concat(
             Object.keys(params).map((k) => {
-              let values2 = params[k];
-              if (!Array.isArray(values2)) values2 = [values2];
-              return values2.map((v) => v === true ? k : `${k}=${v}`).join("; ");
+              let values = params[k];
+              if (!Array.isArray(values)) values = [values];
+              return values.map((v) => v === true ? k : `${k}=${v}`).join("; ");
             })
           ).join("; ");
         }).join(", ");
@@ -12961,7 +12961,7 @@ var require_websocket_server = __commonJS({
         socket.on("error", socketOnError);
         const key2 = req.headers["sec-websocket-key"];
         const upgrade = req.headers.upgrade;
-        const version2 = +req.headers["sec-websocket-version"];
+        const version = +req.headers["sec-websocket-version"];
         if (req.method !== "GET") {
           const message = "Invalid HTTP method";
           abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
@@ -12977,7 +12977,7 @@ var require_websocket_server = __commonJS({
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
           return;
         }
-        if (version2 !== 13 && version2 !== 8) {
+        if (version !== 13 && version !== 8) {
           const message = "Missing or invalid Sec-WebSocket-Version header";
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
             "Sec-WebSocket-Version": "13, 8"
@@ -13021,7 +13021,7 @@ var require_websocket_server = __commonJS({
         }
         if (this.options.verifyClient) {
           const info = {
-            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
+            origin: req.headers[`${version === 8 ? "sec-websocket-origin" : "origin"}`],
             secure: !!(req.socket.authorized || req.socket.encrypted),
             req
           };
@@ -13154,7 +13154,7 @@ var require_websocket_server = __commonJS({
   }
 });
 
-// ../packages/contracts/shell-limits.ts
+// ../server/src/shared/shell-limits.ts
 function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
   if (deadline2 === void 0) return requested;
@@ -13163,14 +13163,14 @@ function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
 }
 var SHELL_DEFAULT_MS, SHELL_MAX_MS;
 var init_shell_limits = __esm({
-  "../packages/contracts/shell-limits.ts"() {
+  "../server/src/shared/shell-limits.ts"() {
     "use strict";
     SHELL_DEFAULT_MS = 25 * 6e4;
     SHELL_MAX_MS = 30 * 6e4;
   }
 });
 
-// ../packages/contracts/client-tools.ts
+// ../server/src/shared/client-tools.ts
 function tool(category, route, timeoutMs, requires = "always") {
   return { category, route, timeoutMs, requires };
 }
@@ -13190,7 +13190,7 @@ function toolsForRoute(route) {
 }
 var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
 var init_client_tools = __esm({
-  "../packages/contracts/client-tools.ts"() {
+  "../server/src/shared/client-tools.ts"() {
     "use strict";
     init_shell_limits();
     DEFAULT_CALL_MS = 12e4;
@@ -13275,7 +13275,7 @@ var init_todos2 = __esm({
   }
 });
 
-// ../packages/contracts/commands.ts
+// ../server/src/shared/commands.ts
 function shellCommand(shell2, disconnected = false) {
   const status = shell2.running ? disconnected ? "disconnected" : shell2.stopped ? "stopping" : "running" : shell2.stopped ? "stopped" : shell2.exitCode === 0 ? "completed" : "failed";
   const { id, tool: tool2, command, description, startedAt, finishedAt, exitCode, exitSignal } = shell2;
@@ -13300,7 +13300,7 @@ function shellStatus(shell2) {
   return detail ? "exited (" + detail + ")" : "exited";
 }
 var init_commands = __esm({
-  "../packages/contracts/commands.ts"() {
+  "../server/src/shared/commands.ts"() {
     "use strict";
   }
 });
@@ -13889,10 +13889,10 @@ function powerShellFlags(env4) {
   if (!respect || ["0", "false", "no", "off"].includes(respect.toLowerCase())) flags.push("-ExecutionPolicy", "Bypass");
   return [...flags, "-Command"];
 }
-async function powerShellExecute(input, context3) {
+async function powerShellExecute(input, context2) {
   const command = input.command;
   if (!command) return errorResult("command is required");
-  if (!shellTimeoutMs(input.timeout, context3?.taskDeadlineMs)) return expiredTask();
+  if (!shellTimeoutMs(input.timeout, context2?.taskDeadlineMs)) return expiredTask();
   let pwshPath;
   try {
     pwshPath = await findPowerShellExecutable();
@@ -13900,8 +13900,8 @@ async function powerShellExecute(input, context3) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
   const env4 = await shellEnv();
-  if (context3?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
-  const background = input.run_in_background === true && context3?.taskDeadlineMs === void 0;
+  if (context2?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
+  const background = input.run_in_background === true && context2?.taskDeadlineMs === void 0;
   let script;
   try {
     const source = background ? POWERSHELL_ENCODING + "\n" + command : command;
@@ -13910,7 +13910,7 @@ async function powerShellExecute(input, context3) {
     return errorResult(`Cannot write the command script: ${err instanceof Error ? err.message : String(err)}`);
   }
   const flags = script.args.slice(0, -1);
-  const standby = powerShellStandby(pwshPath, flags, env4, context3?.cwd, script.file.path);
+  const standby = powerShellStandby(pwshPath, flags, env4, context2?.cwd, script.file.path);
   if (background) {
     return runBackgroundCommand(
       script.loader,
@@ -13918,14 +13918,14 @@ async function powerShellExecute(input, context3) {
       String(input.description ?? ""),
       flags,
       env4,
-      context3,
+      context2,
       "PowerShell",
       command,
       script.file.dispose
     );
   }
   try {
-    const timeout = shellTimeoutMs(input.timeout, context3?.taskDeadlineMs);
+    const timeout = shellTimeoutMs(input.timeout, context2?.taskDeadlineMs);
     if (!timeout) return expiredTask();
     return await runForegroundCommand(
       bufferedOutputRunner(script.loader),
@@ -13933,9 +13933,9 @@ async function powerShellExecute(input, context3) {
       timeout,
       flags,
       env4,
-      context3?.signal,
-      context3?.onOutput,
-      context3?.cwd,
+      context2?.signal,
+      context2?.onOutput,
+      context2?.cwd,
       standby.take,
       "PowerShell"
     );
@@ -13944,11 +13944,11 @@ async function powerShellExecute(input, context3) {
     script.file.dispose();
   }
 }
-async function bashExecute(input, context3) {
+async function bashExecute(input, context2) {
   const command = input.command;
   if (!command) return errorResult("command is required");
-  if (!shellTimeoutMs(input.timeout, context3?.taskDeadlineMs)) return expiredTask();
-  const runInBackground = input.run_in_background === true && context3?.taskDeadlineMs === void 0;
+  if (!shellTimeoutMs(input.timeout, context2?.taskDeadlineMs)) return expiredTask();
+  const runInBackground = input.run_in_background === true && context2?.taskDeadlineMs === void 0;
   const description = input.description || "";
   let shell2;
   try {
@@ -13961,7 +13961,7 @@ async function bashExecute(input, context3) {
   const wrapped = wrapCommandWithSnapshot(WINDOWS_MODAL_SHIM + merge + command, snapshot2);
   const shellFlags = shouldUseLoginShell(snapshot2) ? ["-lc"] : ["-c"];
   const env4 = await shellEnv();
-  if (context3?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
+  if (context2?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
   let script;
   try {
     script = scriptInvocation("bash", shellFlags, wrapped);
@@ -13975,14 +13975,14 @@ async function bashExecute(input, context3) {
       description,
       shellFlags,
       env4,
-      context3,
+      context2,
       "Bash",
       command,
       script.file.dispose
     );
   }
   try {
-    const timeout = shellTimeoutMs(input.timeout, context3?.taskDeadlineMs);
+    const timeout = shellTimeoutMs(input.timeout, context2?.taskDeadlineMs);
     if (!timeout) return expiredTask();
     return await runForegroundCommand(
       script.loader,
@@ -13990,15 +13990,15 @@ async function bashExecute(input, context3) {
       timeout,
       shellFlags,
       env4,
-      context3?.signal,
-      context3?.onOutput,
-      context3?.cwd,
+      context2?.signal,
+      context2?.onOutput,
+      context2?.cwd,
       () => tryWarmShell(
         "bash",
         shell2,
         shellFlags,
         env4,
-        toPosixShellPath(context3?.cwd ?? process.cwd()),
+        toPosixShellPath(context2?.cwd ?? process.cwd()),
         toPosixShellPath(script.file.path)
       ),
       "Bash"
@@ -14007,9 +14007,9 @@ async function bashExecute(input, context3) {
     script.file.dispose();
   }
 }
-function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"], env4 = process.env, context3, tool2 = "Bash", displayCommand = command, onExit = () => {
+function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"], env4 = process.env, context2, tool2 = "Bash", displayCommand = command, onExit = () => {
 }) {
-  if (context3?.signal?.aborted) {
+  if (context2?.signal?.aborted) {
     onExit();
     return { ...errorResult("Command cancelled"), cancelled: true };
   }
@@ -14022,7 +14022,7 @@ function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"],
   const bgId = nextBgId++;
   let child;
   try {
-    child = spawnBackground(shell2, [...shellFlags, command], tool2, env4, context3?.cwd);
+    child = spawnBackground(shell2, [...shellFlags, command], tool2, env4, context2?.cwd);
   } catch (err) {
     onExit();
     return errorResult(`Failed to execute command: ${err instanceof Error ? err.message : String(err)}`);
@@ -14037,9 +14037,9 @@ function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"],
     }
     return errorResult(`${tool2} did not start a background process.`);
   }
-  return registerBackground(child, bgId, description, context3, tool2, displayCommand);
+  return registerBackground(child, bgId, description, context2, tool2, displayCommand);
 }
-function registerBackground(child, bgId, description, context3, tool2, displayCommand) {
+function registerBackground(child, bgId, description, context2, tool2, displayCommand) {
   if (child.pid) {
     backgroundProcesses.set(bgId, child);
     const output = {
@@ -14049,8 +14049,8 @@ function registerBackground(child, bgId, description, context3, tool2, displayCo
       running: true,
       command: displayCommand,
       description: description.slice(0, 1024),
-      owner: context3?.shellOwner,
-      tabId: context3?.tabId,
+      owner: context2?.shellOwner,
+      tabId: context2?.tabId,
       startedAt: Date.now(),
       tool: tool2
     };
@@ -14084,14 +14084,14 @@ function registerBackground(child, bgId, description, context3, tool2, displayCo
 ` : "") + `The command is running in the background. Read its output with BashOutput (bash_id: ${bgId}) and stop it with KillShell.`
   );
 }
-function ownedOutput(id, context3) {
+function ownedOutput(id, context2) {
   const out = backgroundOutput.get(id);
-  return out && (out.tabId ?? null) === (context3?.tabId ?? null) && out.owner === context3?.shellOwner ? out : void 0;
+  return out && (out.tabId ?? null) === (context2?.tabId ?? null) && out.owner === context2?.shellOwner ? out : void 0;
 }
-async function readBackgroundOutput(input, context3) {
+async function readBackgroundOutput(input, context2) {
   const bgId = backgroundShellId(input);
   if (bgId === null) return errorResult(BASH_ID_REQUIRED);
-  const out = ownedOutput(bgId, context3);
+  const out = ownedOutput(bgId, context2);
   if (!out) return errorResult(`No background shell with bash_id ${bgId} (it may have been evicted).`);
   const stdoutPart = out.stdout.read();
   const stderrPart = out.stderr.read();
@@ -14122,11 +14122,11 @@ ${newStderr}
   if (!newStdout && !newStderr) parts.push(out.running || out.pipesOpen ? "\n(no new output yet)" : "\n(no more output)");
   return textResult(parts.join(""));
 }
-async function killBackgroundShell(input, context3) {
+async function killBackgroundShell(input, context2) {
   const bgId = backgroundShellId(input);
   if (bgId === null) return errorResult(BASH_ID_REQUIRED);
   const child = backgroundProcesses.get(bgId);
-  const out = ownedOutput(bgId, context3);
+  const out = ownedOutput(bgId, context2);
   if (!out) return errorResult(`No background shell with bash_id ${bgId}.`);
   if (!child || !out.running) return textResult(`Background shell ${bgId} already ${shellStatus(out)}.`);
   out.stopped = true;
@@ -14237,7 +14237,7 @@ var init_shell = __esm({
   }
 });
 
-// ../packages/contracts/component-limits.ts
+// ../server/src/shared/component-limits.ts
 function isPublishableResource(relative) {
   const segments = relative.split("/").filter(Boolean);
   return segments.length > 0 && !segments.some((segment3) => segment3.startsWith(".") || KEY_MATERIAL.test(segment3));
@@ -14258,7 +14258,7 @@ function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files2 = PUBLI
 }
 var SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
 var init_component_limits = __esm({
-  "../packages/contracts/component-limits.ts"() {
+  "../server/src/shared/component-limits.ts"() {
     "use strict";
     SYNC_MAX_BODY_BYTES = 10 * 1024 * 1024;
     SYNC_MAX_NODES = 25e3;
@@ -14368,10 +14368,10 @@ var init_working_directory = __esm({
   }
 });
 
-// ../packages/contracts/circular-buffer.ts
+// src/shared/circular-buffer.ts
 var CircularBuffer;
 var init_circular_buffer = __esm({
-  "../packages/contracts/circular-buffer.ts"() {
+  "src/shared/circular-buffer.ts"() {
     "use strict";
     CircularBuffer = class {
       constructor(capacity) {
@@ -14444,10 +14444,10 @@ var init_circular_buffer = __esm({
   }
 });
 
-// ../packages/contracts/monitor-log.ts
+// src/shared/monitor-log.ts
 var MAX_CHARS, MonitorLog;
 var init_monitor_log = __esm({
-  "../packages/contracts/monitor-log.ts"() {
+  "src/shared/monitor-log.ts"() {
     "use strict";
     init_circular_buffer();
     MAX_CHARS = 1024 * 1024;
@@ -15040,7 +15040,7 @@ var init_plugin_modules = __esm({
   }
 });
 
-// ../packages/contracts/file-tool-contract.ts
+// ../server/src/shared/file-tool-contract.ts
 function rangeError(input, fields2) {
   for (const key2 in fields2) {
     const value2 = input[key2];
@@ -15054,7 +15054,7 @@ function rangeError(input, fields2) {
 }
 var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, READ_MEDIA, GREP_RANGES;
 var init_file_tool_contract = __esm({
-  "../packages/contracts/file-tool-contract.ts"() {
+  "../server/src/shared/file-tool-contract.ts"() {
     "use strict";
     READ_TEXT_BYTES = 256 * 1024;
     READ_MEDIA_BYTES = 256 * 1024;
@@ -16988,7 +16988,7 @@ function drain(access) {
     if (waiter.mode === "write") break;
   }
 }
-function wait(access, mode, signal) {
+function wait2(access, mode, signal) {
   return new Promise((resolve2) => {
     const waiter = {
       mode,
@@ -17016,7 +17016,7 @@ async function withPathAccess(file, mode, task, cancel) {
     active.set(key2, access);
   }
   if (access.writer || access.queue.size || mode === "write" && access.readers) {
-    if (!await wait(access, mode, signal)) return cancel.result();
+    if (!await wait2(access, mode, signal)) return cancel.result();
   } else acquire(access, mode);
   try {
     if (cancel?.signal.aborted) return cancel.result();
@@ -17414,9 +17414,9 @@ function renderNotebook(notebookPath, notebook) {
   }
   return lines.join("\n");
 }
-async function notebookEdit(input, context3) {
+async function notebookEdit(input, context2) {
   if (typeof input.notebook_path !== "string" || !input.notebook_path) return errorResult("notebook_path is required");
-  const file = resolveToolPath(input.notebook_path, context3?.cwd);
+  const file = resolveToolPath(input.notebook_path, context2?.cwd);
   if (isBlockedDevicePath(file)) return errorResult("Refusing to edit blocking device path: " + file);
   const { cell_id: id, cell_number: index, new_source: source, cell_type: type, edit_mode: mode = "replace" } = input;
   if (mode !== "insert" && mode !== "replace" && mode !== "delete") return errorResult("Unknown edit_mode");
@@ -17427,7 +17427,7 @@ async function notebookEdit(input, context3) {
   }
   if (id !== void 0 && (typeof id !== "string" || !id)) return errorResult("Invalid cell_id");
   if (id === void 0 && index === void 0 && mode !== "insert") return errorResult("cell_id or cell_number is required");
-  const signal = context3?.signal;
+  const signal = context2?.signal;
   return withFileAccess(file, "write", signal, () => mutateNotebook(file, signal, (notebook) => {
     const cells = notebook.cells;
     let position2 = index ?? cells.length;
@@ -17550,7 +17550,7 @@ function lineWindow(source, offset, limit) {
     more: true,
     total: () => {
       let count = shown + 1;
-      for (let at2 = text4.indexOf("\n", rest); at2 >= 0; at2 = text4.indexOf("\n", at2 + 1)) count++;
+      for (let at = text4.indexOf("\n", rest); at >= 0; at = text4.indexOf("\n", at + 1)) count++;
       return count;
     }
   };
@@ -17755,15 +17755,15 @@ var init_read_format = __esm({
 });
 
 // src/main/mcp/tools/read-image.ts
-async function readImage(path93, ext, stat2, context3) {
+async function readImage(path93, ext, stat2, context2) {
   const mimeType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/" + ext.slice(1);
   const block = { type: "image", data: "", mimeType };
   const result = { content: [block] };
-  const limit = context3?.resultByteLimit;
+  const limit = context2?.resultByteLimit;
   if (limit !== void 0 && 4 * Math.ceil(stat2.size / 3) + JSON.stringify(result).length > limit) {
     return errorResult("Image exceeds the " + formatKb(limit) + " response limit after base64 encoding. Resize or crop the image and retry.");
   }
-  const signal = context3?.signal;
+  const signal = context2?.signal;
   signal?.throwIfAborted();
   const file = await import_node_fs25.promises.open(path93, READ_FLAGS);
   try {
@@ -18650,8 +18650,8 @@ function paths(data, end, limit) {
   if (!batch.includes("")) return batch;
   const files2 = [];
   for (let start = 0; start < text4.length && files2.length < limit; ) {
-    const at2 = text4.indexOf("\0", start);
-    const stop = at2 < 0 ? text4.length : at2;
+    const at = text4.indexOf("\0", start);
+    const stop = at < 0 ? text4.length : at;
     if (stop > start) files2.push(text4.slice(start, stop));
     start = stop + 1;
   }
@@ -19288,12 +19288,12 @@ var require_to_regex_range = __commonJS({
     function filterPatterns(arr, comparison, prefix, intersection, options) {
       let result = [];
       for (let ele of arr) {
-        let { string: string2 } = ele;
-        if (!intersection && !contains(comparison, "string", string2)) {
-          result.push(prefix + string2);
+        let { string } = ele;
+        if (!intersection && !contains(comparison, "string", string)) {
+          result.push(prefix + string);
         }
-        if (intersection && contains(comparison, "string", string2)) {
-          result.push(prefix + string2);
+        if (intersection && contains(comparison, "string", string)) {
+          result.push(prefix + string);
         }
       }
       return result;
@@ -19556,7 +19556,7 @@ var require_compile = __commonJS({
       const walk2 = (node, parent = {}) => {
         const invalidBlock = utils.isInvalidBrace(parent);
         const invalidNode = node.invalid === true && options.escapeInvalid === true;
-        const invalid2 = invalidBlock === true || invalidNode === true;
+        const invalid = invalidBlock === true || invalidNode === true;
         const prefix = options.escapeInvalid === true ? "\\" : "";
         let output = "";
         if (node.isOpen === true) {
@@ -19567,13 +19567,13 @@ var require_compile = __commonJS({
           return prefix + node.value;
         }
         if (node.type === "open") {
-          return invalid2 ? prefix + node.value : "(";
+          return invalid ? prefix + node.value : "(";
         }
         if (node.type === "close") {
-          return invalid2 ? prefix + node.value : ")";
+          return invalid ? prefix + node.value : ")";
         }
         if (node.type === "comma") {
-          return node.prev.type === "comma" ? "" : invalid2 ? node.value : "|";
+          return node.prev.type === "comma" ? "" : invalid ? node.value : "|";
         }
         if (node.value) {
           return node.value;
@@ -20793,11 +20793,11 @@ var require_parse2 = __commonJS({
       return value2.replace(/\\(.)/g, "$1");
     };
     var hasRepeatedCharPrefixOverlap = (branches) => {
-      const values2 = branches.map(normalizeSimpleBranch).filter(Boolean);
-      for (let i = 0; i < values2.length; i++) {
-        for (let j = i + 1; j < values2.length; j++) {
-          const a = values2[i];
-          const b = values2[j];
+      const values = branches.map(normalizeSimpleBranch).filter(Boolean);
+      for (let i = 0; i < values.length; i++) {
+        for (let j = i + 1; j < values.length; j++) {
+          const a = values[i];
+          const b = values[j];
           const char = a[0];
           if (!char || a !== char.repeat(a.length) || b !== char.repeat(b.length)) {
             continue;
@@ -22340,8 +22340,8 @@ var require_utils3 = __commonJS({
     exports2.pattern = pattern;
     var stream = require_stream2();
     exports2.stream = stream;
-    var string2 = require_string2();
-    exports2.string = string2;
+    var string = require_string2();
+    exports2.string = string;
   }
 });
 
@@ -23012,11 +23012,11 @@ var require_queue = __commonJS({
   "node_modules/fastq/queue.js"(exports2, module2) {
     "use strict";
     var reusify = require_reusify();
-    function fastqueue(context3, worker, _concurrency) {
-      if (typeof context3 === "function") {
+    function fastqueue(context2, worker, _concurrency) {
+      if (typeof context2 === "function") {
         _concurrency = worker;
-        worker = context3;
-        context3 = null;
+        worker = context2;
+        context2 = null;
       }
       if (!(_concurrency >= 1)) {
         throw new Error("fastqueue concurrency must be equal to or greater than 1");
@@ -23101,7 +23101,7 @@ var require_queue = __commonJS({
       }
       function push(value2, done) {
         var current2 = cache2.get();
-        current2.context = context3;
+        current2.context = context2;
         current2.release = release;
         current2.value = value2;
         current2.callback = done || noop;
@@ -23117,12 +23117,12 @@ var require_queue = __commonJS({
           }
         } else {
           _running++;
-          worker.call(context3, current2.value, current2.worked);
+          worker.call(context2, current2.value, current2.worked);
         }
       }
       function unshift(value2, done) {
         var current2 = cache2.get();
-        current2.context = context3;
+        current2.context = context2;
         current2.release = release;
         current2.value = value2;
         current2.callback = done || noop;
@@ -23138,7 +23138,7 @@ var require_queue = __commonJS({
           }
         } else {
           _running++;
-          worker.call(context3, current2.value, current2.worked);
+          worker.call(context2, current2.value, current2.worked);
         }
       }
       function release(holder) {
@@ -23153,7 +23153,7 @@ var require_queue = __commonJS({
             }
             queueHead = next.next;
             next.next = null;
-            worker.call(context3, next.value, next.worked);
+            worker.call(context2, next.value, next.worked);
             if (queueTail === null) {
               self.empty();
             }
@@ -23184,14 +23184,14 @@ var require_queue = __commonJS({
           var callback = current2.callback;
           var errorHandler2 = current2.errorHandler;
           var val = current2.value;
-          var context4 = current2.context;
+          var context3 = current2.context;
           current2.value = null;
           current2.callback = noop;
           current2.errorHandler = null;
           if (errorHandler2) {
             errorHandler2(new Error("abort"), val);
           }
-          callback.call(context4, new Error("abort"));
+          callback.call(context3, new Error("abort"));
           current2.release(current2);
           current2 = next;
         }
@@ -23224,18 +23224,18 @@ var require_queue = __commonJS({
         self.release(self);
       };
     }
-    function queueAsPromised(context3, worker, _concurrency) {
-      if (typeof context3 === "function") {
+    function queueAsPromised(context2, worker, _concurrency) {
+      if (typeof context2 === "function") {
         _concurrency = worker;
-        worker = context3;
-        context3 = null;
+        worker = context2;
+        context2 = null;
       }
       function asyncWrapper(arg, cb) {
         worker.call(this, arg).then(function(res) {
           cb(null, res);
         }, cb);
       }
-      var queue = fastqueue(context3, asyncWrapper, _concurrency);
+      var queue = fastqueue(context2, asyncWrapper, _concurrency);
       var pushCb = queue.push;
       var unshiftCb = queue.unshift;
       queue.push = push;
@@ -24647,10 +24647,10 @@ async function rgBinary() {
 function isEagainError(stderr) {
   return stderr.includes("os error 11") || stderr.includes("Resource temporarily unavailable");
 }
-async function runRipgrep(args, timeoutMs, context3, mode, window8) {
+async function runRipgrep(args, timeoutMs, context2, mode, window8) {
   const newest = mode === "files_with_matches" && window8 ? window8 : void 0;
   const maxRecords = !newest && window8 ? Math.min(window8, MAX_GREP_BYTES) : void 0;
-  const run2 = (singleThread) => spawnRipgrep(args, timeoutMs, context3, singleThread, maxRecords, newest);
+  const run2 = (singleThread) => spawnRipgrep(args, timeoutMs, context2, singleThread, maxRecords, newest);
   const result = await run2(false);
   return result.code !== null && result.code > 1 && isEagainError(result.stderr) ? run2(true) : result;
 }
@@ -25190,10 +25190,10 @@ function rankLiteral(regex, newest, expired) {
     scratch ??= Buffer.allocUnsafe(SLICE_BYTES + 1);
     const { bytes, mtime } = readWithinBudget(file, remaining, scratch);
     if (!bytes.subarray(0, 8192).includes(0)) {
-      const at2 = needle ? bytes.indexOf(needle) : 0;
-      if (at2 >= 0) {
+      const at = needle ? bytes.indexOf(needle) : 0;
+      if (at >= 0) {
         regex.lastIndex = 0;
-        const text4 = needle ? bytes.toString("utf8", at2, at2 + needle.length) : bytes.toString("utf8");
+        const text4 = needle ? bytes.toString("utf8", at, at + needle.length) : bytes.toString("utf8");
         if (regex.test(text4) && !expired()) newest.add(file, mtime);
       }
     }
@@ -25352,9 +25352,9 @@ async function* scanBatches(file, size, literal, signal, turn) {
     if (total > MAX_READ_BYTES) throw new Error("File grew past the fallback read limit");
     if (needle) {
       const block = buffer.subarray(0, length);
-      const at2 = block.indexOf(needle);
-      if (at2 !== -1) {
-        yield [block.toString("utf8", at2, at2 + needle.length)];
+      const at = block.indexOf(needle);
+      if (at !== -1) {
+        yield [block.toString("utf8", at, at + needle.length)];
         return;
       }
       carry = Math.min(needle.length - 1, length);
@@ -25623,13 +25623,13 @@ function paginationNotice(available2, offset, headLimit) {
 
 [Showing results with pagination = limit: ${headLimit}${offset > 0 ? `, offset: ${offset}` : ""}]`;
 }
-async function grepSearch(input, context3) {
-  const signal = context3?.signal;
+async function grepSearch(input, context2) {
+  const signal = context2?.signal;
   signal?.throwIfAborted();
-  const options = grepOptions(input, context3?.cwd);
+  const options = grepOptions(input, context2?.cwd);
   if (typeof options === "string") return errorResult(options);
-  options.onProgress = context3?.onProgress;
-  const denied = userReadDenyFilter(context3?.cwd);
+  options.onProgress = context2?.onProgress;
+  const denied = userReadDenyFilter(context2?.cwd);
   if (denied) options.deniedLine = deniedLineFilter(options, denied);
   try {
     const local = localGrep({
@@ -25650,7 +25650,7 @@ async function grepSearch(input, context3) {
   const args = ripgrepArgs(options);
   try {
     const window8 = options.deniedLine ? 0 : pageWindow(options);
-    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window8);
+    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context2, options.outputMode, window8);
     return await ripgrepResult(res, options, signal);
   } catch {
     signal?.throwIfAborted();
@@ -25725,8 +25725,8 @@ function deniedLineFilter(o, denied) {
   const fold = process.platform === "win32";
   const norm = (p) => fold ? p.replaceAll("\\", "/").toLowerCase() : p;
   const root = `${norm(o.searchPath).replace(/\/+$/, "")}/`;
-  const context3 = o.outputMode === "content" && Boolean(o.contextLines || o.afterContext || o.beforeContext);
-  const separator = context3 ? /[:-]/g : /:/g;
+  const context2 = o.outputMode === "content" && Boolean(o.contextLines || o.afterContext || o.beforeContext);
+  const separator = context2 ? /[:-]/g : /:/g;
   const files2 = /* @__PURE__ */ new Map();
   const isFile2 = (p) => {
     let known = files2.get(p);
@@ -25744,7 +25744,7 @@ function deniedLineFilter(o, denied) {
   const followsPath = (rest) => {
     if (o.outputMode === "count") return /^:\d+$/.test(rest);
     if (!o.showLineNumbers) return true;
-    return context3 ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest);
+    return context2 ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest);
   };
   return (line) => {
     if (!norm(line).startsWith(root)) return false;
@@ -25818,16 +25818,16 @@ function readStat(file) {
   queuedStats.set(file, stat2);
   return stat2;
 }
-async function readFile3(input, context3) {
+async function readFile3(input, context2) {
   const problem = pathError(input.file_path, "file_path");
   if (problem) return errorResult(problem);
-  const filePath = resolveToolPath(input.file_path, context3?.cwd);
-  const invalid2 = rangeError(input, READ_LINES);
-  if (invalid2) return errorResult(invalid2);
+  const filePath = resolveToolPath(input.file_path, context2?.cwd);
+  const invalid = rangeError(input, READ_LINES);
+  if (invalid) return errorResult(invalid);
   if (input.byte_offset !== void 0 || input.byte_limit !== void 0)
     return errorResult("byte_offset and byte_limit require a bridge-media:// attachment");
   if (isBlockedDevicePath(filePath)) return errorResult(`Refusing to read blocking device path: ${filePath}`);
-  return withFileAccess(filePath, "read", context3?.signal, async () => {
+  return withFileAccess(filePath, "read", context2?.signal, async () => {
     const ext = import_node_path40.default.extname(filePath).toLowerCase();
     if (ext === ".pdf") {
       return errorResult(
@@ -25835,7 +25835,7 @@ async function readFile3(input, context3) {
       );
     }
     if (ext === ".ipynb") {
-      return notebookRead({ file_path: filePath }, context3?.signal);
+      return notebookRead({ file_path: filePath }, context2?.signal);
     }
     const stat2 = await readStat(filePath);
     if (!stat2.isFile()) return errorResult(`Not a file: ${filePath}`);
@@ -25846,7 +25846,7 @@ async function readFile3(input, context3) {
         "File too large (" + formatKb(stat2.size) + "). " + (image ? "Image exceeds the " + formatKb(MAX_READ_BYTES) + " limit." : "Use a positive limit and offset within the first " + formatKb(MAX_READ_BYTES) + ", or use Bash with head/tail/sed.")
       );
     }
-    if (image) return readImage(filePath, ext, stat2, context3);
+    if (image) return readImage(filePath, ext, stat2, context2);
     const ranged = input.offset !== void 0 || input.limit !== void 0;
     if (!ranged && stat2.size > READ_TEXT_BYTES) {
       return errorResult(
@@ -25859,17 +25859,17 @@ async function readFile3(input, context3) {
     const limit = explicitLimit ?? READ_LINE_LIMIT;
     const showTotal = input.limit === void 0;
     if (ranged && stat2.size > MAX_CACHEABLE_FILE_BYTES) {
-      context3?.signal?.throwIfAborted();
+      context2?.signal?.throwIfAborted();
       const tail3 = !showTotal && streamTail(filePath, stat2);
       if (tail3 && offset >= tail3.line) {
         const cached3 = lineWindow(tail3.text, offset - tail3.line, limit);
         if (cached3.more) return formatRead(cached3, offset, false);
       }
-      const view = await readLineWindow(filePath, offset, limit, showTotal, context3?.signal, stat2);
+      const view = await readLineWindow(filePath, offset, limit, showTotal, context2?.signal, stat2);
       return view ? formatRead(view, offset, showTotal) : binaryReadError(filePath);
     }
     const file = await readTextCached(filePath, stat2);
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     const hit = file.range;
     if (hit && hit.offset === offset && hit.limit === limit && hit.showTotal === showTotal) return textResult(hit.text);
     if (file.binary) return binaryReadError(filePath);
@@ -25896,22 +25896,22 @@ function fsError(err, filePath) {
   if (code === "EBUSY") return errorResult(`File is locked by another process: ${filePath}`);
   return errorResult(err instanceof Error ? err.message : String(err));
 }
-async function writeFile(input, context3) {
+async function writeFile(input, context2) {
   const content = input.content;
   const problem = pathError(input.file_path, "file_path");
   if (problem) return errorResult(problem);
-  const filePath = resolveToolPath(input.file_path, context3?.cwd);
+  const filePath = resolveToolPath(input.file_path, context2?.cwd);
   if (typeof content !== "string") return errorResult("content is required");
   if (invalidUnicode(content)) return errorResult("Invalid Unicode in Write content.");
-  return withFileAccess(filePath, "write", context3?.signal, async () => {
-    const size = await writeContents(filePath, content, context3?.signal);
+  return withFileAccess(filePath, "write", context2?.signal, async () => {
+    const size = await writeContents(filePath, content, context2?.signal);
     return textResult("Successfully wrote " + size + " bytes to " + filePath);
   }).catch((err) => fsError(err, filePath));
 }
-async function editFile(input, context3) {
+async function editFile(input, context2) {
   const problem = pathError(input.file_path, "file_path");
   if (problem) return errorResult(problem);
-  const filePath = resolveToolPath(input.file_path, context3?.cwd);
+  const filePath = resolveToolPath(input.file_path, context2?.cwd);
   const oldString = input.old_string;
   const newString = input.new_string;
   const replaceAll = input.replace_all === true;
@@ -25921,14 +25921,14 @@ async function editFile(input, context3) {
   if (oldString === newString) {
     return errorResult("No changes to make: old_string and new_string are exactly the same.");
   }
-  return withFileAccess(filePath, "write", context3?.signal, async () => {
+  return withFileAccess(filePath, "write", context2?.signal, async () => {
     let stat2;
     try {
       stat2 = await import_promises16.default.stat(filePath);
     } catch (err) {
       if (err?.code === "ENOENT" && oldString === "") {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
-        await createFile2(filePath, newString, context3?.signal);
+        await createFile2(filePath, newString, context2?.signal);
         return textResult(`The file ${filePath} has been created successfully.`);
       }
       throw err;
@@ -25938,18 +25938,18 @@ async function editFile(input, context3) {
         `File too large to edit (${Math.round(stat2.size / 1024 / 1024)} MB > ${MAX_READ_BYTES / 1024 / 1024} MB limit)`
       );
     }
-    return editExistingFile(filePath, stat2, oldString, newString, replaceAll, context3?.signal);
+    return editExistingFile(filePath, stat2, oldString, newString, replaceAll, context2?.signal);
   }).catch((err) => fsError(err, filePath));
 }
 function isFsRoot(p) {
   return /^([a-zA-Z]:[\\/]?|[\\/])$/.test(p.trim());
 }
-async function globSearch(input, context3) {
+async function globSearch(input, context2) {
   const pattern = input.pattern;
   if (typeof pattern !== "string" || !pattern) return errorResult("pattern is required and must be a non-empty string");
   const problem = pathError(input.path, "path");
   if (problem) return errorResult(problem);
-  const basePath = input.path ? resolveToolPath(input.path, context3?.cwd) : resolveWorkingDirectory(context3?.cwd);
+  const basePath = input.path ? resolveToolPath(input.path, context2?.cwd) : resolveWorkingDirectory(context2?.cwd);
   const query = globQuery(pattern, basePath);
   if (isFsRoot(query.base) && /^\/?\*+(?:\/\*+)*\/?$/.test(query.pattern.trim())) {
     return errorResult("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
@@ -25960,11 +25960,11 @@ async function globSearch(input, context3) {
     return fsError(err, query.base);
   }
   try {
-    const { files: listed, capped } = await listGlob(query, GLOB_LIST_LIMIT, context3?.signal, context3?.onProgress);
-    const denied = userReadDenyFilter(context3?.cwd);
+    const { files: listed, capped } = await listGlob(query, GLOB_LIST_LIMIT, context2?.signal, context2?.onProgress);
+    const denied = userReadDenyFilter(context2?.cwd);
     const files2 = denied ? listed.filter((file) => !denied(file)) : listed;
-    const sorted = await newestPaths(files2, GLOB_SHOWN, context3?.signal, context3?.onProgress);
-    const display = searchPathDisplay(input.relative_paths === true ? context3?.cwd : void 0);
+    const sorted = await newestPaths(files2, GLOB_SHOWN, context2?.signal, context2?.onProgress);
+    const display = searchPathDisplay(input.relative_paths === true ? context2?.cwd : void 0);
     const shown = sorted.map((p) => display(import_node_path40.default.normalize(p)));
     const suffix = capped ? "\n[Listing incomplete. Only the newest visible files from the scanned portion are shown. Narrow the pattern or path.]" : files2.length > GLOB_SHOWN ? `
 (Showing the ${GLOB_SHOWN} most recently modified of ${files2.length} matching files. Use a more specific pattern or path for the rest.)` : "";
@@ -28345,11 +28345,11 @@ var require_select = __commonJS({
         };
       },
       ":scope": function(el, con) {
-        var context3 = con || el.ownerDocument;
-        if (context3.nodeType === 9) {
-          return el === context3.documentElement;
+        var context2 = con || el.ownerDocument;
+        if (context2.nodeType === 9) {
+          return el === context2.documentElement;
         }
-        return el === context3;
+        return el === context2;
       },
       ":any-link": function(el) {
         return typeof el.href === "string";
@@ -28728,26 +28728,26 @@ var require_select = __commonJS({
       }
       return results;
     };
-    module2.exports = exports2 = function(sel, context3) {
+    module2.exports = exports2 = function(sel, context2) {
       var id, r;
-      if (context3.nodeType !== 11 && sel.indexOf(" ") === -1) {
-        if (sel[0] === "#" && context3.rooted && /^#[A-Z_][-A-Z0-9_]*$/i.test(sel)) {
-          if (context3.doc._hasMultipleElementsWithId) {
+      if (context2.nodeType !== 11 && sel.indexOf(" ") === -1) {
+        if (sel[0] === "#" && context2.rooted && /^#[A-Z_][-A-Z0-9_]*$/i.test(sel)) {
+          if (context2.doc._hasMultipleElementsWithId) {
             id = sel.substring(1);
-            if (!context3.doc._hasMultipleElementsWithId(id)) {
-              r = context3.doc.getElementById(id);
+            if (!context2.doc._hasMultipleElementsWithId(id)) {
+              r = context2.doc.getElementById(id);
               return r ? [r] : [];
             }
           }
         }
         if (sel[0] === "." && /^\.\w+$/.test(sel)) {
-          return context3.getElementsByClassName(sel.substring(1));
+          return context2.getElementsByClassName(sel.substring(1));
         }
         if (/^\w+$/.test(sel)) {
-          return context3.getElementsByTagName(sel);
+          return context2.getElementsByTagName(sel);
         }
       }
-      return find(sel, context3);
+      return find(sel, context2);
     };
     exports2.selectors = selectors;
     exports2.operators = operators;
@@ -29009,9 +29009,9 @@ var require_Element = __commonJS({
       },
       textContent: {
         get: function() {
-          var strings2 = [];
-          recursiveGetText(this, strings2);
-          return strings2.join("");
+          var strings = [];
+          recursiveGetText(this, strings);
+          return strings.join("");
         },
         set: function(newtext) {
           this.removeChildren();
@@ -29022,9 +29022,9 @@ var require_Element = __commonJS({
       },
       innerText: {
         get: function() {
-          var strings2 = [];
-          recursiveGetText(this, strings2);
-          return strings2.join("").replace(/[ \t\n\f\r]+/g, " ").trim();
+          var strings = [];
+          recursiveGetText(this, strings);
+          return strings.join("").replace(/[ \t\n\f\r]+/g, " ").trim();
         },
         set: function(newtext) {
           this.removeChildren();
@@ -29099,28 +29099,28 @@ var require_Element = __commonJS({
       insertAdjacentHTML: { value: function insertAdjacentHTML(position2, text4) {
         position2 = utils.toASCIILowerCase(String(position2));
         text4 = String(text4);
-        var context3;
+        var context2;
         switch (position2) {
           case "beforebegin":
           case "afterend":
-            context3 = this.parentNode;
-            if (context3 === null || context3.nodeType === Node.DOCUMENT_NODE) {
+            context2 = this.parentNode;
+            if (context2 === null || context2.nodeType === Node.DOCUMENT_NODE) {
               utils.NoModificationAllowedError();
             }
             break;
           case "afterbegin":
           case "beforeend":
-            context3 = this;
+            context2 = this;
             break;
           default:
             utils.SyntaxError();
         }
-        if (!(context3 instanceof Element) || context3.ownerDocument.isHTML && context3.localName === "html" && context3.namespaceURI === NAMESPACE.HTML) {
-          context3 = context3.ownerDocument.createElementNS(NAMESPACE.HTML, "body");
+        if (!(context2 instanceof Element) || context2.ownerDocument.isHTML && context2.localName === "html" && context2.namespaceURI === NAMESPACE.HTML) {
+          context2 = context2.ownerDocument.createElementNS(NAMESPACE.HTML, "body");
         }
         var parser = this.ownerDocument.implementation.mozHTMLParser(
           this.ownerDocument._address,
-          context3
+          context2
         );
         parser.parse(text4, true);
         this._insertAdjacent(position2, parser._asDocumentFragment());
@@ -30278,11 +30278,11 @@ var require_DocumentFragment = __commonJS({
         return nodes2.length ? nodes2[0] : null;
       } },
       querySelectorAll: { value: function(selector) {
-        var context3 = Object.create(this);
-        context3.isHTML = true;
-        context3.getElementsByTagName = Element.prototype.getElementsByTagName;
-        context3.nextElement = Object.getOwnPropertyDescriptor(Element.prototype, "firstElementChild").get;
-        var nodes2 = select(selector, context3);
+        var context2 = Object.create(this);
+        context2.isHTML = true;
+        context2.getElementsByTagName = Element.prototype.getElementsByTagName;
+        context2.nextElement = Object.getOwnPropertyDescriptor(Element.prototype, "firstElementChild").get;
+        var nodes2 = select(selector, context2);
         return nodes2.item ? nodes2 : new NodeList(nodes2);
       } },
       // Utility methods
@@ -42347,9 +42347,9 @@ var require_DOMImplementation = __commonJS({
       // HTML
     };
     DOMImplementation.prototype = {
-      hasFeature: function hasFeature(feature, version2) {
+      hasFeature: function hasFeature(feature, version) {
         var f = supportedFeatures[(feature || "").toLowerCase()];
-        return f && f[version2 || ""] || false;
+        return f && f[version || ""] || false;
       },
       createDocumentType: function createDocumentType(qualifiedName, publicId, systemId) {
         if (!xml.isValidQName(qualifiedName)) utils.InvalidCharacterError();
@@ -42676,16 +42676,16 @@ var require_turndown_cjs = __commonJS({
     function repeat(character, count) {
       return Array(count + 1).join(character);
     }
-    function trimLeadingNewlines(string2) {
-      return string2.replace(/^\n*/, "");
+    function trimLeadingNewlines(string) {
+      return string.replace(/^\n*/, "");
     }
-    function trimTrailingNewlines(string2) {
-      var indexEnd = string2.length;
-      while (indexEnd > 0 && string2[indexEnd - 1] === "\n") indexEnd--;
-      return string2.substring(0, indexEnd);
+    function trimTrailingNewlines(string) {
+      var indexEnd = string.length;
+      while (indexEnd > 0 && string[indexEnd - 1] === "\n") indexEnd--;
+      return string.substring(0, indexEnd);
     }
-    function trimNewlines(string2) {
-      return trimTrailingNewlines(trimLeadingNewlines(string2));
+    function trimNewlines(string) {
+      return trimTrailingNewlines(trimLeadingNewlines(string));
     }
     var blockElements = ["ADDRESS", "ARTICLE", "ASIDE", "AUDIO", "BLOCKQUOTE", "BODY", "CANVAS", "CENTER", "DD", "DIR", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "FRAMESET", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HGROUP", "HR", "HTML", "ISINDEX", "LI", "MAIN", "MENU", "NAV", "NOFRAMES", "NOSCRIPT", "OL", "OUTPUT", "P", "PRE", "SECTION", "TABLE", "TBODY", "TD", "TFOOT", "TH", "THEAD", "TR", "UL"];
     function isBlock(node) {
@@ -42714,10 +42714,10 @@ var require_turndown_cjs = __commonJS({
       });
     }
     var markdownEscapes = [[/\\/g, "\\\\"], [/\*/g, "\\*"], [/^-/g, "\\-"], [/^\+ /g, "\\+ "], [/^(=+)/g, "\\$1"], [/^(#{1,6}) /g, "\\$1 "], [/`/g, "\\`"], [/^~~~/g, "\\~~~"], [/\[/g, "\\["], [/\]/g, "\\]"], [/^>/g, "\\>"], [/_/g, "\\_"], [/^(\d+)\. /g, "$1\\. "]];
-    function escapeMarkdown(string2) {
+    function escapeMarkdown(string) {
       return markdownEscapes.reduce(function(accumulator, escape) {
         return accumulator.replace(escape[0], escape[1]);
-      }, string2);
+      }, string);
     }
     var rules = {};
     rules.paragraph = {
@@ -43054,8 +43054,8 @@ var require_turndown_cjs = __commonJS({
       };
       {
         var domino = require_lib();
-        Parser.prototype.parseFromString = function(string2) {
-          return domino.createDocument(string2);
+        Parser.prototype.parseFromString = function(string) {
+          return domino.createDocument(string);
         };
       }
       return Parser;
@@ -43120,8 +43120,8 @@ var require_turndown_cjs = __commonJS({
         trailing: edges.trailing
       };
     }
-    function edgeWhitespace(string2) {
-      var m = string2.match(/^(([ \t\r\n]*)(\s*))(?:(?=\S)[\s\S]*\S)?((\s*?)([ \t\r\n]*))$/);
+    function edgeWhitespace(string) {
+      var m = string.match(/^(([ \t\r\n]*)(\s*))(?:(?=\S)[\s\S]*\S)?((\s*?)([ \t\r\n]*))$/);
       return {
         leading: m[1],
         // whole string for whitespace-only strings
@@ -43258,8 +43258,8 @@ var require_turndown_cjs = __commonJS({
        * @returns A string with Markdown syntax escaped
        * @type String
        */
-      escape: function(string2) {
-        return escapeMarkdown(string2);
+      escape: function(string) {
+        return escapeMarkdown(string);
       }
     };
     function process2(parentNode) {
@@ -43592,7 +43592,7 @@ async function fetchGuarded(start, headers, signal) {
     }
   }
 }
-async function webFetch(input, context3) {
+async function webFetch(input, context2) {
   const url = input.url;
   if (typeof url !== "string" || !url) return errorResult("url is required");
   const prompt = input.prompt || "Extract the main content from this page";
@@ -43608,7 +43608,7 @@ async function webFetch(input, context3) {
       parsedUrl.protocol = "https:";
     }
     const timeout = AbortSignal.timeout(3e4);
-    const signal = context3?.signal ? AbortSignal.any([context3.signal, timeout]) : timeout;
+    const signal = context2?.signal ? AbortSignal.any([context2.signal, timeout]) : timeout;
     const fetched = await fetchGuarded(parsedUrl, {
       "User-Agent": "Mozilla/5.0 (compatible; OpenClaudeBridge/1.0)",
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -43653,7 +43653,7 @@ Prompt: ${prompt}
 ${content}`
     );
   } catch (err) {
-    if (context3?.signal?.aborted) return errorResult("Interrupted by user");
+    if (context2?.signal?.aborted) return errorResult("Interrupted by user");
     const transport = transportFailure2(err);
     if (transport) return errorResult(`Failed to fetch ${url}: ${transport}`);
     const msg = err instanceof Error ? err.message : String(err);
@@ -43709,7 +43709,7 @@ async function worktreesDirectory(root, create) {
   await checkDirectory(dir, create);
   return dir;
 }
-async function exitWorktree(input, context3) {
+async function exitWorktree(input, context2) {
   if (typeof input.path !== "string" || !import_node_path41.default.isAbsolute(input.path) || input.path.split(/[\\/]/).includes("..")) {
     return errorResult("An absolute worktree path is required");
   }
@@ -43717,11 +43717,11 @@ async function exitWorktree(input, context3) {
   const target = import_node_path41.default.resolve(input.path);
   if (!validName.test(import_node_path41.default.basename(target))) return errorResult("Invalid worktree name");
   try {
-    const root = await getGitRoot(context3?.cwd);
+    const root = await getGitRoot(context2?.cwd);
     const dir = await worktreesDirectory(root, false);
     if (import_node_path41.default.relative(dir, import_node_path41.default.dirname(target)) !== "") return errorResult("Expected a worktree under .claude/worktrees");
     await checkDirectory(target);
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     const expected = "worktree/" + import_node_path41.default.basename(target);
     const wrongBranch = "Worktree is not on the branch created by EnterWorktree";
     if (input.force === true) {
@@ -43744,20 +43744,20 @@ async function exitWorktree(input, context3) {
         return errorResult("Worktree contains local changes or untracked or ignored files. Save them before removal.");
       }
     }
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     await runGitLocal(["worktree", "remove", ...input.force ? ["--force"] : [], "--", target], root);
     return textResult("Removed worktree: " + target);
   } catch (err) {
     return errorResult("Failed to remove worktree: " + (err instanceof Error ? err.message : String(err)));
   }
 }
-async function enterWorktree(input, context3) {
+async function enterWorktree(input, context2) {
   const name = input.name === void 0 ? `worktree-${import_node_crypto11.default.randomBytes(4).toString("hex")}` : input.name;
   if (typeof name !== "string" || !validName.test(name)) {
     return errorResult("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
   try {
-    const gitRoot = await getGitRoot(context3?.cwd);
+    const gitRoot = await getGitRoot(context2?.cwd);
     const worktreesDir = await worktreesDirectory(gitRoot, true);
     const worktreePath = import_node_path41.default.join(worktreesDir, name);
     try {
@@ -43767,7 +43767,7 @@ async function enterWorktree(input, context3) {
       if (err.code !== "ENOENT") throw err;
     }
     const branchName = "worktree/" + name;
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     await runGitLocal(["worktree", "add", "-b", branchName, "--", worktreePath, "HEAD"], gitRoot);
     await checkDirectory(worktreePath);
     return textResult(
@@ -43850,8 +43850,8 @@ function cancelTabQuestions(tabId) {
     if (pending5.tabId === tabId) pending5.settle(null);
   }
 }
-function sourceTab(context3) {
-  return context3 ? context3.tabId : activeTab?.();
+function sourceTab(context2) {
+  return context2 ? context2.tabId : activeTab?.();
 }
 function askInTab(tabId, card, signal) {
   if (signal?.aborted) return Promise.resolve(null);
@@ -43914,11 +43914,11 @@ function normalizeQuestions(input) {
   }
   return questions;
 }
-async function askUserQuestion(input, context3) {
-  if (context3?.signal?.aborted) return errorResult(STOPPED);
+async function askUserQuestion(input, context2) {
+  if (context2?.signal?.aborted) return errorResult(STOPPED);
   const questionsList = normalizeQuestions(input);
   if (!questionsList) return errorResult("AskUserQuestion requires questions with non-empty question text and valid option labels.");
-  const targetTabId = sourceTab(context3);
+  const targetTabId = sourceTab(context2);
   if (!mainWindow2 || mainWindow2.isDestroyed() || !targetTabId) {
     const flattened = questionsList.map(
       (q) => `${q.header ? q.header + "\n" : ""}${q.question}${q.options ? "\n" + q.options.join(", ") : ""}`
@@ -43932,24 +43932,24 @@ async function askUserQuestion(input, context3) {
     question: first.header ? first.header + "\n\n" + first.question : first.question,
     options: first.options,
     questions: questionsList
-  }, context3?.signal);
+  }, context2?.signal);
   if (answer === null) return errorResult(STOPPED);
   if (!answer) return textResult("The user dismissed the question without answering.");
   return textResult(`The user answered: ${answer}`);
 }
-async function enterPlanMode(_input, context3) {
-  if (context3?.signal?.aborted) return errorResult(STOPPED);
-  const tabId = sourceTab(context3);
+async function enterPlanMode(_input, context2) {
+  if (context2?.signal?.aborted) return errorResult(STOPPED);
+  const tabId = sourceTab(context2);
   if (!tabId) return errorResult("Plan mode is not available: this call is not tied to a chat.");
   if (!enterPlan?.(tabId)) return errorResult("Plan mode could not be entered for this chat.");
   return textResult("Entered plan mode. Changes will be planned but not executed until approved.");
 }
-async function exitPlanMode(input, context3) {
-  if (context3?.signal?.aborted) return errorResult(STOPPED);
+async function exitPlanMode(input, context2) {
+  if (context2?.signal?.aborted) return errorResult(STOPPED);
   const owner2 = mainWindow2;
   const plan = input.plan;
   if (!nonEmpty(plan)) return errorResult("A nonempty plan is required.");
-  const targetTabId = sourceTab(context3);
+  const targetTabId = sourceTab(context2);
   if (!owner2 || owner2.isDestroyed() || !targetTabId) {
     return textResult(`Plan submitted:
 ${plan.slice(0, 500)}
@@ -43966,8 +43966,8 @@ ${plan.slice(0, 500)}
     options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
-  }, context3?.signal);
-  if (answer === null || context3?.signal?.aborted || owner2 !== mainWindow2 || owner2.isDestroyed()) return errorResult(STOPPED);
+  }, context2?.signal);
+  if (answer === null || context2?.signal?.aborted || owner2 !== mainWindow2 || owner2.isDestroyed()) return errorResult(STOPPED);
   if (answer === PLAN_APPROVED) {
     if (!approve?.()) return errorResult("The current chat or plan changed. Request approval again.");
     return textResult("The user approved the plan. Check the current permission mode before execution.");
@@ -43991,32 +43991,32 @@ var init_ui_tools = __esm({
 });
 
 // src/main/mcp/tools/notifications.ts
-async function pushNotification(input, context3) {
+async function pushNotification(input, context2) {
   const message = typeof input.message === "string" ? input.message : "";
   if (!message) {
     return errorResult("message is required");
   }
-  if (!context3?.tabId) {
+  if (!context2?.tabId) {
     return errorResult("no active tab to attach the notification to");
   }
   const title = typeof input.title === "string" && input.title ? input.title : "Claude";
   const sent = spawnToast({
     kind: "finished",
-    tabId: context3.tabId,
+    tabId: context2.tabId,
     title,
     message,
     sticky: false
   });
   return textResult(sent ? "Notification sent." : "Notification skipped: background notifications are disabled.");
 }
-async function todoWrite(input, context3) {
+async function todoWrite(input, context2) {
   if (!Array.isArray(input.todos)) return errorResult("todos must be an array");
-  if (!context3?.todos) return errorResult("No active session for todos");
+  if (!context2?.todos) return errorResult("No active session for todos");
   const items = parseTodos(input.todos);
   if (typeof items === "string") return errorResult(items);
-  if (context3.checkTaskChanges) {
-    const before = context3.todos.json;
-    const revision3 = context3.todos.revision;
+  if (context2.checkTaskChanges) {
+    const before = context2.todos.json;
+    const revision3 = context2.todos.revision;
     let previous;
     try {
       previous = parseTodos(before === void 0 ? [] : JSON.parse(before));
@@ -44033,20 +44033,20 @@ async function todoWrite(input, context3) {
       else if (status === "completed" && known.get(taskId) !== "completed") completed.push(taskId);
     }
     if (created.length || completed.length) {
-      const reason = await context3.checkTaskChanges(completed, created);
+      const reason = await context2.checkTaskChanges(completed, created);
       if (reason) return errorResult(reason);
-      if (context3.signal?.aborted || context3.todos.revision !== revision3 || context3.todos.json !== before)
+      if (context2.signal?.aborted || context2.todos.revision !== revision3 || context2.todos.json !== before)
         return errorResult("TodoList changed during task check");
     }
   }
   const summary = items.map((item, i) => `${i + 1}. [${item.status}] ${item.content}`).join("\n");
-  context3.todos.json = serializeTodos(items);
+  context2.todos.json = serializeTodos(items);
   return textResult(`Todo list updated (${items.length} item${items.length === 1 ? "" : "s"}):
 ${summary}`);
 }
-async function todoList(_input, context3) {
-  if (!context3?.todos) return errorResult("No active session for todos");
-  return textResult(context3.todos.json ?? "No todos.");
+async function todoList(_input, context2) {
+  if (!context2?.todos) return errorResult("No active session for todos");
+  return textResult(context2.todos.json ?? "No todos.");
 }
 var init_notifications = __esm({
   "src/main/mcp/tools/notifications.ts"() {
@@ -44192,20 +44192,20 @@ function contained(root, target) {
   const rel = import_node_path42.default.relative(root, target);
   return !import_node_path42.default.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + import_node_path42.default.sep);
 }
-async function skillFiles(root, refs, recursive, metadata, budget, context3) {
-  context3?.signal?.throwIfAborted();
+async function skillFiles(root, refs, recursive, metadata, budget, context2) {
+  context2?.signal?.throwIfAborted();
   const realRoot2 = await import_promises22.default.realpath(root).catch(() => null);
   if (!realRoot2) return [];
   const files2 = /* @__PURE__ */ new Set();
   const visited = /* @__PURE__ */ new Set();
   function takeEntry() {
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     if (budget.remaining <= 1) {
       budget.remaining = 0;
       budget.incomplete = true;
       return false;
     }
-    if (budget.remaining % 256 === 0) context3?.onProgress?.();
+    if (budget.remaining % 256 === 0) context2?.onProgress?.();
     budget.remaining--;
     return true;
   }
@@ -44215,12 +44215,12 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
       budget.incomplete = true;
       return;
     }
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     visited.add(location);
     let revision3;
     if (!recursive && depth === 1) {
       const stat2 = await metadata.stat(location, true).catch(() => null);
-      context3?.signal?.throwIfAborted();
+      context2?.signal?.throwIfAborted();
       if (!stat2?.isDirectory()) return;
       revision3 = [stat2.dev, stat2.ino, stat2.size, stat2.ctimeNs, stat2.mtimeNs].join(":");
       if (metadata.hasSingleSkill(location, revision3)) {
@@ -44256,7 +44256,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
     if (leaves.length) await flush();
   }
   for (const ref2 of refs) {
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     if (--budget.remaining <= 0) {
       budget.incomplete = true;
       break;
@@ -44302,12 +44302,12 @@ function parseSummary(file, cached3) {
   const description = typeof meta.description === "string" ? meta.description : name;
   return { name, description: description.slice(0, 600) };
 }
-async function listWorkspaceSkills(input, context3) {
+async function listWorkspaceSkills(input, context2) {
   if (Object.keys(input).length) throw new Error("ListWorkspaceSkills takes no arguments");
-  const signal = context3?.signal;
+  const signal = context2?.signal;
   signal?.throwIfAborted();
-  if (context3?.serverSkillCatalog) return { content: [] };
-  const cwd = context3?.cwd;
+  if (context2?.serverSkillCatalog) return { content: [] };
+  const cwd = context2?.cwd;
   const skills = /* @__PURE__ */ new Map();
   const claimedDirectories = /* @__PURE__ */ new Set();
   const claimedNames = /* @__PURE__ */ new Set();
@@ -44315,7 +44315,7 @@ async function listWorkspaceSkills(input, context3) {
   async function add(root, refs, source, recursive) {
     const namespace = source.startsWith("plugin:") ? source + "/" : "";
     const metadata = new SkillMetadata();
-    const files2 = await skillFiles(root, refs, recursive, metadata, budget, context3);
+    const files2 = await skillFiles(root, refs, recursive, metadata, budget, context2);
     const width = 16;
     for (let i = 0; i < files2.length; i += width) {
       await metadata.beginBatch();
@@ -44372,14 +44372,14 @@ var init_workspace_skills = __esm({
 });
 
 // src/main/mcp/tools/search-tools.ts
-async function toolSearch(input, context3) {
+async function toolSearch(input, context2) {
   const { query: raw = "", max_results: limit = 5 } = input;
   if (typeof raw !== "string") return errorResult("query must be a string");
   if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1) {
     return errorResult("max_results must be a positive integer");
   }
   const query = raw.trim().toLowerCase();
-  const available2 = context3?.availableTools;
+  const available2 = context2?.availableTools;
   const tools = getRegisteredTools().filter((name) => !available2 || available2.includes(name));
   if (!query) return textResult(`Available tools (${tools.length}):
 ${tools.join(", ")}`);
@@ -44478,8 +44478,8 @@ var init_plugin_lsp_documents = __esm({
         const previous = this.docs.get(uri);
         if (previous) this.docs.delete(uri);
         if (!previous) {
-          const version2 = ++this.version;
-          this.docs.set(uri, { key: key2, length, version: version2 });
+          const version = ++this.version;
+          this.docs.set(uri, { key: key2, length, version });
           for (const [oldest] of this.docs) {
             if (this.docs.size <= this.cap) break;
             this.docs.delete(oldest);
@@ -44487,12 +44487,12 @@ var init_plugin_lsp_documents = __esm({
             this.settle(oldest, false);
             out.push({ method: "textDocument/didClose", params: { textDocument: { uri: oldest } } });
           }
-          out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version: version2, text: content } } });
+          out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version, text: content } } });
         } else if (previous.length !== length || previous.key !== key2) {
-          const version2 = ++this.version;
-          this.docs.set(uri, { key: key2, length, version: version2 });
+          const version = ++this.version;
+          this.docs.set(uri, { key: key2, length, version });
           this.published.delete(uri);
-          out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version: version2 }, contentChanges: [{ text: content }] } });
+          out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version }, contentChanges: [{ text: content }] } });
         } else {
           this.docs.set(uri, previous);
         }
@@ -44500,9 +44500,9 @@ var init_plugin_lsp_documents = __esm({
       }
       // Servers may omit the version. A versioned report belongs only to its
       // matching snapshot, even if the latest analysis has already completed.
-      setDiagnostics(uri, diagnostics, version2) {
+      setDiagnostics(uri, diagnostics, version) {
         const doc = this.docs.get(uri);
-        if (!doc || version2 !== void 0 && version2 !== doc.version) return;
+        if (!doc || version !== void 0 && version !== doc.version) return;
         this.published.set(uri, diagnostics);
         this.settle(uri, true);
       }
@@ -45215,7 +45215,7 @@ function positionOf({ line = 0, character = 0 }) {
   if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 0 || typeof character !== "number" || !Number.isSafeInteger(character) || character < 0) return null;
   return { line, character };
 }
-async function lspDiagnostics(input, context3) {
+async function lspDiagnostics(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   let nativeCount = 0;
@@ -45226,15 +45226,15 @@ async function lspDiagnostics(input, context3) {
       return rows;
     },
     async (signal) => {
-      const rows = await pluginLspManager.getDiagnostics(file, context3?.tabId, signal);
+      const rows = await pluginLspManager.getDiagnostics(file, context2?.tabId, signal);
       if (rows.some((row) => !row || typeof row !== "object")) throw new Error("Invalid plugin diagnostic");
       return rows;
     }
-  ], context3?.signal, true);
+  ], context2?.signal, true);
   if (!combined.length && errors.length) return errorResult(errors.join("\n"));
   if (combined.length === 0) return textResult(`No diagnostics for ${file}.`);
   const sev = ["Error", "Warning", "Info", "Hint"];
-  return rowsResult(combined, context3, (d, index) => {
+  return rowsResult(combined, context2, (d, index) => {
     const line = (d.range?.start?.line ?? 0) + 1;
     const col = (d.range?.start?.character ?? 0) + 1;
     const severity = d.severity;
@@ -45263,11 +45263,11 @@ async function queryProviders(providers, signal, collect = false) {
         timer = setTimeout(() => interrupt(new Error("LSP provider timed out after 15 seconds")), LSP_TIMEOUT_MS);
       });
       signal?.addEventListener("abort", cancel, { once: true });
-      const values2 = await Promise.race([interrupted, provider(controller.signal)]);
+      const values = await Promise.race([interrupted, provider(controller.signal)]);
       signal?.throwIfAborted();
-      if (values2?.length) {
-        if (!collect) return { values: values2, errors: [] };
-        combined = combined.length ? combined.concat(values2) : values2;
+      if (values?.length) {
+        if (!collect) return { values, errors: [] };
+        combined = combined.length ? combined.concat(values) : values;
       }
     } catch (error) {
       if (signal?.aborted) return { values: [], errors: [String(signal.reason ?? "LSP request cancelled")] };
@@ -45279,20 +45279,20 @@ async function queryProviders(providers, signal, collect = false) {
   }
   return { values: combined, errors };
 }
-function rowsResult(values2, context3, format, errors = []) {
+function rowsResult(values, context2, format, errors = []) {
   const lines = [];
-  let remaining = (context3?.resultByteLimit ?? Infinity) - 1024;
+  let remaining = (context2?.resultByteLimit ?? Infinity) - 1024;
   let failure3 = errors.length ? "\n\nDiagnostics incomplete:\n" + errors.join("\n") : "";
   if (failure3) {
     const size = failure3.length > remaining ? Infinity : Buffer.byteLength(JSON.stringify(failure3));
     if (size > remaining) failure3 = "\n\nDiagnostics incomplete. Provider error exceeds the response limit.";
     else remaining -= size;
   }
-  for (const value2 of values2) {
+  for (const value2 of values) {
     const line = format(value2, lines.length);
     if (remaining !== Infinity) remaining -= line.length > remaining ? Infinity : Buffer.byteLength(JSON.stringify(line));
     if (remaining < 0) {
-      lines.push("[Response limit reached. Showing " + lines.length + " of " + values2.length + " rows.]");
+      lines.push("[Response limit reached. Showing " + lines.length + " of " + values.length + " rows.]");
       return errorResult(lines.join("\n") + failure3);
     }
     lines.push(line);
@@ -45300,19 +45300,19 @@ function rowsResult(values2, context3, format, errors = []) {
   const text4 = lines.join("\n");
   return failure3 ? errorResult(text4 + failure3) : textResult(text4);
 }
-function queryResult({ values: values2, errors }, empty4, format) {
-  if (values2.length) return format(values2);
+function queryResult({ values, errors }, empty4, format) {
+  if (values.length) return format(values);
   return errors.length ? errorResult(errors.join("\n")) : textResult(empty4);
 }
 function hoverText(contents) {
-  const values2 = Array.isArray(contents) ? contents : [contents];
-  return values2.map((value2) => {
+  const values = Array.isArray(contents) ? contents : [contents];
+  return values.map((value2) => {
     if (typeof value2 === "string") return value2;
     if (value2 && typeof value2.value === "string") return value2.value;
     return "";
   }).filter(Boolean).join("\n");
 }
-async function lspHover(input, context3) {
+async function lspHover(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   const position2 = positionOf(input);
@@ -45321,15 +45321,15 @@ async function lspHover(input, context3) {
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
   const result = await queryProviders([
-    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position2 }, context3?.tabId, signal)).map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
+    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position2 }, context2?.tabId, signal)).map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
     async (signal) => (await vscode3.commands.executeCommand("vscode.executeHoverProvider", uri, pos, signal) ?? []).map((result2) => hoverText(result2.contents)).filter((value2) => value2.trim())
-  ], context3?.signal);
+  ], context2?.signal);
   return queryResult(
     result,
     `No hover information found for ${file}.`,
-    (values2) => textResult(`Hover at ${file}:${line + 1}:${character + 1}
+    (values) => textResult(`Hover at ${file}:${line + 1}:${character + 1}
 
-${values2.join("\n\n")}`)
+${values.join("\n\n")}`)
   );
 }
 async function locations(command, file, line, character, signal) {
@@ -45356,19 +45356,19 @@ function pluginLocations(results) {
   const items = results.length === 1 && Array.isArray(results[0]) ? results[0] : results.flat();
   return items.every(isLocation) ? items : items.filter(isLocation);
 }
-async function lspDefinition(input, context3) {
+async function lspDefinition(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   const position2 = positionOf(input);
   if (!position2) return errorResult(INVALID_POSITION);
   const { line, character } = position2;
   const result = await queryProviders([
-    async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position2 }, context3?.tabId, signal)),
+    async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position2 }, context2?.tabId, signal)),
     (signal) => locations("vscode.executeDefinitionProvider", file, line, character, signal)
-  ], context3?.signal);
-  return queryResult(result, `No definitions found for ${file}.`, (values2) => rowsResult(values2, context3, formatLocation));
+  ], context2?.signal);
+  return queryResult(result, `No definitions found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
 }
-async function lspReferences(input, context3) {
+async function lspReferences(input, context2) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   const position2 = positionOf(input);
@@ -45378,10 +45378,10 @@ async function lspReferences(input, context3) {
     async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/references", {
       position: position2,
       context: { includeDeclaration: true }
-    }, context3?.tabId, signal)),
+    }, context2?.tabId, signal)),
     (signal) => locations("vscode.executeReferenceProvider", file, line, character, signal)
-  ], context3?.signal);
-  return queryResult(result, `No references found for ${file}.`, (values2) => rowsResult(values2, context3, formatLocation));
+  ], context2?.signal);
+  return queryResult(result, `No references found for ${file}.`, (values) => rowsResult(values, context2, formatLocation));
 }
 var import_path6, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
@@ -45516,33 +45516,33 @@ __export(executor_exports, {
 function setExternalMcpManager(manager) {
   externalManager = manager;
 }
-async function executeTool(toolName, input, context3) {
+async function executeTool(toolName, input, context2) {
   try {
-    context3?.signal?.throwIfAborted();
+    context2?.signal?.throwIfAborted();
     if (toolName === "__bridge_mcp_resource_read") {
       if (!externalManager || typeof input.uri !== "string")
         throw new Error("External MCP resource bridge is unavailable");
       const templateServerId = typeof input.serverId === "string" ? input.serverId : void 0;
-      return await externalManager.readCatalogResource(input.uri, templateServerId, context3?.signal);
+      return await externalManager.readCatalogResource(input.uri, templateServerId, context2?.signal);
     }
     if (toolName === "__bridge_mcp_prompt_get") {
       if (!externalManager || typeof input.name !== "string") throw new Error("External MCP prompt bridge is unavailable");
       return await externalManager.getCatalogPrompt(
         input.name,
         input.arguments,
-        context3?.signal
+        context2?.signal
       );
     }
     const handler2 = toolRegistry.get(toolName);
     if (handler2) {
-      const unavailable = unavailableClientTool(toolName, context3?.availableTools);
+      const unavailable = unavailableClientTool(toolName, context2?.availableTools);
       if (unavailable) return errorResult(unavailable);
-      return await handler2(input, context3);
+      return await handler2(input, context2);
     }
     if (externalManager?.hasExternalTool(toolName)) {
-      const end = trackToolCall(toolName, context3?.tabId);
+      const end = trackToolCall(toolName, context2?.tabId);
       try {
-        return await externalManager.callTool(toolName, input, context3?.signal, context3?.onProgress);
+        return await externalManager.callTool(toolName, input, context2?.signal, context2?.onProgress);
       } finally {
         end();
       }
@@ -46208,31 +46208,31 @@ var require_semver = __commonJS({
       return true;
     };
     var SemVer = class _SemVer {
-      constructor(version2, options) {
+      constructor(version, options) {
         options = parseOptions(options);
-        if (version2 instanceof _SemVer) {
-          if (version2.loose === !!options.loose && version2.includePrerelease === !!options.includePrerelease) {
-            return version2;
+        if (version instanceof _SemVer) {
+          if (version.loose === !!options.loose && version.includePrerelease === !!options.includePrerelease) {
+            return version;
           } else {
-            version2 = version2.version;
+            version = version.version;
           }
-        } else if (typeof version2 !== "string") {
-          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version2}".`);
+        } else if (typeof version !== "string") {
+          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version}".`);
         }
-        if (version2.length > MAX_LENGTH) {
+        if (version.length > MAX_LENGTH) {
           throw new TypeError(
             `version is longer than ${MAX_LENGTH} characters`
           );
         }
-        debug("SemVer", version2, options);
+        debug("SemVer", version, options);
         this.options = options;
         this.loose = !!options.loose;
         this.includePrerelease = !!options.includePrerelease;
-        const m = version2.trim().match(options.loose ? re[t.LOOSE] : re[t.FULL]);
+        const m = version.trim().match(options.loose ? re[t.LOOSE] : re[t.FULL]);
         if (!m) {
-          throw new TypeError(`Invalid Version: ${version2}`);
+          throw new TypeError(`Invalid Version: ${version}`);
         }
-        this.raw = version2;
+        this.raw = version;
         this.major = +m[1];
         this.minor = +m[2];
         this.patch = +m[3];
@@ -46483,12 +46483,12 @@ var require_parse3 = __commonJS({
   "node_modules/semver/functions/parse.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse = (version2, options, throwErrors = false) => {
-      if (version2 instanceof SemVer) {
-        return version2;
+    var parse = (version, options, throwErrors = false) => {
+      if (version instanceof SemVer) {
+        return version;
       }
       try {
-        return new SemVer(version2, options);
+        return new SemVer(version, options);
       } catch (er) {
         if (!throwErrors) {
           return null;
@@ -46505,8 +46505,8 @@ var require_valid = __commonJS({
   "node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
     var parse = require_parse3();
-    var valid = (version2, options) => {
-      const v = parse(version2, options);
+    var valid = (version, options) => {
+      const v = parse(version, options);
       return v ? v.version : null;
     };
     module2.exports = valid;
@@ -46518,8 +46518,8 @@ var require_clean = __commonJS({
   "node_modules/semver/functions/clean.js"(exports2, module2) {
     "use strict";
     var parse = require_parse3();
-    var clean = (version2, options) => {
-      const s = parse(version2.trim().replace(/^[=v]+/, ""), options);
+    var clean = (version, options) => {
+      const s = parse(version.trim().replace(/^[=v]+/, ""), options);
       return s ? s.version : null;
     };
     module2.exports = clean;
@@ -46531,7 +46531,7 @@ var require_inc = __commonJS({
   "node_modules/semver/functions/inc.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var inc = (version2, release, options, identifier, identifierBase) => {
+    var inc = (version, release, options, identifier, identifierBase) => {
       if (typeof options === "string") {
         identifierBase = identifier;
         identifier = options;
@@ -46539,7 +46539,7 @@ var require_inc = __commonJS({
       }
       try {
         return new SemVer(
-          version2 instanceof SemVer ? version2.version : version2,
+          version instanceof SemVer ? version.version : version,
           options
         ).inc(release, identifier, identifierBase).version;
       } catch (er) {
@@ -46629,8 +46629,8 @@ var require_prerelease = __commonJS({
   "node_modules/semver/functions/prerelease.js"(exports2, module2) {
     "use strict";
     var parse = require_parse3();
-    var prerelease = (version2, options) => {
-      const parsed = parse(version2, options);
+    var prerelease = (version, options) => {
+      const parsed = parse(version, options);
       return parsed && parsed.prerelease.length ? parsed.prerelease : null;
     };
     module2.exports = prerelease;
@@ -46818,24 +46818,24 @@ var require_coerce = __commonJS({
     var SemVer = require_semver();
     var parse = require_parse3();
     var { safeRe: re, t } = require_re();
-    var coerce = (version2, options) => {
-      if (version2 instanceof SemVer) {
-        return version2;
+    var coerce = (version, options) => {
+      if (version instanceof SemVer) {
+        return version;
       }
-      if (typeof version2 === "number") {
-        version2 = String(version2);
+      if (typeof version === "number") {
+        version = String(version);
       }
-      if (typeof version2 !== "string") {
+      if (typeof version !== "string") {
         return null;
       }
       options = options || {};
       let match = null;
       if (!options.rtl) {
-        match = version2.match(options.includePrerelease ? re[t.COERCEFULL] : re[t.COERCE]);
+        match = version.match(options.includePrerelease ? re[t.COERCEFULL] : re[t.COERCE]);
       } else {
         const coerceRtlRegex = options.includePrerelease ? re[t.COERCERTLFULL] : re[t.COERCERTL];
         let next;
-        while ((next = coerceRtlRegex.exec(version2)) && (!match || match.index + match[0].length !== version2.length)) {
+        while ((next = coerceRtlRegex.exec(version)) && (!match || match.index + match[0].length !== version.length)) {
           if (!match || next.index + next[0].length !== match.index + match[0].length) {
             match = next;
           }
@@ -46864,32 +46864,32 @@ var require_truncate = __commonJS({
     var parse = require_parse3();
     var constants2 = require_constants5();
     var SemVer = require_semver();
-    var truncate2 = (version2, truncation, options) => {
+    var truncate2 = (version, truncation, options) => {
       if (!constants2.RELEASE_TYPES.includes(truncation)) {
         return null;
       }
-      const clonedVersion = cloneInputVersion(version2, options);
+      const clonedVersion = cloneInputVersion(version, options);
       return clonedVersion && doTruncation(clonedVersion, truncation);
     };
-    var cloneInputVersion = (version2, options) => {
-      const versionStringToParse = version2 instanceof SemVer ? version2.version : version2;
+    var cloneInputVersion = (version, options) => {
+      const versionStringToParse = version instanceof SemVer ? version.version : version;
       return parse(versionStringToParse, options);
     };
-    var doTruncation = (version2, truncation) => {
+    var doTruncation = (version, truncation) => {
       if (isPrerelease(truncation)) {
-        return version2.version;
+        return version.version;
       }
-      version2.prerelease = [];
+      version.prerelease = [];
       switch (truncation) {
         case "major":
-          version2.minor = 0;
-          version2.patch = 0;
+          version.minor = 0;
+          version.patch = 0;
           break;
         case "minor":
-          version2.patch = 0;
+          version.patch = 0;
           break;
       }
-      return version2.format();
+      return version.format();
     };
     var isPrerelease = (type) => {
       return type.startsWith("pre");
@@ -47252,19 +47252,19 @@ var require_range = __commonJS({
         });
       }
       // if ANY of the sets match ALL of its comparators, then pass
-      test(version2) {
-        if (!version2) {
+      test(version) {
+        if (!version) {
           return false;
         }
-        if (typeof version2 === "string") {
+        if (typeof version === "string") {
           try {
-            version2 = new SemVer(version2, this.options);
+            version = new SemVer(version, this.options);
           } catch (er) {
             return false;
           }
         }
         for (let i = 0; i < this.set.length; i++) {
-          if (testSet(this.set[i], version2, this.options)) {
+          if (testSet(this.set[i], version, this.options)) {
             return true;
           }
         }
@@ -47486,13 +47486,13 @@ var require_range = __commonJS({
       }
       return `${from} ${to}`.trim();
     };
-    var testSet = (set, version2, options) => {
+    var testSet = (set, version, options) => {
       for (let i = 0; i < set.length; i++) {
-        if (!set[i].test(version2)) {
+        if (!set[i].test(version)) {
           return false;
         }
       }
-      if (version2.prerelease.length && !options.includePrerelease) {
+      if (version.prerelease.length && !options.includePrerelease) {
         for (let i = 0; i < set.length; i++) {
           debug(set[i].semver);
           if (set[i].semver === Comparator.ANY) {
@@ -47500,7 +47500,7 @@ var require_range = __commonJS({
           }
           if (set[i].semver.prerelease.length > 0) {
             const allowed = set[i].semver;
-            if (allowed.major === version2.major && allowed.minor === version2.minor && allowed.patch === version2.patch) {
+            if (allowed.major === version.major && allowed.minor === version.minor && allowed.patch === version.patch) {
               return true;
             }
           }
@@ -47561,19 +47561,19 @@ var require_comparator = __commonJS({
       toString() {
         return this.value;
       }
-      test(version2) {
-        debug("Comparator.test", version2, this.options.loose);
-        if (this.semver === ANY2 || version2 === ANY2) {
+      test(version) {
+        debug("Comparator.test", version, this.options.loose);
+        if (this.semver === ANY2 || version === ANY2) {
           return true;
         }
-        if (typeof version2 === "string") {
+        if (typeof version === "string") {
           try {
-            version2 = new SemVer(version2, this.options);
+            version = new SemVer(version, this.options);
           } catch (er) {
             return false;
           }
         }
-        return cmp(version2, this.operator, this.semver, this.options);
+        return cmp(version, this.operator, this.semver, this.options);
       }
       intersects(comp, options) {
         if (!(comp instanceof _Comparator)) {
@@ -47630,13 +47630,13 @@ var require_satisfies = __commonJS({
   "node_modules/semver/functions/satisfies.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
-    var satisfies = (version2, range, options) => {
+    var satisfies = (version, range, options) => {
       try {
         range = new Range(range, options);
       } catch (er) {
         return false;
       }
-      return range.test(version2);
+      return range.test(version);
     };
     module2.exports = satisfies;
   }
@@ -47798,8 +47798,8 @@ var require_outside = __commonJS({
     var lt = require_lt();
     var lte = require_lte();
     var gte = require_gte();
-    var outside = (version2, range, hilo, options) => {
-      version2 = new SemVer(version2, options);
+    var outside = (version, range, hilo, options) => {
+      version = new SemVer(version, options);
       range = new Range(range, options);
       let gtfn, ltefn, ltfn, comp, ecomp;
       switch (hilo) {
@@ -47820,7 +47820,7 @@ var require_outside = __commonJS({
         default:
           throw new TypeError('Must provide a hilo val of "<" or ">"');
       }
-      if (satisfies(version2, range, options)) {
+      if (satisfies(version, range, options)) {
         return false;
       }
       for (let i = 0; i < range.set.length; ++i) {
@@ -47842,9 +47842,9 @@ var require_outside = __commonJS({
         if (high.operator === comp || high.operator === ecomp) {
           return false;
         }
-        if ((!low.operator || low.operator === comp) && ltefn(version2, low.semver)) {
+        if ((!low.operator || low.operator === comp) && ltefn(version, low.semver)) {
           return false;
-        } else if (low.operator === ecomp && ltfn(version2, low.semver)) {
+        } else if (low.operator === ecomp && ltfn(version, low.semver)) {
           return false;
         }
       }
@@ -47859,7 +47859,7 @@ var require_gtr = __commonJS({
   "node_modules/semver/ranges/gtr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var gtr = (version2, range, options) => outside(version2, range, ">", options);
+    var gtr = (version, range, options) => outside(version, range, ">", options);
     module2.exports = gtr;
   }
 });
@@ -47869,7 +47869,7 @@ var require_ltr = __commonJS({
   "node_modules/semver/ranges/ltr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var ltr = (version2, range, options) => outside(version2, range, "<", options);
+    var ltr = (version, range, options) => outside(version, range, "<", options);
     module2.exports = ltr;
   }
 });
@@ -47899,12 +47899,12 @@ var require_simplify = __commonJS({
       let first = null;
       let prev = null;
       const v = versions.sort((a, b) => compare2(a, b, options));
-      for (const version2 of v) {
-        const included = satisfies(version2, range, options);
+      for (const version of v) {
+        const included = satisfies(version, range, options);
         if (included) {
-          prev = version2;
+          prev = version;
           if (!first) {
-            first = version2;
+            first = version;
           }
         } else {
           if (prev) {
@@ -49107,7 +49107,7 @@ init_host_compat();
 var import_path7 = __toESM(require("path"), 1);
 var import_crypto3 = require("crypto");
 
-// ../packages/contracts/engine-capabilities.ts
+// ../server/src/shared/engine-capabilities.ts
 var CLAUDE = {
   usageLines: "assistant",
   transcript: "native",
@@ -49229,6 +49229,1132 @@ function stickyRefusal(previous, next, intentional) {
 // ../packages/client/transport/socket.ts
 var SOCKET_CONNECTING = 0;
 var SOCKET_OPEN = 1;
+
+// ../packages/client/transport/frames.ts
+function readFrame(raw, dispatch) {
+  const text4 = raw.toString();
+  let msg;
+  try {
+    msg = JSON.parse(text4);
+  } catch (error) {
+    return { kind: "malformed", bytes: text4.length, error: error instanceof Error ? error.name : "Error" };
+  }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
+    return { kind: "malformed", bytes: text4.length, error: "Not a message" };
+  }
+  try {
+    dispatch(msg);
+    return { kind: "ok" };
+  } catch (error) {
+    return { kind: "failed", type: msg.type, bytes: text4.length, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+function describeLostFrame(outcome) {
+  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
+}
+var LOST_FRAME_RESYNC_MS = 6e4;
+var LostFrames = class {
+  lastResync = -Infinity;
+  shouldResync(now) {
+    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
+    this.lastResync = now;
+    return true;
+  }
+};
+
+// ../packages/client/transport/liveness.ts
+var Liveness = class {
+  constructor(timing = { intervalMs: HEARTBEAT_INTERVAL_MS, deadMs: HEARTBEAT_DEAD_MS }) {
+    this.timing = timing;
+  }
+  timing;
+  /** Last proof of life: a readable frame, a pong, a protocol ping or pong. */
+  lastHeardAt = 0;
+  timer = null;
+  /** The server of this socket answers `session:ping`: it sent a pong. */
+  answersPing = false;
+  /** A socket opened: watch it, and ask once whether its server answers pings. */
+  start(watch) {
+    this.stop();
+    this.answersPing = false;
+    this.heard();
+    this.timer = setInterval(() => this.check(watch), this.timing.intervalMs);
+    watch.send(PING_FRAME);
+  }
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+  heard() {
+    this.lastHeardAt = Date.now();
+  }
+  /** True when `type` is the pong this watch asked for (not the owner's business). */
+  pong(type) {
+    if (type !== PONG_TYPE) return false;
+    this.answersPing = true;
+    return true;
+  }
+  check(watch) {
+    const socket = watch.socket();
+    if (!socket || socket.readyState !== SOCKET_OPEN) return;
+    watch.tick?.();
+    if (!this.answersPing && !socket.ping) return;
+    const quiet = Date.now() - this.lastHeardAt;
+    if (quiet > this.timing.deadMs) {
+      watch.dead();
+      return;
+    }
+    if (quiet < this.timing.intervalMs / 2) return;
+    if (this.answersPing) watch.send(PING_FRAME);
+    else
+      try {
+        socket.ping();
+      } catch {
+      }
+  }
+};
+
+// ../packages/client/transport/schedule.ts
+var ReconnectSchedule = class {
+  /** `random`: the jitter source in [0, 1); tests pin it. */
+  constructor(random = () => Math.random()) {
+    this.random = random;
+  }
+  random;
+  /** Attempts since the connection last proved stable. */
+  attempt = 0;
+  /** The pending retry, if any. */
+  timer = null;
+  stability = null;
+  /** Plan the next attempt, tell `announce` (before the timer starts) and run
+   *  `due` when it is due. Null, and nothing changes, while one is pending. */
+  schedule(due, announce) {
+    if (this.timer) return null;
+    const delay = reconnectDelay(this.attempt, this.random);
+    this.attempt++;
+    const plan = { delay, attempt: this.attempt, at: Date.now() + delay };
+    announce?.(plan);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      due();
+    }, delay);
+    return plan;
+  }
+  cancel() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+  /** The connection is up: reset the backoff once it has stayed up STABLE_RESET_MS. */
+  armStability() {
+    this.clearStability();
+    this.stability = setTimeout(() => {
+      this.stability = null;
+      this.attempt = 0;
+    }, STABLE_RESET_MS);
+  }
+  /** Dropped before proving stable: keep the escalating backoff. */
+  clearStability() {
+    if (this.stability) clearTimeout(this.stability);
+    this.stability = null;
+  }
+  /** Start over (an explicit user action, a page shown again). */
+  reset() {
+    this.cancel();
+    this.clearStability();
+    this.attempt = 0;
+  }
+};
+
+// ../packages/client/transport/link.ts
+var SessionLink = class {
+  constructor(factory, host2, timing) {
+    this.factory = factory;
+    this.host = host2;
+    this.liveness = new Liveness(timing);
+  }
+  factory;
+  host;
+  /** The socket this link owns; null between connections. */
+  socket = null;
+  /** Set by an intentional disconnect, cleared by the next connect. */
+  intentional = false;
+  /** Consecutive sessions not confirmed in time. */
+  establishFailures = 0;
+  establishTimer = null;
+  /** The shared reconnect policy (backoff, stability reset). */
+  retry = new ReconnectSchedule();
+  /** Liveness of the owned socket (application ping, protocol ping fallback). */
+  liveness;
+  /** Events of the owned socket go to `to`; a released socket is no longer heard. */
+  route = null;
+  lostFrames = new LostFrames();
+  /** Last proof of life of the owned socket. */
+  get lastHeartbeatAt() {
+    return this.liveness.lastHeardAt;
+  }
+  set lastHeartbeatAt(at) {
+    this.liveness.lastHeardAt = at;
+  }
+  get open() {
+    return this.socket?.readyState === SOCKET_OPEN;
+  }
+  /** Reconnect attempts since the connection last proved stable. */
+  get attempt() {
+    return this.retry.attempt;
+  }
+  set attempt(value2) {
+    this.retry.attempt = value2;
+  }
+  get reconnectTimer() {
+    return this.retry.timer;
+  }
+  /** Open a socket to `url`. The owner has torn down the previous one. */
+  connect(url) {
+    this.cancelReconnect();
+    this.intentional = false;
+    this.host.connecting();
+    const route = { to: null };
+    const listener = {
+      open: () => route.to?.open(),
+      message: (raw) => route.to?.message(raw),
+      alive: () => route.to?.alive(),
+      close: (code, reason) => route.to?.close(code, reason),
+      error: (error) => route.to?.error(error)
+    };
+    let socket;
+    try {
+      socket = this.factory(url, listener);
+    } catch (error) {
+      this.host.unreachable(error);
+      this.scheduleReconnect();
+      return;
+    }
+    this.socket = socket;
+    this.route = route;
+    route.to = {
+      open: () => {
+        this.host.opened(socket);
+        this.liveness.start({
+          socket: () => this.socket,
+          send: (frame) => this.send(frame),
+          tick: () => this.host.tick?.(),
+          dead: () => this.terminate()
+        });
+      },
+      message: (raw) => this.receive(raw),
+      alive: () => this.liveness.heard(),
+      close: (code, reason) => this.closed(code, reason),
+      error: (error) => this.host.failed(error)
+    };
+  }
+  /** Take a socket that is already open (a handed-over transport, a test double). */
+  adopt(socket) {
+    if (this.route) this.route.to = null;
+    this.route = null;
+    this.socket = socket;
+  }
+  /** Stop hearing the owned socket and give it to the caller (it keeps it open). */
+  release() {
+    const socket = this.socket;
+    this.adopt(null);
+    return socket;
+  }
+  /** Intentional stop: no retry, no watchdog. The socket itself is closed by teardown(). */
+  halt() {
+    this.intentional = true;
+    this.cancelReconnect();
+    this.liveness.stop();
+    this.clearEstablish();
+    this.retry.clearStability();
+  }
+  /** Release the socket and close it if it is still open or opening. */
+  teardown() {
+    const socket = this.release();
+    socket?.release?.();
+    if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close();
+  }
+  /** Drop the socket at once; its close event drives the reconnect. */
+  terminate() {
+    const socket = this.socket;
+    try {
+      if (socket?.terminate) socket.terminate();
+      else socket?.close();
+    } catch {
+    }
+  }
+  /** Hand one frame to the open socket; throws when it is not open or refuses it. */
+  transmit(frame) {
+    const socket = this.socket;
+    if (socket?.readyState !== SOCKET_OPEN) throw new Error("The session socket is not open");
+    socket.send(JSON.stringify(frame));
+  }
+  /** Best effort: false when the frame did not reach an open socket. */
+  send(frame) {
+    try {
+      this.transmit(frame);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** One frame of the owned socket. Any readable frame proves the socket alive
+   *  (a busy stream must not look dead between pings). A lost event leaves the
+   *  session on a state the server already left: it is reported without its
+   *  content and the socket is closed, so the reattach restores the session. */
+  receive(raw) {
+    const outcome = readFrame(raw, (msg) => this.deliver(msg));
+    if (outcome.kind !== "malformed") this.liveness.heard();
+    if (outcome.kind === "ok") return;
+    const lost = describeLostFrame(outcome);
+    const resync = this.lostFrames.shouldResync(Date.now());
+    console.error(`[Bridge] ${this.host.label}: lost ${lost}${resync ? "; reattaching to restore the session" : ""}`);
+    if (!resync || this.socket?.readyState !== SOCKET_OPEN) return;
+    const what = outcome.kind === "failed" ? outcome.type : "unreadable frame";
+    this.socket.close(1011, `Lost server event: ${what}`.slice(0, 120));
+  }
+  /** A pong is the link's own business; everything else goes to the owner. */
+  deliver(msg) {
+    if (!this.liveness.pong(msg.type)) this.host.dispatch(msg);
+  }
+  /** Watchdog for a socket that opened but never got its session confirmed. */
+  armEstablish() {
+    this.clearEstablish();
+    this.establishTimer = setTimeout(() => {
+      this.establishTimer = null;
+      if (this.host.established()) return;
+      this.establishFailures += 1;
+      this.host.establishTimedOut?.(this.establishFailures);
+      this.terminate();
+    }, SESSION_ESTABLISH_TIMEOUT_MS);
+  }
+  clearEstablish() {
+    if (this.establishTimer) clearTimeout(this.establishTimer);
+    this.establishTimer = null;
+  }
+  /** The server confirmed the session. */
+  confirmed() {
+    this.clearEstablish();
+    this.establishFailures = 0;
+  }
+  /** Reset the backoff once the connection has stayed up STABLE_RESET_MS. */
+  armStability() {
+    this.retry.armStability();
+  }
+  /** Schedule the next attempt with the shared backoff. */
+  scheduleReconnect() {
+    if (this.intentional || this.retry.timer) return;
+    if (this.host.holds()) return;
+    this.retry.schedule(
+      () => {
+        if (!this.intentional) this.host.redial();
+      },
+      (plan) => this.host.retrying(plan)
+    );
+  }
+  cancelReconnect() {
+    this.retry.cancel();
+  }
+  closed(code, reason) {
+    this.liveness.stop();
+    this.clearEstablish();
+    this.retry.clearStability();
+    this.socket = null;
+    this.route = null;
+    this.host.closed(code, reason, this.intentional);
+  }
+};
+
+// ../packages/client/session/handoff.ts
+var SubmissionHandoff = class {
+  constructor(emit2) {
+    this.emit = emit2;
+  }
+  emit;
+  pending = /* @__PURE__ */ new Map();
+  ready = /* @__PURE__ */ new Set();
+  inFlight = /* @__PURE__ */ new Set();
+  /** Sent ids the server answered for; the rest may have died with their socket. */
+  confirmed = /* @__PURE__ */ new Set();
+  /** A message went out on the socket; it is in flight until the server answers. */
+  remember(id, text4, original) {
+    if (!this.pending.has(id)) this.pending.set(id, { id, text: text4, original, state: "queued" });
+    if (!this.confirmed.has(id)) this.inFlight.add(id);
+  }
+  /** The draft a remembered submission was sent from, while it is pending. */
+  original(id) {
+    const item = this.pending.get(id);
+    return item?.original ?? (item ? { text: item.text, attachments: [] } : void 0);
+  }
+  receive(update) {
+    if (!update.id) return;
+    this.inFlight.delete(update.id);
+    if (["read", "cancelled", "fallback"].includes(update.state ?? "")) {
+      this.pending.delete(update.id);
+      this.ready.delete(update.id);
+      this.confirmed.delete(update.id);
+      return;
+    }
+    this.confirmed.add(update.id);
+    const previous = this.pending.get(update.id);
+    if (previous || update.text) this.pending.set(update.id, {
+      ...previous,
+      ...update,
+      text: previous?.text ?? update.text,
+      retryable: false
+    });
+  }
+  end(transferable, confirmed) {
+    const safe = new Set(transferable);
+    for (const item of this.pending.values()) {
+      if (this.ready.has(item.id) || item.retryable) continue;
+      if (safe.has(item.id)) {
+        item.state = "queued";
+        item.cancelable = true;
+        item.warning = "Waiting to reconnect before delivering this message.";
+        this.ready.add(item.id);
+      } else {
+        item.state = "uncertain";
+        item.retryable = true;
+        item.cancelable = true;
+        item.warning = confirmed ? "The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel." : "The previous server did not confirm the handoff. Check the transcript, then retry or cancel.";
+      }
+      this.emit({ ...item });
+    }
+  }
+  /** A snapshot may race the new session's first receipts. */
+  tracked() {
+    return [...this.ready, ...this.inFlight];
+  }
+  replay() {
+    for (const item of this.pending.values()) this.emit({ ...item });
+  }
+  /**
+   * A new socket is authenticated. What went out on an earlier one without any
+   * answer may have died with it (the server had already closed it). The same
+   * server session keeps every id it took, so it gets them again under their
+   * ids and drops a repeat; another session may have run them, so the user
+   * checks the transcript and retries. Call before `resume`.
+   */
+  reattached(sameSession, send) {
+    for (const item of [...this.pending.values()]) {
+      if (this.ready.has(item.id) || item.retryable) continue;
+      if (this.confirmed.has(item.id)) {
+        if (sameSession || item.state !== "queued" || item.committed || item.uuid) continue;
+        this.confirmed.delete(item.id);
+      }
+      if (sameSession) {
+        this.inFlight.add(item.id);
+        send(item.text, item.id, item.original);
+        continue;
+      }
+      this.inFlight.delete(item.id);
+      item.state = "uncertain";
+      item.retryable = true;
+      item.cancelable = true;
+      item.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
+      this.emit({ ...item });
+    }
+  }
+  resume(send) {
+    for (const id of this.ready) {
+      this.ready.delete(id);
+      const item = this.pending.get(id);
+      if (!item) continue;
+      this.inFlight.add(id);
+      item.warning = void 0;
+      this.emit({ ...item });
+      send(item.text, id, item.original);
+    }
+  }
+  action(id, action, connected, send) {
+    const item = this.pending.get(id);
+    if (!item || !this.ready.has(id) && !item.retryable) return false;
+    if (action === "cancel") {
+      this.ready.delete(id);
+      this.pending.delete(id);
+      this.confirmed.delete(id);
+      this.inFlight.delete(id);
+      this.emit({ ...item, state: "cancelled", retryable: false, cancelable: false, warning: void 0 });
+    } else if (action === "push" && connected) {
+      this.confirmed.delete(id);
+      item.state = "queued";
+      item.retryable = false;
+      item.warning = void 0;
+      this.ready.delete(id);
+      this.inFlight.add(id);
+      this.emit({ ...item });
+      send(item.text, id, item.original);
+    } else if (action === "push") {
+      item.warning = "Reconnect this tab before retrying delivery.";
+      this.emit({ ...item });
+    }
+    return true;
+  }
+};
+
+// ../packages/client/session/outbox.ts
+var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
+var CHANGED_WARNING = "Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.";
+var CLOSED_WARNING = "Message not sent: the chat closed while reconnecting. Your text was returned to the composer.";
+var ReconnectOutbox = class {
+  constructor(emit2) {
+    this.emit = emit2;
+  }
+  emit;
+  held = /* @__PURE__ */ new Map();
+  hold(message) {
+    if (this.held.has(message.id)) return;
+    this.held.set(message.id, { ...message });
+    this.emit({ id: message.id, text: message.text, state: "queued", cancelable: true, warning: HOLD_WARNING });
+  }
+  has(id) {
+    return this.held.has(id);
+  }
+  steer(id) {
+    const item = this.held.get(id);
+    if (item) item.action = "steer";
+  }
+  /** All held messages in the order they were written; the outbox is empty after. */
+  take() {
+    const all = [...this.held.values()];
+    this.held.clear();
+    return all;
+  }
+  cancel(id) {
+    const item = this.held.get(id);
+    this.held.delete(id);
+    return item;
+  }
+};
+
+// ../packages/client/session/util.ts
+function newId() {
+  const crypto6 = globalThis.crypto;
+  if (crypto6?.randomUUID) return crypto6.randomUUID();
+  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// ../packages/client/session/desk.ts
+var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
+var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
+var SubmissionDesk = class {
+  constructor(host2) {
+    this.host = host2;
+    this.handoff = new SubmissionHandoff((update) => this.host.emit(update));
+    this.outbox = new ReconnectOutbox((update) => this.host.emit(update));
+  }
+  host;
+  handoff;
+  outbox;
+  /** Send one message, hold it for its reconnecting conversation, or return it.
+   *  False when it was returned (or the desk is closed). */
+  submit(text4, id, original) {
+    if (this.host.closed()) return false;
+    const reject = () => this.refuse(id ?? newId(), text4, RECONNECTING_REFUSAL, original);
+    if (this.host.refusing()) {
+      reject();
+      return false;
+    }
+    if (!this.host.ready()) {
+      const conversationId = this.host.holdFor();
+      if (id && conversationId) {
+        this.outbox.hold({ id, text: text4, conversationId, original });
+        return true;
+      }
+      reject();
+      return false;
+    }
+    try {
+      this.host.transmit({
+        type: "session:submitText",
+        data: text4,
+        submissionId: id,
+        ...original === void 0 ? {} : { submissionContext: { original } }
+      });
+    } catch {
+      reject();
+      return false;
+    }
+    if (id) this.handoff.remember(id, text4, original);
+    return true;
+  }
+  /** Refuse a message: its draft waits for a composer, and the views say why. */
+  refuse(id, text4, warning, original) {
+    this.host.keep(id, text4, [original]);
+    const update = {
+      id,
+      text: text4,
+      state: "cancelled",
+      rejected: true,
+      cancelable: false,
+      retryable: false,
+      warning
+    };
+    this.handoff.receive(update);
+    this.host.emit(update);
+  }
+  /** Return every held message with `warning` (Escape, closed tab). */
+  returnHeld(warning) {
+    for (const held of this.outbox.take()) this.refuse(held.id, held.text, warning, held.original);
+  }
+  /** The session is back: send what waited, in order, into `conversationId` only. */
+  flush(conversationId) {
+    for (const held of this.outbox.take()) {
+      if (conversationId !== null && conversationId === held.conversationId) {
+        this.host.resubmit(held.text, held.id, held.original);
+        if (held.action) this.action(held.id, held.action);
+      } else this.refuse(held.id, held.text, CHANGED_WARNING, held.original);
+    }
+  }
+  /** A socket was confirmed: re-send what an earlier socket may have lost (same
+   *  session) or mark it uncertain (another session), then deliver handed-off messages. */
+  reattach(sameSession) {
+    const resend = (text4, id, original) => this.host.resubmit(text4, id, original);
+    this.handoff.reattached(sameSession, resend);
+    this.handoff.resume(resend);
+  }
+  /** A user action on a row; `connected` says whether a retry can go out now. */
+  action(id, action, connected = this.host.ready(), dialogEpoch) {
+    if (this.outbox.has(id)) {
+      if (action === "steer") this.outbox.steer(id);
+      const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
+      if (held) this.host.emit({ id, text: held.text, state: "cancelled", cancelable: false });
+      return;
+    }
+    if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text4, sid, original) => this.host.resubmit(text4, sid, original)))
+      return;
+    this.host.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} });
+  }
+  /** A server receipt: keep a live refusal's draft before anything forgets it,
+   *  record the state, and return the frame as views should see it. */
+  receipt(msg) {
+    if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
+      this.host.keep(msg.id, String(msg.text ?? ""), [msg.restore, this.handoff.original(msg.id)]);
+    if (!msg.actionRejected) this.handoff.receive(msg);
+    let view = { ...msg, retryable: false };
+    if (view.known) view = { ...view, known: [.../* @__PURE__ */ new Set([...view.known, ...this.handoff.tracked()])] };
+    return view;
+  }
+};
+
+// ../packages/client/session/identity.ts
+var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
+var RESUME_LOOP_ALIVE_MS = 8e3;
+var ConversationIdentity = class {
+  constructor(id, record2 = () => {
+  }, now = () => Date.now()) {
+    this.record = record2;
+    this.now = now;
+    this.id = id;
+    this.log("bind", { reason: id ? "restored" : "none" });
+  }
+  record;
+  now;
+  id;
+  pendingNew = false;
+  holding = null;
+  parkedNow = false;
+  rapidExits = 0;
+  createdAt = 0;
+  noticeShown = false;
+  announced = null;
+  /** The conversation this tab is bound to. */
+  get conversationId() {
+    return this.id;
+  }
+  set conversationId(id) {
+    this.id = id;
+  }
+  /** The user asked for a new conversation; the next start creates one. */
+  get pendingNewConversation() {
+    return this.pendingNew;
+  }
+  set pendingNewConversation(value2) {
+    this.pendingNew = value2;
+  }
+  /** The server could not resume the stored conversation: the tab keeps its id
+   *  and does not adopt the server's fresh one until the user chooses. */
+  get hold() {
+    return this.holding;
+  }
+  set hold(value2) {
+    this.holding = value2;
+  }
+  /** Automatic reconnect waits for the user's choice. */
+  get parked() {
+    return this.parkedNow;
+  }
+  set parked(value2) {
+    this.parkedNow = value2;
+  }
+  /** The stamp of the identity the tab holds (revisioned servers). */
+  get stamp() {
+    return this.announced;
+  }
+  /** The conversation the next start resumes; null creates one. */
+  resumeTarget() {
+    return this.id && !this.pendingNew ? this.id : null;
+  }
+  /** The conversation a message may wait for across a reconnect. */
+  holdFor(intentional) {
+    return this.id && !this.pendingNew && !this.parkedNow && !intentional ? this.id : null;
+  }
+  /** The start frame went out. */
+  starting() {
+    this.log(this.resumeTarget() ? "send-resume" : "send-create");
+  }
+  /** session:created arrived. */
+  created() {
+    this.createdAt = this.now();
+  }
+  /** session:created confirmed the identity asked for. `startedNew`: the tab
+   *  left its conversation for the new one the user asked for. */
+  confirmed() {
+    const startedNew = this.pendingNew;
+    if (startedNew) {
+      this.id = null;
+      this.pendingNew = false;
+    }
+    if (this.holding?.pendingId) this.log("hold", { next: null, reason: "confirmed" });
+    this.holding = null;
+    this.parkedNow = false;
+    this.noticeShown = false;
+    return { startedNew };
+  }
+  /** session:exit. True when this was one fast resumed exit too many: the
+   *  host stops reconnecting and offers the choice. */
+  exited() {
+    const alive2 = this.createdAt > 0 ? this.now() - this.createdAt : Infinity;
+    if (!this.id || alive2 >= RESUME_LOOP_ALIVE_MS) {
+      this.rapidExits = 0;
+      return false;
+    }
+    this.rapidExits += 1;
+    this.log("rapid-exit", { count: this.rapidExits });
+    if (this.rapidExits < MAX_RESUME_FAILURES_BEFORE_FRESH) return false;
+    this.rapidExits = 0;
+    this.parkedNow = true;
+    this.log("resume-parked", { reason: "rapid-exit" });
+    return true;
+  }
+  /** The server could not find the stored conversation. The id stays (a
+   *  recreated container may be missing its volume); the tab holds and parks. */
+  notFound() {
+    this.rapidExits = 0;
+    this.pendingNew = false;
+    this.holding = { pendingId: null };
+    this.parkedNow = true;
+    this.log("resume-not-found", { reason: "not-found" });
+  }
+  /** The session did not establish `failures` times in a row. True when the
+   *  host should offer the choice now. */
+  establishTimedOut(failures) {
+    this.log("establish-timeout", { count: failures });
+    return !!this.id && failures >= MAX_RESUME_FAILURES_BEFORE_FRESH;
+  }
+  /** True the first time in a resume episode: show the choice once. */
+  offer(reason) {
+    if (this.noticeShown) return false;
+    this.noticeShown = true;
+    this.log("notice", { reason });
+    return true;
+  }
+  /** session:conversation-id. `current`: the server session the tab is in now. */
+  announce(id, stamp, current2) {
+    const { revision: revision3, sessionId } = stamp;
+    if (revision3 !== void 0) {
+      if (!sessionId || sessionId !== current2 || !Number.isSafeInteger(revision3) || revision3 < 1) return { kind: "stale" };
+      const held = this.announced?.sessionId === sessionId ? this.announced.revision : 0;
+      if (revision3 < held) return { kind: "stale" };
+      if (revision3 === held) return id === this.id ? { kind: "repeated", id, ack: { sessionId, revision: revision3 } } : { kind: "stale" };
+    }
+    if (this.holding) {
+      this.holding.pendingId = id;
+      this.log("hold", { next: id, reason: "not-found" });
+      return { kind: "held", id };
+    }
+    const previous = this.id;
+    this.log("adopt", { next: id, reason: !previous ? "discovered" : previous === id ? "confirmed" : "changed" });
+    this.id = id;
+    const ack = revision3 !== void 0 && sessionId ? { sessionId, revision: revision3 } : void 0;
+    if (ack) this.announced = ack;
+    return { kind: "adopted", id, previous, changed: !!previous && previous !== id, ...ack ? { ack } : {} };
+  }
+  /** The user chose a new conversation. False when one is already pending. */
+  startNew() {
+    if (this.pendingNew) return false;
+    this.log("user-new");
+    this.pendingNew = true;
+    this.reopen();
+    return true;
+  }
+  /** The user chose to resume the stored conversation again. */
+  retry() {
+    this.log("user-retry");
+    this.pendingNew = false;
+    this.reopen();
+  }
+  reopen() {
+    this.parkedNow = false;
+    this.noticeShown = false;
+    this.rapidExits = 0;
+  }
+  log(action, extra = {}) {
+    try {
+      this.record({ action, stored: this.id, ...extra });
+    } catch {
+    }
+  }
+};
+
+// ../packages/client/session/core-base.ts
+var CoreBase = class {
+  constructor(host2, socket, conversationId, log, heartbeat) {
+    this.host = host2;
+    this.identity = new ConversationIdentity(conversationId, log);
+    this.link = new SessionLink(socket, this.linkHost(), heartbeat);
+    this.desk = new SubmissionDesk({
+      emit: (update) => host2.desk.emit(update),
+      keep: (id, text4, drafts) => host2.desk.keep(id, text4, drafts),
+      resubmit: (text4, id, original) => host2.desk.resubmit(text4, id, original),
+      closed: () => host2.desk.closed(),
+      ready: () => host2.desk.ready(),
+      transmit: (frame) => this.link.transmit(frame),
+      send: (frame) => void this.send(frame),
+      refusing: () => !!this.identity.hold || !!this.handoffWait,
+      holdFor: () => this.identity.holdFor(this.link.intentional)
+    });
+  }
+  host;
+  link;
+  desk;
+  identity;
+  /** A refusal the server says would repeat (`session:error` retry:false, a
+   *  chat taken by another window): held until an explicit connect or retry. */
+  heldRefusal = null;
+  /** A rebind waits for the server to hand off the session's queue. */
+  handoffWait;
+  reconnectAfterHandoff = false;
+  /** The server session the last confirmed socket belonged to (a create names it). */
+  authenticatedSessionId;
+  /** A frame for the server; refused while the identity is on hold (except a resume). */
+  send(frame) {
+    if (this.identity.hold && frame.type !== "session:resume") return false;
+    return this.link.send(frame);
+  }
+  /** A raw frame; on hold only the session start and end go out. */
+  sendRaw(frame) {
+    if (this.identity.hold && !["session:create", "session:resume", "session:end"].includes(String(frame.type))) return;
+    if (this.link.open) this.link.socket?.send(JSON.stringify(frame));
+  }
+  /** A serialized frame on the open socket (tool results), refused on hold;
+   *  false when it cannot go now. */
+  sendSerialized(frame) {
+    const socket = this.link.socket;
+    if (!socket || !this.link.open || this.identity.hold) return false;
+    try {
+      socket.send(frame);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  connect() {
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true;
+      return;
+    }
+    if (this.host.disposed()) return;
+    this.link.cancelReconnect();
+    if (this.link.socket) this.host.disconnect({});
+    this.link.connect(this.host.endpoint());
+  }
+  /** Every connect the core starts itself goes through the host's entry, if it has one. */
+  redial() {
+    if (this.host.connect) this.host.connect();
+    else this.connect();
+  }
+  /** Manual reconnect: a live session first hands off its queue, then the replacement opens. */
+  reconnect() {
+    if (this.host.disposed()) return;
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true;
+      return;
+    }
+    if (this.link.open) {
+      this.reconnectAfterHandoff = true;
+      this.disconnectForRebind();
+      return;
+    }
+    this.redial();
+  }
+  /** End the session, handing its queued messages to the next one first. */
+  disconnectForRebind() {
+    if (this.handoffWait) return;
+    this.link.intentional = true;
+    this.host.rebinding();
+    this.link.cancelReconnect();
+    const socket = this.link.socket;
+    if (!socket || !this.link.open) {
+      this.desk.handoff.end([], false);
+      this.host.disconnect({ endSession: true });
+      return;
+    }
+    const finish = (transferable, acknowledged2 = false) => {
+      if (!this.handoffWait) return;
+      this.handoffWait = void 0;
+      this.desk.handoff.end(transferable ?? [], transferable !== void 0);
+      this.host.disconnect({ endSession: true, linger: false, acknowledged: acknowledged2 });
+      const reconnect = this.reconnectAfterHandoff;
+      this.reconnectAfterHandoff = false;
+      if (reconnect) this.redial();
+    };
+    this.handoffWait = { sessionId: this.host.sessionId(), finish };
+    try {
+      socket.send(JSON.stringify({ type: "session:end", handoff: true }));
+    } catch {
+      finish();
+    }
+  }
+  /** Explicit user choice: bind this tab to a new conversation. */
+  chooseNewConversation() {
+    if (!this.identity.startNew()) return;
+    this.host.leavingConversation();
+    this.heldRefusal = null;
+    this.host.closeChoice();
+    this.link.establishFailures = 0;
+    this.link.attempt = 0;
+    this.link.cancelReconnect();
+    const socket = this.link.socket;
+    if (socket && this.link.open) this.host.start(socket);
+    else this.reconnectNow();
+  }
+  /** Explicit user choice: resume the stored conversation again. */
+  retryStoredConversation() {
+    this.identity.retry();
+    this.host.closeChoice();
+    this.link.establishFailures = 0;
+    this.link.attempt = 0;
+    this.reconnectNow();
+  }
+  reconnectNow() {
+    if (this.link.intentional) return;
+    this.heldRefusal = null;
+    this.link.cancelReconnect();
+    if (this.link.socket) this.link.terminate();
+    else this.redial();
+  }
+  /** The socket closed without this side asking. A chat taken by another
+   *  window is not taken back by itself: the two windows would evict each
+   *  other without end. It waits for the user's Retry, as any held refusal. */
+  closedByPeer(code, reason) {
+    if (code === SESSION_TAKEN_CLOSE_CODE) this.heldRefusal = SESSION_TAKEN_NOTICE;
+    this.host.peerClosed(code, reason);
+    this.link.scheduleReconnect();
+  }
+  offer(reason) {
+    if (this.identity.offer(reason)) this.host.offerChoice(reason);
+  }
+  /** Whether the next reconnect waits for the user instead of being scheduled. */
+  held() {
+    if (this.heldRefusal !== null) {
+      this.host.showHeld(this.heldRefusal);
+      return true;
+    }
+    if (!this.identity.parked) return false;
+    this.host.showParked(this.identity.hold !== null);
+    return true;
+  }
+  linkHost() {
+    const host2 = this.host;
+    return {
+      get label() {
+        return host2.label;
+      },
+      connecting: () => {
+        this.heldRefusal = null;
+        host2.connecting();
+      },
+      unreachable: (error) => host2.socketError(error),
+      opened: (socket) => host2.opened(socket),
+      dispatch: (frame) => host2.dispatch(frame),
+      // The close that follows an error owns the reconnect.
+      failed: (error) => host2.socketError(error),
+      closed: (code, reason, intentional) => {
+        host2.socketClosed();
+        if (this.handoffWait) return this.handoffWait.finish();
+        if (intentional) return host2.disconnected();
+        const terminal = host2.terminal?.(code);
+        if (terminal) {
+          this.heldRefusal = terminal;
+          return host2.showHeld(terminal, code);
+        }
+        this.closedByPeer(code, reason);
+      },
+      established: () => host2.authenticated(),
+      holds: () => this.held(),
+      retrying: (plan) => host2.retrying(plan),
+      redial: () => {
+        if (host2.mayRedial()) this.redial();
+      },
+      // Failures while RESUMING keep the stored id and only offer a fresh conversation.
+      establishTimedOut: (failures) => {
+        if (this.identity.establishTimedOut(failures)) this.offer("establish");
+      },
+      tick: () => host2.tick?.()
+    };
+  }
+};
+
+// ../packages/client/session/core.ts
+var DEFERRED_LIMIT = 256;
+var SessionCore = class extends CoreBase {
+  /** History frames stamped with an identity revision the tab has not adopted yet. */
+  deferred = [];
+  /** The protocol frames the core owns. Returns the frame for the host, or
+   *  undefined when it was consumed here. */
+  receive(frame) {
+    const msg = frame;
+    if (msg.type === "session:handoff") {
+      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable, true);
+      return void 0;
+    }
+    if (msg.type === "session:closed") {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(void 0, true);
+      return void 0;
+    }
+    if (msg.type === "session:closing") return void 0;
+    if (msg.type === "session:submission") frame = this.desk.receipt(msg);
+    if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
+      if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
+      this.identity.pendingNewConversation = false;
+      this.notFound();
+      return void 0;
+    }
+    return frame;
+  }
+  /** A history frame stamped with an identity revision: true when it must wait
+   *  (a newer identity) or be dropped (another session or conversation). */
+  holdsHistory(frame) {
+    if (frame.revision === void 0) return false;
+    const revision3 = frame.revision;
+    if (frame.sessionId !== this.host.sessionId() || !Number.isSafeInteger(revision3) || revision3 < 1) return true;
+    const current2 = this.identity.stamp;
+    if (!current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
+      this.deferred.push(frame);
+      if (this.deferred.length > DEFERRED_LIMIT) this.deferred.shift();
+      return true;
+    }
+    return revision3 !== current2.revision || frame.conversationId !== this.identity.conversationId;
+  }
+  /** After an identity announcement: the history that waited for it, in order. */
+  releaseHistory(dispatch) {
+    const deferred = this.deferred;
+    this.deferred = [];
+    for (const frame of deferred) dispatch(frame);
+  }
+  /** The confirmed session is the one the last confirmed socket had (a reattach). */
+  sameSession() {
+    const sessionId = this.host.sessionId();
+    return sessionId !== void 0 && sessionId === this.authenticatedSessionId;
+  }
+  /** The session is confirmed: re-send what an earlier socket of the same
+   *  session may have lost, then (after `before`) what waited. */
+  reattached(before) {
+    this.desk.reattach(this.sameSession());
+    this.authenticatedSessionId = this.host.sessionId();
+    before?.();
+    this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
+  }
+  /** session:exit: one fast resumed exit too many parks the reconnect loop and
+   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
+  exited() {
+    if (!this.identity.exited()) return;
+    this.link.cancelReconnect();
+    this.offer("rapid-exit");
+  }
+  /** A session:created that resumed (or freshly created) as requested. */
+  confirmed() {
+    if (this.identity.confirmed().startedNew) this.host.conversationReset("started-new");
+    this.host.closeChoice();
+  }
+  /** The server reported conversation `id` for this tab's live session. Returns
+   *  whether the tab adopted it. Stale and repeated announcements change nothing. */
+  adopt(id, revision3, sessionId) {
+    const outcome = this.identity.announce(id, { revision: revision3, sessionId }, this.host.sessionId());
+    if (outcome.kind === "stale") return false;
+    if (outcome.kind === "repeated") {
+      this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
+      return false;
+    }
+    if (outcome.kind === "held") {
+      try {
+        this.host.detached(id);
+      } catch {
+      }
+      return false;
+    }
+    if (outcome.changed) this.host.conversationReset("changed");
+    this.host.adopted(id);
+    if (outcome.ack) this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
+    return true;
+  }
+  /** The server could not find the stored conversation. The stored id is kept
+   *  (a recreated container may miss its volume; a later resume can succeed). */
+  notFound() {
+    this.identity.notFound();
+    this.host.conversationReset("not-found");
+    this.link.clearEstablish();
+    this.link.cancelReconnect();
+    this.host.showNotFound();
+  }
+};
+
+// ../packages/client/session/session-activity.ts
+var SessionActivity = class {
+  sessionId;
+  working;
+  ready;
+  read(frame) {
+    const hookDriven = frame.hookDriven === true;
+    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
+    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
+    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
+    if (this.sessionId !== frame.sessionId || hibernation) {
+      this.sessionId = frame.sessionId;
+      this.working = this.ready = void 0;
+    }
+    if (hookDriven && !hibernation && working !== void 0) {
+      this.working = working;
+      this.ready = ready;
+    }
+    const partial = hookDriven && !hibernation && working === void 0;
+    const isWorking = partial ? this.working : working;
+    const promptReady = partial ? ready ?? this.ready : ready;
+    return {
+      hookDriven,
+      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
+      ...isWorking !== void 0 ? { isWorking } : {},
+      ...promptReady !== void 0 ? { promptReady } : {},
+      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
+      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
+      ...hibernation ? { hibernation } : {}
+    };
+  }
+};
+
+// ../packages/client/session/streaming-delta.ts
+var STREAM_STUB_TTL_MS = 2e4;
+function appendStreamingText(entry, delta) {
+  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return false;
+  const block = content[delta.blockIdx];
+  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
+  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
+  else return false;
+  return true;
+}
 
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
@@ -49530,13 +50656,13 @@ function reconcileReturn(receipt, kind) {
 }
 var join4 = (a, b) => a && b ? `${a}
 ${b}` : a || b;
-function withReturned(draft2, returned, block) {
-  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
+function withReturned(draft, returned, block) {
+  const continues = !!block && block.attachments <= draft.attachments.length && (!block.text || draft.text === block.text || draft.text[block.text.length] === "\n" && draft.text.startsWith(block.text));
   const head2 = continues ? block.text : "";
-  let rest = draft2.text.slice(head2.length);
+  let rest = draft.text.slice(head2.length);
   if (head2 && rest.startsWith("\n")) rest = rest.slice(1);
-  const at2 = continues ? block.attachments : 0;
-  let attachments = draft2.attachments;
+  const at = continues ? block.attachments : 0;
+  let attachments = draft.attachments;
   if (returned.attachments.length) {
     const held = new Set(attachments.map((item) => item.path));
     const fresh = returned.attachments.filter((item) => {
@@ -49544,25 +50670,25 @@ function withReturned(draft2, returned, block) {
       held.add(item.path);
       return true;
     });
-    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
+    if (fresh.length) attachments = [...attachments.slice(0, at), ...fresh, ...attachments.slice(at)];
   }
   const text4 = join4(head2, returned.text);
   return {
     draft: { text: join4(text4, rest), attachments },
-    block: { text: text4, attachments: at2 + (attachments.length - draft2.attachments.length) }
+    block: { text: text4, attachments: at + (attachments.length - draft.attachments.length) }
   };
 }
 var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
 var NEWER_INPUT = "the input holds what was written after this message was sent";
-function returnInto(draft2, returned, block, asked, unedited = false) {
+function returnInto(draft, returned, block, asked, unedited = false) {
   if (!asked) {
-    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
-    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
-    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
+    if (draft.text === returned.text && sameFiles(draft, returned)) return { verdict: "held" };
+    const untouched = !!block && draft.text === block.text && draft.attachments.length === block.attachments;
+    const empty4 = !draft.text.trim() && !draft.attachments.length;
     if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
-    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
+    if (empty4 && draft.text) draft = { text: "", attachments: draft.attachments };
   }
-  return { verdict: "put", ...withReturned(draft2, returned, block) };
+  return { verdict: "put", ...withReturned(draft, returned, block) };
 }
 var ReturnOnce = class {
   constructor(limit = 4096) {
@@ -49607,1353 +50733,6 @@ function confirmedReceiptIds(entries2, receipts, consumed) {
   }
   return confirmed;
 }
-
-// ../packages/submission-contract/navigation.ts
-function parseNavigationDraft(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const d = value2;
-  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
-    return void 0;
-  if (d.attachments.some(
-    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
-  ))
-    return void 0;
-  return {
-    text: d.text,
-    attachments: d.attachments.map((a) => ({
-      path: a.path,
-      name: a.name,
-      ext: a.ext
-    }))
-  };
-}
-
-// ../packages/submission-contract/wire-validation.ts
-var SubmissionContractError = class extends Error {
-  constructor(field = "", kind = "shape") {
-    super(field ? `Invalid submission contract: ${field}` : "Invalid submission contract");
-    this.field = field;
-    this.kind = kind;
-    this.name = "SubmissionContractError";
-  }
-  field;
-  kind;
-};
-function invalid(kind = "shape") {
-  throw new SubmissionContractError("", kind);
-}
-function object(value2) {
-  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
-  return value2;
-}
-function string(value2) {
-  return typeof value2 === "string" ? value2 : invalid();
-}
-function boolean(value2) {
-  return typeof value2 === "boolean" ? value2 : invalid();
-}
-function timestamp(value2) {
-  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
-}
-function oneOf(...values2) {
-  return (value2) => values2.includes(value2) ? value2 : invalid("value");
-}
-function strings(value2) {
-  if (!Array.isArray(value2)) return invalid();
-  return value2.map(string);
-}
-function required(read3) {
-  return { read: read3, required: true };
-}
-function optional(read3) {
-  return { read: read3, required: false };
-}
-function droppable(read3) {
-  return { read: read3, required: false, dropInvalid: true };
-}
-function at(key2, error) {
-  if (!(error instanceof SubmissionContractError)) throw error;
-  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
-}
-function shape(value2, schema2, dropped) {
-  const source = object(value2);
-  const result = {};
-  for (const key2 of Object.keys(schema2)) {
-    const rule = schema2[key2];
-    const item = source[key2];
-    if (item === void 0) {
-      if (rule.required) throw new SubmissionContractError(key2);
-      continue;
-    }
-    try {
-      result[key2] = rule.read(item);
-    } catch (error) {
-      const failure3 = at(key2, error);
-      if (rule.required) throw failure3;
-      if (dropped) dropped.push(failure3.field);
-      else if (!rule.dropInvalid) throw failure3;
-    }
-  }
-  return result;
-}
-
-// ../packages/submission-contract/wire-version.ts
-var SUBMISSION_WIRE = 1;
-var SUBMISSION_WIRE_VALUES = {
-  1: {
-    state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
-    action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
-    localResponseKind: ["session-help"]
-  }
-};
-var STATE_FALLBACK = {};
-function peerSubmissionWire(stated) {
-  return typeof stated === "number" && Number.isInteger(stated) && stated >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
-}
-
-// ../packages/submission-contract/submission-validation.ts
-function draft(value2) {
-  return parseNavigationDraft(value2) ?? invalid();
-}
-function context(value2) {
-  return shape(value2, { original: optional(draft) });
-}
-function navigation(value2) {
-  return shape(value2, {
-    id: optional(string),
-    title: required(string),
-    detail: required(string),
-    cancel: optional(string),
-    choices: optional((v) => {
-      if (!Array.isArray(v)) return invalid();
-      return v.map((choice) => shape(choice, {
-        label: required(string),
-        command: required(string)
-      }));
-    }),
-    restore: optional((v) => shape(v, {
-      requestId: required(string),
-      draft: required(draft),
-      acknowledge: required(string)
-    })),
-    restoreGrant: optional((v) => shape(v, {
-      requestId: required(string),
-      draft: required(draft)
-    }))
-  });
-}
-var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
-var version = optional(oneOf(SUBMISSION_WIRE));
-var requestSchema = {
-  type: required(oneOf("session:submitText")),
-  wireVersion: version,
-  data: required(string),
-  submissionId: optional(string),
-  submissionContext: droppable(context)
-};
-var actionSchema = {
-  type: required(oneOf("session:submission-action")),
-  wireVersion: version,
-  id: required(string),
-  action: required(oneOf(...values.action)),
-  dialogEpoch: optional(string)
-};
-var receiptSchema = {
-  type: required(oneOf("session:submission")),
-  sessionId: optional(string),
-  wireVersion: version,
-  id: required(string),
-  text: optional(string),
-  state: optional(oneOf(...values.state)),
-  uuid: optional(string),
-  cancelable: optional(boolean),
-  retryable: optional(boolean),
-  warning: optional(string),
-  notice: optional(string),
-  capable: optional(boolean),
-  createdAt: optional(timestamp),
-  known: optional(strings),
-  navigation: optional(navigation),
-  actionRejected: optional(boolean),
-  localResponse: optional(string),
-  localResponseKind: optional(oneOf(...values.localResponseKind)),
-  localResponseEngine: optional(string),
-  localResponseTitle: optional(string),
-  receiptMissing: optional(boolean),
-  dialogEpoch: optional(string),
-  rejected: optional(boolean),
-  restore: optional(draft),
-  snapshot: optional(boolean),
-  committed: optional(boolean)
-};
-function parseSubmissionRequest(value2) {
-  return shape(value2, requestSchema);
-}
-function parseSubmissionAction(value2) {
-  return shape(value2, actionSchema);
-}
-function readSubmissionFrame(value2) {
-  const frame = object(value2);
-  try {
-    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
-    if (frame.type === "session:submission-action") return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
-    if (frame.type === "session:submission") {
-      const dropped = [];
-      return { ok: true, frame: shape(frame, receiptSchema, dropped), dropped };
-    }
-  } catch (error) {
-    if (!(error instanceof SubmissionContractError)) throw error;
-    return { ok: false, refusal: refusalOf(frame, error) };
-  }
-  return { ok: true, frame: value2, dropped: [] };
-}
-function refusalOf(frame, error) {
-  const type = frame.type;
-  const id = type === "session:submitText" ? frame.submissionId : frame.id;
-  return {
-    type,
-    ...typeof id === "string" ? { id } : {},
-    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
-    field: error.field,
-    reason: error.field === "wireVersion" ? "version" : error.kind
-  };
-}
-function encodeSubmissionFrame(value2, peer = 1) {
-  const frame = object(value2);
-  const known = SUBMISSION_WIRE_VALUES[peer];
-  const dropped = [];
-  let out = value2;
-  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
-  else if (frame.type === "session:submission-action") {
-    const action = parseSubmissionAction(frame);
-    if (!known.action.includes(action.action)) throw new SubmissionContractError("action", "value");
-    out = action;
-  } else if (frame.type === "session:submission") {
-    const receipt = shape(frame, receiptSchema, dropped);
-    if (receipt.state && !known.state.includes(receipt.state))
-      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
-    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
-      delete receipt.localResponseKind;
-      dropped.push("localResponseKind");
-    }
-    out = receipt;
-  }
-  return { json: JSON.stringify(out), dropped };
-}
-function serializeSubmissionFrame(value2, peer = 1) {
-  return encodeSubmissionFrame(value2, peer).json;
-}
-
-// ../packages/client/transport/frames.ts
-function readFrame(raw, dispatch) {
-  const text4 = raw.toString();
-  let msg;
-  try {
-    msg = JSON.parse(text4);
-  } catch (error) {
-    return { kind: "malformed", bytes: text4.length, error: error instanceof Error ? error.name : "Error" };
-  }
-  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
-    return { kind: "malformed", bytes: text4.length, error: "Not a message" };
-  }
-  const read3 = readSubmissionFrame(msg);
-  if (!read3.ok) return { kind: "skipped", type: msg.type, bytes: text4.length, field: read3.refusal.field };
-  msg = read3.frame;
-  try {
-    dispatch(msg);
-    return read3.dropped.length ? { kind: "ok", type: msg.type, dropped: read3.dropped } : { kind: "ok" };
-  } catch (error) {
-    return { kind: "failed", type: msg.type, bytes: text4.length, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-function statedSubmissionWire(msg, current2) {
-  if (msg.type !== "session:created" && msg.type !== "session:started") return current2;
-  return peerSubmissionWire(msg.submissionWire);
-}
-function describeLostFrame(outcome) {
-  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
-}
-var DegradedFrames = class {
-  count = 0;
-  reported = /* @__PURE__ */ new Set();
-  settle(outcome, label) {
-    if (outcome.kind !== "ok" && outcome.kind !== "skipped") return false;
-    const fields2 = outcome.kind === "skipped" ? [outcome.field] : outcome.dropped;
-    if (!fields2) return true;
-    this.count += 1;
-    const key2 = `${outcome.kind}:${outcome.type}:${fields2.join(",")}`;
-    if (this.reported.has(key2)) return true;
-    this.reported.add(key2);
-    const what = outcome.kind === "skipped" ? "skipped server event" : "read server event without";
-    console.warn(`[Bridge] ${label}: ${what} ${outcome.type} field(s) ${fields2.join(", ")} (newer or faulty server)`);
-    return true;
-  }
-};
-var LOST_FRAME_RESYNC_MS = 6e4;
-var LostFrames = class {
-  lastResync = -Infinity;
-  shouldResync(now) {
-    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
-    this.lastResync = now;
-    return true;
-  }
-};
-
-// ../packages/client/transport/liveness.ts
-var Liveness = class {
-  constructor(timing = { intervalMs: HEARTBEAT_INTERVAL_MS, deadMs: HEARTBEAT_DEAD_MS }) {
-    this.timing = timing;
-  }
-  timing;
-  /** Last proof of life: a readable frame, a pong, a protocol ping or pong. */
-  lastHeardAt = 0;
-  timer = null;
-  /** The server of this socket answers `session:ping`: it sent a pong. */
-  answersPing = false;
-  /** A socket opened: watch it, and ask once whether its server answers pings. */
-  start(watch) {
-    this.stop();
-    this.answersPing = false;
-    this.heard();
-    this.timer = setInterval(() => this.check(watch), this.timing.intervalMs);
-    watch.send(PING_FRAME);
-  }
-  stop() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-  }
-  heard() {
-    this.lastHeardAt = Date.now();
-  }
-  /** True when `type` is the pong this watch asked for (not the owner's business). */
-  pong(type) {
-    if (type !== PONG_TYPE) return false;
-    this.answersPing = true;
-    return true;
-  }
-  check(watch) {
-    const socket = watch.socket();
-    if (!socket || socket.readyState !== SOCKET_OPEN) return;
-    watch.tick?.();
-    if (!this.answersPing && !socket.ping) return;
-    const quiet = Date.now() - this.lastHeardAt;
-    if (quiet > this.timing.deadMs) {
-      watch.dead();
-      return;
-    }
-    if (quiet < this.timing.intervalMs / 2) return;
-    if (this.answersPing) watch.send(PING_FRAME);
-    else
-      try {
-        socket.ping();
-      } catch {
-      }
-  }
-};
-
-// ../packages/client/transport/schedule.ts
-var ReconnectSchedule = class {
-  /** `random`: the jitter source in [0, 1); tests pin it. */
-  constructor(random = () => Math.random()) {
-    this.random = random;
-  }
-  random;
-  /** Attempts since the connection last proved stable. */
-  attempt = 0;
-  /** The pending retry, if any. */
-  timer = null;
-  stability = null;
-  /** Plan the next attempt, tell `announce` (before the timer starts) and run
-   *  `due` when it is due. Null, and nothing changes, while one is pending. */
-  schedule(due, announce) {
-    if (this.timer) return null;
-    const delay = reconnectDelay(this.attempt, this.random);
-    this.attempt++;
-    const plan = { delay, attempt: this.attempt, at: Date.now() + delay };
-    announce?.(plan);
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      due();
-    }, delay);
-    return plan;
-  }
-  cancel() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-  }
-  /** The connection is up: reset the backoff once it has stayed up STABLE_RESET_MS. */
-  armStability() {
-    this.clearStability();
-    this.stability = setTimeout(() => {
-      this.stability = null;
-      this.attempt = 0;
-    }, STABLE_RESET_MS);
-  }
-  /** Dropped before proving stable: keep the escalating backoff. */
-  clearStability() {
-    if (this.stability) clearTimeout(this.stability);
-    this.stability = null;
-  }
-  /** Start over (an explicit user action, a page shown again). */
-  reset() {
-    this.cancel();
-    this.clearStability();
-    this.attempt = 0;
-  }
-};
-
-// ../packages/client/transport/link.ts
-var SessionLink = class {
-  // the server's submission format, stated at each session start
-  constructor(factory, host2, timing) {
-    this.factory = factory;
-    this.host = host2;
-    this.liveness = new Liveness(timing);
-  }
-  factory;
-  host;
-  /** The socket this link owns; null between connections. */
-  socket = null;
-  /** Set by an intentional disconnect, cleared by the next connect. */
-  intentional = false;
-  /** Consecutive sessions not confirmed in time. */
-  establishFailures = 0;
-  establishTimer = null;
-  /** The shared reconnect policy (backoff, stability reset). */
-  retry = new ReconnectSchedule();
-  /** Liveness of the owned socket (application ping, protocol ping fallback). */
-  liveness;
-  /** Events of the owned socket go to `to`; a released socket is no longer heard. */
-  route = null;
-  lostFrames = new LostFrames();
-  degraded = new DegradedFrames();
-  peerWire = 1;
-  /** Last proof of life of the owned socket. */
-  get lastHeartbeatAt() {
-    return this.liveness.lastHeardAt;
-  }
-  set lastHeartbeatAt(at2) {
-    this.liveness.lastHeardAt = at2;
-  }
-  get open() {
-    return this.socket?.readyState === SOCKET_OPEN;
-  }
-  /** Reconnect attempts since the connection last proved stable. */
-  get attempt() {
-    return this.retry.attempt;
-  }
-  set attempt(value2) {
-    this.retry.attempt = value2;
-  }
-  get reconnectTimer() {
-    return this.retry.timer;
-  }
-  /** Open a socket to `url`. The owner has torn down the previous one. */
-  connect(url) {
-    this.cancelReconnect();
-    this.intentional = false;
-    this.host.connecting();
-    const route = { to: null };
-    const listener = {
-      open: () => route.to?.open(),
-      message: (raw) => route.to?.message(raw),
-      alive: () => route.to?.alive(),
-      close: (code, reason) => route.to?.close(code, reason),
-      error: (error) => route.to?.error(error)
-    };
-    let socket;
-    try {
-      socket = this.factory(url, listener);
-    } catch (error) {
-      this.host.unreachable(error);
-      this.scheduleReconnect();
-      return;
-    }
-    this.socket = socket;
-    this.route = route;
-    route.to = {
-      open: () => {
-        this.host.opened(socket);
-        this.liveness.start({
-          socket: () => this.socket,
-          send: (frame) => this.send(frame),
-          tick: () => this.host.tick?.(),
-          dead: () => this.terminate()
-        });
-      },
-      message: (raw) => this.receive(raw),
-      alive: () => this.liveness.heard(),
-      close: (code, reason) => this.closed(code, reason),
-      error: (error) => this.host.failed(error)
-    };
-  }
-  /** Take a socket that is already open (a handed-over transport, a test double). */
-  adopt(socket) {
-    if (this.route) this.route.to = null;
-    this.route = null;
-    this.socket = socket;
-  }
-  /** Stop hearing the owned socket and give it to the caller (it keeps it open). */
-  release() {
-    const socket = this.socket;
-    this.adopt(null);
-    return socket;
-  }
-  /** Intentional stop: no retry, no watchdog. The socket itself is closed by teardown(). */
-  halt() {
-    this.intentional = true;
-    this.cancelReconnect();
-    this.liveness.stop();
-    this.clearEstablish();
-    this.retry.clearStability();
-  }
-  /** Release the socket and close it if it is still open or opening. */
-  teardown() {
-    const socket = this.release();
-    socket?.release?.();
-    if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close();
-  }
-  /** Drop the socket at once; its close event drives the reconnect. */
-  terminate() {
-    const socket = this.socket;
-    try {
-      if (socket?.terminate) socket.terminate();
-      else socket?.close();
-    } catch {
-    }
-  }
-  /** Hand one frame to the open socket; throws when it is not open or refuses it. */
-  transmit(frame) {
-    const socket = this.socket;
-    if (socket?.readyState !== SOCKET_OPEN) throw new Error("The session socket is not open");
-    socket.send(serializeSubmissionFrame(frame, this.peerWire));
-  }
-  /** Best effort: false when the frame did not reach an open socket. */
-  send(frame) {
-    try {
-      this.transmit(frame);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  /** One frame of the owned socket; any readable one proves it alive. A lost event (not a degraded receipt)
-   *  leaves the session on a state the server already left: it is reported without its content and the
-   *  socket is closed, so the reattach restores the session. */
-  receive(raw) {
-    const outcome = readFrame(raw, (msg) => this.deliver(msg));
-    if (outcome.kind !== "malformed") this.liveness.heard();
-    if (this.degraded.settle(outcome, this.host.label)) return;
-    const lost = describeLostFrame(outcome);
-    const resync = this.lostFrames.shouldResync(Date.now());
-    console.error(`[Bridge] ${this.host.label}: lost ${lost}${resync ? "; reattaching to restore the session" : ""}`);
-    if (!resync || this.socket?.readyState !== SOCKET_OPEN) return;
-    const what = outcome.kind === "failed" ? outcome.type : "unreadable frame";
-    this.socket.close(1011, `Lost server event: ${what}`.slice(0, 120));
-  }
-  /** A pong is the link's own business; everything else goes to the owner. */
-  deliver(msg) {
-    if (this.liveness.pong(msg.type)) return;
-    this.peerWire = statedSubmissionWire(msg, this.peerWire);
-    this.host.dispatch(msg);
-  }
-  /** Watchdog for a socket that opened but never got its session confirmed. */
-  armEstablish() {
-    this.clearEstablish();
-    this.establishTimer = setTimeout(() => {
-      this.establishTimer = null;
-      if (this.host.established()) return;
-      this.establishFailures += 1;
-      this.host.establishTimedOut?.(this.establishFailures);
-      this.terminate();
-    }, SESSION_ESTABLISH_TIMEOUT_MS);
-  }
-  clearEstablish() {
-    if (this.establishTimer) clearTimeout(this.establishTimer);
-    this.establishTimer = null;
-  }
-  /** The server confirmed the session. */
-  confirmed() {
-    this.clearEstablish();
-    this.establishFailures = 0;
-  }
-  /** Reset the backoff once the connection has stayed up STABLE_RESET_MS. */
-  armStability() {
-    this.retry.armStability();
-  }
-  /** Schedule the next attempt with the shared backoff. */
-  scheduleReconnect() {
-    if (this.intentional || this.retry.timer) return;
-    if (this.host.holds()) return;
-    this.retry.schedule(
-      () => {
-        if (!this.intentional) this.host.redial();
-      },
-      (plan) => this.host.retrying(plan)
-    );
-  }
-  cancelReconnect() {
-    this.retry.cancel();
-  }
-  closed(code, reason) {
-    this.liveness.stop();
-    this.clearEstablish();
-    this.retry.clearStability();
-    this.socket = null;
-    this.route = null;
-    this.host.closed(code, reason, this.intentional);
-  }
-};
-
-// ../packages/client/session/handoff.ts
-var SubmissionHandoff = class {
-  constructor(emit2) {
-    this.emit = emit2;
-  }
-  emit;
-  pending = /* @__PURE__ */ new Map();
-  ready = /* @__PURE__ */ new Set();
-  inFlight = /* @__PURE__ */ new Set();
-  /** Sent ids the server answered for; the rest may have died with their socket. */
-  confirmed = /* @__PURE__ */ new Set();
-  /** A message went out on the socket; it is in flight until the server answers. */
-  remember(id, text4, original) {
-    if (!this.pending.has(id)) this.pending.set(id, { id, text: text4, original, state: "queued" });
-    if (!this.confirmed.has(id)) this.inFlight.add(id);
-  }
-  /** The draft a remembered submission was sent from, while it is pending. */
-  original(id) {
-    const item = this.pending.get(id);
-    return item?.original ?? (item ? { text: item.text, attachments: [] } : void 0);
-  }
-  receive(update) {
-    if (!update.id) return;
-    this.inFlight.delete(update.id);
-    if (["read", "cancelled", "fallback"].includes(update.state ?? "")) {
-      this.pending.delete(update.id);
-      this.ready.delete(update.id);
-      this.confirmed.delete(update.id);
-      return;
-    }
-    this.confirmed.add(update.id);
-    const previous = this.pending.get(update.id);
-    if (previous || update.text) this.pending.set(update.id, {
-      ...previous,
-      ...update,
-      text: previous?.text ?? update.text,
-      retryable: false
-    });
-  }
-  end(transferable, confirmed) {
-    const safe = new Set(transferable);
-    for (const item of this.pending.values()) {
-      if (this.ready.has(item.id) || item.retryable) continue;
-      if (safe.has(item.id)) {
-        item.state = "queued";
-        item.cancelable = true;
-        item.warning = "Waiting to reconnect before delivering this message.";
-        this.ready.add(item.id);
-      } else {
-        item.state = "uncertain";
-        item.retryable = true;
-        item.cancelable = true;
-        item.warning = confirmed ? "The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel." : "The previous server did not confirm the handoff. Check the transcript, then retry or cancel.";
-      }
-      this.emit({ ...item });
-    }
-  }
-  /** A snapshot may race the new session's first receipts. */
-  tracked() {
-    return [...this.ready, ...this.inFlight];
-  }
-  replay() {
-    for (const item of this.pending.values()) this.emit({ ...item });
-  }
-  /**
-   * A new socket is authenticated. What went out on an earlier one without any
-   * answer may have died with it (the server had already closed it). The same
-   * server session keeps every id it took, so it gets them again under their
-   * ids and drops a repeat; another session may have run them, so the user
-   * checks the transcript and retries. Call before `resume`.
-   */
-  reattached(sameSession, send) {
-    for (const item of [...this.pending.values()]) {
-      if (this.ready.has(item.id) || item.retryable) continue;
-      if (this.confirmed.has(item.id)) {
-        if (sameSession || item.state !== "queued" || item.committed || item.uuid) continue;
-        this.confirmed.delete(item.id);
-      }
-      if (sameSession) {
-        this.inFlight.add(item.id);
-        send(item.text, item.id, item.original);
-        continue;
-      }
-      this.inFlight.delete(item.id);
-      item.state = "uncertain";
-      item.retryable = true;
-      item.cancelable = true;
-      item.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
-      this.emit({ ...item });
-    }
-  }
-  resume(send) {
-    for (const id of this.ready) {
-      this.ready.delete(id);
-      const item = this.pending.get(id);
-      if (!item) continue;
-      this.inFlight.add(id);
-      item.warning = void 0;
-      this.emit({ ...item });
-      send(item.text, id, item.original);
-    }
-  }
-  action(id, action, connected, send) {
-    const item = this.pending.get(id);
-    if (!item || !this.ready.has(id) && !item.retryable) return false;
-    if (action === "cancel") {
-      this.ready.delete(id);
-      this.pending.delete(id);
-      this.confirmed.delete(id);
-      this.inFlight.delete(id);
-      this.emit({ ...item, state: "cancelled", retryable: false, cancelable: false, warning: void 0 });
-    } else if (action === "push" && connected) {
-      this.confirmed.delete(id);
-      item.state = "queued";
-      item.retryable = false;
-      item.warning = void 0;
-      this.ready.delete(id);
-      this.inFlight.add(id);
-      this.emit({ ...item });
-      send(item.text, id, item.original);
-    } else if (action === "push") {
-      item.warning = "Reconnect this tab before retrying delivery.";
-      this.emit({ ...item });
-    }
-    return true;
-  }
-};
-
-// ../packages/client/session/outbox.ts
-var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
-var CHANGED_WARNING = "Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.";
-var CLOSED_WARNING = "Message not sent: the chat closed while reconnecting. Your text was returned to the composer.";
-var ReconnectOutbox = class {
-  constructor(emit2) {
-    this.emit = emit2;
-  }
-  emit;
-  held = /* @__PURE__ */ new Map();
-  hold(message) {
-    if (this.held.has(message.id)) return;
-    this.held.set(message.id, { ...message });
-    this.emit({ id: message.id, text: message.text, state: "queued", cancelable: true, warning: HOLD_WARNING });
-  }
-  has(id) {
-    return this.held.has(id);
-  }
-  steer(id) {
-    const item = this.held.get(id);
-    if (item) item.action = "steer";
-  }
-  /** All held messages in the order they were written; the outbox is empty after. */
-  take() {
-    const all = [...this.held.values()];
-    this.held.clear();
-    return all;
-  }
-  cancel(id) {
-    const item = this.held.get(id);
-    this.held.delete(id);
-    return item;
-  }
-};
-
-// ../packages/client/session/util.ts
-function newId() {
-  const crypto6 = globalThis.crypto;
-  if (crypto6?.randomUUID) return crypto6.randomUUID();
-  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-// ../packages/client/session/desk.ts
-var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
-var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
-var UNREADABLE_REFUSAL = "Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.";
-var ACTION_NOT_SENT = "Not done: this action did not reach the Bridge server.";
-var SubmissionDesk = class {
-  constructor(host2) {
-    this.host = host2;
-    this.handoff = new SubmissionHandoff((update) => this.host.emit(update));
-    this.outbox = new ReconnectOutbox((update) => this.host.emit(update));
-  }
-  host;
-  handoff;
-  outbox;
-  /** Send one message, hold it for its reconnecting conversation, or return it.
-   *  False when it was returned (or the desk is closed). */
-  submit(text4, id, original) {
-    if (this.host.closed()) return false;
-    const reject = () => this.refuse(id ?? newId(), text4, RECONNECTING_REFUSAL, original);
-    if (this.host.refusing()) {
-      reject();
-      return false;
-    }
-    if (!this.host.ready()) {
-      const conversationId = this.host.holdFor();
-      if (id && conversationId) {
-        this.outbox.hold({ id, text: text4, conversationId, original });
-        return true;
-      }
-      reject();
-      return false;
-    }
-    try {
-      this.host.transmit({
-        type: "session:submitText",
-        data: text4,
-        submissionId: id,
-        ...original === void 0 ? {} : { submissionContext: { original } }
-      });
-    } catch (error) {
-      if (error instanceof SubmissionContractError) this.refuse(id ?? newId(), text4, UNREADABLE_REFUSAL, original);
-      else reject();
-      return false;
-    }
-    if (id) this.handoff.remember(id, text4, original);
-    return true;
-  }
-  /** Refuse a message: its draft waits for a composer, and the views say why. */
-  refuse(id, text4, warning, original) {
-    this.host.keep(id, text4, [original]);
-    const update = {
-      id,
-      text: text4,
-      state: "cancelled",
-      rejected: true,
-      cancelable: false,
-      retryable: false,
-      warning
-    };
-    this.handoff.receive(update);
-    this.host.emit(update);
-  }
-  /** Return every held message with `warning` (Escape, closed tab). */
-  returnHeld(warning) {
-    for (const held of this.outbox.take()) this.refuse(held.id, held.text, warning, held.original);
-  }
-  /** The session is back: send what waited, in order, into `conversationId` only. */
-  flush(conversationId) {
-    for (const held of this.outbox.take()) {
-      if (conversationId !== null && conversationId === held.conversationId) {
-        this.host.resubmit(held.text, held.id, held.original);
-        if (held.action) this.action(held.id, held.action);
-      } else this.refuse(held.id, held.text, CHANGED_WARNING, held.original);
-    }
-  }
-  /** A socket was confirmed: re-send what an earlier socket may have lost (same
-   *  session) or mark it uncertain (another session), then deliver handed-off messages. */
-  reattach(sameSession) {
-    const resend = (text4, id, original) => this.host.resubmit(text4, id, original);
-    this.handoff.reattached(sameSession, resend);
-    this.handoff.resume(resend);
-  }
-  /** A user action on a row; `connected` says whether a retry can go out now. */
-  action(id, action, connected = this.host.ready(), dialogEpoch) {
-    if (this.outbox.has(id)) {
-      if (action === "steer") this.outbox.steer(id);
-      const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
-      if (held) this.host.emit({ id, text: held.text, state: "cancelled", cancelable: false });
-      return;
-    }
-    if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text4, sid, original) => this.host.resubmit(text4, sid, original)))
-      return;
-    if (!this.host.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} }) && connected)
-      this.host.emit({ id, actionRejected: true, warning: ACTION_NOT_SENT });
-  }
-  /** A server receipt: keep a live refusal's draft before anything forgets it,
-   *  record the state, and return the frame as views should see it. */
-  receipt(msg) {
-    if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
-      this.host.keep(msg.id, String(msg.text ?? ""), [msg.restore, this.handoff.original(msg.id)]);
-    if (!msg.actionRejected) this.handoff.receive(msg);
-    let view = { ...msg, retryable: false };
-    if (view.known) view = { ...view, known: [.../* @__PURE__ */ new Set([...view.known, ...this.handoff.tracked()])] };
-    return view;
-  }
-};
-
-// ../packages/client/session/identity.ts
-var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
-var RESUME_LOOP_ALIVE_MS = 8e3;
-var ConversationIdentity = class {
-  constructor(id, record2 = () => {
-  }, now = () => Date.now()) {
-    this.record = record2;
-    this.now = now;
-    this.id = id;
-    this.log("bind", { reason: id ? "restored" : "none" });
-  }
-  record;
-  now;
-  id;
-  pendingNew = false;
-  holding = null;
-  parkedNow = false;
-  rapidExits = 0;
-  createdAt = 0;
-  noticeShown = false;
-  announced = null;
-  /** The conversation this tab is bound to. */
-  get conversationId() {
-    return this.id;
-  }
-  set conversationId(id) {
-    this.id = id;
-  }
-  /** The user asked for a new conversation; the next start creates one. */
-  get pendingNewConversation() {
-    return this.pendingNew;
-  }
-  set pendingNewConversation(value2) {
-    this.pendingNew = value2;
-  }
-  /** The server could not resume the stored conversation: the tab keeps its id
-   *  and does not adopt the server's fresh one until the user chooses. */
-  get hold() {
-    return this.holding;
-  }
-  set hold(value2) {
-    this.holding = value2;
-  }
-  /** Automatic reconnect waits for the user's choice. */
-  get parked() {
-    return this.parkedNow;
-  }
-  set parked(value2) {
-    this.parkedNow = value2;
-  }
-  /** The stamp of the identity the tab holds (revisioned servers). */
-  get stamp() {
-    return this.announced;
-  }
-  /** The conversation the next start resumes; null creates one. */
-  resumeTarget() {
-    return this.id && !this.pendingNew ? this.id : null;
-  }
-  /** The conversation a message may wait for across a reconnect. */
-  holdFor(intentional) {
-    return this.id && !this.pendingNew && !this.parkedNow && !intentional ? this.id : null;
-  }
-  /** The start frame went out. */
-  starting() {
-    this.log(this.resumeTarget() ? "send-resume" : "send-create");
-  }
-  /** session:created arrived. */
-  created() {
-    this.createdAt = this.now();
-  }
-  /** session:created confirmed the identity asked for. `startedNew`: the tab
-   *  left its conversation for the new one the user asked for. */
-  confirmed() {
-    const startedNew = this.pendingNew;
-    if (startedNew) {
-      this.id = null;
-      this.pendingNew = false;
-    }
-    if (this.holding?.pendingId) this.log("hold", { next: null, reason: "confirmed" });
-    this.holding = null;
-    this.parkedNow = false;
-    this.noticeShown = false;
-    return { startedNew };
-  }
-  /** session:exit. True when this was one fast resumed exit too many: the
-   *  host stops reconnecting and offers the choice. */
-  exited() {
-    const alive2 = this.createdAt > 0 ? this.now() - this.createdAt : Infinity;
-    if (!this.id || alive2 >= RESUME_LOOP_ALIVE_MS) {
-      this.rapidExits = 0;
-      return false;
-    }
-    this.rapidExits += 1;
-    this.log("rapid-exit", { count: this.rapidExits });
-    if (this.rapidExits < MAX_RESUME_FAILURES_BEFORE_FRESH) return false;
-    this.rapidExits = 0;
-    this.parkedNow = true;
-    this.log("resume-parked", { reason: "rapid-exit" });
-    return true;
-  }
-  /** The server could not find the stored conversation. The id stays (a
-   *  recreated container may be missing its volume); the tab holds and parks. */
-  notFound() {
-    this.rapidExits = 0;
-    this.pendingNew = false;
-    this.holding = { pendingId: null };
-    this.parkedNow = true;
-    this.log("resume-not-found", { reason: "not-found" });
-  }
-  /** The session did not establish `failures` times in a row. True when the
-   *  host should offer the choice now. */
-  establishTimedOut(failures) {
-    this.log("establish-timeout", { count: failures });
-    return !!this.id && failures >= MAX_RESUME_FAILURES_BEFORE_FRESH;
-  }
-  /** True the first time in a resume episode: show the choice once. */
-  offer(reason) {
-    if (this.noticeShown) return false;
-    this.noticeShown = true;
-    this.log("notice", { reason });
-    return true;
-  }
-  /** session:conversation-id. `current`: the server session the tab is in now. */
-  announce(id, stamp, current2) {
-    const { revision: revision3, sessionId } = stamp;
-    if (revision3 !== void 0) {
-      if (!sessionId || sessionId !== current2 || !Number.isSafeInteger(revision3) || revision3 < 1) return { kind: "stale" };
-      const held = this.announced?.sessionId === sessionId ? this.announced.revision : 0;
-      if (revision3 < held) return { kind: "stale" };
-      if (revision3 === held) return id === this.id ? { kind: "repeated", id, ack: { sessionId, revision: revision3 } } : { kind: "stale" };
-    }
-    if (this.holding) {
-      this.holding.pendingId = id;
-      this.log("hold", { next: id, reason: "not-found" });
-      return { kind: "held", id };
-    }
-    const previous = this.id;
-    this.log("adopt", { next: id, reason: !previous ? "discovered" : previous === id ? "confirmed" : "changed" });
-    this.id = id;
-    const ack = revision3 !== void 0 && sessionId ? { sessionId, revision: revision3 } : void 0;
-    if (ack) this.announced = ack;
-    return { kind: "adopted", id, previous, changed: !!previous && previous !== id, ...ack ? { ack } : {} };
-  }
-  /** The user chose a new conversation. False when one is already pending. */
-  startNew() {
-    if (this.pendingNew) return false;
-    this.log("user-new");
-    this.pendingNew = true;
-    this.reopen();
-    return true;
-  }
-  /** The user chose to resume the stored conversation again. */
-  retry() {
-    this.log("user-retry");
-    this.pendingNew = false;
-    this.reopen();
-  }
-  reopen() {
-    this.parkedNow = false;
-    this.noticeShown = false;
-    this.rapidExits = 0;
-  }
-  log(action, extra = {}) {
-    try {
-      this.record({ action, stored: this.id, ...extra });
-    } catch {
-    }
-  }
-};
-
-// ../packages/client/session/core-base.ts
-var CoreBase = class {
-  constructor(host2, socket, conversationId, log, heartbeat) {
-    this.host = host2;
-    this.identity = new ConversationIdentity(conversationId, log);
-    this.link = new SessionLink(socket, this.linkHost(), heartbeat);
-    this.desk = new SubmissionDesk({
-      emit: (update) => host2.desk.emit(update),
-      keep: (id, text4, drafts) => host2.desk.keep(id, text4, drafts),
-      resubmit: (text4, id, original) => host2.desk.resubmit(text4, id, original),
-      closed: () => host2.desk.closed(),
-      ready: () => host2.desk.ready(),
-      transmit: (frame) => this.link.transmit(frame),
-      send: (frame) => this.send(frame),
-      refusing: () => !!this.identity.hold || !!this.handoffWait,
-      holdFor: () => this.identity.holdFor(this.link.intentional)
-    });
-  }
-  host;
-  link;
-  desk;
-  identity;
-  /** A refusal the server says would repeat (`session:error` retry:false, a
-   *  chat taken by another window): held until an explicit connect or retry. */
-  heldRefusal = null;
-  /** A rebind waits for the server to hand off the session's queue. */
-  handoffWait;
-  reconnectAfterHandoff = false;
-  /** The server session the last confirmed socket belonged to (a create names it). */
-  authenticatedSessionId;
-  /** A frame for the server; refused while the identity is on hold (except a resume). */
-  send(frame) {
-    if (this.identity.hold && frame.type !== "session:resume") return false;
-    return this.link.send(frame);
-  }
-  /** A raw frame; on hold only the session start and end go out. */
-  sendRaw(frame) {
-    if (this.identity.hold && !["session:create", "session:resume", "session:end"].includes(String(frame.type))) return;
-    this.link.send(frame);
-  }
-  /** A serialized frame on the open socket (tool results), refused on hold;
-   *  false when it cannot go now. */
-  sendSerialized(frame) {
-    const socket = this.link.socket;
-    if (!socket || !this.link.open || this.identity.hold) return false;
-    try {
-      socket.send(frame);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  connect() {
-    if (this.handoffWait) {
-      this.reconnectAfterHandoff = true;
-      return;
-    }
-    if (this.host.disposed()) return;
-    this.link.cancelReconnect();
-    if (this.link.socket) this.host.disconnect({});
-    this.link.connect(this.host.endpoint());
-  }
-  /** Every connect the core starts itself goes through the host's entry, if it has one. */
-  redial() {
-    if (this.host.connect) this.host.connect();
-    else this.connect();
-  }
-  /** Manual reconnect: a live session first hands off its queue, then the replacement opens. */
-  reconnect() {
-    if (this.host.disposed()) return;
-    if (this.handoffWait) {
-      this.reconnectAfterHandoff = true;
-      return;
-    }
-    if (this.link.open) {
-      this.reconnectAfterHandoff = true;
-      this.disconnectForRebind();
-      return;
-    }
-    this.redial();
-  }
-  /** End the session, handing its queued messages to the next one first. */
-  disconnectForRebind() {
-    if (this.handoffWait) return;
-    this.link.intentional = true;
-    this.host.rebinding();
-    this.link.cancelReconnect();
-    const socket = this.link.socket;
-    if (!socket || !this.link.open) {
-      this.desk.handoff.end([], false);
-      this.host.disconnect({ endSession: true });
-      return;
-    }
-    const finish = (transferable, acknowledged2 = false) => {
-      if (!this.handoffWait) return;
-      this.handoffWait = void 0;
-      this.desk.handoff.end(transferable ?? [], transferable !== void 0);
-      this.host.disconnect({ endSession: true, linger: false, acknowledged: acknowledged2 });
-      const reconnect = this.reconnectAfterHandoff;
-      this.reconnectAfterHandoff = false;
-      if (reconnect) this.redial();
-    };
-    this.handoffWait = { sessionId: this.host.sessionId(), finish };
-    try {
-      socket.send(JSON.stringify({ type: "session:end", handoff: true }));
-    } catch {
-      finish();
-    }
-  }
-  /** Explicit user choice: bind this tab to a new conversation. */
-  chooseNewConversation() {
-    if (!this.identity.startNew()) return;
-    this.host.leavingConversation();
-    this.heldRefusal = null;
-    this.host.closeChoice();
-    this.link.establishFailures = 0;
-    this.link.attempt = 0;
-    this.link.cancelReconnect();
-    const socket = this.link.socket;
-    if (socket && this.link.open) this.host.start(socket);
-    else this.reconnectNow();
-  }
-  /** Explicit user choice: resume the stored conversation again. */
-  retryStoredConversation() {
-    this.identity.retry();
-    this.host.closeChoice();
-    this.link.establishFailures = 0;
-    this.link.attempt = 0;
-    this.reconnectNow();
-  }
-  reconnectNow() {
-    if (this.link.intentional) return;
-    this.heldRefusal = null;
-    this.link.cancelReconnect();
-    if (this.link.socket) this.link.terminate();
-    else this.redial();
-  }
-  /** The socket closed without this side asking. A chat taken by another
-   *  window is not taken back by itself: the two windows would evict each
-   *  other without end. It waits for the user's Retry, as any held refusal. */
-  closedByPeer(code, reason) {
-    if (code === SESSION_TAKEN_CLOSE_CODE) this.heldRefusal = SESSION_TAKEN_NOTICE;
-    this.host.peerClosed(code, reason);
-    this.link.scheduleReconnect();
-  }
-  offer(reason) {
-    if (this.identity.offer(reason)) this.host.offerChoice(reason);
-  }
-  /** Whether the next reconnect waits for the user instead of being scheduled. */
-  held() {
-    if (this.heldRefusal !== null) {
-      this.host.showHeld(this.heldRefusal);
-      return true;
-    }
-    if (!this.identity.parked) return false;
-    this.host.showParked(this.identity.hold !== null);
-    return true;
-  }
-  linkHost() {
-    const host2 = this.host;
-    return {
-      get label() {
-        return host2.label;
-      },
-      connecting: () => {
-        this.heldRefusal = null;
-        host2.connecting();
-      },
-      unreachable: (error) => host2.socketError(error),
-      opened: (socket) => host2.opened(socket),
-      dispatch: (frame) => host2.dispatch(frame),
-      // The close that follows an error owns the reconnect.
-      failed: (error) => host2.socketError(error),
-      closed: (code, reason, intentional) => {
-        host2.socketClosed();
-        if (this.handoffWait) return this.handoffWait.finish();
-        if (intentional) return host2.disconnected();
-        const terminal = host2.terminal?.(code);
-        if (terminal) {
-          this.heldRefusal = terminal;
-          return host2.showHeld(terminal, code);
-        }
-        this.closedByPeer(code, reason);
-      },
-      established: () => host2.authenticated(),
-      holds: () => this.held(),
-      retrying: (plan) => host2.retrying(plan),
-      redial: () => {
-        if (host2.mayRedial()) this.redial();
-      },
-      // Failures while RESUMING keep the stored id and only offer a fresh conversation.
-      establishTimedOut: (failures) => {
-        if (this.identity.establishTimedOut(failures)) this.offer("establish");
-      },
-      tick: () => host2.tick?.()
-    };
-  }
-};
-
-// ../packages/client/session/core.ts
-var DEFERRED_LIMIT = 256;
-var SessionCore = class extends CoreBase {
-  /** History frames stamped with an identity revision the tab has not adopted yet. */
-  deferred = [];
-  /** The protocol frames the core owns. Returns the frame for the host, or
-   *  undefined when it was consumed here. */
-  receive(frame) {
-    const msg = frame;
-    if (msg.type === "session:handoff") {
-      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable, true);
-      return void 0;
-    }
-    if (msg.type === "session:closed") {
-      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(void 0, true);
-      return void 0;
-    }
-    if (msg.type === "session:closing") return void 0;
-    if (msg.type === "session:submission") frame = this.desk.receipt(msg);
-    if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
-      if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
-      this.identity.pendingNewConversation = false;
-      this.notFound();
-      return void 0;
-    }
-    return frame;
-  }
-  /** A history frame stamped with an identity revision: true when it must wait
-   *  (a newer identity) or be dropped (another session or conversation). */
-  holdsHistory(frame) {
-    if (frame.revision === void 0) return false;
-    const revision3 = frame.revision;
-    if (frame.sessionId !== this.host.sessionId() || !Number.isSafeInteger(revision3) || revision3 < 1) return true;
-    const current2 = this.identity.stamp;
-    if (!current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
-      this.deferred.push(frame);
-      if (this.deferred.length > DEFERRED_LIMIT) this.deferred.shift();
-      return true;
-    }
-    return revision3 !== current2.revision || frame.conversationId !== this.identity.conversationId;
-  }
-  /** After an identity announcement: the history that waited for it, in order. */
-  releaseHistory(dispatch) {
-    const deferred = this.deferred;
-    this.deferred = [];
-    for (const frame of deferred) dispatch(frame);
-  }
-  /** The confirmed session is the one the last confirmed socket had (a reattach). */
-  sameSession() {
-    const sessionId = this.host.sessionId();
-    return sessionId !== void 0 && sessionId === this.authenticatedSessionId;
-  }
-  /** The session is confirmed: re-send what an earlier socket of the same
-   *  session may have lost, then (after `before`) what waited. */
-  reattached(before) {
-    this.desk.reattach(this.sameSession());
-    this.authenticatedSessionId = this.host.sessionId();
-    before?.();
-    this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
-  }
-  /** session:exit: one fast resumed exit too many parks the reconnect loop and
-   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
-  exited() {
-    if (!this.identity.exited()) return;
-    this.link.cancelReconnect();
-    this.offer("rapid-exit");
-  }
-  /** A session:created that resumed (or freshly created) as requested. */
-  confirmed() {
-    if (this.identity.confirmed().startedNew) this.host.conversationReset("started-new");
-    this.host.closeChoice();
-  }
-  /** The server reported conversation `id` for this tab's live session. Returns
-   *  whether the tab adopted it. Stale and repeated announcements change nothing. */
-  adopt(id, revision3, sessionId) {
-    const outcome = this.identity.announce(id, { revision: revision3, sessionId }, this.host.sessionId());
-    if (outcome.kind === "stale") return false;
-    if (outcome.kind === "repeated") {
-      this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
-      return false;
-    }
-    if (outcome.kind === "held") {
-      try {
-        this.host.detached(id);
-      } catch {
-      }
-      return false;
-    }
-    if (outcome.changed) this.host.conversationReset("changed");
-    this.host.adopted(id);
-    if (outcome.ack) this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
-    return true;
-  }
-  /** The server could not find the stored conversation. The stored id is kept
-   *  (a recreated container may miss its volume; a later resume can succeed). */
-  notFound() {
-    this.identity.notFound();
-    this.host.conversationReset("not-found");
-    this.link.clearEstablish();
-    this.link.cancelReconnect();
-    this.host.showNotFound();
-  }
-};
 
 // ../packages/client/session/history.ts
 function historyStart(cursor, proveFirst = false) {
@@ -51013,8 +50792,6 @@ function sessionStartFrame(start) {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
-    // Newest submission format this client reads; the server answers with its own.
-    submissionWire: SUBMISSION_WIRE,
     history: start.history ?? historyStart()
   };
   return start.conversationId ? {
@@ -51289,12 +51066,12 @@ var ConfigHandshake = class {
   }
   /** Upload now and answer the server when both the upload and its request are in. */
   await(sock) {
-    const wait2 = { sock };
-    this.wait = wait2;
+    const wait3 = { sock };
+    this.wait = wait3;
     void this.host.prepare().catch(() => false).then((ready) => {
-      if (this.wait !== wait2) return;
+      if (this.wait !== wait3) return;
       this.synced(ready);
-      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      wait3.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
       this.answer();
     });
   }
@@ -51310,20 +51087,20 @@ var ConfigHandshake = class {
     const socket = this.host.socket();
     const request = msg.type === "session:config-request";
     if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
-    const wait2 = this.wait;
-    if (wait2 && wait2.sock === socket && (request || msg.cliPending)) {
-      wait2.held = true;
-      if (request) wait2.attachId = msg.attachId;
+    const wait3 = this.wait;
+    if (wait3 && wait3.sock === socket && (request || msg.cliPending)) {
+      wait3.held = true;
+      if (request) wait3.attachId = msg.attachId;
       this.answer();
     } else if (!request && !msg.reattached) this.wait = null;
     return request;
   }
   answer() {
-    const wait2 = this.wait;
-    if (!wait2?.held || !wait2.result) return;
+    const wait3 = this.wait;
+    if (!wait3?.held || !wait3.result) return;
     this.wait = null;
-    if (!this.host.current(wait2.sock)) return;
-    this.host.send({ type: "session:config-ready", attachId: wait2.attachId, ...wait2.result });
+    if (!this.host.current(wait3.sock)) return;
+    this.host.send({ type: "session:config-ready", attachId: wait3.attachId, ...wait3.result });
   }
 };
 
@@ -51350,19 +51127,6 @@ var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
 ]);
 function isChatStoredEntry(entry) {
   return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
-}
-
-// ../packages/client/session/streaming-delta.ts
-var STREAM_STUB_TTL_MS = 2e4;
-function appendStreamingText(entry, delta) {
-  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return false;
-  const block = content[delta.blockIdx];
-  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
-  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
-  else return false;
-  return true;
 }
 
 // ../packages/client/session/jsonl-cache-order.ts
@@ -51887,7 +51651,7 @@ var SessionIdleTracker = class {
       return;
     }
     if (!this.wasWorking) return;
-    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
+    const wait3 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -51896,7 +51660,7 @@ var SessionIdleTracker = class {
       if (this.settleActive()) return;
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
       this.onIdle(rawTitle ?? "");
-    }, wait2);
+    }, wait3);
   }
   /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
    *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
@@ -52077,39 +51841,6 @@ var EntryKeyIndex = class {
   }
 };
 
-// ../packages/client/session/session-activity.ts
-var SessionActivity = class {
-  sessionId;
-  working;
-  ready;
-  read(frame) {
-    const hookDriven = frame.hookDriven === true;
-    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
-    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
-    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
-    if (this.sessionId !== frame.sessionId || hibernation) {
-      this.sessionId = frame.sessionId;
-      this.working = this.ready = void 0;
-    }
-    if (hookDriven && !hibernation && working !== void 0) {
-      this.working = working;
-      this.ready = ready;
-    }
-    const partial = hookDriven && !hibernation && working === void 0;
-    const isWorking = partial ? this.working : working;
-    const promptReady = partial ? ready ?? this.ready : ready;
-    return {
-      hookDriven,
-      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
-      ...isWorking !== void 0 ? { isWorking } : {},
-      ...promptReady !== void 0 ? { promptReady } : {},
-      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
-      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
-      ...hibernation ? { hibernation } : {}
-    };
-  }
-};
-
 // ../packages/client/host/connection-state.ts
 function nextState(prev, state, identityHeld, intentional) {
   if (identityHeld && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
@@ -52126,11 +51857,11 @@ function peerClosedState(code, reason, prev) {
     transportFailure: code === 1006 ? prev.transportFailure : void 0
   };
 }
-function retryingState2({ delay, attempt, at: at2 }, prev) {
+function retryingState2({ delay, attempt, at }, prev) {
   return {
     status: "connecting",
     error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
-    nextRetryAt: at2,
+    nextRetryAt: at,
     retryAttempt: attempt,
     transportFailure: prev.transportFailure
   };
@@ -53838,9 +53569,9 @@ var RefusalRestores = class {
   claim(ids) {
     const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
     return wanted.map((id) => {
-      const { draft: draft2, unrestored } = this.items.get(id);
+      const { draft, unrestored } = this.items.get(id);
       this.items.delete(id);
-      return { id, draft: draft2, unrestored };
+      return { id, draft, unrestored };
     });
   }
 };
@@ -54484,7 +54215,7 @@ function projectForTools(entries2) {
   return out;
 }
 
-// ../packages/contracts/workspace-draft.ts
+// ../webview/shared/workspace-draft.ts
 var emptyDraft = () => ({ text: "", attachments: [] });
 function draftOf(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
@@ -55014,35 +54745,107 @@ var SessionTodos = class _SessionTodos {
   }
 };
 
-// ../packages/client/session/engine-icons.ts
-var ENGINE_ICONS = {
-  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
-  claude: {
-    color: "#db6d28",
-    paths: [
-      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
-    ]
+// ../server/src/shared/bridge-prompt-commands.ts
+var BRIDGE_PROMPT_COMMANDS = [
+  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
+  { name: "/review", description: "Review a pull request", prompt: true },
+  {
+    name: "/security-review",
+    description: "Security review of the pending changes on the current branch",
+    prompt: true
   },
-  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
-  codex: {
-    color: "#3fb950",
-    paths: [
-      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
-    ]
-  },
-  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
-  antigravity: {
-    color: "#58a6ff",
-    paths: [
-      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
-    ]
-  }
-};
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
+  { name: "/commit", description: "Create a git commit", prompt: true },
+  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
+];
+function withBridgePrompts(own) {
+  const names = new Set(own.map((entry) => entry.name));
+  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
+}
 
-// ../packages/contracts/claude-chat-commands.ts
+// ../server/src/shared/antigravity-chat-commands.ts
+var commands2 = [
+  ["add-dir", "Add a directory to the workspace"],
+  ["agents", "List available custom agents"],
+  ["artifact", "View and review artifacts"],
+  ["btw", "Ask a side question without interrupting the current task"],
+  ["changelog", "Show release notes"],
+  ["clear", "Clear the conversation and start a new one"],
+  ["codesearch", "Search code in the workspace"],
+  ["config", "Open settings"],
+  ["context", "Visualize context usage"],
+  ["copy", "Copy the last planner response"],
+  ["credits", "Show remaining credits"],
+  ["diff", "View uncommitted and per-turn changes"],
+  ["effort", "Choose reasoning effort"],
+  ["exit", "Exit the CLI"],
+  ["feedback", "Send feedback"],
+  ["fork", "Branch the current conversation"],
+  ["help", "Show commands and keybindings"],
+  ["hooks", "Configure tool event hooks"],
+  ["keybindings", "Customize keybindings"],
+  ["logout", "Sign out of the CLI"],
+  ["mcp", "Manage MCP servers"],
+  ["model", "Choose a model"],
+  ["open", "Open a file or view opened and edited files"],
+  ["permissions", "Manage tool permissions"],
+  ["plugin", "Manage plugins"],
+  ["projects", "Create and edit projects"],
+  ["record", "Dictate a prompt"],
+  ["remote-control", "Turn on remote control"],
+  ["rename", "Rename the conversation"],
+  ["resume", "Browse and resume past conversations"],
+  ["rewind", "Return to a previous message"],
+  ["skills", "List available skills"],
+  ["statusline", "Toggle the status line"],
+  ["tasks", "View background tasks"],
+  ["thinking", "Toggle streaming of full model thinking"],
+  ["title", "Set the terminal title"],
+  ["usage", "Show model quotas"],
+  ["voice", "Dictate or talk to the agent"],
+  ["goal", "Run until a goal is complete"],
+  ["compact", "Summarize and compact the conversation"],
+  ["schedule", "Schedule recurring instructions"],
+  ["browser", "Run browser tasks"],
+  ["plan", "Plan carefully before executing a task"],
+  ["grill-me", "Interview to align on a plan"],
+  ["teamwork", "Work with a team of agents"],
+  ["learn", "Reflect on successes and corrections"],
+  ["boost", "Boost the multi-agent orchestrator"],
+  ["agy-customizations", "Guide to customizations"],
+  ["antigravity-guide", "Quick reference guide"],
+  ["run-workflow", "Write and run a dynamic workflow"],
+  ["swarm", "Preview the quota-heavy swarm"]
+];
+var aliases = {
+  clear: ["new"],
+  codesearch: ["cs", "search"],
+  config: ["settings"],
+  exit: ["quit"],
+  fork: ["branch"],
+  resume: ["switch", "conversation"],
+  rewind: ["undo"],
+  usage: ["quota"]
+};
+var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
+var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
+  name,
+  description,
+  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
+  completion: completions[name]
+}));
+var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
+  )
+);
+var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+  )
+);
+
+// ../server/src/shared/claude-chat-commands.ts
 var SLASH_COMMANDS = [
   { name: "/add-dir", description: "Add a new working directory" },
   { name: "/advisor", description: "Configure the advisor model" },
@@ -55134,25 +54937,7 @@ var SLASH_COMMANDS = [
   { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
 ];
 
-// ../packages/contracts/bridge-prompt-commands.ts
-var BRIDGE_PROMPT_COMMANDS = [
-  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
-  { name: "/review", description: "Review a pull request", prompt: true },
-  {
-    name: "/security-review",
-    description: "Security review of the pending changes on the current branch",
-    prompt: true
-  },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
-  { name: "/commit", description: "Create a git commit", prompt: true },
-  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
-];
-function withBridgePrompts(own) {
-  const names = new Set(own.map((entry) => entry.name));
-  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
-}
-
-// ../packages/contracts/codex-chat-commands.ts
+// ../server/src/shared/codex-chat-commands.ts
 var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/help", description: "Show the commands of this chat" },
   { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
@@ -55174,89 +54959,53 @@ var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
 ]);
 
-// ../packages/contracts/antigravity-chat-commands.ts
-var commands2 = [
-  ["add-dir", "Add a directory to the workspace"],
-  ["agents", "List available custom agents"],
-  ["artifact", "View and review artifacts"],
-  ["btw", "Ask a side question without interrupting the current task"],
-  ["changelog", "Show release notes"],
-  ["clear", "Clear the conversation and start a new one"],
-  ["codesearch", "Search code in the workspace"],
-  ["config", "Open settings"],
-  ["context", "Visualize context usage"],
-  ["copy", "Copy the last planner response"],
-  ["credits", "Show remaining credits"],
-  ["diff", "View uncommitted and per-turn changes"],
-  ["effort", "Choose reasoning effort"],
-  ["exit", "Exit the CLI"],
-  ["feedback", "Send feedback"],
-  ["fork", "Branch the current conversation"],
-  ["help", "Show commands and keybindings"],
-  ["hooks", "Configure tool event hooks"],
-  ["keybindings", "Customize keybindings"],
-  ["logout", "Sign out of the CLI"],
-  ["mcp", "Manage MCP servers"],
-  ["model", "Choose a model"],
-  ["open", "Open a file or view opened and edited files"],
-  ["permissions", "Manage tool permissions"],
-  ["plugin", "Manage plugins"],
-  ["projects", "Create and edit projects"],
-  ["record", "Dictate a prompt"],
-  ["remote-control", "Turn on remote control"],
-  ["rename", "Rename the conversation"],
-  ["resume", "Browse and resume past conversations"],
-  ["rewind", "Return to a previous message"],
-  ["skills", "List available skills"],
-  ["statusline", "Toggle the status line"],
-  ["tasks", "View background tasks"],
-  ["thinking", "Toggle streaming of full model thinking"],
-  ["title", "Set the terminal title"],
-  ["usage", "Show model quotas"],
-  ["voice", "Dictate or talk to the agent"],
-  ["goal", "Run until a goal is complete"],
-  ["compact", "Summarize and compact the conversation"],
-  ["schedule", "Schedule recurring instructions"],
-  ["browser", "Run browser tasks"],
-  ["plan", "Plan carefully before executing a task"],
-  ["grill-me", "Interview to align on a plan"],
-  ["teamwork", "Work with a team of agents"],
-  ["learn", "Reflect on successes and corrections"],
-  ["boost", "Boost the multi-agent orchestrator"],
-  ["agy-customizations", "Guide to customizations"],
-  ["antigravity-guide", "Quick reference guide"],
-  ["run-workflow", "Write and run a dynamic workflow"],
-  ["swarm", "Preview the quota-heavy swarm"]
-];
-var aliases = {
-  clear: ["new"],
-  codesearch: ["cs", "search"],
-  config: ["settings"],
-  exit: ["quit"],
-  fork: ["branch"],
-  resume: ["switch", "conversation"],
-  rewind: ["undo"],
-  usage: ["quota"]
+// ../packages/client/session/engine-icons.ts
+var ENGINE_ICONS = {
+  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
+  claude: {
+    color: "#db6d28",
+    paths: [
+      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
+    ]
+  },
+  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
+  codex: {
+    color: "#3fb950",
+    paths: [
+      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
+    ]
+  },
+  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
+  antigravity: {
+    color: "#58a6ff",
+    paths: [
+      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+    ]
+  }
 };
-var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
-var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
-  name,
-  description,
-  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
-  completion: completions[name]
-}));
-var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
-  )
-);
-var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
-  )
-);
 
-// ../packages/contracts/engine-types.ts
+// ../server/src/shared/model-id.ts
+function isSafeModelId(value2) {
+  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
+}
+
+// ../webview/shared/agent-preferences.ts
+var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+function isAgentEngine(value2) {
+  return typeof value2 === "string" && ENGINE_ID.test(value2);
+}
+function isModelSelection(model, engine) {
+  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
+}
+function registrySupport(data) {
+  if (Array.isArray(data?.engines)) return true;
+  return isAgentEngine(data?.defaultEngine) ? false : null;
+}
+
+// ../webview/shared/types.ts
 function undescribedEngine(id) {
   return {
     id,
@@ -55332,24 +55081,6 @@ var KNOWN_ENGINES = [
     slashCommands: ANTIGRAVITY_CHAT_COMMANDS
   }
 ];
-
-// ../packages/contracts/model-id.ts
-function isSafeModelId(value2) {
-  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
-}
-
-// ../packages/contracts/agent-preferences.ts
-var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
-function isAgentEngine(value2) {
-  return typeof value2 === "string" && ENGINE_ID.test(value2);
-}
-function isModelSelection(model, engine) {
-  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
-}
-function registrySupport(data) {
-  if (Array.isArray(data?.engines)) return true;
-  return isAgentEngine(data?.defaultEngine) ? false : null;
-}
 
 // src/main/mcp/permission-manager.ts
 var import_node_fs16 = __toESM(require("node:fs"), 1);
@@ -55619,7 +55350,7 @@ function explainHomeSyncOnce(base) {
 function reportSyncFailure(base, error) {
   if (!bound) return;
   const now = Date.now();
-  for (const [text4, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text4);
+  for (const [text4, at] of reported) if (now - at >= REPEAT_MS) reported.delete(text4);
   if (reported.has(error)) return;
   reported.set(error, now);
   void notices().then((window8) => window8.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
@@ -56044,23 +55775,23 @@ var MirrorRange = class {
           rowStart = nl >= 0 ? from + nl + 1 : from;
           if (nl >= 0) break;
         }
-        let at2 = rowStart;
+        let at = rowStart;
         let text4 = "";
         let found = false;
         for (let n = 0; n < 256; n++) {
-          const { bytesRead } = await fh.read(buf, 0, buf.length, at2);
+          const { bytesRead } = await fh.read(buf, 0, buf.length, at);
           if (!bytesRead) break;
           const a = 0;
           const nl = buf.subarray(0, bytesRead).indexOf(10, a);
           text4 += utf8Text(buf, a, nl < 0 ? bytesRead : nl);
           if (nl >= 0) {
             const row = JSON.parse(text4);
-            if (typeof row._pos === "number" && row._pos < beforePos) low = at2 + nl + 1;
+            if (typeof row._pos === "number" && row._pos < beforePos) low = at + nl + 1;
             else high = rowStart;
             found = true;
             break;
           }
-          at2 += bytesRead;
+          at += bytesRead;
         }
         if (!found) high = mid;
       }
@@ -56470,7 +56201,7 @@ function replayJsonlToRenderer(opts = {}) {
   };
   const toReplay = this.getChatEntries(REPLAY_TAIL_MAX);
   if (opts.to) {
-    for (let at2 = 0; at2 < toReplay.length; at2 += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at2, at2 + REPLAY_FRAME_ENTRIES));
+    for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES));
     tail3();
   } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail3);
   else tail3();
@@ -57145,7 +56876,7 @@ var TabHooks = class {
   onActivity = null;
 };
 
-// ../packages/contracts/engine-switch-timing.ts
+// src/shared/engine-switch-timing.ts
 function switchTimingFields(value2) {
   const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
@@ -58115,7 +57846,7 @@ var ConnectionManager = class {
         emit: (update) => this.window.webContents.send("session:submission", this.tabId, update),
         keep: (id, text4, drafts) => this.restores.note(
           id,
-          drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text4, attachments: [] }, unrestored: [] }
+          drafts.map((draft) => draftOf(draft)).find(Boolean) ?? { draft: { text: text4, attachments: [] }, unrestored: [] }
         ),
         resubmit: (text4, id, original) => void this.submitText(text4, id, original),
         closed: () => this.disposed,
@@ -58343,8 +58074,8 @@ var ConnectionManager = class {
   }
   /** A refused draft its chat's input could not take back: kept here whole
    *  until a view claims it (the Put back of the notice). */
-  keepRestore(id, draft2) {
-    this.restores.note(id, { draft: draft2, unrestored: [] });
+  keepRestore(id, draft) {
+    this.restores.note(id, { draft, unrestored: [] });
   }
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession() {
@@ -59086,8 +58817,8 @@ var TabManager = class {
   claimRestores(tabId, ids) {
     return this.tabs.get(tabId)?.connection.claimRestores(ids) ?? [];
   }
-  keepRestore(tabId, id, draft2) {
-    this.tabs.get(tabId)?.connection.keepRestore(id, draft2);
+  keepRestore(tabId, id, draft) {
+    this.tabs.get(tabId)?.connection.keepRestore(id, draft);
   }
   escapeSession(tabId) {
     this.tabs.get(tabId)?.connection.escapeSession();
@@ -60282,17 +60013,17 @@ function workspaceScope(root, serverUrl, token) {
 // ../workspace/src/draft-state.ts
 var MAX_DRAFT = MAX_DRAFT_BYTES;
 var MAX_STORE = 32 * 1024 * 1024;
-var object2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
 function value(input) {
-  if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+  if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
   const attachments = input.attachments.map((item) => {
-    if (!object2(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
+    if (!object(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
     return { path: item.path, name: item.name, ext: item.ext, ...item.dataUri === void 0 ? {} : { dataUri: item.dataUri } };
   });
-  const draft2 = { text: input.text, attachments };
-  if (Buffer.byteLength(JSON.stringify(draft2)) > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
-  return draft2;
+  const draft = { text: input.text, attachments };
+  if (Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
+  return draft;
 }
 var WorkspaceDrafts = class {
   /** The single-file store of earlier versions; read once, removed by the first write. */
@@ -60328,29 +60059,29 @@ var WorkspaceDrafts = class {
       }
       return attachments;
     };
-    const accept = (id, state, version2, physical) => {
+    const accept = (id, state, version, physical) => {
       if (!idValid(id) || !Number.isSafeInteger(state.revision) || state.revision < 1) throw new Error("Invalid draft revision");
-      let draft2;
-      if (version2 === 1) draft2 = value(state.value);
+      let draft;
+      if (version === 1) draft = value(state.value);
       else {
         const attachments = readManifest(state.manifest);
         if (typeof state.text !== "string" || Buffer.byteLength(state.text) > MAX_DRAFT_BYTES) throw new Error("Invalid workspace draft");
-        draft2 = { text: state.text, attachments };
+        draft = { text: state.text, attachments };
       }
-      const size = this.bytes(draft2);
+      const size = this.bytes(draft);
       if (size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
-      this.states[id] = { revision: state.revision, value: draft2, returned: ReturnMarker.read(state.returned) };
+      this.states[id] = { revision: state.revision, value: draft, returned: ReturnMarker.read(state.returned) };
       this.sizes.set(id, { bytes: size + 128, physical });
     };
     if (this.legacyPresent) {
       if (import_node_fs42.default.statSync(this.legacy).size > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs42.default.readFileSync(this.legacy, "utf8"));
-      if (!object2(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
+      if (!object(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
       this.legacyPresent = saved.scope === this.scope;
       if (this.legacyPresent) {
-        if (!object2(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
+        if (!object(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
         for (const [id, state] of Object.entries(saved.states)) {
-          if (!object2(state)) throw new Error("Invalid draft revision");
+          if (!object(state)) throw new Error("Invalid draft revision");
           accept(id, state, saved.version, 0);
         }
       }
@@ -60361,7 +60092,7 @@ var WorkspaceDrafts = class {
       const physical = import_node_fs42.default.statSync(file).size;
       if (physical > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs42.default.readFileSync(file, "utf8"));
-      if (!object2(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
+      if (!object(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
       accept(saved.id, saved, 3, physical);
     }
     if (Object.keys(this.states).length > 128) throw new Error("Invalid workspace draft sessions");
@@ -60391,7 +60122,7 @@ var WorkspaceDrafts = class {
     if (!idValid(id)) throw new Error("Invalid draft session");
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() };
     if (!Number.isSafeInteger(revision3) || revision3 < 0) throw new Error("Invalid draft revision");
-    if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+    if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
     const next = {
       text: input.text,
       attachments: "attachments" in input ? value({ text: "", attachments: input.attachments }).attachments : before.value.attachments
@@ -60403,8 +60134,8 @@ var WorkspaceDrafts = class {
     this.save(id, state);
     return { accepted: true, state: this.wire(state, next.attachments !== before.value.attachments) };
   }
-  bytes(draft2) {
-    return Buffer.byteLength(draft2.text) + this.manifest(draft2.attachments).bytes;
+  bytes(draft) {
+    return Buffer.byteLength(draft.text) + this.manifest(draft.attachments).bytes;
   }
   manifest(attachments) {
     let encoded = this.encoded.get(attachments);
@@ -60478,7 +60209,7 @@ var WorkspaceDrafts = class {
   record(id, state) {
     return JSON.stringify({ version: 3, id, returned: state.returned, revision: state.revision, text: state.value.text, manifest: this.manifest(state.value.attachments).hash });
   }
-  writeManifest(draft2, manifest) {
+  writeManifest(draft, manifest) {
     if (this.persisted.has(manifest.hash)) {
       manifest.json = void 0;
       return;
@@ -60487,7 +60218,7 @@ var WorkspaceDrafts = class {
     const file = import_node_path51.default.join(this.manifests, manifest.hash + ".json");
     if (import_node_fs42.default.existsSync(file)) {
       if ((0, import_node_crypto17.createHash)("sha256").update(import_node_fs42.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
-    } else replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
+    } else replaceState(file, manifest.json ?? JSON.stringify(draft.attachments));
     this.persisted.add(manifest.hash);
     manifest.json = void 0;
   }
@@ -60657,16 +60388,16 @@ var WorkspaceRefusalRestores = class {
 };
 
 // src/main/ipc/drafts.ts
-function sentSource(message, draft2) {
-  if (draft2 && typeof draft2 === "object") {
-    const { text: text4, attachments } = draft2;
+function sentSource(message, draft) {
+  if (draft && typeof draft === "object") {
+    const { text: text4, attachments } = draft;
     if (typeof text4 === "string" && Array.isArray(attachments) && attachments.every((item) => !!item && typeof item.path === "string")) {
       return { text: text4, attachments };
     }
   }
   return { text: message, attachments: [] };
 }
-var draftDigest = (draft2) => (0, import_node_crypto18.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
+var draftDigest = (draft) => (0, import_node_crypto18.createHash)("sha256").update(JSON.stringify([draft.text, draft.attachments.map((item) => item.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
 var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
@@ -60794,9 +60525,9 @@ function acceptSent(submissions, drafts, channel, args) {
     }
   }
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
-  const draft2 = source && drafts?.sentFrom(tabId, source);
-  const accepted = submissions.accept({ kind: "send", channel, args }, draft2);
-  if (accepted && draft2) drafts?.clearSent(tabId, draft2);
+  const draft = source && drafts?.sentFrom(tabId, source);
+  const accepted = submissions.accept({ kind: "send", channel, args }, draft);
+  if (accepted && draft) drafts?.clearSent(tabId, draft);
   else if (accepted && source) drafts?.expectSent?.(tabId, source);
   if (accepted && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
   return accepted;
@@ -60912,9 +60643,9 @@ var SubmissionWindow = class {
   hasRoom(bytes) {
     return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes;
   }
-  add(tabId, id, receipt, digest2, bytes = 0, draft2, source) {
+  add(tabId, id, receipt, digest2, bytes = 0, draft, source) {
     const storedBytes = bytes + (source ? Buffer.byteLength(source.text) : 0);
-    const held = { tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft2 ? { draft: draft2 } : {}, ...source ? { source } : {}, open: false };
+    const held = { tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft ? { draft } : {}, ...source ? { source } : {}, open: false };
     let tab = this.tabs.get(tabId);
     if (!tab) this.tabs.set(tabId, tab = /* @__PURE__ */ new Map());
     tab.set(id, held);
@@ -61348,7 +61079,7 @@ var WorkspacePresentation = class {
     this.refuse(args, CHAT_MISSING_WARNING);
   }
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
-  accept(frame, draft2) {
+  accept(frame, draft) {
     if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
       const [tabId, ids] = frame.args;
       if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
@@ -61390,7 +61121,7 @@ var WorkspacePresentation = class {
         createdAt: now,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now }
       };
-      const held = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
+      const held = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft, source);
       if (!this.save()) {
         this.submissions.remove(held);
         refuse(STORAGE_REFUSED_WARNING);
@@ -61492,7 +61223,7 @@ var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
 var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
 var text3 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
-var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
+var boolean = (value2) => value2 === void 0 || typeof value2 === "boolean";
 var WorkspaceSubmissionState = class {
   // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
   verified = /* @__PURE__ */ new WeakMap();
@@ -61551,9 +61282,9 @@ var WorkspaceSubmissionState = class {
     let bytes = 0;
     const submissions = state.submissions.map((item) => {
       const receipt = item?.receipt;
-      if (!text3(item?.tabId, 128) || !receipt || !text3(receipt.id, 1024) || !this.validContent(item) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean2(receipt.cancelable) || !boolean2(receipt.committed) || !(receipt.uuid === void 0 || text3(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
-      const draft2 = item.draft;
-      if (draft2 !== void 0 && (draft2 === null || typeof draft2 !== "object" || !Number.isSafeInteger(draft2.revision) || draft2.revision < 0 || typeof draft2.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft2.digest))) throw new Error("Invalid submission draft");
+      if (!text3(item?.tabId, 128) || !receipt || !text3(receipt.id, 1024) || !this.validContent(item) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean(receipt.cancelable) || !boolean(receipt.committed) || !(receipt.uuid === void 0 || text3(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
+      const draft = item.draft;
+      if (draft !== void 0 && (draft === null || typeof draft !== "object" || !Number.isSafeInteger(draft.revision) || draft.revision < 0 || typeof draft.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft.digest))) throw new Error("Invalid submission draft");
       const source = item.source;
       const field = (value2) => typeof value2 === "string" && value2.length <= 4096;
       if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text3(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error("Invalid submission source");
@@ -61564,12 +61295,12 @@ var WorkspaceSubmissionState = class {
       const kept2 = receipt.kept;
       if (kept2 !== void 0 && (receipt.state !== "cancelled" || kept2 !== null && (!Number.isSafeInteger(kept2?.bytes) || kept2.bytes < 0 || kept2.bytes > MAX_TEXT))) throw new Error("Invalid kept refusal");
       const queue = receipt.fallbackQueue;
-      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean2(queue.consumed) || !boolean2(queue.dismissed))) throw new Error("Invalid queue receipt");
+      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error("Invalid queue receipt");
       return {
         tabId: item.tabId,
         digest: item.digest,
         bytes: item.bytes,
-        ...draft2 ? { draft: { revision: draft2.revision, digest: draft2.digest } } : {},
+        ...draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {},
         ...source ? { source: {
           text: source.text,
           attachments: source.attachments.map((a) => ({ path: a.path, name: a.name, ext: a.ext }))
@@ -61731,8 +61462,8 @@ var NativeSubmissions = class {
   }
   /** A frame a view sends, before it is handled: false when it must not go on
    *  (a message already accepted, or one refused with its text given back). */
-  accept(frame, draft2) {
-    return this.presentation.accept(frame, draft2);
+  accept(frame, draft) {
+    return this.presentation.accept(frame, draft);
   }
   /** A message for a chat this host does not have: its text goes back. */
   refuseForMissingChat(args) {
@@ -62206,8 +61937,8 @@ function registerSkillsAgentsIPC(ctx) {
       if (argumentHint) row.argumentHint = decodeYamlScalar(argumentHint);
       const shellMeta = match("shell");
       if (shellMeta) row.shell = decodeYamlScalar(shellMeta);
-      const version2 = match("version");
-      if (version2) row.version = decodeYamlScalar(version2);
+      const version = match("version");
+      if (version) row.version = decodeYamlScalar(version);
       const whenToUse = match("when_to_use") ?? match("whenToUse");
       if (whenToUse) row.whenToUse = decodeYamlScalar(whenToUse);
       const disableModelInvocation = match("disable-model-invocation") ?? match("disableModelInvocation");
@@ -62508,9 +62239,9 @@ function registerSkillsAgentsIPC(ctx) {
       const perPlugin = await Promise.all(
         Object.entries(data.plugins).map(async ([key2, entries2]) => {
           if (enabledPluginsForAgents.get(key2) === false) return [];
-          const at2 = key2.lastIndexOf("@");
-          const pluginName = at2 > 0 ? key2.slice(0, at2) : key2;
-          const marketplace = at2 > 0 ? key2.slice(at2 + 1) : "";
+          const at = key2.lastIndexOf("@");
+          const pluginName = at > 0 ? key2.slice(0, at) : key2;
+          const marketplace = at > 0 ? key2.slice(at + 1) : "";
           const entry = entries2[0];
           if (!entry?.installPath) return [];
           const pluginRoot = entry.installPath;
@@ -62605,9 +62336,9 @@ function registerSkillsAgentsIPC(ctx) {
     }
     for (const [key2, entries2] of Object.entries(data.plugins)) {
       if (enabled.get(key2) === false) continue;
-      const at2 = key2.lastIndexOf("@");
-      const pluginName = at2 > 0 ? key2.slice(0, at2) : key2;
-      const marketplace = at2 > 0 ? key2.slice(at2 + 1) : "";
+      const at = key2.lastIndexOf("@");
+      const pluginName = at > 0 ? key2.slice(0, at) : key2;
+      const marketplace = at > 0 ? key2.slice(at + 1) : "";
       const entry = entries2[0];
       if (!entry?.installPath) continue;
       const pluginRoot = entry.installPath;
@@ -62692,8 +62423,8 @@ var import_fs17 = __toESM(require("fs"), 1);
 
 // src/main/ipc/hook-edit.ts
 var import_node_util3 = require("node:util");
-function editHook(hooks, draft2) {
-  const { event, matcher, handler: handler2, original, index } = draft2;
+function editHook(hooks, draft) {
+  const { event, matcher, handler: handler2, original, index } = draft;
   if (!event || event in Object.prototype && !Object.hasOwn(hooks, event)) throw new Error("Invalid hook event");
   const destination = hooks[event] ?? [];
   if (!Array.isArray(destination)) throw new Error("Invalid hook group");
@@ -62873,7 +62604,7 @@ var PluginRegistry = class {
     this.plugins = { ...plugins };
     this.enabled = settings(this.settingsFile).enabledPlugins;
   }
-  async stage(name, marketplace, version2, source, sourceRevision) {
+  async stage(name, marketplace, version, source, sourceRevision) {
     const parent = cacheParent(name, marketplace);
     const from = await import_fs12.default.promises.realpath(source);
     if (!(await import_fs12.default.promises.stat(from)).isDirectory()) throw new Error("Expected a plugin directory");
@@ -62894,7 +62625,7 @@ var PluginRegistry = class {
     this.plugins[key2] = [{
       scope: previous?.scope ?? "user",
       installPath: dir,
-      version: version2,
+      version,
       ...sourceRevision ? { sourceRevision } : {},
       installedAt: previous?.installedAt ?? now,
       lastUpdated: now
@@ -63177,19 +62908,19 @@ function pluginDependencies(manifest, marketplace) {
   for (const raw of manifest.dependencies) {
     let name = "";
     let declaredMarketplace = "";
-    let version2;
+    let version;
     if (typeof raw === "string") name = raw;
     else if (raw && typeof raw === "object") {
       if (typeof raw.name === "string") name = raw.name;
       if (typeof raw.marketplace === "string") declaredMarketplace = raw.marketplace;
-      if (typeof raw.version === "string" && raw.version.trim()) version2 = raw.version.trim();
+      if (typeof raw.version === "string" && raw.version.trim()) version = raw.version.trim();
     }
     if (!name) continue;
     const id = name.includes("@") ? name : `${name}@${declaredMarketplace || marketplace}`;
-    const key2 = JSON.stringify([id, version2]);
+    const key2 = JSON.stringify([id, version]);
     if (seen.has(key2)) continue;
     seen.add(key2);
-    out.push({ id, version: version2 });
+    out.push({ id, version });
   }
   return out;
 }
@@ -63257,9 +62988,9 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
     if (visited.has(id)) return;
     if (visiting.has(id)) throw new Error(`Plugin dependency cycle detected at ${id}`);
     visiting.add(id);
-    const at2 = id.lastIndexOf("@");
-    const pluginName = at2 > 0 ? id.slice(0, at2) : id;
-    const marketplace = at2 > 0 ? id.slice(at2 + 1) : "";
+    const at = id.lastIndexOf("@");
+    const pluginName = at > 0 ? id.slice(0, at) : id;
+    const marketplace = at > 0 ? id.slice(at + 1) : "";
     const effectiveManifest = mergeMarketplaceDependencies(data, pluginName, marketplace, manifest ?? installedManifest(data, id));
     for (const dependency of pluginDependencies(effectiveManifest, marketplace)) {
       const depId = dependency.id;
@@ -63286,14 +63017,14 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
           throw new Error(`Unable to resolve dependency ${depId}: ${source.error || "source directory not found"}`);
         }
         const localManifest = await readPluginManifest(source.dir) ?? {};
-        const version2 = String(localManifest.version ?? catalogEntry.version ?? "1.0.0");
+        const version = String(localManifest.version ?? catalogEntry.version ?? "1.0.0");
         if (dependency.version) {
           if (!import_semver.default.validRange(dependency.version)) throw new Error(`Invalid dependency range ${dependency.version} for ${depId}`);
-          if (!import_semver.default.valid(version2) || !import_semver.default.satisfies(version2, dependency.version, { includePrerelease: true })) {
-            throw new Error(`Dependency ${depId}@${version2} does not satisfy ${dependency.version} required by ${id}`);
+          if (!import_semver.default.valid(version) || !import_semver.default.satisfies(version, dependency.version, { includePrerelease: true })) {
+            throw new Error(`Dependency ${depId}@${version} does not satisfy ${dependency.version} required by ${id}`);
           }
         }
-        await data.stage(depName, depMarketplace, version2, source.dir);
+        await data.stage(depName, depMarketplace, version, source.dir);
         installed3 = data.plugins[depId][0];
       }
       if (dependency.version) {
@@ -63318,9 +63049,9 @@ function enabledDependants(data, targetId) {
   const active2 = /* @__PURE__ */ new Set();
   for (const id of Object.keys(data.plugins)) {
     if (id === targetId) continue;
-    const at2 = id.lastIndexOf("@");
-    const name = at2 > 0 ? id.slice(0, at2) : id;
-    const market = at2 > 0 ? id.slice(at2 + 1) : "";
+    const at = id.lastIndexOf("@");
+    const name = at > 0 ? id.slice(0, at) : id;
+    const market = at > 0 ? id.slice(at + 1) : "";
     const manifest = installedManifest(data, id);
     if (!manifest) continue;
     if (enabled[id] ?? pluginDefaultEnabled(data, name, market, manifest)) active2.add(id);
@@ -63355,19 +63086,19 @@ function publishPlugin(input) {
     const manifest = update?.manifest ?? readJsonObject(file);
     const declared = typeof manifest.name === "string" ? manifest.name.trim() : "";
     const pluginName = input.name ?? (declared || import_path19.default.basename(source));
-    const version2 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
+    const version = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
     const key2 = pluginName + "@" + marketplace;
     if (update) {
       const previous = data.plugins[key2]?.[0];
       if (!previous) return null;
-      if (previous.sourceRevision === update.revision && previous.version === version2 && ownedCache(pluginName, marketplace, previous.installPath)) return null;
+      if (previous.sourceRevision === update.revision && previous.version === version && ownedCache(pluginName, marketplace, previous.installPath)) return null;
     }
     const dependencies = await ensureDependencyClosure(data, key2, manifest);
     const activate2 = (preserveEnabled ? data.enabled[key2] : void 0) ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest);
     if (activate2) await assertCanEnablePlugins(data, [...dependencies, key2]);
-    const cacheDir = await data.stage(pluginName, marketplace, version2, source, update?.revision);
+    const cacheDir = await data.stage(pluginName, marketplace, version, source, update?.revision);
     data.commit({ dependencies, key: key2, enabled: preserveEnabled ? void 0 : activate2, activate: activate2 });
-    return { data, dependencies, cacheDir, key: key2, pluginName, version: version2 };
+    return { data, dependencies, cacheDir, key: key2, pluginName, version };
   });
 }
 
@@ -63382,8 +63113,8 @@ function hookReviewMarker(hashes) {
   return `reviewed:${digest2}`;
 }
 async function collectHookApprovalEntries(pluginId, pluginRoot, catalog) {
-  const at2 = pluginId.lastIndexOf("@");
-  const manifest = await readEffectivePluginManifest(pluginRoot, pluginId.slice(0, at2), pluginId.slice(at2 + 1), catalog);
+  const at = pluginId.lastIndexOf("@");
+  const manifest = await readEffectivePluginManifest(pluginRoot, pluginId.slice(0, at), pluginId.slice(at + 1), catalog);
   const hooks = await collectPluginHooks(pluginRoot, manifest);
   const flat = [];
   for (const [event, matchers] of Object.entries(hooks)) {
@@ -63453,11 +63184,11 @@ async function installPluginCache(input) {
 }
 function registerInstallHandlers(reloadMcp) {
   ipcMain.handle("plugins:install", async (_event, pluginName, marketplace, pluginPath) => {
-    const { key: key2, cacheDir, version: version2 } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath });
+    const { key: key2, cacheDir, version } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath });
     await reloadMcp();
     try {
       const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
-      emitBridgeHookEvent2("PluginInstalled", { pluginId: key2, version: version2, installPath: cacheDir });
+      emitBridgeHookEvent2("PluginInstalled", { pluginId: key2, version, installPath: cacheDir });
     } catch {
     }
   });
@@ -63469,9 +63200,9 @@ function registerInstallHandlers(reloadMcp) {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     const marketplace = "local";
-    const { pluginName, version: version2, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] });
+    const { pluginName, version, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] });
     await reloadMcp();
-    return { name: pluginName, marketplace, version: version2, installPath: cacheDir };
+    return { name: pluginName, marketplace, version, installPath: cacheDir };
   });
   ipcMain.handle("plugins:uninstall", async (_event, pluginName, marketplace) => {
     await changePlugins(async (data) => {
@@ -63555,9 +63286,9 @@ function loadEnabledPluginsHost() {
       const entry = Array.isArray(entries2) ? entries2[0] : null;
       if (!entry?.installPath) continue;
       if (!Object.prototype.hasOwnProperty.call(enabledMap, key2)) {
-        const at2 = key2.lastIndexOf("@");
-        const name = at2 > 0 ? key2.slice(0, at2) : key2;
-        const marketplace = at2 > 0 ? key2.slice(at2 + 1) : "";
+        const at = key2.lastIndexOf("@");
+        const name = at > 0 ? key2.slice(0, at) : key2;
+        const marketplace = at > 0 ? key2.slice(at + 1) : "";
         if (readEffectivePluginManifestSync(entry.installPath, name, marketplace).defaultEnabled === false) continue;
       }
       out.push({ pluginId: key2, installPath: entry.installPath });
@@ -63731,11 +63462,11 @@ function registerHooksIPC(ctx) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
-  ipcMain.handle("hooks:save", async (_e, draft2) => {
+  ipcMain.handle("hooks:save", async (_e, draft) => {
     try {
       const settings2 = readSettings();
       settings2.hooks = settings2.hooks ?? {};
-      editHook(settings2.hooks, draft2);
+      editHook(settings2.hooks, draft);
       writeJsonAtomic(USER_SETTINGS, settings2);
       await syncHookConfig();
       return { ok: true, restartRequired: true };
@@ -63743,20 +63474,20 @@ function registerHooksIPC(ctx) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
-  ipcMain.handle("hooks:test", async (_e, draft2) => {
+  ipcMain.handle("hooks:test", async (_e, draft) => {
     try {
-      const handler2 = draft2?.handler;
+      const handler2 = draft?.handler;
       const isLocalCommand = handler2?.type === "command" && (!handler2.host || handler2.host === "auto" || handler2.host === "local");
       if (isLocalCommand && typeof handler2.command === "string" && handler2.command.length > 0) {
         const { executeHook: executeHook2 } = await Promise.resolve().then(() => (init_executor2(), executor_exports2));
         const start = Date.now();
-        const payload = { hook_event_name: draft2.event, session_id: "__test__local__", ...draft2.mockPayload ?? {} };
+        const payload = { hook_event_name: draft.event, session_id: "__test__local__", ...draft.mockPayload ?? {} };
         const result = await executeHook2({
           type: "hook:execute",
           requestId: "__test__",
           sessionId: "__test__local__",
           hookId: "__test__",
-          event: draft2.event,
+          event: draft.event,
           command: handler2.command,
           args: handler2.args,
           shell: handler2.shell,
@@ -63772,7 +63503,7 @@ function registerHooksIPC(ctx) {
       const r = await bridgeFetch(ctx, "/api/hooks/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft2),
+        body: JSON.stringify(draft),
         signal: AbortSignal.timeout(Math.min(2147483647, Math.ceil((handler2.timeout ?? 60) * 1e3) + 5e3))
       });
       if (!r.ok) {
@@ -63832,7 +63563,7 @@ init_host_compat();
 // src/main/error-log.ts
 init_circular_buffer();
 
-// ../packages/contracts/bridge-log.ts
+// ../webview/shared/bridge-log.ts
 var LOG_CAPACITY = 500;
 
 // src/main/error-log.ts
@@ -64631,8 +64362,8 @@ function registerOptionsHandlers(reloadRuntime) {
     } catch {
     }
     if (!installPath) return { schema: {}, values: {}, sensitiveKeys: [] };
-    const at2 = pluginId.lastIndexOf("@");
-    const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at2), pluginId.slice(at2 + 1));
+    const at = pluginId.lastIndexOf("@");
+    const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1));
     const schema2 = manifest?.userConfig && typeof manifest.userConfig === "object" ? manifest.userConfig : {};
     const nonSensitive = {};
     try {
@@ -64647,17 +64378,17 @@ function registerOptionsHandlers(reloadRuntime) {
         sensitiveKeys.push(k);
       }
     }
-    const values2 = { ...nonSensitive };
+    const values = { ...nonSensitive };
     for (const k of sensitiveKeys) {
-      if (k in values2) delete values2[k];
+      if (k in values) delete values[k];
     }
-    return { schema: schema2, values: values2, sensitiveKeys };
+    return { schema: schema2, values, sensitiveKeys };
   });
-  ipcMain.handle("plugins:save-options", async (_event, pluginId, values2) => {
+  ipcMain.handle("plugins:save-options", async (_event, pluginId, values) => {
     if (typeof pluginId !== "string" || !pluginId.includes("@")) {
       throw new Error("Invalid pluginId");
     }
-    if (!values2 || typeof values2 !== "object") throw new Error("Invalid values");
+    if (!values || typeof values !== "object") throw new Error("Invalid values");
     const pluginsFile = import_path24.default.join(import_os15.default.homedir(), ".claude", "plugins", "installed_plugins.json");
     let installPath = "";
     try {
@@ -64667,13 +64398,13 @@ function registerOptionsHandlers(reloadRuntime) {
     }
     let schema2 = {};
     if (installPath) {
-      const at2 = pluginId.lastIndexOf("@");
-      const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at2), pluginId.slice(at2 + 1));
+      const at = pluginId.lastIndexOf("@");
+      const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1));
       if (manifest.userConfig && typeof manifest.userConfig === "object") schema2 = manifest.userConfig;
     }
-    for (const key2 of Object.keys(values2)) {
+    for (const key2 of Object.keys(values)) {
       if (!Object.prototype.hasOwnProperty.call(schema2, key2)) throw new Error(`Unknown plugin option: ${key2}`);
-      validateOption(key2, values2[key2], schema2[key2] ?? {});
+      validateOption(key2, values[key2], schema2[key2] ?? {});
     }
     const settingsPath = import_path24.default.join(import_os15.default.homedir(), ".claude", "settings.json");
     const credsPath = import_path24.default.join(import_os15.default.homedir(), ".claude", ".credentials.json");
@@ -64688,7 +64419,7 @@ function registerOptionsHandlers(reloadRuntime) {
     }
     for (const [key2, spec] of Object.entries(schema2)) {
       if (!spec || typeof spec !== "object" || spec.required !== true) continue;
-      const candidate = Object.prototype.hasOwnProperty.call(values2, key2) ? values2[key2] : existingSecrets[key2] ?? existingOptions[key2] ?? spec.default;
+      const candidate = Object.prototype.hasOwnProperty.call(values, key2) ? values[key2] : existingSecrets[key2] ?? existingOptions[key2] ?? spec.default;
       if (candidate === void 0 || candidate === null || candidate === "" || Array.isArray(candidate) && candidate.length === 0) {
         throw new Error(`Required plugin option is missing: ${key2}`);
       }
@@ -64700,7 +64431,7 @@ function registerOptionsHandlers(reloadRuntime) {
     for (const [key2, spec] of Object.entries(schema2)) {
       if (spec?.sensitive === true) delete nextOptions[key2];
     }
-    for (const [key2, value2] of Object.entries(values2)) {
+    for (const [key2, value2] of Object.entries(values)) {
       if (schema2[key2]?.sensitive === true) continue;
       if (value2 === null) delete nextOptions[key2];
       else nextOptions[key2] = value2;
@@ -64710,14 +64441,14 @@ function registerOptionsHandlers(reloadRuntime) {
     const nextSecrets = { ...creds.pluginSecrets[pluginId] || {} };
     for (const [key2, spec] of Object.entries(schema2)) {
       if (spec?.sensitive !== true) continue;
-      if (!Object.prototype.hasOwnProperty.call(values2, key2) && !Object.prototype.hasOwnProperty.call(nextSecrets, key2) && Object.prototype.hasOwnProperty.call(existingOptions, key2)) {
+      if (!Object.prototype.hasOwnProperty.call(values, key2) && !Object.prototype.hasOwnProperty.call(nextSecrets, key2) && Object.prototype.hasOwnProperty.call(existingOptions, key2)) {
         nextSecrets[key2] = existingOptions[key2];
       }
     }
     for (const [key2, spec] of Object.entries(schema2)) {
       if (spec?.sensitive !== true) delete nextSecrets[key2];
     }
-    for (const [key2, value2] of Object.entries(values2)) {
+    for (const [key2, value2] of Object.entries(values)) {
       if (schema2[key2]?.sensitive !== true) continue;
       if (value2 === null) delete nextSecrets[key2];
       else nextSecrets[key2] = value2;
@@ -64747,7 +64478,7 @@ function registerBrowseHandlers() {
         const hasCommands = import_fs22.default.existsSync(commandsDir) && import_fs22.default.statSync(commandsDir).isDirectory();
         if (!hasManifest && !hasCommands) return;
         let name = pluginDirName;
-        let version2 = "";
+        let version = "";
         let description = "";
         let author = "";
         let keywords = [];
@@ -64755,7 +64486,7 @@ function registerBrowseHandlers() {
           try {
             const manifest = JSON.parse(import_fs22.default.readFileSync(manifestPath, "utf-8"));
             name = manifest.name || pluginDirName;
-            version2 = manifest.version || "";
+            version = manifest.version || "";
             description = manifest.description || "";
             author = manifest.author?.name || (typeof manifest.author === "string" ? manifest.author : "");
             keywords = Array.isArray(manifest.keywords) ? manifest.keywords : [];
@@ -64771,7 +64502,7 @@ function registerBrowseHandlers() {
         }
         results.push({
           name,
-          version: version2,
+          version,
           description,
           author,
           marketplace: marketplaceName,
@@ -65066,9 +64797,9 @@ async function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, rev
     const manifest = readJsonObject(import_path26.default.join(source, ".claude-plugin", "plugin.json"));
     const market = manifest.version ? void 0 : readJsonObject(import_path26.default.join(baseDir, ".claude-plugin", "marketplace.json"));
     const entry = market?.plugins?.find((p) => p.name === pluginName);
-    const version2 = String(manifest.version ?? entry?.version ?? "1.0.0");
-    const publication = await publishPlugin({ name: pluginName, marketplace, version: version2, source, preserveEnabled: true, update: { revision: revision3, manifest } });
-    return { ok: true, changed: !!publication, version: version2, publication };
+    const version = String(manifest.version ?? entry?.version ?? "1.0.0");
+    const publication = await publishPlugin({ name: pluginName, marketplace, version, source, preserveEnabled: true, update: { revision: revision3, manifest } });
+    return { ok: true, changed: !!publication, version, publication };
   } catch (error) {
     return { ok: false, changed: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -65092,9 +64823,9 @@ function registerSourceHandlers(reloadMcp) {
   ipcMain.handle("plugins:get-source-path", async (_event, name, marketplace) => pluginSource(name, marketplace).catch(() => null));
   ipcMain.handle("plugins:sync-cache", async (_event, name, marketplace) => {
     const source = await pluginSource(name, marketplace);
-    const { version: version2, cacheDir } = await installPluginCache({ name, marketplace, source, preserveEnabled: true });
+    const { version, cacheDir } = await installPluginCache({ name, marketplace, source, preserveEnabled: true });
     await reloadMcp();
-    return { version: version2, cacheDir };
+    return { version, cacheDir };
   });
   ipcMain.handle("plugins:retry-plugin-source", async (_event, pluginName, marketplace) => {
     try {
@@ -65620,17 +65351,17 @@ function contentCatalog(servers) {
 function publishedResource(servers, uri) {
   const prefix = "bridge-mcp://resource/";
   if (!uri.startsWith(prefix)) return;
-  const at2 = uri.indexOf("/", prefix.length);
-  if (at2 < 0) return;
+  const at = uri.indexOf("/", prefix.length);
+  if (at < 0) return;
   let serverId;
   try {
-    serverId = decodeURIComponent(uri.slice(prefix.length, at2));
+    serverId = decodeURIComponent(uri.slice(prefix.length, at));
   } catch {
     return;
   }
   const state = servers.get(serverId);
   if (state?.status !== "connected") return;
-  const rawUri = Buffer.from(uri.slice(at2 + 1), "base64url").toString();
+  const rawUri = Buffer.from(uri.slice(at + 1), "base64url").toString();
   if (resourceUri(serverId, rawUri) !== uri || !state.resources.some((item) => item.uri === rawUri)) return;
   return { serverId, rawUri };
 }
@@ -68639,7 +68370,7 @@ var McpServerManager = class _McpServerManager {
   notifyChanged() {
     if (this.disposed || this.window.isDestroyed()) return;
     if (this.notifyTimer) return;
-    const wait2 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
+    const wait3 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
     this.notifyTimer = setTimeout(() => {
       this.notifyTimer = null;
       this.notifyLastAt = Date.now();
@@ -68647,7 +68378,7 @@ var McpServerManager = class _McpServerManager {
       if (this.window.isDestroyed()) return;
       this.window.webContents.send("mcp-servers-changed", this.getServers());
       this.publishToolsIfChanged();
-    }, wait2);
+    }, wait3);
   }
   // ─── Test log ───────────────────────────────────────
   /** Append a line to the per-server ring buffer AND broadcast it to the
@@ -68690,7 +68421,7 @@ function isBase64(value2, maxLength = Infinity) {
   return typeof value2 === "string" && value2.length <= maxLength && value2.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(value2);
 }
 
-// ../packages/contracts/folder-transfer.ts
+// src/shared/folder-transfer.ts
 var FOLDER_CHUNK_BYTES = 1024 * 1024;
 var FOLDER_BATCH = 128;
 
@@ -68792,7 +68523,7 @@ function folderReceiver(storage) {
 // src/core-ipc.ts
 var import_node_crypto25 = require("node:crypto");
 
-// ../packages/contracts/attachment-formats.ts
+// src/shared/attachment-formats.ts
 var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
 var formats = new Map(Object.entries({
   png: "image/png",
@@ -69113,8 +68844,8 @@ function enrichTreeWithTabs(tree, tabManager) {
 
 // src/core-ipc.ts
 init_toast_window();
-function registerCoreIpc(context3, configStore, tabs) {
-  ipcMain.handle("get-version", () => String(context3.extension.packageJSON.version ?? ""));
+function registerCoreIpc(context2, configStore, tabs) {
+  ipcMain.handle("get-version", () => String(context2.extension.packageJSON.version ?? ""));
   ipcMain.handle("vscode:is-available", () => false);
   ipcMain.handle("whisper:transcribe", (_e, base64, mime) => transcribeAudio(configStore.get(), base64, mime));
   ipcMain.on("vscode:open", () => {
@@ -69153,7 +68884,7 @@ function registerCoreIpc(context3, configStore, tabs) {
     const picked = await humanWindow.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false });
     return picked?.[0]?.fsPath ?? null;
   });
-  const storage = context3.globalStorageUri.fsPath;
+  const storage = context2.globalStorageUri.fsPath;
   const receiveFolder = folderReceiver(storage);
   ipcMain.handle("attachment:folder", (_e, request) => receiveFolder(request));
   const pickAttachments = async (imagesOnly) => {
@@ -69321,15 +69052,15 @@ async function forceSync(ctx) {
 }
 
 // src/main/sync/home-sync-control.ts
-var context2 = null;
+var context = null;
 function bindHomeSync(ctx) {
-  context2 = ctx;
+  context = ctx;
   bindHomeSyncStore(ctx?.settings ?? (ctx?.storageDir ? fileHomeSyncStore(ctx.storageDir) : null));
   setHomeSyncBound(ctx !== null && ctx.notices !== false);
 }
 function homeSyncView(error) {
   const { enabled, off } = homeSyncSettings();
-  const config = context2?.configStore.get();
+  const config = context?.configStore.get();
   return {
     enabled,
     off,
@@ -69349,13 +69080,13 @@ async function setHomeSync(patch) {
   const enabled = typeof patch.enabled === "boolean" ? patch.enabled : before.enabled;
   saveHomeSyncSettings({ ...before, enabled, off, noticeShown: true });
   resetSyncTimers();
-  if (!context2) return homeSyncView();
-  const config = context2.configStore.get();
+  if (!context) return homeSyncView();
+  const config = context.configStore.get();
   let error;
   if (!enabled) {
     if (before.enabled) error = await uploadsSettled().then(() => removeServerCopy(config));
   } else if (config?.serverUrl && config.token) {
-    const result = await forceSync(context2);
+    const result = await forceSync(context);
     if (!result.ok) error = result.error;
   }
   if (error && config?.serverUrl) reportSyncFailure(config.serverUrl, error);
@@ -69680,10 +69411,10 @@ var BridgeHost = class {
   }
   configStore;
   mcpManager;
-  constructor(context3, opts) {
+  constructor(context2, opts) {
     this.partedPosts = !!opts?.partedPosts;
-    const isDefaultProfile = context3.kaminProfile?.isDefault ?? false;
-    initBridgeState(context3.globalStorageUri.fsPath, { isDefaultProfile });
+    const isDefaultProfile = context2.kaminProfile?.isDefault ?? false;
+    initBridgeState(context2.globalStorageUri.fsPath, { isDefaultProfile });
     const webContents = {
       send: (channel, ...args) => {
         recordBridgeOutbound(channel, args);
@@ -69693,11 +69424,11 @@ var BridgeHost = class {
     this.sink = { webContents, isDestroyed: () => this.disposed };
     this.event = { sender: webContents };
     registerShimWindow(this.sink);
-    installIncidentDiagnostics(context3.globalStorageUri.fsPath, (listener) => {
+    installIncidentDiagnostics(context2.globalStorageUri.fsPath, (listener) => {
       ipcMain.on("diag:renderer-sample", (_event, sample) => listener(sample));
     });
-    setPermissionStorageDir(context3.globalStorageUri.fsPath);
-    this.configStore = new ConfigStore(context3.globalStorageUri.fsPath, opts?.persistConnectionToken);
+    setPermissionStorageDir(context2.globalStorageUri.fsPath);
+    this.configStore = new ConfigStore(context2.globalStorageUri.fsPath, opts?.persistConnectionToken);
     if (isDefaultProfile) this.configStore.migrateFromElectron();
     this.tabManager = new TabManager(this.sink);
     setPluginLspProjectResolver((tabId, file) => {
@@ -69736,7 +69467,7 @@ var BridgeHost = class {
       savedRestore: (tabId, id) => this.submissions?.keptDraft(tabId, id),
       claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
       notice: (tabId, text4) => this.broadcast("workspace:draft:notice", tabId, text4),
-      keepRestore: (tabId, id, draft2) => this.tabManager.keepRestore(tabId, id, draft2),
+      keepRestore: (tabId, id, draft) => this.tabManager.keepRestore(tabId, id, draft),
       keptNotice,
       root: opts?.ledgers?.root
     });
@@ -69816,7 +69547,7 @@ var BridgeHost = class {
     this.releaseLogs = registerLogsIPC(this.sink);
     registerSyncIPC({
       configStore: this.configStore,
-      storageDir: context3.globalStorageUri.fsPath,
+      storageDir: context2.globalStorageUri.fsPath,
       notices: !opts?.hostTraits,
       // own machine only
       getProjectPaths: () => {
@@ -69824,7 +69555,7 @@ var BridgeHost = class {
         return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
       }
     });
-    registerCoreIpc(context3, this.configStore, this.tabManager);
+    registerCoreIpc(context2, this.configStore, this.tabManager);
     const buildPayload = () => this.mcpManager.getExternalToolSchemas().map((s) => ({
       name: s.name,
       description: s.description,
@@ -69962,7 +69693,7 @@ var BridgeHost = class {
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
    *  tabs get back what they had on its way. */
   restoreDelivery(tabIds) {
-    for (const { tabId, draft: draft2 } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft2);
+    for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft);
   }
   /** Every session ended at once: no receipt, queue or card of them stays. */
   forgetDeliverySessions() {
@@ -71315,9 +71046,9 @@ var SessionsBridge = class {
     const meta = readBridgeMeta(s.metadata);
     let record2 = this.record(s);
     if (!meta?.conversationId) {
-      const draft2 = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
-      const choice = agentForNewChat(draft2, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
-      if (!draft2?.engine) this.pendingChoice = null;
+      const draft = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
+      const choice = agentForNewChat(draft, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
+      if (!draft?.engine) this.pendingChoice = null;
       record2 = { ...record2, ...choice };
     }
     const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record2);
@@ -71416,7 +71147,7 @@ var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzLogs",
   "claudeBridgeCzStats"
 ];
-function activate(context3) {
+function activate(context2) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
   const kWindow = kaminide6.window;
   if (typeof kWindow?.showTransientMessage === "function") {
@@ -71437,7 +71168,7 @@ function activate(context3) {
   const openTools = () => {
     void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
   };
-  const host2 = new BridgeHost(context3, {
+  const host2 = new BridgeHost(context2, {
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
     onOpenChat: openChat,
@@ -71459,18 +71190,18 @@ function activate(context3) {
     // A failed transport drops the request; the next reveal offers it again.
     (view, frame) => host2.sendTo(view, frame).catch(() => false)
   );
-  const sessionsBridge = new SessionsBridge(host2, openChat, context3.globalStorageUri.fsPath);
+  const sessionsBridge = new SessionsBridge(host2, openChat, context2.globalStorageUri.fsPath);
   sessionsBridge.install();
   const menuChannel = "session:menu";
   ipcMain.handle(menuChannel, (_event, tabId, action) => sessionsBridge.runSessionMenu(tabId, action));
-  context3.subscriptions.push({ dispose: () => {
+  context2.subscriptions.push({ dispose: () => {
     sessionsBridge.dispose();
     host2.dispose();
   } });
-  context3.subscriptions.push(installEditorContext(host2));
-  context3.subscriptions.push(installMcpStatusBar(host2.getMcpManager()));
+  context2.subscriptions.push(installEditorContext(host2));
+  context2.subscriptions.push(installMcpStatusBar(host2.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
-  context3.subscriptions.push(viewLifetimes);
+  context2.subscriptions.push(viewLifetimes);
   const reloads = /* @__PURE__ */ new WeakMap();
   host2.setResyncStalledHandler((webview) => {
     const panel = reloads.get(webview);
@@ -71483,11 +71214,11 @@ function activate(context3) {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
-        const pages = vscode8.Uri.joinPath(context3.extensionUri, PAGES_DIR);
+        const pages = vscode8.Uri.joinPath(context2.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] };
         let loads = 0;
         const load = () => {
-          const html = loadWebviewHtml(context3.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
+          const html = loadWebviewHtml(context2.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
           view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html;
         };
         load();
@@ -71510,7 +71241,7 @@ function activate(context3) {
         viewLifetimes.bind(view, ...owned);
       }
     };
-    context3.subscriptions.push(
+    context2.subscriptions.push(
       vscode8.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
     );
   };
@@ -71518,7 +71249,7 @@ function activate(context3) {
   registerView(CHAT_VIEW_ID, "chat.html", "chat", true);
   for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
-  context3.subscriptions.push(
+  context2.subscriptions.push(
     vscode8.commands.registerCommand("claude-bridge.openChat", openChat),
     vscode8.commands.registerCommand("claude-bridge.openTools", openTools),
     vscode8.commands.registerCommand("claude-bridge.reconnect", openChat),
