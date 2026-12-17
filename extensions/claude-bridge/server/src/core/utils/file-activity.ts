@@ -19,6 +19,7 @@ interface Source {
   watching?: string
   identity?: string
   connecting?: Promise<void>
+  reconnect?: boolean
 }
 const sources = new Map<string, Source>()
 const readers = new Map<Member, Source>()
@@ -37,46 +38,57 @@ function signal(source: Source, name?: string): void {
 }
 
 async function connect(source: Source): Promise<void> {
+  source.reconnect = true
   if (source.connecting) return source.connecting
   source.connecting = (async () => {
-    let target = source.dir
-    let stat = await fs.promises.stat(target).catch(() => null)
-    while (!stat?.isDirectory()) {
-      const parent = path.dirname(target)
-      if (parent === target) return
-      target = parent
-      stat = await fs.promises.stat(target).catch(() => null)
-    }
-    const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`
-    if (!source.members.size || (source.watching === target && source.identity === identity)) return
-    source.watcher?.close()
-    source.watching = undefined
-    try {
-      const watcher = fs.watch(target, { persistent: false }, (_event, name) => {
-        if (!source.members.size || source.watcher !== watcher) return
-        if (target !== source.dir) {
-          const next = path.relative(target, source.dir).split(path.sep)[0]
-          if (name && String(name) !== next) return
-          void connect(source).then(() => signal(source))
-        } else signal(source, name ? String(name) : undefined)
-      })
-      source.watcher = watcher
-      source.watching = target
-      source.identity = identity
-      watcher.on('error', () => {
-        if (source.watcher !== watcher) return
-        watcher.close()
-        source.watcher = undefined
-        source.watching = undefined
-        void connect(source).then(() => signal(source))
-      })
-    } catch {
-      // Reconciliation retries registration; data remains readable meanwhile.
-    }
+    do {
+      source.reconnect = false
+      await connectOnce(source)
+    } while (source.reconnect && source.members.size)
   })().finally(() => {
     source.connecting = undefined
   })
   return source.connecting
+}
+
+async function connectOnce(source: Source): Promise<void> {
+  let target = source.dir
+  let stat = await fs.promises.stat(target).catch(() => null)
+  while (!stat?.isDirectory()) {
+    const parent = path.dirname(target)
+    if (parent === target) return
+    target = parent
+    stat = await fs.promises.stat(target).catch(() => null)
+  }
+  const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`
+  if (!source.members.size || (source.watching === target && source.identity === identity)) return
+  source.watcher?.close()
+  source.watching = undefined
+  try {
+    const watcher = fs.watch(target, { persistent: false }, (_event, name) => {
+      if (!source.members.size || source.watcher !== watcher) return
+      if (target !== source.dir) {
+        const next = path.relative(target, source.dir).split(path.sep)[0]
+        if (name && String(name) !== next) return
+        void connect(source).then(() => signal(source))
+      } else signal(source, name ? String(name) : undefined)
+    })
+    source.watcher = watcher
+    source.watching = target
+    source.identity = identity
+    // The missing directory may have appeared before the ancestor watch was
+    // installed. Probe again while that watch is live, before reconciling.
+    if (target !== source.dir) source.reconnect = true
+    watcher.on('error', () => {
+      if (source.watcher !== watcher) return
+      watcher.close()
+      source.watcher = undefined
+      source.watching = undefined
+      void connect(source).then(() => signal(source))
+    })
+  } catch {
+    // Reconciliation retries registration; data remains readable meanwhile.
+  }
 }
 
 async function reconcile(source: Source, member: Member): Promise<void> {
