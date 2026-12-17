@@ -433,17 +433,17 @@ button.turn-steps-summary:hover .turn-steps-note,
 .block-tool-result.expanded .result-body { display: block; }
 
 /* Уведомление задачи — служебная строка без карточки пользователя. */
-.task-notification { margin: 6px 12px; color: var(--text-primary); font-size: var(--fs-base); }
+.task-notification { margin: 4px 0; color: var(--text-secondary); font-size: var(--fs-sm); }
 .task-notification-header {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; padding: 2px 0;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.task-notification-summary { flex: 1; overflow-wrap: anywhere; }
-.task-notification-header small { color: var(--text-secondary); overflow-wrap: anywhere; }
+.task-notification-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-notification-status { border-radius: var(--radius-sm); padding: 2px 6px; font-size: var(--fs-sm); background: var(--bg-surface); }
 .task-notification-status.completed { color: var(--accent-green); }
 .task-notification-status.failed { color: var(--accent-red); }
 .task-notification-status.running { color: var(--accent-blue); }
+.task-notification-status.stopped { color: var(--accent-yellow); }
 .task-notification-details .block-tool-result { margin: 4px 0; }
 .task-notification-details .result-body { color: var(--text-primary); word-break: normal; overflow-wrap: anywhere; }
 .task-notification-details dl { margin: 8px 0; font-size: var(--fs-sm); }

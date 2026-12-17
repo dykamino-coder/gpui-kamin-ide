@@ -68,6 +68,7 @@
     "./skill-item": "./skill-item.ts",
     "./socket-limits": "./socket-limits.ts",
     "./streaming-delta": "./streaming-delta.ts",
+    "./task-notification": "./task-notification.ts",
     "./terminal-colors": "./terminal-colors.ts",
     "./todo-view": "./todo-view.ts",
     "./todos": "./todos.ts",

@@ -1,0 +1,30 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { expect, it } from 'vitest'
+import { prepareJsonlRow } from './JsonlEntry'
+import { isMainChatUserEntry } from '../../lib/transcript-roles'
+import { isPromptRow } from './turn-steps'
+import type { JsonlEntryData } from '../../types/jsonl'
+
+const id = 'ab12cd34-5678-4abc-9def-012345678901'
+it.each(['claude', 'codex', 'antigravity'])('%s renders task updates as compact service rows', engine => {
+  for (const status of ['completed', 'failed', 'stopped']) {
+    const text = `MCP task ${id} (user-tools/PowerShell) ${status}.`
+    const entry = { type: 'user', uuid: `${engine}-${status}`, message: { role: 'user', content: text } } as JsonlEntryData
+    expect(isMainChatUserEntry(entry)).toBe(false)
+    expect(isPromptRow(entry)).toBe(false)
+    const root = document.createElement('div')
+    act(() => render(<div>{prepareJsonlRow({ entry })!()}</div>, root))
+    expect(root.querySelector('.user-message')).toBeNull()
+    expect(root.querySelector('.entry-role')).toBeNull()
+    const header = root.querySelector<HTMLButtonElement>('.task-notification-header')!
+    expect(header).not.toBeNull()
+    expect(header.textContent).toContain('PowerShell')
+    expect(header.textContent).toContain(status)
+    expect(header.textContent).not.toContain(id)
+    act(() => header.click())
+    expect(root.querySelector('.task-notification-details')?.textContent).toContain(id)
+    act(() => render(null, root))
+  }
+})
