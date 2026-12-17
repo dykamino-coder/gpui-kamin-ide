@@ -32,16 +32,37 @@ Inside this repository the package is resolved by name (`@kamin/bridge-client`)
 through tsconfig `paths`, Vite/Vitest aliases and esbuild plugins, from source;
 it is never installed with a `file:` dependency.
 
+## Installing
+
+The package is distributed only as an asset of each GitHub Release of this
+repository, never through an npm registry (`private: true` stays set and blocks
+a registry publish). Download `kaminide-bridge-client-<version>.tgz` from the
+release whose Bridge server you connect to (`<version>` is that server version)
+and install the file:
+
+```sh
+gh release download kaminide-v<app version> --repo dykamino-coder/gpui-kamin-ide --pattern 'kaminide-bridge-client-*.tgz'
+npm install ./kaminide-bridge-client-<version>.tgz
+```
+
+The tarball carries its only dependency, `@kamin/bridge-submissions`, inside
+(`bundleDependencies`), so the install needs no registry access to either name.
+
 ## Packing
 
-`node scripts/pack.mjs [out dir]` builds `dist/` (ESM and declarations of the
-public entry only, `tsconfig.build.json`) for this package and
-`@kamin/bridge-submissions`, its only dependency, packs both with `npm pack`,
-installs the two tarballs offline into a clean project, type-checks and
-compiles `examples/headless.ts` there against the public entry, and checks that
-an internal name does not type-check. The server suite runs that project's
+`node scripts/pack.mjs [--version <semver>] [--out <dir>]` builds `dist/` (ESM
+and declarations of the public entry only, `tsconfig.build.json`) for this
+package and `@kamin/bridge-submissions`, stages the release tarball
+`kaminide-bridge-client-<version>.tgz` (version: the Bridge server version by
+default) with the dependency bundled, installs that one file offline into a
+clean project, type-checks and compiles `examples/headless.ts` there against the
+public entry, runs the `./http` and `./transcript` probes, bundles
+`examples/browser.ts` for the browser from the installed package, and checks
+that an internal name does not type-check. The server suite runs that project's
 example as its own process against a real Bridge server
-(`server/src/core/pty/client-library-packed.e2e.test.ts`).
+(`server/src/core/pty/client-library-packed.e2e.test.ts`, the Bridge server
+checks of every pull request that touches `packages/`), and the release
+workflow attaches the same tarball (`scripts/release/pack-embedding.mjs`).
 
 ## Quick start
 
@@ -128,8 +149,8 @@ compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connecti
 `CLIENT_API_VERSION` is `8` (8: see below). Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
-change as every consumer in this repository. The package version stays `0.0.0`
-while it is private; the Bridge release version is not tied to it.
+change as every consumer in this repository. The source manifest stays `0.0.0`;
+the release tarball carries the Bridge server version of its release.
 
 - 2: the root entry narrowed to the public chat API; the session machine moved to `/host`.
 - 3: `onMessage` hears only admitted frames, `settled` rejects on close, `close-dialog` needs its `dialogEpoch`.

@@ -106,7 +106,7 @@ jobs:
             fi
           }
 
-          set_scope root_node '^(src/|tests/|package(-lock)?\.json$|tsconfig\.json$|eslint\.config\.mjs$|vitest\.config\.[^/]+$|vite\.[^/]*\.config\.[^/]+$|scripts/.*\.(js|mjs|ts)$|\.github/(main-ruleset\.json|workflows/pr-metadata\.yml)$)'
+          set_scope root_node '^(src/|tests/|extensions/claude-bridge/(packages|browser-client)/|package(-lock)?\.json$|tsconfig\.json$|eslint\.config\.mjs$|vitest\.config\.[^/]+$|vite\.[^/]*\.config\.[^/]+$|scripts/.*\.(js|mjs|ts)$|\.github/(main-ruleset\.json|workflows/pr-metadata\.yml)$)'
           set_scope bridge_server '^extensions/claude-bridge/(server|packages)/'
           set_scope bridge_dashboard '^extensions/claude-bridge/server/src/ui/'
           # The webview's copies of the server registry are checked against it here
@@ -872,7 +872,7 @@ jobs:
           done
           node scripts/release/pack-embedding.mjs --out "$RUNNER_TEMP/embedding"
           version="$(jq -r .version extensions/claude-bridge/server/package.json)"
-          for name in workspace-host browser-client; do
+          for name in workspace-host browser-client client; do
             test -s "$RUNNER_TEMP/embedding/kaminide-bridge-${name}-${version}.tgz"
           done
 
