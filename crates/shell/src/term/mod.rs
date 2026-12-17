@@ -4,6 +4,7 @@
 //! пер-ячеечных цветов), ввод — key events → байты в writer.
 
 pub mod colors;
+mod io;
 pub mod keys;
 pub mod profiles;
 pub mod spawn;
@@ -17,7 +18,6 @@ use std::sync::{Arc, Mutex};
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::term::Term;
-use portable_pty::PtySize;
 use smol::channel::Sender;
 
 use crate::host_link::ShellEvent;
@@ -52,9 +52,7 @@ pub struct Proxy {
 impl EventListener for Proxy {
     fn send_event(&self, event: Event) {
         if let Event::PtyWrite(text) = &event {
-            let mut w = self.writer.lock().unwrap();
-            let _ = w.write_all(text.as_bytes());
-            let _ = w.flush();
+            io::report("reply", io::write(&self.writer, text.as_bytes()));
         }
         let _ = self.tx.try_send(ShellEvent::Term(TermEvent::TermWakeup));
     }
@@ -75,7 +73,7 @@ pub struct TermSession {
 impl TermSession {
     /// Закрытие таба: прибить шелл (drop Child сам не убивает conhost).
     pub fn kill(&mut self) {
-        let _ = self.child.kill();
+        io::report("kill", self.child.kill());
     }
 
     /// Пиксель-точка вьюпорта → grid Point (учёт display_offset).
@@ -140,9 +138,7 @@ impl TermSession {
 
     /// Ввод: байты в PTY.
     pub fn write(&mut self, bytes: &[u8]) {
-        let mut w = self.writer.lock().unwrap();
-        let _ = w.write_all(bytes);
-        let _ = w.flush();
+        io::report("write", io::write(&self.writer, bytes));
     }
 
     /// Ресайз по размеру панели (в ячейках).
@@ -150,18 +146,13 @@ impl TermSession {
         if cols == self.cols && rows == self.rows || cols < 4 || rows < 2 {
             return;
         }
-        self.cols = cols;
-        self.rows = rows;
-        let _ = self.master.resize(PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        });
-        self.term.lock().unwrap().resize(Dims {
-            cols: cols as usize,
-            rows: rows as usize,
-        });
+        match io::resize(self.master.as_ref(), &self.term, cols, rows) {
+            Ok(()) => {
+                self.cols = cols;
+                self.rows = rows;
+            }
+            Err(error) => io::report("resize", Err(error)),
+        }
     }
 
     /// Снять экран как раны (текст, fg, selected) + курсор (col,row); курсор
