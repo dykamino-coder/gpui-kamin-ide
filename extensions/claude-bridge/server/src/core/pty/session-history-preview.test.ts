@@ -127,7 +127,18 @@ it('a chat whose transcript is not there yet says so and leaves the client histo
 it('a woken chat continues after everything the stopped watcher delivered, its tail included', async () => {
   const file = transcript()
   const before = collector()
-  const stopped = new JsonlWatcher(0, ...before.args, undefined, undefined, undefined, undefined, undefined, undefined, () => true, { mode: 'paged' })
+  const stopped = new JsonlWatcher(
+    0,
+    ...before.args,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => true,
+    { mode: 'paged' },
+  )
   stopped.start(file)
   await before.completed
   fs.appendFileSync(file, record('d', 'assistant'))
@@ -138,11 +149,24 @@ it('a woken chat continues after everything the stopped watcher delivered, its t
 
   fs.appendFileSync(file, record('e', 'user')) // written while the new CLI starts
   const after = collector()
-  const woken = new JsonlWatcher(0, ...after.args, undefined, undefined, undefined, undefined, undefined, undefined, () => true, continueFrom(end))
+  const woken = new JsonlWatcher(
+    0,
+    ...after.args,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => true,
+    continueFrom(end),
+  )
   woken.start(file)
   await after.completed
   woken.stop()
   expect(uuids(after.frames)).toEqual(['e'])
-  expect(after.frames.filter((f) => f.type === 'jsonl:status' && (f.replayProgress || f.status === 'searching'))).toEqual([])
+  expect(
+    after.frames.filter((f) => f.type === 'jsonl:status' && (f.replayProgress || f.status === 'searching')),
+  ).toEqual([])
   expect(after.frames.filter((f) => f.type === 'jsonl:status' && f.replayComplete)).toHaveLength(1)
 })

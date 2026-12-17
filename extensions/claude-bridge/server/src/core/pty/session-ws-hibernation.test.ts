@@ -358,7 +358,11 @@ describe('idle hibernation on the session socket', () => {
   // session before session:restarted named it: the client dropped part of it
   // and could keep a 'loading' state with no completion (NOT-LOADED).
   it.each([
-    ['a paged client continues from what it shows', { head: 'file-head', pos: 4096 }, { mode: 'paged', cursor: { head: 'file-head', pos: 4096 }, continued: true }],
+    [
+      'a paged client continues from what it shows',
+      { head: 'file-head', pos: 4096 },
+      { mode: 'paged', cursor: { head: 'file-head', pos: 4096 }, continued: true },
+    ],
     ['a client without paged history gets it as before', null, undefined],
   ] as const)('wakes with the history of the stopped watcher: %s', async (_name, end, history) => {
     await asleepChat({ jsonlWatcher: { replayAll: vi.fn(), historyEnd: () => end } })

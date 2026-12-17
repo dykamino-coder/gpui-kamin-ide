@@ -133,7 +133,7 @@ export interface PtySession {
   consoleShrunk: boolean
   /** Watcher of the status-line result file (live limits / context fill). */
   statusLineWatcher?: { stop(): void }
-  jsonlWatcher?: { // JSONL file watcher for streaming session logs
+  jsonlWatcher?: {
     stop(): void
     getFilePath(): string | null
     replayAll?(history?: SessionConfig['history']): void
