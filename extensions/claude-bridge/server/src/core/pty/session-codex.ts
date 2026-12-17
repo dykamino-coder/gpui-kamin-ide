@@ -939,6 +939,7 @@ export class CodexSessionBinding {
 
   dispose(): void {
     this.disposed = true
+    this.heldSubmissions?.close()
     this.withdrawPlan()
     clearTimeout(this.stream?.timer)
     this.disarmStall()
@@ -1204,6 +1205,10 @@ export class CodexSessionBinding {
       this.session,
       () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
       (item) => this.send(item),
+      () => this.agent.running && !this.delivering && !this.recovering && !this.navigation.blocked,
+      () => {
+        void this.agent.interrupt()
+      },
     ))
   }
 
@@ -1215,10 +1220,11 @@ export class CodexSessionBinding {
     })
   }
 
-  /** The chat's actions on a message that still waits: steer, cancel. */
+  /** Server-advertised actions on an addressed waiting message. */
   action(id: string, action: string): void {
-    if (action === 'steer') this.held.steer(id)
+    if (action === 'push' || action === 'steer') this.held.push(id)
     else if (action === 'cancel') this.held.cancel(id)
+    else if (action === 'interrupt') this.held.interrupt(id)
   }
 
   /** Escape: the messages that still wait go back to their senders. */
@@ -1563,6 +1569,7 @@ export class CodexSessionBinding {
     switch (event.kind) {
       case 'turn.started':
         this.activity(true)
+        this.heldSubmissions?.refresh()
         break
       case 'turn.completed':
         this.flushStream()

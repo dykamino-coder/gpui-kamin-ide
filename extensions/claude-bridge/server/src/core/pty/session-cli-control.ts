@@ -159,6 +159,7 @@ export class SessionCliControl {
           )
         },
       }
+      mod.steerWait = () => (this.osc === 'blocked' ? 'CLI is waiting for your action.' : undefined)
       mod.promptWait = () =>
         this.osc === 'blocked'
           ? 'CLI is waiting for your action. Open the terminal to continue.'

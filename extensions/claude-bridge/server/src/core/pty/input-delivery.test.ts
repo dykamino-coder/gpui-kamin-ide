@@ -39,6 +39,34 @@ function fixture() {
 }
 
 describe('input ownership and fresh readiness', () => {
+  it('steers during the same running turn once without reporting idle or aborting', async () => {
+    const f = fixture()
+    f.state.turnId = 'ongoing'
+    const command = { id: 9, kind: 'steer', text: 'Include the checksum' }
+    enqueueInput(f.delivery, command)
+    await f.step()
+    enqueueInput(f.delivery, command)
+    await f.step()
+    expect(f.sdk.prompt.submit).toHaveBeenCalledExactlyOnceWith({ text: command.text, asUser: true })
+    expect(f.state.turnId).toBe('ongoing')
+    expect(f.state.acks).toEqual([{ id: 9 }])
+    expect(f.state.inputEvents.some((event) => event.state === 'ready')).toBe(false)
+    expect(f.state.inputObservations).toEqual([{ sequence: 1, state: 'turn' }])
+  })
+
+  it('does not steer through a permission dialog', async () => {
+    const f = fixture()
+    f.state.turnId = 'ongoing'
+    f.dialog(true)
+    enqueueInput(f.delivery, { id: 9, kind: 'steer', text: 'Include the checksum' })
+    await f.step()
+    expect(f.sdk.prompt.submit).not.toHaveBeenCalled()
+    f.dialog(false)
+    await f.step()
+    expect(f.sdk.prompt.submit).toHaveBeenCalledOnce()
+    expect(f.state.inputEvents.some((event) => event.state === 'ready')).toBe(false)
+  })
+
   it.each(['submit', 'arm'])('never closes an unrelated dialog before %s', async (kind) => {
     const f = fixture()
     f.dialog(true)

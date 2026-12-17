@@ -28,6 +28,7 @@ export class CliModTransport {
     send(text: string, done: (sent: boolean | 'waiting') => void): void
   }
   promptWait?: (since: number) => string | undefined
+  steerWait?: () => string | undefined
   onInputState: (state: 'turn' | 'dialog' | 'ready') => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
@@ -337,6 +338,14 @@ export class CliModTransport {
     }
     const command: Command = { id: ++this.sequence, kind: 'submit', text, ...(submissionId ? { submissionId } : {}) }
     this.pending.set(command.id, { command, claimed: false, fallback, accepted })
+    this.answerHeld()
+    return true
+  }
+
+  steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string): boolean {
+    if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
+    const command: Command = { id: ++this.sequence, kind: 'steer', text, ...(submissionId ? { submissionId } : {}) }
+    this.pending.set(command.id, { command, claimed: false, fallback: dropped, accepted })
     this.answerHeld()
     return true
   }
