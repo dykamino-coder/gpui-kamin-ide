@@ -40,13 +40,18 @@ export class SessionCore<S extends SessionSocket, M extends { type: string }> ex
   }
 
   /** A history frame stamped with an identity revision: true when it must wait
-   *  (a newer identity) or be dropped (another session or conversation). */
+   *  (a newer identity, or a session the tab is not told about yet) or be
+   *  dropped (an older revision or another conversation). A woken chat's new
+   *  session streams before session:restarted names it: dropped, those rows
+   *  were missing from the view. Waiting frames of a session the tab left go. */
   holdsHistory(frame: M & { revision?: unknown; sessionId?: unknown; conversationId?: unknown }): boolean {
     if (frame.revision === undefined) return false
     const revision = frame.revision as number
-    if (frame.sessionId !== this.host.sessionId() || !Number.isSafeInteger(revision) || revision < 1) return true
+    if (typeof frame.sessionId !== 'string' || !Number.isSafeInteger(revision) || revision < 1) return true
     const current = this.identity.stamp
-    if (!current || current.sessionId !== frame.sessionId || revision > current.revision) {
+    const held = this.host.sessionId()
+    if (frame.sessionId !== held || !current || current.sessionId !== frame.sessionId || revision > current.revision) {
+      this.deferred = this.deferred.filter((f) => (f as { sessionId?: unknown }).sessionId === frame.sessionId || (f as { sessionId?: unknown }).sessionId === held)
       this.deferred.push(frame)
       if (this.deferred.length > DEFERRED_LIMIT) this.deferred.shift()
       return true
@@ -56,8 +61,11 @@ export class SessionCore<S extends SessionSocket, M extends { type: string }> ex
 
   /** After an identity announcement: the history that waited for it, in order. */
   releaseHistory(dispatch: (frame: M) => void): void {
-    const deferred = this.deferred
-    this.deferred = []
+    // Frames of a session the tab does not hold yet keep waiting for it.
+    const held = this.host.sessionId()
+    const ours = (frame: M) => (frame as { sessionId?: unknown }).sessionId === held
+    const deferred = this.deferred.filter(ours)
+    this.deferred = this.deferred.filter((frame) => !ours(frame))
     for (const frame of deferred) dispatch(frame)
   }
 

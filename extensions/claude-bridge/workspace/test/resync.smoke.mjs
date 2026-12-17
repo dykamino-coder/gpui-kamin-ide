@@ -11,11 +11,11 @@ import { previewFixture } from './fixtures/preview-fixture.mjs'
 test('a resumed document reconciles unanswered questions and SDK sync reads one complete snapshot', { timeout: 35000 }, async t => {
   const evidence = fixtureEvidence('resync', {
     resume: { ids: ['event:bridge:reconnected', 'send:workspace:sync', 'event:workspace:snapshot-start',
-      'event:workspace:snapshot-end', 'forward:extension/src/catch-up.ts#frame.channel'],
+      'event:workspace:snapshot-end', 'forward:packages/host/catch-up.ts#frame.channel'],
       assertion: 'After a real socket detach the kept document requests sync and applies only the surviving prompt without losing the unsent answer.' },
     roundtrip: { ids: ['forward:browser-client/src/transport.ts#channel'],
       assertion: 'After persisted pagehide the same document can invoke tab:list and send an answer once. Final retirement blocks both paths.' },
-    client: { ids: ['route:workspace:snapshot-start', 'route:workspace:snapshot-end', 'forward:extension/src/catch-up.ts#channel'],
+    client: { ids: ['route:workspace:snapshot-start', 'route:workspace:snapshot-end', 'forward:packages/host/catch-up.ts#channel'],
       assertion: 'Two simultaneous SDK sync callers share one tagged replay, receive independent copies and observe the active transcript status and question before completion.' },
   })
   const fixture = await previewFixture(t, { conversations: true })

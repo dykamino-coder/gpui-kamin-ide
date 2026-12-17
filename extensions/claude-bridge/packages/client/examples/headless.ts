@@ -50,20 +50,14 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRun
   session.onState((state) => {
     if (run.statuses.at(-1) !== state.status) run.statuses.push(state.status)
   })
-  // The conversation id arrives once the engine has one: resume needs it.
-  const identified = new Promise<void>((resolve) => {
-    const off = session.onMessage((frame) => {
-      if (frame.type !== 'session:conversation-id') return
-      off()
-      resolve()
-    })
-  })
   try {
     session.connect()
     run.sessions.push((await session.ready(wait)).sessionId)
     for (const [index, text] of options.messages.entries()) {
       if (index > 0) {
-        await identified
+        // The conversation id arrives once the engine has one: resume needs it.
+        // A bounded wait: it fails with a SessionError on timeout or close().
+        await session.conversation.identified(wait)
         // A network fault: the session reconnects and resumes the same conversation.
         session.drop()
         run.sessions.push((await session.ready(wait)).sessionId)

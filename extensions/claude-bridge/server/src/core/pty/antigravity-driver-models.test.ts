@@ -6,6 +6,17 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 
 describe('Antigravity model and effort through its driver', { timeout: 30_000 }, () => {
+  it('keeps compatible Low when switching model families there and back', async () => {
+    const { antigravityDriver } = await import('./antigravity-launch')
+    const session = { model: 'gemini-4-neon-low', effort: 'low', cliConversationId: 'c1' } as PtySession
+    const write = vi.fn(() => true)
+    for (const family of ['gemini-4-carbon', 'gemini-4-neon']) {
+      const result = await antigravityDriver.changeSettings(session, { model: `${family}-high` }, write)
+      expect(result).toEqual({ kind: 'restart', model: `${family}-low`, effort: 'low' })
+      Object.assign(session, result)
+    }
+    expect(write).not.toHaveBeenCalled()
+  })
   it('starts the pinned agy outside the dev harness, and PATH agy without a pinned path', async () => {
     const catalog = await import('./antigravity-catalog')
     const dev = process.env.BRIDGE_DEV_FAKE_CLI

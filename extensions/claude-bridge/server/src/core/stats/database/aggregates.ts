@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { getDb } from './lifecycle'
-import { lineEngine, type AccountingEngine } from '../../../shared/engine-accounting'
+import { lineEngine, type AccountingEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { engineClause, type EngineFilter } from '../engine-filter'
 
 // ---------------------------------------------------------------------------

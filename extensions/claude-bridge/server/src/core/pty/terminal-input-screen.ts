@@ -130,7 +130,7 @@ export class TerminalInputScreen extends InputSurfaceOwner {
 
   private observe(): void {
     this.outputRevision++
-    this.stats.screenRows += this.rows.read(this.previous, this.changedRows)
+    this.stats.screenRows += this.rows.read(this.previous, this.changedRows, this.painted)
     for (const row of this.changedRows) this.painted.add(row)
     for (const row of this.erased) this.painted.add(row)
     this.erased.clear()

@@ -3,7 +3,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import { runtimeCounter } from '../utils/runtime-counters'
 
 const { setTimeout, clearTimeout } = registeredTimers('core.hooks.reattach-wait')
-export const LOCAL_HOOK_REATTACH_WAIT_MS = 5000
+export const LOCAL_HOOK_CLIENT_WAIT_MS = 60_000
 export type ClientWsSource = WS | null | (() => WS | null)
 export const absentClientReported = new Set<string>()
 export const reattachGivenUp = new Set<string>()
@@ -18,10 +18,14 @@ export function openClientWs(source: ClientWsSource): WS | null {
 }
 
 /** Undefined means teardown, distinct from an exhausted reattach window. */
-export function waitForReattach(sessionId: string, source: ClientWsSource): Promise<WS | null | undefined> {
+export function waitForReattach(
+  sessionId: string,
+  source: ClientWsSource,
+  limitMs: number,
+): Promise<WS | null | undefined> {
   if (typeof source !== 'function' || reattachGivenUp.has(sessionId)) return Promise.resolve(null)
   return new Promise((resolve, reject) => {
-    const deadline = Date.now() + LOCAL_HOOK_REATTACH_WAIT_MS
+    const deadline = Date.now() + Math.min(LOCAL_HOOK_CLIENT_WAIT_MS, limitMs)
     const group = waits.get(sessionId) ?? new Set<() => void>()
     waits.set(sessionId, group)
     let timer: ReturnType<typeof setTimeout>

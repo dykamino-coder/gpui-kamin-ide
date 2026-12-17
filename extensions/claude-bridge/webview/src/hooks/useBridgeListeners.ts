@@ -9,7 +9,7 @@ import { useEffect } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { installWorkspaceFilePanel } from '../signals/workspace-file-panel'
-import { sessionSettings } from '../../shared/session-settings'
+import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
 import { LEGACY_ENGINE, type TabInfo } from '@kamin/bridge-contracts/types'
 import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 

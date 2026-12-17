@@ -6,7 +6,7 @@ const mock = vi.hoisted(() => ({
   search: vi.fn(() => ({ stdout: 'ok', code: 0 })),
 }))
 vi.mock('node:child_process', () => ({ execFile: mock.run }))
-vi.mock('./local-grep', () => ({ localGrep: mock.search }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/local-search/local-grep', () => ({ localGrep: mock.search }))
 
 const query = { pattern: 'needle', output_mode: 'count', path: process.cwd() }
 beforeEach(() => { vi.clearAllMocks() })

@@ -7,7 +7,7 @@
 //   http   → forward as-is to user's URL (rare; usually pre-resolved)
 
 import { spawn } from 'node:child_process'
-import { collectHookResult } from '../../shared/hook-process'
+import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
 import { getHook } from './registry'
@@ -27,13 +27,13 @@ import {
   cancelReattachWaits,
   type ClientWsSource,
 } from './reattach-wait'
-export { LOCAL_HOOK_REATTACH_WAIT_MS, type ClientWsSource } from './reattach-wait'
+export { LOCAL_HOOK_CLIENT_WAIT_MS, type ClientWsSource } from './reattach-wait'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.hooks.dispatcher')
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000.
 // Long-running hooks (formatters, test runners) need this room.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
-export { HOOK_OUTPUT_DRAIN_MS } from '../../shared/hook-process'
+export { HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
 interface PendingHookExec {
   ws: WS
   sessionId: string
@@ -73,7 +73,7 @@ export async function dispatchHook(
       result = { stdout: '', stderr: reg.blockedReason, exitCode: 2, outcome: 'error', durationMs: 0 }
     } else if (reg.effectiveHost === 'local') {
       // An open socket is used at once, in the same tick as before.
-      const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource))
+      const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource, timeoutMs))
       if (ws === undefined || getHook(sessionId, hookId) !== reg) {
         result = { stdout: '', stderr: '', exitCode: 130, outcome: 'cancelled', durationMs: Date.now() - start }
       } else if (ws) {
