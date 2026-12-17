@@ -11377,12 +11377,12 @@ var init_file_tool_contract = __esm({
       limit: { type: "integer", minimum: 1, description: "Number of text lines to return." }
     };
     READ_MEDIA = {
-      byte_offset: { ...nonnegative, description: "First byte of a bridge-media:// attachment, starting at 0." },
+      byte_offset: { ...nonnegative, description: "First byte of a bridge-media:// or bridge-upload:// attachment, starting at 0." },
       byte_limit: {
         type: "integer",
         minimum: 1,
         maximum: READ_MEDIA_BYTES,
-        description: "Maximum bytes of a bridge-media:// attachment to return as base64."
+        description: "Maximum attachment bytes: bridge-media:// returns base64; bridge-upload:// returns UTF-8 text."
       }
     };
     GREP_RANGES = {
@@ -50915,6 +50915,7 @@ var receiptSchema = {
   }),
   warning: optional(string),
   notice: optional(string),
+  sentAsFile: optional(boolean),
   capable: optional(boolean),
   createdAt: optional(timestamp),
   known: optional(strings),
@@ -50994,6 +50995,9 @@ function encodeSubmissionFrame(value2, peer = 1) {
 function serializeSubmissionFrame(value2, peer = 1) {
   return encodeSubmissionFrame(value2, peer).json;
 }
+
+// ../packages/submission-contract/message-file.ts
+var LONG_MESSAGE_FILE_BYTES = 20 * 1024;
 
 // ../packages/client/transport/frames.ts
 function readFrame(raw, dispatch) {
