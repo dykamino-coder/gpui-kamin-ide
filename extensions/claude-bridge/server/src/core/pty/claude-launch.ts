@@ -445,7 +445,6 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   host.register(session)
   wireInteractiveExit(launch, session)
   attachClaudeCommandReceipts(session, inputScreen)
-
   // Auto-answer startup prompts: folder trust (Enter) and the legacy effort pick.
   if (!config.claudePermissionMode || config.claudePermissionMode === 'bypassPermissions')
     attachStartupAutoResponder(session)
