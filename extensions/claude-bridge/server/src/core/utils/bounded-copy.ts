@@ -36,7 +36,7 @@ export async function copyBounded(
       while (pos < limit) {
         const { bytesRead } = await from.read(buf, 0, Math.min(buf.length, limit - pos), pos)
         if (bytesRead === 0) break
-        for (let done = 0; done < bytesRead; ) {
+        for (let done = 0; done < bytesRead;) {
           const { bytesWritten } = await to.write(buf, done, bytesRead - done, pos + done)
           done += bytesWritten
         }
@@ -68,7 +68,7 @@ export function copyBoundedSync(
       while (pos < limit) {
         const bytesRead = fs.readSync(from, buf, 0, Math.min(buf.length, limit - pos), pos)
         if (bytesRead === 0) break
-        for (let done = 0; done < bytesRead; ) done += fs.writeSync(to, buf, done, bytesRead - done, pos + done)
+        for (let done = 0; done < bytesRead;) done += fs.writeSync(to, buf, done, bytesRead - done, pos + done)
         pos += bytesRead
       }
       return pos
