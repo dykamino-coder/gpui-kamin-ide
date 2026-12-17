@@ -42,7 +42,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// src/main/mcp/tools/windows-job-runner.ts
+// ../packages/host/main/mcp/tools/windows-job-runner.ts
 function findWindowsJobRunner(probe2) {
   if (probe2.platform !== "win32") return null;
   const hostDir = (0, import_node_path.dirname)(probe2.execPath);
@@ -76,7 +76,7 @@ function windowsJobRunner() {
 }
 var import_node_child_process, import_node_fs, import_node_path, RUNNER, cached;
 var init_windows_job_runner = __esm({
-  "src/main/mcp/tools/windows-job-runner.ts"() {
+  "../packages/host/main/mcp/tools/windows-job-runner.ts"() {
     "use strict";
     import_node_child_process = require("node:child_process");
     import_node_fs = require("node:fs");
@@ -85,13 +85,13 @@ var init_windows_job_runner = __esm({
   }
 });
 
-// src/main/mcp/tools/powershell-output.ts
+// ../packages/host/main/mcp/tools/powershell-output.ts
 function bufferedOutputRunner(loader, setup = POWERSHELL_OUTPUT_SETUP) {
   return setup + `try { ${loader} | Microsoft.PowerShell.Core\\ForEach-Object { $__kaminFormat.Process($_) } } finally { try { $__kaminFormat.End() } finally { $__kaminOut.Flush() } }`;
 }
 var POWERSHELL_ENCODING, POWERSHELL_OUTPUT_SETUP;
 var init_powershell_output = __esm({
-  "src/main/mcp/tools/powershell-output.ts"() {
+  "../packages/host/main/mcp/tools/powershell-output.ts"() {
     "use strict";
     POWERSHELL_ENCODING = "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false); if ($null -ne $PSStyle) { $PSStyle.OutputRendering = 'PlainText' }; ";
     POWERSHELL_OUTPUT_SETUP = "if ($null -eq $__kaminOut) { " + POWERSHELL_ENCODING + "$__kaminOut = [System.IO.TextWriter]::Synchronized([System.IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Console]::OutputEncoding, 65536)); [Console]::SetOut($__kaminOut); [Console]::SetError($__kaminOut); $__kaminX = [System.Linq.Expressions.Expression]; [AppDomain]::CurrentDomain.add_ProcessExit($__kaminX::Lambda([EventHandler], $__kaminX::Call($__kaminX::Constant($__kaminOut), [System.IO.TextWriter].GetMethod('Flush', [Type[]]@())), [System.Linq.Expressions.ParameterExpression[]]@($__kaminX::Parameter([object]), $__kaminX::Parameter([EventArgs]))).Compile()); Remove-Variable __kaminX; $__kaminFlushed = [System.Diagnostics.Stopwatch]::StartNew(); $__kaminIdle = [System.Diagnostics.Stopwatch]::StartNew(); $__kaminFormat = { Microsoft.PowerShell.Utility\\Out-String -Stream | Microsoft.PowerShell.Core\\ForEach-Object { $__kaminOut.WriteLine($_); if ($__kaminIdle.ElapsedMilliseconds -ge 2 -or $__kaminFlushed.ElapsedMilliseconds -ge 50) { $__kaminOut.Flush(); $__kaminFlushed.Restart() }; $__kaminIdle.Restart() } }.GetSteppablePipeline(); $__kaminFormat.Begin($true); }; ";
@@ -244,7 +244,7 @@ var init_warm_shell = __esm({
   }
 });
 
-// src/main/utils/shell-storage.ts
+// ../packages/host/main/utils/shell-storage.ts
 function shellStorage(kind, root = import_node_os2.default.tmpdir()) {
   const uid = process.getuid?.();
   const suffix = uid === void 0 ? "" : "-" + uid;
@@ -263,7 +263,7 @@ function ensurePrivateDirectory(directory) {
 }
 var import_node_fs2, import_node_os2, import_node_path2;
 var init_shell_storage = __esm({
-  "src/main/utils/shell-storage.ts"() {
+  "../packages/host/main/utils/shell-storage.ts"() {
     "use strict";
     import_node_fs2 = __toESM(require("node:fs"), 1);
     import_node_os2 = __toESM(require("node:os"), 1);
@@ -271,7 +271,7 @@ var init_shell_storage = __esm({
   }
 });
 
-// src/main/utils/where-on-path.ts
+// ../packages/host/main/utils/where-on-path.ts
 async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = process.cwd()) {
   if (!command || /[\\/:*?"<>|]/.test(command)) return null;
   const pathext = (envValue(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim().toLowerCase()).filter(Boolean);
@@ -318,7 +318,7 @@ async function listFiles(dir) {
 }
 var import_node_fs3, import_node_path3, pending;
 var init_where_on_path = __esm({
-  "src/main/utils/where-on-path.ts"() {
+  "../packages/host/main/utils/where-on-path.ts"() {
     "use strict";
     import_node_fs3 = __toESM(require("node:fs"), 1);
     import_node_path3 = __toESM(require("node:path"), 1);
@@ -547,17 +547,17 @@ function removeScriptFile(file, deps = realRemoval) {
   };
   attempt(REMOVE_FIRST_PAUSE_MS);
 }
-function writeScriptFile(content, extension2) {
-  return createFile(content, "cmd", extension2);
+function writeScriptFile(content, extension) {
+  return createFile(content, "cmd", extension);
 }
 function writeShellSnapshot(content) {
   return createFile(content, "snapshot", ".sh");
 }
-function createFile(content, prefix, extension2) {
+function createFile(content, prefix, extension) {
   const directory = scriptDirectory();
   ensurePrivateDirectory(directory);
   sweepStale(directory);
-  const file = import_node_path5.default.join(directory, `${prefix}-${process.pid}-${(0, import_node_crypto.randomBytes)(8).toString("hex")}${extension2}`);
+  const file = import_node_path5.default.join(directory, `${prefix}-${process.pid}-${(0, import_node_crypto.randomBytes)(8).toString("hex")}${extension}`);
   const fd = import_node_fs5.default.openSync(file, "wx", 384);
   try {
     try {
@@ -1018,7 +1018,7 @@ var init_ripgrep_path = __esm({
   }
 });
 
-// src/main/plugins/scan.ts
+// ../packages/host/main/plugins/scan.ts
 async function read(file) {
   try {
     return JSON.parse(await import_promises2.default.readFile(file, "utf-8"));
@@ -1028,7 +1028,7 @@ async function read(file) {
 }
 var import_promises2, import_node_os3, import_node_path7, PluginScan;
 var init_scan = __esm({
-  "src/main/plugins/scan.ts"() {
+  "../packages/host/main/plugins/scan.ts"() {
     "use strict";
     import_promises2 = __toESM(require("node:fs/promises"), 1);
     import_node_os3 = __toESM(require("node:os"), 1);
@@ -1068,7 +1068,7 @@ var init_scan = __esm({
   }
 });
 
-// src/main/json-settings.ts
+// ../packages/host/main/json-settings.ts
 function readJsonObject(file) {
   let raw;
   try {
@@ -1107,7 +1107,7 @@ function writeJsonAtomic(file, value2) {
 }
 var import_node_fs7, import_node_path8, import_node_crypto2;
 var init_json_settings = __esm({
-  "src/main/json-settings.ts"() {
+  "../packages/host/main/json-settings.ts"() {
     "use strict";
     import_node_fs7 = __toESM(require("node:fs"), 1);
     import_node_path8 = __toESM(require("node:path"), 1);
@@ -8854,7 +8854,7 @@ var init_plugin_helpers = __esm({
   }
 });
 
-// src/main/mcp/tools/warm-search-protocol.ts
+// ../packages/host/main/mcp/tools/warm-search-protocol.ts
 function validAnswer(h, maxBytes = Infinity) {
   if (!Number.isSafeInteger(h.stdoutLen) || h.stdoutLen < 0 || h.stdoutLen > maxBytes) return false;
   if (h.newest != null && (!Number.isSafeInteger(h.newest) || h.newest <= 0)) return false;
@@ -8863,7 +8863,7 @@ function validAnswer(h, maxBytes = Infinity) {
   return Number.isInteger(h.code);
 }
 var init_warm_search_protocol = __esm({
-  "src/main/mcp/tools/warm-search-protocol.ts"() {
+  "../packages/host/main/mcp/tools/warm-search-protocol.ts"() {
     "use strict";
   }
 });
@@ -9124,7 +9124,7 @@ var init_shell_prewarm = __esm({
   }
 });
 
-// src/human-interaction.ts
+// ../packages/host/human-interaction.ts
 function invokeHumanWait() {
   return current.getStore() ?? (() => {
   });
@@ -9139,7 +9139,7 @@ function withHumanWait(notify, action) {
 }
 var import_node_async_hooks, current;
 var init_human_interaction = __esm({
-  "src/human-interaction.ts"() {
+  "../packages/host/human-interaction.ts"() {
     "use strict";
     import_node_async_hooks = require("node:async_hooks");
     current = new import_node_async_hooks.AsyncLocalStorage();
@@ -9176,7 +9176,7 @@ var init_human_window = __esm({
   }
 });
 
-// src/main/bridge-state.ts
+// ../packages/host/main/bridge-state.ts
 function initBridgeState(storageDir, options = {}) {
   stateRoot = storageDir;
   if (!options.isDefaultProfile) return;
@@ -9206,7 +9206,7 @@ function bridgeStatePath(...parts) {
 }
 var import_node_fs10, import_node_os4, import_node_path11, stateRoot, migratedFiles, migrationMarker;
 var init_bridge_state = __esm({
-  "src/main/bridge-state.ts"() {
+  "../packages/host/main/bridge-state.ts"() {
     "use strict";
     import_node_fs10 = __toESM(require("node:fs"), 1);
     import_node_os4 = __toESM(require("node:os"), 1);
@@ -9491,7 +9491,7 @@ var init_commands = __esm({
   }
 });
 
-// src/main/mcp/tools/shell-background-id.ts
+// ../packages/host/main/mcp/tools/shell-background-id.ts
 function backgroundShellId(input) {
   const raw = input.bash_id ?? input.shell_id ?? input.id;
   if (typeof raw === "number") return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
@@ -9500,13 +9500,13 @@ function backgroundShellId(input) {
 }
 var BASH_ID_REQUIRED;
 var init_shell_background_id = __esm({
-  "src/main/mcp/tools/shell-background-id.ts"() {
+  "../packages/host/main/mcp/tools/shell-background-id.ts"() {
     "use strict";
     BASH_ID_REQUIRED = "bash_id is required: the numeric id from a legacy run_in_background result. For a background command that returned an MCP task, pass the MCP task id (a UUID such as 56ad45d4-ce5a-\u2026), not the short task name the CLI shows.";
   }
 });
 
-// src/main/mcp/tools/shell-output-tail.ts
+// ../packages/host/main/mcp/tools/shell-output-tail.ts
 function shellPreview(stdout, stderr) {
   if (!stderr.length) return stdout.last(PREVIEW_LIMIT);
   if (stderr.length >= PREVIEW_LIMIT) return stderr.last(PREVIEW_LIMIT);
@@ -9516,7 +9516,7 @@ function shellPreview(stdout, stderr) {
 }
 var PREVIEW_LIMIT, BLOCK_SIZE, OutputTail;
 var init_shell_output_tail = __esm({
-  "src/main/mcp/tools/shell-output-tail.ts"() {
+  "../packages/host/main/mcp/tools/shell-output-tail.ts"() {
     "use strict";
     PREVIEW_LIMIT = 16384;
     BLOCK_SIZE = 4096;
@@ -9568,7 +9568,7 @@ var init_shell_output_tail = __esm({
   }
 });
 
-// src/main/mcp/tool-result.ts
+// ../packages/host/main/mcp/tool-result.ts
 function textResult(text4) {
   return { content: [{ type: "text", text: text4 }] };
 }
@@ -9585,7 +9585,7 @@ function externalToolResult(value2) {
   return result;
 }
 var init_tool_result = __esm({
-  "src/main/mcp/tool-result.ts"() {
+  "../packages/host/main/mcp/tool-result.ts"() {
     "use strict";
   }
 });
@@ -10423,7 +10423,7 @@ var init_shell = __esm({
   }
 });
 
-// src/session-activation.ts
+// ../packages/host/session-activation.ts
 function setSessionActivateHandler(fn) {
   handler = fn;
   return { dispose: () => {
@@ -10437,13 +10437,13 @@ function activateSessionForTab(tabId) {
 }
 var handler;
 var init_session_activation = __esm({
-  "src/session-activation.ts"() {
+  "../packages/host/session-activation.ts"() {
     "use strict";
     handler = null;
   }
 });
 
-// src/main/notifications/owned-notices.ts
+// ../packages/host/main/notifications/owned-notices.ts
 function configureOwnedNotices(host) {
   ownedHost = host;
 }
@@ -10461,7 +10461,7 @@ function closeOwnedNotices(owner2) {
 }
 var ownedHost, segment;
 var init_owned_notices = __esm({
-  "src/main/notifications/owned-notices.ts"() {
+  "../packages/host/main/notifications/owned-notices.ts"() {
     "use strict";
     ownedHost = null;
     segment = (value2) => encodeURIComponent(value2) || "_";
@@ -10648,7 +10648,7 @@ var init_publication_budget = __esm({
   }
 });
 
-// src/main/utils/working-directory.ts
+// ../packages/host/main/utils/working-directory.ts
 function isDirectory(candidate) {
   try {
     return import_node_fs19.default.statSync(candidate).isDirectory();
@@ -10668,7 +10668,7 @@ function resolveToolPath(target, workingDirectory) {
 }
 var import_node_fs19, import_node_os6, import_node_path20;
 var init_working_directory = __esm({
-  "src/main/utils/working-directory.ts"() {
+  "../packages/host/main/utils/working-directory.ts"() {
     "use strict";
     import_node_fs19 = __toESM(require("node:fs"), 1);
     import_node_os6 = __toESM(require("node:os"), 1);
@@ -11509,7 +11509,7 @@ var init_bounded_file = __esm({
   }
 });
 
-// src/main/mcp/tools/text-codec.ts
+// ../packages/host/main/mcp/tools/text-codec.ts
 function detectEncoding(bytes) {
   if (bytes.length >= 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) return "utf8bom";
   if (bytes.length >= 2 && bytes[0] === 255 && bytes[1] === 254) return "utf16le";
@@ -11550,7 +11550,7 @@ function encodeText(text4, encoding) {
   return encoding === "utf16be" ? bytes.swap16() : bytes;
 }
 var init_text_codec = __esm({
-  "src/main/mcp/tools/text-codec.ts"() {
+  "../packages/host/main/mcp/tools/text-codec.ts"() {
     "use strict";
   }
 });
@@ -12210,7 +12210,7 @@ var init_plugin_snapshot = __esm({
   }
 });
 
-// src/main/mcp/user-deny-settings.ts
+// ../packages/host/main/mcp/user-deny-settings.ts
 function readDenyRulesFromFile(file) {
   const cached3 = files.get(file);
   try {
@@ -12233,7 +12233,7 @@ function readDenyRulesFromFile(file) {
 }
 var import_node_fs23, files, MAX_SETTINGS_FILES;
 var init_user_deny_settings = __esm({
-  "src/main/mcp/user-deny-settings.ts"() {
+  "../packages/host/main/mcp/user-deny-settings.ts"() {
     "use strict";
     import_node_fs23 = __toESM(require("node:fs"), 1);
     files = /* @__PURE__ */ new Map();
@@ -12241,7 +12241,7 @@ var init_user_deny_settings = __esm({
   }
 });
 
-// src/main/mcp/user-deny-paths.ts
+// ../packages/host/main/mcp/user-deny-paths.ts
 function isWindowsPath(p) {
   return p !== void 0 && (WINDOWS_DRIVE.test(p) || p.startsWith("\\\\"));
 }
@@ -12400,7 +12400,7 @@ function expandShellGlob(target, ignoreCase, dotNames = true) {
 }
 var import_node_fs24, import_node_os8, import_node_path23, WINDOWS_DRIVE, GLOB_CHARS, LOCAL_HOSTS, realRoots;
 var init_user_deny_paths = __esm({
-  "src/main/mcp/user-deny-paths.ts"() {
+  "../packages/host/main/mcp/user-deny-paths.ts"() {
     "use strict";
     import_node_fs24 = __toESM(require("node:fs"), 1);
     import_node_os8 = __toESM(require("node:os"), 1);
@@ -12412,7 +12412,7 @@ var init_user_deny_paths = __esm({
   }
 });
 
-// src/main/mcp/user-deny-shell.ts
+// ../packages/host/main/mcp/user-deny-shell.ts
 function escapeChar(dialect) {
   return dialect === "powershell" ? "`" : "\\";
 }
@@ -12620,7 +12620,7 @@ function expandBraces(word) {
 }
 var MAX_DEPTH, OPEN_TO_CLOSE, REDIRECTION, NULL_TARGETS, MAX_BRACE_WORDS;
 var init_user_deny_shell = __esm({
-  "src/main/mcp/user-deny-shell.ts"() {
+  "../packages/host/main/mcp/user-deny-shell.ts"() {
     "use strict";
     MAX_DEPTH = 8;
     OPEN_TO_CLOSE = { "(": ")", "{": "}" };
@@ -13364,7 +13364,7 @@ var init_file_access2 = __esm({
   }
 });
 
-// src/main/mcp/tools/edit-text.ts
+// ../packages/host/main/mcp/tools/edit-text.ts
 function normalizeQuotes(str) {
   return str.replaceAll(LEFT_SINGLE_CURLY_QUOTE, "'").replaceAll(RIGHT_SINGLE_CURLY_QUOTE, "'").replaceAll(LEFT_DOUBLE_CURLY_QUOTE, '"').replaceAll(RIGHT_DOUBLE_CURLY_QUOTE, '"');
 }
@@ -13495,7 +13495,7 @@ function editText(content, before, after, all, encoding, spareBytes) {
 }
 var EDIT_SIZE_ERROR, LEFT_SINGLE_CURLY_QUOTE, RIGHT_SINGLE_CURLY_QUOTE, LEFT_DOUBLE_CURLY_QUOTE, RIGHT_DOUBLE_CURLY_QUOTE;
 var init_edit_text = __esm({
-  "src/main/mcp/tools/edit-text.ts"() {
+  "../packages/host/main/mcp/tools/edit-text.ts"() {
     "use strict";
     EDIT_SIZE_ERROR = "Edited file exceeds the size limit.";
     LEFT_SINGLE_CURLY_QUOTE = "\u2018";
@@ -14099,7 +14099,7 @@ var init_read_image = __esm({
   }
 });
 
-// src/main/mcp/tools/file-input.ts
+// ../packages/host/main/mcp/tools/file-input.ts
 function invalidUnicode(value2) {
   return /[\uD800-\uDFFF]/u.test(value2);
 }
@@ -14111,12 +14111,12 @@ function pathError(value2, key2) {
   if (value2.includes("\0")) return key2 + " contains a NUL character";
 }
 var init_file_input = __esm({
-  "src/main/mcp/tools/file-input.ts"() {
+  "../packages/host/main/mcp/tools/file-input.ts"() {
     "use strict";
   }
 });
 
-// src/main/mcp/tools/search-paths.ts
+// ../packages/host/main/mcp/tools/search-paths.ts
 function searchPathDisplay(cwd) {
   if (!cwd || !import_node_path27.default.isAbsolute(cwd)) return (line) => line;
   const base = import_node_path27.default.normalize(cwd);
@@ -14130,7 +14130,7 @@ function searchPathDisplay(cwd) {
 }
 var import_node_path27;
 var init_search_paths = __esm({
-  "src/main/mcp/tools/search-paths.ts"() {
+  "../packages/host/main/mcp/tools/search-paths.ts"() {
     "use strict";
     import_node_path27 = __toESM(require("node:path"), 1);
   }
@@ -14266,7 +14266,7 @@ var init_file_order = __esm({
   }
 });
 
-// src/main/mcp/tools/search-read-counter.ts
+// ../packages/host/main/mcp/tools/search-read-counter.ts
 async function searchBytesRead(pid, signal) {
   if (process.platform === "linux") {
     const data = await (0, import_promises10.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
@@ -14287,7 +14287,7 @@ async function searchBytesRead(pid, signal) {
 }
 var import_node_child_process7, import_promises10, import_node_path28;
 var init_search_read_counter = __esm({
-  "src/main/mcp/tools/search-read-counter.ts"() {
+  "../packages/host/main/mcp/tools/search-read-counter.ts"() {
     "use strict";
     import_node_child_process7 = require("node:child_process");
     import_promises10 = require("node:fs/promises");
@@ -14360,7 +14360,7 @@ var init_search_progress = __esm({
   }
 });
 
-// src/main/mcp/tools/local-search/rg-glob.ts
+// ../packages/host/main/mcp/tools/local-search/rg-glob.ts
 function tokenize(glob) {
   const chars = Array.from(glob);
   let pos = 0;
@@ -14547,7 +14547,7 @@ function rgGlobMatch(g, rel) {
 }
 var Refused, escLit, escClass, ANY, byteSensitive, TRAILING_WS;
 var init_rg_glob = __esm({
-  "src/main/mcp/tools/local-search/rg-glob.ts"() {
+  "../packages/host/main/mcp/tools/local-search/rg-glob.ts"() {
     "use strict";
     Refused = class extends Error {
     };
@@ -14559,7 +14559,7 @@ var init_rg_glob = __esm({
   }
 });
 
-// src/main/mcp/tools/local-search/search-fifo.ts
+// ../packages/host/main/mcp/tools/local-search/search-fifo.ts
 function checkSearchRoot(root) {
   if (process.platform === "win32") return;
   try {
@@ -14576,7 +14576,7 @@ function checkSearchRoot(root) {
 }
 var import_node_fs28, import_node_path29, SearchFifo;
 var init_search_fifo = __esm({
-  "src/main/mcp/tools/local-search/search-fifo.ts"() {
+  "../packages/host/main/mcp/tools/local-search/search-fifo.ts"() {
     "use strict";
     import_node_fs28 = __toESM(require("node:fs"), 1);
     import_node_path29 = __toESM(require("node:path"), 1);
@@ -14588,7 +14588,7 @@ var init_search_fifo = __esm({
   }
 });
 
-// src/main/mcp/tools/local-search/walk.ts
+// ../packages/host/main/mcp/tools/local-search/walk.ts
 function defaultBudget(now = performance.now()) {
   return { entries: 4e3, bytes: 4 * 1024 * 1024, deadline: now + (process.platform === "win32" ? 25 : 6) };
 }
@@ -14687,7 +14687,7 @@ function walk(root, budget, visitor) {
 }
 var import_node_fs29, import_node_path30, WalkAbort, WalkBudgetExceeded, SIZE_TTL_MS, NORMAL_RETRY_MS, MAX_RETRY_MS, HINT_LIMIT, hints, DIRECTORY_BATCH, supplementary;
 var init_walk = __esm({
-  "src/main/mcp/tools/local-search/walk.ts"() {
+  "../packages/host/main/mcp/tools/local-search/walk.ts"() {
     "use strict";
     import_node_fs29 = __toESM(require("node:fs"), 1);
     import_node_path30 = __toESM(require("node:path"), 1);
@@ -14948,7 +14948,7 @@ var init_local_glob = __esm({
   }
 });
 
-// src/main/mcp/tools/glob-output.ts
+// ../packages/host/main/mcp/tools/glob-output.ts
 function paths(data, end, limit) {
   if (process.platform === "win32" && data.includes(92)) {
     for (let i = 0; i < end; i++) if (data[i] === 92) data[i] = 47;
@@ -14967,7 +14967,7 @@ function paths(data, end, limit) {
 }
 var GLOB_BYTES, GlobOutput;
 var init_glob_output = __esm({
-  "src/main/mcp/tools/glob-output.ts"() {
+  "../packages/host/main/mcp/tools/glob-output.ts"() {
     "use strict";
     GLOB_BYTES = 32 * 1024 * 1024;
     GlobOutput = class {
@@ -20908,7 +20908,7 @@ var init_glob_tool = __esm({
   }
 });
 
-// src/main/mcp/tools/grep-links.ts
+// ../packages/host/main/mcp/tools/grep-links.ts
 function inside(root, file) {
   const relative = import_node_path34.default.relative(root, file);
   return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path34.default.sep) && !import_node_path34.default.isAbsolute(relative);
@@ -20939,7 +20939,7 @@ async function brokenSearchLinks(root, stderr, signal) {
 }
 var import_promises11, import_node_path34;
 var init_grep_links = __esm({
-  "src/main/mcp/tools/grep-links.ts"() {
+  "../packages/host/main/mcp/tools/grep-links.ts"() {
     "use strict";
     import_promises11 = __toESM(require("node:fs/promises"), 1);
     import_node_path34 = __toESM(require("node:path"), 1);
@@ -21115,7 +21115,7 @@ var init_grep_records = __esm({
   }
 });
 
-// src/main/mcp/tools/local-search/rg-regex.ts
+// ../packages/host/main/mcp/tools/local-search/rg-regex.ts
 function quantifier(src, i) {
   const m = /^\{(\d{1,4})(,(\d{1,4})?)?\}/.exec(src.slice(i));
   if (!m) return 0;
@@ -21268,7 +21268,7 @@ function isLiteral(regex) {
 }
 var WORD, PERL, PERL_IN_CLASS, W, BOUNDARY, NOT_BOUNDARY, META, ESCAPED_LITERAL;
 var init_rg_regex = __esm({
-  "src/main/mcp/tools/local-search/rg-regex.ts"() {
+  "../packages/host/main/mcp/tools/local-search/rg-regex.ts"() {
     "use strict";
     WORD = "\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}\\p{Join_Control}";
     PERL = {
@@ -21288,7 +21288,7 @@ var init_rg_regex = __esm({
   }
 });
 
-// src/main/mcp/tools/grep-globs.ts
+// ../packages/host/main/mcp/tools/grep-globs.ts
 function requestsDependencies(globs) {
   return globs.some((glob) => !glob.startsWith("!") && glob.split("/").slice(0, -1).includes("node_modules"));
 }
@@ -21331,7 +21331,7 @@ function excludedSubtrees(globs) {
 }
 var import_node_path35;
 var init_grep_globs = __esm({
-  "src/main/mcp/tools/grep-globs.ts"() {
+  "../packages/host/main/mcp/tools/grep-globs.ts"() {
     "use strict";
     import_node_path35 = __toESM(require("node:path"), 1);
   }
@@ -39617,7 +39617,7 @@ var require_turndown_cjs = __commonJS({
   }
 });
 
-// src/main/mcp/tools/web-html.ts
+// ../packages/host/main/mcp/tools/web-html.ts
 function article(source) {
   let html = source.replace(/<(script|style|noscript)(?=[\s/>])[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
   const main = /<main(?=[\s>])[^<>]*>/i.exec(html);
@@ -39714,7 +39714,7 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
 }
 var import_promises17, entities, grouped, breaks, empty;
 var init_web_html = __esm({
-  "src/main/mcp/tools/web-html.ts"() {
+  "../packages/host/main/mcp/tools/web-html.ts"() {
     "use strict";
     import_promises17 = require("node:timers/promises");
     entities = {
@@ -39731,7 +39731,7 @@ var init_web_html = __esm({
   }
 });
 
-// src/main/mcp/tools/web-address.ts
+// ../packages/host/main/mcp/tools/web-address.ts
 function ipv4IsPrivate(ip) {
   const o = ip.split(".").map(Number);
   if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
@@ -39808,7 +39808,7 @@ function isLikelyIntranetHost(hostname) {
 }
 var import_promises18, import_node_net;
 var init_web_address = __esm({
-  "src/main/mcp/tools/web-address.ts"() {
+  "../packages/host/main/mcp/tools/web-address.ts"() {
     "use strict";
     import_promises18 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
@@ -40704,10 +40704,10 @@ var init_search_tools = __esm({
   }
 });
 
-// src/main/plugin-lsp-documents.ts
+// ../packages/host/main/plugin-lsp-documents.ts
 var import_promises23, import_node_crypto12, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
-  "src/main/plugin-lsp-documents.ts"() {
+  "../packages/host/main/plugin-lsp-documents.ts"() {
     "use strict";
     import_promises23 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto12 = require("node:crypto");
@@ -40945,7 +40945,7 @@ var init_plugin_lsp_config = __esm({
   }
 });
 
-// src/main/plugin-lsp-frames.ts
+// ../packages/host/main/plugin-lsp-frames.ts
 function contentLength(header) {
   const lengthHeaders = header.split("\r\n").filter((line) => /^Content-Length\s*:/i.test(line));
   if (lengthHeaders.length !== 1) throw new Error("frame must contain exactly one Content-Length header");
@@ -40965,7 +40965,7 @@ function validHeaderTail(data) {
 }
 var LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, empty2, delimiter, LspFrameDecoder;
 var init_plugin_lsp_frames = __esm({
-  "src/main/plugin-lsp-frames.ts"() {
+  "../packages/host/main/plugin-lsp-frames.ts"() {
     "use strict";
     LSP_MAX_HEADER_BYTES = 16 * 1024;
     LSP_MAX_CONTENT_BYTES = 16 * 1024 * 1024;
@@ -41033,10 +41033,10 @@ var init_plugin_lsp_frames = __esm({
   }
 });
 
-// src/main/plugin-lsp-requests.ts
+// ../packages/host/main/plugin-lsp-requests.ts
 var LspRequests;
 var init_plugin_lsp_requests = __esm({
-  "src/main/plugin-lsp-requests.ts"() {
+  "../packages/host/main/plugin-lsp-requests.ts"() {
     "use strict";
     LspRequests = class {
       constructor(write, name) {
@@ -41086,7 +41086,7 @@ var init_plugin_lsp_requests = __esm({
   }
 });
 
-// src/main/plugin-lsp-command.ts
+// ../packages/host/main/plugin-lsp-command.ts
 function isFile(file) {
   try {
     return import_node_fs38.default.statSync(file).isFile();
@@ -41113,7 +41113,7 @@ function lspCommandExists(command, env4, cwd, platform = process.platform) {
 }
 var import_node_fs38, import_node_path44;
 var init_plugin_lsp_command = __esm({
-  "src/main/plugin-lsp-command.ts"() {
+  "../packages/host/main/plugin-lsp-command.ts"() {
     "use strict";
     import_node_fs38 = __toESM(require("node:fs"), 1);
     import_node_path44 = __toESM(require("node:path"), 1);
@@ -41778,7 +41778,7 @@ var init_tool_registry = __esm({
   }
 });
 
-// src/main/mcp/elicitation-callers.ts
+// ../packages/host/main/mcp/elicitation-callers.ts
 function trackToolCall(toolName, tabId) {
   if (!tabId) return () => {
   };
@@ -41808,7 +41808,7 @@ function callerOf(serves) {
 }
 var calls, watchers;
 var init_elicitation_callers = __esm({
-  "src/main/mcp/elicitation-callers.ts"() {
+  "../packages/host/main/mcp/elicitation-callers.ts"() {
     "use strict";
     calls = /* @__PURE__ */ new Set();
     watchers = /* @__PURE__ */ new Set();
@@ -42046,7 +42046,7 @@ var require_permessage_deflate = __commonJS({
     var kBuffers = /* @__PURE__ */ Symbol("buffers");
     var kError = /* @__PURE__ */ Symbol("error");
     var zlibLimiter;
-    var PerMessageDeflate2 = class {
+    var PerMessageDeflate = class {
       /**
        * Creates a PerMessageDeflate instance.
        *
@@ -42384,7 +42384,7 @@ var require_permessage_deflate = __commonJS({
         });
       }
     };
-    module2.exports = PerMessageDeflate2;
+    module2.exports = PerMessageDeflate;
     function deflateOnData(chunk) {
       this[kBuffers].push(chunk);
       this[kTotalLength] += chunk.length;
@@ -42619,7 +42619,7 @@ var require_receiver = __commonJS({
   "node_modules/ws/lib/receiver.js"(exports2, module2) {
     "use strict";
     var { Writable } = require("stream");
-    var PerMessageDeflate2 = require_permessage_deflate();
+    var PerMessageDeflate = require_permessage_deflate();
     var {
       BINARY_TYPES,
       EMPTY_BUFFER,
@@ -42636,7 +42636,7 @@ var require_receiver = __commonJS({
     var GET_DATA = 4;
     var INFLATING = 5;
     var DEFER_EVENT = 6;
-    var Receiver2 = class extends Writable {
+    var Receiver = class extends Writable {
       /**
        * Creates a Receiver instance.
        *
@@ -42805,7 +42805,7 @@ var require_receiver = __commonJS({
           return;
         }
         const compressed = (buf[0] & 64) === 64;
-        if (compressed && !this._extensions[PerMessageDeflate2.extensionName]) {
+        if (compressed && !this._extensions[PerMessageDeflate.extensionName]) {
           const error = this.createError(
             RangeError,
             "RSV1 must be clear",
@@ -43061,7 +43061,7 @@ var require_receiver = __commonJS({
        * @private
        */
       decompress(data, cb) {
-        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        const perMessageDeflate = this._extensions[PerMessageDeflate.extensionName];
         perMessageDeflate.decompress(data, this._fin, (err, buf) => {
           if (err) return cb(err);
           if (buf.length) {
@@ -43234,7 +43234,7 @@ var require_receiver = __commonJS({
         return err;
       }
     };
-    module2.exports = Receiver2;
+    module2.exports = Receiver;
   }
 });
 
@@ -43247,7 +43247,7 @@ var require_sender = __commonJS({
     var {
       types: { isUint8Array }
     } = require("util");
-    var PerMessageDeflate2 = require_permessage_deflate();
+    var PerMessageDeflate = require_permessage_deflate();
     var { EMPTY_BUFFER, kWebSocket, NOOP } = require_constants4();
     var { isBlob, isValidStatusCode } = require_validation();
     var { mask: applyMask, toBuffer } = require_buffer_util();
@@ -43259,7 +43259,7 @@ var require_sender = __commonJS({
     var DEFAULT = 0;
     var DEFLATING = 1;
     var GET_BLOB_DATA = 2;
-    var Sender2 = class _Sender {
+    var Sender = class _Sender {
       /**
        * Creates a Sender instance.
        *
@@ -43536,7 +43536,7 @@ var require_sender = __commonJS({
        * @public
        */
       send(data, options, cb) {
-        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        const perMessageDeflate = this._extensions[PerMessageDeflate.extensionName];
         let opcode = options.binary ? 2 : 1;
         let rsv1 = options.compress;
         let byteLength2;
@@ -43660,7 +43660,7 @@ var require_sender = __commonJS({
           this.sendFrame(_Sender.frame(data, options), cb);
           return;
         }
-        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        const perMessageDeflate = this._extensions[PerMessageDeflate.extensionName];
         this._bufferedBytes += options[kByteLength];
         this._state = DEFLATING;
         perMessageDeflate.compress(data, options.fin, (_, buf) => {
@@ -43718,7 +43718,7 @@ var require_sender = __commonJS({
         }
       }
     };
-    module2.exports = Sender2;
+    module2.exports = Sender;
     function callCallbacks(sender, err, cb) {
       if (typeof cb === "function") cb(err);
       for (let i = 0; i < sender._queue.length; i++) {
@@ -44098,11 +44098,11 @@ var require_extension = __commonJS({
       return offers;
     }
     function format(extensions) {
-      return Object.keys(extensions).map((extension2) => {
-        let configurations = extensions[extension2];
+      return Object.keys(extensions).map((extension) => {
+        let configurations = extensions[extension];
         if (!Array.isArray(configurations)) configurations = [configurations];
         return configurations.map((params) => {
-          return [extension2].concat(
+          return [extension].concat(
             Object.keys(params).map((k) => {
               let values2 = params[k];
               if (!Array.isArray(values2)) values2 = [values2];
@@ -44129,9 +44129,9 @@ var require_websocket = __commonJS({
     var { randomBytes: randomBytes6, createHash: createHash16 } = require("crypto");
     var { Duplex, Readable: Readable2 } = require("stream");
     var { URL: URL3 } = require("url");
-    var PerMessageDeflate2 = require_permessage_deflate();
-    var Receiver2 = require_receiver();
-    var Sender2 = require_sender();
+    var PerMessageDeflate = require_permessage_deflate();
+    var Receiver = require_receiver();
+    var Sender = require_sender();
     var { isBlob } = require_validation();
     var {
       BINARY_TYPES,
@@ -44153,7 +44153,7 @@ var require_websocket = __commonJS({
     var protocolVersions = [8, 13];
     var readyStates = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
     var subprotocolRegex = /^[!#$%&'*+\-.0-9A-Z^_`|a-z~]+$/;
-    var WebSocket2 = class _WebSocket extends EventEmitter2 {
+    var WebSocket3 = class _WebSocket extends EventEmitter2 {
       /**
        * Create a new `WebSocket`.
        *
@@ -44315,7 +44315,7 @@ var require_websocket = __commonJS({
        * @private
        */
       setSocket(socket, head2, options) {
-        const receiver = new Receiver2({
+        const receiver = new Receiver({
           allowSynchronousEvents: options.allowSynchronousEvents,
           binaryType: this.binaryType,
           extensions: this._extensions,
@@ -44325,7 +44325,7 @@ var require_websocket = __commonJS({
           maxPayload: options.maxPayload,
           skipUTF8Validation: options.skipUTF8Validation
         });
-        const sender = new Sender2(socket, this._extensions, options.generateMask);
+        const sender = new Sender(socket, this._extensions, options.generateMask);
         this._receiver = receiver;
         this._sender = sender;
         this._socket = socket;
@@ -44360,8 +44360,8 @@ var require_websocket = __commonJS({
           this.emit("close", this._closeCode, this._closeMessage);
           return;
         }
-        if (this._extensions[PerMessageDeflate2.extensionName]) {
-          this._extensions[PerMessageDeflate2.extensionName].cleanup();
+        if (this._extensions[PerMessageDeflate.extensionName]) {
+          this._extensions[PerMessageDeflate.extensionName].cleanup();
         }
         this._receiver.removeAllListeners();
         this._readyState = _WebSocket.CLOSED;
@@ -44523,7 +44523,7 @@ var require_websocket = __commonJS({
           fin: true,
           ...options
         };
-        if (!this._extensions[PerMessageDeflate2.extensionName]) {
+        if (!this._extensions[PerMessageDeflate.extensionName]) {
           opts.compress = false;
         }
         this._sender.send(data || EMPTY_BUFFER, opts, cb);
@@ -44546,35 +44546,35 @@ var require_websocket = __commonJS({
         }
       }
     };
-    Object.defineProperty(WebSocket2, "CONNECTING", {
+    Object.defineProperty(WebSocket3, "CONNECTING", {
       enumerable: true,
       value: readyStates.indexOf("CONNECTING")
     });
-    Object.defineProperty(WebSocket2.prototype, "CONNECTING", {
+    Object.defineProperty(WebSocket3.prototype, "CONNECTING", {
       enumerable: true,
       value: readyStates.indexOf("CONNECTING")
     });
-    Object.defineProperty(WebSocket2, "OPEN", {
+    Object.defineProperty(WebSocket3, "OPEN", {
       enumerable: true,
       value: readyStates.indexOf("OPEN")
     });
-    Object.defineProperty(WebSocket2.prototype, "OPEN", {
+    Object.defineProperty(WebSocket3.prototype, "OPEN", {
       enumerable: true,
       value: readyStates.indexOf("OPEN")
     });
-    Object.defineProperty(WebSocket2, "CLOSING", {
+    Object.defineProperty(WebSocket3, "CLOSING", {
       enumerable: true,
       value: readyStates.indexOf("CLOSING")
     });
-    Object.defineProperty(WebSocket2.prototype, "CLOSING", {
+    Object.defineProperty(WebSocket3.prototype, "CLOSING", {
       enumerable: true,
       value: readyStates.indexOf("CLOSING")
     });
-    Object.defineProperty(WebSocket2, "CLOSED", {
+    Object.defineProperty(WebSocket3, "CLOSED", {
       enumerable: true,
       value: readyStates.indexOf("CLOSED")
     });
-    Object.defineProperty(WebSocket2.prototype, "CLOSED", {
+    Object.defineProperty(WebSocket3.prototype, "CLOSED", {
       enumerable: true,
       value: readyStates.indexOf("CLOSED")
     });
@@ -44587,10 +44587,10 @@ var require_websocket = __commonJS({
       "readyState",
       "url"
     ].forEach((property) => {
-      Object.defineProperty(WebSocket2.prototype, property, { enumerable: true });
+      Object.defineProperty(WebSocket3.prototype, property, { enumerable: true });
     });
     ["open", "error", "close", "message"].forEach((method) => {
-      Object.defineProperty(WebSocket2.prototype, `on${method}`, {
+      Object.defineProperty(WebSocket3.prototype, `on${method}`, {
         enumerable: true,
         get() {
           for (const listener of this.listeners(method)) {
@@ -44612,9 +44612,9 @@ var require_websocket = __commonJS({
         }
       });
     });
-    WebSocket2.prototype.addEventListener = addEventListener;
-    WebSocket2.prototype.removeEventListener = removeEventListener;
-    module2.exports = WebSocket2;
+    WebSocket3.prototype.addEventListener = addEventListener;
+    WebSocket3.prototype.removeEventListener = removeEventListener;
+    module2.exports = WebSocket3;
     function initAsClient(websocket, address, protocols, options) {
       const opts = {
         allowSynchronousEvents: true,
@@ -44698,13 +44698,13 @@ var require_websocket = __commonJS({
       opts.path = parsedUrl.pathname + parsedUrl.search;
       opts.timeout = opts.handshakeTimeout;
       if (opts.perMessageDeflate) {
-        perMessageDeflate = new PerMessageDeflate2({
+        perMessageDeflate = new PerMessageDeflate({
           ...opts.perMessageDeflate,
           isServer: false,
           maxPayload: opts.maxPayload
         });
         opts.headers["Sec-WebSocket-Extensions"] = format({
-          [PerMessageDeflate2.extensionName]: perMessageDeflate.offer()
+          [PerMessageDeflate.extensionName]: perMessageDeflate.offer()
         });
       }
       if (protocols.length) {
@@ -44810,7 +44810,7 @@ var require_websocket = __commonJS({
       });
       req.on("upgrade", (res, socket, head2) => {
         websocket.emit("upgrade", res);
-        if (websocket.readyState !== WebSocket2.CONNECTING) return;
+        if (websocket.readyState !== WebSocket3.CONNECTING) return;
         req = websocket._req = null;
         const upgrade = res.headers.upgrade;
         if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
@@ -44854,19 +44854,19 @@ var require_websocket = __commonJS({
             return;
           }
           const extensionNames = Object.keys(extensions);
-          if (extensionNames.length !== 1 || extensionNames[0] !== PerMessageDeflate2.extensionName) {
+          if (extensionNames.length !== 1 || extensionNames[0] !== PerMessageDeflate.extensionName) {
             const message = "Server indicated an extension that was not requested";
             abortHandshake(websocket, socket, message);
             return;
           }
           try {
-            perMessageDeflate.accept(extensions[PerMessageDeflate2.extensionName]);
+            perMessageDeflate.accept(extensions[PerMessageDeflate.extensionName]);
           } catch (err) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
             return;
           }
-          websocket._extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
+          websocket._extensions[PerMessageDeflate.extensionName] = perMessageDeflate;
         }
         websocket.setSocket(socket, head2, {
           allowSynchronousEvents: opts.allowSynchronousEvents,
@@ -44885,7 +44885,7 @@ var require_websocket = __commonJS({
       return opts;
     }
     function emitErrorAndClose(websocket, err) {
-      websocket._readyState = WebSocket2.CLOSING;
+      websocket._readyState = WebSocket3.CLOSING;
       websocket._errorEmitted = true;
       websocket.emit("error", err);
       websocket.emitClose();
@@ -44902,7 +44902,7 @@ var require_websocket = __commonJS({
       return tls.connect(options);
     }
     function abortHandshake(websocket, stream, message) {
-      websocket._readyState = WebSocket2.CLOSING;
+      websocket._readyState = WebSocket3.CLOSING;
       const err = new Error(message);
       Error.captureStackTrace(err, abortHandshake);
       if (stream.setHeader) {
@@ -44971,7 +44971,7 @@ var require_websocket = __commonJS({
     }
     function receiverOnPing(data) {
       const websocket = this[kWebSocket];
-      if (websocket._autoPong && websocket.readyState === WebSocket2.OPEN) {
+      if (websocket._autoPong && websocket.readyState === WebSocket3.OPEN) {
         if (websocket._maxPendingAutoPongs > 0 && websocket._pendingAutoPongs >= websocket._maxPendingAutoPongs) {
           websocket.terminate();
         } else {
@@ -44992,9 +44992,9 @@ var require_websocket = __commonJS({
     }
     function senderOnError(err) {
       const websocket = this[kWebSocket];
-      if (websocket.readyState === WebSocket2.CLOSED) return;
-      if (websocket.readyState === WebSocket2.OPEN) {
-        websocket._readyState = WebSocket2.CLOSING;
+      if (websocket.readyState === WebSocket3.CLOSED) return;
+      if (websocket.readyState === WebSocket3.OPEN) {
+        websocket._readyState = WebSocket3.CLOSING;
         setCloseTimer(websocket);
       }
       this._socket.end();
@@ -45014,7 +45014,7 @@ var require_websocket = __commonJS({
       this.removeListener("close", socketOnClose);
       this.removeListener("data", socketOnData);
       this.removeListener("end", socketOnEnd);
-      websocket._readyState = WebSocket2.CLOSING;
+      websocket._readyState = WebSocket3.CLOSING;
       if (!this._readableState.endEmitted && !websocket._closeFrameReceived && !websocket._receiver._writableState.errorEmitted && this._readableState.length !== 0) {
         const chunk = this.read(this._readableState.length);
         websocket._receiver.write(chunk);
@@ -45036,7 +45036,7 @@ var require_websocket = __commonJS({
     }
     function socketOnEnd() {
       const websocket = this[kWebSocket];
-      websocket._readyState = WebSocket2.CLOSING;
+      websocket._readyState = WebSocket3.CLOSING;
       websocket._receiver.end();
       this.end();
     }
@@ -45045,7 +45045,7 @@ var require_websocket = __commonJS({
       this.removeListener("error", socketOnError);
       this.on("error", NOOP);
       if (websocket) {
-        websocket._readyState = WebSocket2.CLOSING;
+        websocket._readyState = WebSocket3.CLOSING;
         this.destroy();
       }
     }
@@ -45056,7 +45056,7 @@ var require_websocket = __commonJS({
 var require_stream5 = __commonJS({
   "node_modules/ws/lib/stream.js"(exports2, module2) {
     "use strict";
-    var WebSocket2 = require_websocket();
+    var WebSocket3 = require_websocket();
     var { Duplex } = require("stream");
     function emitClose(stream) {
       stream.emit("close");
@@ -45073,7 +45073,7 @@ var require_stream5 = __commonJS({
         this.emit("error", err);
       }
     }
-    function createWebSocketStream2(ws, options) {
+    function createWebSocketStream(ws, options) {
       let terminateOnDestroy = true;
       const duplex = new Duplex({
         ...options,
@@ -45146,7 +45146,7 @@ var require_stream5 = __commonJS({
       duplex.on("error", duplexOnError);
       return duplex;
     }
-    module2.exports = createWebSocketStream2;
+    module2.exports = createWebSocketStream;
   }
 });
 
@@ -45203,16 +45203,16 @@ var require_websocket_server = __commonJS({
     var http = require("http");
     var { Duplex } = require("stream");
     var { createHash: createHash16 } = require("crypto");
-    var extension2 = require_extension();
-    var PerMessageDeflate2 = require_permessage_deflate();
-    var subprotocol2 = require_subprotocol();
-    var WebSocket2 = require_websocket();
+    var extension = require_extension();
+    var PerMessageDeflate = require_permessage_deflate();
+    var subprotocol = require_subprotocol();
+    var WebSocket3 = require_websocket();
     var { CLOSE_TIMEOUT, GUID, kWebSocket } = require_constants4();
     var keyRegex = /^[+/0-9A-Za-z]{22}==$/;
     var RUNNING = 0;
     var CLOSING = 1;
     var CLOSED = 2;
-    var WebSocketServer2 = class extends EventEmitter2 {
+    var WebSocketServer = class extends EventEmitter2 {
       /**
        * Create a `WebSocketServer` instance.
        *
@@ -45275,7 +45275,7 @@ var require_websocket_server = __commonJS({
           host: null,
           path: null,
           port: null,
-          WebSocket: WebSocket2,
+          WebSocket: WebSocket3,
           ...options
         };
         if (options.port == null && !options.server && !options.noServer || options.port != null && (options.server || options.noServer) || options.server && options.noServer) {
@@ -45437,7 +45437,7 @@ var require_websocket_server = __commonJS({
         let protocols = /* @__PURE__ */ new Set();
         if (secWebSocketProtocol !== void 0) {
           try {
-            protocols = subprotocol2.parse(secWebSocketProtocol);
+            protocols = subprotocol.parse(secWebSocketProtocol);
           } catch (err) {
             const message = "Invalid Sec-WebSocket-Protocol header";
             abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
@@ -45447,16 +45447,16 @@ var require_websocket_server = __commonJS({
         const secWebSocketExtensions = req.headers["sec-websocket-extensions"];
         const extensions = {};
         if (this.options.perMessageDeflate && secWebSocketExtensions !== void 0) {
-          const perMessageDeflate = new PerMessageDeflate2({
+          const perMessageDeflate = new PerMessageDeflate({
             ...this.options.perMessageDeflate,
             isServer: true,
             maxPayload: this.options.maxPayload
           });
           try {
-            const offers = extension2.parse(secWebSocketExtensions);
-            if (offers[PerMessageDeflate2.extensionName]) {
-              perMessageDeflate.accept(offers[PerMessageDeflate2.extensionName]);
-              extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
+            const offers = extension.parse(secWebSocketExtensions);
+            if (offers[PerMessageDeflate.extensionName]) {
+              perMessageDeflate.accept(offers[PerMessageDeflate.extensionName]);
+              extensions[PerMessageDeflate.extensionName] = perMessageDeflate;
             }
           } catch (err) {
             const message = "Invalid or unacceptable Sec-WebSocket-Extensions header";
@@ -45527,10 +45527,10 @@ var require_websocket_server = __commonJS({
             ws._protocol = protocol;
           }
         }
-        if (extensions[PerMessageDeflate2.extensionName]) {
-          const params = extensions[PerMessageDeflate2.extensionName].params;
-          const value2 = extension2.format({
-            [PerMessageDeflate2.extensionName]: [params]
+        if (extensions[PerMessageDeflate.extensionName]) {
+          const params = extensions[PerMessageDeflate.extensionName].params;
+          const value2 = extension.format({
+            [PerMessageDeflate.extensionName]: [params]
           });
           headers.push(`Sec-WebSocket-Extensions: ${value2}`);
           ws._extensions = extensions;
@@ -45557,7 +45557,7 @@ var require_websocket_server = __commonJS({
         cb(ws, req);
       }
     };
-    module2.exports = WebSocketServer2;
+    module2.exports = WebSocketServer;
     function addListeners(server, map) {
       for (const event of Object.keys(map)) server.on(event, map[event]);
       return function removeListeners() {
@@ -45596,6 +45596,31 @@ var require_websocket_server = __commonJS({
         abortHandshake(socket, code, message, headers);
       }
     }
+  }
+});
+
+// node_modules/ws/index.js
+var require_ws = __commonJS({
+  "node_modules/ws/index.js"(exports2, module2) {
+    "use strict";
+    var createWebSocketStream = require_stream5();
+    var extension = require_extension();
+    var PerMessageDeflate = require_permessage_deflate();
+    var Receiver = require_receiver();
+    var Sender = require_sender();
+    var subprotocol = require_subprotocol();
+    var WebSocket3 = require_websocket();
+    var WebSocketServer = require_websocket_server();
+    WebSocket3.createWebSocketStream = createWebSocketStream;
+    WebSocket3.extension = extension;
+    WebSocket3.PerMessageDeflate = PerMessageDeflate;
+    WebSocket3.Receiver = Receiver;
+    WebSocket3.Sender = Sender;
+    WebSocket3.Server = WebSocketServer;
+    WebSocket3.subprotocol = subprotocol;
+    WebSocket3.WebSocket = WebSocket3;
+    WebSocket3.WebSocketServer = WebSocketServer;
+    module2.exports = WebSocket3;
   }
 });
 
@@ -45649,7 +45674,7 @@ var init_verify_codex_tool_hook = __esm({
   }
 });
 
-// src/main/hooks/direct-node.ts
+// ../packages/host/main/hooks/direct-node.ts
 function simpleNodeArgs(command, platform = process.platform) {
   const src = command.trim();
   const words = [];
@@ -45716,7 +45741,7 @@ function captureEnv(key2, probe2) {
 }
 var PLAIN, ENV_PROBE_COMMAND, CAPTURED_MAX, captured, pending4;
 var init_direct_node = __esm({
-  "src/main/hooks/direct-node.ts"() {
+  "../packages/host/main/hooks/direct-node.ts"() {
     "use strict";
     PLAIN = /^[A-Za-z0-9_.\/:@%+,=-]$/;
     ENV_PROBE_COMMAND = `node -e "process.stdout.write(JSON.stringify(process.env))"`;
@@ -48266,7 +48291,7 @@ var init_emit_bridge_event = __esm({
   }
 });
 
-// src/main/mcp/oauth-flow.ts
+// ../packages/host/main/mcp/oauth-flow.ts
 var oauth_flow_exports = {};
 __export(oauth_flow_exports, {
   authorize: () => authorize,
@@ -48521,14 +48546,14 @@ h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style
 }
 var import_http3, import_crypto7;
 var init_oauth_flow = __esm({
-  "src/main/mcp/oauth-flow.ts"() {
+  "../packages/host/main/mcp/oauth-flow.ts"() {
     "use strict";
     import_http3 = require("http");
     import_crypto7 = require("crypto");
   }
 });
 
-// src/main/mcp/claude-code-import.ts
+// ../packages/host/main/mcp/claude-code-import.ts
 var claude_code_import_exports = {};
 __export(claude_code_import_exports, {
   findClaudeCodeEntryByServerUrl: () => findClaudeCodeEntryByServerUrl
@@ -48563,7 +48588,7 @@ function findClaudeCodeEntryByServerUrl(serverUrl) {
 }
 var import_fs18, import_path21, import_os12;
 var init_claude_code_import = __esm({
-  "src/main/mcp/claude-code-import.ts"() {
+  "../packages/host/main/mcp/claude-code-import.ts"() {
     "use strict";
     import_fs18 = __toESM(require("fs"), 1);
     import_path21 = __toESM(require("path"), 1);
@@ -48654,7 +48679,7 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
   }
 }
 
-// src/main/mcp/startup.ts
+// ../packages/host/main/mcp/startup.ts
 function mcpStartup(initialize) {
   let started2 = false;
   let disposed = false;
@@ -48694,7 +48719,7 @@ var import_node_path60 = __toESM(require("node:path"), 1);
 var import_node_console = require("node:console");
 var import_node_crypto26 = require("node:crypto");
 
-// src/resync-tracker.ts
+// ../packages/host/resync-tracker.ts
 var ResyncTracker = class {
   visible = /* @__PURE__ */ new Map();
   stale = /* @__PURE__ */ new Set();
@@ -48735,7 +48760,7 @@ var ResyncTracker = class {
   }
 };
 
-// src/view-resyncs.ts
+// ../packages/host/view-resyncs.ts
 var MAX_FAILURES = 6;
 var FIRST_PAUSE_MS = 2e3;
 var ViewResyncs = class {
@@ -48834,7 +48859,7 @@ var ViewResyncs = class {
   }
 };
 
-// src/folder-change.ts
+// ../packages/host/folder-change.ts
 var FOLDER_CHANGED = "workspace:folder-changed";
 var FolderChanges = class {
   epoch = 0;
@@ -48908,7 +48933,7 @@ var InvokeDeadline = class {
   }
 };
 
-// src/deferred-replies.ts
+// ../packages/host/deferred-replies.ts
 var MAX_DEFERRED_REPLIES_PER_VIEW = MAX_PENDING_INVOKES;
 var MAX_DEFERRED_BYTES = 8 * 1024 * 1024;
 var PAYLOAD_BYTES = MAX_DEFERRED_BYTES - MAX_PENDING_INVOKES * 1024;
@@ -57045,9 +57070,9 @@ var McpExecutorJournal2 = class extends McpExecutorJournal {
 var import_node_http = require("node:http");
 var import_node_https = require("node:https");
 var SESSION_PROBE_MS = 6e3;
-function nodeSocketFactory(WebSocket2) {
+function nodeSocketFactory(WebSocket3) {
   return (url, listener) => {
-    const socket = new WebSocket2(url, { handshakeTimeout: 2e4 });
+    const socket = new WebSocket3(url, { handshakeTimeout: 2e4 });
     socket.on("open", () => listener.open());
     socket.on("message", (raw) => listener.message(raw));
     socket.on("pong", () => listener.alive());
@@ -57064,7 +57089,7 @@ function nodeSocketFactory(WebSocket2) {
     });
     const deadline2 = setTimeout(() => {
       probe2.destroy();
-      if (socket.readyState === WebSocket2.CONNECTING) socket.terminate();
+      if (socket.readyState === WebSocket3.CONNECTING) socket.terminate();
     }, SESSION_PROBE_MS);
     deadline2.unref();
     probe2.on("error", () => {
@@ -57085,9 +57110,9 @@ function head(raw) {
   const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
   return bytes.subarray(0, 80).toString("latin1");
 }
-function relayQuestions(relays2, WebSocket2, socket, tabId) {
+function relayQuestions(relays2, WebSocket3, socket, tabId) {
   const relay = relays2.attach(
-    { open: () => socket.readyState === WebSocket2.OPEN, closed: () => socket.readyState === WebSocket2.CLOSED, send: (text4) => socket.send(text4) },
+    { open: () => socket.readyState === WebSocket3.OPEN, closed: () => socket.readyState === WebSocket3.CLOSED, send: (text4) => socket.send(text4) },
     tabId
   );
   socket.on("message", (raw) => relay.frame(head(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
@@ -57538,7 +57563,7 @@ function installIncidentDiagnostics(logDir, subscribe) {
   subscribe((sample) => recordRendererSample(sample));
 }
 
-// src/shared/session-todos.ts
+// ../packages/host/shared/session-todos.ts
 init_todo_view();
 
 // ../packages/client/host/commands.ts
@@ -58053,7 +58078,7 @@ async function exportTranscripts(http, token, sink, report) {
   return errors.length ? { success: false, count, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count };
 }
 
-// src/shared/session-todos.ts
+// ../packages/host/shared/session-todos.ts
 function todoCall(block) {
   return block?.type === "tool_use" && typeof block.name === "string" && stripMcpPrefix(block.name) === "TodoWrite";
 }
@@ -58140,7 +58165,7 @@ var SessionTodos = class _SessionTodos {
   }
 };
 
-// src/main/mcp/permission-manager.ts
+// ../packages/host/main/mcp/permission-manager.ts
 var import_node_fs16 = __toESM(require("node:fs"), 1);
 var import_node_path16 = __toESM(require("node:path"), 1);
 var import_node_os5 = __toESM(require("node:os"), 1);
@@ -58658,7 +58683,7 @@ async function refreshComponents(serverUrl, token, cwd) {
 // src/main/ws/kaminide-tab.ts
 init_working_directory();
 
-// src/shared/commands.ts
+// ../packages/host/shared/commands.ts
 init_commands();
 
 // src/main/ws/client-commands.ts
@@ -58783,22 +58808,12 @@ function closeResumeChoice(tabId) {
   closeOwnedNotices(owner(tabId));
 }
 
-// node_modules/ws/wrapper.mjs
-var import_stream = __toESM(require_stream5(), 1);
-var import_extension = __toESM(require_extension(), 1);
-var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
-var import_receiver = __toESM(require_receiver(), 1);
-var import_sender = __toESM(require_sender(), 1);
-var import_subprotocol = __toESM(require_subprotocol(), 1);
-var import_websocket = __toESM(require_websocket(), 1);
-var import_websocket_server = __toESM(require_websocket_server(), 1);
-var wrapper_default = import_websocket.default;
-
-// src/main/ws/session-socket.ts
+// ../packages/host/main/ws/session-socket.ts
+var import_ws = __toESM(require_ws(), 1);
 var relays = new ElicitationRelays();
-var sessionSocket = nodeSocketFactory(wrapper_default);
+var sessionSocket = nodeSocketFactory(import_ws.default);
 function relayQuestions2(socket, tabId) {
-  relayQuestions(relays, wrapper_default, socket, tabId);
+  relayQuestions(relays, import_ws.default, socket, tabId);
 }
 function relayToTab(tabId, question, signal) {
   return relays.relay(tabId, question, signal);
@@ -58881,7 +58896,7 @@ function matchesResume(tab, request) {
   return !!resume && !!resume.confirmed && resume.confirmed === tab.conversationId && resume.requested === request.conversationId;
 }
 
-// src/main/host-generation.ts
+// ../packages/host/main/host-generation.ts
 function hostGeneration() {
   const value2 = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
   return Number.isSafeInteger(value2) && value2 >= 0 ? value2 : 0;
@@ -59666,7 +59681,7 @@ var ConfigStore = class {
 init_host_compat();
 var import_fs8 = __toESM(require("fs"), 1);
 
-// src/main/export-transcripts.ts
+// ../packages/host/main/export-transcripts.ts
 var import_node_path49 = __toESM(require("node:path"), 1);
 var import_promises25 = require("node:stream/promises");
 async function exportTranscripts2(serverUrl, token, dir, report) {
@@ -59684,14 +59699,14 @@ async function exportTranscripts2(serverUrl, token, dir, report) {
   return result.count === void 0 ? result : { ...result, dir };
 }
 
-// src/main/tab-id.ts
+// ../packages/host/main/tab-id.ts
 function requestedTabId(id) {
   if (id === void 0 || id === null || id === "") return null;
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(id)) throw new Error("tab:create: tabId is malformed");
   return id;
 }
 
-// src/main/conversation-delete.ts
+// ../packages/host/main/conversation-delete.ts
 async function deleteConversationWithTabs(server, conversationId, tabs, ownerId) {
   if (!conversationId) return { ok: false, error: "Missing conversation id." };
   if (!tabs || !server.token || !server.serverUrl) return deleteConversationOnServer(server, conversationId);
@@ -59713,7 +59728,7 @@ async function deleteConversationWithTabs(server, conversationId, tabs, ownerId)
 // src/main/ipc/sessions.ts
 init_session_activation();
 
-// src/displayed-tab.ts
+// ../packages/host/displayed-tab.ts
 var displayed = null;
 var listeners = /* @__PURE__ */ new Set();
 function reportDisplayedTab(tabId) {
@@ -59746,7 +59761,7 @@ function clearDisplayedTab() {
 var import_crypto5 = __toESM(require("crypto"), 1);
 init_bridge_state();
 
-// src/main/durable-file.ts
+// ../packages/host/main/durable-file.ts
 var import_fs7 = __toESM(require("fs"), 1);
 var import_path9 = __toESM(require("path"), 1);
 var import_crypto4 = require("crypto");
@@ -60915,7 +60930,7 @@ function bindSentDrafts(submissions, drafts) {
   });
 }
 
-// src/main/native-submissions.ts
+// ../packages/host/main/native-submissions.ts
 var import_node_fs44 = __toESM(require("node:fs"), 1);
 var import_node_path53 = __toESM(require("node:path"), 1);
 
@@ -61714,7 +61729,7 @@ var WorkspaceSubmissionState = class {
   }
 };
 
-// src/main/native-submissions.ts
+// ../packages/host/main/native-submissions.ts
 var NATIVE_ROOT2 = "kaminide-native";
 var STATE_FILE = "workspace-submissions.json";
 var empty3 = () => ({ submissions: [], consumedRows: [] });
@@ -61973,7 +61988,7 @@ function* entryFrames(entries2, frame) {
   if (slice.length) yield frame(slice);
 }
 
-// src/view-frames.ts
+// ../packages/host/view-frames.ts
 var CONSOLE_OUTPUT = "pty-output";
 var NEUTRAL = /* @__PURE__ */ new Set([
   "pty-output",
@@ -62161,7 +62176,7 @@ init_bridge_state();
 init_host_compat();
 var import_path11 = __toESM(require("path"), 1);
 
-// src/main/ipc/catalog-read.ts
+// ../packages/host/main/ipc/catalog-read.ts
 var import_node_fs45 = __toESM(require("node:fs"), 1);
 var waiting2 = [];
 var available = 16;
@@ -62799,7 +62814,7 @@ function registerSkillsAgentsIPC(ctx) {
 init_host_compat();
 var import_fs17 = __toESM(require("fs"), 1);
 
-// src/main/ipc/hook-edit.ts
+// ../packages/host/main/ipc/hook-edit.ts
 var import_node_util3 = require("node:util");
 function editHook(hooks, draft2) {
   const { event, matcher, handler: handler2, original, index } = draft2;
@@ -62904,7 +62919,7 @@ var PluginCatalog = class {
   }
 };
 
-// src/main/plugins/cache-paths.ts
+// ../packages/host/main/plugins/cache-paths.ts
 var import_fs11 = __toESM(require("fs"), 1);
 var import_path14 = __toESM(require("path"), 1);
 var import_os8 = __toESM(require("os"), 1);
@@ -63091,7 +63106,7 @@ var import_path17 = __toESM(require("path"), 1);
 var import_fs14 = __toESM(require("fs"), 1);
 var import_os10 = __toESM(require("os"), 1);
 
-// src/main/marketplace/checkout.ts
+// ../packages/host/main/marketplace/checkout.ts
 var import_fs13 = __toESM(require("fs"), 1);
 var import_path16 = __toESM(require("path"), 1);
 async function publishCheckout(target, populate) {
@@ -63110,7 +63125,7 @@ async function publishCheckout(target, populate) {
   }
 }
 
-// src/main/marketplace/url-auth.ts
+// ../packages/host/main/marketplace/url-auth.ts
 function applyAuthToUrl(url, auth) {
   let parsed;
   try {
@@ -63139,7 +63154,7 @@ function displaySource(source) {
   return typeof source.url === "string" ? { ...source, url: redactUrl(source.url) } : source;
 }
 
-// src/main/lib/git-async.ts
+// ../packages/host/main/lib/git-async.ts
 var import_child_process3 = require("child_process");
 function runGit(args, opts = {}) {
   const spawnOpts = {
@@ -64282,7 +64297,7 @@ var import_path23 = __toESM(require("path"), 1);
 var import_fs20 = __toESM(require("fs"), 1);
 var import_os14 = __toESM(require("os"), 1);
 
-// src/main/ipc/plugins/plugin-metadata.ts
+// ../packages/host/main/ipc/plugins/plugin-metadata.ts
 var import_node_fs47 = __toESM(require("node:fs"), 1);
 var import_node_path54 = __toESM(require("node:path"), 1);
 function fields(value2) {
@@ -65283,7 +65298,7 @@ var import_fs25 = __toESM(require("fs"), 1);
 var import_os17 = __toESM(require("os"), 1);
 var import_path29 = __toESM(require("path"), 1);
 
-// src/main/validators.ts
+// ../packages/host/main/validators.ts
 var import_path28 = __toESM(require("path"), 1);
 var VALID_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 var VALID_GIT_URL = /^(https?:\/\/|git@|ssh:\/\/|git:\/\/)[A-Za-z0-9._\-\/:@+%~]{4,512}(\.git)?$/;
@@ -66073,6 +66088,9 @@ async function doRefreshTokens(state) {
   }
 }
 
+// src/main/mcp/transports/ws.ts
+var import_ws2 = __toESM(require_ws(), 1);
+
 // src/main/mcp/discovery.ts
 var import_crypto9 = require("crypto");
 var import_path34 = __toESM(require("path"), 1);
@@ -66358,7 +66376,7 @@ async function discoverFromClaudeJsonAsync(claudeDir) {
 // src/main/mcp/transports/ws.ts
 init_tool_result();
 
-// src/main/mcp/pagination.ts
+// ../packages/host/main/mcp/pagination.ts
 var DEFAULT_MCP_LIST_MAX_PAGES = 100;
 var DEFAULT_MCP_LIST_MAX_ITEMS = 1e4;
 async function collectMcpList(request, method, itemKey, options = {}) {
@@ -66509,7 +66527,7 @@ async function connectWs(ctx, id) {
   }
   ctx.appendLog(id, "info", `[ws] connecting to ${url}`);
   await new Promise((resolve2, reject) => {
-    const ws = new wrapper_default(url, { headers });
+    const ws = new import_ws2.default(url, { headers });
     state.ws = ws;
     const fail = (err) => {
       clearTimeout(timeout);
@@ -66587,7 +66605,7 @@ async function callWsTool(ctx, id, toolName, input) {
 async function wsJsonRpc(ctx, id, body) {
   const state = ctx.servers.get(id);
   ctx.shutdownSignal?.throwIfAborted();
-  if (!state.ws || state.ws.readyState !== wrapper_default.OPEN) {
+  if (!state.ws || state.ws.readyState !== import_ws2.default.OPEN) {
     return Promise.reject(new Error("WebSocket not open"));
   }
   const reqId = body.id;
@@ -66622,7 +66640,7 @@ async function wsJsonRpc(ctx, id, body) {
   return msg?.result;
 }
 
-// src/main/mcp/transports/sse-events.ts
+// ../packages/host/main/mcp/transports/sse-events.ts
 var MAX_EVENT_BYTES = 16 * 1024 * 1024;
 async function* sseEvents(response) {
   if (!response.body) throw new Error("Missing MCP event stream");
@@ -66849,7 +66867,7 @@ async function ssePostMessage(ctx, id, body) {
 // src/main/mcp/transports/http.ts
 init_tool_result();
 
-// src/main/mcp/transports/http-fetch.ts
+// ../packages/host/main/mcp/transports/http-fetch.ts
 async function httpFetch(url, headers, body, signal, dispatcher) {
   try {
     return await fetch(url, {
@@ -67127,8 +67145,8 @@ function windowsCommand(command, cwd, env4) {
   const extensions = import_node_path55.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
   for (const directory of directories) {
     const base = import_node_path55.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
-    for (const extension2 of extensions) {
-      const file = base + extension2;
+    for (const extension of extensions) {
+      const file = base + extension;
       try {
         if (import_node_fs48.default.statSync(file).isFile()) return file;
       } catch {
@@ -68794,7 +68812,7 @@ var import_promises26 = __toESM(require("node:fs/promises"), 1);
 var import_node_path56 = __toESM(require("node:path"), 1);
 var import_node_crypto21 = require("node:crypto");
 
-// src/base64.ts
+// ../packages/host/base64.ts
 function isBase64(value2, maxLength = Infinity) {
   return typeof value2 === "string" && value2.length <= maxLength && value2.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(value2);
 }
@@ -68921,10 +68939,10 @@ function imageMime(file) {
 }
 function imageFileName(name, mime) {
   if (imageMime(name) === mime) return name;
-  const extension2 = imageExtensions.find((ext) => formats.get(ext) === mime);
-  if (!extension2) return name;
+  const extension = imageExtensions.find((ext) => formats.get(ext) === mime);
+  if (!extension) return name;
   const dot = name.lastIndexOf(".");
-  return (dot > 0 ? name.slice(0, dot) : name) + "." + extension2;
+  return (dot > 0 ? name.slice(0, dot) : name) + "." + extension;
 }
 function clipboardImageName(mime) {
   if (typeof mime !== "string") throw new Error("Invalid clipboard image type");
@@ -68933,7 +68951,7 @@ function clipboardImageName(mime) {
   return name;
 }
 
-// src/upload-image.ts
+// ../packages/host/upload-image.ts
 var import_node_crypto22 = require("node:crypto");
 var import_promises27 = __toESM(require("node:fs/promises"), 1);
 var import_node_os16 = __toESM(require("node:os"), 1);
@@ -69086,7 +69104,7 @@ async function publish(root, filename, operationId, write, existing) {
   }
 }
 
-// src/shared/voice.ts
+// ../packages/contracts/voice.ts
 var VOICE_DURATION_MS = 5 * 6e4;
 var MAX_VOICE_BYTES = 10 * 1024 * 1024;
 
@@ -69129,7 +69147,7 @@ async function transcribeAudio(config, base64, mimeType) {
 // src/core-ipc.ts
 init_host_compat();
 
-// src/workspace-location.ts
+// ../packages/host/workspace-location.ts
 var import_promises29 = require("node:fs/promises");
 var import_node_path59 = __toESM(require("node:path"), 1);
 function parseWorkspaceLocation(destination) {
@@ -69479,7 +69497,7 @@ function registerSyncIPC(ctx) {
   ipcMain.handle("home-sync:set", (_event, patch) => setHomeSync(patch && typeof patch === "object" ? patch : {}));
 }
 
-// src/invoke-diagnostics.ts
+// ../packages/host/invoke-diagnostics.ts
 var import_node_crypto25 = require("node:crypto");
 var key = (0, import_node_crypto25.randomBytes)(32);
 var boot = (0, import_node_crypto25.randomBytes)(8).toString("hex");
