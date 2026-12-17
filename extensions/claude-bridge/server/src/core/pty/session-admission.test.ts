@@ -351,13 +351,14 @@ describe('INC-2026-0012 actual core admission', () => {
     } else expect(failed.restored).toBeNull()
   })
   it('tears down registration after watcher failure and returns capacity', async () => {
-    vi.useFakeTimers()
     h.watcher.mockImplementationOnce(() => {
       throw new Error('watcher failed')
     })
     await expect(core.createSession(socket, 'tester', 'token')).rejects.toThrow('watcher failed')
     expect([...core.sessions.values()].every((s) => s.state === 'exiting')).toBe(true)
-    vi.advanceTimersByTime(5001)
+    // The fake PTY reports exit in a microtask. Let that notification release
+    // admission instead of running the unrelated five-second kill watchdog.
+    await Promise.resolve()
     expect(core.sessions.size).toBe(0)
     await core.createSession(socket, 'tester', 'token')
     await core.createSession(socket, 'tester', 'other')

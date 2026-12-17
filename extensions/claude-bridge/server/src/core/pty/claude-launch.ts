@@ -58,7 +58,7 @@ import { claudeModelSwitch } from './claude-model-switch'
 import { changeClaudeSettings } from './claude-turn'
 import { claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { claudeContinuation } from './claude-journal'
-import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
+import { spawnInteractivePty, interactiveSession, wireInteractiveExit, announceInteractiveSession } from './pty-launch'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { driverSettles, refuseTerminalCommand } from './terminal-command-receipts'
 import { nativeConversationIdentity } from './session-conversation-identity'
@@ -443,6 +443,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   })
   noteLaunchedClaudeMode(session, args)
   host.register(session)
+  wireInteractiveExit(launch, session)
   attachClaudeCommandReceipts(session, inputScreen)
 
   // Auto-answer startup prompts: folder trust (Enter) and the legacy effort pick.
@@ -485,7 +486,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   // Live subscription limits + context fill pushed to the chat (statusLine).
   session.statusLineWatcher = watchSessionStatusLine(session, path.join(settingsDir, '.claude'))
 
-  wireInteractiveLifecycle(launch, session)
+  announceInteractiveSession(session)
   lifecycleLog('session_create', {
     sessionId,
     isSubAgent: Boolean(session.isSubAgent),
