@@ -58574,9 +58574,6 @@ var ClientCommands = class extends TabCommands {
   }
 };
 
-// src/main/ws/mcp-call-pipeline.ts
-init_shell_output_tail();
-
 // src/main/mcp/host-declaration.ts
 var import_node_os7 = require("node:os");
 init_command_runtime();
@@ -58626,7 +58623,8 @@ var HostToolCatalog = class {
   }
 };
 
-// src/main/ws/mcp-call-pipeline.ts
+// src/main/ws/host-tools.ts
+init_shell_output_tail();
 init_user_deny_rules();
 var hostTools = {
   catalogRelay: isCatalogRelay,
