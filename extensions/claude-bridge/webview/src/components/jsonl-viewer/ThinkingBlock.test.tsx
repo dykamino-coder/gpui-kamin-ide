@@ -6,6 +6,7 @@ import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { renderContentBlocks } from './ContentBlocks'
 import { JsonlTextBlock } from './JsonlTextBlock'
 import { ThinkingBlock, thoughtLabel } from './ThinkingBlock'
+import { StepThinkingBlock } from './step-expansion'
 import { contentWithThinkingDuration } from './thinking-duration'
 import { mergeAssistantEntriesByMessageId } from './utils'
 import { mergeAssistantEntry } from '../../signals/merge-assistant'
@@ -85,7 +86,7 @@ it('streams only the active thinking block and keeps finished ones static', () =
     { type: 'thinking', thinking: 'growing thought' },
   ] as ContentBlock[]
   const live = renderContentBlocks(content, undefined, 1) as unknown as VNodeLike[]
-  expect(live.map((n) => n.type)).toEqual([ThinkingBlock, ThinkingBlock])
+  expect(live.map((n) => n.type)).toEqual([StepThinkingBlock, StepThinkingBlock])
   expect(live.map((n) => n.props.isStreaming)).toEqual([false, true])
   const restored = renderContentBlocks(content) as unknown as VNodeLike[]
   expect(restored.map((n) => n.props.isStreaming)).toEqual([false, false])
