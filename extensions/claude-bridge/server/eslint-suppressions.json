@@ -76,7 +76,7 @@
   },
   "src/core/codex/subagent-transcripts.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 5
     }
   },
   "src/core/codex/tool-gate.codex.test.ts": {

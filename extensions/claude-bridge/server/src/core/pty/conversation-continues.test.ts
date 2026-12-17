@@ -3,7 +3,11 @@
 // same chat says so, and a new conversation in the same session does not.
 import { expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
-import { continueConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
+import {
+  acknowledgeConversationIdentity,
+  continueConversationIdentity,
+  declareConversationIdentity,
+} from './session-conversation-identity'
 
 vi.mock('./session-io', () => ({
   sendToClient: (ws: { send: (value: unknown) => void }, value: unknown) => ws.send(value),
@@ -23,6 +27,7 @@ it.each(['claude', 'codex', 'antigravity'])(
     continueConversationIdentity(joining, leaving)
     declareConversationIdentity(joining, 'engine-native')
     expect(announced(joining).at(-1)).toMatchObject({ conversationId: 'shared-chat', continues: 'claude-native' })
+    acknowledgeConversationIdentity(joining, 'shared-chat', 1)
     // A later switch keeps the shared id: nothing to replace.
     const next = live('claude', { conversation: { id: 'shared-chat', dir: '/x' } })
     continueConversationIdentity(next, joining)
@@ -30,6 +35,18 @@ it.each(['claude', 'codex', 'antigravity'])(
     expect(announced(next).at(-1)).not.toHaveProperty('continues')
   },
 )
+
+it.each(['claude', 'codex', 'antigravity'])('preserves an unacknowledged history replacement through %s', (engine) => {
+  const first = live('claude')
+  declareConversationIdentity(first, 'original-history-id')
+  const second = live(engine, { conversation: { id: 'shared-chat', dir: '/x' } })
+  continueConversationIdentity(second, first)
+  declareConversationIdentity(second, 'second-native')
+  const third = live('codex', { conversation: { id: 'shared-chat', dir: '/x' } })
+  continueConversationIdentity(third, second)
+  declareConversationIdentity(third, 'third-native')
+  expect(announced(third).at(-1)).toMatchObject({ conversationId: 'shared-chat', continues: 'original-history-id' })
+})
 
 it('a successor journal continues its chat; a new conversation in the session does not', () => {
   const session = live('codex')
