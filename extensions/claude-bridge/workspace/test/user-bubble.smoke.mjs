@@ -74,6 +74,13 @@ test('rendered line threshold, ten-line clipping, full copy and expansion surviv
   // Без переводов строк: порог зависит от реальных переносов по ширине.
   const wrapped = 'Rendered wrapping must count words across the bubble width. '.repeat(35)
   await emit('jsonl-entries', [bubblePrompt('wrapped', wrapped, 4)])
+  await page.waitForFunction(text => {
+    const row = [...document.querySelectorAll('.user-bubble')].at(-1)
+    const content = row?.querySelector('.entry-text')
+    if (content?.textContent !== text) return false
+    const lines = Math.round(content.scrollHeight / parseFloat(getComputedStyle(content).lineHeight))
+    return row.querySelector('.user-text-toggle')?.textContent === `Expand (${lines} lines)`
+  }, wrapped)
   const wrappedBubble = page.locator('.user-bubble').last()
   await wrappedBubble.locator('.user-text-toggle').waitFor()
   const expected = await wrappedBubble.locator('.entry-text').evaluate(el => Math.round(el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight)))
