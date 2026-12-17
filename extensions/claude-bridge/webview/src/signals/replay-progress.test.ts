@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { replayProgressByTab, setReplayProgress } from './replay-progress'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { REPLAY_STALL_MS, replayProgressByTab, setReplayProgress } from './replay-progress'
+import { STALLED_REASON, tabLoadFailures } from './tab-load'
 
 describe('replay progress', () => {
   beforeEach(() => { replayProgressByTab.value = new Map() })
@@ -39,6 +40,41 @@ describe('replay progress', () => {
     const ref = replayProgressByTab.value
     setReplayProgress('missing', null)
     expect(replayProgressByTab.value).toBe(ref)
+  })
+})
+
+// NOT-LOADED: a replay that sent progress and never its completion held the
+// composer and 'Loading conversations…' for good on a chat with rows.
+describe('a replay that stops without its completion', () => {
+  beforeEach(() => {
+    replayProgressByTab.value = new Map()
+    tabLoadFailures.value = new Map()
+    vi.useFakeTimers()
+    return () => vi.useRealTimers()
+  })
+
+  it('ends as the visible failure once progress stops for the stall limit', () => {
+    setReplayProgress('a', 10)
+    vi.advanceTimersByTime(REPLAY_STALL_MS - 1)
+    setReplayProgress('a', 10) // the same percent is still a sign of life
+    vi.advanceTimersByTime(REPLAY_STALL_MS - 1)
+    expect(replayProgressByTab.value.get('a')).toBe(10)
+    vi.advanceTimersByTime(1)
+    expect(replayProgressByTab.value.has('a')).toBe(false)
+    expect(tabLoadFailures.value.get('a')).toBe(STALLED_REASON)
+  })
+
+  it('a completion in time leaves no failure, and progress after a stall clears it', () => {
+    setReplayProgress('a', 10)
+    setReplayProgress('a', null)
+    vi.advanceTimersByTime(REPLAY_STALL_MS * 2)
+    expect(tabLoadFailures.value.has('a')).toBe(false)
+    setReplayProgress('b', 10)
+    vi.advanceTimersByTime(REPLAY_STALL_MS)
+    expect(tabLoadFailures.value.get('b')).toBe(STALLED_REASON)
+    setReplayProgress('b', 20)
+    expect(tabLoadFailures.value.has('b')).toBe(false)
+    setReplayProgress('b', null)
   })
 })
 

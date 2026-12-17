@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { previewHistory } from './session-history-preview'
+import { continueFrom, previewHistory } from './session-history-preview'
 import { JsonlWatcher } from './jsonl-watcher'
 
 // The opening sends a resumed chat's history through the watcher's own page
@@ -32,6 +32,24 @@ function client() {
   const frames: any[] = []
   const ws = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)) }
   return { ws: ws as any, frames }
+}
+
+function collector() {
+  const frames: any[] = []
+  let complete!: () => void
+  const completed = new Promise<void>((resolve) => (complete = resolve))
+  const args = [
+    (entries: unknown[]) => (frames.push({ type: 'jsonl:entries', entries }), true),
+    (status: any) => {
+      frames.push({ type: 'jsonl:status', ...status })
+      if (status.replayComplete) complete()
+    },
+  ] as const
+  return { frames, completed, args }
+}
+
+const until = async (check: () => boolean) => {
+  for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10))
 }
 
 const uuids = (frames: any[]) =>
@@ -101,4 +119,54 @@ it('a chat whose transcript is not there yet says so and leaves the client histo
   expect(uuids(frames)).toEqual([])
   expect(frames.at(-1)).toMatchObject({ type: 'jsonl:status', replayComplete: true })
   expect(preview.continuation()).toBeUndefined()
+})
+
+// A hibernated chat is woken by a new session. Its watcher goes on from the
+// end the stopped one had delivered, the tail included: no second replay of
+// the whole transcript, no progress frames, one completion (NOT-LOADED).
+it('a woken chat continues after everything the stopped watcher delivered, its tail included', async () => {
+  const file = transcript()
+  const before = collector()
+  const stopped = new JsonlWatcher(
+    0,
+    ...before.args,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => true,
+    { mode: 'paged' },
+  )
+  stopped.start(file)
+  await before.completed
+  fs.appendFileSync(file, record('d', 'assistant'))
+  await until(() => uuids(before.frames).includes('d'))
+  const end = stopped.historyEnd()
+  stopped.stop()
+  expect(end?.pos).toBe(fs.statSync(file).size)
+
+  fs.appendFileSync(file, record('e', 'user')) // written while the new CLI starts
+  const after = collector()
+  const woken = new JsonlWatcher(
+    0,
+    ...after.args,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => true,
+    continueFrom(end),
+  )
+  woken.start(file)
+  await after.completed
+  woken.stop()
+  expect(uuids(after.frames)).toEqual(['e'])
+  expect(
+    after.frames.filter((f) => f.type === 'jsonl:status' && (f.replayProgress || f.status === 'searching')),
+  ).toEqual([])
+  expect(after.frames.filter((f) => f.type === 'jsonl:status' && f.replayComplete)).toHaveLength(1)
 })
