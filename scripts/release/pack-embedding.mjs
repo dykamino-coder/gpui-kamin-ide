@@ -20,7 +20,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'extensions/claude-br
 
 const packages = [
   { directory: 'extensions/claude-bridge/workspace', pack: 'pack-headless.mjs', asset: `kaminide-bridge-workspace-host-${version}.tgz` },
-  { directory: 'extensions/claude-bridge/browser-client', pack: 'pack.mjs', asset: `kaminide-bridge-browser-client-${version}.tgz` },
+  { directory: 'extensions/claude-bridge/packages/browser-client', pack: 'pack.mjs', asset: `kaminide-bridge-browser-client-${version}.tgz` },
 ]
 for (const item of packages) {
   const cwd = path.join(root, item.directory)

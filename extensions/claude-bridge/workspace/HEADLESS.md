@@ -4,7 +4,7 @@ The Kamin Bridge workspace service without a browser UI: the shared BridgeHost
 (the same client engine as KaminIDE), files, shell, terminals, MCP, hooks,
 skills, plugins, user tools and the Module Federation preview proxy. An
 embedding application brings its own sign-in and its own UI; the UI talks to
-the host with [`@kaminide/bridge-browser-client`](../browser-client/README.md).
+the host with [`@kaminide/bridge-browser-client`](../packages/browser-client/README.md).
 
 The bundled container (`dist/cli.cjs`, see [README.md](README.md)) runs the
 same `dist/headless.cjs`: there is one composition, in `src/headless.ts`.

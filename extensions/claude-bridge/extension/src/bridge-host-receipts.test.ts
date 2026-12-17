@@ -35,7 +35,7 @@ import path from 'node:path'
 import { afterEach, beforeEach } from 'vitest'
 import { BridgeHost } from './bridge-host'
 import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
-import { joinParts } from '../../browser-client/src/parts'
+import { joinParts } from '@kamin/bridge-browser-client/parts'
 
 // A receipt tells a page that a message moved on; it does not carry the
 // message. Before, every receipt echoed the full text, and a KaminIDE page

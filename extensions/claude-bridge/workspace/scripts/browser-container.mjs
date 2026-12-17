@@ -28,7 +28,7 @@ cp /source/src/kamin-host/rolling-log.ts /tmp/task/src/kamin-host/rolling-log.ts
 mkdir -p /tmp/task/src/kamin-host/services
 cp /source/src/kamin-host/services/pty-sessions.ts /source/src/kamin-host/services/shells.ts /tmp/task/src/kamin-host/services/
 cd /source/extensions/claude-bridge
-tar --exclude=node_modules --exclude=dist -cf - extension webview browser-client workspace packages server/src/shared server/src/ui/src/lib | tar -xf - -C /tmp/task/extensions/claude-bridge
+tar --exclude=node_modules --exclude=dist -cf - extension webview workspace packages server/src/shared | tar -xf - -C /tmp/task/extensions/claude-bridge
 # The plain Playwright image lacks both shell and search tools used by the workspace.
 curl --fail --silent --show-error --location --retry 3 \
   https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb -o /tmp/microsoft.deb

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import { createBridgeTransport } from '../../../browser-client/src/transport'
+import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 import { EVENT } from '../lib/bridge-channels'
 
 const state = vi.hoisted(() => ({

@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 
 // Use a separate SDK connection while the ordinary UI owns the permission card.
 export async function rendererReplies(page, fixture, tab, conversationId) {
-  const entry = fileURLToPath(new URL('../../../browser-client/src/index.ts', import.meta.url))
+  const entry = fileURLToPath(new URL('../../../packages/browser-client/src/index.ts', import.meta.url))
   const sdk = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'browser', format: 'esm' })
   await page.route('**/reply-sdk.js', route => route.fulfill({ body: sdk.outputFiles[0].text, contentType: 'text/javascript' }))
   await page.evaluate(async () => {

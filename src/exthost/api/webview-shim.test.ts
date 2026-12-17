@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import { createBridgeTransport } from "../../../extensions/claude-bridge/browser-client/src/transport.js"
+import { createBridgeTransport } from "@kamin/bridge-browser-client/transport"
 import { fixture } from "./webview-shim-fixture.js"
 import { Webviews } from "./webview.js"
 

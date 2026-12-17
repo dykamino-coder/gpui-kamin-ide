@@ -1,5 +1,5 @@
-import { mintTabId, openTab } from '../../../browser-client/src/tab-open'
-import type { BridgeTransport } from '../../../browser-client/src/transport'
+import { mintTabId, openTab } from '@kamin/bridge-browser-client/tab-open'
+import type { BridgeTransport } from '@kamin/bridge-browser-client/transport'
 import type { ConnectionConfig } from '@kamin/bridge-contracts/types'
 
 export async function createTabExplicit(

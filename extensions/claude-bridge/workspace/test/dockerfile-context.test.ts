@@ -34,7 +34,7 @@ test('workspace Dockerfile build stage copies every directory the bundled source
   const sources = buildStageCopySources()
   const covered = (rel: string) => sources.some((src) => src === rel || src === rel + '.ts' || (src.endsWith('/') && `${rel}/`.startsWith(src)))
   const bundled = [
-    'webview/src', 'webview/shared', 'browser-client/src', 'workspace/src', 'extension/src',
+    'webview/src', 'webview/shared', 'workspace/src', 'extension/src',
     'server/src/shared', 'packages',
   ]
     .map((dir) => `extensions/claude-bridge/${dir}`)

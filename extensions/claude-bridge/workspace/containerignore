@@ -19,9 +19,6 @@
 !extensions/claude-bridge/workspace/**
 !extensions/claude-bridge/webview
 !extensions/claude-bridge/webview/**
-!extensions/claude-bridge/browser-client
-!extensions/claude-bridge/browser-client/src
-!extensions/claude-bridge/browser-client/src/**
 !extensions/claude-bridge/packages
 !extensions/claude-bridge/packages/**
 !extensions/claude-bridge/server
