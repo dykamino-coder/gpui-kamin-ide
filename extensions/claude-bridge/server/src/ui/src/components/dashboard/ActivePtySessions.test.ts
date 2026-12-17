@@ -86,6 +86,8 @@ const session = {
   mcpCallCount: 0,
   inputCount: 0,
   mcpInitialized: true,
+  conversationId: 'logical-conversation',
+  duplicateSessionIds: ['other-session'],
 } as never
 const render = () => {
   state.i = 0
@@ -115,4 +117,12 @@ it('Kill asks in its own dialog, names the session, and kills only on confirmati
   await (confirmButton.props.onClick as () => Promise<void>)()
   expect(api.killSession).toHaveBeenCalledWith(session.id)
   vi.unstubAllGlobals()
+})
+
+it('identifies duplicate owners of the same conversation', () => {
+  const toggle = render().find((n) => n.type === 'button' && n.props['aria-expanded'] === false)!
+  ;(toggle.props.onClick as () => void)()
+  const rows = render()
+  expect(rows.some((n) => n.props.title === 'logical-conversation')).toBe(true)
+  expect(rows.some((n) => text(n) === '⚠ Duplicate conversation' && n.props.title === 'other-session')).toBe(true)
 })

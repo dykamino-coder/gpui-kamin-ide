@@ -1,26 +1,28 @@
 // Unified session title authority shared by all three engines.
 //
 // Precedence (highest wins):
-//   custom   (4) — explicit user /rename <name> or native custom-title / Codex thread.name
-//   prompt   (3) — the user's first prompt in the chat (the first one wins)
-//   ai       (2) — engine-generated title (Claude ai-title, Antigravity summary DB)
-//   osc      (1) — PTY OSC 0/2 terminal title
+//   custom   (4) — explicit user /rename <name> or native custom-title
+//   ai       (3) — engine-generated title (Claude ai-title, Antigravity summary DB)
+//   osc      (2) — PTY OSC 0/2 terminal title
+//   saved  (1.5) — native IDE cache with unknown original title provenance
+//   prompt   (1) — first prompt, only when there is no saved or generated name
 //   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
 
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { withoutPasteWrapper } from '@kamin/bridge-submissions'
 import { isMainChatUserEntry, userText } from '@kamin/bridge-contracts/transcript-roles'
+import { promptDisplayText } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'
 
-export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'
+export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'saved' | 'custom'
 
 const SOURCE_RANK: Record<TitleSource, number> = {
   fallback: 0,
-  osc: 1,
-  ai: 2,
-  prompt: 3,
+  osc: 2,
+  ai: 3,
+  prompt: 1,
+  saved: 1.5,
   custom: 4,
 }
 
@@ -35,7 +37,7 @@ const titleStates = new WeakMap<PtySession, TitleState>()
 /** Strip control characters, collapse whitespace and bound length. */
 export function sanitizeSessionTitle(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
-  const cleaned = raw
+  const cleaned = promptDisplayText(raw)
     .replace(/[\x00-\x1f\x7f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -49,7 +51,7 @@ export function sanitizeSessionTitle(raw: unknown): string | null {
  * filtering out default "Claude Code" status titles and leading spinner glyphs.
  */
 export function parseOscSessionTitle(rawOscTitle: string): string | null {
-  const trimmed = rawOscTitle.trim()
+  const trimmed = promptDisplayText(rawOscTitle)
   if (!trimmed) return null
   // Default status title: only "Claude Code" plus non-letter/non-number glyphs.
   const withoutBrand = trimmed.replace(/Claude Code/g, '').replace(/[^\p{L}\p{N}]/gu, '')
@@ -95,8 +97,9 @@ function conversationKeys(session: PtySession): string[] {
 
 function rememberConversationTitle(session: PtySession, state: { title: string; source: TitleSource }): void {
   for (const id of conversationKeys(session)) {
-    conversationTitles.delete(id)
-    conversationTitles.set(id, state)
+    const key = `${session.tokenId}\0${id}`
+    conversationTitles.delete(key)
+    conversationTitles.set(key, state)
   }
   while (conversationTitles.size > MAX_REMEMBERED) conversationTitles.delete(conversationTitles.keys().next().value!)
 }
@@ -115,7 +118,7 @@ export function recallConversationTitle(
   conversationIds: readonly (string | null | undefined)[],
 ): { title: string; source: TitleSource } | null {
   for (const id of [...conversationKeys(session), ...conversationIds]) {
-    const state = id ? conversationTitles.get(id) : undefined
+    const state = id ? conversationTitles.get(`${session.tokenId}\0${id}`) : undefined
     if (state) return state
   }
   return null
@@ -141,7 +144,7 @@ export function carrySessionTitle(
 }
 
 function stripNoise(text: string): string {
-  return withoutPasteWrapper(text)
+  return promptDisplayText(text)
     .replace(/<bridge_session_context>[\s\S]*?<\/bridge_session_context>/g, ' ')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -150,8 +153,8 @@ function stripNoise(text: string): string {
     .trim()
 }
 
-/** A short title from free text: its first sentence or clause, about 60
- *  characters on a word boundary. Null for a command (`/name`) or no text. */
+/** A short title from free text as a person reads it (promptDisplayText): its first
+ *  sentence or clause, about 60 characters on a word boundary. Null for a command (`/name`) or no text. */
 export function titleSnippet(raw: string): string | null {
   const cleaned = stripNoise(raw)
   if (!cleaned || cleaned.startsWith('/')) return null
@@ -190,7 +193,7 @@ export function extractTranscriptTitle(entry: JsonlEntry): { title: string; sour
   }
   if (entry.type === 'ai-title') {
     const title = sanitizeSessionTitle(raw.aiTitle)
-    return title ? { title, source: 'ai' } : null
+    return title ? { title, source: raw.nativeSaved === true ? 'saved' : 'ai' } : null
   }
   return null
 }
