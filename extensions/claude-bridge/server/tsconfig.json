@@ -30,6 +30,6 @@
       "@kamin/bridge-client/*": ["../packages/client/*.ts"]
     }
   },
-  "include": ["src/**/*", "bin/**/*"],
+  "include": ["src/**/*", "bin/**/*", "../packages/host/*.ts", "../packages/host/test/*.ts"],
   "exclude": ["node_modules", "dist", "src/ui", "src/cli-mod/tests", "src/cli-mod/.claude-plugin/types"]
 }
