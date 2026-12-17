@@ -189,7 +189,9 @@ pub enum ShellEvent {
     /// Убрать тост по id (auto/manual) — фаза 1: closing + slide-out.
     DismissToast(String),
     /// Фаза 2 Dismiss: удалить карту после slide-out.
-    ToastGone(String),
+    ToastGone(String, std::sync::Arc<crate::ui::toasts::ToastTimer>),
+    ExpireToast(String, std::sync::Arc<crate::ui::toasts::ToastTimer>),
+    ShowToastDetails(String),
     /// ↑/↓ в инпут-оверлее (probe-верификация: SendInput до gpui не доходит).
     OverlayMove(i32),
     /// Переход фокуса Tab (true) / Shift+Tab (false) — дев-мост probe.

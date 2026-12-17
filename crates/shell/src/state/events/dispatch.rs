@@ -136,6 +136,8 @@ impl RootView {
             | ShellEvent::ToastAction { .. }
             | ShellEvent::DismissToast { .. }
             | ShellEvent::ToastGone { .. }
+            | ShellEvent::ExpireToast { .. }
+            | ShellEvent::ShowToastDetails { .. }
             | ShellEvent::WebMenu { .. }
             | ShellEvent::WebMenuCmd { .. }
             | ShellEvent::FocusStep { .. }

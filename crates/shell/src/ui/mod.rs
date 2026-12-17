@@ -7,6 +7,7 @@ pub mod appearance_frame;
 pub mod appearance_popover;
 pub mod browser_pane;
 
+pub(crate) mod activate;
 pub mod command_palette;
 pub mod context_menu;
 pub mod contributed_tree;
@@ -41,6 +42,7 @@ pub mod rail;
 pub mod slot_tabs;
 pub mod status;
 pub mod tabs;
+mod toast_focus;
 pub mod toast_metrics;
 mod toast_timer;
 pub mod tool_picker_items;
