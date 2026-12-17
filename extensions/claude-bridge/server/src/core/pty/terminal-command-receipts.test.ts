@@ -151,6 +151,7 @@ describe('terminal command receipts', () => {
         text: `/resume ${A}`,
         state: 'fallback',
         cancelable: false,
+        actions: [],
         committed: true,
         createdAt: 10,
       },

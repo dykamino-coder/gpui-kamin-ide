@@ -23,7 +23,7 @@ export interface SubmissionTransport {
    *  open), or has not shown again since the hand-off at `since`. */
   readonly promptWait?: (since: number) => string | undefined
   /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
-  readonly steer?: (text: string, accepted: () => void, dropped: () => void) => boolean
+  readonly steer?: (text: string, accepted: () => void, dropped: () => void, submissionId?: string) => boolean
   readonly steerWait?: () => string | undefined
   /** Last confirmed progress of this particular delivery, not a heartbeat. */
   progressAt?(submissionId: string): number | undefined
