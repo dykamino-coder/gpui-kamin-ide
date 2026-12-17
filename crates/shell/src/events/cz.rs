@@ -1,6 +1,6 @@
-//! Вариантты `ShellEvent` домена `events_cz`
+//! События страниц и настроек Customize.
 
-use super::events::*;
+use super::CzContainer;
 use serde_json::Value;
 
 #[derive(Clone)]

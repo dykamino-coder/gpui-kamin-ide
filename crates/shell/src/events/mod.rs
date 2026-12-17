@@ -1,55 +1,19 @@
 //! ShellEvent и спутники: чистые данные хост→UI, без запросов и сокета.
 //! Здесь же undo, контейнеры и страницы Customize.
 
-pub use crate::host::events_cz::CzEvent;
-pub use crate::host::events_editor::EdEvent;
-pub use crate::host::events_term::TermEvent;
-pub use crate::host::events_tree::TreeEvent;
+mod cz;
+mod editor;
+mod payloads;
+mod term;
+mod tree;
+
+pub use cz::CzEvent;
+pub use editor::EdEvent;
 use kamin_sidecar::HostEndpoint;
+pub use payloads::{CzContainer, CzPage, FsUndo, HoverPillSource};
 use serde_json::Value;
-
-/// Запись undo-стека файл-операций (Ctrl+Z; инверсия — в root::undo_fs).
-#[derive(Clone)]
-pub enum FsUndo {
-    /// Создан файл/папка → undo = в корзину.
-    Create(String),
-    /// Переименован from→to → undo = обратно.
-    Rename { from: String, to: String },
-    /// Удалён (в корзину) → undo = restore из корзины.
-    Delete(String),
-    /// Вставка: dst создан; cut_src=Some(исходник) для cut → undo = вернуть.
-    Paste {
-        dst: String,
-        cut_src: Option<String>,
-    },
-}
-
-/// Contributed-контейнер `location = "customize"` и его страницы —
-/// то, что CustomizeMode рисует как раскрываемый узел с детьми.
-#[derive(Clone)]
-pub struct CzContainer {
-    pub id: String,
-    pub title: String,
-    pub icon: String,
-    pub views: Vec<CzPage>,
-}
-
-/// Одна contributed-страница Customize (`contributes.views[<container>]`).
-#[derive(Clone)]
-pub struct CzPage {
-    pub id: String,
-    pub name: String,
-    pub icon: String,
-}
-
-/// Часть составной hover-зоны панели действий сессии/проекта.
-/// Строка и вынесенная панель учитываются независимо, чтобы их одновременные
-/// leave/enter не зависели от порядка mouse-listener'ов GPUI.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoverPillSource {
-    Anchor,
-    Panel,
-}
+pub use term::TermEvent;
+pub use tree::TreeEvent;
 
 /// События к UI (перекачиваются в RootView foreground-циклом).
 #[derive(Clone)]
@@ -73,7 +37,7 @@ pub enum ShellEvent {
     Sessions(Value),
     /// Ответ kamin:workspace:get / событие workspace:changed: {path|null}.
     Workspace(Option<String>),
-    /// События домена `events_tree` — вложенный enum, чтобы корневой
+    /// События домена `tree` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Tree(TreeEvent),
     /// Клик по тайлу activity-бара (id активности).
@@ -85,14 +49,14 @@ pub enum ShellEvent {
     LocalSessionClosed(String),
     /// Клик по main-скриму: закрыть палитру/QuickOpen/FiF/symbols.
     CloseInputOverlays,
-    /// События домена `events_editor` — вложенный enum, чтобы корневой
+    /// События домена `editor` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Ed(EdEvent),
     /// Тултип main-окна → рисуется в overlay-слое (поверх вебвью).
     /// (text, x, y) — позиция мыши В МОМЕНТ показа (window.mouse_position
     /// рендера тултипа; last_mouse запаздывал при SendInput-телепорте).
     TooltipShow(String, f32, f32),
-    /// События домена `events_cz` — вложенный enum, чтобы корневой
+    /// События домена `cz` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Cz(CzEvent),
     TooltipHide,
@@ -104,7 +68,7 @@ pub enum ShellEvent {
     ExportPreset(String),
     /// Кнопка «N ⌄» переполнения табов.
     ToggleTabsOverflow(f32, f32),
-    /// События домена `events_term` — вложенный enum, чтобы корневой
+    /// События домена `term` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Term(TermEvent),
     /// DevTools-кнопка титлбара: девтулзы активного вебвью, иначе System-лог.
@@ -179,7 +143,7 @@ pub enum ShellEvent {
     /// Активировать сессию (оптимистично: подсветка сразу, RPC в фоне).
     ActivateSession(String),
     /// Чат отчитался `chat:bound` — реально показывает свой активный таб.
-    /// Быстрый локальный сигнал снятия шторки (см. chat_webview::handle_inbound).
+    /// Быстрый локальный сигнал снятия шторки после входящего сообщения страницы.
     ChatBound(String),
     /// Хост ответил на выбор сессии этого поколения: его активная сессия
     /// после запроса либо отказ (или хоста нет).

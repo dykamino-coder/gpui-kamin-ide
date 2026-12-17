@@ -5,7 +5,7 @@
 
 pub use crate::ui::fif_row::TextHit;
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::ui::fif_row::hit_row;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, div, px};

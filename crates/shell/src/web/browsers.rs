@@ -95,7 +95,7 @@ pub(super) fn proof(id: &str, token: u64, js: bool, frame: bool) {
         .proof(id, token, js, frame, Instant::now());
 }
 pub(super) fn changed(id: &str) -> bool {
-    let revision = crate::ui::chat_webview::html_rev(id);
+    let revision = crate::host::webview_documents::html_rev(id);
     RUNTIME
         .lock()
         .unwrap()
@@ -167,7 +167,7 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
         });
         return;
     }
-    let revision = crate::ui::chat_webview::html_rev(id);
+    let revision = crate::host::webview_documents::html_rev(id);
     let incarnation = {
         let mut r = RUNTIME.lock().unwrap();
         if r.entries.get(id).is_some_and(|e| e.owner != owner) {

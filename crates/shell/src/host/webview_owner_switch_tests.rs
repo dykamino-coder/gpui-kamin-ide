@@ -1,6 +1,6 @@
 //! A window view keeps one key and its page across folder switches; a folder
 //! view is still forgotten and re-keyed per folder.
-use super::super::super::events::{ShellEvent, TermEvent};
+use crate::events::{ShellEvent, TermEvent};
 use serde_json::json;
 
 fn register(id: &str, project: Option<&str>, scope: Option<&str>) -> Option<String> {

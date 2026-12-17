@@ -8,7 +8,7 @@
 
 use smol::channel::Sender;
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::{self, ShellEvent};
 
 /// Прочитать app-prefs хоста и разослать `PrefsLoaded`.

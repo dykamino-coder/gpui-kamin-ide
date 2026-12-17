@@ -68,7 +68,7 @@ pub fn popover_frame(
         .border_color(tint(rgba(p.text_primary), 0.06))
         // Замер собственной коробки для анкора следующего кадра
         .child(crate::probe::registry::probe_area(id))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
 }
 #[allow(clippy::too_many_arguments)]
 pub fn toggle_row(

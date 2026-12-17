@@ -1,7 +1,7 @@
 //! Строка результата поиска символов.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;

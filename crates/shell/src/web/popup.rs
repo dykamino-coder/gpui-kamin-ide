@@ -14,6 +14,16 @@ use std::sync::{LazyLock, Mutex};
 /// Прямоугольник попапа: x, y, ширина, высота в CSS px вью.
 type PopupRect = (i32, i32, i32, i32);
 
+#[cfg(feature = "probe")]
+pub(crate) fn resource_counts() -> [Option<usize>; 4] {
+    [
+        RECTS.lock().ok().map(|m| m.len()),
+        INCOMING.lock().ok().map(|m| m.len()),
+        SLOTS.lock().ok().map(|m| m.len()),
+        SW.lock().ok().map(|m| m.len()),
+    ]
+}
+
 static RECTS: LazyLock<Mutex<HashMap<String, PopupRect>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 

@@ -9,7 +9,7 @@ pub mod keys;
 pub mod profiles;
 pub mod spawn;
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 pub use crate::term::colors::color_u32;
 pub use crate::term::keys::keystroke_bytes;
 pub use crate::term::profiles::{ShellProfile, profile_by_id, profiles};

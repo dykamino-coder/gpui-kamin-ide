@@ -133,8 +133,8 @@ mod tests {
                     root.apply(ShellEvent::ActivateSession(b.clone()), cx);
                     root.apply(ShellEvent::ActivateSession(c.clone()), cx);
                     let event = |id: &str| {
-                        crate::ui::chat_webview::bound_event(
-                            crate::ui::chat_webview::CHAT_VIEW_ID,
+                        crate::host::webview_documents::bound_event(
+                            crate::host::webview_documents::CHAT_VIEW_ID,
                             &serde_json::json!({"channel": "chat:bound", "args": [id]}),
                         )
                         .expect("real Bridge message carries tab identity")
