@@ -1098,13 +1098,13 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
 
   /** Run a server's hook command on the host; a failure answers as a failed hook. */
-  private async runHook(msg: any, send: (reply: unknown) => void): Promise<void> {
+  private async runHook(msg: any, reply: (frame: unknown) => void): Promise<void> {
     let result: HookResult
     try {
       result = await this.ports.runHook(msg, this.ports.workingDirectory(this.config.cwd), this.tabId)
     } catch (err) {
       result = { stdout: '', stderr: err instanceof Error ? err.message : String(err), exitCode: 1, outcome: 'error', durationMs: 0 }
     }
-    send({ type: 'hook:response', requestId: msg.requestId, result })
+    reply({ type: 'hook:response', requestId: msg.requestId, result })
   }
 }
