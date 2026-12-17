@@ -24,6 +24,13 @@ const cases: { [K in ModelBlock['type']]: Case<K>[] } = {
     block: { type: 'thinking', thinking: 'weighing the options' },
     shows: (view) => expect(view.querySelector('.thinking-block, [class*="thinking"]')).not.toBeNull(),
   }],
+  redacted_thinking: [{
+    block: { type: 'redacted_thinking', data: 'EuYBCkQYAiJA' },
+    shows: (view) => {
+      expect(view.textContent).toContain('redacted thinking')
+      expect(view.textContent).not.toContain('EuYBCkQYAiJA')
+    },
+  }],
   tool_use: [{
     block: { type: 'tool_use', id: 'call-1', name: 'Read', input: { file_path: '/src/main.ts' } },
     shows: (view) => expect(view.textContent).toContain('Read'),

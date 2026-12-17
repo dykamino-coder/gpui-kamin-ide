@@ -6,6 +6,7 @@ export type {
   ImageBlock,
   JsonlEntry,
   JsonlStatus,
+  RedactedThinkingBlock,
   TextBlock,
   ThinkingBlock,
   ToolReferenceBlock,

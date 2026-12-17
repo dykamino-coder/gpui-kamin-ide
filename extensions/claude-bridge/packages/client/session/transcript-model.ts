@@ -13,6 +13,12 @@ export interface ThinkingBlock {
   thinking: string
 }
 
+/** Thinking the provider returned encrypted: kept as is, shown only as present. */
+export interface RedactedThinkingBlock {
+  type: 'redacted_thinking'
+  data: string
+}
+
 export interface TextBlock {
   type: 'text'
   text: string
@@ -55,7 +61,7 @@ export interface ToolReferenceBlock {
 /** The block kinds the model names. A provider can add a kind before this model
  *  does: a reader keeps such a block and shows it by its shape (see the
  *  webview's ContentBlocks), never drops it. */
-export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock | AttachmentBlock | ToolReferenceBlock
+export type ContentBlock = ThinkingBlock | RedactedThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock | AttachmentBlock | ToolReferenceBlock
 
 // ---------------------------------------------------------------------------
 // JSONL entry (one line in the .jsonl file)

@@ -33,24 +33,3 @@ export interface HealthCheck {
   error?: string
 }
 
-export interface ContentBlock {
-  type: 'text' | 'image' | 'tool_use' | 'tool_result' | 'thinking' | 'redacted_thinking'
-  text?: string
-  source?: {
-    type: 'base64'
-    media_type: string
-    data: string
-  }
-  // tool_use fields
-  id?: string
-  name?: string
-  input?: Record<string, unknown>
-  // tool_result fields
-  tool_use_id?: string
-  content?: string | ContentBlock[]
-  is_error?: boolean
-  // thinking fields
-  thinking?: string
-  // redacted_thinking fields
-  data?: string
-}
