@@ -50604,7 +50604,7 @@ function endSubmission(receipt, how) {
   if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
   switch (how.end) {
     case "delivered":
-      return { ...receipt, committed: true };
+      return { ...receipt, committed: true, actions: [] };
     case "returned":
       return {
         ...receipt,
@@ -50612,6 +50612,7 @@ function endSubmission(receipt, how) {
         rejected: true,
         cancelable: false,
         retryable: false,
+        actions: [],
         warning: how.warning,
         ...how.restore ? { restore: how.restore } : {}
       };
@@ -50620,18 +50621,31 @@ function endSubmission(receipt, how) {
         ...receipt,
         state: "uncertain",
         cancelable: !!how.cancel,
+        actions: [
+          ...how.retry ? ["push"] : [],
+          ...how.cancel ? ["cancel"] : [],
+          ...!how.retry && !how.cancel ? ["dismiss"] : []
+        ],
         ...how.retry ? { retryable: true } : {},
         warning: how.warning
       };
     case "withdrawn":
-      return { ...receipt, state: "cancelled", retryable: false, cancelable: false, warning: void 0 };
+      return {
+        ...receipt,
+        state: "cancelled",
+        retryable: false,
+        cancelable: false,
+        actions: [],
+        warning: void 0
+      };
   }
 }
 function obsoleteSubmission(previous, next) {
   if (!previous || next.kept !== void 0 || next.actionRejected) return false;
   if (previous.committed || previous.fallbackQueue?.consumed) {
     if (next.rejected || next.state === "cancelled") return true;
-    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native") return true;
+    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native")
+      return true;
   }
   if (previous.rejected || previous.state === "cancelled") return true;
   return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
@@ -50667,7 +50681,10 @@ function withReturned(draft2, returned, block) {
   const text4 = join4(head2, returned.text);
   return {
     draft: { text: join4(text4, rest), attachments },
-    block: { text: text4, attachments: at2 + (attachments.length - draft2.attachments.length) }
+    block: {
+      text: text4,
+      attachments: at2 + (attachments.length - draft2.attachments.length)
+    }
   };
 }
 var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
@@ -50844,20 +50861,26 @@ function navigation(value2) {
     cancel: optional(string),
     choices: optional((v) => {
       if (!Array.isArray(v)) return invalid();
-      return v.map((choice) => shape(choice, {
-        label: required(string),
-        command: required(string)
-      }));
+      return v.map(
+        (choice) => shape(choice, {
+          label: required(string),
+          command: required(string)
+        })
+      );
     }),
-    restore: optional((v) => shape(v, {
-      requestId: required(string),
-      draft: required(draft),
-      acknowledge: required(string)
-    })),
-    restoreGrant: optional((v) => shape(v, {
-      requestId: required(string),
-      draft: required(draft)
-    }))
+    restore: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft),
+        acknowledge: required(string)
+      })
+    ),
+    restoreGrant: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft)
+      })
+    )
   });
 }
 var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
@@ -50886,6 +50909,10 @@ var receiptSchema = {
   uuid: optional(string),
   cancelable: optional(boolean),
   retryable: optional(boolean),
+  actions: optional((v) => {
+    if (!Array.isArray(v)) return invalid();
+    return v.map(oneOf(...values.action));
+  }),
   warning: optional(string),
   notice: optional(string),
   capable: optional(boolean),
@@ -50914,10 +50941,15 @@ function readSubmissionFrame(value2) {
   const frame = object(value2);
   try {
     if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
-    if (frame.type === "session:submission-action") return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
+    if (frame.type === "session:submission-action")
+      return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
     if (frame.type === "session:submission") {
       const dropped = [];
-      return { ok: true, frame: shape(frame, receiptSchema, dropped), dropped };
+      return {
+        ok: true,
+        frame: shape(frame, receiptSchema, dropped),
+        dropped
+      };
     }
   } catch (error) {
     if (!(error instanceof SubmissionContractError)) throw error;
@@ -50944,7 +50976,8 @@ function encodeSubmissionFrame(value2, peer = 1) {
   if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
   else if (frame.type === "session:submission-action") {
     const action = parseSubmissionAction(frame);
-    if (!known.action.includes(action.action)) throw new SubmissionContractError("action", "value");
+    if (!known.action.includes(action.action))
+      throw new SubmissionContractError("action", "value");
     out = action;
   } else if (frame.type === "session:submission") {
     const receipt = shape(frame, receiptSchema, dropped);
@@ -51377,12 +51410,13 @@ var SubmissionHandoff = class {
     }
     this.confirmed.add(update.id);
     const previous = this.pending.get(update.id);
-    if (previous || update.text) this.pending.set(update.id, {
-      ...previous,
-      ...update,
-      text: previous?.text ?? update.text,
-      retryable: false
-    });
+    if (previous || update.text)
+      this.pending.set(update.id, {
+        ...previous,
+        ...update,
+        text: previous?.text ?? update.text,
+        retryable: false
+      });
   }
   end(transferable, confirmed) {
     const safe = new Set(transferable);
@@ -51391,12 +51425,14 @@ var SubmissionHandoff = class {
       if (safe.has(item.id)) {
         item.state = "queued";
         item.cancelable = true;
+        item.actions = ["cancel"];
         item.warning = "Waiting to reconnect before delivering this message.";
         this.ready.add(item.id);
       } else {
         item.state = "uncertain";
         item.retryable = true;
         item.cancelable = true;
+        item.actions = ["push", "cancel"];
         item.warning = confirmed ? "The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel." : "The previous server did not confirm the handoff. Check the transcript, then retry or cancel.";
       }
       this.emit({ ...item });
@@ -51432,6 +51468,7 @@ var SubmissionHandoff = class {
       item.state = "uncertain";
       item.retryable = true;
       item.cancelable = true;
+      item.actions = ["push", "cancel"];
       item.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
       this.emit({ ...item });
     }
@@ -51443,6 +51480,7 @@ var SubmissionHandoff = class {
       if (!item) continue;
       this.inFlight.add(id);
       item.warning = void 0;
+      item.actions = [];
       this.emit({ ...item });
       send(item.text, id, item.original);
     }
@@ -51455,11 +51493,19 @@ var SubmissionHandoff = class {
       this.pending.delete(id);
       this.confirmed.delete(id);
       this.inFlight.delete(id);
-      this.emit({ ...item, state: "cancelled", retryable: false, cancelable: false, warning: void 0 });
+      this.emit({
+        ...item,
+        state: "cancelled",
+        retryable: false,
+        cancelable: false,
+        actions: [],
+        warning: void 0
+      });
     } else if (action === "push" && connected) {
       this.confirmed.delete(id);
       item.state = "queued";
       item.retryable = false;
+      item.actions = [];
       item.warning = void 0;
       this.ready.delete(id);
       this.inFlight.add(id);

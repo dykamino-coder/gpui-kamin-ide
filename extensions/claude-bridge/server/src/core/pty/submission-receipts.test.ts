@@ -160,6 +160,7 @@ describe('common submission receipts', () => {
       state: 'cancelled',
       committed: true,
       cancelable: false,
+      actions: [],
     })
   })
 

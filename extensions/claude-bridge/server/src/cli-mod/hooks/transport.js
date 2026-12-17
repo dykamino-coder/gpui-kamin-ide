@@ -83,7 +83,7 @@ async function poll($, state, wait) {
     if (commands.length) state.emptyPolls = 0
     else if (!wait) state.emptyPolls++
     for (const command of commands) {
-      if (command.kind === 'submit' || command.kind === 'arm') {
+      if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
         enqueueInput(state.inputDelivery, command)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(

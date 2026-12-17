@@ -1,8 +1,14 @@
 import type { PtySession } from '../types/pty'
 import { publishSubmission } from './submission-receipts'
 import { final, type Submission } from './cli-submission-state'
+import type { SubmissionAction } from '@kamin/bridge-submissions'
 
-export function publishQueueSubmission(session: PtySession, item: Submission, snapshot: boolean): void {
+export function publishQueueSubmission(
+  session: PtySession,
+  item: Submission,
+  snapshot: boolean,
+  actions: SubmissionAction[],
+): void {
   publishSubmission(session, {
     type: 'session:submission',
     sessionId: session.id,
@@ -11,6 +17,7 @@ export function publishQueueSubmission(session: PtySession, item: Submission, sn
     state: item.state,
     uuid: item.uuid,
     cancelable: item.state === 'queued',
+    actions,
     warning: item.warning,
     dialogEpoch: !final(item) ? item.dialogEpoch : undefined,
     ...(item.rejected ? { rejected: true } : {}),
