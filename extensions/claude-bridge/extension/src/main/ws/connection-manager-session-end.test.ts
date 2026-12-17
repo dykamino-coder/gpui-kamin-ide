@@ -6,7 +6,7 @@ vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 vi.mock('../plugin-monitors', () => ({ handleMonitorTriggerCommand: vi.fn(async () => false) }))
 const executeHook = vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, outcome: 'success', durationMs: 3 }))
 vi.mock('../hooks/executor', () => ({ executeHook }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 import { closeSessionEndTransports } from '@kamin/bridge-client/host'
 
 // BR-18A: on a tab close the client sent `session:end` and closed its socket in

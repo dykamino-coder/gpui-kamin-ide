@@ -1,5 +1,5 @@
 import { cancelAgentTimers, tabAgentTrees, type AgentTreeState } from './agents'
-import { projectAgentReplayRow } from '../../shared/tools-projection'
+import { projectAgentReplayRow } from '@kamin/bridge-client/session/tools-projection'
 import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
 

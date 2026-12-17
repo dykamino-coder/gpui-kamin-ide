@@ -1,4 +1,4 @@
-import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
+import type { ChatPermissionPolicy } from './permission-policy'
 import type { AgentEngine } from './types'
 
 export type SessionCreateMessage = {

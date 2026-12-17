@@ -9305,3855 +9305,6 @@ var init_host_compat = __esm({
   }
 });
 
-// src/session-activation.ts
-function setSessionActivateHandler(fn) {
-  handler = fn;
-  return { dispose: () => {
-    if (handler === fn) handler = null;
-  } };
-}
-function activateSessionForTab(tabId) {
-  if (!handler) return false;
-  handler(tabId);
-  return true;
-}
-var handler;
-var init_session_activation = __esm({
-  "src/session-activation.ts"() {
-    "use strict";
-    handler = null;
-  }
-});
-
-// src/main/notifications/owned-notices.ts
-function configureOwnedNotices(host2) {
-  ownedHost = host2;
-}
-function getOwnedNoticeHost() {
-  return ownedHost;
-}
-function tabNoticeOwner(tabId) {
-  return `tab/${segment(tabId)}`;
-}
-function tabConditionOwner(tabId, ...kind) {
-  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
-}
-function closeOwnedNotices(owner2) {
-  ownedHost?.close(owner2);
-}
-var ownedHost, segment;
-var init_owned_notices = __esm({
-  "src/main/notifications/owned-notices.ts"() {
-    "use strict";
-    ownedHost = null;
-    segment = (value2) => encodeURIComponent(value2) || "_";
-  }
-});
-
-// src/main/notifications/toast-window.ts
-function setToastRouteHandler(handler2) {
-  routeHandler = handler2;
-}
-function configureTransientNotice(fn) {
-  transientNotice = fn;
-}
-function showPlain(severity, text4, ...items) {
-  if (severity === "error") return humanWindow.showErrorMessage(text4, ...items);
-  if (severity === "warning") return humanWindow.showWarningMessage(text4, ...items);
-  return humanWindow.showInformationMessage(text4, ...items);
-}
-function showTimedNotice(severity, text4, durationMs) {
-  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text4, { severity, durationMs });
-    return;
-  }
-  void showPlain(severity, text4);
-}
-function showOwnedNotice(owner2, severity, text4, items = [], durationMs) {
-  const host2 = getOwnedNoticeHost();
-  if (!host2) return Promise.resolve(showPlain(severity, text4, ...items));
-  const waits = items.length > 0 && !durationMs;
-  const notify = waits ? invokeHumanWait() : null;
-  notify?.(true);
-  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
-  return host2.show(text4, options, ...items).finally(() => notify?.(false));
-}
-function toastOwner(opts) {
-  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
-}
-function spawnToast(opts, forceOpts) {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
-  const text4 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  const owner2 = toastOwner(opts);
-  let shown;
-  if (opts.kind === "question") {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text4, ["Open"]) : humanWindow.showInformationMessage(text4, "Open");
-  } else {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text4, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text4, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text4, "Open");
-  }
-  liveToasts.set(owner2, opts);
-  const settled = () => {
-    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
-  };
-  void Promise.resolve(shown).then((picked) => {
-    settled();
-    if (picked !== "Open") return;
-    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
-    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-  }, settled);
-  return true;
-}
-function closeToastsMatching(predicate) {
-  for (const [owner2, opts] of [...liveToasts]) {
-    if (!predicate(opts)) continue;
-    liveToasts.delete(owner2);
-    closeOwnedNotices(owner2);
-  }
-}
-var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
-var init_toast_window = __esm({
-  "src/main/notifications/toast-window.ts"() {
-    "use strict";
-    init_human_interaction();
-    init_human_window();
-    init_session_activation();
-    init_owned_notices();
-    init_owned_notices();
-    routeHandler = null;
-    notificationsEnabled = () => true;
-    transientNotice = null;
-    FINISHED_TOAST_MS = 8e3;
-    liveToasts = /* @__PURE__ */ new Map();
-  }
-});
-
-// node_modules/ws/lib/constants.js
-var require_constants = __commonJS({
-  "node_modules/ws/lib/constants.js"(exports2, module2) {
-    "use strict";
-    var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
-    var hasBlob = typeof Blob !== "undefined";
-    if (hasBlob) BINARY_TYPES.push("blob");
-    module2.exports = {
-      BINARY_TYPES,
-      CLOSE_TIMEOUT: 3e4,
-      EMPTY_BUFFER: Buffer.alloc(0),
-      GUID: "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
-      hasBlob,
-      kForOnEventAttribute: /* @__PURE__ */ Symbol("kIsForOnEventAttribute"),
-      kListener: /* @__PURE__ */ Symbol("kListener"),
-      kStatusCode: /* @__PURE__ */ Symbol("status-code"),
-      kWebSocket: /* @__PURE__ */ Symbol("websocket"),
-      NOOP: () => {
-      }
-    };
-  }
-});
-
-// node_modules/ws/lib/buffer-util.js
-var require_buffer_util = __commonJS({
-  "node_modules/ws/lib/buffer-util.js"(exports2, module2) {
-    "use strict";
-    var { websocketMask, websocketUnmask } = require("http");
-    var { EMPTY_BUFFER } = require_constants();
-    var FastBuffer = Buffer[Symbol.species];
-    function concat(list, totalLength) {
-      if (list.length === 0) return EMPTY_BUFFER;
-      if (list.length === 1) return list[0];
-      const target = Buffer.allocUnsafe(totalLength);
-      let offset = 0;
-      for (let i = 0; i < list.length; i++) {
-        const buf = list[i];
-        target.set(buf, offset);
-        offset += buf.length;
-      }
-      if (offset < totalLength) {
-        return new FastBuffer(target.buffer, target.byteOffset, offset);
-      }
-      return target;
-    }
-    function _mask(source, mask, output, offset, length) {
-      for (let i = 0; i < length; i++) {
-        output[offset + i] = source[i] ^ mask[i & 3];
-      }
-    }
-    function _unmask(buffer, mask) {
-      for (let i = 0; i < buffer.length; i++) {
-        buffer[i] ^= mask[i & 3];
-      }
-    }
-    function toArrayBuffer(buf) {
-      if (buf.length === buf.buffer.byteLength) {
-        return buf.buffer;
-      }
-      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length);
-    }
-    function toBuffer(data) {
-      toBuffer.readOnly = true;
-      if (Buffer.isBuffer(data)) return data;
-      let buf;
-      if (data instanceof ArrayBuffer) {
-        buf = new FastBuffer(data);
-      } else if (ArrayBuffer.isView(data)) {
-        buf = new FastBuffer(data.buffer, data.byteOffset, data.byteLength);
-      } else {
-        buf = Buffer.from(data);
-        toBuffer.readOnly = false;
-      }
-      return buf;
-    }
-    module2.exports = {
-      concat,
-      mask: _mask,
-      toArrayBuffer,
-      toBuffer,
-      unmask: _unmask
-    };
-    if (websocketMask) {
-      module2.exports.mask = function(source, mask, output, offset, length) {
-        if (length < 24) _mask(source, mask, output, offset, length);
-        else websocketMask(source, mask, output, offset, length);
-      };
-      module2.exports.unmask = function(buffer, mask) {
-        if (buffer.length < 24) _unmask(buffer, mask);
-        else websocketUnmask(buffer, mask);
-      };
-    } else if (!process.env.WS_NO_BUFFER_UTIL) {
-      try {
-        const bufferUtil = require("bufferutil");
-        module2.exports.mask = function(source, mask, output, offset, length) {
-          if (length < 48) _mask(source, mask, output, offset, length);
-          else bufferUtil.mask(source, mask, output, offset, length);
-        };
-        module2.exports.unmask = function(buffer, mask) {
-          if (buffer.length < 32) _unmask(buffer, mask);
-          else bufferUtil.unmask(buffer, mask);
-        };
-      } catch (e) {
-      }
-    }
-  }
-});
-
-// node_modules/ws/lib/limiter.js
-var require_limiter = __commonJS({
-  "node_modules/ws/lib/limiter.js"(exports2, module2) {
-    "use strict";
-    var kDone = /* @__PURE__ */ Symbol("kDone");
-    var kRun = /* @__PURE__ */ Symbol("kRun");
-    var Limiter = class {
-      /**
-       * Creates a new `Limiter`.
-       *
-       * @param {Number} [concurrency=Infinity] The maximum number of jobs allowed
-       *     to run concurrently
-       */
-      constructor(concurrency) {
-        this[kDone] = () => {
-          this.pending--;
-          this[kRun]();
-        };
-        this.concurrency = concurrency || Infinity;
-        this.jobs = [];
-        this.pending = 0;
-      }
-      /**
-       * Adds a job to the queue.
-       *
-       * @param {Function} job The job to run
-       * @public
-       */
-      add(job) {
-        this.jobs.push(job);
-        this[kRun]();
-      }
-      /**
-       * Removes a job from the queue and runs it if possible.
-       *
-       * @private
-       */
-      [kRun]() {
-        if (this.pending === this.concurrency) return;
-        if (this.jobs.length) {
-          const job = this.jobs.shift();
-          this.pending++;
-          job(this[kDone]);
-        }
-      }
-    };
-    module2.exports = Limiter;
-  }
-});
-
-// node_modules/ws/lib/permessage-deflate.js
-var require_permessage_deflate = __commonJS({
-  "node_modules/ws/lib/permessage-deflate.js"(exports2, module2) {
-    "use strict";
-    var zlib = require("zlib");
-    var bufferUtil = require_buffer_util();
-    var Limiter = require_limiter();
-    var { kStatusCode } = require_constants();
-    var FastBuffer = Buffer[Symbol.species];
-    var TRAILER = Buffer.from([0, 0, 255, 255]);
-    var kPerMessageDeflate = /* @__PURE__ */ Symbol("permessage-deflate");
-    var kTotalLength = /* @__PURE__ */ Symbol("total-length");
-    var kCallback = /* @__PURE__ */ Symbol("callback");
-    var kBuffers = /* @__PURE__ */ Symbol("buffers");
-    var kError = /* @__PURE__ */ Symbol("error");
-    var zlibLimiter;
-    var PerMessageDeflate2 = class {
-      /**
-       * Creates a PerMessageDeflate instance.
-       *
-       * @param {Object} [options] Configuration options
-       * @param {(Boolean|Number)} [options.clientMaxWindowBits] Advertise support
-       *     for, or request, a custom client window size
-       * @param {Boolean} [options.clientNoContextTakeover=false] Advertise/
-       *     acknowledge disabling of client context takeover
-       * @param {Number} [options.concurrencyLimit=10] The number of concurrent
-       *     calls to zlib
-       * @param {Boolean} [options.isServer=false] Create the instance in either
-       *     server or client mode
-       * @param {Number} [options.maxPayload=0] The maximum allowed message length
-       * @param {(Boolean|Number)} [options.serverMaxWindowBits] Request/confirm the
-       *     use of a custom server window size
-       * @param {Boolean} [options.serverNoContextTakeover=false] Request/accept
-       *     disabling of server context takeover
-       * @param {Number} [options.threshold=1024] Size (in bytes) below which
-       *     messages should not be compressed if context takeover is disabled
-       * @param {Object} [options.zlibDeflateOptions] Options to pass to zlib on
-       *     deflate
-       * @param {Object} [options.zlibInflateOptions] Options to pass to zlib on
-       *     inflate
-       */
-      constructor(options) {
-        this._options = options || {};
-        this._threshold = this._options.threshold !== void 0 ? this._options.threshold : 1024;
-        this._maxPayload = this._options.maxPayload | 0;
-        this._isServer = !!this._options.isServer;
-        this._deflate = null;
-        this._inflate = null;
-        this.params = null;
-        if (!zlibLimiter) {
-          const concurrency = this._options.concurrencyLimit !== void 0 ? this._options.concurrencyLimit : 10;
-          zlibLimiter = new Limiter(concurrency);
-        }
-      }
-      /**
-       * @type {String}
-       */
-      static get extensionName() {
-        return "permessage-deflate";
-      }
-      /**
-       * Create an extension negotiation offer.
-       *
-       * @return {Object} Extension parameters
-       * @public
-       */
-      offer() {
-        const params = {};
-        if (this._options.serverNoContextTakeover) {
-          params.server_no_context_takeover = true;
-        }
-        if (this._options.clientNoContextTakeover) {
-          params.client_no_context_takeover = true;
-        }
-        if (this._options.serverMaxWindowBits) {
-          params.server_max_window_bits = this._options.serverMaxWindowBits;
-        }
-        if (this._options.clientMaxWindowBits) {
-          params.client_max_window_bits = this._options.clientMaxWindowBits;
-        } else if (this._options.clientMaxWindowBits == null) {
-          params.client_max_window_bits = true;
-        }
-        return params;
-      }
-      /**
-       * Accept an extension negotiation offer/response.
-       *
-       * @param {Array} configurations The extension negotiation offers/reponse
-       * @return {Object} Accepted configuration
-       * @public
-       */
-      accept(configurations) {
-        configurations = this.normalizeParams(configurations);
-        this.params = this._isServer ? this.acceptAsServer(configurations) : this.acceptAsClient(configurations);
-        return this.params;
-      }
-      /**
-       * Releases all resources used by the extension.
-       *
-       * @public
-       */
-      cleanup() {
-        if (this._inflate) {
-          this._inflate.close();
-          this._inflate = null;
-        }
-        if (this._deflate) {
-          const callback = this._deflate[kCallback];
-          this._deflate.close();
-          this._deflate = null;
-          if (callback) {
-            callback(
-              new Error(
-                "The deflate stream was closed while data was being processed"
-              )
-            );
-          }
-        }
-      }
-      /**
-       *  Accept an extension negotiation offer.
-       *
-       * @param {Array} offers The extension negotiation offers
-       * @return {Object} Accepted configuration
-       * @private
-       */
-      acceptAsServer(offers) {
-        const opts = this._options;
-        const accepted = offers.find((params) => {
-          if (opts.serverNoContextTakeover === false && params.server_no_context_takeover || params.server_max_window_bits && (opts.serverMaxWindowBits === false || typeof opts.serverMaxWindowBits === "number" && opts.serverMaxWindowBits > params.server_max_window_bits) || typeof opts.clientMaxWindowBits === "number" && (typeof params.client_max_window_bits === "number" ? opts.clientMaxWindowBits > params.client_max_window_bits : !params.client_max_window_bits)) {
-            return false;
-          }
-          return true;
-        });
-        if (!accepted) {
-          throw new Error("None of the extension offers can be accepted");
-        }
-        if (opts.serverNoContextTakeover) {
-          accepted.server_no_context_takeover = true;
-        }
-        if (opts.clientNoContextTakeover) {
-          accepted.client_no_context_takeover = true;
-        }
-        if (typeof opts.serverMaxWindowBits === "number") {
-          accepted.server_max_window_bits = opts.serverMaxWindowBits;
-        }
-        if (typeof opts.clientMaxWindowBits === "number") {
-          accepted.client_max_window_bits = opts.clientMaxWindowBits;
-        } else if (accepted.client_max_window_bits === true || opts.clientMaxWindowBits === false) {
-          delete accepted.client_max_window_bits;
-        }
-        return accepted;
-      }
-      /**
-       * Accept the extension negotiation response.
-       *
-       * @param {Array} response The extension negotiation response
-       * @return {Object} Accepted configuration
-       * @private
-       */
-      acceptAsClient(response) {
-        const params = response[0];
-        if (this._options.clientNoContextTakeover === false && params.client_no_context_takeover) {
-          throw new Error('Unexpected parameter "client_no_context_takeover"');
-        }
-        if (!params.client_max_window_bits) {
-          if (typeof this._options.clientMaxWindowBits === "number") {
-            params.client_max_window_bits = this._options.clientMaxWindowBits;
-          }
-        } else if (this._options.clientMaxWindowBits === false || typeof this._options.clientMaxWindowBits === "number" && params.client_max_window_bits > this._options.clientMaxWindowBits) {
-          throw new Error(
-            'Unexpected or invalid parameter "client_max_window_bits"'
-          );
-        }
-        return params;
-      }
-      /**
-       * Normalize parameters.
-       *
-       * @param {Array} configurations The extension negotiation offers/reponse
-       * @return {Array} The offers/response with normalized parameters
-       * @private
-       */
-      normalizeParams(configurations) {
-        configurations.forEach((params) => {
-          Object.keys(params).forEach((key2) => {
-            let value2 = params[key2];
-            if (value2.length > 1) {
-              throw new Error(`Parameter "${key2}" must have only a single value`);
-            }
-            value2 = value2[0];
-            if (key2 === "client_max_window_bits") {
-              if (value2 !== true) {
-                const num = +value2;
-                if (!Number.isInteger(num) || num < 8 || num > 15) {
-                  throw new TypeError(
-                    `Invalid value for parameter "${key2}": ${value2}`
-                  );
-                }
-                value2 = num;
-              } else if (!this._isServer) {
-                throw new TypeError(
-                  `Invalid value for parameter "${key2}": ${value2}`
-                );
-              }
-            } else if (key2 === "server_max_window_bits") {
-              const num = +value2;
-              if (!Number.isInteger(num) || num < 8 || num > 15) {
-                throw new TypeError(
-                  `Invalid value for parameter "${key2}": ${value2}`
-                );
-              }
-              value2 = num;
-            } else if (key2 === "client_no_context_takeover" || key2 === "server_no_context_takeover") {
-              if (value2 !== true) {
-                throw new TypeError(
-                  `Invalid value for parameter "${key2}": ${value2}`
-                );
-              }
-            } else {
-              throw new Error(`Unknown parameter "${key2}"`);
-            }
-            params[key2] = value2;
-          });
-        });
-        return configurations;
-      }
-      /**
-       * Decompress data. Concurrency limited.
-       *
-       * @param {Buffer} data Compressed data
-       * @param {Boolean} fin Specifies whether or not this is the last fragment
-       * @param {Function} callback Callback
-       * @public
-       */
-      decompress(data, fin, callback) {
-        zlibLimiter.add((done) => {
-          this._decompress(data, fin, (err, result) => {
-            done();
-            callback(err, result);
-          });
-        });
-      }
-      /**
-       * Compress data. Concurrency limited.
-       *
-       * @param {(Buffer|String)} data Data to compress
-       * @param {Boolean} fin Specifies whether or not this is the last fragment
-       * @param {Function} callback Callback
-       * @public
-       */
-      compress(data, fin, callback) {
-        zlibLimiter.add((done) => {
-          this._compress(data, fin, (err, result) => {
-            done();
-            callback(err, result);
-          });
-        });
-      }
-      /**
-       * Decompress data.
-       *
-       * @param {Buffer} data Compressed data
-       * @param {Boolean} fin Specifies whether or not this is the last fragment
-       * @param {Function} callback Callback
-       * @private
-       */
-      _decompress(data, fin, callback) {
-        const endpoint = this._isServer ? "client" : "server";
-        if (!this._inflate) {
-          const key2 = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key2] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key2];
-          this._inflate = zlib.createInflateRaw({
-            ...this._options.zlibInflateOptions,
-            windowBits
-          });
-          this._inflate[kPerMessageDeflate] = this;
-          this._inflate[kTotalLength] = 0;
-          this._inflate[kBuffers] = [];
-          this._inflate.on("error", inflateOnError);
-          this._inflate.on("data", inflateOnData);
-        }
-        this._inflate[kCallback] = callback;
-        this._inflate.write(data);
-        if (fin) this._inflate.write(TRAILER);
-        this._inflate.flush(() => {
-          const err = this._inflate[kError];
-          if (err) {
-            this._inflate.close();
-            this._inflate = null;
-            callback(err);
-            return;
-          }
-          const data2 = bufferUtil.concat(
-            this._inflate[kBuffers],
-            this._inflate[kTotalLength]
-          );
-          if (this._inflate._readableState.endEmitted) {
-            this._inflate.close();
-            this._inflate = null;
-          } else {
-            this._inflate[kTotalLength] = 0;
-            this._inflate[kBuffers] = [];
-            if (fin && this.params[`${endpoint}_no_context_takeover`]) {
-              this._inflate.reset();
-            }
-          }
-          callback(null, data2);
-        });
-      }
-      /**
-       * Compress data.
-       *
-       * @param {(Buffer|String)} data Data to compress
-       * @param {Boolean} fin Specifies whether or not this is the last fragment
-       * @param {Function} callback Callback
-       * @private
-       */
-      _compress(data, fin, callback) {
-        const endpoint = this._isServer ? "server" : "client";
-        if (!this._deflate) {
-          const key2 = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key2] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key2];
-          this._deflate = zlib.createDeflateRaw({
-            ...this._options.zlibDeflateOptions,
-            windowBits
-          });
-          this._deflate[kTotalLength] = 0;
-          this._deflate[kBuffers] = [];
-          this._deflate.on("data", deflateOnData);
-        }
-        this._deflate[kCallback] = callback;
-        this._deflate.write(data);
-        this._deflate.flush(zlib.Z_SYNC_FLUSH, () => {
-          if (!this._deflate) {
-            return;
-          }
-          let data2 = bufferUtil.concat(
-            this._deflate[kBuffers],
-            this._deflate[kTotalLength]
-          );
-          if (fin) {
-            data2 = new FastBuffer(data2.buffer, data2.byteOffset, data2.length - 4);
-          }
-          this._deflate[kCallback] = null;
-          this._deflate[kTotalLength] = 0;
-          this._deflate[kBuffers] = [];
-          if (fin && this.params[`${endpoint}_no_context_takeover`]) {
-            this._deflate.reset();
-          }
-          callback(null, data2);
-        });
-      }
-    };
-    module2.exports = PerMessageDeflate2;
-    function deflateOnData(chunk) {
-      this[kBuffers].push(chunk);
-      this[kTotalLength] += chunk.length;
-    }
-    function inflateOnData(chunk) {
-      this[kTotalLength] += chunk.length;
-      if (this[kPerMessageDeflate]._maxPayload < 1 || this[kTotalLength] <= this[kPerMessageDeflate]._maxPayload) {
-        this[kBuffers].push(chunk);
-        return;
-      }
-      this[kError] = new RangeError("Max payload size exceeded");
-      this[kError].code = "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH";
-      this[kError][kStatusCode] = 1009;
-      this.removeListener("data", inflateOnData);
-      this.reset();
-    }
-    function inflateOnError(err) {
-      this[kPerMessageDeflate]._inflate = null;
-      if (this[kError]) {
-        this[kCallback](this[kError]);
-        return;
-      }
-      err[kStatusCode] = 1007;
-      this[kCallback](err);
-    }
-  }
-});
-
-// node_modules/ws/lib/validation.js
-var require_validation = __commonJS({
-  "node_modules/ws/lib/validation.js"(exports2, module2) {
-    "use strict";
-    var { isUtf8: isUtf85 } = require("buffer");
-    var { hasBlob } = require_constants();
-    var tokenChars = [
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      // 0 - 15
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      // 16 - 31
-      0,
-      1,
-      0,
-      1,
-      1,
-      1,
-      1,
-      1,
-      0,
-      0,
-      1,
-      1,
-      0,
-      1,
-      1,
-      0,
-      // 32 - 47
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      // 48 - 63
-      0,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      // 64 - 79
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      0,
-      0,
-      0,
-      1,
-      1,
-      // 80 - 95
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      // 96 - 111
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      0,
-      1,
-      0,
-      1,
-      0
-      // 112 - 127
-    ];
-    function isValidStatusCode(code) {
-      return code >= 1e3 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006 || code >= 3e3 && code <= 4999;
-    }
-    function _isValidUTF8(buf) {
-      const len = buf.length;
-      let i = 0;
-      while (i < len) {
-        if ((buf[i] & 128) === 0) {
-          i++;
-        } else if ((buf[i] & 224) === 192) {
-          if (i + 1 === len || (buf[i + 1] & 192) !== 128 || (buf[i] & 254) === 192) {
-            return false;
-          }
-          i += 2;
-        } else if ((buf[i] & 240) === 224) {
-          if (i + 2 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || buf[i] === 224 && (buf[i + 1] & 224) === 128 || // Overlong
-          buf[i] === 237 && (buf[i + 1] & 224) === 160) {
-            return false;
-          }
-          i += 3;
-        } else if ((buf[i] & 248) === 240) {
-          if (i + 3 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || (buf[i + 3] & 192) !== 128 || buf[i] === 240 && (buf[i + 1] & 240) === 128 || // Overlong
-          buf[i] === 244 && buf[i + 1] > 143 || buf[i] > 244) {
-            return false;
-          }
-          i += 4;
-        } else {
-          return false;
-        }
-      }
-      return true;
-    }
-    function isBlob(value2) {
-      return hasBlob && typeof value2 === "object" && typeof value2.arrayBuffer === "function" && typeof value2.type === "string" && typeof value2.stream === "function" && (value2[Symbol.toStringTag] === "Blob" || value2[Symbol.toStringTag] === "File");
-    }
-    module2.exports = {
-      isBlob,
-      isValidStatusCode,
-      isValidUTF8: _isValidUTF8,
-      tokenChars
-    };
-    if (isUtf85) {
-      module2.exports.isValidUTF8 = function(buf) {
-        return buf.length < 24 ? _isValidUTF8(buf) : isUtf85(buf);
-      };
-    } else if (!process.env.WS_NO_UTF_8_VALIDATE) {
-      try {
-        const isValidUTF8 = require("utf-8-validate");
-        module2.exports.isValidUTF8 = function(buf) {
-          return buf.length < 32 ? _isValidUTF8(buf) : isValidUTF8(buf);
-        };
-      } catch (e) {
-      }
-    }
-  }
-});
-
-// node_modules/ws/lib/receiver.js
-var require_receiver = __commonJS({
-  "node_modules/ws/lib/receiver.js"(exports2, module2) {
-    "use strict";
-    var { Writable } = require("stream");
-    var PerMessageDeflate2 = require_permessage_deflate();
-    var {
-      BINARY_TYPES,
-      EMPTY_BUFFER,
-      kStatusCode,
-      kWebSocket
-    } = require_constants();
-    var { concat, toArrayBuffer, unmask } = require_buffer_util();
-    var { isValidStatusCode, isValidUTF8 } = require_validation();
-    var FastBuffer = Buffer[Symbol.species];
-    var GET_INFO = 0;
-    var GET_PAYLOAD_LENGTH_16 = 1;
-    var GET_PAYLOAD_LENGTH_64 = 2;
-    var GET_MASK = 3;
-    var GET_DATA = 4;
-    var INFLATING = 5;
-    var DEFER_EVENT = 6;
-    var Receiver2 = class extends Writable {
-      /**
-       * Creates a Receiver instance.
-       *
-       * @param {Object} [options] Options object
-       * @param {Boolean} [options.allowSynchronousEvents=true] Specifies whether
-       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
-       *     multiple times in the same tick
-       * @param {String} [options.binaryType=nodebuffer] The type for binary data
-       * @param {Object} [options.extensions] An object containing the negotiated
-       *     extensions
-       * @param {Boolean} [options.isServer=false] Specifies whether to operate in
-       *     client or server mode
-       * @param {Number} [options.maxBufferedChunks=0] The maximum number of
-       *     buffered data chunks
-       * @param {Number} [options.maxFragments=0] The maximum number of message
-       *     fragments
-       * @param {Number} [options.maxPayload=0] The maximum allowed message length
-       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
-       *     not to skip UTF-8 validation for text and close messages
-       */
-      constructor(options = {}) {
-        super();
-        this._allowSynchronousEvents = options.allowSynchronousEvents !== void 0 ? options.allowSynchronousEvents : true;
-        this._binaryType = options.binaryType || BINARY_TYPES[0];
-        this._extensions = options.extensions || {};
-        this._isServer = !!options.isServer;
-        this._maxBufferedChunks = options.maxBufferedChunks | 0;
-        this._maxFragments = options.maxFragments | 0;
-        this._maxPayload = options.maxPayload | 0;
-        this._skipUTF8Validation = !!options.skipUTF8Validation;
-        this[kWebSocket] = void 0;
-        this._bufferedBytes = 0;
-        this._buffers = [];
-        this._compressed = false;
-        this._payloadLength = 0;
-        this._mask = void 0;
-        this._fragmented = 0;
-        this._masked = false;
-        this._fin = false;
-        this._opcode = 0;
-        this._totalPayloadLength = 0;
-        this._messageLength = 0;
-        this._numFragments = 0;
-        this._fragments = [];
-        this._errored = false;
-        this._loop = false;
-        this._state = GET_INFO;
-      }
-      /**
-       * Implements `Writable.prototype._write()`.
-       *
-       * @param {Buffer} chunk The chunk of data to write
-       * @param {String} encoding The character encoding of `chunk`
-       * @param {Function} cb Callback
-       * @private
-       */
-      _write(chunk, encoding, cb) {
-        if (this._opcode === 8 && this._state == GET_INFO) return cb();
-        if (this._maxBufferedChunks > 0 && this._buffers.length >= this._maxBufferedChunks) {
-          cb(
-            this.createError(
-              RangeError,
-              "Too many buffered chunks",
-              false,
-              1008,
-              "WS_ERR_TOO_MANY_BUFFERED_PARTS"
-            )
-          );
-          return;
-        }
-        this._bufferedBytes += chunk.length;
-        this._buffers.push(chunk);
-        this.startLoop(cb);
-      }
-      /**
-       * Consumes `n` bytes from the buffered data.
-       *
-       * @param {Number} n The number of bytes to consume
-       * @return {Buffer} The consumed bytes
-       * @private
-       */
-      consume(n) {
-        this._bufferedBytes -= n;
-        if (n === this._buffers[0].length) return this._buffers.shift();
-        if (n < this._buffers[0].length) {
-          const buf = this._buffers[0];
-          this._buffers[0] = new FastBuffer(
-            buf.buffer,
-            buf.byteOffset + n,
-            buf.length - n
-          );
-          return new FastBuffer(buf.buffer, buf.byteOffset, n);
-        }
-        const dst = Buffer.allocUnsafe(n);
-        do {
-          const buf = this._buffers[0];
-          const offset = dst.length - n;
-          if (n >= buf.length) {
-            dst.set(this._buffers.shift(), offset);
-          } else {
-            dst.set(new Uint8Array(buf.buffer, buf.byteOffset, n), offset);
-            this._buffers[0] = new FastBuffer(
-              buf.buffer,
-              buf.byteOffset + n,
-              buf.length - n
-            );
-          }
-          n -= buf.length;
-        } while (n > 0);
-        return dst;
-      }
-      /**
-       * Starts the parsing loop.
-       *
-       * @param {Function} cb Callback
-       * @private
-       */
-      startLoop(cb) {
-        this._loop = true;
-        do {
-          switch (this._state) {
-            case GET_INFO:
-              this.getInfo(cb);
-              break;
-            case GET_PAYLOAD_LENGTH_16:
-              this.getPayloadLength16(cb);
-              break;
-            case GET_PAYLOAD_LENGTH_64:
-              this.getPayloadLength64(cb);
-              break;
-            case GET_MASK:
-              this.getMask();
-              break;
-            case GET_DATA:
-              this.getData(cb);
-              break;
-            case INFLATING:
-            case DEFER_EVENT:
-              this._loop = false;
-              return;
-          }
-        } while (this._loop);
-        if (!this._errored) cb();
-      }
-      /**
-       * Reads the first two bytes of a frame.
-       *
-       * @param {Function} cb Callback
-       * @private
-       */
-      getInfo(cb) {
-        if (this._bufferedBytes < 2) {
-          this._loop = false;
-          return;
-        }
-        const buf = this.consume(2);
-        if ((buf[0] & 48) !== 0) {
-          const error = this.createError(
-            RangeError,
-            "RSV2 and RSV3 must be clear",
-            true,
-            1002,
-            "WS_ERR_UNEXPECTED_RSV_2_3"
-          );
-          cb(error);
-          return;
-        }
-        const compressed = (buf[0] & 64) === 64;
-        if (compressed && !this._extensions[PerMessageDeflate2.extensionName]) {
-          const error = this.createError(
-            RangeError,
-            "RSV1 must be clear",
-            true,
-            1002,
-            "WS_ERR_UNEXPECTED_RSV_1"
-          );
-          cb(error);
-          return;
-        }
-        this._fin = (buf[0] & 128) === 128;
-        this._opcode = buf[0] & 15;
-        this._payloadLength = buf[1] & 127;
-        if (this._opcode === 0) {
-          if (compressed) {
-            const error = this.createError(
-              RangeError,
-              "RSV1 must be clear",
-              true,
-              1002,
-              "WS_ERR_UNEXPECTED_RSV_1"
-            );
-            cb(error);
-            return;
-          }
-          if (!this._fragmented) {
-            const error = this.createError(
-              RangeError,
-              "invalid opcode 0",
-              true,
-              1002,
-              "WS_ERR_INVALID_OPCODE"
-            );
-            cb(error);
-            return;
-          }
-          this._opcode = this._fragmented;
-        } else if (this._opcode === 1 || this._opcode === 2) {
-          if (this._fragmented) {
-            const error = this.createError(
-              RangeError,
-              `invalid opcode ${this._opcode}`,
-              true,
-              1002,
-              "WS_ERR_INVALID_OPCODE"
-            );
-            cb(error);
-            return;
-          }
-          this._compressed = compressed;
-        } else if (this._opcode > 7 && this._opcode < 11) {
-          if (!this._fin) {
-            const error = this.createError(
-              RangeError,
-              "FIN must be set",
-              true,
-              1002,
-              "WS_ERR_EXPECTED_FIN"
-            );
-            cb(error);
-            return;
-          }
-          if (compressed) {
-            const error = this.createError(
-              RangeError,
-              "RSV1 must be clear",
-              true,
-              1002,
-              "WS_ERR_UNEXPECTED_RSV_1"
-            );
-            cb(error);
-            return;
-          }
-          if (this._payloadLength > 125 || this._opcode === 8 && this._payloadLength === 1) {
-            const error = this.createError(
-              RangeError,
-              `invalid payload length ${this._payloadLength}`,
-              true,
-              1002,
-              "WS_ERR_INVALID_CONTROL_PAYLOAD_LENGTH"
-            );
-            cb(error);
-            return;
-          }
-        } else {
-          const error = this.createError(
-            RangeError,
-            `invalid opcode ${this._opcode}`,
-            true,
-            1002,
-            "WS_ERR_INVALID_OPCODE"
-          );
-          cb(error);
-          return;
-        }
-        if (!this._fin && !this._fragmented) this._fragmented = this._opcode;
-        this._masked = (buf[1] & 128) === 128;
-        if (this._isServer) {
-          if (!this._masked) {
-            const error = this.createError(
-              RangeError,
-              "MASK must be set",
-              true,
-              1002,
-              "WS_ERR_EXPECTED_MASK"
-            );
-            cb(error);
-            return;
-          }
-        } else if (this._masked) {
-          const error = this.createError(
-            RangeError,
-            "MASK must be clear",
-            true,
-            1002,
-            "WS_ERR_UNEXPECTED_MASK"
-          );
-          cb(error);
-          return;
-        }
-        if (this._payloadLength === 126) this._state = GET_PAYLOAD_LENGTH_16;
-        else if (this._payloadLength === 127) this._state = GET_PAYLOAD_LENGTH_64;
-        else this.haveLength(cb);
-      }
-      /**
-       * Gets extended payload length (7+16).
-       *
-       * @param {Function} cb Callback
-       * @private
-       */
-      getPayloadLength16(cb) {
-        if (this._bufferedBytes < 2) {
-          this._loop = false;
-          return;
-        }
-        this._payloadLength = this.consume(2).readUInt16BE(0);
-        this.haveLength(cb);
-      }
-      /**
-       * Gets extended payload length (7+64).
-       *
-       * @param {Function} cb Callback
-       * @private
-       */
-      getPayloadLength64(cb) {
-        if (this._bufferedBytes < 8) {
-          this._loop = false;
-          return;
-        }
-        const buf = this.consume(8);
-        const num = buf.readUInt32BE(0);
-        if (num > Math.pow(2, 53 - 32) - 1) {
-          const error = this.createError(
-            RangeError,
-            "Unsupported WebSocket frame: payload length > 2^53 - 1",
-            false,
-            1009,
-            "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH"
-          );
-          cb(error);
-          return;
-        }
-        this._payloadLength = num * Math.pow(2, 32) + buf.readUInt32BE(4);
-        this.haveLength(cb);
-      }
-      /**
-       * Payload length has been read.
-       *
-       * @param {Function} cb Callback
-       * @private
-       */
-      haveLength(cb) {
-        if (this._payloadLength && this._opcode < 8) {
-          this._totalPayloadLength += this._payloadLength;
-          if (this._totalPayloadLength > this._maxPayload && this._maxPayload > 0) {
-            const error = this.createError(
-              RangeError,
-              "Max payload size exceeded",
-              false,
-              1009,
-              "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"
-            );
-            cb(error);
-            return;
-          }
-        }
-        if (this._masked) this._state = GET_MASK;
-        else this._state = GET_DATA;
-      }
-      /**
-       * Reads mask bytes.
-       *
-       * @private
-       */
-      getMask() {
-        if (this._bufferedBytes < 4) {
-          this._loop = false;
-          return;
-        }
-        this._mask = this.consume(4);
-        this._state = GET_DATA;
-      }
-      /**
-       * Reads data bytes.
-       *
-       * @param {Function} cb Callback
-       * @private
-       */
-      getData(cb) {
-        let data = EMPTY_BUFFER;
-        if (this._payloadLength) {
-          if (this._bufferedBytes < this._payloadLength) {
-            this._loop = false;
-            return;
-          }
-          data = this.consume(this._payloadLength);
-          if (this._masked && (this._mask[0] | this._mask[1] | this._mask[2] | this._mask[3]) !== 0) {
-            unmask(data, this._mask);
-          }
-        }
-        this._mask = void 0;
-        if (this._opcode > 7) {
-          this.controlMessage(data, cb);
-          return;
-        }
-        if (this._maxFragments > 0 && ++this._numFragments > this._maxFragments) {
-          const error = this.createError(
-            RangeError,
-            "Too many message fragments",
-            false,
-            1008,
-            "WS_ERR_TOO_MANY_BUFFERED_PARTS"
-          );
-          cb(error);
-          return;
-        }
-        if (this._compressed) {
-          this._state = INFLATING;
-          this.decompress(data, cb);
-          return;
-        }
-        if (data.length) {
-          this._messageLength = this._totalPayloadLength;
-          this._fragments.push(data);
-        }
-        this.dataMessage(cb);
-      }
-      /**
-       * Decompresses data.
-       *
-       * @param {Buffer} data Compressed data
-       * @param {Function} cb Callback
-       * @private
-       */
-      decompress(data, cb) {
-        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
-        perMessageDeflate.decompress(data, this._fin, (err, buf) => {
-          if (err) return cb(err);
-          if (buf.length) {
-            this._messageLength += buf.length;
-            if (this._messageLength > this._maxPayload && this._maxPayload > 0) {
-              const error = this.createError(
-                RangeError,
-                "Max payload size exceeded",
-                false,
-                1009,
-                "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"
-              );
-              cb(error);
-              return;
-            }
-            this._fragments.push(buf);
-          }
-          this.dataMessage(cb);
-          if (this._state === GET_INFO) this.startLoop(cb);
-        });
-      }
-      /**
-       * Handles a data message.
-       *
-       * @param {Function} cb Callback
-       * @private
-       */
-      dataMessage(cb) {
-        if (!this._fin) {
-          this._state = GET_INFO;
-          return;
-        }
-        const messageLength = this._messageLength;
-        const fragments = this._fragments;
-        this._totalPayloadLength = 0;
-        this._messageLength = 0;
-        this._fragmented = 0;
-        this._numFragments = 0;
-        this._fragments = [];
-        if (this._opcode === 2) {
-          let data;
-          if (this._binaryType === "nodebuffer") {
-            data = concat(fragments, messageLength);
-          } else if (this._binaryType === "arraybuffer") {
-            data = toArrayBuffer(concat(fragments, messageLength));
-          } else if (this._binaryType === "blob") {
-            data = new Blob(fragments);
-          } else {
-            data = fragments;
-          }
-          if (this._allowSynchronousEvents) {
-            this.emit("message", data, true);
-            this._state = GET_INFO;
-          } else {
-            this._state = DEFER_EVENT;
-            setImmediate(() => {
-              this.emit("message", data, true);
-              this._state = GET_INFO;
-              this.startLoop(cb);
-            });
-          }
-        } else {
-          const buf = concat(fragments, messageLength);
-          if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
-            const error = this.createError(
-              Error,
-              "invalid UTF-8 sequence",
-              true,
-              1007,
-              "WS_ERR_INVALID_UTF8"
-            );
-            cb(error);
-            return;
-          }
-          if (this._state === INFLATING || this._allowSynchronousEvents) {
-            this.emit("message", buf, false);
-            this._state = GET_INFO;
-          } else {
-            this._state = DEFER_EVENT;
-            setImmediate(() => {
-              this.emit("message", buf, false);
-              this._state = GET_INFO;
-              this.startLoop(cb);
-            });
-          }
-        }
-      }
-      /**
-       * Handles a control message.
-       *
-       * @param {Buffer} data Data to handle
-       * @return {(Error|RangeError|undefined)} A possible error
-       * @private
-       */
-      controlMessage(data, cb) {
-        if (this._opcode === 8) {
-          if (data.length === 0) {
-            this._loop = false;
-            this.emit("conclude", 1005, EMPTY_BUFFER);
-            this.end();
-          } else {
-            const code = data.readUInt16BE(0);
-            if (!isValidStatusCode(code)) {
-              const error = this.createError(
-                RangeError,
-                `invalid status code ${code}`,
-                true,
-                1002,
-                "WS_ERR_INVALID_CLOSE_CODE"
-              );
-              cb(error);
-              return;
-            }
-            const buf = new FastBuffer(
-              data.buffer,
-              data.byteOffset + 2,
-              data.length - 2
-            );
-            if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
-              const error = this.createError(
-                Error,
-                "invalid UTF-8 sequence",
-                true,
-                1007,
-                "WS_ERR_INVALID_UTF8"
-              );
-              cb(error);
-              return;
-            }
-            this._loop = false;
-            this.emit("conclude", code, buf);
-            this.end();
-          }
-          this._state = GET_INFO;
-          return;
-        }
-        if (this._allowSynchronousEvents) {
-          this.emit(this._opcode === 9 ? "ping" : "pong", data);
-          this._state = GET_INFO;
-        } else {
-          this._state = DEFER_EVENT;
-          setImmediate(() => {
-            this.emit(this._opcode === 9 ? "ping" : "pong", data);
-            this._state = GET_INFO;
-            this.startLoop(cb);
-          });
-        }
-      }
-      /**
-       * Builds an error object.
-       *
-       * @param {function(new:Error|RangeError)} ErrorCtor The error constructor
-       * @param {String} message The error message
-       * @param {Boolean} prefix Specifies whether or not to add a default prefix to
-       *     `message`
-       * @param {Number} statusCode The status code
-       * @param {String} errorCode The exposed error code
-       * @return {(Error|RangeError)} The error
-       * @private
-       */
-      createError(ErrorCtor, message, prefix, statusCode, errorCode) {
-        this._loop = false;
-        this._errored = true;
-        const err = new ErrorCtor(
-          prefix ? `Invalid WebSocket frame: ${message}` : message
-        );
-        Error.captureStackTrace(err, this.createError);
-        err.code = errorCode;
-        err[kStatusCode] = statusCode;
-        return err;
-      }
-    };
-    module2.exports = Receiver2;
-  }
-});
-
-// node_modules/ws/lib/sender.js
-var require_sender = __commonJS({
-  "node_modules/ws/lib/sender.js"(exports2, module2) {
-    "use strict";
-    var { Duplex } = require("stream");
-    var { randomFillSync } = require("crypto");
-    var {
-      types: { isUint8Array }
-    } = require("util");
-    var PerMessageDeflate2 = require_permessage_deflate();
-    var { EMPTY_BUFFER, kWebSocket, NOOP } = require_constants();
-    var { isBlob, isValidStatusCode } = require_validation();
-    var { mask: applyMask, toBuffer } = require_buffer_util();
-    var kByteLength = /* @__PURE__ */ Symbol("kByteLength");
-    var maskBuffer = Buffer.alloc(4);
-    var RANDOM_POOL_SIZE = 8 * 1024;
-    var randomPool;
-    var randomPoolPointer = RANDOM_POOL_SIZE;
-    var DEFAULT = 0;
-    var DEFLATING = 1;
-    var GET_BLOB_DATA = 2;
-    var Sender2 = class _Sender {
-      /**
-       * Creates a Sender instance.
-       *
-       * @param {Duplex} socket The connection socket
-       * @param {Object} [extensions] An object containing the negotiated extensions
-       * @param {Function} [generateMask] The function used to generate the masking
-       *     key
-       */
-      constructor(socket, extensions, generateMask) {
-        this._extensions = extensions || {};
-        if (generateMask) {
-          this._generateMask = generateMask;
-          this._maskBuffer = Buffer.alloc(4);
-        }
-        this._socket = socket;
-        this._firstFragment = true;
-        this._compress = false;
-        this._bufferedBytes = 0;
-        this._queue = [];
-        this._state = DEFAULT;
-        this.onerror = NOOP;
-        this[kWebSocket] = void 0;
-      }
-      /**
-       * Frames a piece of data according to the HyBi WebSocket protocol.
-       *
-       * @param {(Buffer|String)} data The data to frame
-       * @param {Object} options Options object
-       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
-       *     FIN bit
-       * @param {Function} [options.generateMask] The function used to generate the
-       *     masking key
-       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
-       *     `data`
-       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
-       *     key
-       * @param {Number} options.opcode The opcode
-       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
-       *     modified
-       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
-       *     RSV1 bit
-       * @return {(Buffer|String)[]} The framed data
-       * @public
-       */
-      static frame(data, options) {
-        let mask;
-        let merge = false;
-        let offset = 2;
-        let skipMasking = false;
-        if (options.mask) {
-          mask = options.maskBuffer || maskBuffer;
-          if (options.generateMask) {
-            options.generateMask(mask);
-          } else {
-            if (randomPoolPointer === RANDOM_POOL_SIZE) {
-              if (randomPool === void 0) {
-                randomPool = Buffer.alloc(RANDOM_POOL_SIZE);
-              }
-              randomFillSync(randomPool, 0, RANDOM_POOL_SIZE);
-              randomPoolPointer = 0;
-            }
-            mask[0] = randomPool[randomPoolPointer++];
-            mask[1] = randomPool[randomPoolPointer++];
-            mask[2] = randomPool[randomPoolPointer++];
-            mask[3] = randomPool[randomPoolPointer++];
-          }
-          skipMasking = (mask[0] | mask[1] | mask[2] | mask[3]) === 0;
-          offset = 6;
-        }
-        let dataLength;
-        if (typeof data === "string") {
-          if ((!options.mask || skipMasking) && options[kByteLength] !== void 0) {
-            dataLength = options[kByteLength];
-          } else {
-            data = Buffer.from(data);
-            dataLength = data.length;
-          }
-        } else {
-          dataLength = data.length;
-          merge = options.mask && options.readOnly && !skipMasking;
-        }
-        let payloadLength = dataLength;
-        if (dataLength >= 65536) {
-          offset += 8;
-          payloadLength = 127;
-        } else if (dataLength > 125) {
-          offset += 2;
-          payloadLength = 126;
-        }
-        const target = Buffer.allocUnsafe(merge ? dataLength + offset : offset);
-        target[0] = options.fin ? options.opcode | 128 : options.opcode;
-        if (options.rsv1) target[0] |= 64;
-        target[1] = payloadLength;
-        if (payloadLength === 126) {
-          target.writeUInt16BE(dataLength, 2);
-        } else if (payloadLength === 127) {
-          target[2] = target[3] = 0;
-          target.writeUIntBE(dataLength, 4, 6);
-        }
-        if (!options.mask) {
-          return dataLength ? [target, data] : [target];
-        }
-        target[1] |= 128;
-        target[offset - 4] = mask[0];
-        target[offset - 3] = mask[1];
-        target[offset - 2] = mask[2];
-        target[offset - 1] = mask[3];
-        if (!dataLength) return [target];
-        if (skipMasking) return [target, data];
-        if (merge) {
-          applyMask(data, mask, target, offset, dataLength);
-          return [target];
-        }
-        applyMask(data, mask, data, 0, dataLength);
-        return [target, data];
-      }
-      /**
-       * Sends a close message to the other peer.
-       *
-       * @param {Number} [code] The status code component of the body
-       * @param {(String|Buffer)} [data] The message component of the body
-       * @param {Boolean} [mask=false] Specifies whether or not to mask the message
-       * @param {Function} [cb] Callback
-       * @public
-       */
-      close(code, data, mask, cb) {
-        let buf;
-        if (code === void 0) {
-          buf = EMPTY_BUFFER;
-        } else if (typeof code !== "number" || !isValidStatusCode(code)) {
-          throw new TypeError("First argument must be a valid error code number");
-        } else if (data === void 0 || !data.length) {
-          buf = Buffer.allocUnsafe(2);
-          buf.writeUInt16BE(code, 0);
-        } else {
-          const length = Buffer.byteLength(data);
-          if (length > 123) {
-            throw new RangeError("The message must not be greater than 123 bytes");
-          }
-          buf = Buffer.allocUnsafe(2 + length);
-          buf.writeUInt16BE(code, 0);
-          if (typeof data === "string") {
-            buf.write(data, 2);
-          } else if (isUint8Array(data)) {
-            buf.set(data, 2);
-          } else {
-            throw new TypeError("Second argument must be a string or a Uint8Array");
-          }
-        }
-        const options = {
-          [kByteLength]: buf.length,
-          fin: true,
-          generateMask: this._generateMask,
-          mask,
-          maskBuffer: this._maskBuffer,
-          opcode: 8,
-          readOnly: false,
-          rsv1: false
-        };
-        if (this._state !== DEFAULT) {
-          this.enqueue([this.dispatch, buf, false, options, cb]);
-        } else {
-          this.sendFrame(_Sender.frame(buf, options), cb);
-        }
-      }
-      /**
-       * Sends a ping message to the other peer.
-       *
-       * @param {*} data The message to send
-       * @param {Boolean} [mask=false] Specifies whether or not to mask `data`
-       * @param {Function} [cb] Callback
-       * @public
-       */
-      ping(data, mask, cb) {
-        let byteLength2;
-        let readOnly;
-        if (typeof data === "string") {
-          byteLength2 = Buffer.byteLength(data);
-          readOnly = false;
-        } else if (isBlob(data)) {
-          byteLength2 = data.size;
-          readOnly = false;
-        } else {
-          data = toBuffer(data);
-          byteLength2 = data.length;
-          readOnly = toBuffer.readOnly;
-        }
-        if (byteLength2 > 125) {
-          throw new RangeError("The data size must not be greater than 125 bytes");
-        }
-        const options = {
-          [kByteLength]: byteLength2,
-          fin: true,
-          generateMask: this._generateMask,
-          mask,
-          maskBuffer: this._maskBuffer,
-          opcode: 9,
-          readOnly,
-          rsv1: false
-        };
-        if (isBlob(data)) {
-          if (this._state !== DEFAULT) {
-            this.enqueue([this.getBlobData, data, false, options, cb]);
-          } else {
-            this.getBlobData(data, false, options, cb);
-          }
-        } else if (this._state !== DEFAULT) {
-          this.enqueue([this.dispatch, data, false, options, cb]);
-        } else {
-          this.sendFrame(_Sender.frame(data, options), cb);
-        }
-      }
-      /**
-       * Sends a pong message to the other peer.
-       *
-       * @param {*} data The message to send
-       * @param {Boolean} [mask=false] Specifies whether or not to mask `data`
-       * @param {Function} [cb] Callback
-       * @public
-       */
-      pong(data, mask, cb) {
-        let byteLength2;
-        let readOnly;
-        if (typeof data === "string") {
-          byteLength2 = Buffer.byteLength(data);
-          readOnly = false;
-        } else if (isBlob(data)) {
-          byteLength2 = data.size;
-          readOnly = false;
-        } else {
-          data = toBuffer(data);
-          byteLength2 = data.length;
-          readOnly = toBuffer.readOnly;
-        }
-        if (byteLength2 > 125) {
-          throw new RangeError("The data size must not be greater than 125 bytes");
-        }
-        const options = {
-          [kByteLength]: byteLength2,
-          fin: true,
-          generateMask: this._generateMask,
-          mask,
-          maskBuffer: this._maskBuffer,
-          opcode: 10,
-          readOnly,
-          rsv1: false
-        };
-        if (isBlob(data)) {
-          if (this._state !== DEFAULT) {
-            this.enqueue([this.getBlobData, data, false, options, cb]);
-          } else {
-            this.getBlobData(data, false, options, cb);
-          }
-        } else if (this._state !== DEFAULT) {
-          this.enqueue([this.dispatch, data, false, options, cb]);
-        } else {
-          this.sendFrame(_Sender.frame(data, options), cb);
-        }
-      }
-      /**
-       * Sends a data message to the other peer.
-       *
-       * @param {*} data The message to send
-       * @param {Object} options Options object
-       * @param {Boolean} [options.binary=false] Specifies whether `data` is binary
-       *     or text
-       * @param {Boolean} [options.compress=false] Specifies whether or not to
-       *     compress `data`
-       * @param {Boolean} [options.fin=false] Specifies whether the fragment is the
-       *     last one
-       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
-       *     `data`
-       * @param {Function} [cb] Callback
-       * @public
-       */
-      send(data, options, cb) {
-        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
-        let opcode = options.binary ? 2 : 1;
-        let rsv1 = options.compress;
-        let byteLength2;
-        let readOnly;
-        if (typeof data === "string") {
-          byteLength2 = Buffer.byteLength(data);
-          readOnly = false;
-        } else if (isBlob(data)) {
-          byteLength2 = data.size;
-          readOnly = false;
-        } else {
-          data = toBuffer(data);
-          byteLength2 = data.length;
-          readOnly = toBuffer.readOnly;
-        }
-        if (this._firstFragment) {
-          this._firstFragment = false;
-          if (rsv1 && perMessageDeflate && perMessageDeflate.params[perMessageDeflate._isServer ? "server_no_context_takeover" : "client_no_context_takeover"]) {
-            rsv1 = byteLength2 >= perMessageDeflate._threshold;
-          }
-          this._compress = rsv1;
-        } else {
-          rsv1 = false;
-          opcode = 0;
-        }
-        if (options.fin) this._firstFragment = true;
-        const opts = {
-          [kByteLength]: byteLength2,
-          fin: options.fin,
-          generateMask: this._generateMask,
-          mask: options.mask,
-          maskBuffer: this._maskBuffer,
-          opcode,
-          readOnly,
-          rsv1
-        };
-        if (isBlob(data)) {
-          if (this._state !== DEFAULT) {
-            this.enqueue([this.getBlobData, data, this._compress, opts, cb]);
-          } else {
-            this.getBlobData(data, this._compress, opts, cb);
-          }
-        } else if (this._state !== DEFAULT) {
-          this.enqueue([this.dispatch, data, this._compress, opts, cb]);
-        } else {
-          this.dispatch(data, this._compress, opts, cb);
-        }
-      }
-      /**
-       * Gets the contents of a blob as binary data.
-       *
-       * @param {Blob} blob The blob
-       * @param {Boolean} [compress=false] Specifies whether or not to compress
-       *     the data
-       * @param {Object} options Options object
-       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
-       *     FIN bit
-       * @param {Function} [options.generateMask] The function used to generate the
-       *     masking key
-       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
-       *     `data`
-       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
-       *     key
-       * @param {Number} options.opcode The opcode
-       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
-       *     modified
-       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
-       *     RSV1 bit
-       * @param {Function} [cb] Callback
-       * @private
-       */
-      getBlobData(blob, compress, options, cb) {
-        this._bufferedBytes += options[kByteLength];
-        this._state = GET_BLOB_DATA;
-        blob.arrayBuffer().then((arrayBuffer) => {
-          if (this._socket.destroyed) {
-            const err = new Error(
-              "The socket was closed while the blob was being read"
-            );
-            process.nextTick(callCallbacks, this, err, cb);
-            return;
-          }
-          this._bufferedBytes -= options[kByteLength];
-          const data = toBuffer(arrayBuffer);
-          if (!compress) {
-            this._state = DEFAULT;
-            this.sendFrame(_Sender.frame(data, options), cb);
-            this.dequeue();
-          } else {
-            this.dispatch(data, compress, options, cb);
-          }
-        }).catch((err) => {
-          process.nextTick(onError, this, err, cb);
-        });
-      }
-      /**
-       * Dispatches a message.
-       *
-       * @param {(Buffer|String)} data The message to send
-       * @param {Boolean} [compress=false] Specifies whether or not to compress
-       *     `data`
-       * @param {Object} options Options object
-       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
-       *     FIN bit
-       * @param {Function} [options.generateMask] The function used to generate the
-       *     masking key
-       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
-       *     `data`
-       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
-       *     key
-       * @param {Number} options.opcode The opcode
-       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
-       *     modified
-       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
-       *     RSV1 bit
-       * @param {Function} [cb] Callback
-       * @private
-       */
-      dispatch(data, compress, options, cb) {
-        if (!compress) {
-          this.sendFrame(_Sender.frame(data, options), cb);
-          return;
-        }
-        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
-        this._bufferedBytes += options[kByteLength];
-        this._state = DEFLATING;
-        perMessageDeflate.compress(data, options.fin, (_, buf) => {
-          if (this._socket.destroyed) {
-            const err = new Error(
-              "The socket was closed while data was being compressed"
-            );
-            callCallbacks(this, err, cb);
-            return;
-          }
-          this._bufferedBytes -= options[kByteLength];
-          this._state = DEFAULT;
-          options.readOnly = false;
-          this.sendFrame(_Sender.frame(buf, options), cb);
-          this.dequeue();
-        });
-      }
-      /**
-       * Executes queued send operations.
-       *
-       * @private
-       */
-      dequeue() {
-        while (this._state === DEFAULT && this._queue.length) {
-          const params = this._queue.shift();
-          this._bufferedBytes -= params[3][kByteLength];
-          Reflect.apply(params[0], this, params.slice(1));
-        }
-      }
-      /**
-       * Enqueues a send operation.
-       *
-       * @param {Array} params Send operation parameters.
-       * @private
-       */
-      enqueue(params) {
-        this._bufferedBytes += params[3][kByteLength];
-        this._queue.push(params);
-      }
-      /**
-       * Sends a frame.
-       *
-       * @param {(Buffer | String)[]} list The frame to send
-       * @param {Function} [cb] Callback
-       * @private
-       */
-      sendFrame(list, cb) {
-        if (list.length === 2) {
-          this._socket.cork();
-          this._socket.write(list[0]);
-          this._socket.write(list[1], cb);
-          this._socket.uncork();
-        } else {
-          this._socket.write(list[0], cb);
-        }
-      }
-    };
-    module2.exports = Sender2;
-    function callCallbacks(sender, err, cb) {
-      if (typeof cb === "function") cb(err);
-      for (let i = 0; i < sender._queue.length; i++) {
-        const params = sender._queue[i];
-        const callback = params[params.length - 1];
-        if (typeof callback === "function") callback(err);
-      }
-    }
-    function onError(sender, err, cb) {
-      callCallbacks(sender, err, cb);
-      sender.onerror(err);
-    }
-  }
-});
-
-// node_modules/ws/lib/event-target.js
-var require_event_target = __commonJS({
-  "node_modules/ws/lib/event-target.js"(exports2, module2) {
-    "use strict";
-    var { kForOnEventAttribute, kListener } = require_constants();
-    var kCode = /* @__PURE__ */ Symbol("kCode");
-    var kData = /* @__PURE__ */ Symbol("kData");
-    var kError = /* @__PURE__ */ Symbol("kError");
-    var kMessage = /* @__PURE__ */ Symbol("kMessage");
-    var kReason = /* @__PURE__ */ Symbol("kReason");
-    var kTarget = /* @__PURE__ */ Symbol("kTarget");
-    var kType = /* @__PURE__ */ Symbol("kType");
-    var kWasClean = /* @__PURE__ */ Symbol("kWasClean");
-    var Event = class {
-      /**
-       * Create a new `Event`.
-       *
-       * @param {String} type The name of the event
-       * @throws {TypeError} If the `type` argument is not specified
-       */
-      constructor(type) {
-        this[kTarget] = null;
-        this[kType] = type;
-      }
-      /**
-       * @type {*}
-       */
-      get target() {
-        return this[kTarget];
-      }
-      /**
-       * @type {String}
-       */
-      get type() {
-        return this[kType];
-      }
-    };
-    Object.defineProperty(Event.prototype, "target", { enumerable: true });
-    Object.defineProperty(Event.prototype, "type", { enumerable: true });
-    var CloseEvent = class extends Event {
-      /**
-       * Create a new `CloseEvent`.
-       *
-       * @param {String} type The name of the event
-       * @param {Object} [options] A dictionary object that allows for setting
-       *     attributes via object members of the same name
-       * @param {Number} [options.code=0] The status code explaining why the
-       *     connection was closed
-       * @param {String} [options.reason=''] A human-readable string explaining why
-       *     the connection was closed
-       * @param {Boolean} [options.wasClean=false] Indicates whether or not the
-       *     connection was cleanly closed
-       */
-      constructor(type, options = {}) {
-        super(type);
-        this[kCode] = options.code === void 0 ? 0 : options.code;
-        this[kReason] = options.reason === void 0 ? "" : options.reason;
-        this[kWasClean] = options.wasClean === void 0 ? false : options.wasClean;
-      }
-      /**
-       * @type {Number}
-       */
-      get code() {
-        return this[kCode];
-      }
-      /**
-       * @type {String}
-       */
-      get reason() {
-        return this[kReason];
-      }
-      /**
-       * @type {Boolean}
-       */
-      get wasClean() {
-        return this[kWasClean];
-      }
-    };
-    Object.defineProperty(CloseEvent.prototype, "code", { enumerable: true });
-    Object.defineProperty(CloseEvent.prototype, "reason", { enumerable: true });
-    Object.defineProperty(CloseEvent.prototype, "wasClean", { enumerable: true });
-    var ErrorEvent = class extends Event {
-      /**
-       * Create a new `ErrorEvent`.
-       *
-       * @param {String} type The name of the event
-       * @param {Object} [options] A dictionary object that allows for setting
-       *     attributes via object members of the same name
-       * @param {*} [options.error=null] The error that generated this event
-       * @param {String} [options.message=''] The error message
-       */
-      constructor(type, options = {}) {
-        super(type);
-        this[kError] = options.error === void 0 ? null : options.error;
-        this[kMessage] = options.message === void 0 ? "" : options.message;
-      }
-      /**
-       * @type {*}
-       */
-      get error() {
-        return this[kError];
-      }
-      /**
-       * @type {String}
-       */
-      get message() {
-        return this[kMessage];
-      }
-    };
-    Object.defineProperty(ErrorEvent.prototype, "error", { enumerable: true });
-    Object.defineProperty(ErrorEvent.prototype, "message", { enumerable: true });
-    var MessageEvent = class extends Event {
-      /**
-       * Create a new `MessageEvent`.
-       *
-       * @param {String} type The name of the event
-       * @param {Object} [options] A dictionary object that allows for setting
-       *     attributes via object members of the same name
-       * @param {*} [options.data=null] The message content
-       */
-      constructor(type, options = {}) {
-        super(type);
-        this[kData] = options.data === void 0 ? null : options.data;
-      }
-      /**
-       * @type {*}
-       */
-      get data() {
-        return this[kData];
-      }
-    };
-    Object.defineProperty(MessageEvent.prototype, "data", { enumerable: true });
-    var EventTarget = {
-      /**
-       * Register an event listener.
-       *
-       * @param {String} type A string representing the event type to listen for
-       * @param {(Function|Object)} handler The listener to add
-       * @param {Object} [options] An options object specifies characteristics about
-       *     the event listener
-       * @param {Boolean} [options.once=false] A `Boolean` indicating that the
-       *     listener should be invoked at most once after being added. If `true`,
-       *     the listener would be automatically removed when invoked.
-       * @public
-       */
-      addEventListener(type, handler2, options = {}) {
-        for (const listener of this.listeners(type)) {
-          if (!options[kForOnEventAttribute] && listener[kListener] === handler2 && !listener[kForOnEventAttribute]) {
-            return;
-          }
-        }
-        let wrapper;
-        if (type === "message") {
-          wrapper = function onMessage(data, isBinary) {
-            const event = new MessageEvent("message", {
-              data: isBinary ? data : data.toString()
-            });
-            event[kTarget] = this;
-            callListener(handler2, this, event);
-          };
-        } else if (type === "close") {
-          wrapper = function onClose(code, message) {
-            const event = new CloseEvent("close", {
-              code,
-              reason: message.toString(),
-              wasClean: this._closeFrameReceived && this._closeFrameSent
-            });
-            event[kTarget] = this;
-            callListener(handler2, this, event);
-          };
-        } else if (type === "error") {
-          wrapper = function onError(error) {
-            const event = new ErrorEvent("error", {
-              error,
-              message: error.message
-            });
-            event[kTarget] = this;
-            callListener(handler2, this, event);
-          };
-        } else if (type === "open") {
-          wrapper = function onOpen() {
-            const event = new Event("open");
-            event[kTarget] = this;
-            callListener(handler2, this, event);
-          };
-        } else {
-          return;
-        }
-        wrapper[kForOnEventAttribute] = !!options[kForOnEventAttribute];
-        wrapper[kListener] = handler2;
-        if (options.once) {
-          this.once(type, wrapper);
-        } else {
-          this.on(type, wrapper);
-        }
-      },
-      /**
-       * Remove an event listener.
-       *
-       * @param {String} type A string representing the event type to remove
-       * @param {(Function|Object)} handler The listener to remove
-       * @public
-       */
-      removeEventListener(type, handler2) {
-        for (const listener of this.listeners(type)) {
-          if (listener[kListener] === handler2 && !listener[kForOnEventAttribute]) {
-            this.removeListener(type, listener);
-            break;
-          }
-        }
-      }
-    };
-    module2.exports = {
-      CloseEvent,
-      ErrorEvent,
-      Event,
-      EventTarget,
-      MessageEvent
-    };
-    function callListener(listener, thisArg, event) {
-      if (typeof listener === "object" && listener.handleEvent) {
-        listener.handleEvent.call(listener, event);
-      } else {
-        listener.call(thisArg, event);
-      }
-    }
-  }
-});
-
-// node_modules/ws/lib/extension.js
-var require_extension = __commonJS({
-  "node_modules/ws/lib/extension.js"(exports2, module2) {
-    "use strict";
-    var { tokenChars } = require_validation();
-    function push(dest, name, elem) {
-      if (dest[name] === void 0) dest[name] = [elem];
-      else dest[name].push(elem);
-    }
-    function parse(header) {
-      const offers = /* @__PURE__ */ Object.create(null);
-      let params = /* @__PURE__ */ Object.create(null);
-      let mustUnescape = false;
-      let isEscaping = false;
-      let inQuotes = false;
-      let extensionName;
-      let paramName;
-      let start = -1;
-      let code = -1;
-      let end = -1;
-      let i = 0;
-      for (; i < header.length; i++) {
-        code = header.charCodeAt(i);
-        if (extensionName === void 0) {
-          if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
-          } else if (i !== 0 && (code === 32 || code === 9)) {
-            if (end === -1 && start !== -1) end = i;
-          } else if (code === 59 || code === 44) {
-            if (start === -1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
-            }
-            if (end === -1) end = i;
-            const name = header.slice(start, end);
-            if (code === 44) {
-              push(offers, name, params);
-              params = /* @__PURE__ */ Object.create(null);
-            } else {
-              extensionName = name;
-            }
-            start = end = -1;
-          } else {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
-          }
-        } else if (paramName === void 0) {
-          if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
-          } else if (code === 32 || code === 9) {
-            if (end === -1 && start !== -1) end = i;
-          } else if (code === 59 || code === 44) {
-            if (start === -1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
-            }
-            if (end === -1) end = i;
-            push(params, header.slice(start, end), true);
-            if (code === 44) {
-              push(offers, extensionName, params);
-              params = /* @__PURE__ */ Object.create(null);
-              extensionName = void 0;
-            }
-            start = end = -1;
-          } else if (code === 61 && start !== -1 && end === -1) {
-            paramName = header.slice(start, i);
-            start = end = -1;
-          } else {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
-          }
-        } else {
-          if (isEscaping) {
-            if (tokenChars[code] !== 1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
-            }
-            if (start === -1) start = i;
-            else if (!mustUnescape) mustUnescape = true;
-            isEscaping = false;
-          } else if (inQuotes) {
-            if (tokenChars[code] === 1) {
-              if (start === -1) start = i;
-            } else if (code === 34 && start !== -1) {
-              inQuotes = false;
-              end = i;
-            } else if (code === 92) {
-              isEscaping = true;
-            } else {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
-            }
-          } else if (code === 34 && header.charCodeAt(i - 1) === 61) {
-            inQuotes = true;
-          } else if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
-          } else if (start !== -1 && (code === 32 || code === 9)) {
-            if (end === -1) end = i;
-          } else if (code === 59 || code === 44) {
-            if (start === -1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
-            }
-            if (end === -1) end = i;
-            let value2 = header.slice(start, end);
-            if (mustUnescape) {
-              value2 = value2.replace(/\\/g, "");
-              mustUnescape = false;
-            }
-            push(params, paramName, value2);
-            if (code === 44) {
-              push(offers, extensionName, params);
-              params = /* @__PURE__ */ Object.create(null);
-              extensionName = void 0;
-            }
-            paramName = void 0;
-            start = end = -1;
-          } else {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
-          }
-        }
-      }
-      if (start === -1 || inQuotes || code === 32 || code === 9) {
-        throw new SyntaxError("Unexpected end of input");
-      }
-      if (end === -1) end = i;
-      const token = header.slice(start, end);
-      if (extensionName === void 0) {
-        push(offers, token, params);
-      } else {
-        if (paramName === void 0) {
-          push(params, token, true);
-        } else if (mustUnescape) {
-          push(params, paramName, token.replace(/\\/g, ""));
-        } else {
-          push(params, paramName, token);
-        }
-        push(offers, extensionName, params);
-      }
-      return offers;
-    }
-    function format(extensions) {
-      return Object.keys(extensions).map((extension2) => {
-        let configurations = extensions[extension2];
-        if (!Array.isArray(configurations)) configurations = [configurations];
-        return configurations.map((params) => {
-          return [extension2].concat(
-            Object.keys(params).map((k) => {
-              let values2 = params[k];
-              if (!Array.isArray(values2)) values2 = [values2];
-              return values2.map((v) => v === true ? k : `${k}=${v}`).join("; ");
-            })
-          ).join("; ");
-        }).join(", ");
-      }).join(", ");
-    }
-    module2.exports = { format, parse };
-  }
-});
-
-// node_modules/ws/lib/websocket.js
-var require_websocket = __commonJS({
-  "node_modules/ws/lib/websocket.js"(exports2, module2) {
-    "use strict";
-    var EventEmitter2 = require("events");
-    var https = require("https");
-    var http = require("http");
-    var net2 = require("net");
-    var querystring = require("querystring");
-    var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash16 } = require("crypto");
-    var { Duplex, Readable: Readable2 } = require("stream");
-    var { URL: URL3 } = require("url");
-    var PerMessageDeflate2 = require_permessage_deflate();
-    var Receiver2 = require_receiver();
-    var Sender2 = require_sender();
-    var { isBlob } = require_validation();
-    var {
-      BINARY_TYPES,
-      CLOSE_TIMEOUT,
-      EMPTY_BUFFER,
-      GUID,
-      kForOnEventAttribute,
-      kListener,
-      kStatusCode,
-      kWebSocket,
-      NOOP
-    } = require_constants();
-    var {
-      EventTarget: { addEventListener, removeEventListener }
-    } = require_event_target();
-    var { format, parse } = require_extension();
-    var { toBuffer } = require_buffer_util();
-    var kAborted = /* @__PURE__ */ Symbol("kAborted");
-    var protocolVersions = [8, 13];
-    var readyStates = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
-    var subprotocolRegex = /^[!#$%&'*+\-.0-9A-Z^_`|a-z~]+$/;
-    var WebSocket2 = class _WebSocket extends EventEmitter2 {
-      /**
-       * Create a new `WebSocket`.
-       *
-       * @param {(String|URL)} address The URL to which to connect
-       * @param {(String|String[])} [protocols] The subprotocols
-       * @param {Object} [options] Connection options
-       */
-      constructor(address, protocols, options) {
-        super();
-        this._binaryType = BINARY_TYPES[0];
-        this._closeCode = 1006;
-        this._closeFrameReceived = false;
-        this._closeFrameSent = false;
-        this._closeMessage = EMPTY_BUFFER;
-        this._closeTimer = null;
-        this._errorEmitted = false;
-        this._extensions = {};
-        this._paused = false;
-        this._protocol = "";
-        this._readyState = _WebSocket.CONNECTING;
-        this._receiver = null;
-        this._sender = null;
-        this._socket = null;
-        if (address !== null) {
-          this._bufferedAmount = 0;
-          this._isServer = false;
-          this._redirects = 0;
-          if (protocols === void 0) {
-            if (!options || options.protocols === void 0) {
-              protocols = [];
-            } else if (Array.isArray(options.protocols)) {
-              protocols = options.protocols;
-            } else {
-              protocols = [options.protocols];
-            }
-          } else if (!Array.isArray(protocols)) {
-            if (typeof protocols === "object" && protocols !== null) {
-              options = protocols;
-              if (options.protocols === void 0) {
-                protocols = [];
-              } else if (Array.isArray(options.protocols)) {
-                protocols = options.protocols;
-              } else {
-                protocols = [options.protocols];
-              }
-            } else {
-              protocols = [protocols];
-            }
-          }
-          options = initAsClient(this, address, protocols, options);
-        } else {
-          this._isServer = true;
-        }
-        if (options.autoPong) {
-          this._autoPong = true;
-          this._autoPongComplete = () => autoPongComplete(this);
-          this._pendingAutoPongs = 0;
-          this._maxPendingAutoPongs = options.maxPendingAutoPongs | 0;
-        }
-        this._closeTimeout = options.closeTimeout;
-      }
-      /**
-       * For historical reasons, the custom "nodebuffer" type is used by the default
-       * instead of "blob".
-       *
-       * @type {String}
-       */
-      get binaryType() {
-        return this._binaryType;
-      }
-      set binaryType(type) {
-        if (!BINARY_TYPES.includes(type)) return;
-        this._binaryType = type;
-        if (this._receiver) this._receiver._binaryType = type;
-      }
-      /**
-       * @type {Number}
-       */
-      get bufferedAmount() {
-        if (!this._socket) return this._bufferedAmount;
-        return this._socket._writableState.length + this._sender._bufferedBytes;
-      }
-      /**
-       * @type {String}
-       */
-      get extensions() {
-        return Object.keys(this._extensions).join();
-      }
-      /**
-       * @type {Boolean}
-       */
-      get isPaused() {
-        return this._paused;
-      }
-      /**
-       * @type {Function}
-       */
-      /* istanbul ignore next */
-      get onclose() {
-        return null;
-      }
-      /**
-       * @type {Function}
-       */
-      /* istanbul ignore next */
-      get onerror() {
-        return null;
-      }
-      /**
-       * @type {Function}
-       */
-      /* istanbul ignore next */
-      get onopen() {
-        return null;
-      }
-      /**
-       * @type {Function}
-       */
-      /* istanbul ignore next */
-      get onmessage() {
-        return null;
-      }
-      /**
-       * @type {String}
-       */
-      get protocol() {
-        return this._protocol;
-      }
-      /**
-       * @type {Number}
-       */
-      get readyState() {
-        return this._readyState;
-      }
-      /**
-       * @type {String}
-       */
-      get url() {
-        return this._url;
-      }
-      /**
-       * Set up the socket and the internal resources.
-       *
-       * @param {Duplex} socket The network socket between the server and client
-       * @param {Buffer} head The first packet of the upgraded stream
-       * @param {Object} options Options object
-       * @param {Boolean} [options.allowSynchronousEvents=false] Specifies whether
-       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
-       *     multiple times in the same tick
-       * @param {Function} [options.generateMask] The function used to generate the
-       *     masking key
-       * @param {Number} [options.maxBufferedChunks=0] The maximum number of
-       *     buffered data chunks
-       * @param {Number} [options.maxFragments=0] The maximum number of message
-       *     fragments
-       * @param {Number} [options.maxPayload=0] The maximum allowed message size
-       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
-       *     not to skip UTF-8 validation for text and close messages
-       * @private
-       */
-      setSocket(socket, head2, options) {
-        const receiver = new Receiver2({
-          allowSynchronousEvents: options.allowSynchronousEvents,
-          binaryType: this.binaryType,
-          extensions: this._extensions,
-          isServer: this._isServer,
-          maxBufferedChunks: options.maxBufferedChunks,
-          maxFragments: options.maxFragments,
-          maxPayload: options.maxPayload,
-          skipUTF8Validation: options.skipUTF8Validation
-        });
-        const sender = new Sender2(socket, this._extensions, options.generateMask);
-        this._receiver = receiver;
-        this._sender = sender;
-        this._socket = socket;
-        receiver[kWebSocket] = this;
-        sender[kWebSocket] = this;
-        socket[kWebSocket] = this;
-        receiver.on("conclude", receiverOnConclude);
-        receiver.on("drain", receiverOnDrain);
-        receiver.on("error", receiverOnError);
-        receiver.on("message", receiverOnMessage);
-        receiver.on("ping", receiverOnPing);
-        receiver.on("pong", receiverOnPong);
-        sender.onerror = senderOnError;
-        if (socket.setTimeout) socket.setTimeout(0);
-        if (socket.setNoDelay) socket.setNoDelay();
-        if (head2.length > 0) socket.unshift(head2);
-        socket.on("close", socketOnClose);
-        socket.on("data", socketOnData);
-        socket.on("end", socketOnEnd);
-        socket.on("error", socketOnError);
-        this._readyState = _WebSocket.OPEN;
-        this.emit("open");
-      }
-      /**
-       * Emit the `'close'` event.
-       *
-       * @private
-       */
-      emitClose() {
-        if (!this._socket) {
-          this._readyState = _WebSocket.CLOSED;
-          this.emit("close", this._closeCode, this._closeMessage);
-          return;
-        }
-        if (this._extensions[PerMessageDeflate2.extensionName]) {
-          this._extensions[PerMessageDeflate2.extensionName].cleanup();
-        }
-        this._receiver.removeAllListeners();
-        this._readyState = _WebSocket.CLOSED;
-        this.emit("close", this._closeCode, this._closeMessage);
-      }
-      /**
-       * Start a closing handshake.
-       *
-       *          +----------+   +-----------+   +----------+
-       *     - - -|ws.close()|-->|close frame|-->|ws.close()|- - -
-       *    |     +----------+   +-----------+   +----------+     |
-       *          +----------+   +-----------+         |
-       * CLOSING  |ws.close()|<--|close frame|<--+-----+       CLOSING
-       *          +----------+   +-----------+   |
-       *    |           |                        |   +---+        |
-       *                +------------------------+-->|fin| - - - -
-       *    |         +---+                      |   +---+
-       *     - - - - -|fin|<---------------------+
-       *              +---+
-       *
-       * @param {Number} [code] Status code explaining why the connection is closing
-       * @param {(String|Buffer)} [data] The reason why the connection is
-       *     closing
-       * @public
-       */
-      close(code, data) {
-        if (this.readyState === _WebSocket.CLOSED) return;
-        if (this.readyState === _WebSocket.CONNECTING) {
-          const msg = "WebSocket was closed before the connection was established";
-          abortHandshake(this, this._req, msg);
-          return;
-        }
-        if (this.readyState === _WebSocket.CLOSING) {
-          if (this._closeFrameSent && (this._closeFrameReceived || this._receiver._writableState.errorEmitted)) {
-            this._socket.end();
-          }
-          return;
-        }
-        this._sender.close(code, data, !this._isServer, (err) => {
-          if (err) return;
-          this._closeFrameSent = true;
-          if (this._closeFrameReceived || this._receiver._writableState.errorEmitted) {
-            this._socket.end();
-          }
-        });
-        this._readyState = _WebSocket.CLOSING;
-        setCloseTimer(this);
-      }
-      /**
-       * Pause the socket.
-       *
-       * @public
-       */
-      pause() {
-        if (this.readyState === _WebSocket.CONNECTING || this.readyState === _WebSocket.CLOSED) {
-          return;
-        }
-        this._paused = true;
-        this._socket.pause();
-      }
-      /**
-       * Send a ping.
-       *
-       * @param {*} [data] The data to send
-       * @param {Boolean} [mask] Indicates whether or not to mask `data`
-       * @param {Function} [cb] Callback which is executed when the ping is sent
-       * @public
-       */
-      ping(data, mask, cb) {
-        if (this.readyState === _WebSocket.CONNECTING) {
-          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
-        }
-        if (typeof data === "function") {
-          cb = data;
-          data = mask = void 0;
-        } else if (typeof mask === "function") {
-          cb = mask;
-          mask = void 0;
-        }
-        if (typeof data === "number") data = data.toString();
-        if (this.readyState !== _WebSocket.OPEN) {
-          sendAfterClose(this, data, cb);
-          return;
-        }
-        if (mask === void 0) mask = !this._isServer;
-        this._sender.ping(data || EMPTY_BUFFER, mask, cb);
-      }
-      /**
-       * Send a pong.
-       *
-       * @param {*} [data] The data to send
-       * @param {Boolean} [mask] Indicates whether or not to mask `data`
-       * @param {Function} [cb] Callback which is executed when the pong is sent
-       * @public
-       */
-      pong(data, mask, cb) {
-        if (this.readyState === _WebSocket.CONNECTING) {
-          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
-        }
-        if (typeof data === "function") {
-          cb = data;
-          data = mask = void 0;
-        } else if (typeof mask === "function") {
-          cb = mask;
-          mask = void 0;
-        }
-        if (typeof data === "number") data = data.toString();
-        if (this.readyState !== _WebSocket.OPEN) {
-          sendAfterClose(this, data, cb);
-          return;
-        }
-        if (mask === void 0) mask = !this._isServer;
-        this._sender.pong(data || EMPTY_BUFFER, mask, cb);
-      }
-      /**
-       * Resume the socket.
-       *
-       * @public
-       */
-      resume() {
-        if (this.readyState === _WebSocket.CONNECTING || this.readyState === _WebSocket.CLOSED) {
-          return;
-        }
-        this._paused = false;
-        if (!this._receiver._writableState.needDrain) this._socket.resume();
-      }
-      /**
-       * Send a data message.
-       *
-       * @param {*} data The message to send
-       * @param {Object} [options] Options object
-       * @param {Boolean} [options.binary] Specifies whether `data` is binary or
-       *     text
-       * @param {Boolean} [options.compress] Specifies whether or not to compress
-       *     `data`
-       * @param {Boolean} [options.fin=true] Specifies whether the fragment is the
-       *     last one
-       * @param {Boolean} [options.mask] Specifies whether or not to mask `data`
-       * @param {Function} [cb] Callback which is executed when data is written out
-       * @public
-       */
-      send(data, options, cb) {
-        if (this.readyState === _WebSocket.CONNECTING) {
-          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
-        }
-        if (typeof options === "function") {
-          cb = options;
-          options = {};
-        }
-        if (typeof data === "number") data = data.toString();
-        if (this.readyState !== _WebSocket.OPEN) {
-          sendAfterClose(this, data, cb);
-          return;
-        }
-        const opts = {
-          binary: typeof data !== "string",
-          mask: !this._isServer,
-          compress: true,
-          fin: true,
-          ...options
-        };
-        if (!this._extensions[PerMessageDeflate2.extensionName]) {
-          opts.compress = false;
-        }
-        this._sender.send(data || EMPTY_BUFFER, opts, cb);
-      }
-      /**
-       * Forcibly close the connection.
-       *
-       * @public
-       */
-      terminate() {
-        if (this.readyState === _WebSocket.CLOSED) return;
-        if (this.readyState === _WebSocket.CONNECTING) {
-          const msg = "WebSocket was closed before the connection was established";
-          abortHandshake(this, this._req, msg);
-          return;
-        }
-        if (this._socket) {
-          this._readyState = _WebSocket.CLOSING;
-          this._socket.destroy();
-        }
-      }
-    };
-    Object.defineProperty(WebSocket2, "CONNECTING", {
-      enumerable: true,
-      value: readyStates.indexOf("CONNECTING")
-    });
-    Object.defineProperty(WebSocket2.prototype, "CONNECTING", {
-      enumerable: true,
-      value: readyStates.indexOf("CONNECTING")
-    });
-    Object.defineProperty(WebSocket2, "OPEN", {
-      enumerable: true,
-      value: readyStates.indexOf("OPEN")
-    });
-    Object.defineProperty(WebSocket2.prototype, "OPEN", {
-      enumerable: true,
-      value: readyStates.indexOf("OPEN")
-    });
-    Object.defineProperty(WebSocket2, "CLOSING", {
-      enumerable: true,
-      value: readyStates.indexOf("CLOSING")
-    });
-    Object.defineProperty(WebSocket2.prototype, "CLOSING", {
-      enumerable: true,
-      value: readyStates.indexOf("CLOSING")
-    });
-    Object.defineProperty(WebSocket2, "CLOSED", {
-      enumerable: true,
-      value: readyStates.indexOf("CLOSED")
-    });
-    Object.defineProperty(WebSocket2.prototype, "CLOSED", {
-      enumerable: true,
-      value: readyStates.indexOf("CLOSED")
-    });
-    [
-      "binaryType",
-      "bufferedAmount",
-      "extensions",
-      "isPaused",
-      "protocol",
-      "readyState",
-      "url"
-    ].forEach((property) => {
-      Object.defineProperty(WebSocket2.prototype, property, { enumerable: true });
-    });
-    ["open", "error", "close", "message"].forEach((method) => {
-      Object.defineProperty(WebSocket2.prototype, `on${method}`, {
-        enumerable: true,
-        get() {
-          for (const listener of this.listeners(method)) {
-            if (listener[kForOnEventAttribute]) return listener[kListener];
-          }
-          return null;
-        },
-        set(handler2) {
-          for (const listener of this.listeners(method)) {
-            if (listener[kForOnEventAttribute]) {
-              this.removeListener(method, listener);
-              break;
-            }
-          }
-          if (typeof handler2 !== "function") return;
-          this.addEventListener(method, handler2, {
-            [kForOnEventAttribute]: true
-          });
-        }
-      });
-    });
-    WebSocket2.prototype.addEventListener = addEventListener;
-    WebSocket2.prototype.removeEventListener = removeEventListener;
-    module2.exports = WebSocket2;
-    function initAsClient(websocket, address, protocols, options) {
-      const opts = {
-        allowSynchronousEvents: true,
-        autoPong: true,
-        closeTimeout: CLOSE_TIMEOUT,
-        protocolVersion: protocolVersions[1],
-        maxBufferedChunks: 256 * 1024,
-        maxFragments: 16 * 1024,
-        maxPayload: 100 * 1024 * 1024,
-        maxPendingAutoPongs: 60,
-        skipUTF8Validation: false,
-        perMessageDeflate: true,
-        followRedirects: false,
-        maxRedirects: 10,
-        ...options,
-        socketPath: void 0,
-        hostname: void 0,
-        protocol: void 0,
-        protocols: void 0,
-        timeout: void 0,
-        method: "GET",
-        host: void 0,
-        path: void 0,
-        port: void 0
-      };
-      if (!protocolVersions.includes(opts.protocolVersion)) {
-        throw new RangeError(
-          `Unsupported protocol version: ${opts.protocolVersion} (supported versions: ${protocolVersions.join(", ")})`
-        );
-      }
-      let parsedUrl;
-      if (address instanceof URL3) {
-        parsedUrl = address;
-      } else {
-        try {
-          parsedUrl = new URL3(address);
-        } catch {
-          throw new SyntaxError(`Invalid URL: ${address}`);
-        }
-      }
-      if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
-        parsedUrl = new URL3(parsedUrl);
-        parsedUrl.protocol = parsedUrl.protocol === "http:" ? "ws:" : "wss:";
-      }
-      websocket._url = parsedUrl.href;
-      const isSecure = parsedUrl.protocol === "wss:";
-      const isIpcUrl = parsedUrl.protocol === "ws+unix:";
-      let invalidUrlMessage;
-      if (parsedUrl.protocol !== "ws:" && !isSecure && !isIpcUrl) {
-        invalidUrlMessage = `The URL's protocol must be one of "ws:", "wss:", "http:", "https:", or "ws+unix:"`;
-      } else if (isIpcUrl && !parsedUrl.pathname) {
-        invalidUrlMessage = "The URL's pathname is empty";
-      } else if (parsedUrl.hash) {
-        invalidUrlMessage = "The URL contains a fragment identifier";
-      }
-      if (invalidUrlMessage) {
-        const err = new SyntaxError(invalidUrlMessage);
-        if (websocket._redirects === 0) {
-          throw err;
-        } else {
-          emitErrorAndClose(websocket, err);
-          return;
-        }
-      }
-      const defaultPort = isSecure ? 443 : 80;
-      const key2 = randomBytes6(16).toString("base64");
-      const request = isSecure ? https.request : http.request;
-      const protocolSet = /* @__PURE__ */ new Set();
-      let perMessageDeflate;
-      opts.createConnection = opts.createConnection || (isSecure ? tlsConnect : netConnect);
-      opts.defaultPort = opts.defaultPort || defaultPort;
-      opts.port = parsedUrl.port || defaultPort;
-      opts.host = parsedUrl.hostname.startsWith("[") ? parsedUrl.hostname.slice(1, -1) : parsedUrl.hostname;
-      opts.headers = {
-        ...opts.headers,
-        "Sec-WebSocket-Version": opts.protocolVersion,
-        "Sec-WebSocket-Key": key2,
-        Connection: "Upgrade",
-        Upgrade: "websocket"
-      };
-      opts.path = parsedUrl.pathname + parsedUrl.search;
-      opts.timeout = opts.handshakeTimeout;
-      if (opts.perMessageDeflate) {
-        perMessageDeflate = new PerMessageDeflate2({
-          ...opts.perMessageDeflate,
-          isServer: false,
-          maxPayload: opts.maxPayload
-        });
-        opts.headers["Sec-WebSocket-Extensions"] = format({
-          [PerMessageDeflate2.extensionName]: perMessageDeflate.offer()
-        });
-      }
-      if (protocols.length) {
-        for (const protocol of protocols) {
-          if (typeof protocol !== "string" || !subprotocolRegex.test(protocol) || protocolSet.has(protocol)) {
-            throw new SyntaxError(
-              "An invalid or duplicated subprotocol was specified"
-            );
-          }
-          protocolSet.add(protocol);
-        }
-        opts.headers["Sec-WebSocket-Protocol"] = protocols.join(",");
-      }
-      if (opts.origin) {
-        if (opts.protocolVersion < 13) {
-          opts.headers["Sec-WebSocket-Origin"] = opts.origin;
-        } else {
-          opts.headers.Origin = opts.origin;
-        }
-      }
-      if (parsedUrl.username || parsedUrl.password) {
-        const username = querystring.unescape(parsedUrl.username);
-        const password = querystring.unescape(parsedUrl.password);
-        opts.auth = `${username}:${password}`;
-      }
-      if (isIpcUrl) {
-        const i = opts.path.indexOf(":");
-        if (i === -1) {
-          opts.socketPath = opts.path;
-          opts.path = "";
-        } else {
-          opts.socketPath = opts.path.slice(0, i);
-          opts.path = opts.path.slice(i + 1);
-        }
-      }
-      let req;
-      if (opts.followRedirects) {
-        if (websocket._redirects === 0) {
-          websocket._originalIpc = isIpcUrl;
-          websocket._originalSecure = isSecure;
-          websocket._originalHostOrSocketPath = isIpcUrl ? opts.socketPath : parsedUrl.host;
-          const headers = options && options.headers;
-          options = { ...options, headers: {} };
-          if (headers) {
-            for (const [key3, value2] of Object.entries(headers)) {
-              options.headers[key3.toLowerCase()] = value2;
-            }
-          }
-        } else if (websocket.listenerCount("redirect") === 0) {
-          const isSameHost = isIpcUrl ? websocket._originalIpc ? opts.socketPath === websocket._originalHostOrSocketPath : false : websocket._originalIpc ? false : parsedUrl.host === websocket._originalHostOrSocketPath;
-          if (!isSameHost || websocket._originalSecure && !isSecure) {
-            delete opts.headers.authorization;
-            delete opts.headers.cookie;
-            if (!isSameHost) delete opts.headers.host;
-            opts.auth = void 0;
-          }
-        }
-        if (opts.auth && !options.headers.authorization) {
-          options.headers.authorization = "Basic " + Buffer.from(opts.auth).toString("base64");
-        }
-        req = websocket._req = request(opts);
-        if (websocket._redirects) {
-          websocket.emit("redirect", websocket.url, req);
-        }
-      } else {
-        req = websocket._req = request(opts);
-      }
-      if (opts.timeout) {
-        req.on("timeout", () => {
-          abortHandshake(websocket, req, "Opening handshake has timed out");
-        });
-      }
-      req.on("error", (err) => {
-        if (req === null || req[kAborted]) return;
-        req = websocket._req = null;
-        emitErrorAndClose(websocket, err);
-      });
-      req.on("response", (res) => {
-        const location = res.headers.location;
-        const statusCode = res.statusCode;
-        if (location && opts.followRedirects && statusCode >= 300 && statusCode < 400) {
-          if (++websocket._redirects > opts.maxRedirects) {
-            abortHandshake(websocket, req, "Maximum redirects exceeded");
-            return;
-          }
-          req.abort();
-          let addr;
-          try {
-            addr = new URL3(location, address);
-          } catch (e) {
-            const err = new SyntaxError(`Invalid URL: ${location}`);
-            emitErrorAndClose(websocket, err);
-            return;
-          }
-          initAsClient(websocket, addr, protocols, options);
-        } else if (!websocket.emit("unexpected-response", req, res)) {
-          abortHandshake(
-            websocket,
-            req,
-            `Unexpected server response: ${res.statusCode}`
-          );
-        }
-      });
-      req.on("upgrade", (res, socket, head2) => {
-        websocket.emit("upgrade", res);
-        if (websocket.readyState !== WebSocket2.CONNECTING) return;
-        req = websocket._req = null;
-        const upgrade = res.headers.upgrade;
-        if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
-          abortHandshake(websocket, socket, "Invalid Upgrade header");
-          return;
-        }
-        const digest2 = createHash16("sha1").update(key2 + GUID).digest("base64");
-        if (res.headers["sec-websocket-accept"] !== digest2) {
-          abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
-          return;
-        }
-        const serverProt = res.headers["sec-websocket-protocol"];
-        let protError;
-        if (serverProt !== void 0) {
-          if (!protocolSet.size) {
-            protError = "Server sent a subprotocol but none was requested";
-          } else if (!protocolSet.has(serverProt)) {
-            protError = "Server sent an invalid subprotocol";
-          }
-        } else if (protocolSet.size) {
-          protError = "Server sent no subprotocol";
-        }
-        if (protError) {
-          abortHandshake(websocket, socket, protError);
-          return;
-        }
-        if (serverProt) websocket._protocol = serverProt;
-        const secWebSocketExtensions = res.headers["sec-websocket-extensions"];
-        if (secWebSocketExtensions !== void 0) {
-          if (!perMessageDeflate) {
-            const message = "Server sent a Sec-WebSocket-Extensions header but no extension was requested";
-            abortHandshake(websocket, socket, message);
-            return;
-          }
-          let extensions;
-          try {
-            extensions = parse(secWebSocketExtensions);
-          } catch (err) {
-            const message = "Invalid Sec-WebSocket-Extensions header";
-            abortHandshake(websocket, socket, message);
-            return;
-          }
-          const extensionNames = Object.keys(extensions);
-          if (extensionNames.length !== 1 || extensionNames[0] !== PerMessageDeflate2.extensionName) {
-            const message = "Server indicated an extension that was not requested";
-            abortHandshake(websocket, socket, message);
-            return;
-          }
-          try {
-            perMessageDeflate.accept(extensions[PerMessageDeflate2.extensionName]);
-          } catch (err) {
-            const message = "Invalid Sec-WebSocket-Extensions header";
-            abortHandshake(websocket, socket, message);
-            return;
-          }
-          websocket._extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
-        }
-        websocket.setSocket(socket, head2, {
-          allowSynchronousEvents: opts.allowSynchronousEvents,
-          generateMask: opts.generateMask,
-          maxBufferedChunks: opts.maxBufferedChunks,
-          maxFragments: opts.maxFragments,
-          maxPayload: opts.maxPayload,
-          skipUTF8Validation: opts.skipUTF8Validation
-        });
-      });
-      if (opts.finishRequest) {
-        opts.finishRequest(req, websocket);
-      } else {
-        req.end();
-      }
-      return opts;
-    }
-    function emitErrorAndClose(websocket, err) {
-      websocket._readyState = WebSocket2.CLOSING;
-      websocket._errorEmitted = true;
-      websocket.emit("error", err);
-      websocket.emitClose();
-    }
-    function netConnect(options) {
-      options.path = options.socketPath;
-      return net2.connect(options);
-    }
-    function tlsConnect(options) {
-      options.path = void 0;
-      if (!options.servername && options.servername !== "") {
-        options.servername = net2.isIP(options.host) ? "" : options.host;
-      }
-      return tls.connect(options);
-    }
-    function abortHandshake(websocket, stream, message) {
-      websocket._readyState = WebSocket2.CLOSING;
-      const err = new Error(message);
-      Error.captureStackTrace(err, abortHandshake);
-      if (stream.setHeader) {
-        stream[kAborted] = true;
-        stream.abort();
-        if (stream.socket && !stream.socket.destroyed) {
-          stream.socket.destroy();
-        }
-        process.nextTick(emitErrorAndClose, websocket, err);
-      } else {
-        stream.destroy(err);
-        stream.once("error", websocket.emit.bind(websocket, "error"));
-        stream.once("close", websocket.emitClose.bind(websocket));
-      }
-    }
-    function sendAfterClose(websocket, data, cb) {
-      if (data) {
-        const length = isBlob(data) ? data.size : toBuffer(data).length;
-        if (websocket._socket) websocket._sender._bufferedBytes += length;
-        else websocket._bufferedAmount += length;
-      }
-      if (cb) {
-        const err = new Error(
-          `WebSocket is not open: readyState ${websocket.readyState} (${readyStates[websocket.readyState]})`
-        );
-        process.nextTick(cb, err);
-      }
-    }
-    function receiverOnConclude(code, reason) {
-      const websocket = this[kWebSocket];
-      websocket._closeFrameReceived = true;
-      websocket._closeCode = code;
-      if (reason.length === 0) {
-        websocket._closeMessage = EMPTY_BUFFER;
-      } else {
-        websocket._closeMessage = Buffer.allocUnsafeSlow(reason.length);
-        websocket._closeMessage.set(reason);
-      }
-      if (websocket._socket[kWebSocket] === void 0) return;
-      websocket._socket.removeListener("data", socketOnData);
-      process.nextTick(resume, websocket._socket);
-      if (code === 1005) websocket.close();
-      else websocket.close(code, reason);
-    }
-    function receiverOnDrain() {
-      const websocket = this[kWebSocket];
-      if (!websocket.isPaused) websocket._socket.resume();
-    }
-    function receiverOnError(err) {
-      const websocket = this[kWebSocket];
-      if (websocket._socket[kWebSocket] !== void 0) {
-        websocket._socket.removeListener("data", socketOnData);
-        process.nextTick(resume, websocket._socket);
-        websocket.close(err[kStatusCode]);
-      }
-      if (!websocket._errorEmitted) {
-        websocket._errorEmitted = true;
-        websocket.emit("error", err);
-      }
-    }
-    function receiverOnFinish() {
-      this[kWebSocket].emitClose();
-    }
-    function receiverOnMessage(data, isBinary) {
-      this[kWebSocket].emit("message", data, isBinary);
-    }
-    function receiverOnPing(data) {
-      const websocket = this[kWebSocket];
-      if (websocket._autoPong && websocket.readyState === WebSocket2.OPEN) {
-        if (websocket._maxPendingAutoPongs > 0 && websocket._pendingAutoPongs >= websocket._maxPendingAutoPongs) {
-          websocket.terminate();
-        } else {
-          websocket._pendingAutoPongs++;
-          websocket.pong(data, !this._isServer, websocket._autoPongComplete);
-        }
-      }
-      websocket.emit("ping", data);
-    }
-    function autoPongComplete(websocket) {
-      websocket._pendingAutoPongs--;
-    }
-    function receiverOnPong(data) {
-      this[kWebSocket].emit("pong", data);
-    }
-    function resume(stream) {
-      stream.resume();
-    }
-    function senderOnError(err) {
-      const websocket = this[kWebSocket];
-      if (websocket.readyState === WebSocket2.CLOSED) return;
-      if (websocket.readyState === WebSocket2.OPEN) {
-        websocket._readyState = WebSocket2.CLOSING;
-        setCloseTimer(websocket);
-      }
-      this._socket.end();
-      if (!websocket._errorEmitted) {
-        websocket._errorEmitted = true;
-        websocket.emit("error", err);
-      }
-    }
-    function setCloseTimer(websocket) {
-      websocket._closeTimer = setTimeout(
-        websocket._socket.destroy.bind(websocket._socket),
-        websocket._closeTimeout
-      );
-    }
-    function socketOnClose() {
-      const websocket = this[kWebSocket];
-      this.removeListener("close", socketOnClose);
-      this.removeListener("data", socketOnData);
-      this.removeListener("end", socketOnEnd);
-      websocket._readyState = WebSocket2.CLOSING;
-      if (!this._readableState.endEmitted && !websocket._closeFrameReceived && !websocket._receiver._writableState.errorEmitted && this._readableState.length !== 0) {
-        const chunk = this.read(this._readableState.length);
-        websocket._receiver.write(chunk);
-      }
-      websocket._receiver.end();
-      this[kWebSocket] = void 0;
-      clearTimeout(websocket._closeTimer);
-      if (websocket._receiver._writableState.finished || websocket._receiver._writableState.errorEmitted) {
-        websocket.emitClose();
-      } else {
-        websocket._receiver.on("error", receiverOnFinish);
-        websocket._receiver.on("finish", receiverOnFinish);
-      }
-    }
-    function socketOnData(chunk) {
-      if (!this[kWebSocket]._receiver.write(chunk)) {
-        this.pause();
-      }
-    }
-    function socketOnEnd() {
-      const websocket = this[kWebSocket];
-      websocket._readyState = WebSocket2.CLOSING;
-      websocket._receiver.end();
-      this.end();
-    }
-    function socketOnError() {
-      const websocket = this[kWebSocket];
-      this.removeListener("error", socketOnError);
-      this.on("error", NOOP);
-      if (websocket) {
-        websocket._readyState = WebSocket2.CLOSING;
-        this.destroy();
-      }
-    }
-  }
-});
-
-// node_modules/ws/lib/stream.js
-var require_stream = __commonJS({
-  "node_modules/ws/lib/stream.js"(exports2, module2) {
-    "use strict";
-    var WebSocket2 = require_websocket();
-    var { Duplex } = require("stream");
-    function emitClose(stream) {
-      stream.emit("close");
-    }
-    function duplexOnEnd() {
-      if (!this.destroyed && this._writableState.finished) {
-        this.destroy();
-      }
-    }
-    function duplexOnError(err) {
-      this.removeListener("error", duplexOnError);
-      this.destroy();
-      if (this.listenerCount("error") === 0) {
-        this.emit("error", err);
-      }
-    }
-    function createWebSocketStream2(ws, options) {
-      let terminateOnDestroy = true;
-      const duplex = new Duplex({
-        ...options,
-        autoDestroy: false,
-        emitClose: false,
-        objectMode: false,
-        writableObjectMode: false
-      });
-      ws.on("message", function message(msg, isBinary) {
-        const data = !isBinary && duplex._readableState.objectMode ? msg.toString() : msg;
-        if (!duplex.push(data)) ws.pause();
-      });
-      ws.once("error", function error(err) {
-        if (duplex.destroyed) return;
-        terminateOnDestroy = false;
-        duplex.destroy(err);
-      });
-      ws.once("close", function close() {
-        if (duplex.destroyed) return;
-        duplex.push(null);
-      });
-      duplex._destroy = function(err, callback) {
-        if (ws.readyState === ws.CLOSED) {
-          callback(err);
-          process.nextTick(emitClose, duplex);
-          return;
-        }
-        let called = false;
-        ws.once("error", function error(err2) {
-          called = true;
-          callback(err2);
-        });
-        ws.once("close", function close() {
-          if (!called) callback(err);
-          process.nextTick(emitClose, duplex);
-        });
-        if (terminateOnDestroy) ws.terminate();
-      };
-      duplex._final = function(callback) {
-        if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open() {
-            duplex._final(callback);
-          });
-          return;
-        }
-        if (ws._socket === null) return;
-        if (ws._socket._writableState.finished) {
-          callback();
-          if (duplex._readableState.endEmitted) duplex.destroy();
-        } else {
-          ws._socket.once("finish", function finish() {
-            callback();
-          });
-          ws.close();
-        }
-      };
-      duplex._read = function() {
-        if (ws.isPaused) ws.resume();
-      };
-      duplex._write = function(chunk, encoding, callback) {
-        if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open() {
-            duplex._write(chunk, encoding, callback);
-          });
-          return;
-        }
-        ws.send(chunk, callback);
-      };
-      duplex.on("end", duplexOnEnd);
-      duplex.on("error", duplexOnError);
-      return duplex;
-    }
-    module2.exports = createWebSocketStream2;
-  }
-});
-
-// node_modules/ws/lib/subprotocol.js
-var require_subprotocol = __commonJS({
-  "node_modules/ws/lib/subprotocol.js"(exports2, module2) {
-    "use strict";
-    var { tokenChars } = require_validation();
-    function parse(header) {
-      const protocols = /* @__PURE__ */ new Set();
-      let start = -1;
-      let end = -1;
-      let i = 0;
-      for (i; i < header.length; i++) {
-        const code = header.charCodeAt(i);
-        if (end === -1 && tokenChars[code] === 1) {
-          if (start === -1) start = i;
-        } else if (i !== 0 && (code === 32 || code === 9)) {
-          if (end === -1 && start !== -1) end = i;
-        } else if (code === 44) {
-          if (start === -1) {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
-          }
-          if (end === -1) end = i;
-          const protocol2 = header.slice(start, end);
-          if (protocols.has(protocol2)) {
-            throw new SyntaxError(`The "${protocol2}" subprotocol is duplicated`);
-          }
-          protocols.add(protocol2);
-          start = end = -1;
-        } else {
-          throw new SyntaxError(`Unexpected character at index ${i}`);
-        }
-      }
-      if (start === -1 || end !== -1) {
-        throw new SyntaxError("Unexpected end of input");
-      }
-      const protocol = header.slice(start, i);
-      if (protocols.has(protocol)) {
-        throw new SyntaxError(`The "${protocol}" subprotocol is duplicated`);
-      }
-      protocols.add(protocol);
-      return protocols;
-    }
-    module2.exports = { parse };
-  }
-});
-
-// node_modules/ws/lib/websocket-server.js
-var require_websocket_server = __commonJS({
-  "node_modules/ws/lib/websocket-server.js"(exports2, module2) {
-    "use strict";
-    var EventEmitter2 = require("events");
-    var http = require("http");
-    var { Duplex } = require("stream");
-    var { createHash: createHash16 } = require("crypto");
-    var extension2 = require_extension();
-    var PerMessageDeflate2 = require_permessage_deflate();
-    var subprotocol2 = require_subprotocol();
-    var WebSocket2 = require_websocket();
-    var { CLOSE_TIMEOUT, GUID, kWebSocket } = require_constants();
-    var keyRegex = /^[+/0-9A-Za-z]{22}==$/;
-    var RUNNING = 0;
-    var CLOSING = 1;
-    var CLOSED = 2;
-    var WebSocketServer2 = class extends EventEmitter2 {
-      /**
-       * Create a `WebSocketServer` instance.
-       *
-       * @param {Object} options Configuration options
-       * @param {Boolean} [options.allowSynchronousEvents=true] Specifies whether
-       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
-       *     multiple times in the same tick
-       * @param {Boolean} [options.autoPong=true] Specifies whether or not to
-       *     automatically send a pong in response to a ping
-       * @param {Number} [options.backlog=511] The maximum length of the queue of
-       *     pending connections
-       * @param {Boolean} [options.clientTracking=true] Specifies whether or not to
-       *     track clients
-       * @param {Number} [options.closeTimeout=30000] Duration in milliseconds to
-       *     wait for the closing handshake to finish after `websocket.close()` is
-       *     called
-       * @param {Function} [options.handleProtocols] A hook to handle protocols
-       * @param {String} [options.host] The hostname where to bind the server
-       * @param {Number} [options.maxBufferedChunks=262144] The maximum number of
-       *     buffered data chunks
-       * @param {Number} [options.maxFragments=16384] The maximum number of message
-       *     fragments
-       * @param {Number} [options.maxPayload=104857600] The maximum allowed message
-       *     size
-       * @param {Number} [options.maxPendingAutoPongs=60] The maximum number of
-       *     pending automatic pongs
-       * @param {Boolean} [options.noServer=false] Enable no server mode
-       * @param {String} [options.path] Accept only connections matching this path
-       * @param {(Boolean|Object)} [options.perMessageDeflate=false] Enable/disable
-       *     permessage-deflate
-       * @param {Number} [options.port] The port where to bind the server
-       * @param {(http.Server|https.Server)} [options.server] A pre-created HTTP/S
-       *     server to use
-       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
-       *     not to skip UTF-8 validation for text and close messages
-       * @param {Function} [options.verifyClient] A hook to reject connections
-       * @param {Function} [options.WebSocket=WebSocket] Specifies the `WebSocket`
-       *     class to use. It must be the `WebSocket` class or class that extends it
-       * @param {Function} [callback] A listener for the `listening` event
-       */
-      constructor(options, callback) {
-        super();
-        options = {
-          allowSynchronousEvents: true,
-          autoPong: true,
-          maxBufferedChunks: 256 * 1024,
-          maxFragments: 16 * 1024,
-          maxPayload: 100 * 1024 * 1024,
-          maxPendingAutoPongs: 60,
-          skipUTF8Validation: false,
-          perMessageDeflate: false,
-          handleProtocols: null,
-          clientTracking: true,
-          closeTimeout: CLOSE_TIMEOUT,
-          verifyClient: null,
-          noServer: false,
-          backlog: null,
-          // use default (511 as implemented in net.js)
-          server: null,
-          host: null,
-          path: null,
-          port: null,
-          WebSocket: WebSocket2,
-          ...options
-        };
-        if (options.port == null && !options.server && !options.noServer || options.port != null && (options.server || options.noServer) || options.server && options.noServer) {
-          throw new TypeError(
-            'One and only one of the "port", "server", or "noServer" options must be specified'
-          );
-        }
-        if (options.port != null) {
-          this._server = http.createServer((req, res) => {
-            const body = http.STATUS_CODES[426];
-            res.writeHead(426, {
-              "Content-Length": body.length,
-              "Content-Type": "text/plain"
-            });
-            res.end(body);
-          });
-          this._server.listen(
-            options.port,
-            options.host,
-            options.backlog,
-            callback
-          );
-        } else if (options.server) {
-          this._server = options.server;
-        }
-        if (this._server) {
-          const emitConnection = this.emit.bind(this, "connection");
-          this._removeListeners = addListeners(this._server, {
-            listening: this.emit.bind(this, "listening"),
-            error: this.emit.bind(this, "error"),
-            upgrade: (req, socket, head2) => {
-              this.handleUpgrade(req, socket, head2, emitConnection);
-            }
-          });
-        }
-        if (options.perMessageDeflate === true) options.perMessageDeflate = {};
-        if (options.clientTracking) {
-          this.clients = /* @__PURE__ */ new Set();
-          this._shouldEmitClose = false;
-        }
-        this.options = options;
-        this._state = RUNNING;
-      }
-      /**
-       * Returns the bound address, the address family name, and port of the server
-       * as reported by the operating system if listening on an IP socket.
-       * If the server is listening on a pipe or UNIX domain socket, the name is
-       * returned as a string.
-       *
-       * @return {(Object|String|null)} The address of the server
-       * @public
-       */
-      address() {
-        if (this.options.noServer) {
-          throw new Error('The server is operating in "noServer" mode');
-        }
-        if (!this._server) return null;
-        return this._server.address();
-      }
-      /**
-       * Stop the server from accepting new connections and emit the `'close'` event
-       * when all existing connections are closed.
-       *
-       * @param {Function} [cb] A one-time listener for the `'close'` event
-       * @public
-       */
-      close(cb) {
-        if (this._state === CLOSED) {
-          if (cb) {
-            this.once("close", () => {
-              cb(new Error("The server is not running"));
-            });
-          }
-          process.nextTick(emitClose, this);
-          return;
-        }
-        if (cb) this.once("close", cb);
-        if (this._state === CLOSING) return;
-        this._state = CLOSING;
-        if (this.options.noServer || this.options.server) {
-          if (this._server) {
-            this._removeListeners();
-            this._removeListeners = this._server = null;
-          }
-          if (this.clients) {
-            if (!this.clients.size) {
-              process.nextTick(emitClose, this);
-            } else {
-              this._shouldEmitClose = true;
-            }
-          } else {
-            process.nextTick(emitClose, this);
-          }
-        } else {
-          const server = this._server;
-          this._removeListeners();
-          this._removeListeners = this._server = null;
-          server.close(() => {
-            emitClose(this);
-          });
-        }
-      }
-      /**
-       * See if a given request should be handled by this server instance.
-       *
-       * @param {http.IncomingMessage} req Request object to inspect
-       * @return {Boolean} `true` if the request is valid, else `false`
-       * @public
-       */
-      shouldHandle(req) {
-        if (this.options.path) {
-          const index = req.url.indexOf("?");
-          const pathname = index !== -1 ? req.url.slice(0, index) : req.url;
-          if (pathname !== this.options.path) return false;
-        }
-        return true;
-      }
-      /**
-       * Handle a HTTP Upgrade request.
-       *
-       * @param {http.IncomingMessage} req The request object
-       * @param {Duplex} socket The network socket between the server and client
-       * @param {Buffer} head The first packet of the upgraded stream
-       * @param {Function} cb Callback
-       * @public
-       */
-      handleUpgrade(req, socket, head2, cb) {
-        socket.on("error", socketOnError);
-        const key2 = req.headers["sec-websocket-key"];
-        const upgrade = req.headers.upgrade;
-        const version2 = +req.headers["sec-websocket-version"];
-        if (req.method !== "GET") {
-          const message = "Invalid HTTP method";
-          abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
-          return;
-        }
-        if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
-          const message = "Invalid Upgrade header";
-          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
-          return;
-        }
-        if (key2 === void 0 || !keyRegex.test(key2)) {
-          const message = "Missing or invalid Sec-WebSocket-Key header";
-          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
-          return;
-        }
-        if (version2 !== 13 && version2 !== 8) {
-          const message = "Missing or invalid Sec-WebSocket-Version header";
-          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
-            "Sec-WebSocket-Version": "13, 8"
-          });
-          return;
-        }
-        if (!this.shouldHandle(req)) {
-          abortHandshake(socket, 400);
-          return;
-        }
-        const secWebSocketProtocol = req.headers["sec-websocket-protocol"];
-        let protocols = /* @__PURE__ */ new Set();
-        if (secWebSocketProtocol !== void 0) {
-          try {
-            protocols = subprotocol2.parse(secWebSocketProtocol);
-          } catch (err) {
-            const message = "Invalid Sec-WebSocket-Protocol header";
-            abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
-            return;
-          }
-        }
-        const secWebSocketExtensions = req.headers["sec-websocket-extensions"];
-        const extensions = {};
-        if (this.options.perMessageDeflate && secWebSocketExtensions !== void 0) {
-          const perMessageDeflate = new PerMessageDeflate2({
-            ...this.options.perMessageDeflate,
-            isServer: true,
-            maxPayload: this.options.maxPayload
-          });
-          try {
-            const offers = extension2.parse(secWebSocketExtensions);
-            if (offers[PerMessageDeflate2.extensionName]) {
-              perMessageDeflate.accept(offers[PerMessageDeflate2.extensionName]);
-              extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
-            }
-          } catch (err) {
-            const message = "Invalid or unacceptable Sec-WebSocket-Extensions header";
-            abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
-            return;
-          }
-        }
-        if (this.options.verifyClient) {
-          const info = {
-            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
-            secure: !!(req.socket.authorized || req.socket.encrypted),
-            req
-          };
-          if (this.options.verifyClient.length === 2) {
-            this.options.verifyClient(info, (verified, code, message, headers) => {
-              if (!verified) {
-                return abortHandshake(socket, code || 401, message, headers);
-              }
-              this.completeUpgrade(
-                extensions,
-                key2,
-                protocols,
-                req,
-                socket,
-                head2,
-                cb
-              );
-            });
-            return;
-          }
-          if (!this.options.verifyClient(info)) return abortHandshake(socket, 401);
-        }
-        this.completeUpgrade(extensions, key2, protocols, req, socket, head2, cb);
-      }
-      /**
-       * Upgrade the connection to WebSocket.
-       *
-       * @param {Object} extensions The accepted extensions
-       * @param {String} key The value of the `Sec-WebSocket-Key` header
-       * @param {Set} protocols The subprotocols
-       * @param {http.IncomingMessage} req The request object
-       * @param {Duplex} socket The network socket between the server and client
-       * @param {Buffer} head The first packet of the upgraded stream
-       * @param {Function} cb Callback
-       * @throws {Error} If called more than once with the same socket
-       * @private
-       */
-      completeUpgrade(extensions, key2, protocols, req, socket, head2, cb) {
-        if (!socket.readable || !socket.writable) return socket.destroy();
-        if (socket[kWebSocket]) {
-          throw new Error(
-            "server.handleUpgrade() was called more than once with the same socket, possibly due to a misconfiguration"
-          );
-        }
-        if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest2 = createHash16("sha1").update(key2 + GUID).digest("base64");
-        const headers = [
-          "HTTP/1.1 101 Switching Protocols",
-          "Upgrade: websocket",
-          "Connection: Upgrade",
-          `Sec-WebSocket-Accept: ${digest2}`
-        ];
-        const ws = new this.options.WebSocket(null, void 0, this.options);
-        if (protocols.size) {
-          const protocol = this.options.handleProtocols ? this.options.handleProtocols(protocols, req) : protocols.values().next().value;
-          if (protocol) {
-            headers.push(`Sec-WebSocket-Protocol: ${protocol}`);
-            ws._protocol = protocol;
-          }
-        }
-        if (extensions[PerMessageDeflate2.extensionName]) {
-          const params = extensions[PerMessageDeflate2.extensionName].params;
-          const value2 = extension2.format({
-            [PerMessageDeflate2.extensionName]: [params]
-          });
-          headers.push(`Sec-WebSocket-Extensions: ${value2}`);
-          ws._extensions = extensions;
-        }
-        this.emit("headers", headers, req);
-        socket.write(headers.concat("\r\n").join("\r\n"));
-        socket.removeListener("error", socketOnError);
-        ws.setSocket(socket, head2, {
-          allowSynchronousEvents: this.options.allowSynchronousEvents,
-          maxBufferedChunks: this.options.maxBufferedChunks,
-          maxFragments: this.options.maxFragments,
-          maxPayload: this.options.maxPayload,
-          skipUTF8Validation: this.options.skipUTF8Validation
-        });
-        if (this.clients) {
-          this.clients.add(ws);
-          ws.on("close", () => {
-            this.clients.delete(ws);
-            if (this._shouldEmitClose && !this.clients.size) {
-              process.nextTick(emitClose, this);
-            }
-          });
-        }
-        cb(ws, req);
-      }
-    };
-    module2.exports = WebSocketServer2;
-    function addListeners(server, map) {
-      for (const event of Object.keys(map)) server.on(event, map[event]);
-      return function removeListeners() {
-        for (const event of Object.keys(map)) {
-          server.removeListener(event, map[event]);
-        }
-      };
-    }
-    function emitClose(server) {
-      server._state = CLOSED;
-      server.emit("close");
-    }
-    function socketOnError() {
-      this.destroy();
-    }
-    function abortHandshake(socket, code, message, headers) {
-      message = message || http.STATUS_CODES[code];
-      headers = {
-        Connection: "close",
-        "Content-Type": "text/html",
-        "Content-Length": Buffer.byteLength(message),
-        ...headers
-      };
-      socket.once("finish", socket.destroy);
-      socket.end(
-        `HTTP/1.1 ${code} ${http.STATUS_CODES[code]}\r
-` + Object.keys(headers).map((h) => `${h}: ${headers[h]}`).join("\r\n") + "\r\n\r\n" + message
-      );
-    }
-    function abortHandshakeOrEmitwsClientError(server, req, socket, code, message, headers) {
-      if (server.listenerCount("wsClientError")) {
-        const err = new Error(message);
-        Error.captureStackTrace(err, abortHandshakeOrEmitwsClientError);
-        server.emit("wsClientError", err, socket, req);
-      } else {
-        abortHandshake(socket, code, message, headers);
-      }
-    }
-  }
-});
-
 // ../packages/contracts/shell-limits.ts
 function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
@@ -14237,6 +10388,128 @@ var init_shell = __esm({
   }
 });
 
+// src/session-activation.ts
+function setSessionActivateHandler(fn) {
+  handler = fn;
+  return { dispose: () => {
+    if (handler === fn) handler = null;
+  } };
+}
+function activateSessionForTab(tabId) {
+  if (!handler) return false;
+  handler(tabId);
+  return true;
+}
+var handler;
+var init_session_activation = __esm({
+  "src/session-activation.ts"() {
+    "use strict";
+    handler = null;
+  }
+});
+
+// src/main/notifications/owned-notices.ts
+function configureOwnedNotices(host) {
+  ownedHost = host;
+}
+function getOwnedNoticeHost() {
+  return ownedHost;
+}
+function tabNoticeOwner(tabId) {
+  return `tab/${segment(tabId)}`;
+}
+function tabConditionOwner(tabId, ...kind) {
+  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
+}
+function closeOwnedNotices(owner2) {
+  ownedHost?.close(owner2);
+}
+var ownedHost, segment;
+var init_owned_notices = __esm({
+  "src/main/notifications/owned-notices.ts"() {
+    "use strict";
+    ownedHost = null;
+    segment = (value2) => encodeURIComponent(value2) || "_";
+  }
+});
+
+// src/main/notifications/toast-window.ts
+function setToastRouteHandler(handler2) {
+  routeHandler = handler2;
+}
+function configureTransientNotice(fn) {
+  transientNotice = fn;
+}
+function showPlain(severity, text4, ...items) {
+  if (severity === "error") return humanWindow.showErrorMessage(text4, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text4, ...items);
+  return humanWindow.showInformationMessage(text4, ...items);
+}
+function showTimedNotice(severity, text4, durationMs) {
+  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
+    void transientNotice(text4, { severity, durationMs });
+    return;
+  }
+  void showPlain(severity, text4);
+}
+function showOwnedNotice(owner2, severity, text4, items = [], durationMs) {
+  const host = getOwnedNoticeHost();
+  if (!host) return Promise.resolve(showPlain(severity, text4, ...items));
+  const waits = items.length > 0 && !durationMs;
+  const notify = waits ? invokeHumanWait() : null;
+  notify?.(true);
+  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
+  return host.show(text4, options, ...items).finally(() => notify?.(false));
+}
+function toastOwner(opts) {
+  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
+}
+function spawnToast(opts, forceOpts) {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  const text4 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const owner2 = toastOwner(opts);
+  let shown;
+  if (opts.kind === "question") {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text4, ["Open"]) : humanWindow.showInformationMessage(text4, "Open");
+  } else {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text4, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text4, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text4, "Open");
+  }
+  liveToasts.set(owner2, opts);
+  const settled = () => {
+    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
+  };
+  void Promise.resolve(shown).then((picked) => {
+    settled();
+    if (picked !== "Open") return;
+    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
+    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
+  }, settled);
+  return true;
+}
+function closeToastsMatching(predicate) {
+  for (const [owner2, opts] of [...liveToasts]) {
+    if (!predicate(opts)) continue;
+    liveToasts.delete(owner2);
+    closeOwnedNotices(owner2);
+  }
+}
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
+var init_toast_window = __esm({
+  "src/main/notifications/toast-window.ts"() {
+    "use strict";
+    init_human_interaction();
+    init_human_window();
+    init_session_activation();
+    init_owned_notices();
+    init_owned_notices();
+    routeHandler = null;
+    notificationsEnabled = () => true;
+    transientNotice = null;
+    FINISHED_TOAST_MS = 8e3;
+    liveToasts = /* @__PURE__ */ new Map();
+  }
+});
+
 // ../packages/contracts/component-limits.ts
 function isPublishableResource(relative) {
   const segments = relative.split("/").filter(Boolean);
@@ -15294,16 +11567,16 @@ async function cachedRead(filePath, stat2, source) {
     cache.set(filePath, cached3);
     return cached3;
   }
-  const active2 = pending2.get(filePath);
+  const active2 = pending3.get(filePath);
   if (active2 && active2.rendered === rendered && sameRevision(active2.stat, stat2)) return active2.read;
   const read3 = loadText(filePath, stat2, source);
-  pending2.set(filePath, { stat: stat2, rendered, read: read3 });
+  pending3.set(filePath, { stat: stat2, rendered, read: read3 });
   try {
     const entry = await read3;
-    if (pending2.get(filePath)?.read === read3) remember(filePath, entry);
+    if (pending3.get(filePath)?.read === read3) remember(filePath, entry);
     return entry;
   } finally {
-    if (pending2.get(filePath)?.read === read3) pending2.delete(filePath);
+    if (pending3.get(filePath)?.read === read3) pending3.delete(filePath);
   }
 }
 async function loadText(filePath, stat2, source) {
@@ -15351,7 +11624,7 @@ function rememberRange(filePath, file, range) {
 function invalidateFileCache(filePath) {
   if (tail?.path === filePath) tail = void 0;
   streamPages.delete(filePath);
-  pending2.delete(filePath);
+  pending3.delete(filePath);
   dropCached(filePath);
 }
 function dropCached(filePath) {
@@ -15359,7 +11632,7 @@ function dropCached(filePath) {
   if (e) cacheBytes -= e.bytes;
   cache.delete(filePath);
 }
-var import_promises5, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending2, cache, cacheBytes;
+var import_promises5, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending3, cache, cacheBytes;
 var init_file_read_cache = __esm({
   "src/main/utils/file-read-cache.ts"() {
     "use strict";
@@ -15373,7 +11646,7 @@ var init_file_read_cache = __esm({
     MAX_CACHEABLE_FILE_BYTES = 2 * 1024 * 1024;
     MAX_DECODED_BYTES = 2 * MAX_CACHEABLE_FILE_BYTES;
     streamPages = /* @__PURE__ */ new Map();
-    pending2 = /* @__PURE__ */ new Map();
+    pending3 = /* @__PURE__ */ new Map();
     cache = /* @__PURE__ */ new Map();
     cacheBytes = 0;
   }
@@ -16873,8 +13146,8 @@ function webSpecifierMatches(specifier, url) {
   if (rule.startsWith("domain:")) {
     const wanted = rule.slice("domain:".length).toLowerCase();
     try {
-      const host2 = new URL(url).hostname.toLowerCase();
-      return host2 === wanted || host2.endsWith(`.${wanted}`);
+      const host = new URL(url).hostname.toLowerCase();
+      return host === wanted || host.endsWith(`.${wanted}`);
     } catch {
       return false;
     }
@@ -19693,7 +15966,7 @@ var require_expand = __commonJS({
 });
 
 // node_modules/braces/lib/constants.js
-var require_constants2 = __commonJS({
+var require_constants = __commonJS({
   "node_modules/braces/lib/constants.js"(exports2, module2) {
     "use strict";
     module2.exports = {
@@ -19826,7 +16099,7 @@ var require_parse = __commonJS({
       /* ' */
       CHAR_NO_BREAK_SPACE,
       CHAR_ZERO_WIDTH_NOBREAK_SPACE
-    } = require_constants2();
+    } = require_constants();
     var parse = (input, options = {}) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected a string");
@@ -20095,7 +16368,7 @@ var require_braces = __commonJS({
 });
 
 // node_modules/picomatch/lib/constants.js
-var require_constants3 = __commonJS({
+var require_constants2 = __commonJS({
   "node_modules/picomatch/lib/constants.js"(exports2, module2) {
     "use strict";
     var path93 = require("path");
@@ -20306,7 +16579,7 @@ var require_utils2 = __commonJS({
       REGEX_REMOVE_BACKSLASH,
       REGEX_SPECIAL_CHARS,
       REGEX_SPECIAL_CHARS_GLOBAL
-    } = require_constants3();
+    } = require_constants2();
     exports2.isObject = (val) => val !== null && typeof val === "object" && !Array.isArray(val);
     exports2.hasRegexChars = (str) => REGEX_SPECIAL_CHARS.test(str);
     exports2.isRegexChar = (str) => str.length === 1 && exports2.hasRegexChars(str);
@@ -20392,7 +16665,7 @@ var require_scan = __commonJS({
       /* ) */
       CHAR_RIGHT_SQUARE_BRACKET
       /* ] */
-    } = require_constants3();
+    } = require_constants2();
     var isPathSeparator = (code) => {
       return code === CHAR_FORWARD_SLASH || code === CHAR_BACKWARD_SLASH;
     };
@@ -20690,7 +16963,7 @@ var require_scan = __commonJS({
 var require_parse2 = __commonJS({
   "node_modules/picomatch/lib/parse.js"(exports2, module2) {
     "use strict";
-    var constants2 = require_constants3();
+    var constants2 = require_constants2();
     var utils = require_utils2();
     var {
       MAX_LENGTH,
@@ -21696,7 +17969,7 @@ var require_picomatch = __commonJS({
     var scan2 = require_scan();
     var parse = require_parse2();
     var utils = require_utils2();
-    var constants2 = require_constants3();
+    var constants2 = require_constants2();
     var isObject = (val) => val && typeof val === "object" && !Array.isArray(val);
     var picomatch = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
@@ -22283,7 +18556,7 @@ var require_merge2 = __commonJS({
 });
 
 // node_modules/fast-glob/out/utils/stream.js
-var require_stream2 = __commonJS({
+var require_stream = __commonJS({
   "node_modules/fast-glob/out/utils/stream.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -22338,7 +18611,7 @@ var require_utils3 = __commonJS({
     exports2.path = path93;
     var pattern = require_pattern();
     exports2.pattern = pattern;
-    var stream = require_stream2();
+    var stream = require_stream();
     exports2.stream = stream;
     var string2 = require_string2();
     exports2.string = string2;
@@ -22649,7 +18922,7 @@ var require_run_parallel = __commonJS({
 });
 
 // node_modules/@nodelib/fs.scandir/out/constants.js
-var require_constants4 = __commonJS({
+var require_constants3 = __commonJS({
   "node_modules/@nodelib/fs.scandir/out/constants.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -22728,7 +19001,7 @@ var require_async2 = __commonJS({
     exports2.readdir = exports2.readdirWithFileTypes = exports2.read = void 0;
     var fsStat = require_out();
     var rpl = require_run_parallel();
-    var constants_1 = require_constants4();
+    var constants_1 = require_constants3();
     var utils = require_utils4();
     var common = require_common();
     function read3(directory, settings2, callback) {
@@ -22837,7 +19110,7 @@ var require_sync2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.readdir = exports2.readdirWithFileTypes = exports2.read = void 0;
     var fsStat = require_out();
-    var constants_1 = require_constants4();
+    var constants_1 = require_constants3();
     var utils = require_utils4();
     var common = require_common();
     function read3(directory, settings2) {
@@ -23482,7 +19755,7 @@ var require_async4 = __commonJS({
 });
 
 // node_modules/@nodelib/fs.walk/out/providers/stream.js
-var require_stream3 = __commonJS({
+var require_stream2 = __commonJS({
   "node_modules/@nodelib/fs.walk/out/providers/stream.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -23645,7 +19918,7 @@ var require_out3 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.Settings = exports2.walkStream = exports2.walkSync = exports2.walk = void 0;
     var async_1 = require_async4();
-    var stream_1 = require_stream3();
+    var stream_1 = require_stream2();
     var sync_1 = require_sync4();
     var settings_1 = require_settings3();
     exports2.Settings = settings_1.default;
@@ -23718,7 +19991,7 @@ var require_reader2 = __commonJS({
 });
 
 // node_modules/fast-glob/out/readers/stream.js
-var require_stream4 = __commonJS({
+var require_stream3 = __commonJS({
   "node_modules/fast-glob/out/readers/stream.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -23781,7 +20054,7 @@ var require_async5 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var fsWalk = require_out3();
     var reader_1 = require_reader2();
-    var stream_1 = require_stream4();
+    var stream_1 = require_stream3();
     var ReaderAsync = class extends reader_1.default {
       constructor() {
         super(...arguments);
@@ -24191,12 +20464,12 @@ var require_async6 = __commonJS({
 });
 
 // node_modules/fast-glob/out/providers/stream.js
-var require_stream5 = __commonJS({
+var require_stream4 = __commonJS({
   "node_modules/fast-glob/out/providers/stream.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     var stream_1 = require("stream");
-    var stream_2 = require_stream4();
+    var stream_2 = require_stream3();
     var provider_1 = require_provider();
     var ProviderStream = class extends provider_1.default {
       constructor() {
@@ -24367,7 +20640,7 @@ var require_out4 = __commonJS({
     "use strict";
     var taskManager = require_tasks();
     var async_1 = require_async6();
-    var stream_1 = require_stream5();
+    var stream_1 = require_stream4();
     var sync_1 = require_sync6();
     var settings_1 = require_settings4();
     var utils = require_utils3();
@@ -43461,19 +39734,19 @@ function ipv6IsPrivate(ip) {
   if (/^fe[89ab]/.test(head2)) return true;
   return false;
 }
-function decodeIntHost(host2) {
+function decodeIntHost(host) {
   let n = null;
-  if (/^\d+$/.test(host2)) n = Number(host2);
-  else if (/^0x[0-9a-f]+$/i.test(host2)) n = parseInt(host2, 16);
+  if (/^\d+$/.test(host)) n = Number(host);
+  else if (/^0x[0-9a-f]+$/i.test(host)) n = parseInt(host, 16);
   if (n === null || !Number.isFinite(n) || n < 0 || n > 4294967295) return null;
   return [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255].join(".");
 }
 async function resolvesToPrivate(hostname, signal) {
-  const host2 = hostname.replace(/^\[|\]$/g, "");
-  const kind = import_node_net.default.isIP(host2);
-  if (kind === 4) return ipv4IsPrivate(host2);
-  if (kind === 6) return ipv6IsPrivate(host2);
-  const asInt = decodeIntHost(host2);
+  const host = hostname.replace(/^\[|\]$/g, "");
+  const kind = import_node_net.default.isIP(host);
+  if (kind === 4) return ipv4IsPrivate(host);
+  if (kind === 6) return ipv6IsPrivate(host);
+  const asInt = decodeIntHost(host);
   if (asInt) return ipv4IsPrivate(asInt);
   let stop;
   const aborted = new Promise((_, reject) => {
@@ -43481,7 +39754,7 @@ async function resolvesToPrivate(hostname, signal) {
     signal.addEventListener("abort", stop, { once: true });
   });
   try {
-    const addrs = await Promise.race([(0, import_promises18.lookup)(host2, { all: true }), aborted]);
+    const addrs = await Promise.race([(0, import_promises18.lookup)(host, { all: true }), aborted]);
     return !addrs.length || addrs.some((a) => a.family === 4 ? ipv4IsPrivate(a.address) : ipv6IsPrivate(a.address));
   } finally {
     signal.removeEventListener("abort", stop);
@@ -43489,9 +39762,9 @@ async function resolvesToPrivate(hostname, signal) {
 }
 async function blockReason(parsed, signal) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "non-HTTP protocol";
-  const host2 = parsed.hostname.toLowerCase().replace(/\.$/, "");
-  if (host2 === "localhost" || host2.endsWith(".localhost")) return "localhost";
-  if (await resolvesToPrivate(host2, signal)) return "private/internal address";
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "localhost" || host.endsWith(".localhost")) return "localhost";
+  if (await resolvesToPrivate(host, signal)) return "private/internal address";
   return null;
 }
 function isLikelyIntranetHost(hostname) {
@@ -45561,6 +41834,3733 @@ var init_executor = __esm({
     init_tool_result();
     init_elicitation_callers();
     externalManager = null;
+  }
+});
+
+// node_modules/ws/lib/constants.js
+var require_constants4 = __commonJS({
+  "node_modules/ws/lib/constants.js"(exports2, module2) {
+    "use strict";
+    var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
+    var hasBlob = typeof Blob !== "undefined";
+    if (hasBlob) BINARY_TYPES.push("blob");
+    module2.exports = {
+      BINARY_TYPES,
+      CLOSE_TIMEOUT: 3e4,
+      EMPTY_BUFFER: Buffer.alloc(0),
+      GUID: "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+      hasBlob,
+      kForOnEventAttribute: /* @__PURE__ */ Symbol("kIsForOnEventAttribute"),
+      kListener: /* @__PURE__ */ Symbol("kListener"),
+      kStatusCode: /* @__PURE__ */ Symbol("status-code"),
+      kWebSocket: /* @__PURE__ */ Symbol("websocket"),
+      NOOP: () => {
+      }
+    };
+  }
+});
+
+// node_modules/ws/lib/buffer-util.js
+var require_buffer_util = __commonJS({
+  "node_modules/ws/lib/buffer-util.js"(exports2, module2) {
+    "use strict";
+    var { websocketMask, websocketUnmask } = require("http");
+    var { EMPTY_BUFFER } = require_constants4();
+    var FastBuffer = Buffer[Symbol.species];
+    function concat(list, totalLength) {
+      if (list.length === 0) return EMPTY_BUFFER;
+      if (list.length === 1) return list[0];
+      const target = Buffer.allocUnsafe(totalLength);
+      let offset = 0;
+      for (let i = 0; i < list.length; i++) {
+        const buf = list[i];
+        target.set(buf, offset);
+        offset += buf.length;
+      }
+      if (offset < totalLength) {
+        return new FastBuffer(target.buffer, target.byteOffset, offset);
+      }
+      return target;
+    }
+    function _mask(source, mask, output, offset, length) {
+      for (let i = 0; i < length; i++) {
+        output[offset + i] = source[i] ^ mask[i & 3];
+      }
+    }
+    function _unmask(buffer, mask) {
+      for (let i = 0; i < buffer.length; i++) {
+        buffer[i] ^= mask[i & 3];
+      }
+    }
+    function toArrayBuffer(buf) {
+      if (buf.length === buf.buffer.byteLength) {
+        return buf.buffer;
+      }
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length);
+    }
+    function toBuffer(data) {
+      toBuffer.readOnly = true;
+      if (Buffer.isBuffer(data)) return data;
+      let buf;
+      if (data instanceof ArrayBuffer) {
+        buf = new FastBuffer(data);
+      } else if (ArrayBuffer.isView(data)) {
+        buf = new FastBuffer(data.buffer, data.byteOffset, data.byteLength);
+      } else {
+        buf = Buffer.from(data);
+        toBuffer.readOnly = false;
+      }
+      return buf;
+    }
+    module2.exports = {
+      concat,
+      mask: _mask,
+      toArrayBuffer,
+      toBuffer,
+      unmask: _unmask
+    };
+    if (websocketMask) {
+      module2.exports.mask = function(source, mask, output, offset, length) {
+        if (length < 24) _mask(source, mask, output, offset, length);
+        else websocketMask(source, mask, output, offset, length);
+      };
+      module2.exports.unmask = function(buffer, mask) {
+        if (buffer.length < 24) _unmask(buffer, mask);
+        else websocketUnmask(buffer, mask);
+      };
+    } else if (!process.env.WS_NO_BUFFER_UTIL) {
+      try {
+        const bufferUtil = require("bufferutil");
+        module2.exports.mask = function(source, mask, output, offset, length) {
+          if (length < 48) _mask(source, mask, output, offset, length);
+          else bufferUtil.mask(source, mask, output, offset, length);
+        };
+        module2.exports.unmask = function(buffer, mask) {
+          if (buffer.length < 32) _unmask(buffer, mask);
+          else bufferUtil.unmask(buffer, mask);
+        };
+      } catch (e) {
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/limiter.js
+var require_limiter = __commonJS({
+  "node_modules/ws/lib/limiter.js"(exports2, module2) {
+    "use strict";
+    var kDone = /* @__PURE__ */ Symbol("kDone");
+    var kRun = /* @__PURE__ */ Symbol("kRun");
+    var Limiter = class {
+      /**
+       * Creates a new `Limiter`.
+       *
+       * @param {Number} [concurrency=Infinity] The maximum number of jobs allowed
+       *     to run concurrently
+       */
+      constructor(concurrency) {
+        this[kDone] = () => {
+          this.pending--;
+          this[kRun]();
+        };
+        this.concurrency = concurrency || Infinity;
+        this.jobs = [];
+        this.pending = 0;
+      }
+      /**
+       * Adds a job to the queue.
+       *
+       * @param {Function} job The job to run
+       * @public
+       */
+      add(job) {
+        this.jobs.push(job);
+        this[kRun]();
+      }
+      /**
+       * Removes a job from the queue and runs it if possible.
+       *
+       * @private
+       */
+      [kRun]() {
+        if (this.pending === this.concurrency) return;
+        if (this.jobs.length) {
+          const job = this.jobs.shift();
+          this.pending++;
+          job(this[kDone]);
+        }
+      }
+    };
+    module2.exports = Limiter;
+  }
+});
+
+// node_modules/ws/lib/permessage-deflate.js
+var require_permessage_deflate = __commonJS({
+  "node_modules/ws/lib/permessage-deflate.js"(exports2, module2) {
+    "use strict";
+    var zlib = require("zlib");
+    var bufferUtil = require_buffer_util();
+    var Limiter = require_limiter();
+    var { kStatusCode } = require_constants4();
+    var FastBuffer = Buffer[Symbol.species];
+    var TRAILER = Buffer.from([0, 0, 255, 255]);
+    var kPerMessageDeflate = /* @__PURE__ */ Symbol("permessage-deflate");
+    var kTotalLength = /* @__PURE__ */ Symbol("total-length");
+    var kCallback = /* @__PURE__ */ Symbol("callback");
+    var kBuffers = /* @__PURE__ */ Symbol("buffers");
+    var kError = /* @__PURE__ */ Symbol("error");
+    var zlibLimiter;
+    var PerMessageDeflate2 = class {
+      /**
+       * Creates a PerMessageDeflate instance.
+       *
+       * @param {Object} [options] Configuration options
+       * @param {(Boolean|Number)} [options.clientMaxWindowBits] Advertise support
+       *     for, or request, a custom client window size
+       * @param {Boolean} [options.clientNoContextTakeover=false] Advertise/
+       *     acknowledge disabling of client context takeover
+       * @param {Number} [options.concurrencyLimit=10] The number of concurrent
+       *     calls to zlib
+       * @param {Boolean} [options.isServer=false] Create the instance in either
+       *     server or client mode
+       * @param {Number} [options.maxPayload=0] The maximum allowed message length
+       * @param {(Boolean|Number)} [options.serverMaxWindowBits] Request/confirm the
+       *     use of a custom server window size
+       * @param {Boolean} [options.serverNoContextTakeover=false] Request/accept
+       *     disabling of server context takeover
+       * @param {Number} [options.threshold=1024] Size (in bytes) below which
+       *     messages should not be compressed if context takeover is disabled
+       * @param {Object} [options.zlibDeflateOptions] Options to pass to zlib on
+       *     deflate
+       * @param {Object} [options.zlibInflateOptions] Options to pass to zlib on
+       *     inflate
+       */
+      constructor(options) {
+        this._options = options || {};
+        this._threshold = this._options.threshold !== void 0 ? this._options.threshold : 1024;
+        this._maxPayload = this._options.maxPayload | 0;
+        this._isServer = !!this._options.isServer;
+        this._deflate = null;
+        this._inflate = null;
+        this.params = null;
+        if (!zlibLimiter) {
+          const concurrency = this._options.concurrencyLimit !== void 0 ? this._options.concurrencyLimit : 10;
+          zlibLimiter = new Limiter(concurrency);
+        }
+      }
+      /**
+       * @type {String}
+       */
+      static get extensionName() {
+        return "permessage-deflate";
+      }
+      /**
+       * Create an extension negotiation offer.
+       *
+       * @return {Object} Extension parameters
+       * @public
+       */
+      offer() {
+        const params = {};
+        if (this._options.serverNoContextTakeover) {
+          params.server_no_context_takeover = true;
+        }
+        if (this._options.clientNoContextTakeover) {
+          params.client_no_context_takeover = true;
+        }
+        if (this._options.serverMaxWindowBits) {
+          params.server_max_window_bits = this._options.serverMaxWindowBits;
+        }
+        if (this._options.clientMaxWindowBits) {
+          params.client_max_window_bits = this._options.clientMaxWindowBits;
+        } else if (this._options.clientMaxWindowBits == null) {
+          params.client_max_window_bits = true;
+        }
+        return params;
+      }
+      /**
+       * Accept an extension negotiation offer/response.
+       *
+       * @param {Array} configurations The extension negotiation offers/reponse
+       * @return {Object} Accepted configuration
+       * @public
+       */
+      accept(configurations) {
+        configurations = this.normalizeParams(configurations);
+        this.params = this._isServer ? this.acceptAsServer(configurations) : this.acceptAsClient(configurations);
+        return this.params;
+      }
+      /**
+       * Releases all resources used by the extension.
+       *
+       * @public
+       */
+      cleanup() {
+        if (this._inflate) {
+          this._inflate.close();
+          this._inflate = null;
+        }
+        if (this._deflate) {
+          const callback = this._deflate[kCallback];
+          this._deflate.close();
+          this._deflate = null;
+          if (callback) {
+            callback(
+              new Error(
+                "The deflate stream was closed while data was being processed"
+              )
+            );
+          }
+        }
+      }
+      /**
+       *  Accept an extension negotiation offer.
+       *
+       * @param {Array} offers The extension negotiation offers
+       * @return {Object} Accepted configuration
+       * @private
+       */
+      acceptAsServer(offers) {
+        const opts = this._options;
+        const accepted = offers.find((params) => {
+          if (opts.serverNoContextTakeover === false && params.server_no_context_takeover || params.server_max_window_bits && (opts.serverMaxWindowBits === false || typeof opts.serverMaxWindowBits === "number" && opts.serverMaxWindowBits > params.server_max_window_bits) || typeof opts.clientMaxWindowBits === "number" && (typeof params.client_max_window_bits === "number" ? opts.clientMaxWindowBits > params.client_max_window_bits : !params.client_max_window_bits)) {
+            return false;
+          }
+          return true;
+        });
+        if (!accepted) {
+          throw new Error("None of the extension offers can be accepted");
+        }
+        if (opts.serverNoContextTakeover) {
+          accepted.server_no_context_takeover = true;
+        }
+        if (opts.clientNoContextTakeover) {
+          accepted.client_no_context_takeover = true;
+        }
+        if (typeof opts.serverMaxWindowBits === "number") {
+          accepted.server_max_window_bits = opts.serverMaxWindowBits;
+        }
+        if (typeof opts.clientMaxWindowBits === "number") {
+          accepted.client_max_window_bits = opts.clientMaxWindowBits;
+        } else if (accepted.client_max_window_bits === true || opts.clientMaxWindowBits === false) {
+          delete accepted.client_max_window_bits;
+        }
+        return accepted;
+      }
+      /**
+       * Accept the extension negotiation response.
+       *
+       * @param {Array} response The extension negotiation response
+       * @return {Object} Accepted configuration
+       * @private
+       */
+      acceptAsClient(response) {
+        const params = response[0];
+        if (this._options.clientNoContextTakeover === false && params.client_no_context_takeover) {
+          throw new Error('Unexpected parameter "client_no_context_takeover"');
+        }
+        if (!params.client_max_window_bits) {
+          if (typeof this._options.clientMaxWindowBits === "number") {
+            params.client_max_window_bits = this._options.clientMaxWindowBits;
+          }
+        } else if (this._options.clientMaxWindowBits === false || typeof this._options.clientMaxWindowBits === "number" && params.client_max_window_bits > this._options.clientMaxWindowBits) {
+          throw new Error(
+            'Unexpected or invalid parameter "client_max_window_bits"'
+          );
+        }
+        return params;
+      }
+      /**
+       * Normalize parameters.
+       *
+       * @param {Array} configurations The extension negotiation offers/reponse
+       * @return {Array} The offers/response with normalized parameters
+       * @private
+       */
+      normalizeParams(configurations) {
+        configurations.forEach((params) => {
+          Object.keys(params).forEach((key2) => {
+            let value2 = params[key2];
+            if (value2.length > 1) {
+              throw new Error(`Parameter "${key2}" must have only a single value`);
+            }
+            value2 = value2[0];
+            if (key2 === "client_max_window_bits") {
+              if (value2 !== true) {
+                const num = +value2;
+                if (!Number.isInteger(num) || num < 8 || num > 15) {
+                  throw new TypeError(
+                    `Invalid value for parameter "${key2}": ${value2}`
+                  );
+                }
+                value2 = num;
+              } else if (!this._isServer) {
+                throw new TypeError(
+                  `Invalid value for parameter "${key2}": ${value2}`
+                );
+              }
+            } else if (key2 === "server_max_window_bits") {
+              const num = +value2;
+              if (!Number.isInteger(num) || num < 8 || num > 15) {
+                throw new TypeError(
+                  `Invalid value for parameter "${key2}": ${value2}`
+                );
+              }
+              value2 = num;
+            } else if (key2 === "client_no_context_takeover" || key2 === "server_no_context_takeover") {
+              if (value2 !== true) {
+                throw new TypeError(
+                  `Invalid value for parameter "${key2}": ${value2}`
+                );
+              }
+            } else {
+              throw new Error(`Unknown parameter "${key2}"`);
+            }
+            params[key2] = value2;
+          });
+        });
+        return configurations;
+      }
+      /**
+       * Decompress data. Concurrency limited.
+       *
+       * @param {Buffer} data Compressed data
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @public
+       */
+      decompress(data, fin, callback) {
+        zlibLimiter.add((done) => {
+          this._decompress(data, fin, (err, result) => {
+            done();
+            callback(err, result);
+          });
+        });
+      }
+      /**
+       * Compress data. Concurrency limited.
+       *
+       * @param {(Buffer|String)} data Data to compress
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @public
+       */
+      compress(data, fin, callback) {
+        zlibLimiter.add((done) => {
+          this._compress(data, fin, (err, result) => {
+            done();
+            callback(err, result);
+          });
+        });
+      }
+      /**
+       * Decompress data.
+       *
+       * @param {Buffer} data Compressed data
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @private
+       */
+      _decompress(data, fin, callback) {
+        const endpoint = this._isServer ? "client" : "server";
+        if (!this._inflate) {
+          const key2 = `${endpoint}_max_window_bits`;
+          const windowBits = typeof this.params[key2] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key2];
+          this._inflate = zlib.createInflateRaw({
+            ...this._options.zlibInflateOptions,
+            windowBits
+          });
+          this._inflate[kPerMessageDeflate] = this;
+          this._inflate[kTotalLength] = 0;
+          this._inflate[kBuffers] = [];
+          this._inflate.on("error", inflateOnError);
+          this._inflate.on("data", inflateOnData);
+        }
+        this._inflate[kCallback] = callback;
+        this._inflate.write(data);
+        if (fin) this._inflate.write(TRAILER);
+        this._inflate.flush(() => {
+          const err = this._inflate[kError];
+          if (err) {
+            this._inflate.close();
+            this._inflate = null;
+            callback(err);
+            return;
+          }
+          const data2 = bufferUtil.concat(
+            this._inflate[kBuffers],
+            this._inflate[kTotalLength]
+          );
+          if (this._inflate._readableState.endEmitted) {
+            this._inflate.close();
+            this._inflate = null;
+          } else {
+            this._inflate[kTotalLength] = 0;
+            this._inflate[kBuffers] = [];
+            if (fin && this.params[`${endpoint}_no_context_takeover`]) {
+              this._inflate.reset();
+            }
+          }
+          callback(null, data2);
+        });
+      }
+      /**
+       * Compress data.
+       *
+       * @param {(Buffer|String)} data Data to compress
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @private
+       */
+      _compress(data, fin, callback) {
+        const endpoint = this._isServer ? "server" : "client";
+        if (!this._deflate) {
+          const key2 = `${endpoint}_max_window_bits`;
+          const windowBits = typeof this.params[key2] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key2];
+          this._deflate = zlib.createDeflateRaw({
+            ...this._options.zlibDeflateOptions,
+            windowBits
+          });
+          this._deflate[kTotalLength] = 0;
+          this._deflate[kBuffers] = [];
+          this._deflate.on("data", deflateOnData);
+        }
+        this._deflate[kCallback] = callback;
+        this._deflate.write(data);
+        this._deflate.flush(zlib.Z_SYNC_FLUSH, () => {
+          if (!this._deflate) {
+            return;
+          }
+          let data2 = bufferUtil.concat(
+            this._deflate[kBuffers],
+            this._deflate[kTotalLength]
+          );
+          if (fin) {
+            data2 = new FastBuffer(data2.buffer, data2.byteOffset, data2.length - 4);
+          }
+          this._deflate[kCallback] = null;
+          this._deflate[kTotalLength] = 0;
+          this._deflate[kBuffers] = [];
+          if (fin && this.params[`${endpoint}_no_context_takeover`]) {
+            this._deflate.reset();
+          }
+          callback(null, data2);
+        });
+      }
+    };
+    module2.exports = PerMessageDeflate2;
+    function deflateOnData(chunk) {
+      this[kBuffers].push(chunk);
+      this[kTotalLength] += chunk.length;
+    }
+    function inflateOnData(chunk) {
+      this[kTotalLength] += chunk.length;
+      if (this[kPerMessageDeflate]._maxPayload < 1 || this[kTotalLength] <= this[kPerMessageDeflate]._maxPayload) {
+        this[kBuffers].push(chunk);
+        return;
+      }
+      this[kError] = new RangeError("Max payload size exceeded");
+      this[kError].code = "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH";
+      this[kError][kStatusCode] = 1009;
+      this.removeListener("data", inflateOnData);
+      this.reset();
+    }
+    function inflateOnError(err) {
+      this[kPerMessageDeflate]._inflate = null;
+      if (this[kError]) {
+        this[kCallback](this[kError]);
+        return;
+      }
+      err[kStatusCode] = 1007;
+      this[kCallback](err);
+    }
+  }
+});
+
+// node_modules/ws/lib/validation.js
+var require_validation = __commonJS({
+  "node_modules/ws/lib/validation.js"(exports2, module2) {
+    "use strict";
+    var { isUtf8: isUtf85 } = require("buffer");
+    var { hasBlob } = require_constants4();
+    var tokenChars = [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      // 0 - 15
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      // 16 - 31
+      0,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      1,
+      1,
+      0,
+      1,
+      1,
+      0,
+      // 32 - 47
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      // 48 - 63
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      // 64 - 79
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      1,
+      // 80 - 95
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      // 96 - 111
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      1,
+      0,
+      1,
+      0
+      // 112 - 127
+    ];
+    function isValidStatusCode(code) {
+      return code >= 1e3 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006 || code >= 3e3 && code <= 4999;
+    }
+    function _isValidUTF8(buf) {
+      const len = buf.length;
+      let i = 0;
+      while (i < len) {
+        if ((buf[i] & 128) === 0) {
+          i++;
+        } else if ((buf[i] & 224) === 192) {
+          if (i + 1 === len || (buf[i + 1] & 192) !== 128 || (buf[i] & 254) === 192) {
+            return false;
+          }
+          i += 2;
+        } else if ((buf[i] & 240) === 224) {
+          if (i + 2 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || buf[i] === 224 && (buf[i + 1] & 224) === 128 || // Overlong
+          buf[i] === 237 && (buf[i + 1] & 224) === 160) {
+            return false;
+          }
+          i += 3;
+        } else if ((buf[i] & 248) === 240) {
+          if (i + 3 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || (buf[i + 3] & 192) !== 128 || buf[i] === 240 && (buf[i + 1] & 240) === 128 || // Overlong
+          buf[i] === 244 && buf[i + 1] > 143 || buf[i] > 244) {
+            return false;
+          }
+          i += 4;
+        } else {
+          return false;
+        }
+      }
+      return true;
+    }
+    function isBlob(value2) {
+      return hasBlob && typeof value2 === "object" && typeof value2.arrayBuffer === "function" && typeof value2.type === "string" && typeof value2.stream === "function" && (value2[Symbol.toStringTag] === "Blob" || value2[Symbol.toStringTag] === "File");
+    }
+    module2.exports = {
+      isBlob,
+      isValidStatusCode,
+      isValidUTF8: _isValidUTF8,
+      tokenChars
+    };
+    if (isUtf85) {
+      module2.exports.isValidUTF8 = function(buf) {
+        return buf.length < 24 ? _isValidUTF8(buf) : isUtf85(buf);
+      };
+    } else if (!process.env.WS_NO_UTF_8_VALIDATE) {
+      try {
+        const isValidUTF8 = require("utf-8-validate");
+        module2.exports.isValidUTF8 = function(buf) {
+          return buf.length < 32 ? _isValidUTF8(buf) : isValidUTF8(buf);
+        };
+      } catch (e) {
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/receiver.js
+var require_receiver = __commonJS({
+  "node_modules/ws/lib/receiver.js"(exports2, module2) {
+    "use strict";
+    var { Writable } = require("stream");
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var {
+      BINARY_TYPES,
+      EMPTY_BUFFER,
+      kStatusCode,
+      kWebSocket
+    } = require_constants4();
+    var { concat, toArrayBuffer, unmask } = require_buffer_util();
+    var { isValidStatusCode, isValidUTF8 } = require_validation();
+    var FastBuffer = Buffer[Symbol.species];
+    var GET_INFO = 0;
+    var GET_PAYLOAD_LENGTH_16 = 1;
+    var GET_PAYLOAD_LENGTH_64 = 2;
+    var GET_MASK = 3;
+    var GET_DATA = 4;
+    var INFLATING = 5;
+    var DEFER_EVENT = 6;
+    var Receiver2 = class extends Writable {
+      /**
+       * Creates a Receiver instance.
+       *
+       * @param {Object} [options] Options object
+       * @param {Boolean} [options.allowSynchronousEvents=true] Specifies whether
+       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
+       *     multiple times in the same tick
+       * @param {String} [options.binaryType=nodebuffer] The type for binary data
+       * @param {Object} [options.extensions] An object containing the negotiated
+       *     extensions
+       * @param {Boolean} [options.isServer=false] Specifies whether to operate in
+       *     client or server mode
+       * @param {Number} [options.maxBufferedChunks=0] The maximum number of
+       *     buffered data chunks
+       * @param {Number} [options.maxFragments=0] The maximum number of message
+       *     fragments
+       * @param {Number} [options.maxPayload=0] The maximum allowed message length
+       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
+       *     not to skip UTF-8 validation for text and close messages
+       */
+      constructor(options = {}) {
+        super();
+        this._allowSynchronousEvents = options.allowSynchronousEvents !== void 0 ? options.allowSynchronousEvents : true;
+        this._binaryType = options.binaryType || BINARY_TYPES[0];
+        this._extensions = options.extensions || {};
+        this._isServer = !!options.isServer;
+        this._maxBufferedChunks = options.maxBufferedChunks | 0;
+        this._maxFragments = options.maxFragments | 0;
+        this._maxPayload = options.maxPayload | 0;
+        this._skipUTF8Validation = !!options.skipUTF8Validation;
+        this[kWebSocket] = void 0;
+        this._bufferedBytes = 0;
+        this._buffers = [];
+        this._compressed = false;
+        this._payloadLength = 0;
+        this._mask = void 0;
+        this._fragmented = 0;
+        this._masked = false;
+        this._fin = false;
+        this._opcode = 0;
+        this._totalPayloadLength = 0;
+        this._messageLength = 0;
+        this._numFragments = 0;
+        this._fragments = [];
+        this._errored = false;
+        this._loop = false;
+        this._state = GET_INFO;
+      }
+      /**
+       * Implements `Writable.prototype._write()`.
+       *
+       * @param {Buffer} chunk The chunk of data to write
+       * @param {String} encoding The character encoding of `chunk`
+       * @param {Function} cb Callback
+       * @private
+       */
+      _write(chunk, encoding, cb) {
+        if (this._opcode === 8 && this._state == GET_INFO) return cb();
+        if (this._maxBufferedChunks > 0 && this._buffers.length >= this._maxBufferedChunks) {
+          cb(
+            this.createError(
+              RangeError,
+              "Too many buffered chunks",
+              false,
+              1008,
+              "WS_ERR_TOO_MANY_BUFFERED_PARTS"
+            )
+          );
+          return;
+        }
+        this._bufferedBytes += chunk.length;
+        this._buffers.push(chunk);
+        this.startLoop(cb);
+      }
+      /**
+       * Consumes `n` bytes from the buffered data.
+       *
+       * @param {Number} n The number of bytes to consume
+       * @return {Buffer} The consumed bytes
+       * @private
+       */
+      consume(n) {
+        this._bufferedBytes -= n;
+        if (n === this._buffers[0].length) return this._buffers.shift();
+        if (n < this._buffers[0].length) {
+          const buf = this._buffers[0];
+          this._buffers[0] = new FastBuffer(
+            buf.buffer,
+            buf.byteOffset + n,
+            buf.length - n
+          );
+          return new FastBuffer(buf.buffer, buf.byteOffset, n);
+        }
+        const dst = Buffer.allocUnsafe(n);
+        do {
+          const buf = this._buffers[0];
+          const offset = dst.length - n;
+          if (n >= buf.length) {
+            dst.set(this._buffers.shift(), offset);
+          } else {
+            dst.set(new Uint8Array(buf.buffer, buf.byteOffset, n), offset);
+            this._buffers[0] = new FastBuffer(
+              buf.buffer,
+              buf.byteOffset + n,
+              buf.length - n
+            );
+          }
+          n -= buf.length;
+        } while (n > 0);
+        return dst;
+      }
+      /**
+       * Starts the parsing loop.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      startLoop(cb) {
+        this._loop = true;
+        do {
+          switch (this._state) {
+            case GET_INFO:
+              this.getInfo(cb);
+              break;
+            case GET_PAYLOAD_LENGTH_16:
+              this.getPayloadLength16(cb);
+              break;
+            case GET_PAYLOAD_LENGTH_64:
+              this.getPayloadLength64(cb);
+              break;
+            case GET_MASK:
+              this.getMask();
+              break;
+            case GET_DATA:
+              this.getData(cb);
+              break;
+            case INFLATING:
+            case DEFER_EVENT:
+              this._loop = false;
+              return;
+          }
+        } while (this._loop);
+        if (!this._errored) cb();
+      }
+      /**
+       * Reads the first two bytes of a frame.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getInfo(cb) {
+        if (this._bufferedBytes < 2) {
+          this._loop = false;
+          return;
+        }
+        const buf = this.consume(2);
+        if ((buf[0] & 48) !== 0) {
+          const error = this.createError(
+            RangeError,
+            "RSV2 and RSV3 must be clear",
+            true,
+            1002,
+            "WS_ERR_UNEXPECTED_RSV_2_3"
+          );
+          cb(error);
+          return;
+        }
+        const compressed = (buf[0] & 64) === 64;
+        if (compressed && !this._extensions[PerMessageDeflate2.extensionName]) {
+          const error = this.createError(
+            RangeError,
+            "RSV1 must be clear",
+            true,
+            1002,
+            "WS_ERR_UNEXPECTED_RSV_1"
+          );
+          cb(error);
+          return;
+        }
+        this._fin = (buf[0] & 128) === 128;
+        this._opcode = buf[0] & 15;
+        this._payloadLength = buf[1] & 127;
+        if (this._opcode === 0) {
+          if (compressed) {
+            const error = this.createError(
+              RangeError,
+              "RSV1 must be clear",
+              true,
+              1002,
+              "WS_ERR_UNEXPECTED_RSV_1"
+            );
+            cb(error);
+            return;
+          }
+          if (!this._fragmented) {
+            const error = this.createError(
+              RangeError,
+              "invalid opcode 0",
+              true,
+              1002,
+              "WS_ERR_INVALID_OPCODE"
+            );
+            cb(error);
+            return;
+          }
+          this._opcode = this._fragmented;
+        } else if (this._opcode === 1 || this._opcode === 2) {
+          if (this._fragmented) {
+            const error = this.createError(
+              RangeError,
+              `invalid opcode ${this._opcode}`,
+              true,
+              1002,
+              "WS_ERR_INVALID_OPCODE"
+            );
+            cb(error);
+            return;
+          }
+          this._compressed = compressed;
+        } else if (this._opcode > 7 && this._opcode < 11) {
+          if (!this._fin) {
+            const error = this.createError(
+              RangeError,
+              "FIN must be set",
+              true,
+              1002,
+              "WS_ERR_EXPECTED_FIN"
+            );
+            cb(error);
+            return;
+          }
+          if (compressed) {
+            const error = this.createError(
+              RangeError,
+              "RSV1 must be clear",
+              true,
+              1002,
+              "WS_ERR_UNEXPECTED_RSV_1"
+            );
+            cb(error);
+            return;
+          }
+          if (this._payloadLength > 125 || this._opcode === 8 && this._payloadLength === 1) {
+            const error = this.createError(
+              RangeError,
+              `invalid payload length ${this._payloadLength}`,
+              true,
+              1002,
+              "WS_ERR_INVALID_CONTROL_PAYLOAD_LENGTH"
+            );
+            cb(error);
+            return;
+          }
+        } else {
+          const error = this.createError(
+            RangeError,
+            `invalid opcode ${this._opcode}`,
+            true,
+            1002,
+            "WS_ERR_INVALID_OPCODE"
+          );
+          cb(error);
+          return;
+        }
+        if (!this._fin && !this._fragmented) this._fragmented = this._opcode;
+        this._masked = (buf[1] & 128) === 128;
+        if (this._isServer) {
+          if (!this._masked) {
+            const error = this.createError(
+              RangeError,
+              "MASK must be set",
+              true,
+              1002,
+              "WS_ERR_EXPECTED_MASK"
+            );
+            cb(error);
+            return;
+          }
+        } else if (this._masked) {
+          const error = this.createError(
+            RangeError,
+            "MASK must be clear",
+            true,
+            1002,
+            "WS_ERR_UNEXPECTED_MASK"
+          );
+          cb(error);
+          return;
+        }
+        if (this._payloadLength === 126) this._state = GET_PAYLOAD_LENGTH_16;
+        else if (this._payloadLength === 127) this._state = GET_PAYLOAD_LENGTH_64;
+        else this.haveLength(cb);
+      }
+      /**
+       * Gets extended payload length (7+16).
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getPayloadLength16(cb) {
+        if (this._bufferedBytes < 2) {
+          this._loop = false;
+          return;
+        }
+        this._payloadLength = this.consume(2).readUInt16BE(0);
+        this.haveLength(cb);
+      }
+      /**
+       * Gets extended payload length (7+64).
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getPayloadLength64(cb) {
+        if (this._bufferedBytes < 8) {
+          this._loop = false;
+          return;
+        }
+        const buf = this.consume(8);
+        const num = buf.readUInt32BE(0);
+        if (num > Math.pow(2, 53 - 32) - 1) {
+          const error = this.createError(
+            RangeError,
+            "Unsupported WebSocket frame: payload length > 2^53 - 1",
+            false,
+            1009,
+            "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH"
+          );
+          cb(error);
+          return;
+        }
+        this._payloadLength = num * Math.pow(2, 32) + buf.readUInt32BE(4);
+        this.haveLength(cb);
+      }
+      /**
+       * Payload length has been read.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      haveLength(cb) {
+        if (this._payloadLength && this._opcode < 8) {
+          this._totalPayloadLength += this._payloadLength;
+          if (this._totalPayloadLength > this._maxPayload && this._maxPayload > 0) {
+            const error = this.createError(
+              RangeError,
+              "Max payload size exceeded",
+              false,
+              1009,
+              "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"
+            );
+            cb(error);
+            return;
+          }
+        }
+        if (this._masked) this._state = GET_MASK;
+        else this._state = GET_DATA;
+      }
+      /**
+       * Reads mask bytes.
+       *
+       * @private
+       */
+      getMask() {
+        if (this._bufferedBytes < 4) {
+          this._loop = false;
+          return;
+        }
+        this._mask = this.consume(4);
+        this._state = GET_DATA;
+      }
+      /**
+       * Reads data bytes.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getData(cb) {
+        let data = EMPTY_BUFFER;
+        if (this._payloadLength) {
+          if (this._bufferedBytes < this._payloadLength) {
+            this._loop = false;
+            return;
+          }
+          data = this.consume(this._payloadLength);
+          if (this._masked && (this._mask[0] | this._mask[1] | this._mask[2] | this._mask[3]) !== 0) {
+            unmask(data, this._mask);
+          }
+        }
+        this._mask = void 0;
+        if (this._opcode > 7) {
+          this.controlMessage(data, cb);
+          return;
+        }
+        if (this._maxFragments > 0 && ++this._numFragments > this._maxFragments) {
+          const error = this.createError(
+            RangeError,
+            "Too many message fragments",
+            false,
+            1008,
+            "WS_ERR_TOO_MANY_BUFFERED_PARTS"
+          );
+          cb(error);
+          return;
+        }
+        if (this._compressed) {
+          this._state = INFLATING;
+          this.decompress(data, cb);
+          return;
+        }
+        if (data.length) {
+          this._messageLength = this._totalPayloadLength;
+          this._fragments.push(data);
+        }
+        this.dataMessage(cb);
+      }
+      /**
+       * Decompresses data.
+       *
+       * @param {Buffer} data Compressed data
+       * @param {Function} cb Callback
+       * @private
+       */
+      decompress(data, cb) {
+        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        perMessageDeflate.decompress(data, this._fin, (err, buf) => {
+          if (err) return cb(err);
+          if (buf.length) {
+            this._messageLength += buf.length;
+            if (this._messageLength > this._maxPayload && this._maxPayload > 0) {
+              const error = this.createError(
+                RangeError,
+                "Max payload size exceeded",
+                false,
+                1009,
+                "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"
+              );
+              cb(error);
+              return;
+            }
+            this._fragments.push(buf);
+          }
+          this.dataMessage(cb);
+          if (this._state === GET_INFO) this.startLoop(cb);
+        });
+      }
+      /**
+       * Handles a data message.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      dataMessage(cb) {
+        if (!this._fin) {
+          this._state = GET_INFO;
+          return;
+        }
+        const messageLength = this._messageLength;
+        const fragments = this._fragments;
+        this._totalPayloadLength = 0;
+        this._messageLength = 0;
+        this._fragmented = 0;
+        this._numFragments = 0;
+        this._fragments = [];
+        if (this._opcode === 2) {
+          let data;
+          if (this._binaryType === "nodebuffer") {
+            data = concat(fragments, messageLength);
+          } else if (this._binaryType === "arraybuffer") {
+            data = toArrayBuffer(concat(fragments, messageLength));
+          } else if (this._binaryType === "blob") {
+            data = new Blob(fragments);
+          } else {
+            data = fragments;
+          }
+          if (this._allowSynchronousEvents) {
+            this.emit("message", data, true);
+            this._state = GET_INFO;
+          } else {
+            this._state = DEFER_EVENT;
+            setImmediate(() => {
+              this.emit("message", data, true);
+              this._state = GET_INFO;
+              this.startLoop(cb);
+            });
+          }
+        } else {
+          const buf = concat(fragments, messageLength);
+          if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
+            const error = this.createError(
+              Error,
+              "invalid UTF-8 sequence",
+              true,
+              1007,
+              "WS_ERR_INVALID_UTF8"
+            );
+            cb(error);
+            return;
+          }
+          if (this._state === INFLATING || this._allowSynchronousEvents) {
+            this.emit("message", buf, false);
+            this._state = GET_INFO;
+          } else {
+            this._state = DEFER_EVENT;
+            setImmediate(() => {
+              this.emit("message", buf, false);
+              this._state = GET_INFO;
+              this.startLoop(cb);
+            });
+          }
+        }
+      }
+      /**
+       * Handles a control message.
+       *
+       * @param {Buffer} data Data to handle
+       * @return {(Error|RangeError|undefined)} A possible error
+       * @private
+       */
+      controlMessage(data, cb) {
+        if (this._opcode === 8) {
+          if (data.length === 0) {
+            this._loop = false;
+            this.emit("conclude", 1005, EMPTY_BUFFER);
+            this.end();
+          } else {
+            const code = data.readUInt16BE(0);
+            if (!isValidStatusCode(code)) {
+              const error = this.createError(
+                RangeError,
+                `invalid status code ${code}`,
+                true,
+                1002,
+                "WS_ERR_INVALID_CLOSE_CODE"
+              );
+              cb(error);
+              return;
+            }
+            const buf = new FastBuffer(
+              data.buffer,
+              data.byteOffset + 2,
+              data.length - 2
+            );
+            if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
+              const error = this.createError(
+                Error,
+                "invalid UTF-8 sequence",
+                true,
+                1007,
+                "WS_ERR_INVALID_UTF8"
+              );
+              cb(error);
+              return;
+            }
+            this._loop = false;
+            this.emit("conclude", code, buf);
+            this.end();
+          }
+          this._state = GET_INFO;
+          return;
+        }
+        if (this._allowSynchronousEvents) {
+          this.emit(this._opcode === 9 ? "ping" : "pong", data);
+          this._state = GET_INFO;
+        } else {
+          this._state = DEFER_EVENT;
+          setImmediate(() => {
+            this.emit(this._opcode === 9 ? "ping" : "pong", data);
+            this._state = GET_INFO;
+            this.startLoop(cb);
+          });
+        }
+      }
+      /**
+       * Builds an error object.
+       *
+       * @param {function(new:Error|RangeError)} ErrorCtor The error constructor
+       * @param {String} message The error message
+       * @param {Boolean} prefix Specifies whether or not to add a default prefix to
+       *     `message`
+       * @param {Number} statusCode The status code
+       * @param {String} errorCode The exposed error code
+       * @return {(Error|RangeError)} The error
+       * @private
+       */
+      createError(ErrorCtor, message, prefix, statusCode, errorCode) {
+        this._loop = false;
+        this._errored = true;
+        const err = new ErrorCtor(
+          prefix ? `Invalid WebSocket frame: ${message}` : message
+        );
+        Error.captureStackTrace(err, this.createError);
+        err.code = errorCode;
+        err[kStatusCode] = statusCode;
+        return err;
+      }
+    };
+    module2.exports = Receiver2;
+  }
+});
+
+// node_modules/ws/lib/sender.js
+var require_sender = __commonJS({
+  "node_modules/ws/lib/sender.js"(exports2, module2) {
+    "use strict";
+    var { Duplex } = require("stream");
+    var { randomFillSync } = require("crypto");
+    var {
+      types: { isUint8Array }
+    } = require("util");
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var { EMPTY_BUFFER, kWebSocket, NOOP } = require_constants4();
+    var { isBlob, isValidStatusCode } = require_validation();
+    var { mask: applyMask, toBuffer } = require_buffer_util();
+    var kByteLength = /* @__PURE__ */ Symbol("kByteLength");
+    var maskBuffer = Buffer.alloc(4);
+    var RANDOM_POOL_SIZE = 8 * 1024;
+    var randomPool;
+    var randomPoolPointer = RANDOM_POOL_SIZE;
+    var DEFAULT = 0;
+    var DEFLATING = 1;
+    var GET_BLOB_DATA = 2;
+    var Sender2 = class _Sender {
+      /**
+       * Creates a Sender instance.
+       *
+       * @param {Duplex} socket The connection socket
+       * @param {Object} [extensions] An object containing the negotiated extensions
+       * @param {Function} [generateMask] The function used to generate the masking
+       *     key
+       */
+      constructor(socket, extensions, generateMask) {
+        this._extensions = extensions || {};
+        if (generateMask) {
+          this._generateMask = generateMask;
+          this._maskBuffer = Buffer.alloc(4);
+        }
+        this._socket = socket;
+        this._firstFragment = true;
+        this._compress = false;
+        this._bufferedBytes = 0;
+        this._queue = [];
+        this._state = DEFAULT;
+        this.onerror = NOOP;
+        this[kWebSocket] = void 0;
+      }
+      /**
+       * Frames a piece of data according to the HyBi WebSocket protocol.
+       *
+       * @param {(Buffer|String)} data The data to frame
+       * @param {Object} options Options object
+       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
+       *     FIN bit
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
+       *     key
+       * @param {Number} options.opcode The opcode
+       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
+       *     modified
+       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
+       *     RSV1 bit
+       * @return {(Buffer|String)[]} The framed data
+       * @public
+       */
+      static frame(data, options) {
+        let mask;
+        let merge = false;
+        let offset = 2;
+        let skipMasking = false;
+        if (options.mask) {
+          mask = options.maskBuffer || maskBuffer;
+          if (options.generateMask) {
+            options.generateMask(mask);
+          } else {
+            if (randomPoolPointer === RANDOM_POOL_SIZE) {
+              if (randomPool === void 0) {
+                randomPool = Buffer.alloc(RANDOM_POOL_SIZE);
+              }
+              randomFillSync(randomPool, 0, RANDOM_POOL_SIZE);
+              randomPoolPointer = 0;
+            }
+            mask[0] = randomPool[randomPoolPointer++];
+            mask[1] = randomPool[randomPoolPointer++];
+            mask[2] = randomPool[randomPoolPointer++];
+            mask[3] = randomPool[randomPoolPointer++];
+          }
+          skipMasking = (mask[0] | mask[1] | mask[2] | mask[3]) === 0;
+          offset = 6;
+        }
+        let dataLength;
+        if (typeof data === "string") {
+          if ((!options.mask || skipMasking) && options[kByteLength] !== void 0) {
+            dataLength = options[kByteLength];
+          } else {
+            data = Buffer.from(data);
+            dataLength = data.length;
+          }
+        } else {
+          dataLength = data.length;
+          merge = options.mask && options.readOnly && !skipMasking;
+        }
+        let payloadLength = dataLength;
+        if (dataLength >= 65536) {
+          offset += 8;
+          payloadLength = 127;
+        } else if (dataLength > 125) {
+          offset += 2;
+          payloadLength = 126;
+        }
+        const target = Buffer.allocUnsafe(merge ? dataLength + offset : offset);
+        target[0] = options.fin ? options.opcode | 128 : options.opcode;
+        if (options.rsv1) target[0] |= 64;
+        target[1] = payloadLength;
+        if (payloadLength === 126) {
+          target.writeUInt16BE(dataLength, 2);
+        } else if (payloadLength === 127) {
+          target[2] = target[3] = 0;
+          target.writeUIntBE(dataLength, 4, 6);
+        }
+        if (!options.mask) {
+          return dataLength ? [target, data] : [target];
+        }
+        target[1] |= 128;
+        target[offset - 4] = mask[0];
+        target[offset - 3] = mask[1];
+        target[offset - 2] = mask[2];
+        target[offset - 1] = mask[3];
+        if (!dataLength) return [target];
+        if (skipMasking) return [target, data];
+        if (merge) {
+          applyMask(data, mask, target, offset, dataLength);
+          return [target];
+        }
+        applyMask(data, mask, data, 0, dataLength);
+        return [target, data];
+      }
+      /**
+       * Sends a close message to the other peer.
+       *
+       * @param {Number} [code] The status code component of the body
+       * @param {(String|Buffer)} [data] The message component of the body
+       * @param {Boolean} [mask=false] Specifies whether or not to mask the message
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      close(code, data, mask, cb) {
+        let buf;
+        if (code === void 0) {
+          buf = EMPTY_BUFFER;
+        } else if (typeof code !== "number" || !isValidStatusCode(code)) {
+          throw new TypeError("First argument must be a valid error code number");
+        } else if (data === void 0 || !data.length) {
+          buf = Buffer.allocUnsafe(2);
+          buf.writeUInt16BE(code, 0);
+        } else {
+          const length = Buffer.byteLength(data);
+          if (length > 123) {
+            throw new RangeError("The message must not be greater than 123 bytes");
+          }
+          buf = Buffer.allocUnsafe(2 + length);
+          buf.writeUInt16BE(code, 0);
+          if (typeof data === "string") {
+            buf.write(data, 2);
+          } else if (isUint8Array(data)) {
+            buf.set(data, 2);
+          } else {
+            throw new TypeError("Second argument must be a string or a Uint8Array");
+          }
+        }
+        const options = {
+          [kByteLength]: buf.length,
+          fin: true,
+          generateMask: this._generateMask,
+          mask,
+          maskBuffer: this._maskBuffer,
+          opcode: 8,
+          readOnly: false,
+          rsv1: false
+        };
+        if (this._state !== DEFAULT) {
+          this.enqueue([this.dispatch, buf, false, options, cb]);
+        } else {
+          this.sendFrame(_Sender.frame(buf, options), cb);
+        }
+      }
+      /**
+       * Sends a ping message to the other peer.
+       *
+       * @param {*} data The message to send
+       * @param {Boolean} [mask=false] Specifies whether or not to mask `data`
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      ping(data, mask, cb) {
+        let byteLength2;
+        let readOnly;
+        if (typeof data === "string") {
+          byteLength2 = Buffer.byteLength(data);
+          readOnly = false;
+        } else if (isBlob(data)) {
+          byteLength2 = data.size;
+          readOnly = false;
+        } else {
+          data = toBuffer(data);
+          byteLength2 = data.length;
+          readOnly = toBuffer.readOnly;
+        }
+        if (byteLength2 > 125) {
+          throw new RangeError("The data size must not be greater than 125 bytes");
+        }
+        const options = {
+          [kByteLength]: byteLength2,
+          fin: true,
+          generateMask: this._generateMask,
+          mask,
+          maskBuffer: this._maskBuffer,
+          opcode: 9,
+          readOnly,
+          rsv1: false
+        };
+        if (isBlob(data)) {
+          if (this._state !== DEFAULT) {
+            this.enqueue([this.getBlobData, data, false, options, cb]);
+          } else {
+            this.getBlobData(data, false, options, cb);
+          }
+        } else if (this._state !== DEFAULT) {
+          this.enqueue([this.dispatch, data, false, options, cb]);
+        } else {
+          this.sendFrame(_Sender.frame(data, options), cb);
+        }
+      }
+      /**
+       * Sends a pong message to the other peer.
+       *
+       * @param {*} data The message to send
+       * @param {Boolean} [mask=false] Specifies whether or not to mask `data`
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      pong(data, mask, cb) {
+        let byteLength2;
+        let readOnly;
+        if (typeof data === "string") {
+          byteLength2 = Buffer.byteLength(data);
+          readOnly = false;
+        } else if (isBlob(data)) {
+          byteLength2 = data.size;
+          readOnly = false;
+        } else {
+          data = toBuffer(data);
+          byteLength2 = data.length;
+          readOnly = toBuffer.readOnly;
+        }
+        if (byteLength2 > 125) {
+          throw new RangeError("The data size must not be greater than 125 bytes");
+        }
+        const options = {
+          [kByteLength]: byteLength2,
+          fin: true,
+          generateMask: this._generateMask,
+          mask,
+          maskBuffer: this._maskBuffer,
+          opcode: 10,
+          readOnly,
+          rsv1: false
+        };
+        if (isBlob(data)) {
+          if (this._state !== DEFAULT) {
+            this.enqueue([this.getBlobData, data, false, options, cb]);
+          } else {
+            this.getBlobData(data, false, options, cb);
+          }
+        } else if (this._state !== DEFAULT) {
+          this.enqueue([this.dispatch, data, false, options, cb]);
+        } else {
+          this.sendFrame(_Sender.frame(data, options), cb);
+        }
+      }
+      /**
+       * Sends a data message to the other peer.
+       *
+       * @param {*} data The message to send
+       * @param {Object} options Options object
+       * @param {Boolean} [options.binary=false] Specifies whether `data` is binary
+       *     or text
+       * @param {Boolean} [options.compress=false] Specifies whether or not to
+       *     compress `data`
+       * @param {Boolean} [options.fin=false] Specifies whether the fragment is the
+       *     last one
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      send(data, options, cb) {
+        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        let opcode = options.binary ? 2 : 1;
+        let rsv1 = options.compress;
+        let byteLength2;
+        let readOnly;
+        if (typeof data === "string") {
+          byteLength2 = Buffer.byteLength(data);
+          readOnly = false;
+        } else if (isBlob(data)) {
+          byteLength2 = data.size;
+          readOnly = false;
+        } else {
+          data = toBuffer(data);
+          byteLength2 = data.length;
+          readOnly = toBuffer.readOnly;
+        }
+        if (this._firstFragment) {
+          this._firstFragment = false;
+          if (rsv1 && perMessageDeflate && perMessageDeflate.params[perMessageDeflate._isServer ? "server_no_context_takeover" : "client_no_context_takeover"]) {
+            rsv1 = byteLength2 >= perMessageDeflate._threshold;
+          }
+          this._compress = rsv1;
+        } else {
+          rsv1 = false;
+          opcode = 0;
+        }
+        if (options.fin) this._firstFragment = true;
+        const opts = {
+          [kByteLength]: byteLength2,
+          fin: options.fin,
+          generateMask: this._generateMask,
+          mask: options.mask,
+          maskBuffer: this._maskBuffer,
+          opcode,
+          readOnly,
+          rsv1
+        };
+        if (isBlob(data)) {
+          if (this._state !== DEFAULT) {
+            this.enqueue([this.getBlobData, data, this._compress, opts, cb]);
+          } else {
+            this.getBlobData(data, this._compress, opts, cb);
+          }
+        } else if (this._state !== DEFAULT) {
+          this.enqueue([this.dispatch, data, this._compress, opts, cb]);
+        } else {
+          this.dispatch(data, this._compress, opts, cb);
+        }
+      }
+      /**
+       * Gets the contents of a blob as binary data.
+       *
+       * @param {Blob} blob The blob
+       * @param {Boolean} [compress=false] Specifies whether or not to compress
+       *     the data
+       * @param {Object} options Options object
+       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
+       *     FIN bit
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
+       *     key
+       * @param {Number} options.opcode The opcode
+       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
+       *     modified
+       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
+       *     RSV1 bit
+       * @param {Function} [cb] Callback
+       * @private
+       */
+      getBlobData(blob, compress, options, cb) {
+        this._bufferedBytes += options[kByteLength];
+        this._state = GET_BLOB_DATA;
+        blob.arrayBuffer().then((arrayBuffer) => {
+          if (this._socket.destroyed) {
+            const err = new Error(
+              "The socket was closed while the blob was being read"
+            );
+            process.nextTick(callCallbacks, this, err, cb);
+            return;
+          }
+          this._bufferedBytes -= options[kByteLength];
+          const data = toBuffer(arrayBuffer);
+          if (!compress) {
+            this._state = DEFAULT;
+            this.sendFrame(_Sender.frame(data, options), cb);
+            this.dequeue();
+          } else {
+            this.dispatch(data, compress, options, cb);
+          }
+        }).catch((err) => {
+          process.nextTick(onError, this, err, cb);
+        });
+      }
+      /**
+       * Dispatches a message.
+       *
+       * @param {(Buffer|String)} data The message to send
+       * @param {Boolean} [compress=false] Specifies whether or not to compress
+       *     `data`
+       * @param {Object} options Options object
+       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
+       *     FIN bit
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
+       *     key
+       * @param {Number} options.opcode The opcode
+       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
+       *     modified
+       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
+       *     RSV1 bit
+       * @param {Function} [cb] Callback
+       * @private
+       */
+      dispatch(data, compress, options, cb) {
+        if (!compress) {
+          this.sendFrame(_Sender.frame(data, options), cb);
+          return;
+        }
+        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        this._bufferedBytes += options[kByteLength];
+        this._state = DEFLATING;
+        perMessageDeflate.compress(data, options.fin, (_, buf) => {
+          if (this._socket.destroyed) {
+            const err = new Error(
+              "The socket was closed while data was being compressed"
+            );
+            callCallbacks(this, err, cb);
+            return;
+          }
+          this._bufferedBytes -= options[kByteLength];
+          this._state = DEFAULT;
+          options.readOnly = false;
+          this.sendFrame(_Sender.frame(buf, options), cb);
+          this.dequeue();
+        });
+      }
+      /**
+       * Executes queued send operations.
+       *
+       * @private
+       */
+      dequeue() {
+        while (this._state === DEFAULT && this._queue.length) {
+          const params = this._queue.shift();
+          this._bufferedBytes -= params[3][kByteLength];
+          Reflect.apply(params[0], this, params.slice(1));
+        }
+      }
+      /**
+       * Enqueues a send operation.
+       *
+       * @param {Array} params Send operation parameters.
+       * @private
+       */
+      enqueue(params) {
+        this._bufferedBytes += params[3][kByteLength];
+        this._queue.push(params);
+      }
+      /**
+       * Sends a frame.
+       *
+       * @param {(Buffer | String)[]} list The frame to send
+       * @param {Function} [cb] Callback
+       * @private
+       */
+      sendFrame(list, cb) {
+        if (list.length === 2) {
+          this._socket.cork();
+          this._socket.write(list[0]);
+          this._socket.write(list[1], cb);
+          this._socket.uncork();
+        } else {
+          this._socket.write(list[0], cb);
+        }
+      }
+    };
+    module2.exports = Sender2;
+    function callCallbacks(sender, err, cb) {
+      if (typeof cb === "function") cb(err);
+      for (let i = 0; i < sender._queue.length; i++) {
+        const params = sender._queue[i];
+        const callback = params[params.length - 1];
+        if (typeof callback === "function") callback(err);
+      }
+    }
+    function onError(sender, err, cb) {
+      callCallbacks(sender, err, cb);
+      sender.onerror(err);
+    }
+  }
+});
+
+// node_modules/ws/lib/event-target.js
+var require_event_target = __commonJS({
+  "node_modules/ws/lib/event-target.js"(exports2, module2) {
+    "use strict";
+    var { kForOnEventAttribute, kListener } = require_constants4();
+    var kCode = /* @__PURE__ */ Symbol("kCode");
+    var kData = /* @__PURE__ */ Symbol("kData");
+    var kError = /* @__PURE__ */ Symbol("kError");
+    var kMessage = /* @__PURE__ */ Symbol("kMessage");
+    var kReason = /* @__PURE__ */ Symbol("kReason");
+    var kTarget = /* @__PURE__ */ Symbol("kTarget");
+    var kType = /* @__PURE__ */ Symbol("kType");
+    var kWasClean = /* @__PURE__ */ Symbol("kWasClean");
+    var Event = class {
+      /**
+       * Create a new `Event`.
+       *
+       * @param {String} type The name of the event
+       * @throws {TypeError} If the `type` argument is not specified
+       */
+      constructor(type) {
+        this[kTarget] = null;
+        this[kType] = type;
+      }
+      /**
+       * @type {*}
+       */
+      get target() {
+        return this[kTarget];
+      }
+      /**
+       * @type {String}
+       */
+      get type() {
+        return this[kType];
+      }
+    };
+    Object.defineProperty(Event.prototype, "target", { enumerable: true });
+    Object.defineProperty(Event.prototype, "type", { enumerable: true });
+    var CloseEvent = class extends Event {
+      /**
+       * Create a new `CloseEvent`.
+       *
+       * @param {String} type The name of the event
+       * @param {Object} [options] A dictionary object that allows for setting
+       *     attributes via object members of the same name
+       * @param {Number} [options.code=0] The status code explaining why the
+       *     connection was closed
+       * @param {String} [options.reason=''] A human-readable string explaining why
+       *     the connection was closed
+       * @param {Boolean} [options.wasClean=false] Indicates whether or not the
+       *     connection was cleanly closed
+       */
+      constructor(type, options = {}) {
+        super(type);
+        this[kCode] = options.code === void 0 ? 0 : options.code;
+        this[kReason] = options.reason === void 0 ? "" : options.reason;
+        this[kWasClean] = options.wasClean === void 0 ? false : options.wasClean;
+      }
+      /**
+       * @type {Number}
+       */
+      get code() {
+        return this[kCode];
+      }
+      /**
+       * @type {String}
+       */
+      get reason() {
+        return this[kReason];
+      }
+      /**
+       * @type {Boolean}
+       */
+      get wasClean() {
+        return this[kWasClean];
+      }
+    };
+    Object.defineProperty(CloseEvent.prototype, "code", { enumerable: true });
+    Object.defineProperty(CloseEvent.prototype, "reason", { enumerable: true });
+    Object.defineProperty(CloseEvent.prototype, "wasClean", { enumerable: true });
+    var ErrorEvent = class extends Event {
+      /**
+       * Create a new `ErrorEvent`.
+       *
+       * @param {String} type The name of the event
+       * @param {Object} [options] A dictionary object that allows for setting
+       *     attributes via object members of the same name
+       * @param {*} [options.error=null] The error that generated this event
+       * @param {String} [options.message=''] The error message
+       */
+      constructor(type, options = {}) {
+        super(type);
+        this[kError] = options.error === void 0 ? null : options.error;
+        this[kMessage] = options.message === void 0 ? "" : options.message;
+      }
+      /**
+       * @type {*}
+       */
+      get error() {
+        return this[kError];
+      }
+      /**
+       * @type {String}
+       */
+      get message() {
+        return this[kMessage];
+      }
+    };
+    Object.defineProperty(ErrorEvent.prototype, "error", { enumerable: true });
+    Object.defineProperty(ErrorEvent.prototype, "message", { enumerable: true });
+    var MessageEvent = class extends Event {
+      /**
+       * Create a new `MessageEvent`.
+       *
+       * @param {String} type The name of the event
+       * @param {Object} [options] A dictionary object that allows for setting
+       *     attributes via object members of the same name
+       * @param {*} [options.data=null] The message content
+       */
+      constructor(type, options = {}) {
+        super(type);
+        this[kData] = options.data === void 0 ? null : options.data;
+      }
+      /**
+       * @type {*}
+       */
+      get data() {
+        return this[kData];
+      }
+    };
+    Object.defineProperty(MessageEvent.prototype, "data", { enumerable: true });
+    var EventTarget = {
+      /**
+       * Register an event listener.
+       *
+       * @param {String} type A string representing the event type to listen for
+       * @param {(Function|Object)} handler The listener to add
+       * @param {Object} [options] An options object specifies characteristics about
+       *     the event listener
+       * @param {Boolean} [options.once=false] A `Boolean` indicating that the
+       *     listener should be invoked at most once after being added. If `true`,
+       *     the listener would be automatically removed when invoked.
+       * @public
+       */
+      addEventListener(type, handler2, options = {}) {
+        for (const listener of this.listeners(type)) {
+          if (!options[kForOnEventAttribute] && listener[kListener] === handler2 && !listener[kForOnEventAttribute]) {
+            return;
+          }
+        }
+        let wrapper;
+        if (type === "message") {
+          wrapper = function onMessage(data, isBinary) {
+            const event = new MessageEvent("message", {
+              data: isBinary ? data : data.toString()
+            });
+            event[kTarget] = this;
+            callListener(handler2, this, event);
+          };
+        } else if (type === "close") {
+          wrapper = function onClose(code, message) {
+            const event = new CloseEvent("close", {
+              code,
+              reason: message.toString(),
+              wasClean: this._closeFrameReceived && this._closeFrameSent
+            });
+            event[kTarget] = this;
+            callListener(handler2, this, event);
+          };
+        } else if (type === "error") {
+          wrapper = function onError(error) {
+            const event = new ErrorEvent("error", {
+              error,
+              message: error.message
+            });
+            event[kTarget] = this;
+            callListener(handler2, this, event);
+          };
+        } else if (type === "open") {
+          wrapper = function onOpen() {
+            const event = new Event("open");
+            event[kTarget] = this;
+            callListener(handler2, this, event);
+          };
+        } else {
+          return;
+        }
+        wrapper[kForOnEventAttribute] = !!options[kForOnEventAttribute];
+        wrapper[kListener] = handler2;
+        if (options.once) {
+          this.once(type, wrapper);
+        } else {
+          this.on(type, wrapper);
+        }
+      },
+      /**
+       * Remove an event listener.
+       *
+       * @param {String} type A string representing the event type to remove
+       * @param {(Function|Object)} handler The listener to remove
+       * @public
+       */
+      removeEventListener(type, handler2) {
+        for (const listener of this.listeners(type)) {
+          if (listener[kListener] === handler2 && !listener[kForOnEventAttribute]) {
+            this.removeListener(type, listener);
+            break;
+          }
+        }
+      }
+    };
+    module2.exports = {
+      CloseEvent,
+      ErrorEvent,
+      Event,
+      EventTarget,
+      MessageEvent
+    };
+    function callListener(listener, thisArg, event) {
+      if (typeof listener === "object" && listener.handleEvent) {
+        listener.handleEvent.call(listener, event);
+      } else {
+        listener.call(thisArg, event);
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/extension.js
+var require_extension = __commonJS({
+  "node_modules/ws/lib/extension.js"(exports2, module2) {
+    "use strict";
+    var { tokenChars } = require_validation();
+    function push(dest, name, elem) {
+      if (dest[name] === void 0) dest[name] = [elem];
+      else dest[name].push(elem);
+    }
+    function parse(header) {
+      const offers = /* @__PURE__ */ Object.create(null);
+      let params = /* @__PURE__ */ Object.create(null);
+      let mustUnescape = false;
+      let isEscaping = false;
+      let inQuotes = false;
+      let extensionName;
+      let paramName;
+      let start = -1;
+      let code = -1;
+      let end = -1;
+      let i = 0;
+      for (; i < header.length; i++) {
+        code = header.charCodeAt(i);
+        if (extensionName === void 0) {
+          if (end === -1 && tokenChars[code] === 1) {
+            if (start === -1) start = i;
+          } else if (i !== 0 && (code === 32 || code === 9)) {
+            if (end === -1 && start !== -1) end = i;
+          } else if (code === 59 || code === 44) {
+            if (start === -1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (end === -1) end = i;
+            const name = header.slice(start, end);
+            if (code === 44) {
+              push(offers, name, params);
+              params = /* @__PURE__ */ Object.create(null);
+            } else {
+              extensionName = name;
+            }
+            start = end = -1;
+          } else {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+        } else if (paramName === void 0) {
+          if (end === -1 && tokenChars[code] === 1) {
+            if (start === -1) start = i;
+          } else if (code === 32 || code === 9) {
+            if (end === -1 && start !== -1) end = i;
+          } else if (code === 59 || code === 44) {
+            if (start === -1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (end === -1) end = i;
+            push(params, header.slice(start, end), true);
+            if (code === 44) {
+              push(offers, extensionName, params);
+              params = /* @__PURE__ */ Object.create(null);
+              extensionName = void 0;
+            }
+            start = end = -1;
+          } else if (code === 61 && start !== -1 && end === -1) {
+            paramName = header.slice(start, i);
+            start = end = -1;
+          } else {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+        } else {
+          if (isEscaping) {
+            if (tokenChars[code] !== 1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (start === -1) start = i;
+            else if (!mustUnescape) mustUnescape = true;
+            isEscaping = false;
+          } else if (inQuotes) {
+            if (tokenChars[code] === 1) {
+              if (start === -1) start = i;
+            } else if (code === 34 && start !== -1) {
+              inQuotes = false;
+              end = i;
+            } else if (code === 92) {
+              isEscaping = true;
+            } else {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+          } else if (code === 34 && header.charCodeAt(i - 1) === 61) {
+            inQuotes = true;
+          } else if (end === -1 && tokenChars[code] === 1) {
+            if (start === -1) start = i;
+          } else if (start !== -1 && (code === 32 || code === 9)) {
+            if (end === -1) end = i;
+          } else if (code === 59 || code === 44) {
+            if (start === -1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (end === -1) end = i;
+            let value2 = header.slice(start, end);
+            if (mustUnescape) {
+              value2 = value2.replace(/\\/g, "");
+              mustUnescape = false;
+            }
+            push(params, paramName, value2);
+            if (code === 44) {
+              push(offers, extensionName, params);
+              params = /* @__PURE__ */ Object.create(null);
+              extensionName = void 0;
+            }
+            paramName = void 0;
+            start = end = -1;
+          } else {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+        }
+      }
+      if (start === -1 || inQuotes || code === 32 || code === 9) {
+        throw new SyntaxError("Unexpected end of input");
+      }
+      if (end === -1) end = i;
+      const token = header.slice(start, end);
+      if (extensionName === void 0) {
+        push(offers, token, params);
+      } else {
+        if (paramName === void 0) {
+          push(params, token, true);
+        } else if (mustUnescape) {
+          push(params, paramName, token.replace(/\\/g, ""));
+        } else {
+          push(params, paramName, token);
+        }
+        push(offers, extensionName, params);
+      }
+      return offers;
+    }
+    function format(extensions) {
+      return Object.keys(extensions).map((extension2) => {
+        let configurations = extensions[extension2];
+        if (!Array.isArray(configurations)) configurations = [configurations];
+        return configurations.map((params) => {
+          return [extension2].concat(
+            Object.keys(params).map((k) => {
+              let values2 = params[k];
+              if (!Array.isArray(values2)) values2 = [values2];
+              return values2.map((v) => v === true ? k : `${k}=${v}`).join("; ");
+            })
+          ).join("; ");
+        }).join(", ");
+      }).join(", ");
+    }
+    module2.exports = { format, parse };
+  }
+});
+
+// node_modules/ws/lib/websocket.js
+var require_websocket = __commonJS({
+  "node_modules/ws/lib/websocket.js"(exports2, module2) {
+    "use strict";
+    var EventEmitter2 = require("events");
+    var https = require("https");
+    var http = require("http");
+    var net2 = require("net");
+    var querystring = require("querystring");
+    var tls = require("tls");
+    var { randomBytes: randomBytes6, createHash: createHash16 } = require("crypto");
+    var { Duplex, Readable: Readable2 } = require("stream");
+    var { URL: URL3 } = require("url");
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var Receiver2 = require_receiver();
+    var Sender2 = require_sender();
+    var { isBlob } = require_validation();
+    var {
+      BINARY_TYPES,
+      CLOSE_TIMEOUT,
+      EMPTY_BUFFER,
+      GUID,
+      kForOnEventAttribute,
+      kListener,
+      kStatusCode,
+      kWebSocket,
+      NOOP
+    } = require_constants4();
+    var {
+      EventTarget: { addEventListener, removeEventListener }
+    } = require_event_target();
+    var { format, parse } = require_extension();
+    var { toBuffer } = require_buffer_util();
+    var kAborted = /* @__PURE__ */ Symbol("kAborted");
+    var protocolVersions = [8, 13];
+    var readyStates = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
+    var subprotocolRegex = /^[!#$%&'*+\-.0-9A-Z^_`|a-z~]+$/;
+    var WebSocket2 = class _WebSocket extends EventEmitter2 {
+      /**
+       * Create a new `WebSocket`.
+       *
+       * @param {(String|URL)} address The URL to which to connect
+       * @param {(String|String[])} [protocols] The subprotocols
+       * @param {Object} [options] Connection options
+       */
+      constructor(address, protocols, options) {
+        super();
+        this._binaryType = BINARY_TYPES[0];
+        this._closeCode = 1006;
+        this._closeFrameReceived = false;
+        this._closeFrameSent = false;
+        this._closeMessage = EMPTY_BUFFER;
+        this._closeTimer = null;
+        this._errorEmitted = false;
+        this._extensions = {};
+        this._paused = false;
+        this._protocol = "";
+        this._readyState = _WebSocket.CONNECTING;
+        this._receiver = null;
+        this._sender = null;
+        this._socket = null;
+        if (address !== null) {
+          this._bufferedAmount = 0;
+          this._isServer = false;
+          this._redirects = 0;
+          if (protocols === void 0) {
+            if (!options || options.protocols === void 0) {
+              protocols = [];
+            } else if (Array.isArray(options.protocols)) {
+              protocols = options.protocols;
+            } else {
+              protocols = [options.protocols];
+            }
+          } else if (!Array.isArray(protocols)) {
+            if (typeof protocols === "object" && protocols !== null) {
+              options = protocols;
+              if (options.protocols === void 0) {
+                protocols = [];
+              } else if (Array.isArray(options.protocols)) {
+                protocols = options.protocols;
+              } else {
+                protocols = [options.protocols];
+              }
+            } else {
+              protocols = [protocols];
+            }
+          }
+          options = initAsClient(this, address, protocols, options);
+        } else {
+          this._isServer = true;
+        }
+        if (options.autoPong) {
+          this._autoPong = true;
+          this._autoPongComplete = () => autoPongComplete(this);
+          this._pendingAutoPongs = 0;
+          this._maxPendingAutoPongs = options.maxPendingAutoPongs | 0;
+        }
+        this._closeTimeout = options.closeTimeout;
+      }
+      /**
+       * For historical reasons, the custom "nodebuffer" type is used by the default
+       * instead of "blob".
+       *
+       * @type {String}
+       */
+      get binaryType() {
+        return this._binaryType;
+      }
+      set binaryType(type) {
+        if (!BINARY_TYPES.includes(type)) return;
+        this._binaryType = type;
+        if (this._receiver) this._receiver._binaryType = type;
+      }
+      /**
+       * @type {Number}
+       */
+      get bufferedAmount() {
+        if (!this._socket) return this._bufferedAmount;
+        return this._socket._writableState.length + this._sender._bufferedBytes;
+      }
+      /**
+       * @type {String}
+       */
+      get extensions() {
+        return Object.keys(this._extensions).join();
+      }
+      /**
+       * @type {Boolean}
+       */
+      get isPaused() {
+        return this._paused;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onclose() {
+        return null;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onerror() {
+        return null;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onopen() {
+        return null;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onmessage() {
+        return null;
+      }
+      /**
+       * @type {String}
+       */
+      get protocol() {
+        return this._protocol;
+      }
+      /**
+       * @type {Number}
+       */
+      get readyState() {
+        return this._readyState;
+      }
+      /**
+       * @type {String}
+       */
+      get url() {
+        return this._url;
+      }
+      /**
+       * Set up the socket and the internal resources.
+       *
+       * @param {Duplex} socket The network socket between the server and client
+       * @param {Buffer} head The first packet of the upgraded stream
+       * @param {Object} options Options object
+       * @param {Boolean} [options.allowSynchronousEvents=false] Specifies whether
+       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
+       *     multiple times in the same tick
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Number} [options.maxBufferedChunks=0] The maximum number of
+       *     buffered data chunks
+       * @param {Number} [options.maxFragments=0] The maximum number of message
+       *     fragments
+       * @param {Number} [options.maxPayload=0] The maximum allowed message size
+       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
+       *     not to skip UTF-8 validation for text and close messages
+       * @private
+       */
+      setSocket(socket, head2, options) {
+        const receiver = new Receiver2({
+          allowSynchronousEvents: options.allowSynchronousEvents,
+          binaryType: this.binaryType,
+          extensions: this._extensions,
+          isServer: this._isServer,
+          maxBufferedChunks: options.maxBufferedChunks,
+          maxFragments: options.maxFragments,
+          maxPayload: options.maxPayload,
+          skipUTF8Validation: options.skipUTF8Validation
+        });
+        const sender = new Sender2(socket, this._extensions, options.generateMask);
+        this._receiver = receiver;
+        this._sender = sender;
+        this._socket = socket;
+        receiver[kWebSocket] = this;
+        sender[kWebSocket] = this;
+        socket[kWebSocket] = this;
+        receiver.on("conclude", receiverOnConclude);
+        receiver.on("drain", receiverOnDrain);
+        receiver.on("error", receiverOnError);
+        receiver.on("message", receiverOnMessage);
+        receiver.on("ping", receiverOnPing);
+        receiver.on("pong", receiverOnPong);
+        sender.onerror = senderOnError;
+        if (socket.setTimeout) socket.setTimeout(0);
+        if (socket.setNoDelay) socket.setNoDelay();
+        if (head2.length > 0) socket.unshift(head2);
+        socket.on("close", socketOnClose);
+        socket.on("data", socketOnData);
+        socket.on("end", socketOnEnd);
+        socket.on("error", socketOnError);
+        this._readyState = _WebSocket.OPEN;
+        this.emit("open");
+      }
+      /**
+       * Emit the `'close'` event.
+       *
+       * @private
+       */
+      emitClose() {
+        if (!this._socket) {
+          this._readyState = _WebSocket.CLOSED;
+          this.emit("close", this._closeCode, this._closeMessage);
+          return;
+        }
+        if (this._extensions[PerMessageDeflate2.extensionName]) {
+          this._extensions[PerMessageDeflate2.extensionName].cleanup();
+        }
+        this._receiver.removeAllListeners();
+        this._readyState = _WebSocket.CLOSED;
+        this.emit("close", this._closeCode, this._closeMessage);
+      }
+      /**
+       * Start a closing handshake.
+       *
+       *          +----------+   +-----------+   +----------+
+       *     - - -|ws.close()|-->|close frame|-->|ws.close()|- - -
+       *    |     +----------+   +-----------+   +----------+     |
+       *          +----------+   +-----------+         |
+       * CLOSING  |ws.close()|<--|close frame|<--+-----+       CLOSING
+       *          +----------+   +-----------+   |
+       *    |           |                        |   +---+        |
+       *                +------------------------+-->|fin| - - - -
+       *    |         +---+                      |   +---+
+       *     - - - - -|fin|<---------------------+
+       *              +---+
+       *
+       * @param {Number} [code] Status code explaining why the connection is closing
+       * @param {(String|Buffer)} [data] The reason why the connection is
+       *     closing
+       * @public
+       */
+      close(code, data) {
+        if (this.readyState === _WebSocket.CLOSED) return;
+        if (this.readyState === _WebSocket.CONNECTING) {
+          const msg = "WebSocket was closed before the connection was established";
+          abortHandshake(this, this._req, msg);
+          return;
+        }
+        if (this.readyState === _WebSocket.CLOSING) {
+          if (this._closeFrameSent && (this._closeFrameReceived || this._receiver._writableState.errorEmitted)) {
+            this._socket.end();
+          }
+          return;
+        }
+        this._sender.close(code, data, !this._isServer, (err) => {
+          if (err) return;
+          this._closeFrameSent = true;
+          if (this._closeFrameReceived || this._receiver._writableState.errorEmitted) {
+            this._socket.end();
+          }
+        });
+        this._readyState = _WebSocket.CLOSING;
+        setCloseTimer(this);
+      }
+      /**
+       * Pause the socket.
+       *
+       * @public
+       */
+      pause() {
+        if (this.readyState === _WebSocket.CONNECTING || this.readyState === _WebSocket.CLOSED) {
+          return;
+        }
+        this._paused = true;
+        this._socket.pause();
+      }
+      /**
+       * Send a ping.
+       *
+       * @param {*} [data] The data to send
+       * @param {Boolean} [mask] Indicates whether or not to mask `data`
+       * @param {Function} [cb] Callback which is executed when the ping is sent
+       * @public
+       */
+      ping(data, mask, cb) {
+        if (this.readyState === _WebSocket.CONNECTING) {
+          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
+        }
+        if (typeof data === "function") {
+          cb = data;
+          data = mask = void 0;
+        } else if (typeof mask === "function") {
+          cb = mask;
+          mask = void 0;
+        }
+        if (typeof data === "number") data = data.toString();
+        if (this.readyState !== _WebSocket.OPEN) {
+          sendAfterClose(this, data, cb);
+          return;
+        }
+        if (mask === void 0) mask = !this._isServer;
+        this._sender.ping(data || EMPTY_BUFFER, mask, cb);
+      }
+      /**
+       * Send a pong.
+       *
+       * @param {*} [data] The data to send
+       * @param {Boolean} [mask] Indicates whether or not to mask `data`
+       * @param {Function} [cb] Callback which is executed when the pong is sent
+       * @public
+       */
+      pong(data, mask, cb) {
+        if (this.readyState === _WebSocket.CONNECTING) {
+          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
+        }
+        if (typeof data === "function") {
+          cb = data;
+          data = mask = void 0;
+        } else if (typeof mask === "function") {
+          cb = mask;
+          mask = void 0;
+        }
+        if (typeof data === "number") data = data.toString();
+        if (this.readyState !== _WebSocket.OPEN) {
+          sendAfterClose(this, data, cb);
+          return;
+        }
+        if (mask === void 0) mask = !this._isServer;
+        this._sender.pong(data || EMPTY_BUFFER, mask, cb);
+      }
+      /**
+       * Resume the socket.
+       *
+       * @public
+       */
+      resume() {
+        if (this.readyState === _WebSocket.CONNECTING || this.readyState === _WebSocket.CLOSED) {
+          return;
+        }
+        this._paused = false;
+        if (!this._receiver._writableState.needDrain) this._socket.resume();
+      }
+      /**
+       * Send a data message.
+       *
+       * @param {*} data The message to send
+       * @param {Object} [options] Options object
+       * @param {Boolean} [options.binary] Specifies whether `data` is binary or
+       *     text
+       * @param {Boolean} [options.compress] Specifies whether or not to compress
+       *     `data`
+       * @param {Boolean} [options.fin=true] Specifies whether the fragment is the
+       *     last one
+       * @param {Boolean} [options.mask] Specifies whether or not to mask `data`
+       * @param {Function} [cb] Callback which is executed when data is written out
+       * @public
+       */
+      send(data, options, cb) {
+        if (this.readyState === _WebSocket.CONNECTING) {
+          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
+        }
+        if (typeof options === "function") {
+          cb = options;
+          options = {};
+        }
+        if (typeof data === "number") data = data.toString();
+        if (this.readyState !== _WebSocket.OPEN) {
+          sendAfterClose(this, data, cb);
+          return;
+        }
+        const opts = {
+          binary: typeof data !== "string",
+          mask: !this._isServer,
+          compress: true,
+          fin: true,
+          ...options
+        };
+        if (!this._extensions[PerMessageDeflate2.extensionName]) {
+          opts.compress = false;
+        }
+        this._sender.send(data || EMPTY_BUFFER, opts, cb);
+      }
+      /**
+       * Forcibly close the connection.
+       *
+       * @public
+       */
+      terminate() {
+        if (this.readyState === _WebSocket.CLOSED) return;
+        if (this.readyState === _WebSocket.CONNECTING) {
+          const msg = "WebSocket was closed before the connection was established";
+          abortHandshake(this, this._req, msg);
+          return;
+        }
+        if (this._socket) {
+          this._readyState = _WebSocket.CLOSING;
+          this._socket.destroy();
+        }
+      }
+    };
+    Object.defineProperty(WebSocket2, "CONNECTING", {
+      enumerable: true,
+      value: readyStates.indexOf("CONNECTING")
+    });
+    Object.defineProperty(WebSocket2.prototype, "CONNECTING", {
+      enumerable: true,
+      value: readyStates.indexOf("CONNECTING")
+    });
+    Object.defineProperty(WebSocket2, "OPEN", {
+      enumerable: true,
+      value: readyStates.indexOf("OPEN")
+    });
+    Object.defineProperty(WebSocket2.prototype, "OPEN", {
+      enumerable: true,
+      value: readyStates.indexOf("OPEN")
+    });
+    Object.defineProperty(WebSocket2, "CLOSING", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSING")
+    });
+    Object.defineProperty(WebSocket2.prototype, "CLOSING", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSING")
+    });
+    Object.defineProperty(WebSocket2, "CLOSED", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSED")
+    });
+    Object.defineProperty(WebSocket2.prototype, "CLOSED", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSED")
+    });
+    [
+      "binaryType",
+      "bufferedAmount",
+      "extensions",
+      "isPaused",
+      "protocol",
+      "readyState",
+      "url"
+    ].forEach((property) => {
+      Object.defineProperty(WebSocket2.prototype, property, { enumerable: true });
+    });
+    ["open", "error", "close", "message"].forEach((method) => {
+      Object.defineProperty(WebSocket2.prototype, `on${method}`, {
+        enumerable: true,
+        get() {
+          for (const listener of this.listeners(method)) {
+            if (listener[kForOnEventAttribute]) return listener[kListener];
+          }
+          return null;
+        },
+        set(handler2) {
+          for (const listener of this.listeners(method)) {
+            if (listener[kForOnEventAttribute]) {
+              this.removeListener(method, listener);
+              break;
+            }
+          }
+          if (typeof handler2 !== "function") return;
+          this.addEventListener(method, handler2, {
+            [kForOnEventAttribute]: true
+          });
+        }
+      });
+    });
+    WebSocket2.prototype.addEventListener = addEventListener;
+    WebSocket2.prototype.removeEventListener = removeEventListener;
+    module2.exports = WebSocket2;
+    function initAsClient(websocket, address, protocols, options) {
+      const opts = {
+        allowSynchronousEvents: true,
+        autoPong: true,
+        closeTimeout: CLOSE_TIMEOUT,
+        protocolVersion: protocolVersions[1],
+        maxBufferedChunks: 256 * 1024,
+        maxFragments: 16 * 1024,
+        maxPayload: 100 * 1024 * 1024,
+        maxPendingAutoPongs: 60,
+        skipUTF8Validation: false,
+        perMessageDeflate: true,
+        followRedirects: false,
+        maxRedirects: 10,
+        ...options,
+        socketPath: void 0,
+        hostname: void 0,
+        protocol: void 0,
+        protocols: void 0,
+        timeout: void 0,
+        method: "GET",
+        host: void 0,
+        path: void 0,
+        port: void 0
+      };
+      if (!protocolVersions.includes(opts.protocolVersion)) {
+        throw new RangeError(
+          `Unsupported protocol version: ${opts.protocolVersion} (supported versions: ${protocolVersions.join(", ")})`
+        );
+      }
+      let parsedUrl;
+      if (address instanceof URL3) {
+        parsedUrl = address;
+      } else {
+        try {
+          parsedUrl = new URL3(address);
+        } catch {
+          throw new SyntaxError(`Invalid URL: ${address}`);
+        }
+      }
+      if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
+        parsedUrl = new URL3(parsedUrl);
+        parsedUrl.protocol = parsedUrl.protocol === "http:" ? "ws:" : "wss:";
+      }
+      websocket._url = parsedUrl.href;
+      const isSecure = parsedUrl.protocol === "wss:";
+      const isIpcUrl = parsedUrl.protocol === "ws+unix:";
+      let invalidUrlMessage;
+      if (parsedUrl.protocol !== "ws:" && !isSecure && !isIpcUrl) {
+        invalidUrlMessage = `The URL's protocol must be one of "ws:", "wss:", "http:", "https:", or "ws+unix:"`;
+      } else if (isIpcUrl && !parsedUrl.pathname) {
+        invalidUrlMessage = "The URL's pathname is empty";
+      } else if (parsedUrl.hash) {
+        invalidUrlMessage = "The URL contains a fragment identifier";
+      }
+      if (invalidUrlMessage) {
+        const err = new SyntaxError(invalidUrlMessage);
+        if (websocket._redirects === 0) {
+          throw err;
+        } else {
+          emitErrorAndClose(websocket, err);
+          return;
+        }
+      }
+      const defaultPort = isSecure ? 443 : 80;
+      const key2 = randomBytes6(16).toString("base64");
+      const request = isSecure ? https.request : http.request;
+      const protocolSet = /* @__PURE__ */ new Set();
+      let perMessageDeflate;
+      opts.createConnection = opts.createConnection || (isSecure ? tlsConnect : netConnect);
+      opts.defaultPort = opts.defaultPort || defaultPort;
+      opts.port = parsedUrl.port || defaultPort;
+      opts.host = parsedUrl.hostname.startsWith("[") ? parsedUrl.hostname.slice(1, -1) : parsedUrl.hostname;
+      opts.headers = {
+        ...opts.headers,
+        "Sec-WebSocket-Version": opts.protocolVersion,
+        "Sec-WebSocket-Key": key2,
+        Connection: "Upgrade",
+        Upgrade: "websocket"
+      };
+      opts.path = parsedUrl.pathname + parsedUrl.search;
+      opts.timeout = opts.handshakeTimeout;
+      if (opts.perMessageDeflate) {
+        perMessageDeflate = new PerMessageDeflate2({
+          ...opts.perMessageDeflate,
+          isServer: false,
+          maxPayload: opts.maxPayload
+        });
+        opts.headers["Sec-WebSocket-Extensions"] = format({
+          [PerMessageDeflate2.extensionName]: perMessageDeflate.offer()
+        });
+      }
+      if (protocols.length) {
+        for (const protocol of protocols) {
+          if (typeof protocol !== "string" || !subprotocolRegex.test(protocol) || protocolSet.has(protocol)) {
+            throw new SyntaxError(
+              "An invalid or duplicated subprotocol was specified"
+            );
+          }
+          protocolSet.add(protocol);
+        }
+        opts.headers["Sec-WebSocket-Protocol"] = protocols.join(",");
+      }
+      if (opts.origin) {
+        if (opts.protocolVersion < 13) {
+          opts.headers["Sec-WebSocket-Origin"] = opts.origin;
+        } else {
+          opts.headers.Origin = opts.origin;
+        }
+      }
+      if (parsedUrl.username || parsedUrl.password) {
+        const username = querystring.unescape(parsedUrl.username);
+        const password = querystring.unescape(parsedUrl.password);
+        opts.auth = `${username}:${password}`;
+      }
+      if (isIpcUrl) {
+        const i = opts.path.indexOf(":");
+        if (i === -1) {
+          opts.socketPath = opts.path;
+          opts.path = "";
+        } else {
+          opts.socketPath = opts.path.slice(0, i);
+          opts.path = opts.path.slice(i + 1);
+        }
+      }
+      let req;
+      if (opts.followRedirects) {
+        if (websocket._redirects === 0) {
+          websocket._originalIpc = isIpcUrl;
+          websocket._originalSecure = isSecure;
+          websocket._originalHostOrSocketPath = isIpcUrl ? opts.socketPath : parsedUrl.host;
+          const headers = options && options.headers;
+          options = { ...options, headers: {} };
+          if (headers) {
+            for (const [key3, value2] of Object.entries(headers)) {
+              options.headers[key3.toLowerCase()] = value2;
+            }
+          }
+        } else if (websocket.listenerCount("redirect") === 0) {
+          const isSameHost = isIpcUrl ? websocket._originalIpc ? opts.socketPath === websocket._originalHostOrSocketPath : false : websocket._originalIpc ? false : parsedUrl.host === websocket._originalHostOrSocketPath;
+          if (!isSameHost || websocket._originalSecure && !isSecure) {
+            delete opts.headers.authorization;
+            delete opts.headers.cookie;
+            if (!isSameHost) delete opts.headers.host;
+            opts.auth = void 0;
+          }
+        }
+        if (opts.auth && !options.headers.authorization) {
+          options.headers.authorization = "Basic " + Buffer.from(opts.auth).toString("base64");
+        }
+        req = websocket._req = request(opts);
+        if (websocket._redirects) {
+          websocket.emit("redirect", websocket.url, req);
+        }
+      } else {
+        req = websocket._req = request(opts);
+      }
+      if (opts.timeout) {
+        req.on("timeout", () => {
+          abortHandshake(websocket, req, "Opening handshake has timed out");
+        });
+      }
+      req.on("error", (err) => {
+        if (req === null || req[kAborted]) return;
+        req = websocket._req = null;
+        emitErrorAndClose(websocket, err);
+      });
+      req.on("response", (res) => {
+        const location = res.headers.location;
+        const statusCode = res.statusCode;
+        if (location && opts.followRedirects && statusCode >= 300 && statusCode < 400) {
+          if (++websocket._redirects > opts.maxRedirects) {
+            abortHandshake(websocket, req, "Maximum redirects exceeded");
+            return;
+          }
+          req.abort();
+          let addr;
+          try {
+            addr = new URL3(location, address);
+          } catch (e) {
+            const err = new SyntaxError(`Invalid URL: ${location}`);
+            emitErrorAndClose(websocket, err);
+            return;
+          }
+          initAsClient(websocket, addr, protocols, options);
+        } else if (!websocket.emit("unexpected-response", req, res)) {
+          abortHandshake(
+            websocket,
+            req,
+            `Unexpected server response: ${res.statusCode}`
+          );
+        }
+      });
+      req.on("upgrade", (res, socket, head2) => {
+        websocket.emit("upgrade", res);
+        if (websocket.readyState !== WebSocket2.CONNECTING) return;
+        req = websocket._req = null;
+        const upgrade = res.headers.upgrade;
+        if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
+          abortHandshake(websocket, socket, "Invalid Upgrade header");
+          return;
+        }
+        const digest2 = createHash16("sha1").update(key2 + GUID).digest("base64");
+        if (res.headers["sec-websocket-accept"] !== digest2) {
+          abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
+          return;
+        }
+        const serverProt = res.headers["sec-websocket-protocol"];
+        let protError;
+        if (serverProt !== void 0) {
+          if (!protocolSet.size) {
+            protError = "Server sent a subprotocol but none was requested";
+          } else if (!protocolSet.has(serverProt)) {
+            protError = "Server sent an invalid subprotocol";
+          }
+        } else if (protocolSet.size) {
+          protError = "Server sent no subprotocol";
+        }
+        if (protError) {
+          abortHandshake(websocket, socket, protError);
+          return;
+        }
+        if (serverProt) websocket._protocol = serverProt;
+        const secWebSocketExtensions = res.headers["sec-websocket-extensions"];
+        if (secWebSocketExtensions !== void 0) {
+          if (!perMessageDeflate) {
+            const message = "Server sent a Sec-WebSocket-Extensions header but no extension was requested";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          let extensions;
+          try {
+            extensions = parse(secWebSocketExtensions);
+          } catch (err) {
+            const message = "Invalid Sec-WebSocket-Extensions header";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          const extensionNames = Object.keys(extensions);
+          if (extensionNames.length !== 1 || extensionNames[0] !== PerMessageDeflate2.extensionName) {
+            const message = "Server indicated an extension that was not requested";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          try {
+            perMessageDeflate.accept(extensions[PerMessageDeflate2.extensionName]);
+          } catch (err) {
+            const message = "Invalid Sec-WebSocket-Extensions header";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          websocket._extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
+        }
+        websocket.setSocket(socket, head2, {
+          allowSynchronousEvents: opts.allowSynchronousEvents,
+          generateMask: opts.generateMask,
+          maxBufferedChunks: opts.maxBufferedChunks,
+          maxFragments: opts.maxFragments,
+          maxPayload: opts.maxPayload,
+          skipUTF8Validation: opts.skipUTF8Validation
+        });
+      });
+      if (opts.finishRequest) {
+        opts.finishRequest(req, websocket);
+      } else {
+        req.end();
+      }
+      return opts;
+    }
+    function emitErrorAndClose(websocket, err) {
+      websocket._readyState = WebSocket2.CLOSING;
+      websocket._errorEmitted = true;
+      websocket.emit("error", err);
+      websocket.emitClose();
+    }
+    function netConnect(options) {
+      options.path = options.socketPath;
+      return net2.connect(options);
+    }
+    function tlsConnect(options) {
+      options.path = void 0;
+      if (!options.servername && options.servername !== "") {
+        options.servername = net2.isIP(options.host) ? "" : options.host;
+      }
+      return tls.connect(options);
+    }
+    function abortHandshake(websocket, stream, message) {
+      websocket._readyState = WebSocket2.CLOSING;
+      const err = new Error(message);
+      Error.captureStackTrace(err, abortHandshake);
+      if (stream.setHeader) {
+        stream[kAborted] = true;
+        stream.abort();
+        if (stream.socket && !stream.socket.destroyed) {
+          stream.socket.destroy();
+        }
+        process.nextTick(emitErrorAndClose, websocket, err);
+      } else {
+        stream.destroy(err);
+        stream.once("error", websocket.emit.bind(websocket, "error"));
+        stream.once("close", websocket.emitClose.bind(websocket));
+      }
+    }
+    function sendAfterClose(websocket, data, cb) {
+      if (data) {
+        const length = isBlob(data) ? data.size : toBuffer(data).length;
+        if (websocket._socket) websocket._sender._bufferedBytes += length;
+        else websocket._bufferedAmount += length;
+      }
+      if (cb) {
+        const err = new Error(
+          `WebSocket is not open: readyState ${websocket.readyState} (${readyStates[websocket.readyState]})`
+        );
+        process.nextTick(cb, err);
+      }
+    }
+    function receiverOnConclude(code, reason) {
+      const websocket = this[kWebSocket];
+      websocket._closeFrameReceived = true;
+      websocket._closeCode = code;
+      if (reason.length === 0) {
+        websocket._closeMessage = EMPTY_BUFFER;
+      } else {
+        websocket._closeMessage = Buffer.allocUnsafeSlow(reason.length);
+        websocket._closeMessage.set(reason);
+      }
+      if (websocket._socket[kWebSocket] === void 0) return;
+      websocket._socket.removeListener("data", socketOnData);
+      process.nextTick(resume, websocket._socket);
+      if (code === 1005) websocket.close();
+      else websocket.close(code, reason);
+    }
+    function receiverOnDrain() {
+      const websocket = this[kWebSocket];
+      if (!websocket.isPaused) websocket._socket.resume();
+    }
+    function receiverOnError(err) {
+      const websocket = this[kWebSocket];
+      if (websocket._socket[kWebSocket] !== void 0) {
+        websocket._socket.removeListener("data", socketOnData);
+        process.nextTick(resume, websocket._socket);
+        websocket.close(err[kStatusCode]);
+      }
+      if (!websocket._errorEmitted) {
+        websocket._errorEmitted = true;
+        websocket.emit("error", err);
+      }
+    }
+    function receiverOnFinish() {
+      this[kWebSocket].emitClose();
+    }
+    function receiverOnMessage(data, isBinary) {
+      this[kWebSocket].emit("message", data, isBinary);
+    }
+    function receiverOnPing(data) {
+      const websocket = this[kWebSocket];
+      if (websocket._autoPong && websocket.readyState === WebSocket2.OPEN) {
+        if (websocket._maxPendingAutoPongs > 0 && websocket._pendingAutoPongs >= websocket._maxPendingAutoPongs) {
+          websocket.terminate();
+        } else {
+          websocket._pendingAutoPongs++;
+          websocket.pong(data, !this._isServer, websocket._autoPongComplete);
+        }
+      }
+      websocket.emit("ping", data);
+    }
+    function autoPongComplete(websocket) {
+      websocket._pendingAutoPongs--;
+    }
+    function receiverOnPong(data) {
+      this[kWebSocket].emit("pong", data);
+    }
+    function resume(stream) {
+      stream.resume();
+    }
+    function senderOnError(err) {
+      const websocket = this[kWebSocket];
+      if (websocket.readyState === WebSocket2.CLOSED) return;
+      if (websocket.readyState === WebSocket2.OPEN) {
+        websocket._readyState = WebSocket2.CLOSING;
+        setCloseTimer(websocket);
+      }
+      this._socket.end();
+      if (!websocket._errorEmitted) {
+        websocket._errorEmitted = true;
+        websocket.emit("error", err);
+      }
+    }
+    function setCloseTimer(websocket) {
+      websocket._closeTimer = setTimeout(
+        websocket._socket.destroy.bind(websocket._socket),
+        websocket._closeTimeout
+      );
+    }
+    function socketOnClose() {
+      const websocket = this[kWebSocket];
+      this.removeListener("close", socketOnClose);
+      this.removeListener("data", socketOnData);
+      this.removeListener("end", socketOnEnd);
+      websocket._readyState = WebSocket2.CLOSING;
+      if (!this._readableState.endEmitted && !websocket._closeFrameReceived && !websocket._receiver._writableState.errorEmitted && this._readableState.length !== 0) {
+        const chunk = this.read(this._readableState.length);
+        websocket._receiver.write(chunk);
+      }
+      websocket._receiver.end();
+      this[kWebSocket] = void 0;
+      clearTimeout(websocket._closeTimer);
+      if (websocket._receiver._writableState.finished || websocket._receiver._writableState.errorEmitted) {
+        websocket.emitClose();
+      } else {
+        websocket._receiver.on("error", receiverOnFinish);
+        websocket._receiver.on("finish", receiverOnFinish);
+      }
+    }
+    function socketOnData(chunk) {
+      if (!this[kWebSocket]._receiver.write(chunk)) {
+        this.pause();
+      }
+    }
+    function socketOnEnd() {
+      const websocket = this[kWebSocket];
+      websocket._readyState = WebSocket2.CLOSING;
+      websocket._receiver.end();
+      this.end();
+    }
+    function socketOnError() {
+      const websocket = this[kWebSocket];
+      this.removeListener("error", socketOnError);
+      this.on("error", NOOP);
+      if (websocket) {
+        websocket._readyState = WebSocket2.CLOSING;
+        this.destroy();
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/stream.js
+var require_stream5 = __commonJS({
+  "node_modules/ws/lib/stream.js"(exports2, module2) {
+    "use strict";
+    var WebSocket2 = require_websocket();
+    var { Duplex } = require("stream");
+    function emitClose(stream) {
+      stream.emit("close");
+    }
+    function duplexOnEnd() {
+      if (!this.destroyed && this._writableState.finished) {
+        this.destroy();
+      }
+    }
+    function duplexOnError(err) {
+      this.removeListener("error", duplexOnError);
+      this.destroy();
+      if (this.listenerCount("error") === 0) {
+        this.emit("error", err);
+      }
+    }
+    function createWebSocketStream2(ws, options) {
+      let terminateOnDestroy = true;
+      const duplex = new Duplex({
+        ...options,
+        autoDestroy: false,
+        emitClose: false,
+        objectMode: false,
+        writableObjectMode: false
+      });
+      ws.on("message", function message(msg, isBinary) {
+        const data = !isBinary && duplex._readableState.objectMode ? msg.toString() : msg;
+        if (!duplex.push(data)) ws.pause();
+      });
+      ws.once("error", function error(err) {
+        if (duplex.destroyed) return;
+        terminateOnDestroy = false;
+        duplex.destroy(err);
+      });
+      ws.once("close", function close() {
+        if (duplex.destroyed) return;
+        duplex.push(null);
+      });
+      duplex._destroy = function(err, callback) {
+        if (ws.readyState === ws.CLOSED) {
+          callback(err);
+          process.nextTick(emitClose, duplex);
+          return;
+        }
+        let called = false;
+        ws.once("error", function error(err2) {
+          called = true;
+          callback(err2);
+        });
+        ws.once("close", function close() {
+          if (!called) callback(err);
+          process.nextTick(emitClose, duplex);
+        });
+        if (terminateOnDestroy) ws.terminate();
+      };
+      duplex._final = function(callback) {
+        if (ws.readyState === ws.CONNECTING) {
+          ws.once("open", function open() {
+            duplex._final(callback);
+          });
+          return;
+        }
+        if (ws._socket === null) return;
+        if (ws._socket._writableState.finished) {
+          callback();
+          if (duplex._readableState.endEmitted) duplex.destroy();
+        } else {
+          ws._socket.once("finish", function finish() {
+            callback();
+          });
+          ws.close();
+        }
+      };
+      duplex._read = function() {
+        if (ws.isPaused) ws.resume();
+      };
+      duplex._write = function(chunk, encoding, callback) {
+        if (ws.readyState === ws.CONNECTING) {
+          ws.once("open", function open() {
+            duplex._write(chunk, encoding, callback);
+          });
+          return;
+        }
+        ws.send(chunk, callback);
+      };
+      duplex.on("end", duplexOnEnd);
+      duplex.on("error", duplexOnError);
+      return duplex;
+    }
+    module2.exports = createWebSocketStream2;
+  }
+});
+
+// node_modules/ws/lib/subprotocol.js
+var require_subprotocol = __commonJS({
+  "node_modules/ws/lib/subprotocol.js"(exports2, module2) {
+    "use strict";
+    var { tokenChars } = require_validation();
+    function parse(header) {
+      const protocols = /* @__PURE__ */ new Set();
+      let start = -1;
+      let end = -1;
+      let i = 0;
+      for (i; i < header.length; i++) {
+        const code = header.charCodeAt(i);
+        if (end === -1 && tokenChars[code] === 1) {
+          if (start === -1) start = i;
+        } else if (i !== 0 && (code === 32 || code === 9)) {
+          if (end === -1 && start !== -1) end = i;
+        } else if (code === 44) {
+          if (start === -1) {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+          if (end === -1) end = i;
+          const protocol2 = header.slice(start, end);
+          if (protocols.has(protocol2)) {
+            throw new SyntaxError(`The "${protocol2}" subprotocol is duplicated`);
+          }
+          protocols.add(protocol2);
+          start = end = -1;
+        } else {
+          throw new SyntaxError(`Unexpected character at index ${i}`);
+        }
+      }
+      if (start === -1 || end !== -1) {
+        throw new SyntaxError("Unexpected end of input");
+      }
+      const protocol = header.slice(start, i);
+      if (protocols.has(protocol)) {
+        throw new SyntaxError(`The "${protocol}" subprotocol is duplicated`);
+      }
+      protocols.add(protocol);
+      return protocols;
+    }
+    module2.exports = { parse };
+  }
+});
+
+// node_modules/ws/lib/websocket-server.js
+var require_websocket_server = __commonJS({
+  "node_modules/ws/lib/websocket-server.js"(exports2, module2) {
+    "use strict";
+    var EventEmitter2 = require("events");
+    var http = require("http");
+    var { Duplex } = require("stream");
+    var { createHash: createHash16 } = require("crypto");
+    var extension2 = require_extension();
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var subprotocol2 = require_subprotocol();
+    var WebSocket2 = require_websocket();
+    var { CLOSE_TIMEOUT, GUID, kWebSocket } = require_constants4();
+    var keyRegex = /^[+/0-9A-Za-z]{22}==$/;
+    var RUNNING = 0;
+    var CLOSING = 1;
+    var CLOSED = 2;
+    var WebSocketServer2 = class extends EventEmitter2 {
+      /**
+       * Create a `WebSocketServer` instance.
+       *
+       * @param {Object} options Configuration options
+       * @param {Boolean} [options.allowSynchronousEvents=true] Specifies whether
+       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
+       *     multiple times in the same tick
+       * @param {Boolean} [options.autoPong=true] Specifies whether or not to
+       *     automatically send a pong in response to a ping
+       * @param {Number} [options.backlog=511] The maximum length of the queue of
+       *     pending connections
+       * @param {Boolean} [options.clientTracking=true] Specifies whether or not to
+       *     track clients
+       * @param {Number} [options.closeTimeout=30000] Duration in milliseconds to
+       *     wait for the closing handshake to finish after `websocket.close()` is
+       *     called
+       * @param {Function} [options.handleProtocols] A hook to handle protocols
+       * @param {String} [options.host] The hostname where to bind the server
+       * @param {Number} [options.maxBufferedChunks=262144] The maximum number of
+       *     buffered data chunks
+       * @param {Number} [options.maxFragments=16384] The maximum number of message
+       *     fragments
+       * @param {Number} [options.maxPayload=104857600] The maximum allowed message
+       *     size
+       * @param {Number} [options.maxPendingAutoPongs=60] The maximum number of
+       *     pending automatic pongs
+       * @param {Boolean} [options.noServer=false] Enable no server mode
+       * @param {String} [options.path] Accept only connections matching this path
+       * @param {(Boolean|Object)} [options.perMessageDeflate=false] Enable/disable
+       *     permessage-deflate
+       * @param {Number} [options.port] The port where to bind the server
+       * @param {(http.Server|https.Server)} [options.server] A pre-created HTTP/S
+       *     server to use
+       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
+       *     not to skip UTF-8 validation for text and close messages
+       * @param {Function} [options.verifyClient] A hook to reject connections
+       * @param {Function} [options.WebSocket=WebSocket] Specifies the `WebSocket`
+       *     class to use. It must be the `WebSocket` class or class that extends it
+       * @param {Function} [callback] A listener for the `listening` event
+       */
+      constructor(options, callback) {
+        super();
+        options = {
+          allowSynchronousEvents: true,
+          autoPong: true,
+          maxBufferedChunks: 256 * 1024,
+          maxFragments: 16 * 1024,
+          maxPayload: 100 * 1024 * 1024,
+          maxPendingAutoPongs: 60,
+          skipUTF8Validation: false,
+          perMessageDeflate: false,
+          handleProtocols: null,
+          clientTracking: true,
+          closeTimeout: CLOSE_TIMEOUT,
+          verifyClient: null,
+          noServer: false,
+          backlog: null,
+          // use default (511 as implemented in net.js)
+          server: null,
+          host: null,
+          path: null,
+          port: null,
+          WebSocket: WebSocket2,
+          ...options
+        };
+        if (options.port == null && !options.server && !options.noServer || options.port != null && (options.server || options.noServer) || options.server && options.noServer) {
+          throw new TypeError(
+            'One and only one of the "port", "server", or "noServer" options must be specified'
+          );
+        }
+        if (options.port != null) {
+          this._server = http.createServer((req, res) => {
+            const body = http.STATUS_CODES[426];
+            res.writeHead(426, {
+              "Content-Length": body.length,
+              "Content-Type": "text/plain"
+            });
+            res.end(body);
+          });
+          this._server.listen(
+            options.port,
+            options.host,
+            options.backlog,
+            callback
+          );
+        } else if (options.server) {
+          this._server = options.server;
+        }
+        if (this._server) {
+          const emitConnection = this.emit.bind(this, "connection");
+          this._removeListeners = addListeners(this._server, {
+            listening: this.emit.bind(this, "listening"),
+            error: this.emit.bind(this, "error"),
+            upgrade: (req, socket, head2) => {
+              this.handleUpgrade(req, socket, head2, emitConnection);
+            }
+          });
+        }
+        if (options.perMessageDeflate === true) options.perMessageDeflate = {};
+        if (options.clientTracking) {
+          this.clients = /* @__PURE__ */ new Set();
+          this._shouldEmitClose = false;
+        }
+        this.options = options;
+        this._state = RUNNING;
+      }
+      /**
+       * Returns the bound address, the address family name, and port of the server
+       * as reported by the operating system if listening on an IP socket.
+       * If the server is listening on a pipe or UNIX domain socket, the name is
+       * returned as a string.
+       *
+       * @return {(Object|String|null)} The address of the server
+       * @public
+       */
+      address() {
+        if (this.options.noServer) {
+          throw new Error('The server is operating in "noServer" mode');
+        }
+        if (!this._server) return null;
+        return this._server.address();
+      }
+      /**
+       * Stop the server from accepting new connections and emit the `'close'` event
+       * when all existing connections are closed.
+       *
+       * @param {Function} [cb] A one-time listener for the `'close'` event
+       * @public
+       */
+      close(cb) {
+        if (this._state === CLOSED) {
+          if (cb) {
+            this.once("close", () => {
+              cb(new Error("The server is not running"));
+            });
+          }
+          process.nextTick(emitClose, this);
+          return;
+        }
+        if (cb) this.once("close", cb);
+        if (this._state === CLOSING) return;
+        this._state = CLOSING;
+        if (this.options.noServer || this.options.server) {
+          if (this._server) {
+            this._removeListeners();
+            this._removeListeners = this._server = null;
+          }
+          if (this.clients) {
+            if (!this.clients.size) {
+              process.nextTick(emitClose, this);
+            } else {
+              this._shouldEmitClose = true;
+            }
+          } else {
+            process.nextTick(emitClose, this);
+          }
+        } else {
+          const server = this._server;
+          this._removeListeners();
+          this._removeListeners = this._server = null;
+          server.close(() => {
+            emitClose(this);
+          });
+        }
+      }
+      /**
+       * See if a given request should be handled by this server instance.
+       *
+       * @param {http.IncomingMessage} req Request object to inspect
+       * @return {Boolean} `true` if the request is valid, else `false`
+       * @public
+       */
+      shouldHandle(req) {
+        if (this.options.path) {
+          const index = req.url.indexOf("?");
+          const pathname = index !== -1 ? req.url.slice(0, index) : req.url;
+          if (pathname !== this.options.path) return false;
+        }
+        return true;
+      }
+      /**
+       * Handle a HTTP Upgrade request.
+       *
+       * @param {http.IncomingMessage} req The request object
+       * @param {Duplex} socket The network socket between the server and client
+       * @param {Buffer} head The first packet of the upgraded stream
+       * @param {Function} cb Callback
+       * @public
+       */
+      handleUpgrade(req, socket, head2, cb) {
+        socket.on("error", socketOnError);
+        const key2 = req.headers["sec-websocket-key"];
+        const upgrade = req.headers.upgrade;
+        const version2 = +req.headers["sec-websocket-version"];
+        if (req.method !== "GET") {
+          const message = "Invalid HTTP method";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
+          return;
+        }
+        if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
+          const message = "Invalid Upgrade header";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+          return;
+        }
+        if (key2 === void 0 || !keyRegex.test(key2)) {
+          const message = "Missing or invalid Sec-WebSocket-Key header";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+          return;
+        }
+        if (version2 !== 13 && version2 !== 8) {
+          const message = "Missing or invalid Sec-WebSocket-Version header";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
+            "Sec-WebSocket-Version": "13, 8"
+          });
+          return;
+        }
+        if (!this.shouldHandle(req)) {
+          abortHandshake(socket, 400);
+          return;
+        }
+        const secWebSocketProtocol = req.headers["sec-websocket-protocol"];
+        let protocols = /* @__PURE__ */ new Set();
+        if (secWebSocketProtocol !== void 0) {
+          try {
+            protocols = subprotocol2.parse(secWebSocketProtocol);
+          } catch (err) {
+            const message = "Invalid Sec-WebSocket-Protocol header";
+            abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+            return;
+          }
+        }
+        const secWebSocketExtensions = req.headers["sec-websocket-extensions"];
+        const extensions = {};
+        if (this.options.perMessageDeflate && secWebSocketExtensions !== void 0) {
+          const perMessageDeflate = new PerMessageDeflate2({
+            ...this.options.perMessageDeflate,
+            isServer: true,
+            maxPayload: this.options.maxPayload
+          });
+          try {
+            const offers = extension2.parse(secWebSocketExtensions);
+            if (offers[PerMessageDeflate2.extensionName]) {
+              perMessageDeflate.accept(offers[PerMessageDeflate2.extensionName]);
+              extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
+            }
+          } catch (err) {
+            const message = "Invalid or unacceptable Sec-WebSocket-Extensions header";
+            abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+            return;
+          }
+        }
+        if (this.options.verifyClient) {
+          const info = {
+            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
+            secure: !!(req.socket.authorized || req.socket.encrypted),
+            req
+          };
+          if (this.options.verifyClient.length === 2) {
+            this.options.verifyClient(info, (verified, code, message, headers) => {
+              if (!verified) {
+                return abortHandshake(socket, code || 401, message, headers);
+              }
+              this.completeUpgrade(
+                extensions,
+                key2,
+                protocols,
+                req,
+                socket,
+                head2,
+                cb
+              );
+            });
+            return;
+          }
+          if (!this.options.verifyClient(info)) return abortHandshake(socket, 401);
+        }
+        this.completeUpgrade(extensions, key2, protocols, req, socket, head2, cb);
+      }
+      /**
+       * Upgrade the connection to WebSocket.
+       *
+       * @param {Object} extensions The accepted extensions
+       * @param {String} key The value of the `Sec-WebSocket-Key` header
+       * @param {Set} protocols The subprotocols
+       * @param {http.IncomingMessage} req The request object
+       * @param {Duplex} socket The network socket between the server and client
+       * @param {Buffer} head The first packet of the upgraded stream
+       * @param {Function} cb Callback
+       * @throws {Error} If called more than once with the same socket
+       * @private
+       */
+      completeUpgrade(extensions, key2, protocols, req, socket, head2, cb) {
+        if (!socket.readable || !socket.writable) return socket.destroy();
+        if (socket[kWebSocket]) {
+          throw new Error(
+            "server.handleUpgrade() was called more than once with the same socket, possibly due to a misconfiguration"
+          );
+        }
+        if (this._state > RUNNING) return abortHandshake(socket, 503);
+        const digest2 = createHash16("sha1").update(key2 + GUID).digest("base64");
+        const headers = [
+          "HTTP/1.1 101 Switching Protocols",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Accept: ${digest2}`
+        ];
+        const ws = new this.options.WebSocket(null, void 0, this.options);
+        if (protocols.size) {
+          const protocol = this.options.handleProtocols ? this.options.handleProtocols(protocols, req) : protocols.values().next().value;
+          if (protocol) {
+            headers.push(`Sec-WebSocket-Protocol: ${protocol}`);
+            ws._protocol = protocol;
+          }
+        }
+        if (extensions[PerMessageDeflate2.extensionName]) {
+          const params = extensions[PerMessageDeflate2.extensionName].params;
+          const value2 = extension2.format({
+            [PerMessageDeflate2.extensionName]: [params]
+          });
+          headers.push(`Sec-WebSocket-Extensions: ${value2}`);
+          ws._extensions = extensions;
+        }
+        this.emit("headers", headers, req);
+        socket.write(headers.concat("\r\n").join("\r\n"));
+        socket.removeListener("error", socketOnError);
+        ws.setSocket(socket, head2, {
+          allowSynchronousEvents: this.options.allowSynchronousEvents,
+          maxBufferedChunks: this.options.maxBufferedChunks,
+          maxFragments: this.options.maxFragments,
+          maxPayload: this.options.maxPayload,
+          skipUTF8Validation: this.options.skipUTF8Validation
+        });
+        if (this.clients) {
+          this.clients.add(ws);
+          ws.on("close", () => {
+            this.clients.delete(ws);
+            if (this._shouldEmitClose && !this.clients.size) {
+              process.nextTick(emitClose, this);
+            }
+          });
+        }
+        cb(ws, req);
+      }
+    };
+    module2.exports = WebSocketServer2;
+    function addListeners(server, map) {
+      for (const event of Object.keys(map)) server.on(event, map[event]);
+      return function removeListeners() {
+        for (const event of Object.keys(map)) {
+          server.removeListener(event, map[event]);
+        }
+      };
+    }
+    function emitClose(server) {
+      server._state = CLOSED;
+      server.emit("close");
+    }
+    function socketOnError() {
+      this.destroy();
+    }
+    function abortHandshake(socket, code, message, headers) {
+      message = message || http.STATUS_CODES[code];
+      headers = {
+        Connection: "close",
+        "Content-Type": "text/html",
+        "Content-Length": Buffer.byteLength(message),
+        ...headers
+      };
+      socket.once("finish", socket.destroy);
+      socket.end(
+        `HTTP/1.1 ${code} ${http.STATUS_CODES[code]}\r
+` + Object.keys(headers).map((h) => `${h}: ${headers[h]}`).join("\r\n") + "\r\n\r\n" + message
+      );
+    }
+    function abortHandshakeOrEmitwsClientError(server, req, socket, code, message, headers) {
+      if (server.listenerCount("wsClientError")) {
+        const err = new Error(message);
+        Error.captureStackTrace(err, abortHandshakeOrEmitwsClientError);
+        server.emit("wsClientError", err, socket, req);
+      } else {
+        abortHandshake(socket, code, message, headers);
+      }
+    }
   }
 });
 
@@ -48655,7 +48655,7 @@ function mcpStartup(initialize) {
 var vscode5 = __toESM(require("vscode"), 1);
 var import_node_path60 = __toESM(require("node:path"), 1);
 var import_node_console = require("node:console");
-var import_node_crypto27 = require("node:crypto");
+var import_node_crypto26 = require("node:crypto");
 
 // src/resync-tracker.ts
 var ResyncTracker = class {
@@ -49108,6 +49108,38 @@ init_host_compat();
 var import_path7 = __toESM(require("path"), 1);
 var import_crypto3 = require("crypto");
 
+// src/main/ws/kaminide-tab.ts
+init_host_compat();
+
+// ../packages/contracts/model-id.ts
+function isSafeModelId(value2) {
+  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
+}
+
+// ../packages/contracts/agent-preferences.ts
+var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+function isAgentEngine(value2) {
+  return typeof value2 === "string" && ENGINE_ID.test(value2);
+}
+function isModelSelection(model, engine) {
+  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
+}
+function registrySupport(data) {
+  if (Array.isArray(data?.engines)) return true;
+  return isAgentEngine(data?.defaultEngine) ? false : null;
+}
+
+// ../packages/client/session/collaboration.ts
+var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
+function isCollaborationState(value2) {
+  if (!value2 || typeof value2 !== "object") return false;
+  const { selected, available: available2 } = value2;
+  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
+}
+function canChooseCollaboration(state, mode) {
+  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
+}
+
 // ../packages/contracts/engine-capabilities.ts
 var CLAUDE = {
   usageLines: "assistant",
@@ -49191,11 +49223,477 @@ function capabilitiesOf(engine) {
   return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
 }
 
-// ../packages/client/transport/endpoint.ts
-function sessionEndpoint(serverUrl) {
-  const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-  return `${base}/ws/session`;
+// ../packages/contracts/engine-switch-timing.ts
+function switchTimingFields(value2) {
+  const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
+  const timing = { prepareMs: value2.prepareMs, startMs: value2.startMs };
+  for (const k of ["deliveryMs", "nativePrepareMs", "nativeReadMs", "nativeIndexMs", "nativeWriteMs", "nativeDispatchMs", "nativeAckMs", "nativeRecoveryMs", "settleMs", "retireMs", "tailMs", "finishMs", "totalMs", "contextBytes"]) {
+    if (valid(value2[k])) timing[k] = value2[k];
+  }
+  return { engineSwitch: timing };
 }
+
+// ../packages/client/session/engine-icons.ts
+var ENGINE_ICONS = {
+  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
+  claude: {
+    color: "#db6d28",
+    paths: [
+      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
+    ]
+  },
+  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
+  codex: {
+    color: "#3fb950",
+    paths: [
+      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
+    ]
+  },
+  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
+  antigravity: {
+    color: "#58a6ff",
+    paths: [
+      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+    ]
+  }
+};
+
+// ../packages/contracts/claude-chat-commands.ts
+var SLASH_COMMANDS = [
+  { name: "/add-dir", description: "Add a new working directory" },
+  { name: "/advisor", description: "Configure the advisor model" },
+  { name: "/agents", description: "Manage agent configurations" },
+  { name: "/branch", description: "Create a branch of the current conversation at this point" },
+  { name: "/brief", description: "Toggle brief-only mode" },
+  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
+  { name: "/bug", description: "Report a bug" },
+  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
+  { name: "/clear", description: "Clear conversation history and free up context" },
+  { name: "/color", description: "Set the prompt bar color for this session" },
+  { name: "/commit", description: "Create a git commit" },
+  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
+  {
+    name: "/compact",
+    description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]"
+  },
+  { name: "/config", description: "Open config panel" },
+  { name: "/context", description: "Visualize current context usage as a colored grid" },
+  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
+  { name: "/cost", description: "Show the total cost and duration of the current session" },
+  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
+  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
+  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
+  { name: "/effort", description: "Set effort level for model usage" },
+  { name: "/exit", description: "Exit the REPL" },
+  { name: "/export", description: "Export the current conversation to a file or clipboard" },
+  { name: "/cd", description: "Change the working directory" },
+  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
+  { name: "/feedback", description: "Submit feedback about Claude Code" },
+  { name: "/files", description: "List all files currently in context" },
+  { name: "/help", description: "Show help and available commands" },
+  { name: "/hooks", description: "View hook configurations for tool events" },
+  { name: "/ide", description: "Manage IDE integrations and show status" },
+  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
+  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
+  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
+  { name: "/install-slack-app", description: "Install the Claude Slack app" },
+  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
+  { name: "/login", description: "Sign in to your Anthropic account" },
+  { name: "/logout", description: "Sign out from your Anthropic account" },
+  { name: "/mcp", description: "Manage MCP servers" },
+  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
+  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
+  { name: "/model", description: "Set the AI model for Claude Code (e.g. /model opus, /model sonnet)" },
+  { name: "/output-style", description: "Deprecated: use /config to change output style" },
+  { name: "/passes", description: "Show available referrer-reward passes" },
+  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
+  { name: "/plan", description: "Enable plan mode or view the current session plan" },
+  { name: "/plugin", description: "Manage Claude Code plugins" },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
+  { name: "/privacy-settings", description: "View and update your privacy settings" },
+  { name: "/quit", description: "Exit Claude Code" },
+  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
+  { name: "/release-notes", description: "View release notes" },
+  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
+  { name: "/remote-control", description: "Remote-control (bridge) settings" },
+  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
+  { name: "/recap", description: "Show a recap of recent work in this session" },
+  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
+  { name: "/rename", description: "Rename the current conversation" },
+  { name: "/resume", description: "Resume a previous conversation" },
+  { name: "/review", description: "Review a pull request" },
+  { name: "/goal", description: "Set a goal the session keeps working toward" },
+  { name: "/sandbox", description: "Toggle sandboxed command execution" },
+  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
+  { name: "/session", description: "Show remote session URL and QR code" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
+  { name: "/status", description: "Show session status for the current engine" },
+  { name: "/statusline", description: "Set up Claude Code's status line UI" },
+  { name: "/tag", description: "Toggle a searchable tag on the current session" },
+  { name: "/teleport", description: "Continue the current session on a remote environment" },
+  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
+  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
+  { name: "/theme", description: "Change the theme" },
+  { name: "/think", description: "Enable extended thinking" },
+  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
+  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
+  {
+    name: "/ultraplan",
+    description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)"
+  },
+  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
+  { name: "/usage", description: "Show plan usage limits" },
+  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
+  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
+  { name: "/voice", description: "Toggle voice mode" },
+  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
+];
+
+// ../packages/contracts/bridge-prompt-commands.ts
+var BRIDGE_PROMPT_COMMANDS = [
+  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
+  { name: "/review", description: "Review a pull request", prompt: true },
+  {
+    name: "/security-review",
+    description: "Security review of the pending changes on the current branch",
+    prompt: true
+  },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
+  { name: "/commit", description: "Create a git commit", prompt: true },
+  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
+];
+function withBridgePrompts(own) {
+  const names = new Set(own.map((entry) => entry.name));
+  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
+}
+
+// ../packages/contracts/codex-chat-commands.ts
+var CODEX_CHAT_COMMANDS = withBridgePrompts([
+  { name: "/help", description: "Show the commands of this chat" },
+  { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
+  { name: "/status", description: "Show the account, model and effort of this chat" },
+  { name: "/compact", description: "Compact conversation context" },
+  { name: "/rename", description: "Rename the conversation" },
+  { name: "/clear", description: "Start a new conversation in this chat" },
+  { name: "/new", description: "Start a new conversation in this chat" },
+  { name: "/resume", description: "Resume another conversation of this chat" },
+  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" },
+  { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
+  { name: "/mcp", description: "List MCP servers and their status" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/cost", description: "Show the estimated cost of this conversation" },
+  { name: "/branch", description: "Branch this conversation here and continue on the branch" },
+  { name: "/hooks", description: "List the hooks of this chat" },
+  { name: "/goal", description: "Not available: codex goals are off in Bridge" },
+  { name: "/memory", description: "Not available: codex memories are off in Bridge" },
+  { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
+]);
+
+// ../packages/contracts/antigravity-chat-commands.ts
+var commands2 = [
+  ["add-dir", "Add a directory to the workspace"],
+  ["agents", "List available custom agents"],
+  ["artifact", "View and review artifacts"],
+  ["btw", "Ask a side question without interrupting the current task"],
+  ["changelog", "Show release notes"],
+  ["clear", "Clear the conversation and start a new one"],
+  ["codesearch", "Search code in the workspace"],
+  ["config", "Open settings"],
+  ["context", "Visualize context usage"],
+  ["copy", "Copy the last planner response"],
+  ["credits", "Show remaining credits"],
+  ["diff", "View uncommitted and per-turn changes"],
+  ["effort", "Choose reasoning effort"],
+  ["exit", "Exit the CLI"],
+  ["feedback", "Send feedback"],
+  ["fork", "Branch the current conversation"],
+  ["help", "Show commands and keybindings"],
+  ["hooks", "Configure tool event hooks"],
+  ["keybindings", "Customize keybindings"],
+  ["logout", "Sign out of the CLI"],
+  ["mcp", "Manage MCP servers"],
+  ["model", "Choose a model"],
+  ["open", "Open a file or view opened and edited files"],
+  ["permissions", "Manage tool permissions"],
+  ["plugin", "Manage plugins"],
+  ["projects", "Create and edit projects"],
+  ["record", "Dictate a prompt"],
+  ["remote-control", "Turn on remote control"],
+  ["rename", "Rename the conversation"],
+  ["resume", "Browse and resume past conversations"],
+  ["rewind", "Return to a previous message"],
+  ["skills", "List available skills"],
+  ["statusline", "Toggle the status line"],
+  ["tasks", "View background tasks"],
+  ["thinking", "Toggle streaming of full model thinking"],
+  ["title", "Set the terminal title"],
+  ["usage", "Show model quotas"],
+  ["voice", "Dictate or talk to the agent"],
+  ["goal", "Run until a goal is complete"],
+  ["compact", "Summarize and compact the conversation"],
+  ["schedule", "Schedule recurring instructions"],
+  ["browser", "Run browser tasks"],
+  ["plan", "Plan carefully before executing a task"],
+  ["grill-me", "Interview to align on a plan"],
+  ["teamwork", "Work with a team of agents"],
+  ["learn", "Reflect on successes and corrections"],
+  ["boost", "Boost the multi-agent orchestrator"],
+  ["agy-customizations", "Guide to customizations"],
+  ["antigravity-guide", "Quick reference guide"],
+  ["run-workflow", "Write and run a dynamic workflow"],
+  ["swarm", "Preview the quota-heavy swarm"]
+];
+var aliases = {
+  clear: ["new"],
+  codesearch: ["cs", "search"],
+  config: ["settings"],
+  exit: ["quit"],
+  fork: ["branch"],
+  resume: ["switch", "conversation"],
+  rewind: ["undo"],
+  usage: ["quota"]
+};
+var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
+var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
+  name,
+  description,
+  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
+  completion: completions[name]
+}));
+var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
+  )
+);
+var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+  )
+);
+
+// ../packages/contracts/engine-types.ts
+function undescribedEngine(id) {
+  return {
+    id,
+    name: id,
+    icon: "fa-robot",
+    newChats: `New chats run ${id}`,
+    cliName: id,
+    modes: "session",
+    reportsEffort: false,
+    hasConsole: false,
+    supportsUserCommands: false,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "unpriced",
+    slashCommands: []
+  };
+}
+var LEGACY_ENGINE = "claude";
+var KNOWN_ENGINES = [
+  {
+    hasConsole: true,
+    supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.claude,
+    id: "claude",
+    name: "Claude",
+    icon: "fa-gem",
+    newChats: "New chats run Claude Code",
+    cliName: "Claude Code",
+    modes: "session",
+    reportsEffort: false,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "anthropic",
+    slashCommands: SLASH_COMMANDS,
+    consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
+  },
+  {
+    hasConsole: true,
+    supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.codex,
+    id: "codex",
+    name: "ChatGPT",
+    icon: "fa-robot",
+    newChats: "New chats run ChatGPT through Codex",
+    cliName: "Codex",
+    slashCommands: CODEX_CHAT_COMMANDS,
+    modes: "collaboration",
+    immediateClarification: true,
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: true,
+    saysNoPlanLimits: true,
+    pricing: "openai"
+  },
+  {
+    hasConsole: true,
+    supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.antigravity,
+    id: "antigravity",
+    name: "Antigravity",
+    icon: "fa-rocket",
+    newChats: "New chats run the Antigravity CLI",
+    cliName: "Antigravity CLI",
+    modes: "session",
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "google",
+    workspacePermissionsFollowMode: true,
+    immediateClarification: true,
+    slashCommands: ANTIGRAVITY_CHAT_COMMANDS
+  }
+];
+
+// ../packages/contracts/workspace-draft.ts
+var emptyDraft = () => ({ text: "", attachments: [] });
+function draftOf(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const { text: text4, attachments } = value2;
+  if (typeof text4 !== "string") return void 0;
+  const kept2 = [];
+  const paths2 = /* @__PURE__ */ new Set();
+  const unrestored = [];
+  for (const item of Array.isArray(attachments) ? attachments : []) {
+    if (!validAttachment(item)) {
+      unrestored.push(attachmentLabel(item));
+      continue;
+    }
+    const { path: path93, name, ext, dataUri } = item;
+    if (paths2.has(path93)) continue;
+    paths2.add(path93);
+    kept2.push({ path: path93, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+  }
+  return { draft: { text: text4, attachments: kept2 }, unrestored };
+}
+function validAttachment(item) {
+  const { path: path93, name, ext, dataUri } = item && typeof item === "object" ? item : {};
+  return typeof path93 === "string" && !!path93 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
+}
+function attachmentLabel(item) {
+  const { name, path: path93 } = item && typeof item === "object" ? item : {};
+  if (typeof name === "string" && name) return name;
+  if (typeof path93 === "string" && path93) return path93.split(/[\\/]/).pop() || path93;
+  return "an attachment";
+}
+function unrestoredNotice(unrestored) {
+  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
+}
+var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+function hasImageDataPrefix(value2) {
+  return typeof value2 === "string" && value2.startsWith("data:image/");
+}
+
+// ../packages/client/session/admission.ts
+var STREAM_FRAMES = /* @__PURE__ */ new Set([
+  "session:activity",
+  "streaming:entry",
+  "streaming:delta",
+  "streaming:status",
+  "session:model-changed",
+  "session:codex-collaboration",
+  "session:claude-permissions"
+]);
+var HISTORY_FRAMES = /* @__PURE__ */ new Set(["jsonl:entries", "jsonl:status", "jsonl:subagent-entries"]);
+var text = (value2) => typeof value2 === "string" && value2.length > 0;
+var optionalText = (value2) => value2 === void 0 || typeof value2 === "string";
+var revision = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 1;
+function malformedField(frame) {
+  switch (frame.type) {
+    case "session:created":
+    case "session:started":
+      return text(frame.sessionId) ? void 0 : "sessionId";
+    case "session:conversation-id":
+      if (!text(frame.conversationId)) return "conversationId";
+      if (!revision(frame.revision)) return "revision";
+      return optionalText(frame.sessionId) ? void 0 : "sessionId";
+    case "session:exit":
+      return optionalText(frame.sessionId) ? void 0 : "sessionId";
+    case "session:error":
+      return optionalText(frame.error) ? void 0 : "error";
+    case "session:submission":
+      return typeof frame.id === "string" ? void 0 : "id";
+    case "mcp:call":
+      return text(frame.requestId) ? void 0 : "requestId";
+  }
+  return void 0;
+}
+function isStreamFrame(frame) {
+  return STREAM_FRAMES.has(frame.type) || frame.type === "codex:auth" && frame.sessionId !== void 0;
+}
+function admits(frame, gate) {
+  const msg = frame;
+  if (malformedField(msg) !== void 0) return false;
+  if (msg.type === "session:output" && !gate.authenticated) return false;
+  if (isStreamFrame(msg)) {
+    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text(msg.sessionId) && msg.sessionId === gate.sessionId;
+    if (!bound2) return false;
+  }
+  if (gate.held && msg.type !== "session:created" && msg.type !== "session:error") return false;
+  return !(HISTORY_FRAMES.has(msg.type) && gate.holdsHistory(frame));
+}
+
+// ../packages/client/session/config-handshake.ts
+var ConfigHandshake = class {
+  constructor(host) {
+    this.host = host;
+  }
+  host;
+  /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
+  failed = false;
+  wait = null;
+  /** The fields a session start carries about the upload. */
+  fields() {
+    return { codexHookProtocol: 1, hookSyncFailed: this.failed };
+  }
+  /** Upload now and answer the server when both the upload and its request are in. */
+  await(sock) {
+    const wait3 = { sock };
+    this.wait = wait3;
+    void this.host.prepare().catch(() => false).then((ready) => {
+      if (this.wait !== wait3) return;
+      this.synced(ready);
+      wait3.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      this.answer();
+    });
+  }
+  /** An upload finished; sending never waits for it. */
+  synced(ready) {
+    if (this.failed === !ready) return;
+    this.failed = !ready;
+    this.host.changed();
+  }
+  /** `session:config-request` or `session:created`: true when the frame was the handshake's alone. */
+  receive(msg) {
+    if (msg.type !== "session:config-request" && msg.type !== "session:created") return false;
+    const socket = this.host.socket();
+    const request = msg.type === "session:config-request";
+    if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
+    const wait3 = this.wait;
+    if (wait3 && wait3.sock === socket && (request || msg.cliPending)) {
+      wait3.held = true;
+      if (request) wait3.attachId = msg.attachId;
+      this.answer();
+    } else if (!request && !msg.reattached) this.wait = null;
+    return request;
+  }
+  answer() {
+    const wait3 = this.wait;
+    if (!wait3?.held || !wait3.result) return;
+    this.wait = null;
+    if (!this.host.current(wait3.sock)) return;
+    this.host.send({ type: "session:config-ready", attachId: wait3.attachId, ...wait3.result });
+  }
+};
 
 // ../packages/client/transport/policy.ts
 var RECONNECT_FIRST_MS = 250;
@@ -49226,10 +49724,6 @@ function stickyRefusal(previous, next, intentional) {
   if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
   return previous;
 }
-
-// ../packages/client/transport/socket.ts
-var SOCKET_CONNECTING = 0;
-var SOCKET_OPEN = 1;
 
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
@@ -49900,6 +50394,10 @@ var LostFrames = class {
   }
 };
 
+// ../packages/client/transport/socket.ts
+var SOCKET_CONNECTING = 0;
+var SOCKET_OPEN = 1;
+
 // ../packages/client/transport/liveness.ts
 var Liveness = class {
   constructor(timing = { intervalMs: HEARTBEAT_INTERVAL_MS, deadMs: HEARTBEAT_DEAD_MS }) {
@@ -50006,9 +50504,9 @@ var ReconnectSchedule = class {
 // ../packages/client/transport/link.ts
 var SessionLink = class {
   // the server's submission format, stated at each session start
-  constructor(factory, host2, timing) {
+  constructor(factory, host, timing) {
     this.factory = factory;
-    this.host = host2;
+    this.host = host;
     this.liveness = new Liveness(timing);
   }
   factory;
@@ -50382,8 +50880,8 @@ var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before
 var UNREADABLE_REFUSAL = "Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.";
 var ACTION_NOT_SENT = "Not done: this action did not reach the Bridge server.";
 var SubmissionDesk = class {
-  constructor(host2) {
-    this.host = host2;
+  constructor(host) {
+    this.host = host;
     this.handoff = new SubmissionHandoff((update) => this.host.emit(update));
     this.outbox = new ReconnectOutbox((update) => this.host.emit(update));
   }
@@ -50655,16 +51153,16 @@ var ConversationIdentity = class {
 
 // ../packages/client/session/core-base.ts
 var CoreBase = class {
-  constructor(host2, socket, conversationId, log, heartbeat) {
-    this.host = host2;
+  constructor(host, socket, conversationId, log, heartbeat) {
+    this.host = host;
     this.identity = new ConversationIdentity(conversationId, log);
     this.link = new SessionLink(socket, this.linkHost(), heartbeat);
     this.desk = new SubmissionDesk({
-      emit: (update) => host2.desk.emit(update),
-      keep: (id, text4, drafts) => host2.desk.keep(id, text4, drafts),
-      resubmit: (text4, id, original) => host2.desk.resubmit(text4, id, original),
-      closed: () => host2.desk.closed(),
-      ready: () => host2.desk.ready(),
+      emit: (update) => host.desk.emit(update),
+      keep: (id, text4, drafts) => host.desk.keep(id, text4, drafts),
+      resubmit: (text4, id, original) => host.desk.resubmit(text4, id, original),
+      closed: () => host.desk.closed(),
+      ready: () => host.desk.ready(),
       transmit: (frame) => this.link.transmit(frame),
       send: (frame) => this.send(frame),
       refusing: () => !!this.identity.hold || !!this.handoffWait,
@@ -50812,42 +51310,42 @@ var CoreBase = class {
     return true;
   }
   linkHost() {
-    const host2 = this.host;
+    const host = this.host;
     return {
       get label() {
-        return host2.label;
+        return host.label;
       },
       connecting: () => {
         this.heldRefusal = null;
-        host2.connecting();
+        host.connecting();
       },
-      unreachable: (error) => host2.socketError(error),
-      opened: (socket) => host2.opened(socket),
-      dispatch: (frame) => host2.dispatch(frame),
+      unreachable: (error) => host.socketError(error),
+      opened: (socket) => host.opened(socket),
+      dispatch: (frame) => host.dispatch(frame),
       // The close that follows an error owns the reconnect.
-      failed: (error) => host2.socketError(error),
+      failed: (error) => host.socketError(error),
       closed: (code, reason, intentional) => {
-        host2.socketClosed();
+        host.socketClosed();
         if (this.handoffWait) return this.handoffWait.finish();
-        if (intentional) return host2.disconnected();
-        const terminal = host2.terminal?.(code);
+        if (intentional) return host.disconnected();
+        const terminal = host.terminal?.(code);
         if (terminal) {
           this.heldRefusal = terminal;
-          return host2.showHeld(terminal, code);
+          return host.showHeld(terminal, code);
         }
         this.closedByPeer(code, reason);
       },
-      established: () => host2.authenticated(),
+      established: () => host.authenticated(),
       holds: () => this.held(),
-      retrying: (plan) => host2.retrying(plan),
+      retrying: (plan) => host.retrying(plan),
       redial: () => {
-        if (host2.mayRedial()) this.redial();
+        if (host.mayRedial()) this.redial();
       },
       // Failures while RESUMING keep the stored id and only offer a fresh conversation.
       establishTimedOut: (failures) => {
         if (this.identity.establishTimedOut(failures)) this.offer("establish");
       },
-      tick: () => host2.tick?.()
+      tick: () => host.tick?.()
     };
   }
 };
@@ -50955,175 +51453,6 @@ var SessionCore = class extends CoreBase {
     this.host.showNotFound();
   }
 };
-
-// ../packages/client/session/session-activity.ts
-var SessionActivity = class {
-  sessionId;
-  working;
-  ready;
-  read(frame) {
-    const hookDriven = frame.hookDriven === true;
-    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
-    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
-    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
-    if (this.sessionId !== frame.sessionId || hibernation) {
-      this.sessionId = frame.sessionId;
-      this.working = this.ready = void 0;
-    }
-    if (hookDriven && !hibernation && working !== void 0) {
-      this.working = working;
-      this.ready = ready;
-    }
-    const partial = hookDriven && !hibernation && working === void 0;
-    const isWorking = partial ? this.working : working;
-    const promptReady = partial ? ready ?? this.ready : ready;
-    return {
-      hookDriven,
-      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
-      ...isWorking !== void 0 ? { isWorking } : {},
-      ...promptReady !== void 0 ? { promptReady } : {},
-      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
-      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
-      ...hibernation ? { hibernation } : {}
-    };
-  }
-};
-
-// ../packages/client/session/streaming-delta.ts
-var STREAM_STUB_TTL_MS = 2e4;
-function appendStreamingText(entry, delta) {
-  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return false;
-  const block = content[delta.blockIdx];
-  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
-  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
-  else return false;
-  return true;
-}
-
-// ../packages/client/session/history.ts
-function historyStart(cursor, proveFirst = false) {
-  return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
-}
-function olderPageRequest(beforePos, range) {
-  return {
-    type: "jsonl:segment-request",
-    fromTs: range?.fromTs ?? "",
-    toTs: range?.toTs ?? "",
-    beforePos,
-    paged: true
-  };
-}
-function segmentRequest(fromTs, toTs) {
-  return { type: "jsonl:segment-request", fromTs, toTs, paged: true };
-}
-function historyPage(frame) {
-  if (frame.beforePos !== void 0) return { kind: "older", page: frame };
-  return {
-    kind: "segment",
-    page: {
-      fromTs: frame.fromTs,
-      toTs: frame.toTs,
-      records: Array.isArray(frame.records) ? frame.records : [],
-      nextPos: frame.nextPos
-    }
-  };
-}
-function historyStatus(frame) {
-  const status = typeof frame.status === "string" ? frame.status : "";
-  const compacted = frame.compacted === true;
-  const segmentIndex = frame.segmentIndex;
-  const startsLegacyReplay = status === "watching" && (compacted || !segmentIndex && !frame.replayProgress);
-  const replayComplete = typeof frame.replayComplete === "boolean" ? frame.replayComplete : startsLegacyReplay ? false : void 0;
-  return {
-    status,
-    compacted,
-    ...replayComplete === void 0 ? {} : { replayComplete },
-    ...segmentIndex ? { segmentIndex } : {},
-    ...typeof frame.fileHead === "string" && frame.fileHead ? { fileHead: frame.fileHead } : {}
-  };
-}
-
-// ../packages/client/session/start.ts
-var CLIENT_STREAM_PROTOCOL = 1;
-var START_COLUMNS = 120;
-var START_ROWS = 40;
-var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
-function sessionStartFrame(start) {
-  const fields2 = { ...start.fields };
-  for (const key2 of PROTOCOL_FIELDS) delete fields2[key2];
-  const common = {
-    ...fields2,
-    token: start.token,
-    cwd: start.cwd,
-    cols: START_COLUMNS,
-    rows: START_ROWS,
-    protocolVersion: CLIENT_STREAM_PROTOCOL,
-    // Newest submission format this client reads; the server answers with its own.
-    submissionWire: SUBMISSION_WIRE,
-    history: start.history ?? historyStart()
-  };
-  return start.conversationId ? {
-    ...common,
-    type: "session:resume",
-    noSpawnOnNotFound: true,
-    conversationId: start.conversationId
-  } : {
-    ...common,
-    type: "session:create",
-    ...start.previousSessionId ? { previousSessionId: start.previousSessionId } : {}
-  };
-}
-
-// ../packages/client/session/admission.ts
-var STREAM_FRAMES = /* @__PURE__ */ new Set([
-  "session:activity",
-  "streaming:entry",
-  "streaming:delta",
-  "streaming:status",
-  "session:model-changed",
-  "session:codex-collaboration",
-  "session:claude-permissions"
-]);
-var HISTORY_FRAMES = /* @__PURE__ */ new Set(["jsonl:entries", "jsonl:status", "jsonl:subagent-entries"]);
-var text = (value2) => typeof value2 === "string" && value2.length > 0;
-var optionalText = (value2) => value2 === void 0 || typeof value2 === "string";
-var revision = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 1;
-function malformedField(frame) {
-  switch (frame.type) {
-    case "session:created":
-    case "session:started":
-      return text(frame.sessionId) ? void 0 : "sessionId";
-    case "session:conversation-id":
-      if (!text(frame.conversationId)) return "conversationId";
-      if (!revision(frame.revision)) return "revision";
-      return optionalText(frame.sessionId) ? void 0 : "sessionId";
-    case "session:exit":
-      return optionalText(frame.sessionId) ? void 0 : "sessionId";
-    case "session:error":
-      return optionalText(frame.error) ? void 0 : "error";
-    case "session:submission":
-      return typeof frame.id === "string" ? void 0 : "id";
-    case "mcp:call":
-      return text(frame.requestId) ? void 0 : "requestId";
-  }
-  return void 0;
-}
-function isStreamFrame(frame) {
-  return STREAM_FRAMES.has(frame.type) || frame.type === "codex:auth" && frame.sessionId !== void 0;
-}
-function admits(frame, gate) {
-  const msg = frame;
-  if (malformedField(msg) !== void 0) return false;
-  if (msg.type === "session:output" && !gate.authenticated) return false;
-  if (isStreamFrame(msg)) {
-    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text(msg.sessionId) && msg.sessionId === gate.sessionId;
-    if (!bound2) return false;
-  }
-  if (gate.held && msg.type !== "session:created" && msg.type !== "session:error") return false;
-  return !(HISTORY_FRAMES.has(msg.type) && gate.holdsHistory(frame));
-}
 
 // ../packages/client/session/mcp-results.ts
 var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 12e4, retryMs: 1e3 };
@@ -51321,82 +51650,104 @@ var McpResultOutbox = class {
   }
 };
 
-// ../packages/client/session/config-handshake.ts
-var ConfigHandshake = class {
-  constructor(host2) {
-    this.host = host2;
-  }
-  host;
-  /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
-  failed = false;
-  wait = null;
-  /** The fields a session start carries about the upload. */
-  fields() {
-    return { codexHookProtocol: 1, hookSyncFailed: this.failed };
-  }
-  /** Upload now and answer the server when both the upload and its request are in. */
-  await(sock) {
-    const wait3 = { sock };
-    this.wait = wait3;
-    void this.host.prepare().catch(() => false).then((ready) => {
-      if (this.wait !== wait3) return;
-      this.synced(ready);
-      wait3.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
-      this.answer();
-    });
-  }
-  /** An upload finished; sending never waits for it. */
-  synced(ready) {
-    if (this.failed === !ready) return;
-    this.failed = !ready;
-    this.host.changed();
-  }
-  /** `session:config-request` or `session:created`: true when the frame was the handshake's alone. */
-  receive(msg) {
-    if (msg.type !== "session:config-request" && msg.type !== "session:created") return false;
-    const socket = this.host.socket();
-    const request = msg.type === "session:config-request";
-    if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
-    const wait3 = this.wait;
-    if (wait3 && wait3.sock === socket && (request || msg.cliPending)) {
-      wait3.held = true;
-      if (request) wait3.attachId = msg.attachId;
-      this.answer();
-    } else if (!request && !msg.reattached) this.wait = null;
-    return request;
-  }
-  answer() {
-    const wait3 = this.wait;
-    if (!wait3?.held || !wait3.result) return;
-    this.wait = null;
-    if (!this.host.current(wait3.sock)) return;
-    this.host.send({ type: "session:config-ready", attachId: wait3.attachId, ...wait3.result });
-  }
-};
+// ../packages/client/session/resume-not-found.ts
+var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
 
-// ../packages/client/session/agent-retention.ts
-function compareAgentRows(a, b) {
-  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
-  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
-  return 0;
+// ../packages/client/session/history.ts
+function historyStart(cursor, proveFirst = false) {
+  return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
 }
-function agentReplayFloor(rows, limit) {
-  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
+function olderPageRequest(beforePos, range) {
+  return {
+    type: "jsonl:segment-request",
+    fromTs: range?.fromTs ?? "",
+    toTs: range?.toTs ?? "",
+    beforePos,
+    paged: true
+  };
 }
-var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
+function segmentRequest(fromTs, toTs) {
+  return { type: "jsonl:segment-request", fromTs, toTs, paged: true };
+}
+function historyPage(frame) {
+  if (frame.beforePos !== void 0) return { kind: "older", page: frame };
+  return {
+    kind: "segment",
+    page: {
+      fromTs: frame.fromTs,
+      toTs: frame.toTs,
+      records: Array.isArray(frame.records) ? frame.records : [],
+      nextPos: frame.nextPos
+    }
+  };
+}
+function historyStatus(frame) {
+  const status = typeof frame.status === "string" ? frame.status : "";
+  const compacted = frame.compacted === true;
+  const segmentIndex = frame.segmentIndex;
+  const startsLegacyReplay = status === "watching" && (compacted || !segmentIndex && !frame.replayProgress);
+  const replayComplete = typeof frame.replayComplete === "boolean" ? frame.replayComplete : startsLegacyReplay ? false : void 0;
+  return {
+    status,
+    compacted,
+    ...replayComplete === void 0 ? {} : { replayComplete },
+    ...segmentIndex ? { segmentIndex } : {},
+    ...typeof frame.fileHead === "string" && frame.fileHead ? { fileHead: frame.fileHead } : {}
+  };
+}
 
-// ../packages/client/session/chat-stored-entries.ts
-var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
-  "user",
-  "assistant",
-  "system",
-  "attachment",
-  "mode",
-  "permission-mode",
-  "queue-operation"
-]);
-function isChatStoredEntry(entry) {
-  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
+// ../packages/client/session/start.ts
+var CLIENT_STREAM_PROTOCOL = 1;
+var START_COLUMNS = 120;
+var START_ROWS = 40;
+var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
+function sessionStartFrame(start) {
+  const fields2 = { ...start.fields };
+  for (const key2 of PROTOCOL_FIELDS) delete fields2[key2];
+  const common = {
+    ...fields2,
+    token: start.token,
+    cwd: start.cwd,
+    cols: START_COLUMNS,
+    rows: START_ROWS,
+    protocolVersion: CLIENT_STREAM_PROTOCOL,
+    // Newest submission format this client reads; the server answers with its own.
+    submissionWire: SUBMISSION_WIRE,
+    history: start.history ?? historyStart()
+  };
+  return start.conversationId ? {
+    ...common,
+    type: "session:resume",
+    noSpawnOnNotFound: true,
+    conversationId: start.conversationId
+  } : {
+    ...common,
+    type: "session:create",
+    ...start.previousSessionId ? { previousSessionId: start.previousSessionId } : {}
+  };
+}
+
+// ../packages/client/session/model-label.ts
+function historyModel(entries2, engine, position2) {
+  if (!entries2) return void 0;
+  let newest = -Infinity;
+  let result;
+  for (let i = entries2.length - 1; i >= 0; i--) {
+    const entry = entries2[i];
+    if (!entry) continue;
+    const switched = entry.type === "system" && entry.subtype === "engine_switch";
+    if (!switched && entry.type !== "assistant") continue;
+    const rank = position2?.(entry);
+    if (rank !== void 0 && rank <= newest) continue;
+    const foreign = entry.engine && entry.engine !== engine;
+    const model = switched ? entry.model : entry.message?.model ?? entry.model;
+    const valid = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid) continue;
+    result = !foreign && valid ? model : void 0;
+    if (rank === void 0) break;
+    newest = rank;
+  }
+  return result;
 }
 
 // ../packages/client/session/jsonl-cache-order.ts
@@ -51437,2987 +51788,430 @@ function inCacheFileOrder(entries2) {
   return true;
 }
 
-// ../packages/client/host/mcp-frames.ts
-function receiveMcpFrame(tab, msg) {
-  const port = tab.port;
-  const requestId = msg.requestId;
-  switch (msg.type) {
-    case "commands:request":
-      port.send({
-        type: "commands:report",
-        report: {
-          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
-          shells: port.shells.snapshot(tab.owner)
-        }
-      });
-      return true;
-    case "commands:stop-shell":
-      if (msg.owner === tab.owner) port.shells.stop(tab.owner, msg.id);
-      return true;
-    case "mcp:todo-result":
-      tab.calls.get(requestId)?.finishTaskHook?.(msg.allowed, msg.reason);
-      return true;
-    case "mcp:permission-result":
-      tab.calls.get(requestId)?.finishPermissionHook?.(msg.ask, msg.reason);
-      return true;
-    case "mcp:cancel": {
-      const owner2 = msg.taskOwner;
-      if (owner2 === tab.owner && owner2) port.existingExecutor()?.cancel(owner2, requestId);
-      tab.cancel(requestId, owner2);
-      return true;
-    }
-    case "mcp:call":
-    case "mcp:task-status":
-      if (!msg.executorId) return tab.seen(requestId);
-      durable(tab, msg);
-      return true;
-    case "mcp:receipt-ack":
-      if (msg.sessionId === tab.sessionId)
-        void tab.executor.release(msg, tab.owner).catch((error) => port.warn("[Bridge] MCP receipt cleanup failed; announcement will retry", error));
-      return true;
-    case "mcp:result-ack":
-      acknowledged(tab, msg);
-      return true;
+// ../packages/client/session/tab-engine.ts
+var TabEngine = class {
+  constructor(host, config) {
+    this.host = host;
+    this.engine = config.engine;
+    this.pendingModel = config.model ?? null;
   }
-  return false;
-}
-function durable(tab, msg) {
-  const sessionId = tab.sessionId;
-  if (!sessionId) return;
-  const port = tab.port;
-  const transport = {
-    ...tab.bound(sessionId),
-    send: (frame) => port.send(frame),
-    deliver: (outcome) => port.results.deliver(sessionId, outcome)
-  };
-  void (msg.type === "mcp:task-status" ? tab.executor.status(msg, transport) : tab.executor.offer(msg, { ...transport, execute: (offer) => port.run(offer) })).catch((error) => {
-    port.warn("[Bridge] Durable MCP offer/outcome will be retried", error);
-    port.deliveryFailed();
-  });
-}
-function acknowledged(tab, msg) {
-  const port = tab.port;
-  if (msg.sessionId === tab.sessionId && tab.calls.has(msg.requestId)) tab.recent.set(msg.requestId, Date.now() + 12e4);
-  if (!msg.executorId || msg.sessionId !== tab.sessionId) return port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
-  const socket = port.socket();
-  const owner2 = tab.owner;
-  void tab.executor.acknowledge(msg, owner2).then((accepted) => {
-    if (!accepted) return;
-    port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
-    if (msg.accepted && msg.taskOwner === owner2 && port.socket() === socket && tab.sessionId === msg.sessionId)
-      port.send({
-        type: "mcp:receipt",
-        sessionId: msg.sessionId,
-        requestId: msg.requestId,
-        taskOwner: msg.taskOwner,
-        executorId: msg.executorId,
-        state: "acknowledged"
-      });
-  }).catch((error) => port.warn("[Bridge] MCP receipt acknowledgement will be retried", error));
-}
-
-// ../packages/client/host/mcp-calls.ts
-var RECENT_CALL_MS = 12e4;
-var RECENT_CALL_LIMIT = 4096;
-var TabMcpCalls = class {
-  constructor(port) {
-    this.port = port;
-  }
-  port;
-  /** requestId → the call while it runs or awaits delivery. */
-  calls = /* @__PURE__ */ new Map();
-  /** requestId → the permission question it waits on. */
-  permissions = /* @__PURE__ */ new Map();
-  /** requestId → until when a repeated offer of it is ignored. */
-  recent = /* @__PURE__ */ new Map();
-  /** The server session the calls belong to. */
-  sessionId = null;
-  /** The task owner of this tab's session (durable calls outlive a socket). */
-  owner;
-  announcement;
-  get executor() {
-    return this.port.executor();
-  }
-  /** The `mcp:*` and `commands:request`/`commands:stop-shell` frames. True when
-   *  the frame was consumed; a new `mcp:call` goes on to the host's handler. */
-  receive(frame) {
-    return receiveMcpFrame(this, frame);
-  }
-  /** Whether the transport of a step started now is still the one it started on. */
-  bound(sessionId) {
-    const owner2 = this.owner;
-    const socket = this.port.socket();
-    return {
-      owner: owner2,
-      sessionId,
-      current: () => this.port.socket() === socket && this.sessionId === sessionId && this.owner === owner2 && this.port.authenticated()
-    };
-  }
-  /** A call id seen now; true when it was already running or delivered recently. */
-  seen(requestId) {
-    const now = Date.now();
-    for (const [id, expires] of this.recent) if (now >= expires) this.recent.delete(id);
-    if (this.calls.has(requestId) || this.recent.has(requestId)) return true;
-    this.recent.set(requestId, now + RECENT_CALL_MS);
-    if (this.recent.size > RECENT_CALL_LIMIT) this.recent.delete(this.recent.keys().next().value);
-    return false;
-  }
-  /** Tell the server this tab's executor is ready and reconcile its journal. */
-  announce() {
-    if (this.port.hibernating() || this.announcement || !this.port.authenticated() || !this.sessionId || !this.owner) return;
-    const step = this.bound(this.sessionId);
-    const sessionId = step.sessionId;
-    const socket = this.port.socket();
-    this.announcement = Promise.resolve().then(() => this.executor.id()).then(async (executorId) => {
-      if (this.port.socket() !== socket || this.sessionId !== sessionId || !this.port.authenticated()) return;
-      this.port.send({ type: "mcp:executor-ready", executorId });
-      await this.executor.reconcile({
-        ...step,
-        send: (frame) => this.port.send(frame),
-        deliver: (outcome) => this.port.results.deliver(sessionId, outcome)
-      });
-    }).catch((error) => {
-      this.port.warn("[Bridge] MCP executor journal unavailable; heartbeat will retry", error);
-      this.port.deliveryFailed();
-    }).finally(() => {
-      this.announcement = void 0;
-    });
-  }
-  /** Legacy clients can settle an outstanding question. Once approved, only
-   *  the executor may report what actually happened, including during ack wait. */
-  claimRendererReply(requestId) {
-    const call = this.calls.get(requestId);
-    const resolve2 = this.permissions.get(requestId);
-    if (!call || call.rendererSettled || call.executorId || call.taskOwner || call.preparation) return false;
-    if (call.controller && (!resolve2 || call.controller.signal.aborted)) return false;
-    call.rendererSettled = true;
-    resolve2?.("cancelled");
-    return this.calls.get(requestId) === call;
-  }
-  /** Deliver an outcome and end its call; a failed delivery is reported. */
-  async deliver(outcome) {
-    const call = this.calls.get(outcome.requestId);
-    if (!call) return;
-    try {
-      outcome = await this.queue(outcome);
-      if (this.calls.get(outcome.requestId) === call) this.port.activity(outcome.requestId, call, outcome);
-    } catch (error) {
-      if (this.calls.get(outcome.requestId) !== call) return;
-      this.port.deliveryFailed();
-      this.port.activity(outcome.requestId, call, { status: "failed", result: `Delivery failed: ${String(error)}` });
-    } finally {
-      if (this.calls.get(outcome.requestId) === call) this.calls.delete(outcome.requestId);
-    }
-  }
-  /** Hand an outcome to its transport: the socket (a resume's read), the
-   *  executor's journal, or the results outbox of the current session. */
-  async queue(outcome) {
-    const call = this.calls.get(outcome.requestId);
-    if (call?.preparation && call.toolName === "Read" && !call.executorId) {
-      if (!this.port.sendNow(outcome)) throw new Error("Workspace disconnected during resume");
-      return outcome;
-    }
-    outcome = { ...outcome, taskOwner: call?.taskOwner, executorId: call?.executorId };
-    if (outcome.executorId) outcome = await this.executor.complete(outcome);
-    if (outcome.executorId && (!this.sessionId || outcome.taskOwner !== this.owner)) return outcome;
-    if (!this.sessionId) throw new Error("MCP server session ended");
-    return this.port.results.deliver(this.sessionId, outcome);
-  }
-  /** A server session that ended cannot acknowledge its pending calls. */
-  abandon(requestId) {
-    const call = this.calls.get(requestId);
-    if (!call) return;
-    call.controller?.abort();
-    this.permissions.get(requestId)?.("cancelled");
-    if (call.executorId) return;
-    this.calls.delete(requestId);
-    this.port.activity(requestId, call, { status: "denied", result: "MCP call cancelled: session ended" });
-  }
-  /** Cancel a call the server withdrew (only its own owner's). */
-  cancel(requestId, taskOwner) {
-    const call = this.calls.get(requestId);
-    if (!call || call.taskOwner !== taskOwner) return;
-    call.controller?.abort();
-    this.permissions.get(requestId)?.("cancelled");
-  }
-  /** End every open question of the running calls (a permission change, a disconnect). */
-  withdrawAsks(reason, decision) {
-    for (const call of this.calls.values()) {
-      call.finishPermissionHook?.(false, reason);
-      call.finishTaskHook?.(false, reason);
-    }
-    for (const resolve2 of [...this.permissions.values()]) resolve2(decision);
-  }
-  /** The session is confirmed: calls of a replaced session end, results flow to this one. */
-  confirmed(sessionId) {
-    if (this.sessionId && this.sessionId !== sessionId) {
-      for (const [id, call] of this.calls) if (!call.taskOwner || call.taskOwner !== this.owner) this.abandon(id);
-      this.port.nextSession();
-      this.recent.clear();
-    }
-    this.sessionId = sessionId;
-    this.port.results.attach(sessionId, this.owner);
-    this.port.announce();
-  }
-  /** The session is not confirmed any more. Both an explicit disconnect and a
-   *  transport loss cancel unanswered asks; a reattach may deliver the denial,
-   *  but cannot reopen the old approval. */
-  lost() {
-    this.port.results.detach();
-    this.withdrawAsks("Permission request disconnected", "disconnected");
-  }
-  /** The socket went away (`terminal`: the session ended for good). */
-  detached(terminal) {
-    this.port.results.detach();
-    if (!terminal) return;
-    this.port.results.dispose();
-    this.sessionId = null;
-    this.recent.clear();
-    for (const id of this.calls.keys()) this.abandon(id);
-  }
-};
-
-// ../packages/client/host/elicitations.ts
-var TabElicitations = class {
-  constructor(port) {
-    this.port = port;
-  }
-  port;
-  pending = /* @__PURE__ */ new Set();
-  has(requestId) {
-    return this.pending.has(requestId);
-  }
-  asked(question) {
-    this.pending.add(question.requestId);
-    this.port.asked(question);
-  }
-  /** The question ended without an answer from this chat: its card goes. */
-  settle(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId);
-  }
-  /** A new server session: the old session's questions can no longer be answered. */
-  withdrawAll() {
-    for (const requestId of [...this.pending]) this.settle(requestId);
-  }
-  /** Answer a question this session asked ('unknown' otherwise). An answer the
-   *  socket cannot carry now keeps the request open and offers its card again. */
-  respond(requestId, action, content) {
-    if (!this.pending.has(requestId)) return "unknown";
-    if (!this.port.send({ type: "elicitation:response", requestId, action, content })) {
-      this.port.undelivered(requestId);
-      return "undelivered";
-    }
-    this.settle(requestId);
-    return "answered";
-  }
-};
-
-// ../packages/client/host/commands.ts
-var SERVER_FRESH_MS = 15e3;
-var SERVER_ASK_AFTER_MS = 12e3;
-var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
-var TabCommands = class {
-  /** `publish` gets every change: a local shell that starts, ends or stops, a
-   *  server snapshot, and that snapshot going stale (then `ask` requests a fresh one). */
-  constructor(shells, publish2, ask = () => {
-  }) {
-    this.shells = shells;
-    this.publish = publish2;
-    this.ask = ask;
-    this.offShells = shells.onChange(() => this.list(this.sessionId));
-  }
-  shells;
-  publish;
-  ask;
-  remote;
-  published;
-  sessionId = "";
-  stale;
-  offShells;
-  receive(snapshot2) {
-    this.remote = { snapshot: snapshot2, at: Date.now() };
-    this.list(snapshot2.sessionId);
-    if (this.stale) clearTimeout(this.stale);
-    this.stale = setTimeout(() => {
-      this.stale = void 0;
-      this.list(this.sessionId);
-      this.ask();
-    }, SERVER_FRESH_MS);
-    this.stale.unref?.();
-  }
-  /** `commands:snapshot` and `commands:output`; true when the frame was the view's. */
-  receiveFrame(frame, sessionId) {
-    const msg = frame;
-    if (msg.type === "commands:snapshot") {
-      const snapshot2 = msg.snapshot;
-      if (snapshot2.sessionId === sessionId) this.receive(snapshot2);
-      return true;
-    }
-    if (msg.type !== "commands:output") return false;
-    this.publish("commands:output", { id: msg.id, output: msg.output });
+  host;
+  engine;
+  pendingModel = null;
+  chosenModel = null;
+  lastModel = null;
+  lastEffort = null;
+  unsentEffort;
+  unsentPick = null;
+  switchUndo = null;
+  heldModelLists = /* @__PURE__ */ new Map();
+  changeEffort(effort) {
+    if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false;
+    const sent = this.host.authenticated() && this.host.port.send({ type: "session:change-effort", effort });
+    this.unsentEffort = sent ? void 0 : effort;
     return true;
   }
-  /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
-  action(action, id, sessionId, send) {
-    if (action === "list") {
-      this.list(sessionId, id === "refresh");
-      if (this.needsServerList(sessionId)) send({ type: "commands:list" });
-    } else if (action === "clear") {
-      this.clear();
-      this.list(sessionId);
-      send({ type: "commands:clear" });
-    } else if (!this.localAction(action, id)) send({ type: action === "stop" ? "commands:stop" : "commands:output", id });
-  }
-  reset() {
-    if (this.stale) clearTimeout(this.stale);
-    this.stale = void 0;
-    this.sessionId = "";
-    this.remote = void 0;
-    this.published = void 0;
-  }
-  dispose() {
-    this.offShells();
-    this.reset();
-  }
-  /** Whether a `commands:list` request is worth sending: the server's own
-   *  rounds keep the snapshot fresh, so an idle chat sends none. */
-  needsServerList(sessionId) {
-    return this.remote?.snapshot.sessionId !== sessionId || Date.now() - this.remote.at > SERVER_ASK_AFTER_MS;
-  }
-  /** Publish the merged snapshot when it differs from the last one published,
-   *  or always with `force` (a view that just mounted has none). */
-  list(sessionId, force = false) {
-    this.sessionId = sessionId;
-    const shells = this.shells.snapshot(false);
-    const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS;
-    const localIds = serverAvailable && shells.length ? new Set(shells.map((s) => s.id)) : void 0;
-    const commands8 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !localIds?.has(c.id)) : [];
-    for (const shell2 of shells) if (!shell2.hiddenFromCommands) commands8.push(this.shells.row(shell2));
-    commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
-    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
-    if (!force && sameData(snapshot2, this.published)) return;
-    this.published = snapshot2;
-    this.publish("commands:snapshot", snapshot2);
-  }
-  clear() {
-    this.shells.clearCompleted();
-    if (this.remote)
-      this.remote.snapshot = {
-        ...this.remote.snapshot,
-        commands: this.remote.snapshot.commands.filter((c) => KEPT_ON_CLEAR.includes(c.status))
-      };
-  }
-  localAction(action, id) {
-    const shell2 = this.shells.snapshot(action === "output", id).find((s) => s.id === id);
-    if (!shell2) return false;
-    if (action === "stop") this.shells.stop(id);
-    else this.publish("commands:output", { id, output: shell2.output });
-    return true;
-  }
-};
-function sameData(a, b) {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-  const recordA = a;
-  const recordB = b;
-  return keysA.every((key2) => Object.prototype.hasOwnProperty.call(b, key2) && sameData(recordA[key2], recordB[key2]));
-}
-
-// ../packages/client/host/deletion.ts
-var DELETION_TIMEOUT_MS = 6e4;
-var ConversationDeletion = class {
-  constructor(port) {
-    this.port = port;
-  }
-  port;
-  pending = /* @__PURE__ */ new Map();
-  delete(conversationId, timeoutMs = DELETION_TIMEOUT_MS) {
-    if (!this.port.ready())
-      return Promise.resolve({ ok: false, error: "Bridge is not connected; the conversation was not deleted." });
-    this.pending.get(conversationId)?.({ ok: false, error: "A newer deletion of this conversation replaced this one." });
-    return new Promise((resolve2) => {
-      const timer = setTimeout(() => {
-        if (this.pending.get(conversationId) !== finish) return;
-        this.pending.delete(conversationId);
-        resolve2({ ok: false, error: "The server did not confirm the deletion; check the conversation and try again." });
-      }, timeoutMs);
-      const finish = (result) => {
-        clearTimeout(timer);
-        resolve2(result);
-      };
-      this.pending.set(conversationId, finish);
-      this.port.request(conversationId);
-    });
-  }
-  /** `session:delete-result`. */
-  settle(conversationId, ok, error) {
-    const settle = this.pending.get(conversationId);
-    this.pending.delete(conversationId);
-    settle?.(ok ? { ok } : { ok, error: error ?? "The server could not delete this conversation." });
-  }
-};
-
-// ../packages/client/host/session-idle-tracker.ts
-var DEBOUNCE_MS = 500;
-var OSC_CONFIRM_MS = 4e3;
-var RECENT_WORK_WINDOW_MS = 6e4;
-var SETTLE_MS = 4e3;
-var SETTLE_HARD_CAP_MS = 6e4;
-var POST_REPLAY_GRACE_MS = 1500;
-var SessionIdleTracker = class {
-  constructor(onIdle) {
-    this.onIdle = onIdle;
-  }
-  onIdle;
-  debounceTimer = null;
-  lastWorkingAt = 0;
-  wasWorking = false;
-  settleUntil = 0;
-  awaitingReplaySince = 0;
-  /** Сервер шлёт состояния жизненного цикла (`UserPromptSubmit`/`Stop`).
-   *  Влияет ТОЛЬКО на то, сколько ждать подтверждения эвристического простоя:
-   *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
-   *  нельзя — в поле это неверно. */
-  hookSeen = false;
-  /** Call on every socket (re)open — starts a window during which an idle
-   *  transition won't fire a toast (covers the attach-replay blip). */
-  armSettle() {
-    this.settleUntil = Date.now() + SETTLE_MS;
-    this.awaitingReplaySince = Date.now();
-  }
-  /** Реплей закрыт сервером — снять «ждём реплей» и дать грацию на хвост. */
-  noteReplayComplete() {
-    this.awaitingReplaySince = 0;
-    this.settleUntil = Math.max(this.settleUntil, Date.now() + POST_REPLAY_GRACE_MS);
-  }
-  settleActive() {
-    if (Date.now() < this.settleUntil) return true;
-    return this.awaitingReplaySince > 0 && Date.now() - this.awaitingReplaySince < SETTLE_HARD_CAP_MS;
-  }
-  /**
-   *  `hookDriven` — состояние пришло из хука жизненного цикла CLI, а не из
-   *  эвристики заголовка OSC.
-   *
-   *  BR-23: оба вида состояний шли сюда неразличимо, а трекер не знает границ
-   *  витка. Простой OSC-мигание «работает → простаивает» посреди оркестрации
-   *  Agent Teams снова разрешало тост, и до ЕДИНСТВЕННОГО `Stop` главного витка
-   *  успевало накопиться несколько «Session finished». Поэтому как только
-   *  сервер показал, что умеет хуки, виток закрывает ТОЛЬКО хук: эвристический
-   *  простой по-прежнему отслеживается, но тоста не даёт.
-   */
-  track(rawTitle, isWorking, hookDriven = false) {
-    if (hookDriven) this.hookSeen = true;
-    if (isWorking) {
-      this.lastWorkingAt = Date.now();
-      this.wasWorking = true;
-      if (this.debounceTimer) {
-        clearTimeout(this.debounceTimer);
-        this.debounceTimer = null;
-      }
+  changeModel(model, picked, shownTurn) {
+    const engine = picked ?? this.getEngine();
+    const switching = engine !== this.getEngine();
+    const basePrompt = this.host.basePrompt();
+    const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    if (!sent) {
+      this.unsentPick = { model, picked, shownTurn };
       return;
     }
-    if (!this.wasWorking) return;
-    const wait3 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
-    if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
-      if (!this.wasWorking) return;
-      this.wasWorking = false;
-      if (this.settleActive()) return;
-      if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
-      this.onIdle(rawTitle ?? "");
-    }, wait3);
-  }
-  /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
-   *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
-  dispose() {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
+    this.unsentPick = null;
+    if (switching) {
+      this.unsentEffort = void 0;
+      this.switchUndo ??= { engine: this.host.config.engine, chosenModel: this.chosenModel };
+      this.host.config = { ...this.host.config, engine };
     }
-    this.wasWorking = false;
+    this.chosenModel = model;
+  }
+  updateBasePrompt() {
+    const basePrompt = this.host.basePrompt();
+    if (basePrompt === void 0 || !this.host.socketOpen()) return;
+    this.host.port.send({ type: "session:update-base-prompt", basePrompt });
+  }
+  settleEngineSwitch(ok) {
+    const undo = this.switchUndo;
+    this.switchUndo = null;
+    if (ok || !undo) return;
+    this.host.config = { ...this.host.config, engine: undo.engine };
+    this.chosenModel = undo.chosenModel;
+  }
+  getEngine() {
+    return this.engine ?? this.host.legacyEngine;
+  }
+  hasConsole() {
+    const id = this.getEngine();
+    return (this.host.engines().find((info) => info.id === id)?.hasConsole ?? this.host.knownEngines.find((info) => info.id === id)?.hasConsole) === true;
+  }
+  engineModes() {
+    const id = this.getEngine();
+    return this.host.engines().find((info) => info.id === id)?.modes ?? this.host.knownEngines.find((info) => info.id === id)?.modes ?? "session";
+  }
+  requestCodexModels() {
+    this.host.port.send({ type: "codex:models" });
+  }
+  requestEngineModels(engine, preferences = false, hold = false) {
+    const sent = this.host.port.send({
+      type: "engine:models",
+      engine,
+      ...preferences ? { preferences: true } : {}
+    });
+    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
+    return sent;
+  }
+  setDefaultEngine(engine) {
+    this.host.port.send({ type: "agent:set-default-engine", engine });
+  }
+  noteSessionEngine(engine, model) {
+    const requested = this.host.config.engine;
+    const sameEngine = !engine || !requested || engine === requested;
+    if (engine && engine !== this.engine) {
+      if (this.engine) {
+        this.unsentEffort = void 0;
+        this.host.config = { ...this.host.config, effort: void 0 };
+      }
+      this.lastModel = this.lastEffort = null;
+      this.host.permissions.claudePermissions = void 0;
+      this.host.permissions.codexCollaboration = void 0;
+      this.host.permissions.appliedPermissionChoice = void 0;
+    }
+    if (engine) {
+      this.engine = engine;
+      if (!this.switchUndo && engine !== requested) {
+        if (!sameEngine) this.chosenModel = null;
+        this.host.config = { ...this.host.config, engine };
+      }
+    }
+    const lists = [...this.heldModelLists];
+    this.heldModelLists.clear();
+    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences);
+    if (sameEngine && !this.host.conversationId() && model === this.pendingModel) this.chosenModel ??= model;
+    this.pendingModel = null;
+    const pick = this.unsentPick;
+    this.unsentPick = null;
+    if (!pick) return;
+    const otherEngine = !!pick.picked && pick.picked !== this.getEngine();
+    if (otherEngine || sameEngine && model !== pick.model) this.changeModel(pick.model, pick.picked, pick.shownTurn);
+  }
+  getLastModel() {
+    return this.lastModel ?? historyModel(this.host.entries(), this.getEngine(), cachePosition) ?? null;
+  }
+  noteSessionInfo(effort, model, frame) {
+    if (effort) this.lastEffort = effort;
+    if (this.unsentEffort && (frame.type === "session:created" || frame.type === "session:started")) {
+      if (this.unsentEffort === effort) this.unsentEffort = void 0;
+      else this.changeEffort(this.unsentEffort);
+    }
+    if (model) this.lastModel = model;
+    this.host.infoChanged(effort, model);
+  }
+  startFields() {
+    const effort = this.unsentEffort || this.lastEffort || this.host.config.effort;
+    if (this.host.conversationId() && !this.host.pendingNewConversation())
+      return { ...this.engine ? { engine: this.engine } : {}, ...effort ? { effort } : {} };
+    const pick = this.unsentPick;
+    const engine = pick?.picked ?? this.host.config.engine ?? this.engine;
+    if (pick) {
+      this.chosenModel = pick.model;
+      this.host.config = { ...this.host.config, engine };
+      this.unsentPick = null;
+    }
+    const model = this.chosenModel ?? this.pendingModel;
+    return {
+      ...engine ? { engine } : {},
+      ...model ? { model } : {},
+      ...effort && engine === this.engine ? { effort } : {}
+    };
   }
 };
 
-// ../packages/client/host/terminal-drawn-relay.ts
-var DRAWN_REPORT_STEP = 32 * 1024;
-var TerminalDrawnRelay = class {
-  constructor(report) {
-    this.report = report;
+// ../packages/client/session/permission-policy.ts
+var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
+var PERMISSION_OPTIONS = [
+  {
+    value: "ask",
+    icon: "fa-shield-halved",
+    name: "Manual",
+    description: "Use approval rules. Ask before tools that need approval."
+  },
+  {
+    value: "readOnly",
+    icon: "fa-book-open",
+    name: "Plan",
+    description: "Read and plan only. Block edits and commands."
+  },
+  {
+    value: "acceptEdits",
+    icon: "fa-code",
+    name: "Accept edits",
+    description: "Allow file edits. Ask before commands that need approval."
+  },
+  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
+  {
+    value: "bypassPermissions",
+    icon: "fa-shield-halved",
+    name: "Bypass permissions",
+    description: "Run tools without engine or Bridge approval questions."
   }
-  report;
-  nextMark = 0;
-  // Marks are consecutive. Store only counts, with nextMark at the tail.
-  pending = [];
-  settled = 0;
-  lastReset = 0;
-  /** Last mark each counted view has drawn. */
-  views = /* @__PURE__ */ new Map();
-  reported = 0;
-  /** A stamped frame (server count `total` at its end) goes to the views. */
-  sent(total) {
-    const mark = ++this.nextMark;
-    if (this.views.size) this.pending.push(total);
+];
+var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
+function permissionSelection(value2) {
+  const legacy = workspacePermission(value2);
+  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
+  if (!value2 || typeof value2 !== "object") return;
+  const record2 = value2;
+  const workspace3 = workspacePermission(record2.workspace);
+  if (!workspace3 || record2.origin !== "manual" && record2.origin !== "default") return;
+  return {
+    workspace: workspace3,
+    engine: workspacePermission(record2.engine),
+    origin: record2.origin,
+    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
+      beforePlan: {
+        workspace: workspacePermission(record2.beforePlan.workspace),
+        engine: workspacePermission(record2.beforePlan.engine)
+      }
+    } : {}
+  };
+}
+function workspacePermission(value2) {
+  if (value2 === "default" || value2 === "auto") return "ask";
+  if (value2 === "plan") return "readOnly";
+  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
+}
+function nativePermission(policy, gateway) {
+  if (policy === "ask") return "default";
+  if (policy === "readOnly") return "plan";
+  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
+  return policy;
+}
+
+// ../packages/client/session/connection-permission-sync.ts
+function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
+  if (sessionId && sessionId === activeSessionId && canChooseCollaboration(collaboration, mode)) {
+    send({ type: "session:codex-collaboration", mode, sessionId });
+  }
+}
+function syncWorkspacePermission(sessionId, mode, send) {
+  if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
+}
+
+// ../packages/client/session/tab-permission-events.ts
+function noteClaudePermissions(permissions, value2, id) {
+  if (id === void 0 || id === permissions.host.port.sessionId() && permissions.host.engineModes() === "session") {
+    const previousMode = permissions.claudePermissions?.selected;
+    const target = permissions.targetNativeMode();
+    if (value2?.reason && target && value2.selected !== target) {
+      permissions.permissionRetryReason = value2.reason;
+      permissions.appliedPermissionChoice = void 0;
+    } else if (!target || value2?.selected === target) permissions.permissionRetryReason = void 0;
+    permissions.claudePermissions = value2 && !value2.reason && permissions.permissionRetryReason ? { ...value2, reason: permissions.permissionRetryReason } : value2;
+    const info = permissions.host.engines().find((info2) => info2.id === permissions.host.port.engine());
+    if (info?.workspacePermissionsFollowMode && value2?.selected === "plan" && previousMode !== "plan") permissions.enterPlanMode();
+    else if (previousMode === "plan" && value2?.selected && value2.selected !== "plan") permissions.finishPlanMode(true);
+    else if (info?.workspacePermissionsFollowMode && permissions.permissionChoice?.origin !== "manual" && !permissions.permissionChoice?.beforePlan && value2?.selected && value2.selected !== "plan" && previousMode !== value2.selected) {
+      const followed = value2.selected === "default" ? DEFAULT_WORKSPACE_PERMISSION : workspacePermission(value2.selected);
+      if (followed && permissions.permissionChoice) permissions.permissionChoice = {
+        ...permissions.permissionChoice,
+        workspace: followed,
+        engine: nativePermission(followed, true) === value2.selected ? followed : void 0
+      };
+      if (followed && (permissions.permissionChoice || !permissions.restoredWorkspacePermission)) permissions.setPermissionMode(followed);
+    }
+    if (!value2) permissions.appliedPermissionChoice = void 0;
+    permissions.settlePendingWorkspace();
+    if (!value2?.reason) permissions.applyPermissionChoice();
+  }
+}
+function noteCollaboration(permissions, value2) {
+  if (!value2 || permissions.host.engineModes() === "collaboration") {
+    const previous = permissions.codexCollaboration?.selected;
+    permissions.codexCollaboration = value2;
+    permissions.settlePendingWorkspace();
+    if (value2?.selected === "plan" && previous !== "plan") permissions.enterPlanMode();
+    else if (previous === "plan" && value2?.selected === "default") permissions.finishPlanMode(true);
+  }
+}
+
+// ../packages/client/session/tab-permissions.ts
+var TabPermissions = class {
+  constructor(host, config, restoredPermission, restoredSelection) {
+    this.host = host;
+    if (restoredPermission !== void 0) {
+      this.restoredWorkspacePermission = true;
+      this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
+    }
+    this.permissionChoice = permissionSelection(restoredSelection);
+    if (!this.permissionChoice && host.autoAskStoredWithoutOrigin(config.engine) && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
+      const effectiveBeforeReset = this.permissionMode;
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
+    }
+    if (!this.permissionChoice && restoredPermission === void 0)
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
+  }
+  host;
+  permissionMode = DEFAULT_WORKSPACE_PERMISSION;
+  permissionChoice;
+  permissionResetNotice = false;
+  restoredWorkspacePermission = false;
+  appliedPermissionChoice;
+  permissionRetryReason;
+  workspaceAwaitsEngine = false;
+  claudePermissions;
+  codexCollaboration;
+  changeClaudePermissionMode(mode, sessionId) {
+    if (!this.host.authenticated() || !sessionId || sessionId !== this.host.port.sessionId()) return;
+    if (this.claudePermissions?.available.includes(mode))
+      this.host.port.send({
+        type: "session:change-claude-permission-mode",
+        sessionId,
+        mode
+      });
+  }
+  changeCodexCollaboration(mode, sessionId) {
+    if (!this.host.authenticated()) return;
+    changeCodexCollaboration(mode, sessionId, this.host.port.sessionId(), this.codexCollaboration, (msg) => this.host.port.send(msg));
+  }
+  getWorkspacePermission() {
+    return this.permissionMode;
+  }
+  setPermissionMode(value2) {
+    const mode = workspacePermission(value2);
+    if (!mode) return false;
+    if (mode !== this.permissionMode) {
+      this.permissionMode = mode;
+      if (this.host.authenticated())
+        syncWorkspacePermission(this.host.port.sessionId(), mode, (msg) => this.host.sendRaw(msg));
+      for (const call of this.host.pendingMcpCalls.values()) {
+        call.finishPermissionHook?.(false, "Permission mode changed");
+        call.finishTaskHook?.(false, "Permission mode changed");
+      }
+      for (const respond of [...this.host.pendingPermissions.values()]) respond("cancelled");
+      this.host.workspaceChanged(mode);
+      this.host.infoChanged();
+    }
+    return true;
+  }
+  selectPermissionMode(value2, workspaceOnly = false) {
+    const mode = workspacePermission(value2);
+    if (!mode) return false;
+    const previous = this.permissionChoice;
+    const beforePlan = mode === "readOnly" ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine } : void 0;
+    this.permissionChoice = {
+      workspace: mode,
+      engine: workspaceOnly ? previous?.engine ?? this.permissionMode : mode,
+      origin: "manual",
+      ...beforePlan ? { beforePlan } : {}
+    };
+    this.permissionResetNotice = false;
+    if (!workspaceOnly) {
+      this.appliedPermissionChoice = void 0;
+      this.permissionRetryReason = void 0;
+    }
+    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
+    if (this.workspaceAwaitsEngine) this.host.infoChanged();
     else {
-      this.settled = mark;
-      this.reportProgress(total);
+      const changed2 = mode !== this.permissionMode;
+      this.setPermissionMode(mode);
+      if (!changed2) this.host.workspaceChanged(mode);
     }
-    return mark;
-  }
-  /** `view` has drawn every frame up to `mark`. */
-  drawn(view, mark) {
-    if (typeof mark !== "number" || !Number.isSafeInteger(mark) || mark < 0 || mark > this.nextMark) return;
-    if (mark !== 0 && mark <= this.lastReset) return;
-    const previous = this.views.get(view);
-    if (previous !== void 0 && mark <= previous) return;
-    this.views.set(view, mark);
-    this.settle();
-  }
-  /** `view` no longer draws this console. */
-  forget(view) {
-    if (this.views.delete(view)) this.settle();
-  }
-  /** A new connection: the server counts from zero again. Marks keep growing,
-   *  so a view's report about an earlier connection's frame settles nothing. */
-  reset() {
-    this.lastReset = this.settled = this.nextMark;
-    this.pending = [];
-    this.reported = 0;
-  }
-  settle() {
-    let floor = this.nextMark;
-    for (const mark of this.views.values()) if (mark < floor) floor = mark;
-    if (floor <= this.settled) return;
-    const consumed = this.pending.length - (this.nextMark - floor);
-    const total = this.pending[consumed - 1];
-    this.settled = floor;
-    if (floor === this.nextMark) this.pending.length = 0;
-    else if (consumed >= 1024 && consumed * 2 >= this.pending.length)
-      this.pending = this.pending.slice(consumed);
-    this.reportProgress(total);
-  }
-  reportProgress(total) {
-    if (total >= this.reported && total - this.reported < DRAWN_REPORT_STEP) return;
-    this.reported = total;
-    this.report(total);
-  }
-};
-
-// ../packages/client/host/frame-identity.ts
-var FrameIdentity = class {
-  sessionId;
-  warned = /* @__PURE__ */ new Set();
-  accept(frame, state) {
-    if (this.sessionId !== state.sessionId) {
-      this.sessionId = state.sessionId;
-      this.warned.clear();
-    }
-    const reason = state.status !== "authenticated" ? "unauthenticated" : !frame.sessionId ? "missing sessionId" : frame.sessionId !== state.sessionId ? "sessionId mismatch" : void 0;
-    if (!reason) return true;
-    const key2 = `${frame.type}: ${reason}`;
-    if (!this.warned.has(key2)) {
-      this.warned.add(key2);
-      console.warn(`[Bridge protocol] Dropped ${key2}; check client/server compatibility`);
-    }
-    return false;
-  }
-};
-
-// ../packages/client/session/segment-index-cache.ts
-function mergeSegmentIndex(prev, index) {
-  if (!index || !prev) return index;
-  return {
-    ...prev.agentRows && { agentRows: prev.agentRows },
-    ...prev.childAgents && { childAgents: prev.childAgents },
-    ...index
-  };
-}
-
-// ../packages/client/host/reconnect-resync.ts
-var RECONNECT_RELOAD_GRACE_MS = 3e4;
-var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
-var ReconnectResync = class {
-  constructor(now = Date.now) {
-    this.now = now;
-  }
-  now;
-  /** True once the socket has opened: a later open is a reconnect. */
-  openedBefore = false;
-  lastOpenAt = 0;
-  lastResyncAt = 0;
-  /** The socket opened. True when the webview should resync now. */
-  opened() {
-    const now = this.now();
-    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
-    this.lastOpenAt = now;
-    const isReconnect = this.openedBefore;
-    this.openedBefore = true;
-    if (!isReconnect || sinceLastOpen <= RECONNECT_RELOAD_GRACE_MS || now - this.lastResyncAt <= RECONNECT_RELOAD_DEBOUNCE_MS)
-      return false;
-    this.lastResyncAt = now;
+    if (!workspaceOnly) this.applyPermissionChoice();
     return true;
   }
-};
-
-// ../packages/client/session/entry-key-index.ts
-function entryKey(entry) {
-  const row = entry;
-  return row?._pos ?? row?.uuid;
-}
-var EntryKeyIndex = class {
-  of = null;
-  length = 0;
-  keys = /* @__PURE__ */ new Set();
-  /** How many times the key set was rebuilt from a cache (for tests). */
-  rebuilds = 0;
-  appendNew(cache2, entries2, limit = Infinity, accept) {
-    if (this.of !== cache2 || this.length !== cache2.length) {
-      this.keys = /* @__PURE__ */ new Set();
-      for (const row of cache2) {
-        const key2 = entryKey(row);
-        if (key2 !== void 0) this.keys.add(key2);
-      }
-      this.of = cache2;
-      this.rebuilds++;
-    }
-    const added = [];
-    for (const row of entries2) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0 && this.keys.has(key2)) continue;
-      if (accept && !accept(row)) continue;
-      if (key2 !== void 0) this.keys.add(key2);
-      added.push(row);
-    }
-    for (const row of added) cache2.push(row);
-    this.length = cache2.length;
-    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
-    return added;
+  engineMustConfirm() {
+    if (this.host.engineModes() !== "session") return false;
+    const target = this.targetNativeMode();
+    const engine = this.claudePermissions;
+    return !!target && !!engine?.available.includes(target) && engine.selected !== target;
   }
-  dropPrefix(cache2, count) {
-    for (const row of cache2.splice(0, count)) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0) this.keys.delete(key2);
-    }
-    this.length = cache2.length;
+  settlePendingWorkspace() {
+    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
+    this.workspaceAwaitsEngine = false;
+    const mode = this.permissionChoice?.workspace;
+    if (!mode) return;
+    const changed2 = mode !== this.permissionMode;
+    this.setPermissionMode(mode);
+    if (!changed2) this.host.workspaceChanged(mode);
   }
-  reset() {
-    this.of = null;
-    this.length = 0;
-    this.keys = /* @__PURE__ */ new Set();
+  permissionPending() {
+    return this.workspaceAwaitsEngine;
   }
-};
-
-// ../packages/client/host/connection-state.ts
-function nextState(prev, state, identityHeld, intentional) {
-  if (identityHeld && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
-  const refusal = stickyRefusal(prev.refusal, state, intentional);
-  if (refusal !== state.refusal) state = { ...state, refusal };
-  if (state.inputBytes === void 0 && prev.inputBytes !== void 0) state = { ...state, inputBytes: prev.inputBytes };
-  return state;
-}
-function peerClosedState(code, reason, prev) {
-  return {
-    status: "disconnected",
-    error: reason ? `Connection closed (code ${code})` : void 0,
-    closeCode: code,
-    transportFailure: code === 1006 ? prev.transportFailure : void 0
-  };
-}
-function retryingState2({ delay, attempt, at: at2 }, prev) {
-  return {
-    status: "connecting",
-    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
-    nextRetryAt: at2,
-    retryAttempt: attempt,
-    transportFailure: prev.transportFailure
-  };
-}
-function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision3, workspaceSyncFailed = false) {
-  return {
-    status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
-    authority,
-    authorityGeneration,
-    authoritySequence,
-    revision: revision3,
-    sessionId: state.sessionId,
-    error: state.error,
-    resumeNotFound: state.resumeNotFound,
-    nextRetryAt: state.nextRetryAt,
-    retryAttempt: state.retryAttempt,
-    refusal: state.refusal,
-    transportFailure: state.transportFailure,
-    // Diagnostics classify a disconnect by this number when the server closed
-    // without a reason text — dropping it here turned every such close into an
-    // unknown cause downstream (INC-2026-0027).
-    closeCode: state.closeCode,
-    inputBytes: state.inputBytes,
-    ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
-  };
-}
-var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
-function terminalClose(code) {
-  return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0;
-}
-
-// ../packages/elicitation-contract/index.ts
-var CLIENT_ELICITATION_VERSION = 1;
-var CLIENT_ELICITATION_FEATURE = "clientElicitation";
-var CLIENT_ELICITATION_REQUEST = "client-elicitation:request";
-var CLIENT_ELICITATION_CANCEL = "client-elicitation:cancel";
-var CLIENT_ELICITATION_ANSWER = "client-elicitation:answer";
-var LIMITS = {
-  id: 128,
-  serverName: 256,
-  message: 64 * 1024,
-  url: 8 * 1024,
-  elicitationId: 256,
-  schemaBytes: 256 * 1024
-};
-var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
-var text2 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
-function identity(value2, type) {
-  if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
-  const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
-  if (!id) return { error: "missing or invalid id" };
-  if (value2.v !== CLIENT_ELICITATION_VERSION) return { error: "unsupported version " + String(value2.v), id };
-  return { id };
-}
-function httpUrl(value2) {
-  const candidate = text2(value2, LIMITS.url);
-  if (!candidate) return void 0;
-  try {
-    const protocol = new URL(candidate).protocol;
-    return protocol === "http:" || protocol === "https:" ? candidate : void 0;
-  } catch {
-    return void 0;
+  targetNativeMode() {
+    if (!this.permissionChoice?.engine) return;
+    const info = this.host.engines().find((info2) => info2.id === this.host.port.engine());
+    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode);
   }
-}
-function schema(value2) {
-  if (value2 === void 0) return void 0;
-  if (!isRecord(value2)) return null;
-  try {
-    return JSON.stringify(value2).length <= LIMITS.schemaBytes ? value2 : null;
-  } catch {
-    return null;
+  retryPermissionChoice() {
+    if (!this.permissionRetryReason) return;
+    this.appliedPermissionChoice = void 0;
+    this.applyPermissionChoice();
   }
-}
-function parseClientElicitationRequest(value2) {
-  const head2 = identity(value2, CLIENT_ELICITATION_REQUEST);
-  if ("error" in head2) return head2;
-  const msg = value2;
-  const { id } = head2;
-  const serverName = text2(msg.serverName, LIMITS.serverName);
-  const message = text2(msg.message, LIMITS.message);
-  if (!serverName) return { error: "missing or invalid serverName", id };
-  if (message === void 0) return { error: "missing or invalid message", id };
-  const elicitationId = msg.elicitationId === void 0 ? void 0 : text2(msg.elicitationId, LIMITS.elicitationId);
-  if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
-  const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
-  const extra = elicitationId ? { elicitationId } : {};
-  if (msg.mode === "url") {
-    const url = httpUrl(msg.url);
-    return url ? { ...common, mode: "url", url, ...extra } : { error: "url mode needs an http or https url", id };
-  }
-  if (msg.mode !== "form") return { error: "unknown mode", id };
-  const requestedSchema = schema(msg.requestedSchema);
-  if (requestedSchema === null) return { error: "invalid requestedSchema", id };
-  return { ...common, mode: "form", ...requestedSchema ? { requestedSchema } : {}, ...extra };
-}
-var ACTIONS = /* @__PURE__ */ new Set(["accept", "decline", "cancel"]);
-function parseClientElicitationAnswer(value2) {
-  const head2 = identity(value2, CLIENT_ELICITATION_ANSWER);
-  if ("error" in head2) return head2;
-  const msg = value2;
-  if (!ACTIONS.has(msg.action)) return { error: "unknown action", id: head2.id };
-  if (msg.content !== void 0 && !isRecord(msg.content)) return { error: "invalid content", id: head2.id };
-  const action = msg.action;
-  const content = action === "accept" && isRecord(msg.content) ? { content: msg.content } : {};
-  return { type: CLIENT_ELICITATION_ANSWER, v: CLIENT_ELICITATION_VERSION, id: head2.id, action, ...content };
-}
-function advertisesClientElicitation(frame) {
-  return isRecord(frame) && frame[CLIENT_ELICITATION_FEATURE] === CLIENT_ELICITATION_VERSION;
-}
-
-// ../packages/client/host/elicitation-relay.ts
-var CANCEL = { action: "cancel" };
-var RELAY_WATCHED = ['"type":"session:created"', '"type":"session:started"', '"type":"client-elicitation:answer"'];
-function settleAll(link) {
-  for (const finish of [...link.pending.values()]) finish(CANCEL);
-}
-var ElicitationRelays = class {
-  links = /* @__PURE__ */ new Map();
-  /** Watches a tab's new session socket. A tab's earlier socket stops carrying
-   *  questions, and sockets already closed are forgotten. Returns the socket's
-   *  frame reader (`head` is the frame's start, `text` reads all of it) and its close. */
-  attach(socket, tabId) {
-    for (const [id, link2] of this.links) {
-      if (id === tabId || link2.socket.closed()) {
-        settleAll(link2);
-        this.links.delete(id);
-      }
-    }
-    const link = { socket, supported: false, pending: /* @__PURE__ */ new Map() };
-    this.links.set(tabId, link);
-    return {
-      frame: (head2, text4) => {
-        if (RELAY_WATCHED.some((marker) => head2.includes(marker))) this.receive(link, text4);
-      },
-      closed: () => {
-        settleAll(link);
-        if (this.links.get(tabId) === link) this.links.delete(tabId);
-      }
+  enterPlanMode() {
+    const choice = this.permissionChoice;
+    if (choice?.beforePlan) return;
+    this.permissionChoice = {
+      workspace: "readOnly",
+      engine: "readOnly",
+      origin: choice?.origin ?? "manual",
+      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
     };
+    this.appliedPermissionChoice = void 0;
+    if (this.permissionMode === "readOnly") this.host.workspaceChanged("readOnly");
+    else this.setPermissionMode("readOnly");
   }
-  /** Sends the question to the tab's server, or returns undefined when that
-   *  server cannot take it (no socket, not open, older server, or a question
-   *  the contract refuses): the caller then asks in its own dialog. */
-  relay(tabId, question, signal) {
-    const link = this.links.get(tabId);
-    if (!link?.supported || !link.socket.open() || signal.aborted) return void 0;
-    const request = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId() });
-    if ("error" in request) return void 0;
-    try {
-      link.socket.send(JSON.stringify(request));
-    } catch {
-      return void 0;
-    }
-    return new Promise((resolve2) => {
-      const finish = (answer) => {
-        if (!link.pending.delete(request.id)) return;
-        signal.removeEventListener("abort", abort);
-        resolve2(answer);
-      };
-      const abort = () => {
-        if (!link.pending.has(request.id)) return;
-        if (link.socket.open()) {
-          try {
-            link.socket.send(JSON.stringify({ type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id: request.id }));
-          } catch {
-          }
-        }
-        finish(CANCEL);
-      };
-      link.pending.set(request.id, finish);
-      signal.addEventListener("abort", abort, { once: true });
-    });
+  applyPermissionChoice() {
+    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== "session") return;
+    const sessionId = this.host.port.sessionId();
+    const mode = this.targetNativeMode();
+    const key2 = JSON.stringify([this.host.port.engine(), sessionId, mode]);
+    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
+    this.appliedPermissionChoice = key2;
+    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
   }
-  receive(link, text4) {
-    let frame;
-    try {
-      frame = JSON.parse(text4());
-    } catch {
-      return;
-    }
-    if (frame.type === "session:created" || frame.type === "session:started") {
-      link.supported = advertisesClientElicitation(frame);
-      const sessionId = typeof frame.sessionId === "string" ? frame.sessionId : void 0;
-      if (link.sessionId && sessionId !== link.sessionId) settleAll(link);
-      link.sessionId = sessionId;
-      return;
-    }
-    const answer = parseClientElicitationAnswer(frame);
-    if ("error" in answer) return;
-    link.pending.get(answer.id)?.(answer.content ? { action: answer.action, content: answer.content } : { action: answer.action });
+  getPermissionSelection() {
+    return this.permissionChoice;
+  }
+  finishPlanMode(nativeExit = false) {
+    const before = this.permissionChoice?.beforePlan;
+    if (!before) return;
+    const { beforePlan: _done, ...rest } = this.permissionChoice;
+    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine };
+    this.setPermissionMode(before.workspace);
+    this.host.workspaceChanged(this.permissionMode);
+    this.appliedPermissionChoice = void 0;
+    if (!nativeExit) this.applyPermissionChoice();
+    this.host.infoChanged();
+  }
+  permissionNotice() {
+    return this.permissionResetNotice ? [{
+      type: "system",
+      subtype: "permissions_reset",
+      uuid: `permissions-reset:${this.host.conversationId() ?? this.host.port.tabId()}`,
+      content: PERMISSION_RESET_NOTICE
+    }] : [];
+  }
+  startFields() {
+    return { workspacePermission: this.permissionMode };
+  }
+  onSessionStarted(_frame) {
+    syncWorkspacePermission(this.host.port.sessionId(), this.permissionMode, (msg) => this.host.sendRaw(msg));
+    if (this.permissionChoice) this.host.workspaceChanged(this.permissionMode);
+    this.applyPermissionChoice();
+  }
+  noteClaudePermissions(value2, id) {
+    noteClaudePermissions(this, value2, id);
+  }
+  noteCollaboration(value2) {
+    noteCollaboration(this, value2);
   }
 };
-
-// ../packages/client/host/mcp-permission.ts
-function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
-  if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
-  const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
-  if (matchedDeny) {
-    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` };
-  }
-  const unavailable = ctx.tools.unavailable(toolName, ctx.availableTools);
-  if (unavailable) return { allowed: false, reason: unavailable };
-  const mode = ctx.permissionMode();
-  if (mode === "bypassPermissions") return { allowed: true };
-  const category = ctx.permissionManager.getToolCategory(toolName);
-  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
-    return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
-  }
-  const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
-  if (decision === "allow") return { allowed: true };
-  if (decision === "deny" || mode === "dontAsk") return { allowed: false, reason: "Permission denied by policy" };
-  const call = ctx.pendingMcpCalls.get(requestId);
-  if (permissionHook) {
-    if (!call || call.controller?.signal.aborted) return { allowed: false, reason: "Permission request cancelled" };
-    return new Promise((resolve2) => {
-      const signal = call.controller?.signal;
-      const cancel = () => finish(false, "Permission request cancelled");
-      const timer = setTimeout(() => finish(false, "PermissionRequest hook timed out"), 15e3);
-      const finish = (ask, reason) => {
-        if (call.finishPermissionHook !== finish) return;
-        delete call.finishPermissionHook;
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", cancel);
-        if (ask !== true || reason || signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call || ctx.permissionMode() !== mode) {
-          resolve2({ allowed: false, reason: reason || "Permission request cancelled" });
-          return;
-        }
-        try {
-          resolve2(checkToolPermission(ctx, requestId, toolName, input));
-        } catch {
-          resolve2({ allowed: false, reason: "Permission recheck failed" });
-        }
-      };
-      call.finishPermissionHook = finish;
-      signal?.addEventListener("abort", cancel, { once: true });
-      try {
-        ctx.send({ type: "mcp:permission-check", requestId });
-      } catch {
-        finish(false, "Permission request delivery failed");
-      }
-    });
-  }
-  if (call) call.askedAt = performance.now();
-  return new Promise((resolve2) => {
-    const settle = (outcome) => {
-      if (ctx.pendingPermissions.get(requestId) !== respond) return false;
-      ctx.pendingPermissions.delete(requestId);
-      resolve2(outcome);
-      try {
-        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId });
-      } catch {
-      }
-      return true;
-    };
-    const respond = (decision2) => {
-      const reason = decision2 === "deny" ? "User denied permission" : decision2 === "cancelled" ? "Permission request cancelled" : decision2 === "disconnected" ? "Permission request cancelled: connection disconnected" : decision2 === "allow_once" || decision2 === "allow_session" || decision2 === "always" ? void 0 : "Invalid permission decision";
-      if (!settle(reason ? { allowed: false, reason } : { allowed: true })) return;
-      if (decision2 === "allow_session" || decision2 === "always") {
-        ctx.permissionManager.setSessionPermission(toolName, "allow");
-      }
-    };
-    ctx.pendingPermissions.set(requestId, respond);
-    try {
-      ctx.window.webContents.send("permission-request", ctx.tabId, { requestId, toolName, input, category });
-    } catch (error) {
-      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
-    }
-  });
-}
-function withUserWait(result, waitedMs) {
-  const ms = Math.round(waitedMs);
-  if (ms < 1 || !result || typeof result !== "object" || Array.isArray(result)) return result;
-  const meta = result._meta;
-  const own = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
-  return { ...result, _meta: { ...own, "bridge/userWaitMs": ms } };
-}
-function checkTaskChanges(ctx, call, requestId, ids, createdIds = []) {
-  const signal = call.controller?.signal;
-  const cancelled = "Task check cancelled";
-  if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled);
-  const started2 = performance.now();
-  return new Promise((resolve2) => {
-    const abort = () => finish(false, cancelled);
-    const timer = setTimeout(() => finish(false, "Task hook timed out"), 15e3);
-    const finish = (allowed, reason) => {
-      if (call.finishTaskHook !== finish) return;
-      call.taskHookMs = performance.now() - started2;
-      delete call.finishTaskHook;
-      signal?.removeEventListener("abort", abort);
-      clearTimeout(timer);
-      resolve2(allowed === true && !reason && !signal?.aborted && ctx.pendingMcpCalls.get(requestId) === call ? void 0 : reason || cancelled);
-    };
-    call.finishTaskHook = finish;
-    signal?.addEventListener("abort", abort, { once: true });
-    try {
-      ctx.send({ type: "mcp:todo-check", requestId, ids, ...createdIds.length ? { createdIds } : {} });
-    } catch {
-      abort();
-    }
-  });
-}
-function progressReporter(ctx, requestId, call) {
-  let next = performance.now() + 1e4;
-  let step = 0;
-  return () => {
-    const now = performance.now();
-    if (now < next || call.controller?.signal.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return;
-    next = now + 1e4;
-    try {
-      ctx.send({ type: "mcp:progress", requestId, step: ++step });
-    } catch {
-    }
-  };
-}
-
-// ../packages/client/host/mcp-pipeline.ts
-var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
-var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
-function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
-  const ms = (n) => Math.max(0, Math.round(n * 10) / 10);
-  return {
-    queuedMs: ms(toolStartedAt - receivedAt),
-    ...permissionWaitMs > 0 ? { permissionWaitMs: ms(permissionWaitMs) } : {},
-    toolMs: ms(toolEndedAt - toolStartedAt),
-    ...taskHookMs !== void 0 ? { taskHookMs: ms(taskHookMs) } : {},
-    totalMs: ms(sentAt - receivedAt)
-  };
-}
-function outcomeActivity(outcome) {
-  if (outcome.type === "mcp:denied") return { status: "denied", result: outcome.reason };
-  const result = outcome.result;
-  return { status: result?.isError === true ? "failed" : "completed", result };
-}
-function cancelMcpCall(ctx, requestId, taskOwner) {
-  const call = ctx.pendingMcpCalls.get(requestId);
-  if (!call || call.taskOwner !== taskOwner) return;
-  call.controller?.abort();
-  ctx.pendingPermissions.get(requestId)?.("cancelled");
-}
-async function handleMcpCall(ctx, msg, publishSkills) {
-  if (ctx.pendingMcpCalls.has(msg.requestId)) return;
-  const { tools } = ctx;
-  const receivedAt = performance.now();
-  const correlation = { requestId: msg.requestId, toolName: msg.toolName };
-  tools.diagnostic("request-received", correlation);
-  const controller = new AbortController();
-  const call = {
-    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
-    toolName: msg.toolName,
-    input: msg.input,
-    taskOwner: msg.taskOwner,
-    executorId: msg.executorId,
-    controller
-  };
-  ctx.pendingMcpCalls.set(msg.requestId, call);
-  if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
-  if (msg.cancelRequested) controller.abort();
-  const activity = (value2) => {
-    try {
-      ctx.window.webContents.send("mcp-activity", ctx.tabId, value2);
-    } catch (error) {
-      console.warn("[Bridge] MCP activity view unavailable", error);
-    }
-  };
-  activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "pending" });
-  let checkedMode;
-  let permission;
-  let waitedMs = 0;
-  try {
-    checkedMode = ctx.permissionMode();
-    const check = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
-    permission = await check;
-    if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
-  } catch (error) {
-    permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
-  }
-  if (call.rendererSettled || ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-  tools.diagnostic(permission.allowed ? "permission-allowed" : "permission-denied", correlation);
-  if (!permission.allowed || controller.signal.aborted) {
-    ctx.denyMcp(msg.requestId, permission.allowed ? "Permission request cancelled" : permission.reason);
-    return;
-  }
-  const start = Date.now();
-  const toolStartedAt = performance.now();
-  tools.diagnostic("execution-started", correlation);
-  let result;
-  try {
-    if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
-    const execute = await tools.executor();
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    if (controller.signal.aborted) {
-      ctx.denyMcp(msg.requestId, "Permission request cancelled");
-      return;
-    }
-    if (ctx.permissionMode() !== checkedMode) {
-      ctx.denyMcp(msg.requestId, "Workspace permission mode changed before execution");
-      return;
-    }
-    result = await execute(msg.toolName, msg.input, {
-      tabId: ctx.tabId,
-      todos: ctx.todos,
-      checkTaskChanges: (msg.taskCompletionHook || msg.taskCreationHook) && msg.toolName === "TodoWrite" ? (ids, createdIds) => {
-        const done = msg.taskCompletionHook ? ids : [];
-        const created = msg.taskCreationHook ? createdIds : [];
-        return done.length || created.length ? checkTaskChanges(ctx, call, msg.requestId, done, created) : Promise.resolve(void 0);
-      } : void 0,
-      availableTools: ctx.availableTools,
-      cwd: ctx.workingDirectory?.(),
-      signal: controller.signal,
-      resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
-      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : void 0,
-      shellOwner: ctx.commandOwner?.(),
-      serverSkillCatalog: msg.serverSkillCatalog === true,
-      onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
-      onOutput: (chunk) => {
-        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= tools.outputTail()).push(chunk);
-      }
-    });
-  } catch (err) {
-    result = { isError: true, content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }] };
-  }
-  const toolEndedAt = performance.now();
-  tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start });
-  if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-  try {
-    const delivery = ctx.deliverResult({
-      type: "mcp:response",
-      requestId: msg.requestId,
-      result: withUserWait(result, waitedMs),
-      taskOwner: msg.taskOwner,
-      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs)
-    });
-    result = void 0;
-    const delivered = await delivery;
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered), durationMs: Date.now() - start });
-  } catch (error) {
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    ctx.reportDeliveryFailure();
-    activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "failed", result: `Delivery failed: ${String(error)}` });
-  } finally {
-    if (ctx.pendingMcpCalls.get(msg.requestId) === call) ctx.pendingMcpCalls.delete(msg.requestId);
-  }
-}
-
-// ../packages/client/host/mcp-receipts.ts
-function reservationBytes() {
-  return EXECUTOR_LIMITS.resultBytes + 4096;
-}
-function receiptKey(store2, owner2, id) {
-  return store2.hash(JSON.stringify([owner2, id]));
-}
-async function readReceipt(store2, key2, identity2) {
-  const name = key2 + ".json";
-  try {
-    const size = await store2.size(name);
-    if (size === void 0) throw new Error("MCP executor receipt is missing");
-    if (size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
-    const json = (await store2.read(name) ?? "").trim();
-    const entry = JSON.parse(json);
-    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store2, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
-      throw new Error("Invalid MCP executor receipt");
-    }
-    return { entry, json };
-  } catch (error) {
-    console.warn("[Bridge] MCP executor receipt unavailable; execution remains unresolved", { name, error });
-    return void 0;
-  }
-}
-var ReceiptIndex = class {
-  constructor(byteLength2 = utf8Length) {
-    this.byteLength = byteLength2;
-  }
-  byteLength;
-  records = /* @__PURE__ */ new Map();
-  total = 0;
-  get bytes() {
-    return this.total;
-  }
-  set(key2, entry, json) {
-    const bytes = entry.state === "running" ? reservationBytes() : this.byteLength(json);
-    this.total += bytes - (this.records.get(key2)?.bytes ?? 0);
-    this.records.set(key2, { owner: entry.owner, state: entry.state, json, bytes });
-  }
-  delete(key2) {
-    this.total -= this.records.get(key2)?.bytes ?? 0;
-    this.records.delete(key2);
-  }
-  state(key2) {
-    return this.records.get(key2)?.state;
-  }
-  get(key2) {
-    const record2 = this.records.get(key2);
-    return record2 && JSON.parse(record2.json);
-  }
-  pending(owner2) {
-    const pending5 = [];
-    for (const record2 of this.records.values()) {
-      if (record2.owner === owner2 && record2.state !== "running") pending5.push(JSON.parse(record2.json));
-    }
-    return pending5;
-  }
-};
-
-// ../packages/client/host/mcp-journal.ts
-var McpExecutorJournal = class {
-  constructor(store2, now = Date.now) {
-    this.store = store2;
-    this.now = now;
-    this.byteLength = store2.byteLength ? (text4) => store2.byteLength(text4) : utf8Length;
-    this.entries = new ReceiptIndex(this.byteLength);
-  }
-  store;
-  now;
-  tail = Promise.resolve();
-  entries;
-  active = /* @__PURE__ */ new Map();
-  unsaved = /* @__PURE__ */ new Map();
-  unreadable = /* @__PURE__ */ new Set();
-  loaded = false;
-  identity;
-  byteLength;
-  key(owner2, id) {
-    return receiptKey(this.store, owner2, id);
-  }
-  run(work) {
-    const result = this.tail.then(async () => {
-      await this.load();
-      return work();
-    });
-    this.tail = result.catch(() => {
-    });
-    return result;
-  }
-  async load() {
-    if (this.loaded) return;
-    await this.store.open();
-    let identity2 = await this.store.read("identity.json");
-    if (identity2 === void 0) {
-      await this.store.write("identity.json", JSON.stringify(this.store.uuid()), true);
-      identity2 = await this.store.read("identity.json");
-    }
-    this.identity = JSON.parse(identity2 ?? "null");
-    if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
-    for (const name of await this.store.list()) {
-      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
-      this.unreadable.add(name.slice(0, -5));
-    }
-    this.loaded = true;
-    await this.retryReads();
-  }
-  async persist(key2, entry, exclusive = false) {
-    const json = JSON.stringify(entry);
-    if (!await this.store.write(key2 + ".json", json, exclusive)) return false;
-    this.entries.set(key2, entry, json);
-    return true;
-  }
-  async retryReads(keys = this.unreadable) {
-    const iterator = keys[Symbol.iterator]();
-    for (; ; ) {
-      const batch = [];
-      while (batch.length < 8) {
-        const next = iterator.next();
-        if (next.done) break;
-        batch.push(next.value);
-      }
-      if (!batch.length) return;
-      const reads = await Promise.all(batch.map((key2) => readReceipt(this.store, key2, this.identity)));
-      for (const [i, key2] of batch.entries()) {
-        const value2 = reads[i];
-        if (!value2) {
-          this.entries.delete(key2);
-          continue;
-        }
-        this.entries.set(key2, value2.entry, value2.json);
-        this.unreadable.delete(key2);
-      }
-    }
-  }
-  id() {
-    return this.run(async () => this.identity);
-  }
-  async lookup(key2) {
-    if (this.unreadable.has(key2)) {
-      await this.retryReads([key2]);
-      if (this.unreadable.has(key2)) return { state: "indeterminate" };
-    }
-    const pending5 = this.unsaved.get(key2);
-    if (pending5) await this.saveOutcome(key2, pending5.taskOwner, pending5.requestId, pending5);
-    const existing = this.entries.get(key2);
-    if (existing?.state === "acknowledged") return { state: "acknowledged" };
-    if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
-    if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
-    return void 0;
-  }
-  status(owner2, requestId) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, requestId);
-      if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
-      return await this.lookup(key2) ?? { state: "indeterminate" };
-    });
-  }
-  claim(owner2, requestId) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, requestId);
-      const existing = await this.lookup(key2);
-      if (existing) return existing;
-      const reservation = reservationBytes();
-      let temporaryBytes = 0;
-      for (const name of await this.store.list()) {
-        if (name.endsWith(".tmp")) temporaryBytes += await this.store.size(name) ?? 0;
-      }
-      const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
-      if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
-      const entry = { owner: owner2, requestId, state: "running" };
-      if (!await this.persist(key2, entry, true)) {
-        this.unreadable.add(key2);
-        return await this.lookup(key2) ?? { state: "indeterminate" };
-      }
-      this.active.set(key2, void 0);
-      return { state: "new" };
-    });
-  }
-  attachCancellation(owner2, id, cancel) {
-    this.active.set(this.key(owner2, id), cancel);
-  }
-  cancel(owner2, id) {
-    this.active.get(this.key(owner2, id))?.();
-  }
-  abandon(owner2, id) {
-    this.active.delete(this.key(owner2, id));
-  }
-  async saveOutcome(key2, owner2, requestId, outcome) {
-    const entry = { owner: owner2, requestId, state: "completed", outcome };
-    await this.persist(key2, entry);
-    this.unsaved.delete(key2);
-    this.active.delete(key2);
-    return outcome;
-  }
-  complete(owner2, outcome) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, outcome.requestId);
-      const entry = this.entries.get(key2);
-      if (!entry) throw new Error("MCP executor result has no admission receipt");
-      if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
-      if (entry.state === "completed") return entry.outcome;
-      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity }, this.byteLength);
-      this.unsaved.set(key2, saved);
-      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
-    });
-  }
-  acknowledge(owner2, id) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, id);
-      if (this.entries.state(key2) !== "completed") return;
-      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
-      await this.persist(key2, entry);
-    });
-  }
-  pending(owner2) {
-    return this.run(async () => {
-      await this.retryReads();
-      for (const [key2, outcome] of this.unsaved) {
-        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
-      }
-      return this.entries.pending(owner2);
-    });
-  }
-  forget(owner2, id) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, id);
-      if (this.entries.state(key2) !== "acknowledged") return;
-      await this.store.remove(key2 + ".json");
-      this.entries.delete(key2);
-    });
-  }
-};
-function boundedOutcome(outcome, byteLength2) {
-  if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
-  if (byteLength2(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
-  const result = outcome.result;
-  const text4 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
-  const head2 = new TextDecoder().decode(new TextEncoder().encode(text4).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6));
-  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: head2 + "\n[Output truncated; execution outcome preserved.]" }] } };
-}
-
-// ../packages/client/host/mcp-task-executor.ts
-var McpTaskExecutor = class {
-  constructor(journal) {
-    this.journal = journal;
-  }
-  journal;
-  delivering = /* @__PURE__ */ new Map();
-  id() {
-    return this.journal.id();
-  }
-  cancel(owner2, id) {
-    this.journal.cancel(owner2, id);
-  }
-  attachCancellation(owner2, id, cancel) {
-    this.journal.attachCancellation(owner2, id, cancel);
-  }
-  deliver(outcome, transport) {
-    const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
-    if (!transport.current() || this.delivering.has(key2)) return;
-    const pending5 = transport.deliver(outcome).catch((error) => {
-      console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
-    }).finally(() => {
-      if (this.delivering.get(key2) === pending5) this.delivering.delete(key2);
-    });
-    this.delivering.set(key2, pending5);
-  }
-  async reconcile(transport) {
-    if (!transport.owner) return;
-    const executorId = await this.id();
-    for (const entry of await this.journal.pending(transport.owner)) {
-      if (!transport.current()) return;
-      if (entry.state === "completed") this.deliver(entry.outcome, transport);
-      else transport.send({
-        type: "mcp:receipt",
-        sessionId: transport.sessionId,
-        taskOwner: entry.owner,
-        requestId: entry.requestId,
-        executorId,
-        state: "acknowledged"
-      });
-    }
-  }
-  async offer(msg, transport) {
-    if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    const claim = await this.journal.claim(msg.taskOwner, msg.requestId);
-    this.announce(msg, claim, transport);
-    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
-    if (claim.state !== "new") return;
-    try {
-      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
-    } catch (error) {
-      this.journal.abandon(msg.taskOwner, msg.requestId);
-      throw error;
-    }
-  }
-  async status(msg, transport) {
-    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport);
-    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
-  }
-  announce(msg, claim, transport) {
-    if (claim.state === "completed") {
-      this.deliver(claim.outcome, transport);
-      return;
-    }
-    if (transport.current()) {
-      try {
-        transport.send({
-          type: "mcp:receipt",
-          sessionId: transport.sessionId,
-          taskOwner: msg.taskOwner,
-          requestId: msg.requestId,
-          executorId: msg.executorId,
-          state: claim.state === "indeterminate" ? "indeterminate" : claim.state === "acknowledged" ? "acknowledged" : "running"
-        });
-      } catch (error) {
-        console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
-      }
-    }
-  }
-  complete(outcome) {
-    if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
-    return this.journal.complete(outcome.taskOwner, outcome);
-  }
-  async acknowledge(msg, owner2) {
-    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
-      await this.journal.acknowledge(msg.taskOwner, msg.requestId);
-      return true;
-    }
-    return false;
-  }
-  async release(msg, owner2) {
-    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
-  }
-};
-
-// ../packages/client/session/chat-replay-window.ts
-var REPLAY_TAIL_MAX = 4500;
-var position = (row) => cachePosition(row) ?? Infinity;
-var keyOf = (row) => row.uuid || row._pos;
-var ChatReplayWindow = class {
-  index = /* @__PURE__ */ new Map();
-  rows = [];
-  unordered = false;
-  append(entries2) {
-    const rows = this.rows;
-    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position(rows[0]) : -Infinity;
-    let last = rows.length ? position(rows[rows.length - 1]) : -Infinity;
-    let replaced = false;
-    for (const row of entries2) {
-      if (!isChatStoredEntry(row)) continue;
-      const key2 = keyOf(row);
-      const rank = position(row);
-      const previous = key2 === void 0 ? void 0 : this.index.get(key2);
-      if (previous) {
-        if (previous._pos !== void 0 || row._pos === void 0) continue;
-        replaced = true;
-      } else if (rank < floor) continue;
-      if (key2 !== void 0) this.index.set(key2, row);
-      if (rank < last) this.unordered = true;
-      last = rank;
-      rows.push(row);
-    }
-    if (replaced) {
-      let kept2 = 0;
-      for (const row of rows) {
-        const key2 = keyOf(row);
-        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
-      }
-      rows.length = kept2;
-    }
-    if (rows.length > REPLAY_TAIL_MAX) {
-      this.order();
-      for (const row of rows.splice(0, rows.length - REPLAY_TAIL_MAX)) {
-        const key2 = keyOf(row);
-        if (key2 !== void 0) this.index.delete(key2);
-      }
-    }
-  }
-  order() {
-    if (!this.unordered) return;
-    this.rows.sort((a, b) => position(a) - position(b));
-    this.unordered = false;
-  }
-  tail(count) {
-    this.order();
-    return count > 0 ? this.rows.slice(-count) : [];
-  }
-  reset() {
-    this.rows.length = 0;
-    this.unordered = false;
-    this.index.clear();
-  }
-};
-
-// ../packages/client/host/live-stream-cache.ts
-function writableStream(entry) {
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return entry;
-  const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
-  return { ...entry, message: { ...entry.message, content: blocks2 } };
-}
-var MAX_PENDING = 16;
-var LiveStreamCache = class {
-  pending = /* @__PURE__ */ new Map();
-  imageProgress = null;
-  imageWithheld = false;
-  timer;
-  // One wake-up per tab, even when every token extends the deadline.
-  scheduleSweep(delay) {
-    this.timer = setTimeout(() => {
-      this.timer = void 0;
-      const now = Date.now();
-      let next = Infinity;
-      for (const [id, slot] of this.pending) {
-        if (slot.entry.__compaction) continue;
-        const remaining = slot.updated + STREAM_STUB_TTL_MS + 1 - now;
-        if (remaining <= 0) this.pending.delete(id);
-        else next = Math.min(next, remaining);
-      }
-      if (next !== Infinity) this.scheduleSweep(next);
-    }, delay);
-    this.timer.unref?.();
-  }
-  set(entry, muted) {
-    if (entry.__imageGeneration) {
-      this.imageProgress = { __imageGeneration: true, __streaming: entry.__streaming === true };
-      this.imageWithheld = muted;
-      return;
-    }
-    const id = entry.message?.id;
-    if (!id) return;
-    if (!entry.__streaming) {
-      this.pending.delete(id);
-      if (!this.pending.size) this.clearText();
-      return;
-    }
-    const now = Date.now();
-    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
-      let oldest;
-      let time = Infinity;
-      for (const [key2, slot] of this.pending) {
-        if (slot.updated < time) {
-          oldest = key2;
-          time = slot.updated;
-        }
-      }
-      if (oldest !== void 0) this.pending.delete(oldest);
-    }
-    this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
-    if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);
-  }
-  append(delta, muted) {
-    const slot = this.pending.get(delta.msgId);
-    const now = Date.now();
-    if (!slot || now - slot.updated > STREAM_STUB_TTL_MS) return;
-    if (slot.shared) {
-      slot.entry = writableStream(slot.entry);
-      slot.shared = false;
-    }
-    if (!appendStreamingText(slot.entry, delta)) return;
-    slot.updated = now;
-    if (muted) slot.withheld = true;
-  }
-  reconcile(entries2) {
-    for (const [id, slot] of this.pending) {
-      if (!slot.entry.__compaction) continue;
-      if (!entries2.some((e) => e.type === "system" && e.subtype === "compact_boundary" || e.isCompactSummary)) return;
-      this.pending.delete(id);
-    }
-  }
-  clearText() {
-    this.pending.clear();
-    clearTimeout(this.timer);
-    this.timer = void 0;
-  }
-  snapshot() {
-    return this.collect(false);
-  }
-  takeWithheld() {
-    return this.collect(true);
-  }
-  collect(withheldOnly) {
-    const entries2 = [];
-    const cutoff = Date.now() - STREAM_STUB_TTL_MS;
-    for (const [id, slot] of this.pending) {
-      if (!slot.entry.__compaction && slot.updated < cutoff) {
-        this.pending.delete(id);
-        continue;
-      }
-      if (!withheldOnly || slot.withheld) {
-        slot.shared = true;
-        entries2.push(slot.entry);
-      }
-      if (withheldOnly) slot.withheld = false;
-    }
-    if (this.imageProgress && (!withheldOnly || this.imageWithheld)) entries2.push(this.imageProgress);
-    if (withheldOnly) this.imageWithheld = false;
-    return entries2;
-  }
-};
-
-// ../packages/client/host/transcript-storage.ts
-var installed;
-function useTranscriptStorage(storage) {
-  installed = storage;
-}
-function transcriptStorage() {
-  if (!installed) throw new Error("No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()");
-  return installed;
-}
-function byteLength(text4) {
-  return installed ? installed.byteLength(text4) : utf8Length(text4);
-}
-var decoder = new TextDecoder();
-function utf8Text(bytes, start = 0, end = bytes.length) {
-  return decoder.decode(bytes.subarray(start, end));
-}
-
-// ../packages/client/host/subagent-cache.ts
-var SUBAGENT_CACHE_LIMITS = {
-  maxSlots: AGENT_RETENTION.slots,
-  maxPerSlot: AGENT_RETENTION.entries,
-  maxRecords: AGENT_RETENTION.entries * AGENT_RETENTION.slots,
-  slotBytes: AGENT_RETENTION.slotBytes,
-  totalBytes: AGENT_RETENTION.totalBytes
-};
-var SubagentCache = class {
-  constructor(limits = SUBAGENT_CACHE_LIMITS) {
-    this.limits = limits;
-  }
-  limits;
-  // Map order is recency: a slot is moved to the end when it hears records.
-  slots = /* @__PURE__ */ new Map();
-  records = 0;
-  bytes = 0;
-  push(key2, agentName, agentId, entries2) {
-    const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords);
-    if (limit <= 0 || this.limits.maxSlots <= 0 || !entries2.length) return;
-    const existing = this.slots.get(key2);
-    const revision3 = entries2[0]?._agentRev;
-    if (existing && revision3 && existing.slot.entries[0]?._agentRev !== revision3) {
-      this.slots.delete(key2);
-      this.records -= existing.slot.entries.length;
-      this.bytes -= existing.bytes;
-    }
-    const held = this.slots.get(key2) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
-    const rows = held.slot.entries;
-    const before = rows.length;
-    const floor = agentReplayFloor(rows, limit);
-    let last = rows[before - 1];
-    let unordered = false;
-    const previous = held.bytes;
-    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
-    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
-    const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
-      if (typeof row?._pos === "number" && row._pos < floor) return false;
-      const size = byteLength(JSON.stringify(row) ?? "");
-      if (size > budget) return false;
-      if (compareAgentRows(last, row) > 0) unordered = true;
-      last = row;
-      held.sizes.push(size);
-      held.bytes += size;
-      return true;
-    });
-    if (!added.length) return;
-    let lastNew = rows.length - 1;
-    if (unordered) {
-      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
-      ordered.sort((a, b) => compareAgentRows(a.row, b.row));
-      for (let i = 0; i < ordered.length; i++) {
-        if (ordered[i].fresh) lastNew = i;
-        rows[i] = ordered[i].row;
-        held.sizes[i] = ordered[i].size;
-      }
-    }
-    let drop = 0;
-    while (held.bytes > budget || held.sizes.length - drop > limit) {
-      held.bytes -= held.sizes[drop++];
-    }
-    if (drop) {
-      held.sizes.splice(0, drop);
-      held.index.dropPrefix(held.slot.entries, drop);
-    }
-    if (lastNew < drop) return;
-    this.slots.delete(key2);
-    this.slots.set(key2, held);
-    this.bytes += held.bytes - previous;
-    this.records += held.slot.entries.length - before;
-    for (const [oldest, { slot, bytes }] of this.slots) {
-      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break;
-      if (oldest === key2) break;
-      this.slots.delete(oldest);
-      this.records -= slot.entries.length;
-      this.bytes -= bytes;
-    }
-  }
-  /** Agents held now. */
-  get size() {
-    return this.slots.size;
-  }
-  clear() {
-    this.slots.clear();
-    this.records = 0;
-    this.bytes = 0;
-  }
-  *[Symbol.iterator]() {
-    for (const [key2, { slot }] of this.slots) yield [key2, slot];
-  }
-};
-
-// ../packages/client/host/jsonl-entry-queue.ts
-var MAX_ENTRIES_PER_IPC = 150;
-var EntryQueue = class {
-  rows = [];
-  head = 0;
-  get length() {
-    return this.rows.length - this.head;
-  }
-  append(entries2) {
-    for (const entry of entries2) this.rows.push(entry);
-  }
-  take() {
-    const end = Math.min(this.rows.length, this.head + MAX_ENTRIES_PER_IPC);
-    const chunk = this.rows.slice(this.head, end);
-    this.rows.fill(void 0, this.head, end);
-    this.head = end;
-    if (end === this.rows.length || end >= 4096 && end * 2 >= this.rows.length) {
-      this.rows = this.rows.slice(end);
-      this.head = 0;
-    }
-    return chunk;
-  }
-};
-
-// ../packages/client/host/jsonl-batcher.ts
-var BATCH_MS = 50;
-var JsonlBatcher = class {
-  constructor(window8, tabId) {
-    this.window = window8;
-    this.tabId = tabId;
-  }
-  window;
-  tabId;
-  // Background (warm-pool) tab: its transcript is cached extension-side but NOT
-  // forwarded live — a boot-time warm pool replaying several sessions at once
-  // saturated the host→shell pipe with multi-MB frames for tens of seconds and
-  // control messages (tab:switched) queued behind them. The webview pulls the
-  // cache on demand when the tab is first shown (JsonlViewer's empty-store
-  // replay request), so nothing is lost — only the unwatched firehose.
-  muted = false;
-  withheld = false;
-  mainBatch = new EntryQueue();
-  // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
-  // an explicit `draining` flag drifted out of sync with the timer it described.
-  mainTimer = null;
-  // BATCH_MS coalescing window
-  drainTimer = null;
-  // yield between chunks
-  subagentBatch = /* @__PURE__ */ new Map();
-  subagentTimer = null;
-  // Continuation of an in-flight `drainMainThen`. Held here (not captured in the
-  // step closure) so flushMain/clear can RUN or drop it deterministically — an
-  // orphaned continuation means the replay's trailing sends never happen.
-  pendingAfter = null;
-  /** Toggle background mode (see `muted`). Un-muting does NOT replay what was
-   *  dropped — the webview's activation-time replay request serves the cache. */
-  setMuted(muted) {
-    this.muted = muted;
-  }
-  /** Entries were withheld while muted (since the last call): a view that had
-   *  this tab's transcript is now behind. */
-  takeWithheld() {
-    const withheld = this.withheld;
-    this.withheld = false;
-    return withheld;
-  }
-  queueMain(entries2) {
-    if (entries2.length === 0) return;
-    if (this.muted) {
-      this.withheld = true;
-      return;
-    }
-    this.mainBatch.append(entries2);
-    if (this.mainTimer === null && this.drainTimer === null) {
-      this.mainTimer = setTimeout(() => this.drainMain(), BATCH_MS);
-    }
-  }
-  /** One bounded chunk onto the wire. False = window gone, nothing more to do. */
-  sendChunk() {
-    if (this.window.isDestroyed()) {
-      this.mainBatch = new EntryQueue();
-      return false;
-    }
-    const chunk = this.mainBatch.take();
-    if (chunk.length > 0) this.window.webContents.send("jsonl-entries", this.tabId, chunk);
-    return true;
-  }
-  /** Normal path: one chunk per turn, yielding so the renderer keeps pumping. */
-  drainMain() {
-    this.mainTimer = null;
-    this.drainTimer = null;
-    if (!this.sendChunk()) return;
-    if (this.mainBatch.length > 0) this.drainTimer = setTimeout(() => this.drainMain(), 0);
-  }
-  /** Put everything queued on the wire NOW, in order, before the caller sends
-   *  something else. `replayJsonlToRenderer` DEPENDS on that: it dumps its own
-   *  snapshot on the next line, so anything still in flight must already be out
-   *  or the two interleave (overlapping entries → dedup + scroll-pin confusion).
-   *  This must therefore NOT no-op when a drain is already in flight — that was
-   *  the bug: the leftover chunks kept trickling via the yield timer and landed
-   *  AFTER the snapshot, which is exactly what the caller flushes to prevent.
-   *  Chunking still holds (many bounded IPCs, never one huge one) — only the
-   *  yield between them is given up, and this is a reload path, not a hot one. */
-  flushMain() {
-    if (this.mainTimer !== null) {
-      clearTimeout(this.mainTimer);
-      this.mainTimer = null;
-    }
-    if (this.drainTimer !== null) {
-      clearTimeout(this.drainTimer);
-      this.drainTimer = null;
-    }
-    while (this.mainBatch.length > 0) {
-      if (!this.sendChunk()) break;
-    }
-    this.runPendingAfter();
-  }
-  runPendingAfter() {
-    const after = this.pendingAfter;
-    this.pendingAfter = null;
-    if (after) after();
-  }
-  /** Send `entries` in bounded, YIELDING chunks, then run `after`.
-   *
-   *  WHY this exists: `replayJsonlToRenderer` used to `webContents.send` the
-   *  ENTIRE cached transcript in ONE ipc, bypassing MAX_ENTRIES_PER_IPC — the
-   *  only jsonl-entries send that did. Measured on a real session: a 46MB frame,
-   *  191ms just to JSON.parse in the renderer; at the 20k cache cap ≈169MB and
-   *  ≈985ms of serialization in ONE uninterruptible task. Prod freeze logs show
-   *  its signature exactly: `lastCh=kamin:webview:post`, `counts=[]` (the
-   *  renderer processed NOTHING — one long task, not a flood) and heap spiking
-   *  to ~105MB against a 27MB baseline.
-   *
-   *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
-   *  caller's trailing sends would overtake the still-draining chunks — so they
-   *  must ride `after`, not the next line of the caller. */
-  drainMainThen(entries2, after) {
-    this.flushMain();
-    this.mainBatch.append(entries2);
-    this.pendingAfter = after;
-    const step = () => {
-      this.drainTimer = null;
-      if (!this.sendChunk()) {
-        this.runPendingAfter();
-        return;
-      }
-      if (this.mainBatch.length > 0) this.drainTimer = setTimeout(step, 0);
-      else this.runPendingAfter();
-    };
-    step();
-  }
-  queueSubagent(cacheKey, agentName, agentId, entries2) {
-    if (entries2.length === 0) return;
-    if (this.muted) {
-      this.withheld = true;
-      return;
-    }
-    const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: new EntryQueue() };
-    slot.entries.append(entries2);
-    this.subagentBatch.set(cacheKey, slot);
-    if (this.subagentTimer === null) {
-      this.subagentTimer = setTimeout(() => this.drainSubagent(), BATCH_MS);
-    }
-  }
-  sendSubagentChunk() {
-    if (this.window.isDestroyed()) {
-      this.subagentBatch.clear();
-      return;
-    }
-    const next = this.subagentBatch.entries().next();
-    if (next.done) return;
-    const [key2, slot] = next.value;
-    const chunk = slot.entries.take();
-    this.subagentBatch.delete(key2);
-    if (slot.entries.length) this.subagentBatch.set(key2, slot);
-    this.window.webContents.send("jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
-  }
-  drainSubagent() {
-    this.subagentTimer = null;
-    this.sendSubagentChunk();
-    if (this.subagentBatch.size && !this.subagentTimer) this.subagentTimer = setTimeout(() => this.drainSubagent(), 0);
-  }
-  flushSubagent() {
-    if (this.subagentTimer !== null) clearTimeout(this.subagentTimer);
-    this.subagentTimer = null;
-    while (this.subagentBatch.size) this.sendSubagentChunk();
-  }
-  /** Drop in-flight batches — used on compaction so pre-compact entries
-   *  don't leak into the new file's stream. */
-  clear() {
-    this.mainBatch = new EntryQueue();
-    if (this.mainTimer) {
-      clearTimeout(this.mainTimer);
-      this.mainTimer = null;
-    }
-    if (this.drainTimer) {
-      clearTimeout(this.drainTimer);
-      this.drainTimer = null;
-    }
-    this.pendingAfter = null;
-    this.subagentBatch.clear();
-    if (this.subagentTimer) {
-      clearTimeout(this.subagentTimer);
-      this.subagentTimer = null;
-    }
-  }
-};
-
-// ../packages/client/host/info-frames.ts
-function infoFrame(msg, ctx) {
-  const rules = ctx.rules;
-  switch (msg.type) {
-    // Engine-level replies (not bound to the transcript): the user's main
-    // agent, the GPT model list and the ChatGPT sign-in gate of a codex chat.
-    case "agent:preferences": {
-      const { type: _type, ...data } = msg;
-      if (rules.isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
-      if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => rules.isAgentEngine(info?.id)));
-      ctx.window.webContents.send("agent-preferences", ctx.tabId, data);
-      break;
-    }
-    case "codex:models": {
-      const { type: _type, ...data } = msg;
-      ctx.window.webContents.send("codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
-      break;
-    }
-    case "engine:models": {
-      const { type: _type, ...data } = msg;
-      ctx.window.webContents.send("engine-models", ctx.tabId, {
-        ...data,
-        engine: rules.isAgentEngine(data.engine) ? data.engine : null,
-        models: Array.isArray(data.models) ? data.models : []
-      });
-      break;
-    }
-    case "codex:auth": {
-      const { type: _type, sessionId: _sessionId, ...data } = msg;
-      ctx.window.webContents.send("codex-auth", ctx.tabId, data);
-      break;
-    }
-    case "mcp:call":
-      ctx.handleMcpCall(msg);
-      break;
-    case "hook:execute":
-      ctx.handleHookExecute(msg);
-      break;
-    case "elicitation:request": {
-      const requestId = msg.requestId;
-      const toolName = msg.toolName;
-      const message = msg.message;
-      ctx.window.webContents.send("elicitation-request", ctx.tabId, {
-        requestId,
-        toolName,
-        message,
-        requestedSchema: msg.requestedSchema,
-        ...msg.permission ? { permission: msg.permission } : {}
-      });
-      ctx.notifyElicitationRequest({ requestId, toolName, message });
-      break;
-    }
-    case "elicitation:resolved": {
-      const requestId = msg.requestId;
-      if (typeof requestId === "string") ctx.settleElicitation(requestId);
-      break;
-    }
-    case "session:agent-spawned":
-      ctx.window.webContents.send("agent-spawned", ctx.tabId, {
-        parentSessionId: msg.parentSessionId,
-        childSessionId: msg.childSessionId,
-        agentName: msg.agentName,
-        description: msg.description
-      });
-      break;
-    case "session:usage": {
-      const usage = msg.usage;
-      if (usage && typeof usage === "object") {
-        ctx.noteUsage(usage);
-        ctx.window.webContents.send("session:usage", ctx.tabId, usage);
-      }
-      break;
-    }
-    case "session:title": {
-      const title = msg.title;
-      if (title) {
-        ctx.window.webContents.send("session:title", ctx.tabId, title);
-        ctx.notifySessionTitle(title);
-      }
-      break;
-    }
-    case "session:conversation-id": {
-      const conversationId = msg.conversationId;
-      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
-        ctx.notifyConversationId(conversationId, typeof msg.continues === "string" ? msg.continues : void 0);
-      }
-      break;
-    }
-    case "session:tree-update":
-      ctx.notifyTreeUpdate(msg.tree);
-      break;
-    case "session:submission":
-      ctx.window.webContents.send("session:submission", ctx.tabId, msg);
-      break;
-    case "session:activity": {
-      const activity = (ctx.activity ??= new SessionActivity()).read(msg);
-      ctx.window.webContents.send("session:activity", ctx.tabId, activity);
-      if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
-      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
-      ctx.notifyActivity(msg.isWorking, activity.hookDriven);
-      break;
-    }
-    case "session:claude-permissions": {
-      if (typeof msg.sessionId !== "string" || !Array.isArray(msg.available)) break;
-      const { available: available2, selected, requested, reason } = msg;
-      ctx.noteClaudePermissions?.({
-        available: available2.filter((mode) => typeof mode === "string"),
-        selected: typeof selected === "string" ? selected : void 0,
-        requested: typeof requested === "string" ? requested : void 0,
-        reason: typeof reason === "string" ? reason : void 0
-      }, msg.sessionId);
-      ctx.notifySessionInfo();
-      break;
-    }
-    case "session:delete-result": {
-      if (typeof msg.conversationId !== "string") break;
-      ctx.settleDeletion?.(msg.conversationId, msg.ok === true, typeof msg.error === "string" ? msg.error : void 0);
-      break;
-    }
-    case "session:codex-collaboration":
-      if (typeof msg.sessionId !== "string" || !msg.sessionId || !rules.isCollaborationState(msg.codexCollaboration)) break;
-      ctx.noteCollaboration?.(msg.codexCollaboration);
-      ctx.notifySessionInfo();
-      break;
-    default:
-      return false;
-  }
-  return true;
-}
-
-// ../packages/client/host/session-frames.ts
-function sessionFrame(msg, ctx) {
-  const rules = ctx.rules;
-  switch (msg.type) {
-    case "session:created": {
-      ctx.resetReconnectAttempt();
-      ctx.noteSessionCreated();
-      ctx.window.webContents.send("jsonl-status", ctx.tabId, { status: "searching" });
-      ctx.noteIdentityConfirmed();
-      const inputBytes = msg.inputBytes;
-      ctx.setState({
-        status: "authenticated",
-        sessionId: msg.sessionId,
-        ...Number.isSafeInteger(inputBytes) && inputBytes > 0 ? { inputBytes } : {}
-      });
-      const settingsDir = msg.settingsDir;
-      if (settingsDir) ctx.setSettingsDir(settingsDir);
-      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
-      if (msg.effort || msg.model || engine || engineNotice) {
-        ctx.window.webContents.send("session-restarted", ctx.tabId, {
-          sessionId: msg.sessionId,
-          effort: msg.effort,
-          model: msg.model,
-          ...engine ? { engine } : {},
-          ...engineNotice ? { engineNotice } : {}
-        });
-      }
-      ctx.noteSessionEngine?.(engine, msg.model);
-      ctx.noteClaudePermissions?.(void 0);
-      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      ctx.notifyAuthenticated();
-      break;
-    }
-    // The CLI of a chat shown before it ran (session:created + cliPending)
-    // started: its settings, engine and owner arrive now. The transcript the
-    // chat already shows goes on; nothing is searched again.
-    case "session:started": {
-      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
-      if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
-      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
-        sessionId: msg.sessionId,
-        effort: msg.effort,
-        model: msg.model,
-        ...engine ? { engine } : {}
-      });
-      ctx.noteSessionEngine?.(engine, msg.model);
-      ctx.noteClaudePermissions?.(void 0);
-      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      break;
-    }
-    case "session:output": {
-      const mark = ctx.markConsoleFrame?.(msg.total);
-      if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
-      else ctx.window.webContents.send("pty-output", ctx.tabId, msg.data, mark);
-      break;
-    }
-    case "session:exit":
-      ctx.window.webContents.send("pty-exit", ctx.tabId, msg.code);
-      ctx.setState({ status: "disconnected" });
-      ctx.noteSessionExit();
-      if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
-      break;
-    case "session:error":
-      if (msg.configurationRejected) {
-        ctx.rejectConfiguration(msg.error);
-        break;
-      }
-      if (msg.fatal === false)
-        ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
-      else {
-        if (msg.retry === false) ctx.holdRefusal(msg.error);
-        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
-      }
-      break;
-    case "session:model-changed":
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
-        sessionId: msg.sessionId,
-        effort: msg.effort,
-        model: msg.model,
-        // PTY не перезапускался — консоль чистить нечего. Признак несёт
-        // сервер; его отсутствие (сервер старого образца) читается как
-        // настоящий перезапуск, то есть прежнее поведение (INC-2026-0053).
-        inPlace: msg.inPlace === true
-      });
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      break;
-    case "session:restarted": {
-      ctx.resetReconnectAttempt();
-      ctx.clearJsonlCache();
-      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
-      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
-        sessionId: msg.sessionId,
-        effort: msg.effort,
-        model: msg.model,
-        ...engine ? { engine } : {},
-        ...rules.switchTimingFields(msg.engineSwitch),
-        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
-      });
-      if (engine) ctx.noteSessionEngine?.(engine, msg.model);
-      ctx.noteClaudePermissions?.(void 0);
-      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true);
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      break;
-    }
-    case "session:engine-switch-failed":
-      ctx.settleEngineSwitch?.(false);
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
-        inPlace: true,
-        engineNotice: `Could not switch the agent: ${msg.error}`
-      });
-      break;
-    default:
-      return false;
-  }
-  return true;
-}
-
-// ../packages/client/host/transcript-frames.ts
-var JSONL_CACHE_MAX = 2e4;
-var JSONL_CACHE_SLACK = 1e3;
-function trimJsonlCache(cached3) {
-  const over = cached3.length - JSONL_CACHE_MAX;
-  if (over < JSONL_CACHE_SLACK) return;
-  const order = cacheReorderIfNeeded(cached3);
-  if (!order) {
-    cached3.splice(0, over);
-    return;
-  }
-  const drop = new Uint8Array(cached3.length);
-  for (let i = 0; i < over; i++) drop[order[i]] = 1;
-  let kept2 = 0;
-  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept2++] = cached3[i];
-  cached3.length = kept2;
-}
-function transcriptFrame(msg, ctx) {
-  switch (msg.type) {
-    case "streaming:entry": {
-      const entry = msg.entry;
-      if (entry) {
-        const muted = !!ctx.isRendererMuted?.();
-        ctx.streams?.set(entry, muted);
-        if (!muted) ctx.window.webContents.send("streaming-entry", ctx.tabId, entry);
-      }
-      break;
-    }
-    case "streaming:delta": {
-      const d = msg;
-      const muted = !!ctx.isRendererMuted?.();
-      ctx.streams?.append(d, muted);
-      if (muted) break;
-      ctx.window.webContents.send("streaming-delta", ctx.tabId, {
-        msgId: d.msgId,
-        blockIdx: d.blockIdx,
-        appendText: d.appendText,
-        kind: d.kind
-      });
-      break;
-    }
-    case "streaming:status": {
-      ctx.window.webContents.send("streaming-status", ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs
-      });
-      break;
-    }
-    case "jsonl:entries": {
-      const entries2 = msg.entries;
-      ctx.pushJsonlCache(entries2, msg.replay === true);
-      ctx.streams?.reconcile(entries2);
-      trimJsonlCache(ctx.getCachedJsonl());
-      ctx.batcher.queueMain(entries2);
-      break;
-    }
-    case "jsonl:status": {
-      const history = historyStatus(msg);
-      const replayComplete = history.replayComplete;
-      const statusData = {
-        status: msg.status,
-        filePath: msg.filePath,
-        error: msg.error,
-        compacted: msg.compacted,
-        replayComplete,
-        // Live byte-progress of the historical replay → the renderer's "loading
-        // history … N%". Transient like `compacted`: NOT cached below, or a
-        // renderer reload would replay a frozen bar at whatever % it last saw.
-        replayProgress: msg.replayProgress
-      };
-      if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead);
-      if (statusData.replayComplete) ctx.noteReplayCompleteForIdle();
-      if (statusData.compacted) {
-        ctx.clearJsonlCache();
-        ctx.batcher.clear();
-        ctx.resetTranscriptMirror();
-        ctx.setSegmentIndex(null);
-      }
-      const segmentIndex = history.segmentIndex;
-      if (segmentIndex) {
-        ctx.setSegmentIndex(segmentIndex);
-        ctx.window.webContents.send("jsonl:boundaries-result", ctx.tabId, segmentIndex);
-      }
-      if (statusData.replayComplete || statusData.compacted) {
-        ctx.batcher.flushMain();
-        ctx.batcher.flushSubagent();
-      }
-      const { compacted: _oneShot, replayProgress: _transient, ...cacheableStatus } = statusData;
-      if (statusData.status !== "watching" || replayComplete !== void 0) {
-        ctx.setCachedJsonlStatus(cacheableStatus);
-      }
-      ctx.window.webContents.send("jsonl-status", ctx.tabId, statusData);
-      break;
-    }
-    case "jsonl:segment-response": {
-      const answer = historyPage(msg);
-      if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
-      else ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, answer.page);
-      break;
-    }
-    case "jsonl:subagent-entries": {
-      const agentName = msg.agentName;
-      const agentId = msg.agentId;
-      const subEntries = msg.entries;
-      const revision3 = subEntries[0]?._agentRev;
-      if (typeof revision3 === "string") {
-        for (let i = 1; i < subEntries.length; i++) subEntries[i]._agentRev = revision3;
-      }
-      const cacheKey = agentId || agentName;
-      ctx.pushSubagentCache(cacheKey, agentName, agentId, subEntries);
-      ctx.batcher.queueSubagent(cacheKey, agentName, agentId, subEntries);
-      break;
-    }
-    case "jsonl:download-response":
-      ctx.resolveDownload(msg);
-      break;
-    // Chunked transfer for a big transcript. One 36MB frame meant one huge
-    // stringify on the server and one huge parse here, with nothing to report
-    // in between — the UI could only spin. Chunks make the progress real.
-    case "jsonl:download-begin":
-      ctx.beginDownload(msg);
-      break;
-    case "jsonl:download-chunk":
-      ctx.appendDownloadChunk(msg);
-      break;
-    case "jsonl:download-end":
-      ctx.endDownload(msg);
-      break;
-    default:
-      return false;
-  }
-  return true;
-}
-
-// ../packages/client/host/server-frames.ts
-function handleServerMessage(msg, ctx) {
-  void (transcriptFrame(msg, ctx) || sessionFrame(msg, ctx) || infoFrame(msg, ctx));
-}
-
-// ../packages/client/host/session-close.ts
-var closing = /* @__PURE__ */ new Set();
-function closeSessionEndTransports() {
-  for (const close of [...closing]) close();
-}
-function waitForSessionClosed(sock, runHook, onMessage = () => {
-}, onClosed = () => {
-}, handoffSession) {
-  let closed = false;
-  const finish = () => {
-    if (closed) return;
-    closed = true;
-    closing.delete(finish);
-    onClosed();
-    if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
-  };
-  const send = (reply) => {
-    if (sock.readyState === SOCKET_OPEN) sock.send(JSON.stringify(reply));
-  };
-  sock.removeAllListeners();
-  sock.on("error", finish);
-  sock.on("close", finish);
-  sock.on("message", (raw) => {
-    if (closed) return;
-    let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      return;
-    }
-    if (msg.type === "hook:execute") void runHook(msg, send).catch(() => {
-    });
-    else if (msg.type === "session:closed" || msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) finish();
-    else onMessage(msg);
-  });
-  closing.add(finish);
-}
-
-// ../packages/client/host/refusal-restores.ts
-var MAX_REFUSAL_RESTORES = 64;
-var RefusalRestores = class {
-  items = /* @__PURE__ */ new Map();
-  note(id, checked) {
-    if (!id || this.items.has(id)) return;
-    this.items.set(id, checked);
-    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
-  }
-  claim(ids) {
-    const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
-    return wanted.map((id) => {
-      const { draft: draft2, unrestored } = this.items.get(id);
-      this.items.delete(id);
-      return { id, draft: draft2, unrestored };
-    });
-  }
-};
-
-// ../packages/client/host/session-start-fields.ts
-function hostStartFields(basePrompt, externalTools, host2) {
-  const storage = transcriptStorage();
-  const cacheDir = storage.cacheDirectory();
-  const transcriptMirrorDir = cacheDir ? storage.join(cacheDir, "transcripts") : void 0;
-  return {
-    ...basePrompt ? { basePrompt } : {},
-    ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
-    ...externalTools.length > 0 ? { externalTools } : {},
-    ...host2 ? { host: host2 } : {}
-  };
-}
-
-// ../packages/client/host/session-help-snapshots.ts
-var SessionHelpSnapshots = class {
-  constructor(card) {
-    this.card = card;
-  }
-  card;
-  cards = /* @__PURE__ */ new Map();
-  /** A read `/help` receipt without its card: resolve the card, then hand the
-   *  receipt with it to `redispatch`. True when the receipt waits for it. */
-  intercept(msg, info, read3, redispatch) {
-    const receipt = msg;
-    if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
-    if (receipt.state !== "read" || receipt.localResponseTitle) return false;
-    void this.resolve(receipt, info(receipt.localResponseEngine), read3).then(redispatch);
-    return true;
-  }
-  resolve(receipt, info, read3) {
-    const previous = this.cards.get(receipt.id);
-    if (previous) return previous;
-    const card = Promise.resolve().then(async () => {
-      let skills = [];
-      let error = "";
-      if (info.supportsUserCommands) {
-        try {
-          skills = await read3();
-        } catch {
-          error = "\n\nUser commands could not be read for this conversation. Try /help again.";
-        }
-      }
-      return {
-        ...receipt,
-        localResponseEngine: info.id,
-        localResponseTitle: `${info.name} \xB7 Session help`,
-        localResponse: this.card(info, skills) + error
-      };
-    });
-    this.cards.set(receipt.id, card);
-    return card;
-  }
-};
-
-// ../packages/client/transport/http.ts
-function runtimeFetch() {
-  return (url, init) => {
-    const fetch2 = globalThis.fetch;
-    if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
-    return fetch2(url, init);
-  };
-}
-function bridgeHttpBase(serverUrl) {
-  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-}
-function deadline(ms, signal) {
-  const controller = new AbortController();
-  let expired = false;
-  const abort = () => controller.abort();
-  const timer = setTimeout(() => {
-    expired = true;
-    abort();
-  }, ms);
-  timer.unref?.();
-  if (signal?.aborted) abort();
-  else signal?.addEventListener("abort", abort, { once: true });
-  return {
-    signal: controller.signal,
-    timedOut: () => expired,
-    clear: () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-    }
-  };
-}
-async function responseText(response, maxBytes) {
-  if (!maxBytes || !response.body) return response.text();
-  const reader = response.body.getReader();
-  const decoder2 = new TextDecoder();
-  let text4 = "";
-  let size = 0;
-  try {
-    for (; ; ) {
-      const next = await reader.read();
-      if (next.done || !next.value) return text4 + decoder2.decode();
-      size += next.value.byteLength;
-      if (size > maxBytes) throw new Error("Bridge response exceeds the browser limit");
-      text4 += decoder2.decode(next.value, { stream: true });
-    }
-  } finally {
-    await reader.cancel().catch(() => {
-    });
-  }
-}
-function withSyncAuthorization(path93, init, token) {
-  if (!path93.startsWith("/api/sync/") || !token) return init;
-  return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
-}
-var BridgeHttp = class {
-  constructor(origin, token, options = {}) {
-    this.token = token;
-    this.options = options;
-    this.base = new URL(origin);
-    if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
-    this.fetch = options.fetch ?? runtimeFetch();
-  }
-  token;
-  options;
-  base;
-  fetch;
-  /** The absolute URL of `route`. */
-  target(route) {
-    const pinned = this.options.pinned;
-    if (pinned && (!route.startsWith("/") || route.startsWith("//") || route.includes("\\"))) throw new Error("Expected a relative Bridge API path");
-    const url = new URL(`${this.base.href.replace(/\/$/, "")}${route}`);
-    if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
-    return url.href;
-  }
-  /** The response of `route`; `timeoutMs` and the caller's signal bound it
-   *  until its body is read. */
-  async fetchResponse(route, init, timeoutMs = 8e3, signal) {
-    const authenticated = withSyncAuthorization(route, init, this.token);
-    const headers = authenticated?.headers ?? (authenticated?.body ? { "Content-Type": "application/json" } : void 0);
-    const limit = deadline(timeoutMs, signal);
-    try {
-      return await this.fetch(this.target(route), {
-        method: authenticated?.method ?? "GET",
-        ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
-        ...headers ? { headers } : {},
-        signal: limit.signal,
-        ...this.options.pinned ? { redirect: "error" } : {}
-      });
-    } catch (error) {
-      limit.clear();
-      throw error;
-    }
-  }
-  /** `route` read whole: its JSON, or its text when it is not JSON. Throws on transport failure. */
-  async request(route, init, signal) {
-    const response = await this.fetchResponse(route, init, void 0, signal);
-    const text4 = await responseText(response, this.options.maxBytes);
-    let data = null;
-    try {
-      data = text4 ? JSON.parse(text4) : null;
-    } catch {
-      data = text4;
-    }
-    return { ok: response.ok, status: response.status, data };
-  }
-  async createToken(name, signal) {
-    const result = await this.request("/api/dashboard/tokens", { method: "POST", body: JSON.stringify({ name }) }, signal);
-    if (!result.ok) throw new Error(`HTTP ${result.status}`);
-    return result.data;
-  }
-  /** The server's version answer, or null (the legacy /health is asked second). */
-  async serverVersion(signal) {
-    for (const route of ["/api/bridge-version", "/health"]) {
-      if (signal?.aborted) return null;
-      try {
-        const result = await this.request(route, void 0, signal);
-        if (result.ok) return result.data;
-      } catch {
-      }
-    }
-    return null;
-  }
-  /** request() that never throws: a transport failure is `status: 0` with its reason. */
-  async serverFetch(route, init, signal) {
-    try {
-      return await this.request(route, init, signal);
-    } catch (error) {
-      const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
-      return { ok: false, status: 0, data: null, error: reason };
-    }
-  }
-};
-
-// ../packages/client/session/conversation-delete.ts
-var HTTP_DELETION_TIMEOUT_MS = 45e3;
-var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
-async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
-  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
-  const limit = deadline(HTTP_DELETION_TIMEOUT_MS);
-  let status;
-  let body = null;
-  try {
-    const response = await fetch2(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${server.token}` },
-      signal: limit.signal
-    });
-    status = response.status;
-    try {
-      body = JSON.parse(await response.text());
-    } catch {
-      body = null;
-    }
-    if (response.ok && body?.ok === true) return { ok: true };
-  } catch (error) {
-    if (limit.timedOut() || error?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
-    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
-  } finally {
-    limit.clear();
-  }
-  const answer = body && typeof body === "object" ? body : {};
-  if (status === 404 && answer.code === "not-found") return { ok: true };
-  if (typeof answer.error === "string") return { ok: false, error: answer.error };
-  if (status === 404) {
-    const conn = connection();
-    if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
-    const result = await conn.deleteConversationData(conversationId);
-    return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
-  }
-  return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
-}
-
-// ../packages/client/session/transcript-export.ts
-var TRANSCRIPTS_ROUTE = "/api/dashboard/transcripts";
-var TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024;
-function validTranscript(item) {
-  const id = item?.conversationId;
-  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
-}
-async function* transcriptRanges(state, get, report) {
-  do {
-    const offset = state.bytes;
-    const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
-    const response = await get(offset, len);
-    const reader = response.body?.getReader();
-    try {
-      if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
-      const value2 = response.headers.get("x-total-size");
-      if (value2 !== null) {
-        const size = Number(value2);
-        if (!/^\d+$/.test(value2) || !Number.isSafeInteger(size) || size < state.size) throw new Error("Transcript shrank or has an invalid size");
-        if (!offset) state.size = size;
-      }
-      const end = Math.min(state.size, offset + len);
-      while (reader) {
-        const part = await reader.read();
-        if (part.done || !part.value) break;
-        if (state.bytes + part.value.length > end) throw new Error("Oversized transcript range");
-        state.bytes += part.value.length;
-        yield part.value;
-      }
-      if (state.bytes !== end) throw new Error("Incomplete transcript range at offset " + offset);
-    } finally {
-      await reader?.cancel();
-    }
-    if (state.bytes < state.size) report({ ...state });
-  } while (state.bytes < state.size);
-}
-async function exportTranscripts(http, token, sink, report) {
-  const headers = { Authorization: "Bearer " + token };
-  const listed = await http.serverFetch(TRANSCRIPTS_ROUTE, { headers });
-  if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
-  const items = listed.data?.transcripts;
-  if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
-  const seen = /* @__PURE__ */ new Set();
-  const errors = [];
-  for (const [fileIndex, item] of items.entries()) {
-    if (!validTranscript(item) || seen.has(item.conversationId.toLowerCase())) {
-      errors.push("Invalid or duplicate transcript at index " + fileIndex);
-      continue;
-    }
-    const { conversationId, size } = item;
-    seen.add(conversationId.toLowerCase());
-    const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
-    const get = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + "/" + conversationId + "?offset=" + offset + "&len=" + len, { headers }, 3e4);
-    const result = await sink(state, transcriptRanges(state, get, report));
-    if (result.error) errors.push(conversationId + ": " + result.error);
-    report({ ...state, fileIndex: fileIndex + 1 });
-  }
-  const count = items.length - errors.length;
-  return errors.length ? { success: false, count, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count };
-}
-
-// src/main/ws/resume-notice.ts
-init_toast_window();
-var NEW = "Start new conversation";
-var RETRY = "Retry";
-var owner = (tabId) => tabConditionOwner(tabId, "resume");
-function offerResumeChoice(tabId, reason, choose) {
-  const message = reason === "rapid-exit" ? "Resuming this conversation keeps failing. The tab stays linked to it; reconnect is paused until you choose." : "Still trying to resume this conversation after a server restart. The tab stays linked to it.";
-  let shown;
-  try {
-    shown = showOwnedNotice(owner(tabId), "warning", message, reason === "establish" ? [NEW] : [NEW, RETRY]);
-  } catch {
-    shown = void 0;
-  }
-  void Promise.resolve(shown).then(
-    (choice) => {
-      if (choice === NEW) choose.startNew();
-      else if (choice === RETRY) choose.retry();
-    },
-    () => {
-    }
-  );
-}
-function closeResumeChoice(tabId) {
-  closeOwnedNotices(owner(tabId));
-}
-
-// src/main/ws/connection-manager.ts
-init_host_compat();
-
-// ../packages/client/node/transcript-storage.ts
-var import_node_crypto4 = require("node:crypto");
-var import_node_fs12 = __toESM(require("node:fs"), 1);
-var import_promises3 = __toESM(require("node:fs/promises"), 1);
-var import_node_path13 = __toESM(require("node:path"), 1);
-
-// ../packages/client/node/transcript-file.ts
-var import_node_crypto3 = require("node:crypto");
-var import_node_fs11 = require("node:fs");
-var import_node_path12 = __toESM(require("node:path"), 1);
-var TranscriptFile = class {
-  constructor(target) {
-    this.target = target;
-    this.temp = import_node_path12.default.join(import_node_path12.default.dirname(target), ".bridge-" + (0, import_node_crypto3.randomUUID)() + ".part");
-    this.stream = (0, import_node_fs11.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
-    this.stream.once("open", () => {
-      this.opened = true;
-    });
-    this.closed = new Promise((resolve2) => {
-      this.stream.once("close", resolve2);
-    });
-  }
-  target;
-  stream;
-  temp;
-  opened = false;
-  closed;
-  async finish(expected, error) {
-    if (error) this.stream.destroy();
-    await this.closed;
-    try {
-      if (!error && this.stream.writableFinished && this.stream.bytesWritten === expected) {
-        await import_node_fs11.promises.rename(this.temp, this.target);
-        return {};
-      }
-      error ||= "Incomplete transcript";
-    } catch (cause) {
-      error = String(cause);
-    }
-    if (this.opened) {
-      try {
-        await import_node_fs11.promises.unlink(this.temp);
-      } catch (cause) {
-        error += "; temporary file cleanup failed: " + String(cause);
-      }
-    }
-    return { error };
-  }
-};
-
-// ../packages/client/node/transcript-storage.ts
-var nodeTranscriptStorage = {
-  cacheDirectory: () => process.env.KAMIN_CACHE_DIR,
-  join: (...parts) => import_node_path13.default.join(...parts),
-  basename: (file) => import_node_path13.default.basename(file),
-  makeDirectory: (dir) => void import_node_fs12.default.mkdirSync(dir, { recursive: true }),
-  open: (file) => import_promises3.default.open(file, "r"),
-  readText: (file) => import_promises3.default.readFile(file, "utf8"),
-  writeText: (file, text4) => import_promises3.default.writeFile(file, text4, "utf8"),
-  appendText: (file, text4) => import_promises3.default.appendFile(file, text4, "utf8"),
-  rename: (from, to) => import_promises3.default.rename(from, to),
-  remove: (file) => import_promises3.default.rm(file, { force: true }),
-  size: async (file) => (await import_promises3.default.stat(file)).size,
-  appendSink: (file) => import_node_fs12.default.createWriteStream(file, { flags: "a" }),
-  download: (target) => new TranscriptFile(target),
-  randomId: () => (0, import_node_crypto4.randomUUID)(),
-  byteLength: (text4) => Buffer.byteLength(text4)
-};
-
-// ../packages/client/node/conversation-ref.ts
-var import_node_crypto5 = require("node:crypto");
-function conversationRef(id) {
-  return (0, import_node_crypto5.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
-}
-
-// ../packages/client/node/mcp-diagnostics.ts
-function mcpDiagnostic(phase, metadata) {
-  if (process.env.KAMIN_BRIDGE_MCP_DIAGNOSTICS !== "1") return;
-  console.info("[bridge:mcp]", JSON.stringify({ timestamp: Date.now(), phase, ...metadata }));
-}
-
-// ../packages/client/node/journal-store.ts
-var import_node_fs13 = require("node:fs");
-var import_node_path14 = __toESM(require("node:path"), 1);
-var import_node_crypto6 = require("node:crypto");
-var missing = (error) => error.code === "ENOENT";
-async function syncDirectory(directory) {
-  if (process.platform === "win32") return;
-  const handle = await import_node_fs13.promises.open(directory, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-async function removeAbandonedWrites(directory) {
-  for (const name of await import_node_fs13.promises.readdir(directory)) {
-    const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name);
-    if (!temporary) continue;
-    if (temporary[1]) {
-      try {
-        process.kill(Number(temporary[1]), 0);
-        continue;
-      } catch (error) {
-        if (error.code === "EPERM") continue;
-        if (error.code !== "ESRCH") throw error;
-      }
-    }
-    await import_node_fs13.promises.unlink(import_node_path14.default.join(directory, name)).catch((error) => {
-      if (!missing(error)) throw error;
-    });
-  }
-}
-function nodeJournalStore(directory) {
-  return {
-    open: async () => {
-      await import_node_fs13.promises.mkdir(directory, { recursive: true, mode: 448 });
-      await removeAbandonedWrites(directory);
-    },
-    list: () => import_node_fs13.promises.readdir(directory),
-    read: async (name) => {
-      try {
-        return await import_node_fs13.promises.readFile(import_node_path14.default.join(directory, name), "utf8");
-      } catch (error) {
-        if (missing(error)) return void 0;
-        throw error;
-      }
-    },
-    size: async (name) => {
-      try {
-        return (await import_node_fs13.promises.stat(import_node_path14.default.join(directory, name))).size;
-      } catch (error) {
-        if (missing(error)) return void 0;
-        throw error;
-      }
-    },
-    write: async (name, json, exclusive) => {
-      const target = import_node_path14.default.join(directory, name);
-      const temporary = target + "." + process.pid + "." + (0, import_node_crypto6.randomUUID)() + ".tmp";
-      let renamed = false;
-      const file = await import_node_fs13.promises.open(temporary, "wx", 384);
-      try {
-        try {
-          await file.writeFile(json);
-          await file.sync();
-        } finally {
-          await file.close();
-        }
-        if (exclusive) {
-          try {
-            await import_node_fs13.promises.link(temporary, target);
-          } catch (error) {
-            if (error.code === "EEXIST") return false;
-            throw error;
-          }
-        } else {
-          await import_node_fs13.promises.rename(temporary, target);
-          renamed = true;
-        }
-        await syncDirectory(directory);
-        return true;
-      } finally {
-        if (!renamed) await import_node_fs13.promises.unlink(temporary).catch((error) => {
-          if (!missing(error)) throw error;
-        });
-      }
-    },
-    remove: async (name) => {
-      await import_node_fs13.promises.unlink(import_node_path14.default.join(directory, name)).catch((error) => {
-        if (!missing(error)) throw error;
-      });
-      await syncDirectory(directory);
-    },
-    hash: (text4) => (0, import_node_crypto6.createHash)("sha256").update(text4).digest("hex"),
-    uuid: () => (0, import_node_crypto6.randomUUID)(),
-    byteLength: (text4) => Buffer.byteLength(text4)
-  };
-}
-var McpExecutorJournal2 = class extends McpExecutorJournal {
-  constructor(directory, now = Date.now) {
-    super(nodeJournalStore(directory), now);
-  }
-};
-
-// ../packages/client/node/session-socket.ts
-var import_node_http = require("node:http");
-var import_node_https = require("node:https");
-var SESSION_PROBE_MS = 6e3;
-function nodeSocketFactory(WebSocket2) {
-  return (url, listener) => {
-    const socket = new WebSocket2(url, { handshakeTimeout: 2e4 });
-    socket.on("open", () => listener.open());
-    socket.on("message", (raw) => listener.message(raw));
-    socket.on("pong", () => listener.alive());
-    socket.on("ping", () => listener.alive());
-    socket.on("close", (code, reason) => listener.close(code, reason?.toString() || ""));
-    socket.on("error", (error) => listener.error(error));
-    const probeUrl = new URL(url);
-    probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
-    probeUrl.pathname = "/health";
-    probeUrl.search = "";
-    const probe2 = (probeUrl.protocol === "https:" ? import_node_https.get : import_node_http.get)(probeUrl, (response) => {
-      response.resume();
-      clearTimeout(deadline2);
-    });
-    const deadline2 = setTimeout(() => {
-      probe2.destroy();
-      if (socket.readyState === WebSocket2.CONNECTING) socket.terminate();
-    }, SESSION_PROBE_MS);
-    deadline2.unref();
-    probe2.on("error", () => {
-    });
-    const cleanup = () => {
-      clearTimeout(deadline2);
-      probe2.destroy();
-    };
-    socket.once("open", cleanup);
-    socket.once("error", cleanup);
-    socket.once("close", cleanup);
-    return socket;
-  };
-}
-function head(raw) {
-  const first = Array.isArray(raw) ? raw[0] : raw;
-  if (!first) return "";
-  const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
-  return bytes.subarray(0, 80).toString("latin1");
-}
-function relayQuestions(relays2, WebSocket2, socket, tabId) {
-  const relay = relays2.attach(
-    { open: () => socket.readyState === WebSocket2.OPEN, closed: () => socket.readyState === WebSocket2.CLOSED, send: (text4) => socket.send(text4) },
-    tabId
-  );
-  socket.on("message", (raw) => relay.frame(head(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
-  socket.once("close", () => relay.closed());
-}
-
-// ../packages/client/node.ts
-useTranscriptStorage(nodeTranscriptStorage);
-
-// src/main/ws/connection-manager.ts
-var import_node_crypto13 = require("node:crypto");
-
-// node_modules/ws/wrapper.mjs
-var import_stream = __toESM(require_stream(), 1);
-var import_extension = __toESM(require_extension(), 1);
-var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
-var import_receiver = __toESM(require_receiver(), 1);
-var import_sender = __toESM(require_sender(), 1);
-var import_subprotocol = __toESM(require_subprotocol(), 1);
-var import_websocket = __toESM(require_websocket(), 1);
-var import_websocket_server = __toESM(require_websocket_server(), 1);
-var wrapper_default = import_websocket.default;
-
-// ../webview/shared/resume-not-found.ts
-var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
 
 // ../packages/client/session/mcp-tool-name.ts
 function stripMcpPrefix(raw) {
@@ -54425,7 +52219,7 @@ function stripMcpPrefix(raw) {
   return m ? m[1] : raw;
 }
 
-// ../webview/shared/tools-projection.ts
+// ../packages/client/session/tools-projection.ts
 var AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
 var INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
 var MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
@@ -54485,208 +52279,6 @@ function projectForTools(entries2) {
   return out;
 }
 
-// ../packages/contracts/workspace-draft.ts
-var emptyDraft = () => ({ text: "", attachments: [] });
-function draftOf(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const { text: text4, attachments } = value2;
-  if (typeof text4 !== "string") return void 0;
-  const kept2 = [];
-  const paths2 = /* @__PURE__ */ new Set();
-  const unrestored = [];
-  for (const item of Array.isArray(attachments) ? attachments : []) {
-    if (!validAttachment(item)) {
-      unrestored.push(attachmentLabel(item));
-      continue;
-    }
-    const { path: path93, name, ext, dataUri } = item;
-    if (paths2.has(path93)) continue;
-    paths2.add(path93);
-    kept2.push({ path: path93, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
-  }
-  return { draft: { text: text4, attachments: kept2 }, unrestored };
-}
-function validAttachment(item) {
-  const { path: path93, name, ext, dataUri } = item && typeof item === "object" ? item : {};
-  return typeof path93 === "string" && !!path93 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
-}
-function attachmentLabel(item) {
-  const { name, path: path93 } = item && typeof item === "object" ? item : {};
-  if (typeof name === "string" && name) return name;
-  if (typeof path93 === "string" && path93) return path93.split(/[\\/]/).pop() || path93;
-  return "an attachment";
-}
-function unrestoredNotice(unrestored) {
-  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
-}
-var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
-var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
-function hasImageDataPrefix(value2) {
-  return typeof value2 === "string" && value2.startsWith("data:image/");
-}
-
-// src/incident-diagnostics.ts
-var import_node_crypto7 = require("node:crypto");
-var import_node_fs15 = require("node:fs");
-var import_node_path15 = require("node:path");
-
-// ../../../src/kamin-host/rolling-log.ts
-var import_node_fs14 = require("node:fs");
-function removeIfPresent(path93) {
-  try {
-    if ((0, import_node_fs14.existsSync)(path93)) (0, import_node_fs14.unlinkSync)(path93);
-  } catch {
-  }
-}
-function rotateLogFiles(path93, backups) {
-  if (backups <= 0) {
-    removeIfPresent(path93);
-    return !(0, import_node_fs14.existsSync)(path93);
-  }
-  removeIfPresent(`${path93}.${String(backups)}`);
-  for (let i = backups - 1; i >= 1; i -= 1) {
-    const from = `${path93}.${String(i)}`;
-    if (!(0, import_node_fs14.existsSync)(from)) continue;
-    const to = `${path93}.${String(i + 1)}`;
-    removeIfPresent(to);
-    try {
-      (0, import_node_fs14.renameSync)(from, to);
-    } catch {
-    }
-  }
-  if ((0, import_node_fs14.existsSync)(path93)) {
-    removeIfPresent(`${path93}.1`);
-    try {
-      (0, import_node_fs14.renameSync)(path93, `${path93}.1`);
-    } catch {
-      return false;
-    }
-  }
-  return true;
-}
-var RollingLogWriter = class {
-  constructor(path93, options) {
-    this.path = path93;
-    this.options = options;
-    if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
-      throw new Error("rolling log maxBytes must be a positive safe integer");
-    }
-    if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
-      throw new Error("rolling log backups must be a non-negative safe integer");
-    }
-    if (options.rotateOnOpen && (0, import_node_fs14.existsSync)(path93) && (0, import_node_fs14.statSync)(path93).size > 0) {
-      rotateLogFiles(path93, options.backups);
-    }
-    this.open();
-  }
-  path;
-  options;
-  fd = null;
-  bytes = 0;
-  permanentlyClosed = false;
-  /**
-   * Append one structured record atomically with respect to rotation.
-   *
-   * `write()` fills the remaining bytes of the current generation before it
-   * rotates — right for a raw stream, wrong for `[incident] <json>` lines:
-   * a rotation boundary inside the record left its head in `.1` and its tail
-   * in the new file, and neither fragment parsed as JSONL. Here a record that
-   * fits an empty generation but not the current remainder rotates first and
-   * is then written whole. A record larger than `maxBytes` is refused (returns
-   * `false`) instead of weakening the retention cap; the caller decides what
-   * bounded marker to emit instead.
-   */
-  writeRecord(record2) {
-    if (this.permanentlyClosed) return false;
-    const data = Buffer.isBuffer(record2) ? record2 : Buffer.from(record2, "utf8");
-    if (data.length === 0) return true;
-    if (data.length > this.options.maxBytes) return false;
-    if (this.fd === null) this.open();
-    if (this.bytes > 0 && this.bytes + data.length > this.options.maxBytes) this.rotate();
-    const fd = this.descriptor();
-    if (fd === null) return false;
-    let offset = 0;
-    while (offset < data.length) {
-      try {
-        const written = (0, import_node_fs14.writeSync)(fd, data, offset, data.length - offset);
-        if (written <= 0) return false;
-        this.bytes += written;
-        offset += written;
-      } catch {
-        this.closeDescriptor();
-        return false;
-      }
-    }
-    return true;
-  }
-  write(chunk) {
-    if (this.permanentlyClosed) return;
-    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
-    let offset = 0;
-    while (offset < data.length) {
-      if (this.bytes >= this.options.maxBytes) this.rotate();
-      const remaining = this.options.maxBytes - this.bytes;
-      const size = Math.min(remaining, data.length - offset);
-      if (size <= 0) break;
-      try {
-        if (this.fd === null) this.open();
-        if (this.fd === null) return;
-        const written = (0, import_node_fs14.writeSync)(this.fd, data, offset, size);
-        if (written <= 0) return;
-        this.bytes += written;
-        offset += written;
-      } catch {
-        this.closeDescriptor();
-        return;
-      }
-    }
-  }
-  close() {
-    this.permanentlyClosed = true;
-    this.closeDescriptor();
-  }
-  descriptor() {
-    return this.fd;
-  }
-  closeDescriptor() {
-    if (this.fd === null) return;
-    try {
-      (0, import_node_fs14.closeSync)(this.fd);
-    } catch {
-    }
-    this.fd = null;
-  }
-  open() {
-    if (this.permanentlyClosed) return;
-    try {
-      this.fd = (0, import_node_fs14.openSync)(this.path, "a");
-      try {
-        this.bytes = (0, import_node_fs14.statSync)(this.path).size;
-      } catch {
-        this.closeDescriptor();
-        this.bytes = 0;
-        return;
-      }
-      if (this.bytes >= this.options.maxBytes) this.rotate();
-    } catch {
-      this.fd = null;
-      this.bytes = 0;
-    }
-  }
-  rotate() {
-    this.closeDescriptor();
-    const rotated = rotateLogFiles(this.path, this.options.backups);
-    this.bytes = 0;
-    try {
-      this.fd = (0, import_node_fs14.openSync)(this.path, rotated ? "a" : "w");
-      this.bytes = (0, import_node_fs14.statSync)(this.path).size;
-    } catch {
-      this.closeDescriptor();
-      this.bytes = 0;
-    }
-  }
-};
-
 // ../packages/client/session/transport-failure.ts
 var labels = {
   refused: "Connection refused. Check the Bridge address and port.",
@@ -54742,1138 +52334,10 @@ function socketError(err) {
   return { status: "error", transportFailure: transportFailureCode, error: failureLabel(transportFailureCode) };
 }
 
-// src/incident-diagnostics.ts
-var MAX_TRACKED_TABS = 256;
-var MAX_TRACKED_RENDERERS = 16;
-var MAX_COUNTER = 1e9;
-var MIN_SAMPLE_INTERVAL_MS = 1e4;
-var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
-var INCIDENT_LOG_BACKUPS = 3;
-var TAB_REF_KEY = (0, import_node_crypto7.randomBytes)(32);
-var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
-  "bind",
-  "send-resume",
-  "send-create",
-  "adopt",
-  "hold",
-  "resume-not-found",
-  "establish-timeout",
-  "rapid-exit",
-  "resume-parked",
-  "notice",
-  "user-new",
-  "user-retry"
-]);
-var IDENTITY_REASONS = /* @__PURE__ */ new Set(["none", "restored", "discovered", "confirmed", "changed", "establish", "rapid-exit", "not-found"]);
-function convRef(value2) {
-  return typeof value2 === "string" && value2.length > 0 ? conversationRef(value2) : null;
-}
-function boundedCount(value2) {
-  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
-  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
-}
-function boundedHeap(value2) {
-  if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0) return null;
-  return Math.min(MAX_COUNTER, Math.round(value2 * 10) / 10);
-}
-function safeStatus(value2) {
-  if (value2 === "disconnected" || value2 === "connecting" || value2 === "connected" || value2 === "error") return value2;
-  return "error";
-}
-function safeRole(value2) {
-  if (value2 === "chat" || value2 === "tools" || value2 === "customize") return value2;
-  return "unknown";
-}
-function classifyCause(value2, status, closeCode) {
-  if (status !== "error" && status !== "disconnected") return "none";
-  if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network";
-  if (typeof closeCode === "number") return "remote-close";
-  if (typeof value2 !== "string" || value2.length === 0) return "unknown";
-  const text4 = value2.toLowerCase();
-  if (text4.includes("401") || text4.includes("403") || text4.includes("auth") || text4.includes("token")) return "auth";
-  if (text4.includes("timeout") || text4.includes("timed out")) return "timeout";
-  if (text4.includes("session")) return "session";
-  if (text4.includes("closed") || text4.includes("close code")) return "remote-close";
-  if (text4.includes("network") || text4.includes("socket") || text4.includes("econn") || text4.includes("dns")) return "network";
-  return "unknown";
-}
-function tabRef(value2) {
-  const id = typeof value2 === "string" ? value2 : "missing";
-  return (0, import_node_crypto7.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
-}
-function normalizeConnectionTransition(tabId, raw) {
-  const state = raw && typeof raw === "object" ? raw : {};
-  const status = safeStatus(state.status);
-  const transportFailure3 = knownFailure(state.transportFailure);
-  return {
-    event: "connection-transition",
-    tabRef: tabRef(tabId),
-    status,
-    transportFailure: transportFailure3,
-    cause: transportFailure3 ? transportFailure3 === "timeout" ? "timeout" : "network" : classifyCause(state.error, status, state.closeCode),
-    retryAttempt: boundedCount(state.retryAttempt)
-  };
-}
-function normalizeRendererSample(raw) {
-  const sample = raw && typeof raw === "object" ? raw : {};
-  const windowState = sample.windowState === "within-configured-window" || sample.windowState === "over-configured-window" ? sample.windowState : "unknown";
-  return {
-    event: "renderer-sample",
-    role: safeRole(sample.role),
-    heapMB: boundedHeap(sample.heapMB),
-    retainedTabs: boundedCount(sample.retainedTabs),
-    retainedEntries: boundedCount(sample.retainedEntries),
-    activeEntries: boundedCount(sample.activeEntries),
-    storeWindow: boundedCount(sample.storeWindow),
-    scrollUpMax: boundedCount(sample.scrollUpMax),
-    windowState,
-    ...debugAgentRetention(sample.agentRetention)
-  };
-}
-function debugAgentRetention(raw) {
-  if (process.env.KAMIN_DEBUG_AGENT_RETENTION !== "1" || !raw || typeof raw !== "object") return {};
-  const r = raw;
-  return { agentRetention: {
-    slots: boundedCount(r.slots),
-    storedEntries: boundedCount(r.storedEntries),
-    uuidIndex: boundedCount(r.uuidIndex),
-    closedTabSlots: boundedCount(r.closedTabSlots)
-  } };
-}
-function normalizeConversationIdentity(tabId, raw) {
-  const r = raw && typeof raw === "object" ? raw : {};
-  if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
-  const record2 = {
-    event: "conversation-identity",
-    tabRef: tabRef(tabId),
-    action: r.action,
-    storedRef: convRef(r.stored)
-  };
-  if ("next" in r) record2.nextRef = convRef(r.next);
-  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record2.reason = r.reason;
-  if (r.count !== void 0) record2.count = boundedCount(r.count);
-  return record2;
-}
-function formatIncidentLine(record2) {
-  return `[incident] ${JSON.stringify({
-    schema: 1,
-    ts: (/* @__PURE__ */ new Date()).toISOString(),
-    appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
-    processRole: "extension-host",
-    pid: process.pid,
-    ...record2
-  })}`;
-}
-var lastConnectionByTab = /* @__PURE__ */ new Map();
-var lastSampleByRole = /* @__PURE__ */ new Map();
-var installed2 = false;
-var incidentLog = null;
-var dropMarked = false;
-function emit(record2) {
-  const log = incidentLog;
-  if (!log) return;
-  if (log.writeRecord(`${formatIncidentLine(record2)}
-`)) return;
-  if (dropMarked) return;
-  dropMarked = true;
-  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record2.event })}
-`);
-}
-function recordInvokeBoundary(record2) {
-  emit(record2);
-}
-function recordConversationIdentity(tabId, fields2) {
-  const record2 = normalizeConversationIdentity(tabId, fields2);
-  if (record2) emit(record2);
-}
-function recordBridgeOutbound(channel, args) {
-  if (channel !== "connection-state-changed") return;
-  const record2 = normalizeConnectionTransition(args[0], args[1]);
-  const signature = `${record2.status}:${record2.transportFailure ?? record2.cause}:${String(record2.retryAttempt)}`;
-  if (lastConnectionByTab.get(record2.tabRef) === signature) return;
-  lastConnectionByTab.set(record2.tabRef, signature);
-  while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
-    const oldest = lastConnectionByTab.keys().next().value;
-    if (oldest === void 0) break;
-    lastConnectionByTab.delete(oldest);
-  }
-  emit(record2);
-}
-function recordRendererSample(raw, now = Date.now()) {
-  const record2 = normalizeRendererSample(raw);
-  const last = lastSampleByRole.get(record2.role) ?? 0;
-  if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
-  lastSampleByRole.set(record2.role, now);
-  while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
-    const oldest = lastSampleByRole.keys().next().value;
-    if (oldest === void 0) break;
-    lastSampleByRole.delete(oldest);
-  }
-  emit(record2);
-}
-function installIncidentDiagnostics(logDir, subscribe) {
-  if (installed2) return;
-  installed2 = true;
-  dropMarked = false;
-  try {
-    (0, import_node_fs15.mkdirSync)(logDir, { recursive: true });
-    incidentLog = new RollingLogWriter((0, import_node_path15.join)(logDir, "incident.log"), {
-      maxBytes: INCIDENT_LOG_MAX_BYTES,
-      backups: INCIDENT_LOG_BACKUPS,
-      rotateOnOpen: true
-    });
-  } catch {
-  }
-  subscribe((sample) => recordRendererSample(sample));
-}
-
-// src/shared/session-todos.ts
-init_todos2();
-function todoCall(block) {
-  return block?.type === "tool_use" && typeof block.name === "string" && stripMcpPrefix(block.name) === "TodoWrite";
-}
-function replayRows(rows) {
-  const ids = /* @__PURE__ */ new Set();
-  for (const row of rows) {
-    if (row.type !== "assistant") continue;
-    const blocks2 = row.message?.content;
-    if (!Array.isArray(blocks2)) continue;
-    for (const block of blocks2) if (todoCall(block) && block.id) ids.add(block.id);
-  }
-  if (!ids.size) return [];
-  return rows.filter((row) => {
-    const blocks2 = row.message?.content;
-    if (!Array.isArray(blocks2)) return false;
-    if (row.type === "assistant") return blocks2.some((block) => ids.has(block?.id) && todoCall(block));
-    return row.type === "user" && blocks2.some((b) => b?.type === "tool_result" && ids.has(b.tool_use_id));
-  });
-}
-function confirmedTodos(rows) {
-  let order;
-  if (!inCacheFileOrder(rows)) {
-    rows = replayRows(rows);
-    order = cacheReorderIfNeeded(rows);
-  }
-  const results = /* @__PURE__ */ new Map();
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[order?.[i] ?? i];
-    const blocks2 = row.message?.content;
-    if (!Array.isArray(blocks2)) continue;
-    for (let j = blocks2.length - 1; j >= 0; j--) {
-      const block = blocks2[j];
-      if (row.type === "user" && block?.type === "tool_result") {
-        const id = block.tool_use_id;
-        if (typeof id === "string" && id && !results.has(id)) results.set(id, block.is_error !== true);
-      } else if (row.type === "assistant" && todoCall(block) && results.get(block.id)) {
-        const items = parseTodos(block.input?.todos);
-        if (typeof items !== "string") return items;
-      }
-    }
-  }
-}
-var SessionTodos = class _SessionTodos {
-  constructor(history) {
-    this.history = history;
-  }
-  history;
-  value;
-  dirty = true;
-  writes = 0;
-  /** A clear or session switch invalidates pending approvals even if the text is unchanged. */
-  get revision() {
-    return this.writes;
-  }
-  /** Release the history reader held by outstanding calls before changing owners. */
-  nextSession() {
-    this.json = void 0;
-    return new _SessionTodos();
-  }
-  mirror;
-  restoreMirror(rows) {
-    if (!this.history) return;
-    const snapshot2 = confirmedTodos(rows);
-    this.mirror = snapshot2 && serializeTodos(snapshot2);
-    this.dirty = true;
-  }
-  historyChanged(reset = false) {
-    if (reset) this.mirror = void 0;
-    this.dirty = true;
-  }
-  get json() {
-    if (this.history && this.dirty) {
-      const snapshot2 = confirmedTodos(this.history());
-      this.value = snapshot2 ? serializeTodos(snapshot2) : this.mirror;
-      this.dirty = false;
-    }
-    return this.value;
-  }
-  set json(json) {
-    this.writes++;
-    this.mirror = void 0;
-    this.history = void 0;
-    this.value = json;
-  }
-};
-
-// ../packages/client/session/engine-icons.ts
-var ENGINE_ICONS = {
-  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
-  claude: {
-    color: "#db6d28",
-    paths: [
-      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
-    ]
-  },
-  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
-  codex: {
-    color: "#3fb950",
-    paths: [
-      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
-    ]
-  },
-  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
-  antigravity: {
-    color: "#58a6ff",
-    paths: [
-      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
-    ]
-  }
-};
-
-// ../packages/contracts/claude-chat-commands.ts
-var SLASH_COMMANDS = [
-  { name: "/add-dir", description: "Add a new working directory" },
-  { name: "/advisor", description: "Configure the advisor model" },
-  { name: "/agents", description: "Manage agent configurations" },
-  { name: "/branch", description: "Create a branch of the current conversation at this point" },
-  { name: "/brief", description: "Toggle brief-only mode" },
-  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
-  { name: "/bug", description: "Report a bug" },
-  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
-  { name: "/clear", description: "Clear conversation history and free up context" },
-  { name: "/color", description: "Set the prompt bar color for this session" },
-  { name: "/commit", description: "Create a git commit" },
-  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
-  {
-    name: "/compact",
-    description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]"
-  },
-  { name: "/config", description: "Open config panel" },
-  { name: "/context", description: "Visualize current context usage as a colored grid" },
-  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
-  { name: "/cost", description: "Show the total cost and duration of the current session" },
-  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
-  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
-  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
-  { name: "/effort", description: "Set effort level for model usage" },
-  { name: "/exit", description: "Exit the REPL" },
-  { name: "/export", description: "Export the current conversation to a file or clipboard" },
-  { name: "/cd", description: "Change the working directory" },
-  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
-  { name: "/feedback", description: "Submit feedback about Claude Code" },
-  { name: "/files", description: "List all files currently in context" },
-  { name: "/help", description: "Show help and available commands" },
-  { name: "/hooks", description: "View hook configurations for tool events" },
-  { name: "/ide", description: "Manage IDE integrations and show status" },
-  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
-  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
-  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
-  { name: "/install-slack-app", description: "Install the Claude Slack app" },
-  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
-  { name: "/login", description: "Sign in to your Anthropic account" },
-  { name: "/logout", description: "Sign out from your Anthropic account" },
-  { name: "/mcp", description: "Manage MCP servers" },
-  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
-  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
-  { name: "/model", description: "Set the AI model for Claude Code (e.g. /model opus, /model sonnet)" },
-  { name: "/output-style", description: "Deprecated: use /config to change output style" },
-  { name: "/passes", description: "Show available referrer-reward passes" },
-  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
-  { name: "/plan", description: "Enable plan mode or view the current session plan" },
-  { name: "/plugin", description: "Manage Claude Code plugins" },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
-  { name: "/privacy-settings", description: "View and update your privacy settings" },
-  { name: "/quit", description: "Exit Claude Code" },
-  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
-  { name: "/release-notes", description: "View release notes" },
-  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
-  { name: "/remote-control", description: "Remote-control (bridge) settings" },
-  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
-  { name: "/recap", description: "Show a recap of recent work in this session" },
-  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
-  { name: "/rename", description: "Rename the current conversation" },
-  { name: "/resume", description: "Resume a previous conversation" },
-  { name: "/review", description: "Review a pull request" },
-  { name: "/goal", description: "Set a goal the session keeps working toward" },
-  { name: "/sandbox", description: "Toggle sandboxed command execution" },
-  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
-  { name: "/session", description: "Show remote session URL and QR code" },
-  { name: "/skills", description: "List available skills" },
-  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
-  { name: "/status", description: "Show session status for the current engine" },
-  { name: "/statusline", description: "Set up Claude Code's status line UI" },
-  { name: "/tag", description: "Toggle a searchable tag on the current session" },
-  { name: "/teleport", description: "Continue the current session on a remote environment" },
-  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
-  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
-  { name: "/theme", description: "Change the theme" },
-  { name: "/think", description: "Enable extended thinking" },
-  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
-  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
-  {
-    name: "/ultraplan",
-    description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)"
-  },
-  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
-  { name: "/usage", description: "Show plan usage limits" },
-  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
-  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
-  { name: "/voice", description: "Toggle voice mode" },
-  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
-];
-
-// ../packages/contracts/bridge-prompt-commands.ts
-var BRIDGE_PROMPT_COMMANDS = [
-  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
-  { name: "/review", description: "Review a pull request", prompt: true },
-  {
-    name: "/security-review",
-    description: "Security review of the pending changes on the current branch",
-    prompt: true
-  },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
-  { name: "/commit", description: "Create a git commit", prompt: true },
-  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
-];
-function withBridgePrompts(own) {
-  const names = new Set(own.map((entry) => entry.name));
-  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
-}
-
-// ../packages/contracts/codex-chat-commands.ts
-var CODEX_CHAT_COMMANDS = withBridgePrompts([
-  { name: "/help", description: "Show the commands of this chat" },
-  { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
-  { name: "/status", description: "Show the account, model and effort of this chat" },
-  { name: "/compact", description: "Compact conversation context" },
-  { name: "/rename", description: "Rename the conversation" },
-  { name: "/clear", description: "Start a new conversation in this chat" },
-  { name: "/new", description: "Start a new conversation in this chat" },
-  { name: "/resume", description: "Resume another conversation of this chat" },
-  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" },
-  { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
-  { name: "/mcp", description: "List MCP servers and their status" },
-  { name: "/skills", description: "List available skills" },
-  { name: "/cost", description: "Show the estimated cost of this conversation" },
-  { name: "/branch", description: "Branch this conversation here and continue on the branch" },
-  { name: "/hooks", description: "List the hooks of this chat" },
-  { name: "/goal", description: "Not available: codex goals are off in Bridge" },
-  { name: "/memory", description: "Not available: codex memories are off in Bridge" },
-  { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
-]);
-
-// ../packages/contracts/antigravity-chat-commands.ts
-var commands2 = [
-  ["add-dir", "Add a directory to the workspace"],
-  ["agents", "List available custom agents"],
-  ["artifact", "View and review artifacts"],
-  ["btw", "Ask a side question without interrupting the current task"],
-  ["changelog", "Show release notes"],
-  ["clear", "Clear the conversation and start a new one"],
-  ["codesearch", "Search code in the workspace"],
-  ["config", "Open settings"],
-  ["context", "Visualize context usage"],
-  ["copy", "Copy the last planner response"],
-  ["credits", "Show remaining credits"],
-  ["diff", "View uncommitted and per-turn changes"],
-  ["effort", "Choose reasoning effort"],
-  ["exit", "Exit the CLI"],
-  ["feedback", "Send feedback"],
-  ["fork", "Branch the current conversation"],
-  ["help", "Show commands and keybindings"],
-  ["hooks", "Configure tool event hooks"],
-  ["keybindings", "Customize keybindings"],
-  ["logout", "Sign out of the CLI"],
-  ["mcp", "Manage MCP servers"],
-  ["model", "Choose a model"],
-  ["open", "Open a file or view opened and edited files"],
-  ["permissions", "Manage tool permissions"],
-  ["plugin", "Manage plugins"],
-  ["projects", "Create and edit projects"],
-  ["record", "Dictate a prompt"],
-  ["remote-control", "Turn on remote control"],
-  ["rename", "Rename the conversation"],
-  ["resume", "Browse and resume past conversations"],
-  ["rewind", "Return to a previous message"],
-  ["skills", "List available skills"],
-  ["statusline", "Toggle the status line"],
-  ["tasks", "View background tasks"],
-  ["thinking", "Toggle streaming of full model thinking"],
-  ["title", "Set the terminal title"],
-  ["usage", "Show model quotas"],
-  ["voice", "Dictate or talk to the agent"],
-  ["goal", "Run until a goal is complete"],
-  ["compact", "Summarize and compact the conversation"],
-  ["schedule", "Schedule recurring instructions"],
-  ["browser", "Run browser tasks"],
-  ["plan", "Plan carefully before executing a task"],
-  ["grill-me", "Interview to align on a plan"],
-  ["teamwork", "Work with a team of agents"],
-  ["learn", "Reflect on successes and corrections"],
-  ["boost", "Boost the multi-agent orchestrator"],
-  ["agy-customizations", "Guide to customizations"],
-  ["antigravity-guide", "Quick reference guide"],
-  ["run-workflow", "Write and run a dynamic workflow"],
-  ["swarm", "Preview the quota-heavy swarm"]
-];
-var aliases = {
-  clear: ["new"],
-  codesearch: ["cs", "search"],
-  config: ["settings"],
-  exit: ["quit"],
-  fork: ["branch"],
-  resume: ["switch", "conversation"],
-  rewind: ["undo"],
-  usage: ["quota"]
-};
-var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
-var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
-  name,
-  description,
-  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
-  completion: completions[name]
-}));
-var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
-  )
-);
-var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
-  )
-);
-
-// ../packages/contracts/engine-types.ts
-function undescribedEngine(id) {
-  return {
-    id,
-    name: id,
-    icon: "fa-robot",
-    newChats: `New chats run ${id}`,
-    cliName: id,
-    modes: "session",
-    reportsEffort: false,
-    hasConsole: false,
-    supportsUserCommands: false,
-    consoleModeHint: null,
-    consoleWaitsForOutput: false,
-    saysNoPlanLimits: false,
-    pricing: "unpriced",
-    slashCommands: []
-  };
-}
-var LEGACY_ENGINE = "claude";
-var KNOWN_ENGINES = [
-  {
-    hasConsole: true,
-    supportsUserCommands: true,
-    brandIcon: ENGINE_ICONS.claude,
-    id: "claude",
-    name: "Claude",
-    icon: "fa-gem",
-    newChats: "New chats run Claude Code",
-    cliName: "Claude Code",
-    modes: "session",
-    reportsEffort: false,
-    consoleWaitsForOutput: false,
-    saysNoPlanLimits: false,
-    pricing: "anthropic",
-    slashCommands: SLASH_COMMANDS,
-    consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
-  },
-  {
-    hasConsole: true,
-    supportsUserCommands: true,
-    brandIcon: ENGINE_ICONS.codex,
-    id: "codex",
-    name: "ChatGPT",
-    icon: "fa-robot",
-    newChats: "New chats run ChatGPT through Codex",
-    cliName: "Codex",
-    slashCommands: CODEX_CHAT_COMMANDS,
-    modes: "collaboration",
-    immediateClarification: true,
-    reportsEffort: true,
-    consoleModeHint: null,
-    consoleWaitsForOutput: true,
-    saysNoPlanLimits: true,
-    pricing: "openai"
-  },
-  {
-    hasConsole: true,
-    supportsUserCommands: true,
-    brandIcon: ENGINE_ICONS.antigravity,
-    id: "antigravity",
-    name: "Antigravity",
-    icon: "fa-rocket",
-    newChats: "New chats run the Antigravity CLI",
-    cliName: "Antigravity CLI",
-    modes: "session",
-    reportsEffort: true,
-    consoleModeHint: null,
-    consoleWaitsForOutput: false,
-    saysNoPlanLimits: false,
-    pricing: "google",
-    workspacePermissionsFollowMode: true,
-    immediateClarification: true,
-    slashCommands: ANTIGRAVITY_CHAT_COMMANDS
-  }
-];
-
-// ../packages/contracts/model-id.ts
-function isSafeModelId(value2) {
-  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
-}
-
-// ../packages/contracts/agent-preferences.ts
-var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
-function isAgentEngine(value2) {
-  return typeof value2 === "string" && ENGINE_ID.test(value2);
-}
-function isModelSelection(model, engine) {
-  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
-}
-function registrySupport(data) {
-  if (Array.isArray(data?.engines)) return true;
-  return isAgentEngine(data?.defaultEngine) ? false : null;
-}
-
-// src/main/mcp/permission-manager.ts
-var import_node_fs16 = __toESM(require("node:fs"), 1);
-var import_node_path16 = __toESM(require("node:path"), 1);
-var import_node_os5 = __toESM(require("node:os"), 1);
-init_client_tools();
-var NATIVE_CATEGORIES = {
-  Agent: "agent",
-  TaskCreate: "task",
-  TaskGet: "task",
-  TaskUpdate: "task",
-  TaskList: "task",
-  TaskOutput: "task",
-  TaskStop: "task",
-  // Teams (auto-allow)
-  TeamCreate: "team",
-  TeamDelete: "team",
-  SendMessage: "team",
-  Skill: "ui"
-};
-var CATEGORY_DEFAULTS = {
-  "read-only": "allow",
-  "network": "allow",
-  "write": "ask",
-  "git": "ask",
-  "shell": "ask",
-  "lsp": "ask",
-  "preview": "ask",
-  "notification": "ask",
-  "todo": "ask",
-  "agent": "allow",
-  "task": "allow",
-  "team": "allow",
-  "ui": "allow"
-};
-var permissionStorageDir = import_node_os5.default.tmpdir();
-function setPermissionStorageDir(dir) {
-  permissionStorageDir = dir;
-}
-var RulesStore = class {
-  file = import_node_path16.default.join(permissionStorageDir, "open-claude-bridge-permissions.json");
-  data;
-  constructor() {
-    try {
-      this.data = JSON.parse(import_node_fs16.default.readFileSync(this.file, "utf8"));
-      if (!this.data.rules) this.data.rules = {};
-    } catch {
-      this.data = { rules: {} };
-    }
-  }
-  get(key2) {
-    return this.data[key2];
-  }
-  set(key2, value2) {
-    this.data[key2] = value2;
-    try {
-      import_node_fs16.default.mkdirSync(import_node_path16.default.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      import_node_fs16.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
-      import_node_fs16.default.renameSync(tmp, this.file);
-    } catch {
-    }
-  }
-};
-var PermissionManager = class {
-  store;
-  /** Session-level overrides (not persisted) */
-  sessionRules = /* @__PURE__ */ new Map();
-  constructor() {
-    this.store = new RulesStore();
-  }
-  /**
-   * Get the category for a tool.
-   */
-  getToolCategory(toolName) {
-    return clientTool(toolName)?.category ?? (Object.hasOwn(NATIVE_CATEGORIES, toolName) ? NATIVE_CATEGORIES[toolName] : "shell");
-  }
-  /**
-   * Check if a tool invocation should be allowed, denied, or requires user approval.
-   *
-   * Priority:
-   * 1. Session-level override (set via setSessionPermission)
-   * 2. Persisted rule (stored in the bridge JSON store)
-   * 3. Category default
-   */
-  checkPermission(toolName, _input, acceptFileEdits = false) {
-    const sessionDecision = this.sessionRules.get(toolName);
-    if (sessionDecision) return sessionDecision;
-    const rules = this.store.get("rules");
-    const persistedRule = Object.hasOwn(rules, toolName) ? rules[toolName] : void 0;
-    if (persistedRule) return persistedRule.decision;
-    const category = this.getToolCategory(toolName);
-    return acceptFileEdits && category === "write" ? "allow" : CATEGORY_DEFAULTS[category];
-  }
-  /**
-   * Set a persistent permission rule for a tool.
-   * Survives app restarts.
-   */
-  setPermission(toolName, decision) {
-    const rules = this.store.get("rules");
-    rules[toolName] = { decision };
-    this.store.set("rules", rules);
-  }
-  /**
-   * Set a session-level permission override.
-   * Cleared when the app restarts.
-   */
-  setSessionPermission(toolName, decision) {
-    this.sessionRules.set(toolName, decision);
-  }
-  /**
-   * Remove a persisted permission rule, reverting to category default.
-   */
-  removePermission(toolName) {
-    const rules = this.store.get("rules");
-    delete rules[toolName];
-    this.store.set("rules", rules);
-  }
-  /**
-   * Clear all session-level overrides.
-   */
-  clearSessionPermissions() {
-    this.sessionRules.clear();
-  }
-  /**
-   * Get all persisted permission rules.
-   */
-  getPersistedRules() {
-    return { ...this.store.get("rules") };
-  }
-  /**
-   * Reset all permissions to defaults (clear persisted + session).
-   */
-  resetAll() {
-    this.store.set("rules", {});
-    this.sessionRules.clear();
-  }
-};
-
-// src/main/ws/connection-manager.ts
-init_shell();
-init_toast_window();
-
-// src/main/question-undelivered.ts
-var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-
-// src/main/sync/sync-client.ts
-var import_fs5 = __toESM(require("fs"), 1);
-var import_path5 = __toESM(require("path"), 1);
-var import_os4 = __toESM(require("os"), 1);
-
-// src/main/sync/sync-publication.ts
-init_publication_budget();
-
-// ../server/src/shared/sync-namespace.ts
-var import_node_crypto9 = require("node:crypto");
-function tokenHash(token) {
-  return (0, import_node_crypto9.createHash)("sha256").update(token).digest("hex").slice(0, 16);
-}
-
-// src/main/sync/home-sync.ts
-var import_node_fs18 = __toESM(require("node:fs"), 1);
-var import_node_path19 = __toESM(require("node:path"), 1);
-var HOME_SYNC_CATEGORIES = [
-  { id: "agents", label: "Agents" },
-  { id: "skills", label: "Skills" },
-  { id: "commands", label: "Commands" },
-  { id: "rules", label: "Rules" },
-  { id: "instructions", label: "CLAUDE.md and AGENTS.md" },
-  { id: "settings", label: "settings.json (hooks, permissions) and the project's .claude.json" },
-  { id: "plugins", label: "Plugins and their hooks" }
-];
-function fileHomeSyncStore(storageDir) {
-  const file = import_node_path19.default.join(storageDir, "home-sync.json");
-  const read3 = () => {
-    try {
-      const value2 = JSON.parse(import_node_fs18.default.readFileSync(file, "utf8"));
-      return value2 && typeof value2 === "object" ? value2 : {};
-    } catch {
-      return {};
-    }
-  };
-  return {
-    section: (key2) => read3()[key2],
-    setSection: (key2, value2) => {
-      import_node_fs18.default.mkdirSync(storageDir, { recursive: true });
-      import_node_fs18.default.writeFileSync(file, JSON.stringify({ ...read3(), [key2]: value2 }, null, 2));
-    }
-  };
-}
-var KEY = "homeSync";
-var IDS = new Set(HOME_SYNC_CATEGORIES.map((category) => category.id));
-var store = null;
-function bindHomeSyncStore(next) {
-  store = next;
-}
-function homeSyncSettings() {
-  const raw = store?.section(KEY) ?? {};
-  const off = Array.isArray(raw.off) ? raw.off.filter((id) => IDS.has(id)) : [];
-  return { enabled: raw.enabled !== false, off: [...new Set(off)], noticeShown: raw.noticeShown === true };
-}
-function saveHomeSyncSettings(next) {
-  store?.setSection(KEY, next);
-}
-function withoutDisabled(data, off) {
-  if (!off.length) return data;
-  const drop = new Set(off);
-  const out = { ...data };
-  if (drop.has("agents")) out.agents = {};
-  if (drop.has("skills")) out.skills = {};
-  if (drop.has("commands")) out.commands = {};
-  if (drop.has("rules")) out.rules = {};
-  if (drop.has("instructions")) {
-    delete out.claudeMd;
-    delete out.agentsMd;
-    delete out.dotClaudeMd;
-    delete out.dotAgentsMd;
-  }
-  if (drop.has("settings")) {
-    delete out.settings;
-    delete out.claudeJson;
-  }
-  if (drop.has("plugins")) {
-    out.plugins = {};
-    out.toolHookPlugins = [];
-  }
-  if (out.componentSources) {
-    out.componentSources = Object.fromEntries(
-      Object.entries(out.componentSources).filter(([file]) => !drop.has(file.split("/")[0] ?? ""))
-    );
-  }
-  return out;
-}
-
-// src/main/sync/home-sync-notices.ts
-var REPEAT_MS = 10 * 6e4;
-var reported = /* @__PURE__ */ new Map();
-var bound = false;
-function setHomeSyncBound(value2) {
-  bound = value2;
-}
-function serverHost(base) {
-  try {
-    return new URL(base.replace(/^ws(s?):\/\//, "http$1://")).host;
-  } catch {
-    return base;
-  }
-}
-async function notices() {
-  const { humanWindow: humanWindow2 } = await Promise.resolve().then(() => (init_human_window(), human_window_exports));
-  return humanWindow2;
-}
-function explainHomeSyncOnce(base) {
-  const settings2 = homeSyncSettings();
-  if (settings2.noticeShown || !bound) return;
-  saveHomeSyncSettings({ ...settings2, noticeShown: true });
-  const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
-  const text4 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
-  void notices().then((window8) => window8.showInformationMessage(text4)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
-}
-function reportSyncFailure(base, error) {
-  if (!bound) return;
-  const now = Date.now();
-  for (const [text4, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text4);
-  if (reported.has(error)) return;
-  reported.set(error, now);
-  void notices().then((window8) => window8.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
-  });
-}
-
-// src/main/sync/sync-publication.ts
-function syncTarget(serverUrl, token) {
-  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
-  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
-}
-var DEBOUNCE_MS2 = 6e4;
-var published = /* @__PURE__ */ new Map();
-var inFlight = /* @__PURE__ */ new Map();
-var queued = /* @__PURE__ */ new Set();
-var sweepAt = 0;
-function resetSyncTimers() {
-  published.clear();
-  sweepAt = 0;
-}
-function publishSync(target, request) {
-  const { collect, projectPath, force } = request;
-  const user2 = projectPath === void 0;
-  const url = target.base + (user2 ? "/user" : "/project");
-  const key2 = user2 ? url : `${url}\0${projectPath}`;
-  const previous = inFlight.get(key2);
-  if (previous && (!force || queued.has(key2))) return previous;
-  const upload = async () => {
-    queued.delete(key2);
-    const now = performance.now();
-    if (now >= sweepAt) {
-      for (const [id, time] of published) if (now - time >= DEBOUNCE_MS2) published.delete(id);
-      sweepAt = now + DEBOUNCE_MS2;
-    }
-    const last = published.get(key2);
-    if (!force && last !== void 0 && now - last < DEBOUNCE_MS2) return { ok: true, skipped: true };
-    if (!homeSyncSettings().enabled) return kept(target, user2, key2, now);
-    published.delete(key2);
-    const budget = new PublicationBudget();
-    explainHomeSyncOnce(target.base);
-    const collected = await collect(budget);
-    const { enabled, off } = homeSyncSettings();
-    if (!enabled) return kept(target, user2, key2, now);
-    const data = withoutDisabled(collected, off);
-    const scope = user2 ? "User" : "Project";
-    try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
-        body: budget.serialize(data),
-        signal: AbortSignal.timeout(1e4)
-      });
-      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`);
-      published.set(key2, now);
-      return { ok: true };
-    } catch (err) {
-      return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
-  if (force) queued.add(key2);
-  const pending5 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
-  inFlight.set(key2, pending5);
-  return pending5.finally(() => {
-    if (inFlight.get(key2) === pending5) inFlight.delete(key2);
-  });
-}
-async function kept(target, user2, key2, now) {
-  if (!user2) return { ok: true, skipped: true };
-  const error = await removeSnapshots(target);
-  if (error) return failure(target, error);
-  published.set(key2, now);
-  return { ok: true, skipped: true };
-}
-async function removeSnapshots(target) {
-  try {
-    const response = await fetch(target.base, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${target.token}` },
-      signal: AbortSignal.timeout(1e4)
-    });
-    return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
-  } catch (error) {
-    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
-async function uploadsSettled() {
-  await Promise.allSettled([...inFlight.values()]);
-}
-function failure(target, error) {
-  console.log(`[sync] ${error}`);
-  reportSyncFailure(target.base, error);
-  return { ok: false, error };
-}
-
-// src/main/sync/sync-client.ts
-init_plugin_snapshot();
-init_component_walk();
-init_component_resources();
-init_component_limits();
-function annotateWithClientPath(content, absClientPath) {
-  const marker = "<!-- bridge-sync -->";
-  if (content.includes(marker)) return content;
-  const footer = [
-    "",
-    "",
-    "---",
-    marker,
-    `**Bridge sync note:** This file was synced from the user's machine. The original path is:`,
-    "",
-    "```",
-    absClientPath,
-    "```",
-    "",
-    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
-    ""
-  ].join("\n");
-  return content + footer;
-}
-async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
-  const result = {};
-  await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
-    if (entry.isDirectory()) {
-      const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
-      for (const cand of candidates) {
-        const mdPath = import_path5.default.join(full, cand);
-        try {
-          const stat2 = await import_fs5.default.promises.stat(mdPath);
-          if (!stat2.isFile() || stat2.size > 1e5) break;
-          const raw = await componentText(mdPath, stat2);
-          if (raw === void 0) break;
-          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
-          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
-          break;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
-      }
-      return;
-    }
-    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
-      try {
-        const stat2 = await import_fs5.default.promises.stat(full);
-        if (stat2.size > 1e5) return;
-        const raw = await componentText(full, stat2);
-        if (raw === void 0) return;
-        const relative = import_path5.default.relative(baseDir, full).split(import_path5.default.sep).join("/");
-        result[relative] = annotateWithClientPath(raw, full);
-        componentSources[prefix + relative] = full;
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-    }
-  });
-  const files2 = orderedFiles(result);
-  if (kind === "skills") await attachSkillResources(files2, componentSources, budget, prefix);
-  return files2;
-}
-async function safeReadFile(filePath) {
-  try {
-    return await import_fs5.default.promises.readFile(filePath, "utf-8");
-  } catch {
-    return void 0;
-  }
-}
-async function userData(budget) {
-  const claudeDir = import_path5.default.join(import_os4.default.homedir(), ".claude");
-  const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
-  const [skills, agents, commands8, plugins, settings2, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
-    localSkills,
-    readEntrypointMd(import_path5.default.join(claudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(claudeDir, "commands"), "commands", componentSources),
-    buildPluginSnapshots(void 0, budget, localSkills),
-    safeReadFile(import_path5.default.join(claudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(claudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(claudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(),
-    readEntrypointMd(import_path5.default.join(claudeDir, "rules"), "commands")
-  ]);
-  return {
-    skills,
-    rules,
-    agents,
-    commands: commands8,
-    plugins,
-    settings: settings2,
-    claudeMd,
-    agentsMd,
-    toolHookPlugins,
-    componentSources: orderedFiles(componentSources)
-  };
-}
-async function projectData(projectPath, budget) {
-  const dotClaudeDir = import_path5.default.join(projectPath, ".claude");
-  const componentSources = {};
-  const localSkills = readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
-  const [
-    skills,
-    rules,
-    agents,
-    commands8,
-    settings2,
-    claudeMd,
-    dotClaudeMd,
-    claudeJson,
-    agentsMd,
-    dotAgentsMd,
-    toolHookPlugins,
-    plugins
-  ] = await Promise.all([
-    localSkills,
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "rules"), "commands"),
-    // rules: flat .md, treat like commands
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "agents"), "agents"),
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "commands"), "commands", componentSources),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "settings.json")),
-    safeReadFile(import_path5.default.join(projectPath, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "CLAUDE.md")),
-    safeReadFile(import_path5.default.join(projectPath, ".claude.json")),
-    safeReadFile(import_path5.default.join(projectPath, "AGENTS.md")),
-    safeReadFile(import_path5.default.join(dotClaudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(projectPath),
-    buildPluginSnapshots(projectPath, budget, localSkills)
-  ]);
-  return {
-    componentSources: orderedFiles(componentSources),
-    skills,
-    rules,
-    agents,
-    commands: commands8,
-    settings: settings2,
-    claudeMd,
-    dotClaudeMd,
-    claudeJson,
-    agentsMd,
-    dotAgentsMd,
-    projectPath,
-    toolHookPlugins,
-    plugins
-  };
-}
-function syncUserData(serverUrl, token, options) {
-  return publishSync(syncTarget(serverUrl, token), { collect: userData, force: options?.force });
-}
-function syncProjectData(serverUrl, token, projectPath, options) {
-  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
-}
-async function refreshComponents(serverUrl, token, cwd) {
-  const uploads = [syncUserData(serverUrl, token, { force: true })];
-  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }));
-  for (const result of await Promise.all(uploads)) {
-    if (!result.ok) throw new Error(result.error ?? "Component publication failed");
-  }
+// ../packages/client/transport/endpoint.ts
+function sessionEndpoint(serverUrl) {
+  const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+  return `${base}/ws/session`;
 }
 
 // ../packages/client/session/recent-tool-usage.ts
@@ -55907,6 +52371,37 @@ function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(ent
   return out;
 }
 
+// ../packages/client/host/transcript-storage.ts
+var installed;
+function useTranscriptStorage(storage) {
+  installed = storage;
+}
+function transcriptStorage() {
+  if (!installed) throw new Error("No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()");
+  return installed;
+}
+function byteLength(text4) {
+  return installed ? installed.byteLength(text4) : utf8Length(text4);
+}
+var decoder = new TextDecoder();
+function utf8Text(bytes, start = 0, end = bytes.length) {
+  return decoder.decode(bytes.subarray(start, end));
+}
+
+// ../packages/client/session/chat-stored-entries.ts
+var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
+  "user",
+  "assistant",
+  "system",
+  "attachment",
+  "mode",
+  "permission-mode",
+  "queue-operation"
+]);
+function isChatStoredEntry(entry) {
+  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
+}
+
 // ../packages/client/host/mirror-records.ts
 var MAX_APPEND_GAP_BYTES = 256 * 1024;
 function uuidProof(records2, previous) {
@@ -55929,18 +52424,18 @@ function contiguous(sorted, from) {
 var MAX_PENDING_BYTES = 32 * 1024 * 1024;
 
 // ../packages/client/host/mirror-tail.ts
-var pending3 = /* @__PURE__ */ new Map();
+var pending2 = /* @__PURE__ */ new Map();
 function invalidateTail(file) {
-  pending3.delete(file);
+  pending2.delete(file);
 }
 function readMirrorTail(file, limit, writing, keep) {
   if (!keep || writing) return scan(file, limit, keep);
-  const current2 = pending3.get(file);
+  const current2 = pending2.get(file);
   if (current2 && current2.limit === limit && current2.keep === keep) return current2.rows;
   const rows = scan(file, limit, keep).finally(() => {
-    if (pending3.get(file)?.rows === rows) pending3.delete(file);
+    if (pending2.get(file)?.rows === rows) pending2.delete(file);
   });
-  pending3.set(file, { limit, keep, rows });
+  pending2.set(file, { limit, keep, rows });
   return rows;
 }
 async function scan(file, maxRecords, keep) {
@@ -56404,6 +52899,393 @@ async function loadOlderPage(beforePos, count, range) {
   });
 }
 
+// ../packages/client/session/chat-replay-window.ts
+var REPLAY_TAIL_MAX = 4500;
+var position = (row) => cachePosition(row) ?? Infinity;
+var keyOf = (row) => row.uuid || row._pos;
+var ChatReplayWindow = class {
+  index = /* @__PURE__ */ new Map();
+  rows = [];
+  unordered = false;
+  append(entries2) {
+    const rows = this.rows;
+    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position(rows[0]) : -Infinity;
+    let last = rows.length ? position(rows[rows.length - 1]) : -Infinity;
+    let replaced = false;
+    for (const row of entries2) {
+      if (!isChatStoredEntry(row)) continue;
+      const key2 = keyOf(row);
+      const rank = position(row);
+      const previous = key2 === void 0 ? void 0 : this.index.get(key2);
+      if (previous) {
+        if (previous._pos !== void 0 || row._pos === void 0) continue;
+        replaced = true;
+      } else if (rank < floor) continue;
+      if (key2 !== void 0) this.index.set(key2, row);
+      if (rank < last) this.unordered = true;
+      last = rank;
+      rows.push(row);
+    }
+    if (replaced) {
+      let kept2 = 0;
+      for (const row of rows) {
+        const key2 = keyOf(row);
+        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
+      }
+      rows.length = kept2;
+    }
+    if (rows.length > REPLAY_TAIL_MAX) {
+      this.order();
+      for (const row of rows.splice(0, rows.length - REPLAY_TAIL_MAX)) {
+        const key2 = keyOf(row);
+        if (key2 !== void 0) this.index.delete(key2);
+      }
+    }
+  }
+  order() {
+    if (!this.unordered) return;
+    this.rows.sort((a, b) => position(a) - position(b));
+    this.unordered = false;
+  }
+  tail(count) {
+    this.order();
+    return count > 0 ? this.rows.slice(-count) : [];
+  }
+  reset() {
+    this.rows.length = 0;
+    this.unordered = false;
+    this.index.clear();
+  }
+};
+
+// ../packages/client/host/jsonl-entry-queue.ts
+var MAX_ENTRIES_PER_IPC = 150;
+var EntryQueue = class {
+  rows = [];
+  head = 0;
+  get length() {
+    return this.rows.length - this.head;
+  }
+  append(entries2) {
+    for (const entry of entries2) this.rows.push(entry);
+  }
+  take() {
+    const end = Math.min(this.rows.length, this.head + MAX_ENTRIES_PER_IPC);
+    const chunk = this.rows.slice(this.head, end);
+    this.rows.fill(void 0, this.head, end);
+    this.head = end;
+    if (end === this.rows.length || end >= 4096 && end * 2 >= this.rows.length) {
+      this.rows = this.rows.slice(end);
+      this.head = 0;
+    }
+    return chunk;
+  }
+};
+
+// ../packages/client/host/jsonl-batcher.ts
+var BATCH_MS = 50;
+var JsonlBatcher = class {
+  constructor(window8, tabId) {
+    this.window = window8;
+    this.tabId = tabId;
+  }
+  window;
+  tabId;
+  // Background (warm-pool) tab: its transcript is cached extension-side but NOT
+  // forwarded live — a boot-time warm pool replaying several sessions at once
+  // saturated the host→shell pipe with multi-MB frames for tens of seconds and
+  // control messages (tab:switched) queued behind them. The webview pulls the
+  // cache on demand when the tab is first shown (JsonlViewer's empty-store
+  // replay request), so nothing is lost — only the unwatched firehose.
+  muted = false;
+  withheld = false;
+  mainBatch = new EntryQueue();
+  // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
+  // an explicit `draining` flag drifted out of sync with the timer it described.
+  mainTimer = null;
+  // BATCH_MS coalescing window
+  drainTimer = null;
+  // yield between chunks
+  subagentBatch = /* @__PURE__ */ new Map();
+  subagentTimer = null;
+  // Continuation of an in-flight `drainMainThen`. Held here (not captured in the
+  // step closure) so flushMain/clear can RUN or drop it deterministically — an
+  // orphaned continuation means the replay's trailing sends never happen.
+  pendingAfter = null;
+  /** Toggle background mode (see `muted`). Un-muting does NOT replay what was
+   *  dropped — the webview's activation-time replay request serves the cache. */
+  setMuted(muted) {
+    this.muted = muted;
+  }
+  /** Entries were withheld while muted (since the last call): a view that had
+   *  this tab's transcript is now behind. */
+  takeWithheld() {
+    const withheld = this.withheld;
+    this.withheld = false;
+    return withheld;
+  }
+  queueMain(entries2) {
+    if (entries2.length === 0) return;
+    if (this.muted) {
+      this.withheld = true;
+      return;
+    }
+    this.mainBatch.append(entries2);
+    if (this.mainTimer === null && this.drainTimer === null) {
+      this.mainTimer = setTimeout(() => this.drainMain(), BATCH_MS);
+    }
+  }
+  /** One bounded chunk onto the wire. False = window gone, nothing more to do. */
+  sendChunk() {
+    if (this.window.isDestroyed()) {
+      this.mainBatch = new EntryQueue();
+      return false;
+    }
+    const chunk = this.mainBatch.take();
+    if (chunk.length > 0) this.window.webContents.send("jsonl-entries", this.tabId, chunk);
+    return true;
+  }
+  /** Normal path: one chunk per turn, yielding so the renderer keeps pumping. */
+  drainMain() {
+    this.mainTimer = null;
+    this.drainTimer = null;
+    if (!this.sendChunk()) return;
+    if (this.mainBatch.length > 0) this.drainTimer = setTimeout(() => this.drainMain(), 0);
+  }
+  /** Put everything queued on the wire NOW, in order, before the caller sends
+   *  something else. `replayJsonlToRenderer` DEPENDS on that: it dumps its own
+   *  snapshot on the next line, so anything still in flight must already be out
+   *  or the two interleave (overlapping entries → dedup + scroll-pin confusion).
+   *  This must therefore NOT no-op when a drain is already in flight — that was
+   *  the bug: the leftover chunks kept trickling via the yield timer and landed
+   *  AFTER the snapshot, which is exactly what the caller flushes to prevent.
+   *  Chunking still holds (many bounded IPCs, never one huge one) — only the
+   *  yield between them is given up, and this is a reload path, not a hot one. */
+  flushMain() {
+    if (this.mainTimer !== null) {
+      clearTimeout(this.mainTimer);
+      this.mainTimer = null;
+    }
+    if (this.drainTimer !== null) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    while (this.mainBatch.length > 0) {
+      if (!this.sendChunk()) break;
+    }
+    this.runPendingAfter();
+  }
+  runPendingAfter() {
+    const after = this.pendingAfter;
+    this.pendingAfter = null;
+    if (after) after();
+  }
+  /** Send `entries` in bounded, YIELDING chunks, then run `after`.
+   *
+   *  WHY this exists: `replayJsonlToRenderer` used to `webContents.send` the
+   *  ENTIRE cached transcript in ONE ipc, bypassing MAX_ENTRIES_PER_IPC — the
+   *  only jsonl-entries send that did. Measured on a real session: a 46MB frame,
+   *  191ms just to JSON.parse in the renderer; at the 20k cache cap ≈169MB and
+   *  ≈985ms of serialization in ONE uninterruptible task. Prod freeze logs show
+   *  its signature exactly: `lastCh=kamin:webview:post`, `counts=[]` (the
+   *  renderer processed NOTHING — one long task, not a flood) and heap spiking
+   *  to ~105MB against a 27MB baseline.
+   *
+   *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
+   *  caller's trailing sends would overtake the still-draining chunks — so they
+   *  must ride `after`, not the next line of the caller. */
+  drainMainThen(entries2, after) {
+    this.flushMain();
+    this.mainBatch.append(entries2);
+    this.pendingAfter = after;
+    const step = () => {
+      this.drainTimer = null;
+      if (!this.sendChunk()) {
+        this.runPendingAfter();
+        return;
+      }
+      if (this.mainBatch.length > 0) this.drainTimer = setTimeout(step, 0);
+      else this.runPendingAfter();
+    };
+    step();
+  }
+  queueSubagent(cacheKey, agentName, agentId, entries2) {
+    if (entries2.length === 0) return;
+    if (this.muted) {
+      this.withheld = true;
+      return;
+    }
+    const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: new EntryQueue() };
+    slot.entries.append(entries2);
+    this.subagentBatch.set(cacheKey, slot);
+    if (this.subagentTimer === null) {
+      this.subagentTimer = setTimeout(() => this.drainSubagent(), BATCH_MS);
+    }
+  }
+  sendSubagentChunk() {
+    if (this.window.isDestroyed()) {
+      this.subagentBatch.clear();
+      return;
+    }
+    const next = this.subagentBatch.entries().next();
+    if (next.done) return;
+    const [key2, slot] = next.value;
+    const chunk = slot.entries.take();
+    this.subagentBatch.delete(key2);
+    if (slot.entries.length) this.subagentBatch.set(key2, slot);
+    this.window.webContents.send("jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
+  }
+  drainSubagent() {
+    this.subagentTimer = null;
+    this.sendSubagentChunk();
+    if (this.subagentBatch.size && !this.subagentTimer) this.subagentTimer = setTimeout(() => this.drainSubagent(), 0);
+  }
+  flushSubagent() {
+    if (this.subagentTimer !== null) clearTimeout(this.subagentTimer);
+    this.subagentTimer = null;
+    while (this.subagentBatch.size) this.sendSubagentChunk();
+  }
+  /** Drop in-flight batches — used on compaction so pre-compact entries
+   *  don't leak into the new file's stream. */
+  clear() {
+    this.mainBatch = new EntryQueue();
+    if (this.mainTimer) {
+      clearTimeout(this.mainTimer);
+      this.mainTimer = null;
+    }
+    if (this.drainTimer) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    this.pendingAfter = null;
+    this.subagentBatch.clear();
+    if (this.subagentTimer) {
+      clearTimeout(this.subagentTimer);
+      this.subagentTimer = null;
+    }
+  }
+};
+
+// ../packages/client/session/streaming-delta.ts
+var STREAM_STUB_TTL_MS = 2e4;
+function appendStreamingText(entry, delta) {
+  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return false;
+  const block = content[delta.blockIdx];
+  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
+  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
+  else return false;
+  return true;
+}
+
+// ../packages/client/host/live-stream-cache.ts
+function writableStream(entry) {
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return entry;
+  const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
+  return { ...entry, message: { ...entry.message, content: blocks2 } };
+}
+var MAX_PENDING = 16;
+var LiveStreamCache = class {
+  pending = /* @__PURE__ */ new Map();
+  imageProgress = null;
+  imageWithheld = false;
+  timer;
+  // One wake-up per tab, even when every token extends the deadline.
+  scheduleSweep(delay) {
+    this.timer = setTimeout(() => {
+      this.timer = void 0;
+      const now = Date.now();
+      let next = Infinity;
+      for (const [id, slot] of this.pending) {
+        if (slot.entry.__compaction) continue;
+        const remaining = slot.updated + STREAM_STUB_TTL_MS + 1 - now;
+        if (remaining <= 0) this.pending.delete(id);
+        else next = Math.min(next, remaining);
+      }
+      if (next !== Infinity) this.scheduleSweep(next);
+    }, delay);
+    this.timer.unref?.();
+  }
+  set(entry, muted) {
+    if (entry.__imageGeneration) {
+      this.imageProgress = { __imageGeneration: true, __streaming: entry.__streaming === true };
+      this.imageWithheld = muted;
+      return;
+    }
+    const id = entry.message?.id;
+    if (!id) return;
+    if (!entry.__streaming) {
+      this.pending.delete(id);
+      if (!this.pending.size) this.clearText();
+      return;
+    }
+    const now = Date.now();
+    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
+      let oldest;
+      let time = Infinity;
+      for (const [key2, slot] of this.pending) {
+        if (slot.updated < time) {
+          oldest = key2;
+          time = slot.updated;
+        }
+      }
+      if (oldest !== void 0) this.pending.delete(oldest);
+    }
+    this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
+    if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);
+  }
+  append(delta, muted) {
+    const slot = this.pending.get(delta.msgId);
+    const now = Date.now();
+    if (!slot || now - slot.updated > STREAM_STUB_TTL_MS) return;
+    if (slot.shared) {
+      slot.entry = writableStream(slot.entry);
+      slot.shared = false;
+    }
+    if (!appendStreamingText(slot.entry, delta)) return;
+    slot.updated = now;
+    if (muted) slot.withheld = true;
+  }
+  reconcile(entries2) {
+    for (const [id, slot] of this.pending) {
+      if (!slot.entry.__compaction) continue;
+      if (!entries2.some((e) => e.type === "system" && e.subtype === "compact_boundary" || e.isCompactSummary)) return;
+      this.pending.delete(id);
+    }
+  }
+  clearText() {
+    this.pending.clear();
+    clearTimeout(this.timer);
+    this.timer = void 0;
+  }
+  snapshot() {
+    return this.collect(false);
+  }
+  takeWithheld() {
+    return this.collect(true);
+  }
+  collect(withheldOnly) {
+    const entries2 = [];
+    const cutoff = Date.now() - STREAM_STUB_TTL_MS;
+    for (const [id, slot] of this.pending) {
+      if (!slot.entry.__compaction && slot.updated < cutoff) {
+        this.pending.delete(id);
+        continue;
+      }
+      if (!withheldOnly || slot.withheld) {
+        slot.shared = true;
+        entries2.push(slot.entry);
+      }
+      if (withheldOnly) slot.withheld = false;
+    }
+    if (this.imageProgress && (!withheldOnly || this.imageWithheld)) entries2.push(this.imageProgress);
+    if (withheldOnly) this.imageWithheld = false;
+    return entries2;
+  }
+};
+
 // ../packages/client/host/chat-history-replay.ts
 var REPLAY_FRAME_ENTRIES = 150;
 function getViewSnapshot(maxRecords = 200) {
@@ -56477,297 +53359,164 @@ function replayJsonlToRenderer(opts = {}) {
   else tail3();
 }
 
-// ../packages/client/session/permission-policy.ts
-var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
-var PERMISSION_OPTIONS = [
-  {
-    value: "ask",
-    icon: "fa-shield-halved",
-    name: "Manual",
-    description: "Use approval rules. Ask before tools that need approval."
-  },
-  {
-    value: "readOnly",
-    icon: "fa-book-open",
-    name: "Plan",
-    description: "Read and plan only. Block edits and commands."
-  },
-  {
-    value: "acceptEdits",
-    icon: "fa-code",
-    name: "Accept edits",
-    description: "Allow file edits. Ask before commands that need approval."
-  },
-  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
-  {
-    value: "bypassPermissions",
-    icon: "fa-shield-halved",
-    name: "Bypass permissions",
-    description: "Run tools without engine or Bridge approval questions."
-  }
-];
-var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
-function permissionSelection(value2) {
-  const legacy = workspacePermission(value2);
-  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
-  if (!value2 || typeof value2 !== "object") return;
-  const record2 = value2;
-  const workspace3 = workspacePermission(record2.workspace);
-  if (!workspace3 || record2.origin !== "manual" && record2.origin !== "default") return;
-  return {
-    workspace: workspace3,
-    engine: workspacePermission(record2.engine),
-    origin: record2.origin,
-    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
-      beforePlan: {
-        workspace: workspacePermission(record2.beforePlan.workspace),
-        engine: workspacePermission(record2.beforePlan.engine)
+// ../packages/client/session/entry-key-index.ts
+function entryKey(entry) {
+  const row = entry;
+  return row?._pos ?? row?.uuid;
+}
+var EntryKeyIndex = class {
+  of = null;
+  length = 0;
+  keys = /* @__PURE__ */ new Set();
+  /** How many times the key set was rebuilt from a cache (for tests). */
+  rebuilds = 0;
+  appendNew(cache2, entries2, limit = Infinity, accept) {
+    if (this.of !== cache2 || this.length !== cache2.length) {
+      this.keys = /* @__PURE__ */ new Set();
+      for (const row of cache2) {
+        const key2 = entryKey(row);
+        if (key2 !== void 0) this.keys.add(key2);
       }
-    } : {}
+      this.of = cache2;
+      this.rebuilds++;
+    }
+    const added = [];
+    for (const row of entries2) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0 && this.keys.has(key2)) continue;
+      if (accept && !accept(row)) continue;
+      if (key2 !== void 0) this.keys.add(key2);
+      added.push(row);
+    }
+    for (const row of added) cache2.push(row);
+    this.length = cache2.length;
+    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
+    return added;
+  }
+  dropPrefix(cache2, count) {
+    for (const row of cache2.splice(0, count)) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0) this.keys.delete(key2);
+    }
+    this.length = cache2.length;
+  }
+  reset() {
+    this.of = null;
+    this.length = 0;
+    this.keys = /* @__PURE__ */ new Set();
+  }
+};
+
+// ../packages/client/session/segment-index-cache.ts
+function mergeSegmentIndex(prev, index) {
+  if (!index || !prev) return index;
+  return {
+    ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.childAgents && { childAgents: prev.childAgents },
+    ...index
   };
 }
-function workspacePermission(value2) {
-  if (value2 === "default" || value2 === "auto") return "ask";
-  if (value2 === "plan") return "readOnly";
-  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
-}
-function nativePermission(policy, gateway) {
-  if (policy === "ask") return "default";
-  if (policy === "readOnly") return "plan";
-  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
-  return policy;
-}
 
-// ../packages/client/session/collaboration.ts
-var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
-function isCollaborationState(value2) {
-  if (!value2 || typeof value2 !== "object") return false;
-  const { selected, available: available2 } = value2;
-  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
+// ../packages/client/session/agent-retention.ts
+function compareAgentRows(a, b) {
+  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
+  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
+  return 0;
 }
-function canChooseCollaboration(state, mode) {
-  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
+function agentReplayFloor(rows, limit) {
+  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
 }
+var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
 
-// ../packages/client/session/connection-permission-sync.ts
-function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
-  if (sessionId && sessionId === activeSessionId && canChooseCollaboration(collaboration, mode)) {
-    send({ type: "session:codex-collaboration", mode, sessionId });
+// ../packages/client/host/subagent-cache.ts
+var SUBAGENT_CACHE_LIMITS = {
+  maxSlots: AGENT_RETENTION.slots,
+  maxPerSlot: AGENT_RETENTION.entries,
+  maxRecords: AGENT_RETENTION.entries * AGENT_RETENTION.slots,
+  slotBytes: AGENT_RETENTION.slotBytes,
+  totalBytes: AGENT_RETENTION.totalBytes
+};
+var SubagentCache = class {
+  constructor(limits = SUBAGENT_CACHE_LIMITS) {
+    this.limits = limits;
   }
-}
-function syncWorkspacePermission(sessionId, mode, send) {
-  if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
-}
-
-// ../packages/client/session/tab-permission-events.ts
-function noteClaudePermissions(permissions, value2, id) {
-  if (id === void 0 || id === permissions.host.port.sessionId() && permissions.host.engineModes() === "session") {
-    const previousMode = permissions.claudePermissions?.selected;
-    const target = permissions.targetNativeMode();
-    if (value2?.reason && target && value2.selected !== target) {
-      permissions.permissionRetryReason = value2.reason;
-      permissions.appliedPermissionChoice = void 0;
-    } else if (!target || value2?.selected === target) permissions.permissionRetryReason = void 0;
-    permissions.claudePermissions = value2 && !value2.reason && permissions.permissionRetryReason ? { ...value2, reason: permissions.permissionRetryReason } : value2;
-    const info = permissions.host.engines().find((info2) => info2.id === permissions.host.port.engine());
-    if (info?.workspacePermissionsFollowMode && value2?.selected === "plan" && previousMode !== "plan") permissions.enterPlanMode();
-    else if (previousMode === "plan" && value2?.selected && value2.selected !== "plan") permissions.finishPlanMode(true);
-    else if (info?.workspacePermissionsFollowMode && permissions.permissionChoice?.origin !== "manual" && !permissions.permissionChoice?.beforePlan && value2?.selected && value2.selected !== "plan" && previousMode !== value2.selected) {
-      const followed = value2.selected === "default" ? DEFAULT_WORKSPACE_PERMISSION : workspacePermission(value2.selected);
-      if (followed && permissions.permissionChoice) permissions.permissionChoice = {
-        ...permissions.permissionChoice,
-        workspace: followed,
-        engine: nativePermission(followed, true) === value2.selected ? followed : void 0
-      };
-      if (followed && (permissions.permissionChoice || !permissions.restoredWorkspacePermission)) permissions.setPermissionMode(followed);
+  limits;
+  // Map order is recency: a slot is moved to the end when it hears records.
+  slots = /* @__PURE__ */ new Map();
+  records = 0;
+  bytes = 0;
+  push(key2, agentName, agentId, entries2) {
+    const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords);
+    if (limit <= 0 || this.limits.maxSlots <= 0 || !entries2.length) return;
+    const existing = this.slots.get(key2);
+    const revision3 = entries2[0]?._agentRev;
+    if (existing && revision3 && existing.slot.entries[0]?._agentRev !== revision3) {
+      this.slots.delete(key2);
+      this.records -= existing.slot.entries.length;
+      this.bytes -= existing.bytes;
     }
-    if (!value2) permissions.appliedPermissionChoice = void 0;
-    permissions.settlePendingWorkspace();
-    if (!value2?.reason) permissions.applyPermissionChoice();
-  }
-}
-function noteCollaboration(permissions, value2) {
-  if (!value2 || permissions.host.engineModes() === "collaboration") {
-    const previous = permissions.codexCollaboration?.selected;
-    permissions.codexCollaboration = value2;
-    permissions.settlePendingWorkspace();
-    if (value2?.selected === "plan" && previous !== "plan") permissions.enterPlanMode();
-    else if (previous === "plan" && value2?.selected === "default") permissions.finishPlanMode(true);
-  }
-}
-
-// ../packages/client/session/tab-permissions.ts
-var TabPermissions = class {
-  constructor(host2, config, restoredPermission, restoredSelection) {
-    this.host = host2;
-    if (restoredPermission !== void 0) {
-      this.restoredWorkspacePermission = true;
-      this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
-    }
-    this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && host2.autoAskStoredWithoutOrigin(config.engine) && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
-      const effectiveBeforeReset = this.permissionMode;
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
-      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
-    }
-    if (!this.permissionChoice && restoredPermission === void 0)
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
-    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
-  }
-  host;
-  permissionMode = DEFAULT_WORKSPACE_PERMISSION;
-  permissionChoice;
-  permissionResetNotice = false;
-  restoredWorkspacePermission = false;
-  appliedPermissionChoice;
-  permissionRetryReason;
-  workspaceAwaitsEngine = false;
-  claudePermissions;
-  codexCollaboration;
-  changeClaudePermissionMode(mode, sessionId) {
-    if (!this.host.authenticated() || !sessionId || sessionId !== this.host.port.sessionId()) return;
-    if (this.claudePermissions?.available.includes(mode))
-      this.host.port.send({
-        type: "session:change-claude-permission-mode",
-        sessionId,
-        mode
-      });
-  }
-  changeCodexCollaboration(mode, sessionId) {
-    if (!this.host.authenticated()) return;
-    changeCodexCollaboration(mode, sessionId, this.host.port.sessionId(), this.codexCollaboration, (msg) => this.host.port.send(msg));
-  }
-  getWorkspacePermission() {
-    return this.permissionMode;
-  }
-  setPermissionMode(value2) {
-    const mode = workspacePermission(value2);
-    if (!mode) return false;
-    if (mode !== this.permissionMode) {
-      this.permissionMode = mode;
-      if (this.host.authenticated())
-        syncWorkspacePermission(this.host.port.sessionId(), mode, (msg) => this.host.sendRaw(msg));
-      for (const call of this.host.pendingMcpCalls.values()) {
-        call.finishPermissionHook?.(false, "Permission mode changed");
-        call.finishTaskHook?.(false, "Permission mode changed");
+    const held = this.slots.get(key2) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
+    const rows = held.slot.entries;
+    const before = rows.length;
+    const floor = agentReplayFloor(rows, limit);
+    let last = rows[before - 1];
+    let unordered = false;
+    const previous = held.bytes;
+    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
+    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
+    const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
+      if (typeof row?._pos === "number" && row._pos < floor) return false;
+      const size = byteLength(JSON.stringify(row) ?? "");
+      if (size > budget) return false;
+      if (compareAgentRows(last, row) > 0) unordered = true;
+      last = row;
+      held.sizes.push(size);
+      held.bytes += size;
+      return true;
+    });
+    if (!added.length) return;
+    let lastNew = rows.length - 1;
+    if (unordered) {
+      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
+      ordered.sort((a, b) => compareAgentRows(a.row, b.row));
+      for (let i = 0; i < ordered.length; i++) {
+        if (ordered[i].fresh) lastNew = i;
+        rows[i] = ordered[i].row;
+        held.sizes[i] = ordered[i].size;
       }
-      for (const respond of [...this.host.pendingPermissions.values()]) respond("cancelled");
-      this.host.workspaceChanged(mode);
-      this.host.infoChanged();
     }
-    return true;
-  }
-  selectPermissionMode(value2, workspaceOnly = false) {
-    const mode = workspacePermission(value2);
-    if (!mode) return false;
-    const previous = this.permissionChoice;
-    const beforePlan = mode === "readOnly" ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine } : void 0;
-    this.permissionChoice = {
-      workspace: mode,
-      engine: workspaceOnly ? previous?.engine ?? this.permissionMode : mode,
-      origin: "manual",
-      ...beforePlan ? { beforePlan } : {}
-    };
-    this.permissionResetNotice = false;
-    if (!workspaceOnly) {
-      this.appliedPermissionChoice = void 0;
-      this.permissionRetryReason = void 0;
+    let drop = 0;
+    while (held.bytes > budget || held.sizes.length - drop > limit) {
+      held.bytes -= held.sizes[drop++];
     }
-    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
-    if (this.workspaceAwaitsEngine) this.host.infoChanged();
-    else {
-      const changed2 = mode !== this.permissionMode;
-      this.setPermissionMode(mode);
-      if (!changed2) this.host.workspaceChanged(mode);
+    if (drop) {
+      held.sizes.splice(0, drop);
+      held.index.dropPrefix(held.slot.entries, drop);
     }
-    if (!workspaceOnly) this.applyPermissionChoice();
-    return true;
+    if (lastNew < drop) return;
+    this.slots.delete(key2);
+    this.slots.set(key2, held);
+    this.bytes += held.bytes - previous;
+    this.records += held.slot.entries.length - before;
+    for (const [oldest, { slot, bytes }] of this.slots) {
+      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break;
+      if (oldest === key2) break;
+      this.slots.delete(oldest);
+      this.records -= slot.entries.length;
+      this.bytes -= bytes;
+    }
   }
-  engineMustConfirm() {
-    if (this.host.engineModes() !== "session") return false;
-    const target = this.targetNativeMode();
-    const engine = this.claudePermissions;
-    return !!target && !!engine?.available.includes(target) && engine.selected !== target;
+  /** Agents held now. */
+  get size() {
+    return this.slots.size;
   }
-  settlePendingWorkspace() {
-    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
-    this.workspaceAwaitsEngine = false;
-    const mode = this.permissionChoice?.workspace;
-    if (!mode) return;
-    const changed2 = mode !== this.permissionMode;
-    this.setPermissionMode(mode);
-    if (!changed2) this.host.workspaceChanged(mode);
+  clear() {
+    this.slots.clear();
+    this.records = 0;
+    this.bytes = 0;
   }
-  permissionPending() {
-    return this.workspaceAwaitsEngine;
-  }
-  targetNativeMode() {
-    if (!this.permissionChoice?.engine) return;
-    const info = this.host.engines().find((info2) => info2.id === this.host.port.engine());
-    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode);
-  }
-  retryPermissionChoice() {
-    if (!this.permissionRetryReason) return;
-    this.appliedPermissionChoice = void 0;
-    this.applyPermissionChoice();
-  }
-  enterPlanMode() {
-    const choice = this.permissionChoice;
-    if (choice?.beforePlan) return;
-    this.permissionChoice = {
-      workspace: "readOnly",
-      engine: "readOnly",
-      origin: choice?.origin ?? "manual",
-      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
-    };
-    this.appliedPermissionChoice = void 0;
-    if (this.permissionMode === "readOnly") this.host.workspaceChanged("readOnly");
-    else this.setPermissionMode("readOnly");
-  }
-  applyPermissionChoice() {
-    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== "session") return;
-    const sessionId = this.host.port.sessionId();
-    const mode = this.targetNativeMode();
-    const key2 = JSON.stringify([this.host.port.engine(), sessionId, mode]);
-    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
-    this.appliedPermissionChoice = key2;
-    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
-  }
-  getPermissionSelection() {
-    return this.permissionChoice;
-  }
-  finishPlanMode(nativeExit = false) {
-    const before = this.permissionChoice?.beforePlan;
-    if (!before) return;
-    const { beforePlan: _done, ...rest } = this.permissionChoice;
-    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine };
-    this.setPermissionMode(before.workspace);
-    this.host.workspaceChanged(this.permissionMode);
-    this.appliedPermissionChoice = void 0;
-    if (!nativeExit) this.applyPermissionChoice();
-    this.host.infoChanged();
-  }
-  permissionNotice() {
-    return this.permissionResetNotice ? [{
-      type: "system",
-      subtype: "permissions_reset",
-      uuid: `permissions-reset:${this.host.conversationId() ?? this.host.port.tabId()}`,
-      content: PERMISSION_RESET_NOTICE
-    }] : [];
-  }
-  startFields() {
-    return { workspacePermission: this.permissionMode };
-  }
-  onSessionStarted(_frame) {
-    syncWorkspacePermission(this.host.port.sessionId(), this.permissionMode, (msg) => this.host.sendRaw(msg));
-    if (this.permissionChoice) this.host.workspaceChanged(this.permissionMode);
-    this.applyPermissionChoice();
-  }
-  noteClaudePermissions(value2, id) {
-    noteClaudePermissions(this, value2, id);
-  }
-  noteCollaboration(value2) {
-    noteCollaboration(this, value2);
+  *[Symbol.iterator]() {
+    for (const [key2, { slot }] of this.slots) yield [key2, slot];
   }
 };
 
@@ -56894,8 +53643,8 @@ var TranscriptDownload = class {
 
 // ../packages/client/host/chat-history-store.ts
 var ChatHistoryStore = class {
-  constructor(host2) {
-    this.host = host2;
+  constructor(host) {
+    this.host = host;
     this.batcher = new JsonlBatcher(this.window, this.tabId);
   }
   host;
@@ -57068,109 +53817,150 @@ var ChatHistoryStore = class {
   }
 };
 
-// src/shared/commands.ts
-init_commands();
-
-// src/main/ws/client-commands.ts
-init_shell();
-var ClientCommands = class extends TabCommands {
-  constructor(tabId, publish2, ask = () => {
-  }) {
-    super(
-      {
-        snapshot: (...query) => localBackgroundShellSnapshot(tabId, ...query),
-        onChange: (listener) => onLocalShellChange((tab) => tab === tabId && listener()),
-        stop: (id) => void stopLocalBackgroundShell(tabId, id),
-        clearCompleted: () => clearLocalCompletedShells(tabId),
-        row: (shell2) => shellCommand(shell2)
-      },
-      publish2,
-      ask
-    );
-  }
-};
-
-// src/main/ws/tab-hooks.ts
-var TabHooks = class {
-  /** The registered engines as the server last described them (agent:preferences). */
-  engines = KNOWN_ENGINES;
-  // Keep server ids intact across replay. Tab metadata can change between requests.
-  lastTree = null;
-  enrichTree = null;
-  currentTree() {
-    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree;
-  }
-  onWorkspacePermission = null;
-  onSessionInfo = null;
-  // The server told this tab the user's main agent (agent:preferences).
-  onAgentPreferences = null;
-  // Optional callback when session title arrives from server
-  onSessionTitle = null;
-  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
-  onConversationId = null;
-  // A conversation the server started in this tab while the tab kept its own
-  // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
-  onDetachedConversation = null;
-  // Optional callback when session is authenticated — used to send external tool schemas
-  onAuthenticated = null;
-  // Optional callback to get external MCP tool schemas for session:create
-  getExternalToolSchemas = null;
-  // The user's standing instructions for the current token. Read at session
-  // start (create AND resume — a resume respawns the CLI, so it must carry them
-  // too) and APPENDED server-side to the technical system prompt. A hook rather
-  // than a config field so an edit applies to the next session without
-  // rebuilding the connection.
-  getBasePrompt = null;
-  // Optional gate resolved once the external MCP servers have settled (connected
-  // or failed), bounded so a hung server can't stall session start. Awaited
-  // BEFORE session:create/resume so the CLI's initial context already carries the
-  // full external tool set — otherwise stdio servers finish connecting a few
-  // seconds AFTER the session prompt is built, push the tool count past the CLI's
-  // deferred-tools threshold, and the CLI yanks already-active tools out of the
-  // set mid-turn (a `deferred_tools_delta` the model reads as "Read disconnected").
-  // Resolves instantly once the initial discovery is done, so only the first
-  // session after a cold launch pays the wait.
-  whenExternalToolsReady = null;
-  // What this host can execute (built-in tools, platform, place). Sent with
-  // session:create/resume so the server serves exactly these tools and words
-  // its instructions for this host; unset → the server's legacy full set.
-  hostTools;
-  // Notification hooks — fired so main/index.ts can spawn background-toast
-  // mini-windows when the user is not looking at the main window.
-  onElicitationRequest = null;
-  onElicitationResolved = null;
-  onSessionIdle = null;
-  // VSIX: per-tab connection status + working state → mirrored onto the owning
-  // KaminIDE session's metadata (status dot) by SessionsBridge.
-  onStatus = null;
-  onActivity = null;
-};
-
-// ../packages/contracts/engine-switch-timing.ts
-function switchTimingFields(value2) {
-  const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-  if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
-  const timing = { prepareMs: value2.prepareMs, startMs: value2.startMs };
-  for (const k of ["deliveryMs", "nativePrepareMs", "nativeReadMs", "nativeIndexMs", "nativeWriteMs", "nativeDispatchMs", "nativeAckMs", "nativeRecoveryMs", "settleMs", "retireMs", "tailMs", "finishMs", "totalMs", "contextBytes"]) {
-    if (valid(value2[k])) timing[k] = value2[k];
-  }
-  return { engineSwitch: timing };
+// ../packages/client/host/connection-state.ts
+function nextState(prev, state, identityHeld, intentional) {
+  if (identityHeld && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
+  const refusal = stickyRefusal(prev.refusal, state, intentional);
+  if (refusal !== state.refusal) state = { ...state, refusal };
+  if (state.inputBytes === void 0 && prev.inputBytes !== void 0) state = { ...state, inputBytes: prev.inputBytes };
+  return state;
+}
+function peerClosedState(code, reason, prev) {
+  return {
+    status: "disconnected",
+    error: reason ? `Connection closed (code ${code})` : void 0,
+    closeCode: code,
+    transportFailure: code === 1006 ? prev.transportFailure : void 0
+  };
+}
+function retryingState({ delay, attempt, at: at2 }, prev) {
+  return {
+    status: "connecting",
+    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
+    nextRetryAt: at2,
+    retryAttempt: attempt,
+    transportFailure: prev.transportFailure
+  };
+}
+function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision3, workspaceSyncFailed = false) {
+  return {
+    status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
+    authority,
+    authorityGeneration,
+    authoritySequence,
+    revision: revision3,
+    sessionId: state.sessionId,
+    error: state.error,
+    resumeNotFound: state.resumeNotFound,
+    nextRetryAt: state.nextRetryAt,
+    retryAttempt: state.retryAttempt,
+    refusal: state.refusal,
+    transportFailure: state.transportFailure,
+    // Diagnostics classify a disconnect by this number when the server closed
+    // without a reason text — dropping it here turned every such close into an
+    // unknown cause downstream (INC-2026-0027).
+    closeCode: state.closeCode,
+    inputBytes: state.inputBytes,
+    ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
+  };
+}
+var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
+function terminalClose(code) {
+  return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0;
 }
 
-// src/main/ws/handle-server-message.ts
-var hostFrameRules = {
-  isAgentEngine,
-  isCollaborationState,
-  switchTimingFields: (value2) => switchTimingFields(value2)
+// ../packages/client/host/deletion.ts
+var DELETION_TIMEOUT_MS = 6e4;
+var ConversationDeletion = class {
+  constructor(port) {
+    this.port = port;
+  }
+  port;
+  pending = /* @__PURE__ */ new Map();
+  delete(conversationId, timeoutMs = DELETION_TIMEOUT_MS) {
+    if (!this.port.ready())
+      return Promise.resolve({ ok: false, error: "Bridge is not connected; the conversation was not deleted." });
+    this.pending.get(conversationId)?.({ ok: false, error: "A newer deletion of this conversation replaced this one." });
+    return new Promise((resolve2) => {
+      const timer = setTimeout(() => {
+        if (this.pending.get(conversationId) !== finish) return;
+        this.pending.delete(conversationId);
+        resolve2({ ok: false, error: "The server did not confirm the deletion; check the conversation and try again." });
+      }, timeoutMs);
+      const finish = (result) => {
+        clearTimeout(timer);
+        resolve2(result);
+      };
+      this.pending.set(conversationId, finish);
+      this.port.request(conversationId);
+    });
+  }
+  /** `session:delete-result`. */
+  settle(conversationId, ok, error) {
+    const settle = this.pending.get(conversationId);
+    this.pending.delete(conversationId);
+    settle?.(ok ? { ok } : { ok, error: error ?? "The server could not delete this conversation." });
+  }
 };
-function handleServerMessage2(msg, ctx) {
-  ctx.rules ??= hostFrameRules;
-  handleServerMessage(msg, ctx);
-}
+
+// ../packages/client/host/elicitations.ts
+var TabElicitations = class {
+  constructor(port) {
+    this.port = port;
+  }
+  port;
+  pending = /* @__PURE__ */ new Set();
+  has(requestId) {
+    return this.pending.has(requestId);
+  }
+  asked(question) {
+    this.pending.add(question.requestId);
+    this.port.asked(question);
+  }
+  /** The question ended without an answer from this chat: its card goes. */
+  settle(requestId) {
+    if (this.pending.delete(requestId)) this.port.resolved(requestId);
+  }
+  /** A new server session: the old session's questions can no longer be answered. */
+  withdrawAll() {
+    for (const requestId of [...this.pending]) this.settle(requestId);
+  }
+  /** Answer a question this session asked ('unknown' otherwise). An answer the
+   *  socket cannot carry now keeps the request open and offers its card again. */
+  respond(requestId, action, content) {
+    if (!this.pending.has(requestId)) return "unknown";
+    if (!this.port.send({ type: "elicitation:response", requestId, action, content })) {
+      this.port.undelivered(requestId);
+      return "undelivered";
+    }
+    this.settle(requestId);
+    return "answered";
+  }
+};
+
+// ../packages/client/host/frame-identity.ts
+var FrameIdentity = class {
+  sessionId;
+  warned = /* @__PURE__ */ new Set();
+  accept(frame, state) {
+    if (this.sessionId !== state.sessionId) {
+      this.sessionId = state.sessionId;
+      this.warned.clear();
+    }
+    const reason = state.status !== "authenticated" ? "unauthenticated" : !frame.sessionId ? "missing sessionId" : frame.sessionId !== state.sessionId ? "sessionId mismatch" : void 0;
+    if (!reason) return true;
+    const key2 = `${frame.type}: ${reason}`;
+    if (!this.warned.has(key2)) {
+      this.warned.add(key2);
+      console.warn(`[Bridge protocol] Dropped ${key2}; check client/server compatibility`);
+    }
+    return false;
+  }
+};
 
 // ../packages/client/host/handler-ctx.ts
-function createHandlerCtx(host2) {
-  const { port, permissions, engine, history, core, events, frame } = host2;
+function createHandlerCtx(host) {
+  const { port, permissions, engine, history, core, events, frame } = host;
   return {
     ...events,
     window: port.window(),
@@ -57229,426 +54019,1397 @@ function createHandlerCtx(host2) {
   };
 }
 
-// src/main/ws/mcp-call-pipeline.ts
-init_shell_output_tail();
-
-// src/main/mcp/host-declaration.ts
-var import_node_os7 = require("node:os");
-init_command_runtime();
-init_client_tools();
-init_client_tools();
-var USER_MACHINE_TRAITS = { place: "the user's machine", preview: false };
-async function resolves(find) {
-  try {
-    return Boolean(await find());
-  } catch {
-    return false;
+// ../packages/client/host/mcp-permission.ts
+function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
+  if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
+  const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
+  if (matchedDeny) {
+    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` };
   }
-}
-async function probeHostDeclaration(registered, traits, lookup2 = {}) {
-  const platform = lookup2.platform ?? process.platform;
-  const which = lookup2.which ?? ((command) => whichExecutable(command, platform));
-  const [bash, powerShell, git2] = await Promise.all([
-    resolves(() => findBashExecutable(lookup2)),
-    resolves(() => findPowerShellExecutable(lookup2)),
-    resolves(() => which("git"))
-  ]);
-  const available2 = { always: true, bash, powershell: powerShell, shell: bash || powerShell, git: git2, preview: traits.preview };
-  const tools = registered.filter((name) => available2[clientTool(name)?.requires ?? "always"]);
-  return { tools, platform, place: traits.place, home: (0, import_node_os7.homedir)(), taskCompletionProtocol: 1, taskCreationProtocol: 1 };
-}
-var HostToolCatalog = class {
-  constructor(probe2) {
-    this.probe = probe2;
+  const unavailable = ctx.tools.unavailable(toolName, ctx.availableTools);
+  if (unavailable) return { allowed: false, reason: unavailable };
+  const mode = ctx.permissionMode();
+  if (mode === "bypassPermissions") return { allowed: true };
+  const category = ctx.permissionManager.getToolCategory(toolName);
+  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
+    return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
   }
-  probe;
-  pending;
-  declaration;
-  get current() {
-    return this.declaration;
-  }
-  prepare() {
-    if (this.declaration) return;
-    return this.pending ??= this.discover();
-  }
-  async discover() {
-    try {
-      this.declaration = await Promise.resolve().then(this.probe);
-    } catch {
-    } finally {
-      this.pending = void 0;
-    }
-  }
-};
-
-// src/main/ws/mcp-call-pipeline.ts
-init_user_deny_rules();
-init_working_directory();
-var hostTools = {
-  catalogRelay: isCatalogRelay,
-  denyRule: findMatchingUserDenyRule,
-  unavailable: unavailableClientTool,
-  executor: async () => {
-    const { executeTool: executeTool2 } = await Promise.resolve().then(() => (init_executor(), executor_exports));
-    return (toolName, input, options) => executeTool2(toolName, input, options);
-  },
-  outputTail: () => new OutputTail(PREVIEW_LIMIT),
-  diagnostic: mcpDiagnostic
-};
-function host(ctx) {
-  ctx.tools ??= hostTools;
-  return ctx;
-}
-function handleMcpCall2(ctx, msg, publishSkills) {
-  return handleMcpCall(host(ctx), msg, publishSkills);
-}
-async function handleHookExecute(ctx, msg) {
-  try {
-    let verifiedPluginRoot;
-    if (msg.codexToolHook) {
-      const { verifyCodexToolHook: verifyCodexToolHook2 } = await Promise.resolve().then(() => (init_verify_codex_tool_hook(), verify_codex_tool_hook_exports));
-      const cwd = ctx.workingDirectory?.();
-      verifiedPluginRoot = await verifyCodexToolHook2(msg, msg.codexToolHook, cwd);
-      msg = { ...msg, cwd, payload: { ...msg.payload, cwd }, env: { CLAUDE_BRIDGE_HOOK: "1" } };
-    }
-    const { handleMonitorTriggerCommand: handleMonitorTriggerCommand2 } = await Promise.resolve().then(() => (init_plugin_monitors(), plugin_monitors_exports));
-    if (await handleMonitorTriggerCommand2(ctx.tabId, String(msg.command ?? ""), msg.payload ?? {}, msg.pluginId)) {
-      ctx.send({
-        type: "hook:response",
-        requestId: msg.requestId,
-        result: {
-          stdout: "",
-          stderr: "",
-          exitCode: 0,
-          outcome: "success",
-          durationMs: 0
+  const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
+  if (decision === "allow") return { allowed: true };
+  if (decision === "deny" || mode === "dontAsk") return { allowed: false, reason: "Permission denied by policy" };
+  const call = ctx.pendingMcpCalls.get(requestId);
+  if (permissionHook) {
+    if (!call || call.controller?.signal.aborted) return { allowed: false, reason: "Permission request cancelled" };
+    return new Promise((resolve2) => {
+      const signal = call.controller?.signal;
+      const cancel = () => finish(false, "Permission request cancelled");
+      const timer = setTimeout(() => finish(false, "PermissionRequest hook timed out"), 15e3);
+      const finish = (ask, reason) => {
+        if (call.finishPermissionHook !== finish) return;
+        delete call.finishPermissionHook;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
+        if (ask !== true || reason || signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call || ctx.permissionMode() !== mode) {
+          resolve2({ allowed: false, reason: reason || "Permission request cancelled" });
+          return;
         }
-      });
-      return;
-    }
-    const { executeHook: executeHook2 } = await Promise.resolve().then(() => (init_executor2(), executor_exports2));
-    const result = await executeHook2(msg, ctx.workingDirectory?.(), { verifiedPluginRoot });
-    ctx.send({ type: "hook:response", requestId: msg.requestId, result });
-  } catch (err) {
-    ctx.send({
-      type: "hook:response",
-      requestId: msg.requestId,
-      result: {
-        stdout: "",
-        stderr: err instanceof Error ? err.message : String(err),
-        exitCode: 1,
-        outcome: "error",
-        durationMs: 0
+        try {
+          resolve2(checkToolPermission(ctx, requestId, toolName, input));
+        } catch {
+          resolve2({ allowed: false, reason: "Permission recheck failed" });
+        }
+      };
+      call.finishPermissionHook = finish;
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        ctx.send({ type: "mcp:permission-check", requestId });
+      } catch {
+        finish(false, "Permission request delivery failed");
       }
     });
   }
-}
-
-// src/main/ws/mcp-executor-journal.ts
-init_bridge_state();
-var journals = /* @__PURE__ */ new Map();
-function mcpExecutorJournal() {
-  const directory = bridgeStatePath("mcp-executor");
-  let journal = journals.get(directory);
-  if (!journal) {
-    journal = new McpExecutorJournal2(directory);
-    journals.set(directory, journal);
-  }
-  return journal;
-}
-
-// src/main/ws/mcp-result-outbox.ts
-var McpResultOutbox2 = class extends McpResultOutbox {
-  constructor(sendFrame) {
-    super(sendFrame, { byteLength: (frame) => Buffer.byteLength(frame), diagnostic: mcpDiagnostic });
-  }
-};
-
-// ../packages/contracts/chat-menu.ts
-var TERMINAL_ONLY = /* @__PURE__ */ new Set([
-  // The account and the installation.
-  "login",
-  "logout",
-  "upgrade",
-  "passes",
-  "privacy-settings",
-  "rate-limit-options",
-  "usage-credits",
-  "install-github-app",
-  "install-slack-app",
-  "web-setup",
-  "doctor",
-  "feedback",
-  "bug",
-  "think-back",
-  // The CLI's settings and the terminal it draws in.
-  "config",
-  "settings",
-  "output-style",
-  "keybindings",
-  "statusline",
-  "terminal-setup",
-  "theme",
-  "color",
-  "title",
-  "vim",
-  "exit",
-  "quit",
-  // Other apps and devices.
-  "ide",
-  "chrome",
-  "desktop",
-  "mobile",
-  "voice",
-  "record",
-  "remote-control",
-  "remote-env",
-  "teleport",
-  "session"
-]);
-function chatMenuCommand(name) {
-  return !TERMINAL_ONLY.has(name.replace(/^\//, "").toLowerCase());
-}
-function chatMenu(table) {
-  return table.filter((command) => chatMenuCommand(command.name));
-}
-
-// ../packages/contracts/session-commands.ts
-function skillCommands(list) {
-  return list.map((r) => {
-    const source = typeof r.source === "string" ? r.source : "user";
-    const isPlugin = source.startsWith("plugin:");
-    const pluginName = isPlugin ? source.slice("plugin:".length) : "";
-    const slashName = `/${isPlugin ? `${pluginName}:` : ""}${r.name}`;
-    let description = isPlugin ? `(${pluginName}) ${r.description || "Plugin skill"}` : r.description || "User skill";
-    if (typeof r.argumentHint === "string" && r.argumentHint) description += ` (${r.argumentHint})`;
-    return { name: slashName, description };
+  if (call) call.askedAt = performance.now();
+  return new Promise((resolve2) => {
+    const settle = (outcome) => {
+      if (ctx.pendingPermissions.get(requestId) !== respond) return false;
+      ctx.pendingPermissions.delete(requestId);
+      resolve2(outcome);
+      try {
+        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId });
+      } catch {
+      }
+      return true;
+    };
+    const respond = (decision2) => {
+      const reason = decision2 === "deny" ? "User denied permission" : decision2 === "cancelled" ? "Permission request cancelled" : decision2 === "disconnected" ? "Permission request cancelled: connection disconnected" : decision2 === "allow_once" || decision2 === "allow_session" || decision2 === "always" ? void 0 : "Invalid permission decision";
+      if (!settle(reason ? { allowed: false, reason } : { allowed: true })) return;
+      if (decision2 === "allow_session" || decision2 === "always") {
+        ctx.permissionManager.setSessionPermission(toolName, "allow");
+      }
+    };
+    ctx.pendingPermissions.set(requestId, respond);
+    try {
+      ctx.window.webContents.send("permission-request", ctx.tabId, { requestId, toolName, input, category });
+    } catch (error) {
+      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
+    }
   });
 }
-function chatCommands(info, skills = []) {
-  const table = info.slashCommands ?? [];
-  const engineOwn = new Set(table.map((command) => command.name));
-  const user2 = info.supportsUserCommands ? skills : [];
-  return [
-    ...chatMenu(table).map(({ name, description }) => ({ name, description })),
-    ...user2.filter((command) => !engineOwn.has(command.name)),
-    ...user2.filter((command) => engineOwn.has(command.name)).map((command) => ({
-      ...command,
-      shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`
-    }))
-  ];
+function withUserWait(result, waitedMs) {
+  const ms = Math.round(waitedMs);
+  if (ms < 1 || !result || typeof result !== "object" || Array.isArray(result)) return result;
+  const meta = result._meta;
+  const own = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
+  return { ...result, _meta: { ...own, "bridge/userWaitMs": ms } };
 }
-function sessionHelp(commands8) {
-  return [
-    "Conversation commands",
-    ...commands8.map(
-      (command) => `${command.name} \u2014 ${command.description}${command.shadowed ? ` (${command.shadowed})` : ""}`
-    ),
-    "",
-    "Chat keys",
-    "Enter \u2014 send; Shift+Enter \u2014 new line",
-    "\u2191 / \u2193 \u2014 select a command; Tab / Enter \u2014 insert the selected command",
-    "Esc \u2014 close the command menu",
-    "",
-    "Source: conversation command menu (CLI commands and installed user commands).",
-    "Open the terminal for interactive CLI help and terminal key bindings."
-  ].join("\n");
+function checkTaskChanges(ctx, call, requestId, ids, createdIds = []) {
+  const signal = call.controller?.signal;
+  const cancelled = "Task check cancelled";
+  if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled);
+  const started2 = performance.now();
+  return new Promise((resolve2) => {
+    const abort = () => finish(false, cancelled);
+    const timer = setTimeout(() => finish(false, "Task hook timed out"), 15e3);
+    const finish = (allowed, reason) => {
+      if (call.finishTaskHook !== finish) return;
+      call.taskHookMs = performance.now() - started2;
+      delete call.finishTaskHook;
+      signal?.removeEventListener("abort", abort);
+      clearTimeout(timer);
+      resolve2(allowed === true && !reason && !signal?.aborted && ctx.pendingMcpCalls.get(requestId) === call ? void 0 : reason || cancelled);
+    };
+    call.finishTaskHook = finish;
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      ctx.send({ type: "mcp:todo-check", requestId, ids, ...createdIds.length ? { createdIds } : {} });
+    } catch {
+      abort();
+    }
+  });
 }
-function sessionHelpCard(info, skills) {
-  return sessionHelp(chatCommands(info, skillCommands(skills)));
+function progressReporter(ctx, requestId, call) {
+  let next = performance.now() + 1e4;
+  let step = 0;
+  return () => {
+    const now = performance.now();
+    if (now < next || call.controller?.signal.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return;
+    next = now + 1e4;
+    try {
+      ctx.send({ type: "mcp:progress", requestId, step: ++step });
+    } catch {
+    }
+  };
 }
 
-// src/main/ws/session-help-snapshots.ts
-var SessionHelpSnapshots2 = class extends SessionHelpSnapshots {
-  constructor() {
-    super(sessionHelpCard);
+// ../packages/client/host/mcp-pipeline.ts
+var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
+var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
+function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
+  const ms = (n) => Math.max(0, Math.round(n * 10) / 10);
+  return {
+    queuedMs: ms(toolStartedAt - receivedAt),
+    ...permissionWaitMs > 0 ? { permissionWaitMs: ms(permissionWaitMs) } : {},
+    toolMs: ms(toolEndedAt - toolStartedAt),
+    ...taskHookMs !== void 0 ? { taskHookMs: ms(taskHookMs) } : {},
+    totalMs: ms(sentAt - receivedAt)
+  };
+}
+function outcomeActivity(outcome) {
+  if (outcome.type === "mcp:denied") return { status: "denied", result: outcome.reason };
+  const result = outcome.result;
+  return { status: result?.isError === true ? "failed" : "completed", result };
+}
+function cancelMcpCall(ctx, requestId, taskOwner) {
+  const call = ctx.pendingMcpCalls.get(requestId);
+  if (!call || call.taskOwner !== taskOwner) return;
+  call.controller?.abort();
+  ctx.pendingPermissions.get(requestId)?.("cancelled");
+}
+async function handleMcpCall(ctx, msg, publishSkills) {
+  if (ctx.pendingMcpCalls.has(msg.requestId)) return;
+  const { tools } = ctx;
+  const receivedAt = performance.now();
+  const correlation = { requestId: msg.requestId, toolName: msg.toolName };
+  tools.diagnostic("request-received", correlation);
+  const controller = new AbortController();
+  const call = {
+    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
+    toolName: msg.toolName,
+    input: msg.input,
+    taskOwner: msg.taskOwner,
+    executorId: msg.executorId,
+    controller
+  };
+  ctx.pendingMcpCalls.set(msg.requestId, call);
+  if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
+  if (msg.cancelRequested) controller.abort();
+  const activity = (value2) => {
+    try {
+      ctx.window.webContents.send("mcp-activity", ctx.tabId, value2);
+    } catch (error) {
+      console.warn("[Bridge] MCP activity view unavailable", error);
+    }
+  };
+  activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "pending" });
+  let checkedMode;
+  let permission;
+  let waitedMs = 0;
+  try {
+    checkedMode = ctx.permissionMode();
+    const check = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
+    permission = await check;
+    if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
+  } catch (error) {
+    permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
+  }
+  if (call.rendererSettled || ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  tools.diagnostic(permission.allowed ? "permission-allowed" : "permission-denied", correlation);
+  if (!permission.allowed || controller.signal.aborted) {
+    ctx.denyMcp(msg.requestId, permission.allowed ? "Permission request cancelled" : permission.reason);
+    return;
+  }
+  const start = Date.now();
+  const toolStartedAt = performance.now();
+  tools.diagnostic("execution-started", correlation);
+  let result;
+  try {
+    if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
+    const execute = await tools.executor();
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    if (controller.signal.aborted) {
+      ctx.denyMcp(msg.requestId, "Permission request cancelled");
+      return;
+    }
+    if (ctx.permissionMode() !== checkedMode) {
+      ctx.denyMcp(msg.requestId, "Workspace permission mode changed before execution");
+      return;
+    }
+    result = await execute(msg.toolName, msg.input, {
+      tabId: ctx.tabId,
+      todos: ctx.todos,
+      checkTaskChanges: (msg.taskCompletionHook || msg.taskCreationHook) && msg.toolName === "TodoWrite" ? (ids, createdIds) => {
+        const done = msg.taskCompletionHook ? ids : [];
+        const created = msg.taskCreationHook ? createdIds : [];
+        return done.length || created.length ? checkTaskChanges(ctx, call, msg.requestId, done, created) : Promise.resolve(void 0);
+      } : void 0,
+      availableTools: ctx.availableTools,
+      cwd: ctx.workingDirectory?.(),
+      signal: controller.signal,
+      resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
+      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : void 0,
+      shellOwner: ctx.commandOwner?.(),
+      serverSkillCatalog: msg.serverSkillCatalog === true,
+      onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
+      onOutput: (chunk) => {
+        if (ctx.pendingMcpCalls.get(msg.requestId) === call) (call.output ??= tools.outputTail()).push(chunk);
+      }
+    });
+  } catch (err) {
+    result = { isError: true, content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }] };
+  }
+  const toolEndedAt = performance.now();
+  tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start });
+  if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  try {
+    const delivery = ctx.deliverResult({
+      type: "mcp:response",
+      requestId: msg.requestId,
+      result: withUserWait(result, waitedMs),
+      taskOwner: msg.taskOwner,
+      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs)
+    });
+    result = void 0;
+    const delivered = await delivery;
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered), durationMs: Date.now() - start });
+  } catch (error) {
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    ctx.reportDeliveryFailure();
+    activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "failed", result: `Delivery failed: ${String(error)}` });
+  } finally {
+    if (ctx.pendingMcpCalls.get(msg.requestId) === call) ctx.pendingMcpCalls.delete(msg.requestId);
+  }
+}
+
+// ../packages/client/host/mcp-task-executor.ts
+var McpTaskExecutor = class {
+  constructor(journal) {
+    this.journal = journal;
+  }
+  journal;
+  delivering = /* @__PURE__ */ new Map();
+  id() {
+    return this.journal.id();
+  }
+  cancel(owner2, id) {
+    this.journal.cancel(owner2, id);
+  }
+  attachCancellation(owner2, id, cancel) {
+    this.journal.attachCancellation(owner2, id, cancel);
+  }
+  deliver(outcome, transport) {
+    const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
+    if (!transport.current() || this.delivering.has(key2)) return;
+    const pending5 = transport.deliver(outcome).catch((error) => {
+      console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
+    }).finally(() => {
+      if (this.delivering.get(key2) === pending5) this.delivering.delete(key2);
+    });
+    this.delivering.set(key2, pending5);
+  }
+  async reconcile(transport) {
+    if (!transport.owner) return;
+    const executorId = await this.id();
+    for (const entry of await this.journal.pending(transport.owner)) {
+      if (!transport.current()) return;
+      if (entry.state === "completed") this.deliver(entry.outcome, transport);
+      else transport.send({
+        type: "mcp:receipt",
+        sessionId: transport.sessionId,
+        taskOwner: entry.owner,
+        requestId: entry.requestId,
+        executorId,
+        state: "acknowledged"
+      });
+    }
+  }
+  async offer(msg, transport) {
+    if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
+    const claim = await this.journal.claim(msg.taskOwner, msg.requestId);
+    this.announce(msg, claim, transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+    if (claim.state !== "new") return;
+    try {
+      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
+    } catch (error) {
+      this.journal.abandon(msg.taskOwner, msg.requestId);
+      throw error;
+    }
+  }
+  async status(msg, transport) {
+    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
+    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+  }
+  announce(msg, claim, transport) {
+    if (claim.state === "completed") {
+      this.deliver(claim.outcome, transport);
+      return;
+    }
+    if (transport.current()) {
+      try {
+        transport.send({
+          type: "mcp:receipt",
+          sessionId: transport.sessionId,
+          taskOwner: msg.taskOwner,
+          requestId: msg.requestId,
+          executorId: msg.executorId,
+          state: claim.state === "indeterminate" ? "indeterminate" : claim.state === "acknowledged" ? "acknowledged" : "running"
+        });
+      } catch (error) {
+        console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
+      }
+    }
+  }
+  complete(outcome) {
+    if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
+    return this.journal.complete(outcome.taskOwner, outcome);
+  }
+  async acknowledge(msg, owner2) {
+    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
+      await this.journal.acknowledge(msg.taskOwner, msg.requestId);
+      return true;
+    }
+    return false;
+  }
+  async release(msg, owner2) {
+    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
   }
 };
 
-// src/main/ws/session-socket.ts
-var relays = new ElicitationRelays();
-var sessionSocket = nodeSocketFactory(wrapper_default);
-function relayQuestions2(socket, tabId) {
-  relayQuestions(relays, wrapper_default, socket, tabId);
+// ../packages/client/host/mcp-frames.ts
+function receiveMcpFrame(tab, msg) {
+  const port = tab.port;
+  const requestId = msg.requestId;
+  switch (msg.type) {
+    case "commands:request":
+      port.send({
+        type: "commands:report",
+        report: {
+          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
+          shells: port.shells.snapshot(tab.owner)
+        }
+      });
+      return true;
+    case "commands:stop-shell":
+      if (msg.owner === tab.owner) port.shells.stop(tab.owner, msg.id);
+      return true;
+    case "mcp:todo-result":
+      tab.calls.get(requestId)?.finishTaskHook?.(msg.allowed, msg.reason);
+      return true;
+    case "mcp:permission-result":
+      tab.calls.get(requestId)?.finishPermissionHook?.(msg.ask, msg.reason);
+      return true;
+    case "mcp:cancel": {
+      const owner2 = msg.taskOwner;
+      if (owner2 === tab.owner && owner2) port.existingExecutor()?.cancel(owner2, requestId);
+      tab.cancel(requestId, owner2);
+      return true;
+    }
+    case "mcp:call":
+    case "mcp:task-status":
+      if (!msg.executorId) return tab.seen(requestId);
+      durable(tab, msg);
+      return true;
+    case "mcp:receipt-ack":
+      if (msg.sessionId === tab.sessionId)
+        void tab.executor.release(msg, tab.owner).catch((error) => port.warn("[Bridge] MCP receipt cleanup failed; announcement will retry", error));
+      return true;
+    case "mcp:result-ack":
+      acknowledged(tab, msg);
+      return true;
+  }
+  return false;
 }
-function relayToTab(tabId, question, signal) {
-  return relays.relay(tabId, question, signal);
+function durable(tab, msg) {
+  const sessionId = tab.sessionId;
+  if (!sessionId) return;
+  const port = tab.port;
+  const transport = {
+    ...tab.bound(sessionId),
+    send: (frame) => port.send(frame),
+    deliver: (outcome) => port.results.deliver(sessionId, outcome)
+  };
+  void (msg.type === "mcp:task-status" ? tab.executor.status(msg, transport) : tab.executor.offer(msg, { ...transport, execute: (offer) => port.run(offer) })).catch((error) => {
+    port.warn("[Bridge] Durable MCP offer/outcome will be retried", error);
+    port.deliveryFailed();
+  });
+}
+function acknowledged(tab, msg) {
+  const port = tab.port;
+  if (msg.sessionId === tab.sessionId && tab.calls.has(msg.requestId)) tab.recent.set(msg.requestId, Date.now() + 12e4);
+  if (!msg.executorId || msg.sessionId !== tab.sessionId) return port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
+  const socket = port.socket();
+  const owner2 = tab.owner;
+  void tab.executor.acknowledge(msg, owner2).then((accepted) => {
+    if (!accepted) return;
+    port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
+    if (msg.accepted && msg.taskOwner === owner2 && port.socket() === socket && tab.sessionId === msg.sessionId)
+      port.send({
+        type: "mcp:receipt",
+        sessionId: msg.sessionId,
+        requestId: msg.requestId,
+        taskOwner: msg.taskOwner,
+        executorId: msg.executorId,
+        state: "acknowledged"
+      });
+  }).catch((error) => port.warn("[Bridge] MCP receipt acknowledgement will be retried", error));
 }
 
-// ../packages/client/session/model-label.ts
-function historyModel(entries2, engine, position2) {
-  if (!entries2) return void 0;
-  let newest = -Infinity;
-  let result;
-  for (let i = entries2.length - 1; i >= 0; i--) {
-    const entry = entries2[i];
-    if (!entry) continue;
-    const switched = entry.type === "system" && entry.subtype === "engine_switch";
-    if (!switched && entry.type !== "assistant") continue;
-    const rank = position2?.(entry);
-    if (rank !== void 0 && rank <= newest) continue;
-    const foreign = entry.engine && entry.engine !== engine;
-    const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid) continue;
-    result = !foreign && valid ? model : void 0;
-    if (rank === void 0) break;
-    newest = rank;
+// ../packages/client/host/mcp-calls.ts
+var RECENT_CALL_MS = 12e4;
+var RECENT_CALL_LIMIT = 4096;
+var TabMcpCalls = class {
+  constructor(port) {
+    this.port = port;
   }
-  return result;
-}
+  port;
+  /** requestId → the call while it runs or awaits delivery. */
+  calls = /* @__PURE__ */ new Map();
+  /** requestId → the permission question it waits on. */
+  permissions = /* @__PURE__ */ new Map();
+  /** requestId → until when a repeated offer of it is ignored. */
+  recent = /* @__PURE__ */ new Map();
+  /** The server session the calls belong to. */
+  sessionId = null;
+  /** The task owner of this tab's session (durable calls outlive a socket). */
+  owner;
+  announcement;
+  get executor() {
+    return this.port.executor();
+  }
+  /** The `mcp:*` and `commands:request`/`commands:stop-shell` frames. True when
+   *  the frame was consumed; a new `mcp:call` goes on to the host's handler. */
+  receive(frame) {
+    return receiveMcpFrame(this, frame);
+  }
+  /** Whether the transport of a step started now is still the one it started on. */
+  bound(sessionId) {
+    const owner2 = this.owner;
+    const socket = this.port.socket();
+    return {
+      owner: owner2,
+      sessionId,
+      current: () => this.port.socket() === socket && this.sessionId === sessionId && this.owner === owner2 && this.port.authenticated()
+    };
+  }
+  /** A call id seen now; true when it was already running or delivered recently. */
+  seen(requestId) {
+    const now = Date.now();
+    for (const [id, expires] of this.recent) if (now >= expires) this.recent.delete(id);
+    if (this.calls.has(requestId) || this.recent.has(requestId)) return true;
+    this.recent.set(requestId, now + RECENT_CALL_MS);
+    if (this.recent.size > RECENT_CALL_LIMIT) this.recent.delete(this.recent.keys().next().value);
+    return false;
+  }
+  /** Tell the server this tab's executor is ready and reconcile its journal. */
+  announce() {
+    if (this.port.hibernating() || this.announcement || !this.port.authenticated() || !this.sessionId || !this.owner) return;
+    const step = this.bound(this.sessionId);
+    const sessionId = step.sessionId;
+    const socket = this.port.socket();
+    this.announcement = Promise.resolve().then(() => this.executor.id()).then(async (executorId) => {
+      if (this.port.socket() !== socket || this.sessionId !== sessionId || !this.port.authenticated()) return;
+      this.port.send({ type: "mcp:executor-ready", executorId });
+      await this.executor.reconcile({
+        ...step,
+        send: (frame) => this.port.send(frame),
+        deliver: (outcome) => this.port.results.deliver(sessionId, outcome)
+      });
+    }).catch((error) => {
+      this.port.warn("[Bridge] MCP executor journal unavailable; heartbeat will retry", error);
+      this.port.deliveryFailed();
+    }).finally(() => {
+      this.announcement = void 0;
+    });
+  }
+  /** Legacy clients can settle an outstanding question. Once approved, only
+   *  the executor may report what actually happened, including during ack wait. */
+  claimRendererReply(requestId) {
+    const call = this.calls.get(requestId);
+    const resolve2 = this.permissions.get(requestId);
+    if (!call || call.rendererSettled || call.executorId || call.taskOwner || call.preparation) return false;
+    if (call.controller && (!resolve2 || call.controller.signal.aborted)) return false;
+    call.rendererSettled = true;
+    resolve2?.("cancelled");
+    return this.calls.get(requestId) === call;
+  }
+  /** Deliver an outcome and end its call; a failed delivery is reported. */
+  async deliver(outcome) {
+    const call = this.calls.get(outcome.requestId);
+    if (!call) return;
+    try {
+      outcome = await this.queue(outcome);
+      if (this.calls.get(outcome.requestId) === call) this.port.activity(outcome.requestId, call, outcome);
+    } catch (error) {
+      if (this.calls.get(outcome.requestId) !== call) return;
+      this.port.deliveryFailed();
+      this.port.activity(outcome.requestId, call, { status: "failed", result: `Delivery failed: ${String(error)}` });
+    } finally {
+      if (this.calls.get(outcome.requestId) === call) this.calls.delete(outcome.requestId);
+    }
+  }
+  /** Hand an outcome to its transport: the socket (a resume's read), the
+   *  executor's journal, or the results outbox of the current session. */
+  async queue(outcome) {
+    const call = this.calls.get(outcome.requestId);
+    if (call?.preparation && call.toolName === "Read" && !call.executorId) {
+      if (!this.port.sendNow(outcome)) throw new Error("Workspace disconnected during resume");
+      return outcome;
+    }
+    outcome = { ...outcome, taskOwner: call?.taskOwner, executorId: call?.executorId };
+    if (outcome.executorId) outcome = await this.executor.complete(outcome);
+    if (outcome.executorId && (!this.sessionId || outcome.taskOwner !== this.owner)) return outcome;
+    if (!this.sessionId) throw new Error("MCP server session ended");
+    return this.port.results.deliver(this.sessionId, outcome);
+  }
+  /** A server session that ended cannot acknowledge its pending calls. */
+  abandon(requestId) {
+    const call = this.calls.get(requestId);
+    if (!call) return;
+    call.controller?.abort();
+    this.permissions.get(requestId)?.("cancelled");
+    if (call.executorId) return;
+    this.calls.delete(requestId);
+    this.port.activity(requestId, call, { status: "denied", result: "MCP call cancelled: session ended" });
+  }
+  /** Cancel a call the server withdrew (only its own owner's). */
+  cancel(requestId, taskOwner) {
+    const call = this.calls.get(requestId);
+    if (!call || call.taskOwner !== taskOwner) return;
+    call.controller?.abort();
+    this.permissions.get(requestId)?.("cancelled");
+  }
+  /** End every open question of the running calls (a permission change, a disconnect). */
+  withdrawAsks(reason, decision) {
+    for (const call of this.calls.values()) {
+      call.finishPermissionHook?.(false, reason);
+      call.finishTaskHook?.(false, reason);
+    }
+    for (const resolve2 of [...this.permissions.values()]) resolve2(decision);
+  }
+  /** The session is confirmed: calls of a replaced session end, results flow to this one. */
+  confirmed(sessionId) {
+    if (this.sessionId && this.sessionId !== sessionId) {
+      for (const [id, call] of this.calls) if (!call.taskOwner || call.taskOwner !== this.owner) this.abandon(id);
+      this.port.nextSession();
+      this.recent.clear();
+    }
+    this.sessionId = sessionId;
+    this.port.results.attach(sessionId, this.owner);
+    this.port.announce();
+  }
+  /** The session is not confirmed any more. Both an explicit disconnect and a
+   *  transport loss cancel unanswered asks; a reattach may deliver the denial,
+   *  but cannot reopen the old approval. */
+  lost() {
+    this.port.results.detach();
+    this.withdrawAsks("Permission request disconnected", "disconnected");
+  }
+  /** The socket went away (`terminal`: the session ended for good). */
+  detached(terminal) {
+    this.port.results.detach();
+    if (!terminal) return;
+    this.port.results.dispose();
+    this.sessionId = null;
+    this.recent.clear();
+    for (const id of this.calls.keys()) this.abandon(id);
+  }
+};
 
-// ../packages/client/session/tab-engine.ts
-var TabEngine = class {
-  constructor(host2, config) {
-    this.host = host2;
-    this.engine = config.engine;
-    this.pendingModel = config.model ?? null;
+// ../packages/client/host/reconnect-resync.ts
+var RECONNECT_RELOAD_GRACE_MS = 3e4;
+var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
+var ReconnectResync = class {
+  constructor(now = Date.now) {
+    this.now = now;
   }
-  host;
-  engine;
-  pendingModel = null;
-  chosenModel = null;
-  lastModel = null;
-  lastEffort = null;
-  unsentEffort;
-  unsentPick = null;
-  switchUndo = null;
-  heldModelLists = /* @__PURE__ */ new Map();
-  changeEffort(effort) {
-    if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false;
-    const sent = this.host.authenticated() && this.host.port.send({ type: "session:change-effort", effort });
-    this.unsentEffort = sent ? void 0 : effort;
+  now;
+  /** True once the socket has opened: a later open is a reconnect. */
+  openedBefore = false;
+  lastOpenAt = 0;
+  lastResyncAt = 0;
+  /** The socket opened. True when the webview should resync now. */
+  opened() {
+    const now = this.now();
+    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
+    this.lastOpenAt = now;
+    const isReconnect = this.openedBefore;
+    this.openedBefore = true;
+    if (!isReconnect || sinceLastOpen <= RECONNECT_RELOAD_GRACE_MS || now - this.lastResyncAt <= RECONNECT_RELOAD_DEBOUNCE_MS)
+      return false;
+    this.lastResyncAt = now;
     return true;
   }
-  changeModel(model, picked, shownTurn) {
-    const engine = picked ?? this.getEngine();
-    const switching = engine !== this.getEngine();
-    const basePrompt = this.host.basePrompt();
-    const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
-    if (!sent) {
-      this.unsentPick = { model, picked, shownTurn };
-      return;
-    }
-    this.unsentPick = null;
-    if (switching) {
-      this.unsentEffort = void 0;
-      this.switchUndo ??= { engine: this.host.config.engine, chosenModel: this.chosenModel };
-      this.host.config = { ...this.host.config, engine };
-    }
-    this.chosenModel = model;
+};
+
+// ../packages/client/host/refusal-restores.ts
+var MAX_REFUSAL_RESTORES = 64;
+var RefusalRestores = class {
+  items = /* @__PURE__ */ new Map();
+  note(id, checked) {
+    if (!id || this.items.has(id)) return;
+    this.items.set(id, checked);
+    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
   }
-  updateBasePrompt() {
-    const basePrompt = this.host.basePrompt();
-    if (basePrompt === void 0 || !this.host.socketOpen()) return;
-    this.host.port.send({ type: "session:update-base-prompt", basePrompt });
-  }
-  settleEngineSwitch(ok) {
-    const undo = this.switchUndo;
-    this.switchUndo = null;
-    if (ok || !undo) return;
-    this.host.config = { ...this.host.config, engine: undo.engine };
-    this.chosenModel = undo.chosenModel;
-  }
-  getEngine() {
-    return this.engine ?? this.host.legacyEngine;
-  }
-  hasConsole() {
-    const id = this.getEngine();
-    return (this.host.engines().find((info) => info.id === id)?.hasConsole ?? this.host.knownEngines.find((info) => info.id === id)?.hasConsole) === true;
-  }
-  engineModes() {
-    const id = this.getEngine();
-    return this.host.engines().find((info) => info.id === id)?.modes ?? this.host.knownEngines.find((info) => info.id === id)?.modes ?? "session";
-  }
-  requestCodexModels() {
-    this.host.port.send({ type: "codex:models" });
-  }
-  requestEngineModels(engine, preferences = false, hold = false) {
-    const sent = this.host.port.send({
-      type: "engine:models",
-      engine,
-      ...preferences ? { preferences: true } : {}
+  claim(ids) {
+    const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
+    return wanted.map((id) => {
+      const { draft: draft2, unrestored } = this.items.get(id);
+      this.items.delete(id);
+      return { id, draft: draft2, unrestored };
     });
-    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
-    return sent;
   }
-  setDefaultEngine(engine) {
-    this.host.port.send({ type: "agent:set-default-engine", engine });
-  }
-  noteSessionEngine(engine, model) {
-    const requested = this.host.config.engine;
-    const sameEngine = !engine || !requested || engine === requested;
-    if (engine && engine !== this.engine) {
-      if (this.engine) {
-        this.unsentEffort = void 0;
-        this.host.config = { ...this.host.config, effort: void 0 };
-      }
-      this.lastModel = this.lastEffort = null;
-      this.host.permissions.claudePermissions = void 0;
-      this.host.permissions.codexCollaboration = void 0;
-      this.host.permissions.appliedPermissionChoice = void 0;
+};
+
+// ../packages/client/session/session-activity.ts
+var SessionActivity = class {
+  sessionId;
+  working;
+  ready;
+  read(frame) {
+    const hookDriven = frame.hookDriven === true;
+    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
+    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
+    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
+    if (this.sessionId !== frame.sessionId || hibernation) {
+      this.sessionId = frame.sessionId;
+      this.working = this.ready = void 0;
     }
-    if (engine) {
-      this.engine = engine;
-      if (!this.switchUndo && engine !== requested) {
-        if (!sameEngine) this.chosenModel = null;
-        this.host.config = { ...this.host.config, engine };
-      }
+    if (hookDriven && !hibernation && working !== void 0) {
+      this.working = working;
+      this.ready = ready;
     }
-    const lists = [...this.heldModelLists];
-    this.heldModelLists.clear();
-    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences);
-    if (sameEngine && !this.host.conversationId() && model === this.pendingModel) this.chosenModel ??= model;
-    this.pendingModel = null;
-    const pick = this.unsentPick;
-    this.unsentPick = null;
-    if (!pick) return;
-    const otherEngine = !!pick.picked && pick.picked !== this.getEngine();
-    if (otherEngine || sameEngine && model !== pick.model) this.changeModel(pick.model, pick.picked, pick.shownTurn);
-  }
-  getLastModel() {
-    return this.lastModel ?? historyModel(this.host.entries(), this.getEngine(), cachePosition) ?? null;
-  }
-  noteSessionInfo(effort, model, frame) {
-    if (effort) this.lastEffort = effort;
-    if (this.unsentEffort && (frame.type === "session:created" || frame.type === "session:started")) {
-      if (this.unsentEffort === effort) this.unsentEffort = void 0;
-      else this.changeEffort(this.unsentEffort);
-    }
-    if (model) this.lastModel = model;
-    this.host.infoChanged(effort, model);
-  }
-  startFields() {
-    const effort = this.unsentEffort || this.lastEffort || this.host.config.effort;
-    if (this.host.conversationId() && !this.host.pendingNewConversation())
-      return { ...this.engine ? { engine: this.engine } : {}, ...effort ? { effort } : {} };
-    const pick = this.unsentPick;
-    const engine = pick?.picked ?? this.host.config.engine ?? this.engine;
-    if (pick) {
-      this.chosenModel = pick.model;
-      this.host.config = { ...this.host.config, engine };
-      this.unsentPick = null;
-    }
-    const model = this.chosenModel ?? this.pendingModel;
+    const partial = hookDriven && !hibernation && working === void 0;
+    const isWorking = partial ? this.working : working;
+    const promptReady = partial ? ready ?? this.ready : ready;
     return {
-      ...engine ? { engine } : {},
-      ...model ? { model } : {},
-      ...effort && engine === this.engine ? { effort } : {}
+      hookDriven,
+      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
+      ...isWorking !== void 0 ? { isWorking } : {},
+      ...promptReady !== void 0 ? { promptReady } : {},
+      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
+      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
+      ...hibernation ? { hibernation } : {}
     };
   }
 };
 
-// src/main/ws/connection-manager.ts
+// ../packages/client/host/info-frames.ts
+function infoFrame(msg, ctx) {
+  const rules = ctx.rules;
+  switch (msg.type) {
+    // Engine-level replies (not bound to the transcript): the user's main
+    // agent, the GPT model list and the ChatGPT sign-in gate of a codex chat.
+    case "agent:preferences": {
+      const { type: _type, ...data } = msg;
+      if (rules.isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
+      if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => rules.isAgentEngine(info?.id)));
+      ctx.window.webContents.send("agent-preferences", ctx.tabId, data);
+      break;
+    }
+    case "codex:models": {
+      const { type: _type, ...data } = msg;
+      ctx.window.webContents.send("codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
+      break;
+    }
+    case "engine:models": {
+      const { type: _type, ...data } = msg;
+      ctx.window.webContents.send("engine-models", ctx.tabId, {
+        ...data,
+        engine: rules.isAgentEngine(data.engine) ? data.engine : null,
+        models: Array.isArray(data.models) ? data.models : []
+      });
+      break;
+    }
+    case "codex:auth": {
+      const { type: _type, sessionId: _sessionId, ...data } = msg;
+      ctx.window.webContents.send("codex-auth", ctx.tabId, data);
+      break;
+    }
+    case "mcp:call":
+      ctx.handleMcpCall(msg);
+      break;
+    case "hook:execute":
+      ctx.handleHookExecute(msg);
+      break;
+    case "elicitation:request": {
+      const requestId = msg.requestId;
+      const toolName = msg.toolName;
+      const message = msg.message;
+      ctx.window.webContents.send("elicitation-request", ctx.tabId, {
+        requestId,
+        toolName,
+        message,
+        requestedSchema: msg.requestedSchema,
+        ...msg.permission ? { permission: msg.permission } : {}
+      });
+      ctx.notifyElicitationRequest({ requestId, toolName, message });
+      break;
+    }
+    case "elicitation:resolved": {
+      const requestId = msg.requestId;
+      if (typeof requestId === "string") ctx.settleElicitation(requestId);
+      break;
+    }
+    case "session:agent-spawned":
+      ctx.window.webContents.send("agent-spawned", ctx.tabId, {
+        parentSessionId: msg.parentSessionId,
+        childSessionId: msg.childSessionId,
+        agentName: msg.agentName,
+        description: msg.description
+      });
+      break;
+    case "session:usage": {
+      const usage = msg.usage;
+      if (usage && typeof usage === "object") {
+        ctx.noteUsage(usage);
+        ctx.window.webContents.send("session:usage", ctx.tabId, usage);
+      }
+      break;
+    }
+    case "session:title": {
+      const title = msg.title;
+      if (title) {
+        ctx.window.webContents.send("session:title", ctx.tabId, title);
+        ctx.notifySessionTitle(title);
+      }
+      break;
+    }
+    case "session:conversation-id": {
+      const conversationId = msg.conversationId;
+      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
+        ctx.notifyConversationId(conversationId, typeof msg.continues === "string" ? msg.continues : void 0);
+      }
+      break;
+    }
+    case "session:tree-update":
+      ctx.notifyTreeUpdate(msg.tree);
+      break;
+    case "session:submission":
+      ctx.window.webContents.send("session:submission", ctx.tabId, msg);
+      break;
+    case "session:activity": {
+      const activity = (ctx.activity ??= new SessionActivity()).read(msg);
+      ctx.window.webContents.send("session:activity", ctx.tabId, activity);
+      if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
+      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
+      ctx.notifyActivity(msg.isWorking, activity.hookDriven);
+      break;
+    }
+    case "session:claude-permissions": {
+      if (typeof msg.sessionId !== "string" || !Array.isArray(msg.available)) break;
+      const { available: available2, selected, requested, reason } = msg;
+      ctx.noteClaudePermissions?.({
+        available: available2.filter((mode) => typeof mode === "string"),
+        selected: typeof selected === "string" ? selected : void 0,
+        requested: typeof requested === "string" ? requested : void 0,
+        reason: typeof reason === "string" ? reason : void 0
+      }, msg.sessionId);
+      ctx.notifySessionInfo();
+      break;
+    }
+    case "session:delete-result": {
+      if (typeof msg.conversationId !== "string") break;
+      ctx.settleDeletion?.(msg.conversationId, msg.ok === true, typeof msg.error === "string" ? msg.error : void 0);
+      break;
+    }
+    case "session:codex-collaboration":
+      if (typeof msg.sessionId !== "string" || !msg.sessionId || !rules.isCollaborationState(msg.codexCollaboration)) break;
+      ctx.noteCollaboration?.(msg.codexCollaboration);
+      ctx.notifySessionInfo();
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+// ../packages/client/host/session-frames.ts
+function sessionFrame(msg, ctx) {
+  const rules = ctx.rules;
+  switch (msg.type) {
+    case "session:created": {
+      ctx.resetReconnectAttempt();
+      ctx.noteSessionCreated();
+      ctx.window.webContents.send("jsonl-status", ctx.tabId, { status: "searching" });
+      ctx.noteIdentityConfirmed();
+      const inputBytes = msg.inputBytes;
+      ctx.setState({
+        status: "authenticated",
+        sessionId: msg.sessionId,
+        ...Number.isSafeInteger(inputBytes) && inputBytes > 0 ? { inputBytes } : {}
+      });
+      const settingsDir = msg.settingsDir;
+      if (settingsDir) ctx.setSettingsDir(settingsDir);
+      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
+      if (msg.effort || msg.model || engine || engineNotice) {
+        ctx.window.webContents.send("session-restarted", ctx.tabId, {
+          sessionId: msg.sessionId,
+          effort: msg.effort,
+          model: msg.model,
+          ...engine ? { engine } : {},
+          ...engineNotice ? { engineNotice } : {}
+        });
+      }
+      ctx.noteSessionEngine?.(engine, msg.model);
+      ctx.noteClaudePermissions?.(void 0);
+      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      ctx.notifyAuthenticated();
+      break;
+    }
+    // The CLI of a chat shown before it ran (session:created + cliPending)
+    // started: its settings, engine and owner arrive now. The transcript the
+    // chat already shows goes on; nothing is searched again.
+    case "session:started": {
+      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
+      if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
+      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        ...engine ? { engine } : {}
+      });
+      ctx.noteSessionEngine?.(engine, msg.model);
+      ctx.noteClaudePermissions?.(void 0);
+      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      break;
+    }
+    case "session:output": {
+      const mark = ctx.markConsoleFrame?.(msg.total);
+      if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
+      else ctx.window.webContents.send("pty-output", ctx.tabId, msg.data, mark);
+      break;
+    }
+    case "session:exit":
+      ctx.window.webContents.send("pty-exit", ctx.tabId, msg.code);
+      ctx.setState({ status: "disconnected" });
+      ctx.noteSessionExit();
+      if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
+      break;
+    case "session:error":
+      if (msg.configurationRejected) {
+        ctx.rejectConfiguration(msg.error);
+        break;
+      }
+      if (msg.fatal === false)
+        ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
+      else {
+        if (msg.retry === false) ctx.holdRefusal(msg.error);
+        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
+      }
+      break;
+    case "session:model-changed":
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        // PTY не перезапускался — консоль чистить нечего. Признак несёт
+        // сервер; его отсутствие (сервер старого образца) читается как
+        // настоящий перезапуск, то есть прежнее поведение (INC-2026-0053).
+        inPlace: msg.inPlace === true
+      });
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      break;
+    case "session:restarted": {
+      ctx.resetReconnectAttempt();
+      ctx.clearJsonlCache();
+      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
+      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        ...engine ? { engine } : {},
+        ...rules.switchTimingFields(msg.engineSwitch),
+        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
+      });
+      if (engine) ctx.noteSessionEngine?.(engine, msg.model);
+      ctx.noteClaudePermissions?.(void 0);
+      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
+      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true);
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      break;
+    }
+    case "session:engine-switch-failed":
+      ctx.settleEngineSwitch?.(false);
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+        inPlace: true,
+        engineNotice: `Could not switch the agent: ${msg.error}`
+      });
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+// ../packages/client/host/transcript-frames.ts
+var JSONL_CACHE_MAX = 2e4;
+var JSONL_CACHE_SLACK = 1e3;
+function trimJsonlCache(cached3) {
+  const over = cached3.length - JSONL_CACHE_MAX;
+  if (over < JSONL_CACHE_SLACK) return;
+  const order = cacheReorderIfNeeded(cached3);
+  if (!order) {
+    cached3.splice(0, over);
+    return;
+  }
+  const drop = new Uint8Array(cached3.length);
+  for (let i = 0; i < over; i++) drop[order[i]] = 1;
+  let kept2 = 0;
+  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept2++] = cached3[i];
+  cached3.length = kept2;
+}
+function transcriptFrame(msg, ctx) {
+  switch (msg.type) {
+    case "streaming:entry": {
+      const entry = msg.entry;
+      if (entry) {
+        const muted = !!ctx.isRendererMuted?.();
+        ctx.streams?.set(entry, muted);
+        if (!muted) ctx.window.webContents.send("streaming-entry", ctx.tabId, entry);
+      }
+      break;
+    }
+    case "streaming:delta": {
+      const d = msg;
+      const muted = !!ctx.isRendererMuted?.();
+      ctx.streams?.append(d, muted);
+      if (muted) break;
+      ctx.window.webContents.send("streaming-delta", ctx.tabId, {
+        msgId: d.msgId,
+        blockIdx: d.blockIdx,
+        appendText: d.appendText,
+        kind: d.kind
+      });
+      break;
+    }
+    case "streaming:status": {
+      ctx.window.webContents.send("streaming-status", ctx.tabId, {
+        code: msg.code,
+        retryAfterMs: msg.retryAfterMs
+      });
+      break;
+    }
+    case "jsonl:entries": {
+      const entries2 = msg.entries;
+      ctx.pushJsonlCache(entries2, msg.replay === true);
+      ctx.streams?.reconcile(entries2);
+      trimJsonlCache(ctx.getCachedJsonl());
+      ctx.batcher.queueMain(entries2);
+      break;
+    }
+    case "jsonl:status": {
+      const history = historyStatus(msg);
+      const replayComplete = history.replayComplete;
+      const statusData = {
+        status: msg.status,
+        filePath: msg.filePath,
+        error: msg.error,
+        compacted: msg.compacted,
+        replayComplete,
+        // Live byte-progress of the historical replay → the renderer's "loading
+        // history … N%". Transient like `compacted`: NOT cached below, or a
+        // renderer reload would replay a frozen bar at whatever % it last saw.
+        replayProgress: msg.replayProgress
+      };
+      if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead);
+      if (statusData.replayComplete) ctx.noteReplayCompleteForIdle();
+      if (statusData.compacted) {
+        ctx.clearJsonlCache();
+        ctx.batcher.clear();
+        ctx.resetTranscriptMirror();
+        ctx.setSegmentIndex(null);
+      }
+      const segmentIndex = history.segmentIndex;
+      if (segmentIndex) {
+        ctx.setSegmentIndex(segmentIndex);
+        ctx.window.webContents.send("jsonl:boundaries-result", ctx.tabId, segmentIndex);
+      }
+      if (statusData.replayComplete || statusData.compacted) {
+        ctx.batcher.flushMain();
+        ctx.batcher.flushSubagent();
+      }
+      const { compacted: _oneShot, replayProgress: _transient, ...cacheableStatus } = statusData;
+      if (statusData.status !== "watching" || replayComplete !== void 0) {
+        ctx.setCachedJsonlStatus(cacheableStatus);
+      }
+      ctx.window.webContents.send("jsonl-status", ctx.tabId, statusData);
+      break;
+    }
+    case "jsonl:segment-response": {
+      const answer = historyPage(msg);
+      if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
+      else ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, answer.page);
+      break;
+    }
+    case "jsonl:subagent-entries": {
+      const agentName = msg.agentName;
+      const agentId = msg.agentId;
+      const subEntries = msg.entries;
+      const revision3 = subEntries[0]?._agentRev;
+      if (typeof revision3 === "string") {
+        for (let i = 1; i < subEntries.length; i++) subEntries[i]._agentRev = revision3;
+      }
+      const cacheKey = agentId || agentName;
+      ctx.pushSubagentCache(cacheKey, agentName, agentId, subEntries);
+      ctx.batcher.queueSubagent(cacheKey, agentName, agentId, subEntries);
+      break;
+    }
+    case "jsonl:download-response":
+      ctx.resolveDownload(msg);
+      break;
+    // Chunked transfer for a big transcript. One 36MB frame meant one huge
+    // stringify on the server and one huge parse here, with nothing to report
+    // in between — the UI could only spin. Chunks make the progress real.
+    case "jsonl:download-begin":
+      ctx.beginDownload(msg);
+      break;
+    case "jsonl:download-chunk":
+      ctx.appendDownloadChunk(msg);
+      break;
+    case "jsonl:download-end":
+      ctx.endDownload(msg);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+// ../packages/client/host/server-frames.ts
+function handleServerMessage(msg, ctx) {
+  void (transcriptFrame(msg, ctx) || sessionFrame(msg, ctx) || infoFrame(msg, ctx));
+}
+
+// ../packages/client/host/session-close.ts
+var closing = /* @__PURE__ */ new Set();
+function closeSessionEndTransports() {
+  for (const close of [...closing]) close();
+}
+function waitForSessionClosed(sock, runHook2, onMessage = () => {
+}, onClosed = () => {
+}, handoffSession) {
+  let closed = false;
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    closing.delete(finish);
+    onClosed();
+    if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
+  };
+  const send = (reply) => {
+    if (sock.readyState === SOCKET_OPEN) sock.send(JSON.stringify(reply));
+  };
+  sock.removeAllListeners();
+  sock.on("error", finish);
+  sock.on("close", finish);
+  sock.on("message", (raw) => {
+    if (closed) return;
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (msg.type === "hook:execute") void runHook2(msg, send).catch(() => {
+    });
+    else if (msg.type === "session:closed" || msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) finish();
+    else onMessage(msg);
+  });
+  closing.add(finish);
+}
+
+// ../packages/client/host/session-help-snapshots.ts
+var SessionHelpSnapshots = class {
+  constructor(card) {
+    this.card = card;
+  }
+  card;
+  cards = /* @__PURE__ */ new Map();
+  /** A read `/help` receipt without its card: resolve the card, then hand the
+   *  receipt with it to `redispatch`. True when the receipt waits for it. */
+  intercept(msg, info, read3, redispatch) {
+    const receipt = msg;
+    if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
+    if (receipt.state !== "read" || receipt.localResponseTitle) return false;
+    void this.resolve(receipt, info(receipt.localResponseEngine), read3).then(redispatch);
+    return true;
+  }
+  resolve(receipt, info, read3) {
+    const previous = this.cards.get(receipt.id);
+    if (previous) return previous;
+    const card = Promise.resolve().then(async () => {
+      let skills = [];
+      let error = "";
+      if (info.supportsUserCommands) {
+        try {
+          skills = await read3();
+        } catch {
+          error = "\n\nUser commands could not be read for this conversation. Try /help again.";
+        }
+      }
+      return {
+        ...receipt,
+        localResponseEngine: info.id,
+        localResponseTitle: `${info.name} \xB7 Session help`,
+        localResponse: this.card(info, skills) + error
+      };
+    });
+    this.cards.set(receipt.id, card);
+    return card;
+  }
+};
+
+// ../packages/client/host/session-idle-tracker.ts
+var DEBOUNCE_MS = 500;
+var OSC_CONFIRM_MS = 4e3;
+var RECENT_WORK_WINDOW_MS = 6e4;
+var SETTLE_MS = 4e3;
+var SETTLE_HARD_CAP_MS = 6e4;
+var POST_REPLAY_GRACE_MS = 1500;
+var SessionIdleTracker = class {
+  constructor(onIdle) {
+    this.onIdle = onIdle;
+  }
+  onIdle;
+  debounceTimer = null;
+  lastWorkingAt = 0;
+  wasWorking = false;
+  settleUntil = 0;
+  awaitingReplaySince = 0;
+  /** Сервер шлёт состояния жизненного цикла (`UserPromptSubmit`/`Stop`).
+   *  Влияет ТОЛЬКО на то, сколько ждать подтверждения эвристического простоя:
+   *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
+   *  нельзя — в поле это неверно. */
+  hookSeen = false;
+  /** Call on every socket (re)open — starts a window during which an idle
+   *  transition won't fire a toast (covers the attach-replay blip). */
+  armSettle() {
+    this.settleUntil = Date.now() + SETTLE_MS;
+    this.awaitingReplaySince = Date.now();
+  }
+  /** Реплей закрыт сервером — снять «ждём реплей» и дать грацию на хвост. */
+  noteReplayComplete() {
+    this.awaitingReplaySince = 0;
+    this.settleUntil = Math.max(this.settleUntil, Date.now() + POST_REPLAY_GRACE_MS);
+  }
+  settleActive() {
+    if (Date.now() < this.settleUntil) return true;
+    return this.awaitingReplaySince > 0 && Date.now() - this.awaitingReplaySince < SETTLE_HARD_CAP_MS;
+  }
+  /**
+   *  `hookDriven` — состояние пришло из хука жизненного цикла CLI, а не из
+   *  эвристики заголовка OSC.
+   *
+   *  BR-23: оба вида состояний шли сюда неразличимо, а трекер не знает границ
+   *  витка. Простой OSC-мигание «работает → простаивает» посреди оркестрации
+   *  Agent Teams снова разрешало тост, и до ЕДИНСТВЕННОГО `Stop` главного витка
+   *  успевало накопиться несколько «Session finished». Поэтому как только
+   *  сервер показал, что умеет хуки, виток закрывает ТОЛЬКО хук: эвристический
+   *  простой по-прежнему отслеживается, но тоста не даёт.
+   */
+  track(rawTitle, isWorking, hookDriven = false) {
+    if (hookDriven) this.hookSeen = true;
+    if (isWorking) {
+      this.lastWorkingAt = Date.now();
+      this.wasWorking = true;
+      if (this.debounceTimer) {
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+      }
+      return;
+    }
+    if (!this.wasWorking) return;
+    const wait3 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
+    if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      if (!this.wasWorking) return;
+      this.wasWorking = false;
+      if (this.settleActive()) return;
+      if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
+      this.onIdle(rawTitle ?? "");
+    }, wait3);
+  }
+  /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
+   *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
+  dispose() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    this.wasWorking = false;
+  }
+};
+
+// ../packages/client/host/session-start-fields.ts
+function hostStartFields(basePrompt, externalTools, host) {
+  const storage = transcriptStorage();
+  const cacheDir = storage.cacheDirectory();
+  const transcriptMirrorDir = cacheDir ? storage.join(cacheDir, "transcripts") : void 0;
+  return {
+    ...basePrompt ? { basePrompt } : {},
+    ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
+    ...externalTools.length > 0 ? { externalTools } : {},
+    ...host ? { host } : {}
+  };
+}
+
+// ../packages/client/host/question-undelivered.ts
+var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
+function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
+  try {
+    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
+  } catch {
+  }
+}
+
+// ../packages/client/host/tab-hooks.ts
+var TabHooks = class {
+  /** The registered engines as the server last described them (agent:preferences). */
+  engines = KNOWN_ENGINES;
+  // Keep server ids intact across replay. Tab metadata can change between requests.
+  lastTree = null;
+  enrichTree = null;
+  currentTree() {
+    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree;
+  }
+  onWorkspacePermission = null;
+  onSessionInfo = null;
+  // The server told this tab the user's main agent (agent:preferences).
+  onAgentPreferences = null;
+  // Optional callback when session title arrives from server
+  onSessionTitle = null;
+  // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
+  onConversationId = null;
+  // A conversation the server started in this tab while the tab kept its own
+  // identity (INC-2026-0070 hold): record it in history without rebinding the tab.
+  onDetachedConversation = null;
+  // Optional callback when session is authenticated — used to send external tool schemas
+  // Declared method-style: the tab passes itself, so a host's hooks typed for its
+  // own tab subclass stay assignable where the library holds them as the base tab.
+  onAuthenticated = null;
+  // Optional callback to get external MCP tool schemas for session:create
+  getExternalToolSchemas = null;
+  // The user's standing instructions for the current token. Read at session
+  // start (create AND resume — a resume respawns the CLI, so it must carry them
+  // too) and APPENDED server-side to the technical system prompt. A hook rather
+  // than a config field so an edit applies to the next session without
+  // rebuilding the connection.
+  getBasePrompt = null;
+  // Optional gate resolved once the external MCP servers have settled (connected
+  // or failed), bounded so a hung server can't stall session start. Awaited
+  // BEFORE session:create/resume so the CLI's initial context already carries the
+  // full external tool set — otherwise stdio servers finish connecting a few
+  // seconds AFTER the session prompt is built, push the tool count past the CLI's
+  // deferred-tools threshold, and the CLI yanks already-active tools out of the
+  // set mid-turn (a `deferred_tools_delta` the model reads as "Read disconnected").
+  // Resolves instantly once the initial discovery is done, so only the first
+  // session after a cold launch pays the wait.
+  whenExternalToolsReady = null;
+  // What this host can execute (built-in tools, platform, place). Sent with
+  // session:create/resume so the server serves exactly these tools and words
+  // its instructions for this host; unset → the server's legacy full set.
+  hostTools;
+  // Notification hooks — fired so the host can show background toasts when
+  // the user is not looking at the main window.
+  onElicitationRequest = null;
+  onElicitationResolved = null;
+  onSessionIdle = null;
+  // Per-tab connection status + working state, mirrored onto the host's own
+  // session metadata (in KaminIDE: the status dot, by SessionsBridge).
+  onStatus = null;
+  onActivity = null;
+};
+
+// ../packages/client/host/terminal-drawn-relay.ts
+var DRAWN_REPORT_STEP = 32 * 1024;
+var TerminalDrawnRelay = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  nextMark = 0;
+  // Marks are consecutive. Store only counts, with nextMark at the tail.
+  pending = [];
+  settled = 0;
+  lastReset = 0;
+  /** Last mark each counted view has drawn. */
+  views = /* @__PURE__ */ new Map();
+  reported = 0;
+  /** A stamped frame (server count `total` at its end) goes to the views. */
+  sent(total) {
+    const mark = ++this.nextMark;
+    if (this.views.size) this.pending.push(total);
+    else {
+      this.settled = mark;
+      this.reportProgress(total);
+    }
+    return mark;
+  }
+  /** `view` has drawn every frame up to `mark`. */
+  drawn(view, mark) {
+    if (typeof mark !== "number" || !Number.isSafeInteger(mark) || mark < 0 || mark > this.nextMark) return;
+    if (mark !== 0 && mark <= this.lastReset) return;
+    const previous = this.views.get(view);
+    if (previous !== void 0 && mark <= previous) return;
+    this.views.set(view, mark);
+    this.settle();
+  }
+  /** `view` no longer draws this console. */
+  forget(view) {
+    if (this.views.delete(view)) this.settle();
+  }
+  /** A new connection: the server counts from zero again. Marks keep growing,
+   *  so a view's report about an earlier connection's frame settles nothing. */
+  reset() {
+    this.lastReset = this.settled = this.nextMark;
+    this.pending = [];
+    this.reported = 0;
+  }
+  settle() {
+    let floor = this.nextMark;
+    for (const mark of this.views.values()) if (mark < floor) floor = mark;
+    if (floor <= this.settled) return;
+    const consumed = this.pending.length - (this.nextMark - floor);
+    const total = this.pending[consumed - 1];
+    this.settled = floor;
+    if (floor === this.nextMark) this.pending.length = 0;
+    else if (consumed >= 1024 && consumed * 2 >= this.pending.length)
+      this.pending = this.pending.slice(consumed);
+    this.reportProgress(total);
+  }
+  reportProgress(total) {
+    if (total >= this.reported && total - this.reported < DRAWN_REPORT_STEP) return;
+    this.reported = total;
+    this.report(total);
+  }
+};
+
+// ../packages/client/host/session-tab.ts
 var MIRROR_PAINT_RECORDS2 = 200;
-var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
-var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0;
+var OPEN2 = 1;
+var CONNECTING = 0;
+var TAB_FRAME_RULES = {
+  isAgentEngine,
+  isCollaborationState,
+  switchTimingFields: (value2) => switchTimingFields(value2)
+};
+function handleTabFrame(msg, ctx) {
+  ctx.rules ??= TAB_FRAME_RULES;
+  handleServerMessage(msg, ctx);
+}
 var lastConnectionAuthoritySequence = 0;
-var ConnectionManager = class {
-  constructor(config, window8, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+var SessionTab = class {
+  constructor(config, window8, tabId, ports, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
     this.tabHooks = tabHooks;
     this.config = config;
+    this.ports = ports;
+    this.mcpResults = new McpResultOutbox((frame, bytes) => {
+      if (this.ws?.readyState !== OPEN2 || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes) return false;
+      this.ws.send(frame);
+      return true;
+    }, ports.results);
+    this.stateAuthorityGeneration = ports.generation;
+    this.permissionManager = ports.permissionRules();
+    this.helpSnapshots = new SessionHelpSnapshots(ports.helpCard);
+    this.todos = ports.todos(conversationId ? () => this.cachedJsonlEntries : void 0);
     this.window = window8;
     this.tabId = tabId;
     this.permissions = new TabPermissions({
@@ -57684,7 +55445,7 @@ var ConnectionManager = class {
         manager.config = value2;
       },
       authenticated: () => this.state.status === "authenticated",
-      socketOpen: () => this.ws?.readyState === wrapper_default.OPEN,
+      socketOpen: () => this.ws?.readyState === OPEN2,
       identityHeld: () => !!this.identityHold,
       pendingNewConversation: () => this.pendingNewConversation,
       conversationId: () => this.conversationId,
@@ -57707,7 +55468,7 @@ var ConnectionManager = class {
       currentTree: () => this.tabHooks.currentTree(),
       replayHandoff: () => this.desk.handoff.replay()
     });
-    this.commands = new ClientCommands(
+    this.commands = ports.commands(
       tabId,
       (event, value2) => window8.webContents.send(event, tabId, value2),
       // The server's snapshot went stale without a new round: ask once.
@@ -57715,8 +55476,7 @@ var ConnectionManager = class {
         if (this.commands.needsServerList(this.state.sessionId ?? "")) this.send({ type: "commands:list" });
       }
     );
-    if (conversationId) this.todos = new SessionTodos(() => this.cachedJsonlEntries);
-    this.core = new SessionCore(this.coreHost(), sessionSocket, conversationId ?? null, (entry) => recordConversationIdentity(this.tabId, entry));
+    this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(this.tabId, entry));
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       this.retryPermissionChoice();
       this.tabHooks.onSessionIdle?.(this.tabId, rawTitle);
@@ -57728,7 +55488,7 @@ var ConnectionManager = class {
   permissions;
   frameIdentity = new FrameIdentity();
   disposed = false;
-  helpSnapshots = new SessionHelpSnapshots2();
+  helpSnapshots;
   restores = new RefusalRestores();
   /** The session protocol: link, desk, conversation identity, held refusals (@kamin/bridge-client). */
   core;
@@ -57756,8 +55516,8 @@ var ConnectionManager = class {
     this.link.adopt(socket);
   }
   state = { status: "disconnected" };
-  stateAuthority = (0, import_node_crypto13.randomUUID)();
-  stateAuthorityGeneration = CONNECTION_AUTHORITY_GENERATION;
+  stateAuthority = newId();
+  stateAuthorityGeneration;
   stateAuthoritySequence = ++lastConnectionAuthoritySequence;
   /** Orders every state publication for this tab across async WS callbacks. */
   stateRevision = 0;
@@ -57770,11 +55530,12 @@ var ConnectionManager = class {
       this.publishState();
     },
     socket: () => this.ws,
-    current: (sock) => this.ws === sock && sock.readyState === wrapper_default.OPEN,
+    current: (sock) => this.ws === sock && sock.readyState === OPEN2,
     send: (frame) => this.sendRaw(frame)
   });
   config;
   window;
+  ports;
   // The identity state lives in `identity`; these accessors keep the names the
   // rest of this class and its tests use.
   get conversationId() {
@@ -57796,7 +55557,7 @@ var ConnectionManager = class {
     this.identity.hold = value2;
   }
   resync = new ReconnectResync();
-  todos = new SessionTodos();
+  todos;
   sessionEndProtocol = false;
   commands;
   /** The session's tool calls until each outcome is delivered (@kamin/bridge-client). */
@@ -57819,12 +55580,7 @@ var ConnectionManager = class {
   set mcpTaskOwner(owner2) {
     this.mcp.owner = owner2;
   }
-  mcpResults = new McpResultOutbox2((frame, bytes) => {
-    if (this.ws?.readyState !== wrapper_default.OPEN || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes)
-      return false;
-    this.ws.send(frame);
-    return true;
-  });
+  mcpResults;
   /** The questions this session asked and the person has not answered yet. */
   elicitations = new TabElicitations({
     send: (frame) => this.trySend(frame),
@@ -57839,7 +55595,7 @@ var ConnectionManager = class {
     undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, "elicitation")
   });
   deletion = new ConversationDeletion({
-    ready: () => this.ws?.readyState === wrapper_default.OPEN && this.state.status === "authenticated",
+    ready: () => this.ws?.readyState === OPEN2 && this.state.status === "authenticated",
     request: (conversationId) => this.sendRaw({ type: "session:delete-data", conversationId })
   });
   get lastUsage() {
@@ -57920,7 +55676,7 @@ var ConnectionManager = class {
   }
   activity = new SessionActivity();
   hibernating = false;
-  permissionManager = new PermissionManager();
+  permissionManager;
   tabId;
   get lastModel() {
     return this.tabEngine.lastModel;
@@ -58071,13 +55827,13 @@ var ConnectionManager = class {
       authenticated: () => this.state.status === "authenticated",
       connecting: () => this.setState({ status: "connecting", transportFailure: this.state.transportFailure }),
       socketError: (error) => this.setState(socketError(error)),
-      opened: (sock) => (relayQuestions2(sock, this.tabId), this.socketOpened(sock)),
+      opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
       socketClosed: () => this.download.dispose(),
       disconnected: () => this.setState({ status: "disconnected" }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
-      retrying: (plan) => this.setState(retryingState2(plan, this.state)),
+      retrying: (plan) => this.setState(retryingState(plan, this.state)),
       mayRedial: () => !!this.config.token,
       terminal: terminalClose,
       tick: () => this.announceExecutor(),
@@ -58085,11 +55841,11 @@ var ConnectionManager = class {
       showParked: (identityHeld) => this.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
       showNotFound: () => this.setState({ status: "error", resumeNotFound: true, error: RESUME_NOT_FOUND }),
       // An explicit way out instead of silently rebinding the tab (resume-notice.ts).
-      offerChoice: (reason) => offerResumeChoice(this.tabId, reason, {
+      offerChoice: (reason) => this.ports.notices.offerChoice(this.tabId, reason, {
         startNew: () => this.chooseNewConversation(),
         retry: () => this.retryStoredConversation()
       }),
-      closeChoice: () => closeResumeChoice(this.tabId),
+      closeChoice: () => this.ports.notices.closeChoice(this.tabId),
       leavingConversation: () => {
         this.unsentEffort = void 0;
         this.unsentPick = null;
@@ -58120,7 +55876,7 @@ var ConnectionManager = class {
         ),
         resubmit: (text4, id, original) => void this.submitText(text4, id, original),
         closed: () => this.disposed,
-        ready: () => this.state.status === "authenticated" && this.ws?.readyState === wrapper_default.OPEN
+        ready: () => this.state.status === "authenticated" && this.ws?.readyState === OPEN2
       }
     };
   }
@@ -58135,9 +55891,7 @@ var ConnectionManager = class {
       }
     }
     void this.startSession(sock);
-    void Promise.resolve().then(() => (init_shell_prewarm(), shell_prewarm_exports)).then((m) => {
-      if (this.ws === sock) return m.prewarmShellTools();
-    }).catch(() => {
+    if (this.ws === sock) void Promise.resolve().then(() => this.ws === sock && this.ports.shells.prewarm()).catch(() => {
     });
   }
   /** Send the initial session:create/resume once external MCP tools are ready,
@@ -58151,23 +55905,23 @@ var ConnectionManager = class {
     } catch {
     }
     if (discovery) await discovery;
-    if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
+    if (this.ws !== sock || sock.readyState !== OPEN2) return;
     const configPending = !!this.prepareHookSnapshot && !!this.conversationId && !this.pendingNewConversation;
     if (configPending) this.hooks.await(sock);
     else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false);
-      if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
+      if (this.ws !== sock || sock.readyState !== OPEN2) return;
       this.hooks.synced(ready);
     }
-    const host2 = catalog?.current;
+    const host = catalog?.current;
     const cold = this.cachedJsonlEntries.length === 0;
     const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1);
     const cursor = resume ? await this.getMirrorCursor() : null;
     const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
-    if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
-    this.sessionHost = host2;
+    if (this.ws !== sock || sock.readyState !== OPEN2) return;
+    this.sessionHost = host;
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? "";
-    const shared2 = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host2);
+    const shared2 = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host);
     this.identity.starting();
     const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() };
     const { token, cwd } = this.config;
@@ -58224,7 +55978,7 @@ var ConnectionManager = class {
     return {
       send: (frame) => this.send(frame),
       sendNow: (frame) => {
-        if (!this.ws || this.ws.readyState !== 1) return false;
+        if (!this.ws || this.ws.readyState !== OPEN2) return false;
         this.ws.send(JSON.stringify(frame));
         return true;
       },
@@ -58237,15 +55991,15 @@ var ConnectionManager = class {
       executor: () => this.taskExecutor,
       existingExecutor: () => this.executor,
       announce: () => this.announceExecutor(),
-      run: (offer) => handleMcpCall2(this.mcpCallCtx(), offer),
+      run: (offer) => handleMcpCall(this.mcpCallCtx(), offer),
       activity,
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
         this.todos = this.todos.nextSession();
       },
       shells: {
-        snapshot: (owner2) => backgroundShellSnapshot(this.tabId, owner2),
-        stop: (owner2, id) => void stopBackgroundShellForOwner(this.tabId, owner2, id)
+        snapshot: (owner2) => this.ports.shells.snapshot(this.tabId, owner2),
+        stop: (owner2, id) => this.ports.shells.stop(this.tabId, owner2, id)
       },
       warn: (message, error) => console.warn(message, error)
     };
@@ -58264,7 +56018,7 @@ var ConnectionManager = class {
     let waitingForClose = false;
     this.link.halt();
     this.hibernating = false;
-    if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === wrapper_default.OPEN) {
+    if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === OPEN2) {
       let sent = true;
       try {
         if (!this.handoffWait) this.ws.send(JSON.stringify({ type: "session:end" }));
@@ -58272,13 +56026,12 @@ var ConnectionManager = class {
         sent = false;
       }
       if (sent && this.sessionEndProtocol && opts.linger !== false) {
-        const ctx = this.mcpCallCtx();
         const mirror = this.mirror;
         const mirrorHead = this.mirrorHead;
         waitingForClose = true;
         waitForSessionClosed(
           this.link.release(),
-          (msg, send) => handleHookExecute({ ...ctx, send }, msg),
+          (msg, send) => this.runHook(msg, send),
           (msg) => {
             const entry = msg;
             if (entry.type === "jsonl:entries" && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead);
@@ -58299,7 +56052,7 @@ var ConnectionManager = class {
     if (terminal && !waitingForClose) void this.mirror?.close();
     if (terminal) this.idleTracker.dispose();
     if (terminal) {
-      disposeBackgroundShells(this.tabId);
+      this.ports.shells.disposeAll(this.tabId);
       this.todos = this.todos.nextSession();
     }
     this.mcp.detached(terminal);
@@ -58371,7 +56124,7 @@ var ConnectionManager = class {
   }
   refreshComponentsInBackground() {
     const config = this.config;
-    void refreshComponents(config.serverUrl, config.token, config.cwd).catch(
+    void this.ports.refreshComponents(config).catch(
       (error) => console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`)
     );
   }
@@ -58405,15 +56158,11 @@ var ConnectionManager = class {
     if (this.mcp.claimRendererReply(requestId)) void this.mcp.deliver({ type: "mcp:denied", requestId, reason });
   }
   reportMcpDeliveryFailure() {
-    void showOwnedNotice(
-      tabConditionOwner(this.tabId, "mcp-delivery"),
-      "warning",
-      "Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing."
-    );
+    this.ports.notices.deliveryFailed(this.tabId);
   }
   executor;
   get taskExecutor() {
-    return this.executor ??= new McpTaskExecutor(mcpExecutorJournal());
+    return this.executor ??= new McpTaskExecutor(this.ports.journal());
   }
   queueMcpResult(outcome) {
     return this.mcp.queue(outcome);
@@ -58513,13 +56262,13 @@ var ConnectionManager = class {
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? "";
-    const host2 = this.sessionHost ??= this.tabHooks.hostTools?.current;
+    const host = this.sessionHost ??= this.tabHooks.hostTools?.current;
     const { token, cwd } = this.config;
     this.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...this.config.engine ? { engine: this.config.engine } : {},
       ...this.prepareHookSnapshot ? this.hooks.fields() : {},
       ...basePrompt ? { basePrompt } : {},
-      ...host2 ? { host: host2 } : {}
+      ...host ? { host } : {}
     } }));
   }
   ensureMirror() {
@@ -58559,7 +56308,7 @@ var ConnectionManager = class {
   dispatchMessage(msg) {
     if (this.disposed) return;
     const helpInfo = (id = this.engine ?? LEGACY_ENGINE) => this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
-    const skills = () => ipcMain.invokeHandler("skills:list", { sender: this.window.webContents }, this.tabId);
+    const skills = () => this.ports.skills(this.window, this.tabId);
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
     const own = this.core.receive(msg);
     if (!own) return;
@@ -58574,7 +56323,7 @@ var ConnectionManager = class {
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return;
-    handleServerMessage2(msg, createHandlerCtx(this.ctxHost(msg)));
+    handleTabFrame(msg, createHandlerCtx(this.ctxHost(msg)));
     if (msg.type === "session:conversation-id") this.core.releaseHistory((frame) => this.dispatchMessage(frame));
   }
   ctxHost(msg) {
@@ -58659,26 +56408,27 @@ var ConnectionManager = class {
           this.tabHooks.onActivity?.(this.tabId, working, hookDriven);
         },
         handleMcpCall: (m) => {
-          if (m.toolName !== "ListWorkspaceSkills") return void handleMcpCall2(this.mcpCallCtx(), m);
+          if (m.toolName !== "ListWorkspaceSkills") return void handleMcpCall(this.mcpCallCtx(), m);
           const config = this.config;
           const conversation = this.conversationId;
           const session = this.mcpSessionId;
-          void handleMcpCall2(this.mcpCallCtx(), m, async () => {
+          void handleMcpCall(this.mcpCallCtx(), m, async () => {
             const changed2 = () => this.disposed || this.config !== config || this.mcpSessionId !== session || conversation !== null && this.conversationId !== conversation;
             if (changed2()) throw new Error("Conversation changed before publishing components");
-            await refreshComponents(config.serverUrl, config.token, config.cwd).catch((error) => console.warn("[sync] Component publication failed before listing skills", String(error)));
+            await this.ports.refreshComponents(config).catch((error) => console.warn("[sync] Component publication failed before listing skills", String(error)));
             if (changed2()) throw new Error("Conversation changed while publishing components");
           });
         },
         handleHookExecute: (m) => {
-          void handleHookExecute(this.mcpCallCtx(), m);
+          void this.runHook(m, (reply) => this.send(reply));
         }
       }
     };
   }
   mcpCallCtx() {
     return {
-      workingDirectory: () => resolveWorkingDirectory(this.config.cwd),
+      tools: this.ports.tools,
+      workingDirectory: () => this.ports.workingDirectory(this.config.cwd),
       commandOwner: () => this.mcpTaskOwner,
       todos: this.todos,
       availableTools: this.sessionHost?.tools,
@@ -58732,22 +56482,2273 @@ var ConnectionManager = class {
    * frame but forgot to close; the normal close path schedules reattach. */
   terminateSessionWithError(error, awaitClosed = false) {
     this.setState({ ...this.state, status: "error", error });
-    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === wrapper_default.OPEN) {
-      const ctx = this.mcpCallCtx();
+    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === OPEN2) {
       waitForSessionClosed(
         this.link.release(),
-        (msg, send) => handleHookExecute({ ...ctx, send }, msg),
+        (msg, send) => this.runHook(msg, send),
         () => {
         },
         () => this.link.scheduleReconnect()
       );
       return;
     }
-    if (this.ws && (this.ws.readyState === wrapper_default.OPEN || this.ws.readyState === wrapper_default.CONNECTING)) {
+    if (this.ws && (this.ws.readyState === OPEN2 || this.ws.readyState === CONNECTING)) {
       this.ws.close(1011, "Session error");
       return;
     }
     this.link.scheduleReconnect();
+  }
+  /** Run a server's hook command on the host; a failure answers as a failed hook. */
+  async runHook(msg, reply) {
+    let result;
+    try {
+      result = await this.ports.runHook(msg, this.ports.workingDirectory(this.config.cwd), this.tabId);
+    } catch (err) {
+      result = { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1, outcome: "error", durationMs: 0 };
+    }
+    reply({ type: "hook:response", requestId: msg.requestId, result });
+  }
+};
+
+// ../packages/client/node/transcript-storage.ts
+var import_node_crypto4 = require("node:crypto");
+var import_node_fs12 = __toESM(require("node:fs"), 1);
+var import_promises3 = __toESM(require("node:fs/promises"), 1);
+var import_node_path13 = __toESM(require("node:path"), 1);
+
+// ../packages/client/node/transcript-file.ts
+var import_node_crypto3 = require("node:crypto");
+var import_node_fs11 = require("node:fs");
+var import_node_path12 = __toESM(require("node:path"), 1);
+var TranscriptFile = class {
+  constructor(target) {
+    this.target = target;
+    this.temp = import_node_path12.default.join(import_node_path12.default.dirname(target), ".bridge-" + (0, import_node_crypto3.randomUUID)() + ".part");
+    this.stream = (0, import_node_fs11.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
+    this.stream.once("open", () => {
+      this.opened = true;
+    });
+    this.closed = new Promise((resolve2) => {
+      this.stream.once("close", resolve2);
+    });
+  }
+  target;
+  stream;
+  temp;
+  opened = false;
+  closed;
+  async finish(expected, error) {
+    if (error) this.stream.destroy();
+    await this.closed;
+    try {
+      if (!error && this.stream.writableFinished && this.stream.bytesWritten === expected) {
+        await import_node_fs11.promises.rename(this.temp, this.target);
+        return {};
+      }
+      error ||= "Incomplete transcript";
+    } catch (cause) {
+      error = String(cause);
+    }
+    if (this.opened) {
+      try {
+        await import_node_fs11.promises.unlink(this.temp);
+      } catch (cause) {
+        error += "; temporary file cleanup failed: " + String(cause);
+      }
+    }
+    return { error };
+  }
+};
+
+// ../packages/client/node/transcript-storage.ts
+var nodeTranscriptStorage = {
+  cacheDirectory: () => process.env.KAMIN_CACHE_DIR,
+  join: (...parts) => import_node_path13.default.join(...parts),
+  basename: (file) => import_node_path13.default.basename(file),
+  makeDirectory: (dir) => void import_node_fs12.default.mkdirSync(dir, { recursive: true }),
+  open: (file) => import_promises3.default.open(file, "r"),
+  readText: (file) => import_promises3.default.readFile(file, "utf8"),
+  writeText: (file, text4) => import_promises3.default.writeFile(file, text4, "utf8"),
+  appendText: (file, text4) => import_promises3.default.appendFile(file, text4, "utf8"),
+  rename: (from, to) => import_promises3.default.rename(from, to),
+  remove: (file) => import_promises3.default.rm(file, { force: true }),
+  size: async (file) => (await import_promises3.default.stat(file)).size,
+  appendSink: (file) => import_node_fs12.default.createWriteStream(file, { flags: "a" }),
+  download: (target) => new TranscriptFile(target),
+  randomId: () => (0, import_node_crypto4.randomUUID)(),
+  byteLength: (text4) => Buffer.byteLength(text4)
+};
+
+// ../packages/client/node/conversation-ref.ts
+var import_node_crypto5 = require("node:crypto");
+function conversationRef(id) {
+  return (0, import_node_crypto5.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
+}
+
+// ../packages/client/node/mcp-diagnostics.ts
+function mcpDiagnostic(phase, metadata) {
+  if (process.env.KAMIN_BRIDGE_MCP_DIAGNOSTICS !== "1") return;
+  console.info("[bridge:mcp]", JSON.stringify({ timestamp: Date.now(), phase, ...metadata }));
+}
+
+// ../packages/client/node/journal-store.ts
+var import_node_fs13 = require("node:fs");
+var import_node_path14 = __toESM(require("node:path"), 1);
+var import_node_crypto6 = require("node:crypto");
+
+// ../packages/client/host/mcp-receipts.ts
+function reservationBytes() {
+  return EXECUTOR_LIMITS.resultBytes + 4096;
+}
+function receiptKey(store2, owner2, id) {
+  return store2.hash(JSON.stringify([owner2, id]));
+}
+async function readReceipt(store2, key2, identity2) {
+  const name = key2 + ".json";
+  try {
+    const size = await store2.size(name);
+    if (size === void 0) throw new Error("MCP executor receipt is missing");
+    if (size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
+    const json = (await store2.read(name) ?? "").trim();
+    const entry = JSON.parse(json);
+    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store2, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
+      throw new Error("Invalid MCP executor receipt");
+    }
+    return { entry, json };
+  } catch (error) {
+    console.warn("[Bridge] MCP executor receipt unavailable; execution remains unresolved", { name, error });
+    return void 0;
+  }
+}
+var ReceiptIndex = class {
+  constructor(byteLength2 = utf8Length) {
+    this.byteLength = byteLength2;
+  }
+  byteLength;
+  records = /* @__PURE__ */ new Map();
+  total = 0;
+  get bytes() {
+    return this.total;
+  }
+  set(key2, entry, json) {
+    const bytes = entry.state === "running" ? reservationBytes() : this.byteLength(json);
+    this.total += bytes - (this.records.get(key2)?.bytes ?? 0);
+    this.records.set(key2, { owner: entry.owner, state: entry.state, json, bytes });
+  }
+  delete(key2) {
+    this.total -= this.records.get(key2)?.bytes ?? 0;
+    this.records.delete(key2);
+  }
+  state(key2) {
+    return this.records.get(key2)?.state;
+  }
+  get(key2) {
+    const record2 = this.records.get(key2);
+    return record2 && JSON.parse(record2.json);
+  }
+  pending(owner2) {
+    const pending5 = [];
+    for (const record2 of this.records.values()) {
+      if (record2.owner === owner2 && record2.state !== "running") pending5.push(JSON.parse(record2.json));
+    }
+    return pending5;
+  }
+};
+
+// ../packages/client/host/mcp-journal.ts
+var McpExecutorJournal = class {
+  constructor(store2, now = Date.now) {
+    this.store = store2;
+    this.now = now;
+    this.byteLength = store2.byteLength ? (text4) => store2.byteLength(text4) : utf8Length;
+    this.entries = new ReceiptIndex(this.byteLength);
+  }
+  store;
+  now;
+  tail = Promise.resolve();
+  entries;
+  active = /* @__PURE__ */ new Map();
+  unsaved = /* @__PURE__ */ new Map();
+  unreadable = /* @__PURE__ */ new Set();
+  loaded = false;
+  identity;
+  byteLength;
+  key(owner2, id) {
+    return receiptKey(this.store, owner2, id);
+  }
+  run(work) {
+    const result = this.tail.then(async () => {
+      await this.load();
+      return work();
+    });
+    this.tail = result.catch(() => {
+    });
+    return result;
+  }
+  async load() {
+    if (this.loaded) return;
+    await this.store.open();
+    let identity2 = await this.store.read("identity.json");
+    if (identity2 === void 0) {
+      await this.store.write("identity.json", JSON.stringify(this.store.uuid()), true);
+      identity2 = await this.store.read("identity.json");
+    }
+    this.identity = JSON.parse(identity2 ?? "null");
+    if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
+    for (const name of await this.store.list()) {
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      this.unreadable.add(name.slice(0, -5));
+    }
+    this.loaded = true;
+    await this.retryReads();
+  }
+  async persist(key2, entry, exclusive = false) {
+    const json = JSON.stringify(entry);
+    if (!await this.store.write(key2 + ".json", json, exclusive)) return false;
+    this.entries.set(key2, entry, json);
+    return true;
+  }
+  async retryReads(keys = this.unreadable) {
+    const iterator = keys[Symbol.iterator]();
+    for (; ; ) {
+      const batch = [];
+      while (batch.length < 8) {
+        const next = iterator.next();
+        if (next.done) break;
+        batch.push(next.value);
+      }
+      if (!batch.length) return;
+      const reads = await Promise.all(batch.map((key2) => readReceipt(this.store, key2, this.identity)));
+      for (const [i, key2] of batch.entries()) {
+        const value2 = reads[i];
+        if (!value2) {
+          this.entries.delete(key2);
+          continue;
+        }
+        this.entries.set(key2, value2.entry, value2.json);
+        this.unreadable.delete(key2);
+      }
+    }
+  }
+  id() {
+    return this.run(async () => this.identity);
+  }
+  async lookup(key2) {
+    if (this.unreadable.has(key2)) {
+      await this.retryReads([key2]);
+      if (this.unreadable.has(key2)) return { state: "indeterminate" };
+    }
+    const pending5 = this.unsaved.get(key2);
+    if (pending5) await this.saveOutcome(key2, pending5.taskOwner, pending5.requestId, pending5);
+    const existing = this.entries.get(key2);
+    if (existing?.state === "acknowledged") return { state: "acknowledged" };
+    if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
+    if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
+    return void 0;
+  }
+  status(owner2, requestId) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, requestId);
+      if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
+      return await this.lookup(key2) ?? { state: "indeterminate" };
+    });
+  }
+  claim(owner2, requestId) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, requestId);
+      const existing = await this.lookup(key2);
+      if (existing) return existing;
+      const reservation = reservationBytes();
+      let temporaryBytes = 0;
+      for (const name of await this.store.list()) {
+        if (name.endsWith(".tmp")) temporaryBytes += await this.store.size(name) ?? 0;
+      }
+      const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
+      if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
+      const entry = { owner: owner2, requestId, state: "running" };
+      if (!await this.persist(key2, entry, true)) {
+        this.unreadable.add(key2);
+        return await this.lookup(key2) ?? { state: "indeterminate" };
+      }
+      this.active.set(key2, void 0);
+      return { state: "new" };
+    });
+  }
+  attachCancellation(owner2, id, cancel) {
+    this.active.set(this.key(owner2, id), cancel);
+  }
+  cancel(owner2, id) {
+    this.active.get(this.key(owner2, id))?.();
+  }
+  abandon(owner2, id) {
+    this.active.delete(this.key(owner2, id));
+  }
+  async saveOutcome(key2, owner2, requestId, outcome) {
+    const entry = { owner: owner2, requestId, state: "completed", outcome };
+    await this.persist(key2, entry);
+    this.unsaved.delete(key2);
+    this.active.delete(key2);
+    return outcome;
+  }
+  complete(owner2, outcome) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, outcome.requestId);
+      const entry = this.entries.get(key2);
+      if (!entry) throw new Error("MCP executor result has no admission receipt");
+      if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
+      if (entry.state === "completed") return entry.outcome;
+      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity }, this.byteLength);
+      this.unsaved.set(key2, saved);
+      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
+    });
+  }
+  acknowledge(owner2, id) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, id);
+      if (this.entries.state(key2) !== "completed") return;
+      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
+      await this.persist(key2, entry);
+    });
+  }
+  pending(owner2) {
+    return this.run(async () => {
+      await this.retryReads();
+      for (const [key2, outcome] of this.unsaved) {
+        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
+      }
+      return this.entries.pending(owner2);
+    });
+  }
+  forget(owner2, id) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, id);
+      if (this.entries.state(key2) !== "acknowledged") return;
+      await this.store.remove(key2 + ".json");
+      this.entries.delete(key2);
+    });
+  }
+};
+function boundedOutcome(outcome, byteLength2) {
+  if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
+  if (byteLength2(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
+  const result = outcome.result;
+  const text4 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
+  const head2 = new TextDecoder().decode(new TextEncoder().encode(text4).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6));
+  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: head2 + "\n[Output truncated; execution outcome preserved.]" }] } };
+}
+
+// ../packages/client/node/journal-store.ts
+var missing = (error) => error.code === "ENOENT";
+async function syncDirectory(directory) {
+  if (process.platform === "win32") return;
+  const handle = await import_node_fs13.promises.open(directory, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+async function removeAbandonedWrites(directory) {
+  for (const name of await import_node_fs13.promises.readdir(directory)) {
+    const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name);
+    if (!temporary) continue;
+    if (temporary[1]) {
+      try {
+        process.kill(Number(temporary[1]), 0);
+        continue;
+      } catch (error) {
+        if (error.code === "EPERM") continue;
+        if (error.code !== "ESRCH") throw error;
+      }
+    }
+    await import_node_fs13.promises.unlink(import_node_path14.default.join(directory, name)).catch((error) => {
+      if (!missing(error)) throw error;
+    });
+  }
+}
+function nodeJournalStore(directory) {
+  return {
+    open: async () => {
+      await import_node_fs13.promises.mkdir(directory, { recursive: true, mode: 448 });
+      await removeAbandonedWrites(directory);
+    },
+    list: () => import_node_fs13.promises.readdir(directory),
+    read: async (name) => {
+      try {
+        return await import_node_fs13.promises.readFile(import_node_path14.default.join(directory, name), "utf8");
+      } catch (error) {
+        if (missing(error)) return void 0;
+        throw error;
+      }
+    },
+    size: async (name) => {
+      try {
+        return (await import_node_fs13.promises.stat(import_node_path14.default.join(directory, name))).size;
+      } catch (error) {
+        if (missing(error)) return void 0;
+        throw error;
+      }
+    },
+    write: async (name, json, exclusive) => {
+      const target = import_node_path14.default.join(directory, name);
+      const temporary = target + "." + process.pid + "." + (0, import_node_crypto6.randomUUID)() + ".tmp";
+      let renamed = false;
+      const file = await import_node_fs13.promises.open(temporary, "wx", 384);
+      try {
+        try {
+          await file.writeFile(json);
+          await file.sync();
+        } finally {
+          await file.close();
+        }
+        if (exclusive) {
+          try {
+            await import_node_fs13.promises.link(temporary, target);
+          } catch (error) {
+            if (error.code === "EEXIST") return false;
+            throw error;
+          }
+        } else {
+          await import_node_fs13.promises.rename(temporary, target);
+          renamed = true;
+        }
+        await syncDirectory(directory);
+        return true;
+      } finally {
+        if (!renamed) await import_node_fs13.promises.unlink(temporary).catch((error) => {
+          if (!missing(error)) throw error;
+        });
+      }
+    },
+    remove: async (name) => {
+      await import_node_fs13.promises.unlink(import_node_path14.default.join(directory, name)).catch((error) => {
+        if (!missing(error)) throw error;
+      });
+      await syncDirectory(directory);
+    },
+    hash: (text4) => (0, import_node_crypto6.createHash)("sha256").update(text4).digest("hex"),
+    uuid: () => (0, import_node_crypto6.randomUUID)(),
+    byteLength: (text4) => Buffer.byteLength(text4)
+  };
+}
+var McpExecutorJournal2 = class extends McpExecutorJournal {
+  constructor(directory, now = Date.now) {
+    super(nodeJournalStore(directory), now);
+  }
+};
+
+// ../packages/client/node/session-socket.ts
+var import_node_http = require("node:http");
+var import_node_https = require("node:https");
+var SESSION_PROBE_MS = 6e3;
+function nodeSocketFactory(WebSocket2) {
+  return (url, listener) => {
+    const socket = new WebSocket2(url, { handshakeTimeout: 2e4 });
+    socket.on("open", () => listener.open());
+    socket.on("message", (raw) => listener.message(raw));
+    socket.on("pong", () => listener.alive());
+    socket.on("ping", () => listener.alive());
+    socket.on("close", (code, reason) => listener.close(code, reason?.toString() || ""));
+    socket.on("error", (error) => listener.error(error));
+    const probeUrl = new URL(url);
+    probeUrl.protocol = probeUrl.protocol === "wss:" ? "https:" : "http:";
+    probeUrl.pathname = "/health";
+    probeUrl.search = "";
+    const probe2 = (probeUrl.protocol === "https:" ? import_node_https.get : import_node_http.get)(probeUrl, (response) => {
+      response.resume();
+      clearTimeout(deadline2);
+    });
+    const deadline2 = setTimeout(() => {
+      probe2.destroy();
+      if (socket.readyState === WebSocket2.CONNECTING) socket.terminate();
+    }, SESSION_PROBE_MS);
+    deadline2.unref();
+    probe2.on("error", () => {
+    });
+    const cleanup = () => {
+      clearTimeout(deadline2);
+      probe2.destroy();
+    };
+    socket.once("open", cleanup);
+    socket.once("error", cleanup);
+    socket.once("close", cleanup);
+    return socket;
+  };
+}
+function head(raw) {
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  if (!first) return "";
+  const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
+  return bytes.subarray(0, 80).toString("latin1");
+}
+function relayQuestions(relays2, WebSocket2, socket, tabId) {
+  const relay = relays2.attach(
+    { open: () => socket.readyState === WebSocket2.OPEN, closed: () => socket.readyState === WebSocket2.CLOSED, send: (text4) => socket.send(text4) },
+    tabId
+  );
+  socket.on("message", (raw) => relay.frame(head(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
+  socket.once("close", () => relay.closed());
+}
+
+// ../packages/client/node.ts
+useTranscriptStorage(nodeTranscriptStorage);
+
+// ../server/src/shared/chat-menu.ts
+var TERMINAL_ONLY = /* @__PURE__ */ new Set([
+  // The account and the installation.
+  "login",
+  "logout",
+  "upgrade",
+  "passes",
+  "privacy-settings",
+  "rate-limit-options",
+  "usage-credits",
+  "install-github-app",
+  "install-slack-app",
+  "web-setup",
+  "doctor",
+  "feedback",
+  "bug",
+  "think-back",
+  // The CLI's settings and the terminal it draws in.
+  "config",
+  "settings",
+  "output-style",
+  "keybindings",
+  "statusline",
+  "terminal-setup",
+  "theme",
+  "color",
+  "title",
+  "vim",
+  "exit",
+  "quit",
+  // Other apps and devices.
+  "ide",
+  "chrome",
+  "desktop",
+  "mobile",
+  "voice",
+  "record",
+  "remote-control",
+  "remote-env",
+  "teleport",
+  "session"
+]);
+function chatMenuCommand(name) {
+  return !TERMINAL_ONLY.has(name.replace(/^\//, "").toLowerCase());
+}
+function chatMenu(table) {
+  return table.filter((command) => chatMenuCommand(command.name));
+}
+
+// ../webview/shared/session-commands.ts
+function skillCommands(list) {
+  return list.map((r) => {
+    const source = typeof r.source === "string" ? r.source : "user";
+    const isPlugin = source.startsWith("plugin:");
+    const pluginName = isPlugin ? source.slice("plugin:".length) : "";
+    const slashName = `/${isPlugin ? `${pluginName}:` : ""}${r.name}`;
+    let description = isPlugin ? `(${pluginName}) ${r.description || "Plugin skill"}` : r.description || "User skill";
+    if (typeof r.argumentHint === "string" && r.argumentHint) description += ` (${r.argumentHint})`;
+    return { name: slashName, description };
+  });
+}
+function chatCommands(info, skills = []) {
+  const table = info.slashCommands ?? [];
+  const engineOwn = new Set(table.map((command) => command.name));
+  const user2 = info.supportsUserCommands ? skills : [];
+  return [
+    ...chatMenu(table).map(({ name, description }) => ({ name, description })),
+    ...user2.filter((command) => !engineOwn.has(command.name)),
+    ...user2.filter((command) => engineOwn.has(command.name)).map((command) => ({
+      ...command,
+      shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`
+    }))
+  ];
+}
+function sessionHelp(commands8) {
+  return [
+    "Conversation commands",
+    ...commands8.map(
+      (command) => `${command.name} \u2014 ${command.description}${command.shadowed ? ` (${command.shadowed})` : ""}`
+    ),
+    "",
+    "Chat keys",
+    "Enter \u2014 send; Shift+Enter \u2014 new line",
+    "\u2191 / \u2193 \u2014 select a command; Tab / Enter \u2014 insert the selected command",
+    "Esc \u2014 close the command menu",
+    "",
+    "Source: conversation command menu (CLI commands and installed user commands).",
+    "Open the terminal for interactive CLI help and terminal key bindings."
+  ].join("\n");
+}
+function sessionHelpCard(info, skills) {
+  return sessionHelp(chatCommands(info, skillCommands(skills)));
+}
+
+// src/incident-diagnostics.ts
+var import_node_crypto7 = require("node:crypto");
+var import_node_fs15 = require("node:fs");
+var import_node_path15 = require("node:path");
+
+// ../../../src/kamin-host/rolling-log.ts
+var import_node_fs14 = require("node:fs");
+function removeIfPresent(path93) {
+  try {
+    if ((0, import_node_fs14.existsSync)(path93)) (0, import_node_fs14.unlinkSync)(path93);
+  } catch {
+  }
+}
+function rotateLogFiles(path93, backups) {
+  if (backups <= 0) {
+    removeIfPresent(path93);
+    return !(0, import_node_fs14.existsSync)(path93);
+  }
+  removeIfPresent(`${path93}.${String(backups)}`);
+  for (let i = backups - 1; i >= 1; i -= 1) {
+    const from = `${path93}.${String(i)}`;
+    if (!(0, import_node_fs14.existsSync)(from)) continue;
+    const to = `${path93}.${String(i + 1)}`;
+    removeIfPresent(to);
+    try {
+      (0, import_node_fs14.renameSync)(from, to);
+    } catch {
+    }
+  }
+  if ((0, import_node_fs14.existsSync)(path93)) {
+    removeIfPresent(`${path93}.1`);
+    try {
+      (0, import_node_fs14.renameSync)(path93, `${path93}.1`);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+var RollingLogWriter = class {
+  constructor(path93, options) {
+    this.path = path93;
+    this.options = options;
+    if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
+      throw new Error("rolling log maxBytes must be a positive safe integer");
+    }
+    if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
+      throw new Error("rolling log backups must be a non-negative safe integer");
+    }
+    if (options.rotateOnOpen && (0, import_node_fs14.existsSync)(path93) && (0, import_node_fs14.statSync)(path93).size > 0) {
+      rotateLogFiles(path93, options.backups);
+    }
+    this.open();
+  }
+  path;
+  options;
+  fd = null;
+  bytes = 0;
+  permanentlyClosed = false;
+  /**
+   * Append one structured record atomically with respect to rotation.
+   *
+   * `write()` fills the remaining bytes of the current generation before it
+   * rotates — right for a raw stream, wrong for `[incident] <json>` lines:
+   * a rotation boundary inside the record left its head in `.1` and its tail
+   * in the new file, and neither fragment parsed as JSONL. Here a record that
+   * fits an empty generation but not the current remainder rotates first and
+   * is then written whole. A record larger than `maxBytes` is refused (returns
+   * `false`) instead of weakening the retention cap; the caller decides what
+   * bounded marker to emit instead.
+   */
+  writeRecord(record2) {
+    if (this.permanentlyClosed) return false;
+    const data = Buffer.isBuffer(record2) ? record2 : Buffer.from(record2, "utf8");
+    if (data.length === 0) return true;
+    if (data.length > this.options.maxBytes) return false;
+    if (this.fd === null) this.open();
+    if (this.bytes > 0 && this.bytes + data.length > this.options.maxBytes) this.rotate();
+    const fd = this.descriptor();
+    if (fd === null) return false;
+    let offset = 0;
+    while (offset < data.length) {
+      try {
+        const written = (0, import_node_fs14.writeSync)(fd, data, offset, data.length - offset);
+        if (written <= 0) return false;
+        this.bytes += written;
+        offset += written;
+      } catch {
+        this.closeDescriptor();
+        return false;
+      }
+    }
+    return true;
+  }
+  write(chunk) {
+    if (this.permanentlyClosed) return;
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
+    let offset = 0;
+    while (offset < data.length) {
+      if (this.bytes >= this.options.maxBytes) this.rotate();
+      const remaining = this.options.maxBytes - this.bytes;
+      const size = Math.min(remaining, data.length - offset);
+      if (size <= 0) break;
+      try {
+        if (this.fd === null) this.open();
+        if (this.fd === null) return;
+        const written = (0, import_node_fs14.writeSync)(this.fd, data, offset, size);
+        if (written <= 0) return;
+        this.bytes += written;
+        offset += written;
+      } catch {
+        this.closeDescriptor();
+        return;
+      }
+    }
+  }
+  close() {
+    this.permanentlyClosed = true;
+    this.closeDescriptor();
+  }
+  descriptor() {
+    return this.fd;
+  }
+  closeDescriptor() {
+    if (this.fd === null) return;
+    try {
+      (0, import_node_fs14.closeSync)(this.fd);
+    } catch {
+    }
+    this.fd = null;
+  }
+  open() {
+    if (this.permanentlyClosed) return;
+    try {
+      this.fd = (0, import_node_fs14.openSync)(this.path, "a");
+      try {
+        this.bytes = (0, import_node_fs14.statSync)(this.path).size;
+      } catch {
+        this.closeDescriptor();
+        this.bytes = 0;
+        return;
+      }
+      if (this.bytes >= this.options.maxBytes) this.rotate();
+    } catch {
+      this.fd = null;
+      this.bytes = 0;
+    }
+  }
+  rotate() {
+    this.closeDescriptor();
+    const rotated = rotateLogFiles(this.path, this.options.backups);
+    this.bytes = 0;
+    try {
+      this.fd = (0, import_node_fs14.openSync)(this.path, rotated ? "a" : "w");
+      this.bytes = (0, import_node_fs14.statSync)(this.path).size;
+    } catch {
+      this.closeDescriptor();
+      this.bytes = 0;
+    }
+  }
+};
+
+// src/incident-diagnostics.ts
+var MAX_TRACKED_TABS = 256;
+var MAX_TRACKED_RENDERERS = 16;
+var MAX_COUNTER = 1e9;
+var MIN_SAMPLE_INTERVAL_MS = 1e4;
+var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
+var INCIDENT_LOG_BACKUPS = 3;
+var TAB_REF_KEY = (0, import_node_crypto7.randomBytes)(32);
+var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
+  "bind",
+  "send-resume",
+  "send-create",
+  "adopt",
+  "hold",
+  "resume-not-found",
+  "establish-timeout",
+  "rapid-exit",
+  "resume-parked",
+  "notice",
+  "user-new",
+  "user-retry"
+]);
+var IDENTITY_REASONS = /* @__PURE__ */ new Set(["none", "restored", "discovered", "confirmed", "changed", "establish", "rapid-exit", "not-found"]);
+function convRef(value2) {
+  return typeof value2 === "string" && value2.length > 0 ? conversationRef(value2) : null;
+}
+function boundedCount(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
+  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
+}
+function boundedHeap(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0) return null;
+  return Math.min(MAX_COUNTER, Math.round(value2 * 10) / 10);
+}
+function safeStatus(value2) {
+  if (value2 === "disconnected" || value2 === "connecting" || value2 === "connected" || value2 === "error") return value2;
+  return "error";
+}
+function safeRole(value2) {
+  if (value2 === "chat" || value2 === "tools" || value2 === "customize") return value2;
+  return "unknown";
+}
+function classifyCause(value2, status, closeCode) {
+  if (status !== "error" && status !== "disconnected") return "none";
+  if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network";
+  if (typeof closeCode === "number") return "remote-close";
+  if (typeof value2 !== "string" || value2.length === 0) return "unknown";
+  const text4 = value2.toLowerCase();
+  if (text4.includes("401") || text4.includes("403") || text4.includes("auth") || text4.includes("token")) return "auth";
+  if (text4.includes("timeout") || text4.includes("timed out")) return "timeout";
+  if (text4.includes("session")) return "session";
+  if (text4.includes("closed") || text4.includes("close code")) return "remote-close";
+  if (text4.includes("network") || text4.includes("socket") || text4.includes("econn") || text4.includes("dns")) return "network";
+  return "unknown";
+}
+function tabRef(value2) {
+  const id = typeof value2 === "string" ? value2 : "missing";
+  return (0, import_node_crypto7.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
+}
+function normalizeConnectionTransition(tabId, raw) {
+  const state = raw && typeof raw === "object" ? raw : {};
+  const status = safeStatus(state.status);
+  const transportFailure3 = knownFailure(state.transportFailure);
+  return {
+    event: "connection-transition",
+    tabRef: tabRef(tabId),
+    status,
+    transportFailure: transportFailure3,
+    cause: transportFailure3 ? transportFailure3 === "timeout" ? "timeout" : "network" : classifyCause(state.error, status, state.closeCode),
+    retryAttempt: boundedCount(state.retryAttempt)
+  };
+}
+function normalizeRendererSample(raw) {
+  const sample = raw && typeof raw === "object" ? raw : {};
+  const windowState = sample.windowState === "within-configured-window" || sample.windowState === "over-configured-window" ? sample.windowState : "unknown";
+  return {
+    event: "renderer-sample",
+    role: safeRole(sample.role),
+    heapMB: boundedHeap(sample.heapMB),
+    retainedTabs: boundedCount(sample.retainedTabs),
+    retainedEntries: boundedCount(sample.retainedEntries),
+    activeEntries: boundedCount(sample.activeEntries),
+    storeWindow: boundedCount(sample.storeWindow),
+    scrollUpMax: boundedCount(sample.scrollUpMax),
+    windowState,
+    ...debugAgentRetention(sample.agentRetention)
+  };
+}
+function debugAgentRetention(raw) {
+  if (process.env.KAMIN_DEBUG_AGENT_RETENTION !== "1" || !raw || typeof raw !== "object") return {};
+  const r = raw;
+  return { agentRetention: {
+    slots: boundedCount(r.slots),
+    storedEntries: boundedCount(r.storedEntries),
+    uuidIndex: boundedCount(r.uuidIndex),
+    closedTabSlots: boundedCount(r.closedTabSlots)
+  } };
+}
+function normalizeConversationIdentity(tabId, raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
+  const record2 = {
+    event: "conversation-identity",
+    tabRef: tabRef(tabId),
+    action: r.action,
+    storedRef: convRef(r.stored)
+  };
+  if ("next" in r) record2.nextRef = convRef(r.next);
+  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record2.reason = r.reason;
+  if (r.count !== void 0) record2.count = boundedCount(r.count);
+  return record2;
+}
+function formatIncidentLine(record2) {
+  return `[incident] ${JSON.stringify({
+    schema: 1,
+    ts: (/* @__PURE__ */ new Date()).toISOString(),
+    appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
+    processRole: "extension-host",
+    pid: process.pid,
+    ...record2
+  })}`;
+}
+var lastConnectionByTab = /* @__PURE__ */ new Map();
+var lastSampleByRole = /* @__PURE__ */ new Map();
+var installed2 = false;
+var incidentLog = null;
+var dropMarked = false;
+function emit(record2) {
+  const log = incidentLog;
+  if (!log) return;
+  if (log.writeRecord(`${formatIncidentLine(record2)}
+`)) return;
+  if (dropMarked) return;
+  dropMarked = true;
+  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record2.event })}
+`);
+}
+function recordInvokeBoundary(record2) {
+  emit(record2);
+}
+function recordConversationIdentity(tabId, fields2) {
+  const record2 = normalizeConversationIdentity(tabId, fields2);
+  if (record2) emit(record2);
+}
+function recordBridgeOutbound(channel, args) {
+  if (channel !== "connection-state-changed") return;
+  const record2 = normalizeConnectionTransition(args[0], args[1]);
+  const signature = `${record2.status}:${record2.transportFailure ?? record2.cause}:${String(record2.retryAttempt)}`;
+  if (lastConnectionByTab.get(record2.tabRef) === signature) return;
+  lastConnectionByTab.set(record2.tabRef, signature);
+  while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
+    const oldest = lastConnectionByTab.keys().next().value;
+    if (oldest === void 0) break;
+    lastConnectionByTab.delete(oldest);
+  }
+  emit(record2);
+}
+function recordRendererSample(raw, now = Date.now()) {
+  const record2 = normalizeRendererSample(raw);
+  const last = lastSampleByRole.get(record2.role) ?? 0;
+  if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
+  lastSampleByRole.set(record2.role, now);
+  while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
+    const oldest = lastSampleByRole.keys().next().value;
+    if (oldest === void 0) break;
+    lastSampleByRole.delete(oldest);
+  }
+  emit(record2);
+}
+function installIncidentDiagnostics(logDir, subscribe) {
+  if (installed2) return;
+  installed2 = true;
+  dropMarked = false;
+  try {
+    (0, import_node_fs15.mkdirSync)(logDir, { recursive: true });
+    incidentLog = new RollingLogWriter((0, import_node_path15.join)(logDir, "incident.log"), {
+      maxBytes: INCIDENT_LOG_MAX_BYTES,
+      backups: INCIDENT_LOG_BACKUPS,
+      rotateOnOpen: true
+    });
+  } catch {
+  }
+  subscribe((sample) => recordRendererSample(sample));
+}
+
+// src/shared/session-todos.ts
+init_todos2();
+
+// ../packages/client/host/commands.ts
+var SERVER_FRESH_MS = 15e3;
+var SERVER_ASK_AFTER_MS = 12e3;
+var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
+var TabCommands = class {
+  /** `publish` gets every change: a local shell that starts, ends or stops, a
+   *  server snapshot, and that snapshot going stale (then `ask` requests a fresh one). */
+  constructor(shells, publish2, ask = () => {
+  }) {
+    this.shells = shells;
+    this.publish = publish2;
+    this.ask = ask;
+    this.offShells = shells.onChange(() => this.list(this.sessionId));
+  }
+  shells;
+  publish;
+  ask;
+  remote;
+  published;
+  sessionId = "";
+  stale;
+  offShells;
+  receive(snapshot2) {
+    this.remote = { snapshot: snapshot2, at: Date.now() };
+    this.list(snapshot2.sessionId);
+    if (this.stale) clearTimeout(this.stale);
+    this.stale = setTimeout(() => {
+      this.stale = void 0;
+      this.list(this.sessionId);
+      this.ask();
+    }, SERVER_FRESH_MS);
+    this.stale.unref?.();
+  }
+  /** `commands:snapshot` and `commands:output`; true when the frame was the view's. */
+  receiveFrame(frame, sessionId) {
+    const msg = frame;
+    if (msg.type === "commands:snapshot") {
+      const snapshot2 = msg.snapshot;
+      if (snapshot2.sessionId === sessionId) this.receive(snapshot2);
+      return true;
+    }
+    if (msg.type !== "commands:output") return false;
+    this.publish("commands:output", { id: msg.id, output: msg.output });
+    return true;
+  }
+  /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
+  action(action, id, sessionId, send) {
+    if (action === "list") {
+      this.list(sessionId, id === "refresh");
+      if (this.needsServerList(sessionId)) send({ type: "commands:list" });
+    } else if (action === "clear") {
+      this.clear();
+      this.list(sessionId);
+      send({ type: "commands:clear" });
+    } else if (!this.localAction(action, id)) send({ type: action === "stop" ? "commands:stop" : "commands:output", id });
+  }
+  reset() {
+    if (this.stale) clearTimeout(this.stale);
+    this.stale = void 0;
+    this.sessionId = "";
+    this.remote = void 0;
+    this.published = void 0;
+  }
+  dispose() {
+    this.offShells();
+    this.reset();
+  }
+  /** Whether a `commands:list` request is worth sending: the server's own
+   *  rounds keep the snapshot fresh, so an idle chat sends none. */
+  needsServerList(sessionId) {
+    return this.remote?.snapshot.sessionId !== sessionId || Date.now() - this.remote.at > SERVER_ASK_AFTER_MS;
+  }
+  /** Publish the merged snapshot when it differs from the last one published,
+   *  or always with `force` (a view that just mounted has none). */
+  list(sessionId, force = false) {
+    this.sessionId = sessionId;
+    const shells = this.shells.snapshot(false);
+    const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS;
+    const localIds = serverAvailable && shells.length ? new Set(shells.map((s) => s.id)) : void 0;
+    const commands8 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !localIds?.has(c.id)) : [];
+    for (const shell2 of shells) if (!shell2.hiddenFromCommands) commands8.push(this.shells.row(shell2));
+    commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
+    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
+    if (!force && sameData(snapshot2, this.published)) return;
+    this.published = snapshot2;
+    this.publish("commands:snapshot", snapshot2);
+  }
+  clear() {
+    this.shells.clearCompleted();
+    if (this.remote)
+      this.remote.snapshot = {
+        ...this.remote.snapshot,
+        commands: this.remote.snapshot.commands.filter((c) => KEPT_ON_CLEAR.includes(c.status))
+      };
+  }
+  localAction(action, id) {
+    const shell2 = this.shells.snapshot(action === "output", id).find((s) => s.id === id);
+    if (!shell2) return false;
+    if (action === "stop") this.shells.stop(id);
+    else this.publish("commands:output", { id, output: shell2.output });
+    return true;
+  }
+};
+function sameData(a, b) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  const recordA = a;
+  const recordB = b;
+  return keysA.every((key2) => Object.prototype.hasOwnProperty.call(b, key2) && sameData(recordA[key2], recordB[key2]));
+}
+
+// ../packages/elicitation-contract/index.ts
+var CLIENT_ELICITATION_VERSION = 1;
+var CLIENT_ELICITATION_FEATURE = "clientElicitation";
+var CLIENT_ELICITATION_REQUEST = "client-elicitation:request";
+var CLIENT_ELICITATION_CANCEL = "client-elicitation:cancel";
+var CLIENT_ELICITATION_ANSWER = "client-elicitation:answer";
+var LIMITS = {
+  id: 128,
+  serverName: 256,
+  message: 64 * 1024,
+  url: 8 * 1024,
+  elicitationId: 256,
+  schemaBytes: 256 * 1024
+};
+var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+var text2 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
+function identity(value2, type) {
+  if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
+  const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
+  if (!id) return { error: "missing or invalid id" };
+  if (value2.v !== CLIENT_ELICITATION_VERSION) return { error: "unsupported version " + String(value2.v), id };
+  return { id };
+}
+function httpUrl(value2) {
+  const candidate = text2(value2, LIMITS.url);
+  if (!candidate) return void 0;
+  try {
+    const protocol = new URL(candidate).protocol;
+    return protocol === "http:" || protocol === "https:" ? candidate : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function schema(value2) {
+  if (value2 === void 0) return void 0;
+  if (!isRecord(value2)) return null;
+  try {
+    return JSON.stringify(value2).length <= LIMITS.schemaBytes ? value2 : null;
+  } catch {
+    return null;
+  }
+}
+function parseClientElicitationRequest(value2) {
+  const head2 = identity(value2, CLIENT_ELICITATION_REQUEST);
+  if ("error" in head2) return head2;
+  const msg = value2;
+  const { id } = head2;
+  const serverName = text2(msg.serverName, LIMITS.serverName);
+  const message = text2(msg.message, LIMITS.message);
+  if (!serverName) return { error: "missing or invalid serverName", id };
+  if (message === void 0) return { error: "missing or invalid message", id };
+  const elicitationId = msg.elicitationId === void 0 ? void 0 : text2(msg.elicitationId, LIMITS.elicitationId);
+  if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
+  const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
+  const extra = elicitationId ? { elicitationId } : {};
+  if (msg.mode === "url") {
+    const url = httpUrl(msg.url);
+    return url ? { ...common, mode: "url", url, ...extra } : { error: "url mode needs an http or https url", id };
+  }
+  if (msg.mode !== "form") return { error: "unknown mode", id };
+  const requestedSchema = schema(msg.requestedSchema);
+  if (requestedSchema === null) return { error: "invalid requestedSchema", id };
+  return { ...common, mode: "form", ...requestedSchema ? { requestedSchema } : {}, ...extra };
+}
+var ACTIONS = /* @__PURE__ */ new Set(["accept", "decline", "cancel"]);
+function parseClientElicitationAnswer(value2) {
+  const head2 = identity(value2, CLIENT_ELICITATION_ANSWER);
+  if ("error" in head2) return head2;
+  const msg = value2;
+  if (!ACTIONS.has(msg.action)) return { error: "unknown action", id: head2.id };
+  if (msg.content !== void 0 && !isRecord(msg.content)) return { error: "invalid content", id: head2.id };
+  const action = msg.action;
+  const content = action === "accept" && isRecord(msg.content) ? { content: msg.content } : {};
+  return { type: CLIENT_ELICITATION_ANSWER, v: CLIENT_ELICITATION_VERSION, id: head2.id, action, ...content };
+}
+function advertisesClientElicitation(frame) {
+  return isRecord(frame) && frame[CLIENT_ELICITATION_FEATURE] === CLIENT_ELICITATION_VERSION;
+}
+
+// ../packages/client/host/elicitation-relay.ts
+var CANCEL = { action: "cancel" };
+var RELAY_WATCHED = ['"type":"session:created"', '"type":"session:started"', '"type":"client-elicitation:answer"'];
+function settleAll(link) {
+  for (const finish of [...link.pending.values()]) finish(CANCEL);
+}
+var ElicitationRelays = class {
+  links = /* @__PURE__ */ new Map();
+  /** Watches a tab's new session socket. A tab's earlier socket stops carrying
+   *  questions, and sockets already closed are forgotten. Returns the socket's
+   *  frame reader (`head` is the frame's start, `text` reads all of it) and its close. */
+  attach(socket, tabId) {
+    for (const [id, link2] of this.links) {
+      if (id === tabId || link2.socket.closed()) {
+        settleAll(link2);
+        this.links.delete(id);
+      }
+    }
+    const link = { socket, supported: false, pending: /* @__PURE__ */ new Map() };
+    this.links.set(tabId, link);
+    return {
+      frame: (head2, text4) => {
+        if (RELAY_WATCHED.some((marker) => head2.includes(marker))) this.receive(link, text4);
+      },
+      closed: () => {
+        settleAll(link);
+        if (this.links.get(tabId) === link) this.links.delete(tabId);
+      }
+    };
+  }
+  /** Sends the question to the tab's server, or returns undefined when that
+   *  server cannot take it (no socket, not open, older server, or a question
+   *  the contract refuses): the caller then asks in its own dialog. */
+  relay(tabId, question, signal) {
+    const link = this.links.get(tabId);
+    if (!link?.supported || !link.socket.open() || signal.aborted) return void 0;
+    const request = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId() });
+    if ("error" in request) return void 0;
+    try {
+      link.socket.send(JSON.stringify(request));
+    } catch {
+      return void 0;
+    }
+    return new Promise((resolve2) => {
+      const finish = (answer) => {
+        if (!link.pending.delete(request.id)) return;
+        signal.removeEventListener("abort", abort);
+        resolve2(answer);
+      };
+      const abort = () => {
+        if (!link.pending.has(request.id)) return;
+        if (link.socket.open()) {
+          try {
+            link.socket.send(JSON.stringify({ type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id: request.id }));
+          } catch {
+          }
+        }
+        finish(CANCEL);
+      };
+      link.pending.set(request.id, finish);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+  receive(link, text4) {
+    let frame;
+    try {
+      frame = JSON.parse(text4());
+    } catch {
+      return;
+    }
+    if (frame.type === "session:created" || frame.type === "session:started") {
+      link.supported = advertisesClientElicitation(frame);
+      const sessionId = typeof frame.sessionId === "string" ? frame.sessionId : void 0;
+      if (link.sessionId && sessionId !== link.sessionId) settleAll(link);
+      link.sessionId = sessionId;
+      return;
+    }
+    const answer = parseClientElicitationAnswer(frame);
+    if ("error" in answer) return;
+    link.pending.get(answer.id)?.(answer.content ? { action: answer.action, content: answer.content } : { action: answer.action });
+  }
+};
+
+// ../packages/client/transport/http.ts
+function runtimeFetch() {
+  return (url, init) => {
+    const fetch2 = globalThis.fetch;
+    if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
+    return fetch2(url, init);
+  };
+}
+function bridgeHttpBase(serverUrl) {
+  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+}
+function deadline(ms, signal) {
+  const controller = new AbortController();
+  let expired = false;
+  const abort = () => controller.abort();
+  const timer = setTimeout(() => {
+    expired = true;
+    abort();
+  }, ms);
+  timer.unref?.();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    clear: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    }
+  };
+}
+async function responseText(response, maxBytes) {
+  if (!maxBytes || !response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder2 = new TextDecoder();
+  let text4 = "";
+  let size = 0;
+  try {
+    for (; ; ) {
+      const next = await reader.read();
+      if (next.done || !next.value) return text4 + decoder2.decode();
+      size += next.value.byteLength;
+      if (size > maxBytes) throw new Error("Bridge response exceeds the browser limit");
+      text4 += decoder2.decode(next.value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+  }
+}
+function withSyncAuthorization(path93, init, token) {
+  if (!path93.startsWith("/api/sync/") || !token) return init;
+  return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
+}
+var BridgeHttp = class {
+  constructor(origin, token, options = {}) {
+    this.token = token;
+    this.options = options;
+    this.base = new URL(origin);
+    if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
+    this.fetch = options.fetch ?? runtimeFetch();
+  }
+  token;
+  options;
+  base;
+  fetch;
+  /** The absolute URL of `route`. */
+  target(route) {
+    const pinned = this.options.pinned;
+    if (pinned && (!route.startsWith("/") || route.startsWith("//") || route.includes("\\"))) throw new Error("Expected a relative Bridge API path");
+    const url = new URL(`${this.base.href.replace(/\/$/, "")}${route}`);
+    if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
+    return url.href;
+  }
+  /** The response of `route`; `timeoutMs` and the caller's signal bound it
+   *  until its body is read. */
+  async fetchResponse(route, init, timeoutMs = 8e3, signal) {
+    const authenticated = withSyncAuthorization(route, init, this.token);
+    const headers = authenticated?.headers ?? (authenticated?.body ? { "Content-Type": "application/json" } : void 0);
+    const limit = deadline(timeoutMs, signal);
+    try {
+      return await this.fetch(this.target(route), {
+        method: authenticated?.method ?? "GET",
+        ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
+        ...headers ? { headers } : {},
+        signal: limit.signal,
+        ...this.options.pinned ? { redirect: "error" } : {}
+      });
+    } catch (error) {
+      limit.clear();
+      throw error;
+    }
+  }
+  /** `route` read whole: its JSON, or its text when it is not JSON. Throws on transport failure. */
+  async request(route, init, signal) {
+    const response = await this.fetchResponse(route, init, void 0, signal);
+    const text4 = await responseText(response, this.options.maxBytes);
+    let data = null;
+    try {
+      data = text4 ? JSON.parse(text4) : null;
+    } catch {
+      data = text4;
+    }
+    return { ok: response.ok, status: response.status, data };
+  }
+  async createToken(name, signal) {
+    const result = await this.request("/api/dashboard/tokens", { method: "POST", body: JSON.stringify({ name }) }, signal);
+    if (!result.ok) throw new Error(`HTTP ${result.status}`);
+    return result.data;
+  }
+  /** The server's version answer, or null (the legacy /health is asked second). */
+  async serverVersion(signal) {
+    for (const route of ["/api/bridge-version", "/health"]) {
+      if (signal?.aborted) return null;
+      try {
+        const result = await this.request(route, void 0, signal);
+        if (result.ok) return result.data;
+      } catch {
+      }
+    }
+    return null;
+  }
+  /** request() that never throws: a transport failure is `status: 0` with its reason. */
+  async serverFetch(route, init, signal) {
+    try {
+      return await this.request(route, init, signal);
+    } catch (error) {
+      const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
+      return { ok: false, status: 0, data: null, error: reason };
+    }
+  }
+};
+
+// ../packages/client/session/conversation-delete.ts
+var HTTP_DELETION_TIMEOUT_MS = 45e3;
+var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
+async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
+  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
+  const limit = deadline(HTTP_DELETION_TIMEOUT_MS);
+  let status;
+  let body = null;
+  try {
+    const response = await fetch2(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${server.token}` },
+      signal: limit.signal
+    });
+    status = response.status;
+    try {
+      body = JSON.parse(await response.text());
+    } catch {
+      body = null;
+    }
+    if (response.ok && body?.ok === true) return { ok: true };
+  } catch (error) {
+    if (limit.timedOut() || error?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
+    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
+  } finally {
+    limit.clear();
+  }
+  const answer = body && typeof body === "object" ? body : {};
+  if (status === 404 && answer.code === "not-found") return { ok: true };
+  if (typeof answer.error === "string") return { ok: false, error: answer.error };
+  if (status === 404) {
+    const conn = connection();
+    if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
+    const result = await conn.deleteConversationData(conversationId);
+    return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
+  }
+  return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
+}
+
+// ../packages/client/session/transcript-export.ts
+var TRANSCRIPTS_ROUTE = "/api/dashboard/transcripts";
+var TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024;
+function validTranscript(item) {
+  const id = item?.conversationId;
+  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
+}
+async function* transcriptRanges(state, get, report) {
+  do {
+    const offset = state.bytes;
+    const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
+    const response = await get(offset, len);
+    const reader = response.body?.getReader();
+    try {
+      if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
+      const value2 = response.headers.get("x-total-size");
+      if (value2 !== null) {
+        const size = Number(value2);
+        if (!/^\d+$/.test(value2) || !Number.isSafeInteger(size) || size < state.size) throw new Error("Transcript shrank or has an invalid size");
+        if (!offset) state.size = size;
+      }
+      const end = Math.min(state.size, offset + len);
+      while (reader) {
+        const part = await reader.read();
+        if (part.done || !part.value) break;
+        if (state.bytes + part.value.length > end) throw new Error("Oversized transcript range");
+        state.bytes += part.value.length;
+        yield part.value;
+      }
+      if (state.bytes !== end) throw new Error("Incomplete transcript range at offset " + offset);
+    } finally {
+      await reader?.cancel();
+    }
+    if (state.bytes < state.size) report({ ...state });
+  } while (state.bytes < state.size);
+}
+async function exportTranscripts(http, token, sink, report) {
+  const headers = { Authorization: "Bearer " + token };
+  const listed = await http.serverFetch(TRANSCRIPTS_ROUTE, { headers });
+  if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
+  const items = listed.data?.transcripts;
+  if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
+  const seen = /* @__PURE__ */ new Set();
+  const errors = [];
+  for (const [fileIndex, item] of items.entries()) {
+    if (!validTranscript(item) || seen.has(item.conversationId.toLowerCase())) {
+      errors.push("Invalid or duplicate transcript at index " + fileIndex);
+      continue;
+    }
+    const { conversationId, size } = item;
+    seen.add(conversationId.toLowerCase());
+    const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
+    const get = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + "/" + conversationId + "?offset=" + offset + "&len=" + len, { headers }, 3e4);
+    const result = await sink(state, transcriptRanges(state, get, report));
+    if (result.error) errors.push(conversationId + ": " + result.error);
+    report({ ...state, fileIndex: fileIndex + 1 });
+  }
+  const count = items.length - errors.length;
+  return errors.length ? { success: false, count, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count };
+}
+
+// src/shared/session-todos.ts
+function todoCall(block) {
+  return block?.type === "tool_use" && typeof block.name === "string" && stripMcpPrefix(block.name) === "TodoWrite";
+}
+function replayRows(rows) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const row of rows) {
+    if (row.type !== "assistant") continue;
+    const blocks2 = row.message?.content;
+    if (!Array.isArray(blocks2)) continue;
+    for (const block of blocks2) if (todoCall(block) && block.id) ids.add(block.id);
+  }
+  if (!ids.size) return [];
+  return rows.filter((row) => {
+    const blocks2 = row.message?.content;
+    if (!Array.isArray(blocks2)) return false;
+    if (row.type === "assistant") return blocks2.some((block) => ids.has(block?.id) && todoCall(block));
+    return row.type === "user" && blocks2.some((b) => b?.type === "tool_result" && ids.has(b.tool_use_id));
+  });
+}
+function confirmedTodos(rows) {
+  let order;
+  if (!inCacheFileOrder(rows)) {
+    rows = replayRows(rows);
+    order = cacheReorderIfNeeded(rows);
+  }
+  const results = /* @__PURE__ */ new Map();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[order?.[i] ?? i];
+    const blocks2 = row.message?.content;
+    if (!Array.isArray(blocks2)) continue;
+    for (let j = blocks2.length - 1; j >= 0; j--) {
+      const block = blocks2[j];
+      if (row.type === "user" && block?.type === "tool_result") {
+        const id = block.tool_use_id;
+        if (typeof id === "string" && id && !results.has(id)) results.set(id, block.is_error !== true);
+      } else if (row.type === "assistant" && todoCall(block) && results.get(block.id)) {
+        const items = parseTodos(block.input?.todos);
+        if (typeof items !== "string") return items;
+      }
+    }
+  }
+}
+var SessionTodos = class _SessionTodos {
+  constructor(history) {
+    this.history = history;
+  }
+  history;
+  value;
+  dirty = true;
+  writes = 0;
+  /** A clear or session switch invalidates pending approvals even if the text is unchanged. */
+  get revision() {
+    return this.writes;
+  }
+  /** Release the history reader held by outstanding calls before changing owners. */
+  nextSession() {
+    this.json = void 0;
+    return new _SessionTodos();
+  }
+  mirror;
+  restoreMirror(rows) {
+    if (!this.history) return;
+    const snapshot2 = confirmedTodos(rows);
+    this.mirror = snapshot2 && serializeTodos(snapshot2);
+    this.dirty = true;
+  }
+  historyChanged(reset = false) {
+    if (reset) this.mirror = void 0;
+    this.dirty = true;
+  }
+  get json() {
+    if (this.history && this.dirty) {
+      const snapshot2 = confirmedTodos(this.history());
+      this.value = snapshot2 ? serializeTodos(snapshot2) : this.mirror;
+      this.dirty = false;
+    }
+    return this.value;
+  }
+  set json(json) {
+    this.writes++;
+    this.mirror = void 0;
+    this.history = void 0;
+    this.value = json;
+  }
+};
+
+// src/main/mcp/permission-manager.ts
+var import_node_fs16 = __toESM(require("node:fs"), 1);
+var import_node_path16 = __toESM(require("node:path"), 1);
+var import_node_os5 = __toESM(require("node:os"), 1);
+init_client_tools();
+var NATIVE_CATEGORIES = {
+  Agent: "agent",
+  TaskCreate: "task",
+  TaskGet: "task",
+  TaskUpdate: "task",
+  TaskList: "task",
+  TaskOutput: "task",
+  TaskStop: "task",
+  // Teams (auto-allow)
+  TeamCreate: "team",
+  TeamDelete: "team",
+  SendMessage: "team",
+  Skill: "ui"
+};
+var CATEGORY_DEFAULTS = {
+  "read-only": "allow",
+  "network": "allow",
+  "write": "ask",
+  "git": "ask",
+  "shell": "ask",
+  "lsp": "ask",
+  "preview": "ask",
+  "notification": "ask",
+  "todo": "ask",
+  "agent": "allow",
+  "task": "allow",
+  "team": "allow",
+  "ui": "allow"
+};
+var permissionStorageDir = import_node_os5.default.tmpdir();
+function setPermissionStorageDir(dir) {
+  permissionStorageDir = dir;
+}
+var RulesStore = class {
+  file = import_node_path16.default.join(permissionStorageDir, "open-claude-bridge-permissions.json");
+  data;
+  constructor() {
+    try {
+      this.data = JSON.parse(import_node_fs16.default.readFileSync(this.file, "utf8"));
+      if (!this.data.rules) this.data.rules = {};
+    } catch {
+      this.data = { rules: {} };
+    }
+  }
+  get(key2) {
+    return this.data[key2];
+  }
+  set(key2, value2) {
+    this.data[key2] = value2;
+    try {
+      import_node_fs16.default.mkdirSync(import_node_path16.default.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      import_node_fs16.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
+      import_node_fs16.default.renameSync(tmp, this.file);
+    } catch {
+    }
+  }
+};
+var PermissionManager = class {
+  store;
+  /** Session-level overrides (not persisted) */
+  sessionRules = /* @__PURE__ */ new Map();
+  constructor() {
+    this.store = new RulesStore();
+  }
+  /**
+   * Get the category for a tool.
+   */
+  getToolCategory(toolName) {
+    return clientTool(toolName)?.category ?? (Object.hasOwn(NATIVE_CATEGORIES, toolName) ? NATIVE_CATEGORIES[toolName] : "shell");
+  }
+  /**
+   * Check if a tool invocation should be allowed, denied, or requires user approval.
+   *
+   * Priority:
+   * 1. Session-level override (set via setSessionPermission)
+   * 2. Persisted rule (stored in the bridge JSON store)
+   * 3. Category default
+   */
+  checkPermission(toolName, _input, acceptFileEdits = false) {
+    const sessionDecision = this.sessionRules.get(toolName);
+    if (sessionDecision) return sessionDecision;
+    const rules = this.store.get("rules");
+    const persistedRule = Object.hasOwn(rules, toolName) ? rules[toolName] : void 0;
+    if (persistedRule) return persistedRule.decision;
+    const category = this.getToolCategory(toolName);
+    return acceptFileEdits && category === "write" ? "allow" : CATEGORY_DEFAULTS[category];
+  }
+  /**
+   * Set a persistent permission rule for a tool.
+   * Survives app restarts.
+   */
+  setPermission(toolName, decision) {
+    const rules = this.store.get("rules");
+    rules[toolName] = { decision };
+    this.store.set("rules", rules);
+  }
+  /**
+   * Set a session-level permission override.
+   * Cleared when the app restarts.
+   */
+  setSessionPermission(toolName, decision) {
+    this.sessionRules.set(toolName, decision);
+  }
+  /**
+   * Remove a persisted permission rule, reverting to category default.
+   */
+  removePermission(toolName) {
+    const rules = this.store.get("rules");
+    delete rules[toolName];
+    this.store.set("rules", rules);
+  }
+  /**
+   * Clear all session-level overrides.
+   */
+  clearSessionPermissions() {
+    this.sessionRules.clear();
+  }
+  /**
+   * Get all persisted permission rules.
+   */
+  getPersistedRules() {
+    return { ...this.store.get("rules") };
+  }
+  /**
+   * Reset all permissions to defaults (clear persisted + session).
+   */
+  resetAll() {
+    this.store.set("rules", {});
+    this.sessionRules.clear();
+  }
+};
+
+// src/main/ws/kaminide-tab.ts
+init_shell();
+init_toast_window();
+
+// src/main/sync/sync-client.ts
+var import_fs5 = __toESM(require("fs"), 1);
+var import_path5 = __toESM(require("path"), 1);
+var import_os4 = __toESM(require("os"), 1);
+
+// src/main/sync/sync-publication.ts
+init_publication_budget();
+
+// ../server/src/shared/sync-namespace.ts
+var import_node_crypto9 = require("node:crypto");
+function tokenHash(token) {
+  return (0, import_node_crypto9.createHash)("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+// src/main/sync/home-sync.ts
+var import_node_fs18 = __toESM(require("node:fs"), 1);
+var import_node_path19 = __toESM(require("node:path"), 1);
+var HOME_SYNC_CATEGORIES = [
+  { id: "agents", label: "Agents" },
+  { id: "skills", label: "Skills" },
+  { id: "commands", label: "Commands" },
+  { id: "rules", label: "Rules" },
+  { id: "instructions", label: "CLAUDE.md and AGENTS.md" },
+  { id: "settings", label: "settings.json (hooks, permissions) and the project's .claude.json" },
+  { id: "plugins", label: "Plugins and their hooks" }
+];
+function fileHomeSyncStore(storageDir) {
+  const file = import_node_path19.default.join(storageDir, "home-sync.json");
+  const read3 = () => {
+    try {
+      const value2 = JSON.parse(import_node_fs18.default.readFileSync(file, "utf8"));
+      return value2 && typeof value2 === "object" ? value2 : {};
+    } catch {
+      return {};
+    }
+  };
+  return {
+    section: (key2) => read3()[key2],
+    setSection: (key2, value2) => {
+      import_node_fs18.default.mkdirSync(storageDir, { recursive: true });
+      import_node_fs18.default.writeFileSync(file, JSON.stringify({ ...read3(), [key2]: value2 }, null, 2));
+    }
+  };
+}
+var KEY = "homeSync";
+var IDS = new Set(HOME_SYNC_CATEGORIES.map((category) => category.id));
+var store = null;
+function bindHomeSyncStore(next) {
+  store = next;
+}
+function homeSyncSettings() {
+  const raw = store?.section(KEY) ?? {};
+  const off = Array.isArray(raw.off) ? raw.off.filter((id) => IDS.has(id)) : [];
+  return { enabled: raw.enabled !== false, off: [...new Set(off)], noticeShown: raw.noticeShown === true };
+}
+function saveHomeSyncSettings(next) {
+  store?.setSection(KEY, next);
+}
+function withoutDisabled(data, off) {
+  if (!off.length) return data;
+  const drop = new Set(off);
+  const out = { ...data };
+  if (drop.has("agents")) out.agents = {};
+  if (drop.has("skills")) out.skills = {};
+  if (drop.has("commands")) out.commands = {};
+  if (drop.has("rules")) out.rules = {};
+  if (drop.has("instructions")) {
+    delete out.claudeMd;
+    delete out.agentsMd;
+    delete out.dotClaudeMd;
+    delete out.dotAgentsMd;
+  }
+  if (drop.has("settings")) {
+    delete out.settings;
+    delete out.claudeJson;
+  }
+  if (drop.has("plugins")) {
+    out.plugins = {};
+    out.toolHookPlugins = [];
+  }
+  if (out.componentSources) {
+    out.componentSources = Object.fromEntries(
+      Object.entries(out.componentSources).filter(([file]) => !drop.has(file.split("/")[0] ?? ""))
+    );
+  }
+  return out;
+}
+
+// src/main/sync/home-sync-notices.ts
+var REPEAT_MS = 10 * 6e4;
+var reported = /* @__PURE__ */ new Map();
+var bound = false;
+function setHomeSyncBound(value2) {
+  bound = value2;
+}
+function serverHost(base) {
+  try {
+    return new URL(base.replace(/^ws(s?):\/\//, "http$1://")).host;
+  } catch {
+    return base;
+  }
+}
+async function notices() {
+  const { humanWindow: humanWindow2 } = await Promise.resolve().then(() => (init_human_window(), human_window_exports));
+  return humanWindow2;
+}
+function explainHomeSyncOnce(base) {
+  const settings2 = homeSyncSettings();
+  if (settings2.noticeShown || !bound) return;
+  saveHomeSyncSettings({ ...settings2, noticeShown: true });
+  const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
+  const text4 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
+  void notices().then((window8) => window8.showInformationMessage(text4)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
+}
+function reportSyncFailure(base, error) {
+  if (!bound) return;
+  const now = Date.now();
+  for (const [text4, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text4);
+  if (reported.has(error)) return;
+  reported.set(error, now);
+  void notices().then((window8) => window8.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
+  });
+}
+
+// src/main/sync/sync-publication.ts
+function syncTarget(serverUrl, token) {
+  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
+  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
+}
+var DEBOUNCE_MS2 = 6e4;
+var published = /* @__PURE__ */ new Map();
+var inFlight = /* @__PURE__ */ new Map();
+var queued = /* @__PURE__ */ new Set();
+var sweepAt = 0;
+function resetSyncTimers() {
+  published.clear();
+  sweepAt = 0;
+}
+function publishSync(target, request) {
+  const { collect, projectPath, force } = request;
+  const user2 = projectPath === void 0;
+  const url = target.base + (user2 ? "/user" : "/project");
+  const key2 = user2 ? url : `${url}\0${projectPath}`;
+  const previous = inFlight.get(key2);
+  if (previous && (!force || queued.has(key2))) return previous;
+  const upload = async () => {
+    queued.delete(key2);
+    const now = performance.now();
+    if (now >= sweepAt) {
+      for (const [id, time] of published) if (now - time >= DEBOUNCE_MS2) published.delete(id);
+      sweepAt = now + DEBOUNCE_MS2;
+    }
+    const last = published.get(key2);
+    if (!force && last !== void 0 && now - last < DEBOUNCE_MS2) return { ok: true, skipped: true };
+    if (!homeSyncSettings().enabled) return kept(target, user2, key2, now);
+    published.delete(key2);
+    const budget = new PublicationBudget();
+    explainHomeSyncOnce(target.base);
+    const collected = await collect(budget);
+    const { enabled, off } = homeSyncSettings();
+    if (!enabled) return kept(target, user2, key2, now);
+    const data = withoutDisabled(collected, off);
+    const scope = user2 ? "User" : "Project";
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
+        body: budget.serialize(data),
+        signal: AbortSignal.timeout(1e4)
+      });
+      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`);
+      published.set(key2, now);
+      return { ok: true };
+    } catch (err) {
+      return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  if (force) queued.add(key2);
+  const pending5 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
+  inFlight.set(key2, pending5);
+  return pending5.finally(() => {
+    if (inFlight.get(key2) === pending5) inFlight.delete(key2);
+  });
+}
+async function kept(target, user2, key2, now) {
+  if (!user2) return { ok: true, skipped: true };
+  const error = await removeSnapshots(target);
+  if (error) return failure(target, error);
+  published.set(key2, now);
+  return { ok: true, skipped: true };
+}
+async function removeSnapshots(target) {
+  try {
+    const response = await fetch(target.base, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${target.token}` },
+      signal: AbortSignal.timeout(1e4)
+    });
+    return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
+  } catch (error) {
+    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+async function uploadsSettled() {
+  await Promise.allSettled([...inFlight.values()]);
+}
+function failure(target, error) {
+  console.log(`[sync] ${error}`);
+  reportSyncFailure(target.base, error);
+  return { ok: false, error };
+}
+
+// src/main/sync/sync-client.ts
+init_plugin_snapshot();
+init_component_walk();
+init_component_resources();
+init_component_limits();
+function annotateWithClientPath(content, absClientPath) {
+  const marker = "<!-- bridge-sync -->";
+  if (content.includes(marker)) return content;
+  const footer = [
+    "",
+    "",
+    "---",
+    marker,
+    `**Bridge sync note:** This file was synced from the user's machine. The original path is:`,
+    "",
+    "```",
+    absClientPath,
+    "```",
+    "",
+    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
+    ""
+  ].join("\n");
+  return content + footer;
+}
+async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
+  const result = {};
+  await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
+    if (entry.isDirectory()) {
+      const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
+      for (const cand of candidates) {
+        const mdPath = import_path5.default.join(full, cand);
+        try {
+          const stat2 = await import_fs5.default.promises.stat(mdPath);
+          if (!stat2.isFile() || stat2.size > 1e5) break;
+          const raw = await componentText(mdPath, stat2);
+          if (raw === void 0) break;
+          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
+          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
+          break;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      return;
+    }
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      try {
+        const stat2 = await import_fs5.default.promises.stat(full);
+        if (stat2.size > 1e5) return;
+        const raw = await componentText(full, stat2);
+        if (raw === void 0) return;
+        const relative = import_path5.default.relative(baseDir, full).split(import_path5.default.sep).join("/");
+        result[relative] = annotateWithClientPath(raw, full);
+        componentSources[prefix + relative] = full;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+  });
+  const files2 = orderedFiles(result);
+  if (kind === "skills") await attachSkillResources(files2, componentSources, budget, prefix);
+  return files2;
+}
+async function safeReadFile(filePath) {
+  try {
+    return await import_fs5.default.promises.readFile(filePath, "utf-8");
+  } catch {
+    return void 0;
+  }
+}
+async function userData(budget) {
+  const claudeDir = import_path5.default.join(import_os4.default.homedir(), ".claude");
+  const componentSources = {};
+  const localSkills = readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const [skills, agents, commands8, plugins, settings2, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+    localSkills,
+    readEntrypointMd(import_path5.default.join(claudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path5.default.join(claudeDir, "commands"), "commands", componentSources),
+    buildPluginSnapshots(void 0, budget, localSkills),
+    safeReadFile(import_path5.default.join(claudeDir, "settings.json")),
+    safeReadFile(import_path5.default.join(claudeDir, "CLAUDE.md")),
+    safeReadFile(import_path5.default.join(claudeDir, "AGENTS.md")),
+    scopedToolHookPlugins(),
+    readEntrypointMd(import_path5.default.join(claudeDir, "rules"), "commands")
+  ]);
+  return {
+    skills,
+    rules,
+    agents,
+    commands: commands8,
+    plugins,
+    settings: settings2,
+    claudeMd,
+    agentsMd,
+    toolHookPlugins,
+    componentSources: orderedFiles(componentSources)
+  };
+}
+async function projectData(projectPath, budget) {
+  const dotClaudeDir = import_path5.default.join(projectPath, ".claude");
+  const componentSources = {};
+  const localSkills = readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget);
+  const [
+    skills,
+    rules,
+    agents,
+    commands8,
+    settings2,
+    claudeMd,
+    dotClaudeMd,
+    claudeJson,
+    agentsMd,
+    dotAgentsMd,
+    toolHookPlugins,
+    plugins
+  ] = await Promise.all([
+    localSkills,
+    readEntrypointMd(import_path5.default.join(dotClaudeDir, "rules"), "commands"),
+    // rules: flat .md, treat like commands
+    readEntrypointMd(import_path5.default.join(dotClaudeDir, "agents"), "agents"),
+    readEntrypointMd(import_path5.default.join(dotClaudeDir, "commands"), "commands", componentSources),
+    safeReadFile(import_path5.default.join(dotClaudeDir, "settings.json")),
+    safeReadFile(import_path5.default.join(projectPath, "CLAUDE.md")),
+    safeReadFile(import_path5.default.join(dotClaudeDir, "CLAUDE.md")),
+    safeReadFile(import_path5.default.join(projectPath, ".claude.json")),
+    safeReadFile(import_path5.default.join(projectPath, "AGENTS.md")),
+    safeReadFile(import_path5.default.join(dotClaudeDir, "AGENTS.md")),
+    scopedToolHookPlugins(projectPath),
+    buildPluginSnapshots(projectPath, budget, localSkills)
+  ]);
+  return {
+    componentSources: orderedFiles(componentSources),
+    skills,
+    rules,
+    agents,
+    commands: commands8,
+    settings: settings2,
+    claudeMd,
+    dotClaudeMd,
+    claudeJson,
+    agentsMd,
+    dotAgentsMd,
+    projectPath,
+    toolHookPlugins,
+    plugins
+  };
+}
+function syncUserData(serverUrl, token, options) {
+  return publishSync(syncTarget(serverUrl, token), { collect: userData, force: options?.force });
+}
+function syncProjectData(serverUrl, token, projectPath, options) {
+  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
+}
+async function refreshComponents(serverUrl, token, cwd) {
+  const uploads = [syncUserData(serverUrl, token, { force: true })];
+  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }));
+  for (const result of await Promise.all(uploads)) {
+    if (!result.ok) throw new Error(result.error ?? "Component publication failed");
+  }
+}
+
+// src/main/ws/kaminide-tab.ts
+init_working_directory();
+
+// src/shared/commands.ts
+init_commands();
+
+// src/main/ws/client-commands.ts
+init_shell();
+var ClientCommands = class extends TabCommands {
+  constructor(tabId, publish2, ask = () => {
+  }) {
+    super(
+      {
+        snapshot: (...query) => localBackgroundShellSnapshot(tabId, ...query),
+        onChange: (listener) => onLocalShellChange((tab) => tab === tabId && listener()),
+        stop: (id) => void stopLocalBackgroundShell(tabId, id),
+        clearCompleted: () => clearLocalCompletedShells(tabId),
+        row: (shell2) => shellCommand(shell2)
+      },
+      publish2,
+      ask
+    );
+  }
+};
+
+// src/main/mcp/host-declaration.ts
+var import_node_os7 = require("node:os");
+init_command_runtime();
+init_client_tools();
+init_client_tools();
+var USER_MACHINE_TRAITS = { place: "the user's machine", preview: false };
+async function resolves(find) {
+  try {
+    return Boolean(await find());
+  } catch {
+    return false;
+  }
+}
+async function probeHostDeclaration(registered, traits, lookup2 = {}) {
+  const platform = lookup2.platform ?? process.platform;
+  const which = lookup2.which ?? ((command) => whichExecutable(command, platform));
+  const [bash, powerShell, git2] = await Promise.all([
+    resolves(() => findBashExecutable(lookup2)),
+    resolves(() => findPowerShellExecutable(lookup2)),
+    resolves(() => which("git"))
+  ]);
+  const available2 = { always: true, bash, powershell: powerShell, shell: bash || powerShell, git: git2, preview: traits.preview };
+  const tools = registered.filter((name) => available2[clientTool(name)?.requires ?? "always"]);
+  return { tools, platform, place: traits.place, home: (0, import_node_os7.homedir)(), taskCompletionProtocol: 1, taskCreationProtocol: 1 };
+}
+var HostToolCatalog = class {
+  constructor(probe2) {
+    this.probe = probe2;
+  }
+  probe;
+  pending;
+  declaration;
+  get current() {
+    return this.declaration;
+  }
+  prepare() {
+    if (this.declaration) return;
+    return this.pending ??= this.discover();
+  }
+  async discover() {
+    try {
+      this.declaration = await Promise.resolve().then(this.probe);
+    } catch {
+    } finally {
+      this.pending = void 0;
+    }
+  }
+};
+
+// src/main/ws/host-tools.ts
+init_shell_output_tail();
+init_user_deny_rules();
+var hostTools = {
+  catalogRelay: isCatalogRelay,
+  denyRule: findMatchingUserDenyRule,
+  unavailable: unavailableClientTool,
+  executor: async () => {
+    const { executeTool: executeTool2 } = await Promise.resolve().then(() => (init_executor(), executor_exports));
+    return (toolName, input, options) => executeTool2(toolName, input, options);
+  },
+  outputTail: () => new OutputTail(PREVIEW_LIMIT),
+  diagnostic: mcpDiagnostic
+};
+
+// src/main/ws/mcp-executor-journal.ts
+init_bridge_state();
+var journals = /* @__PURE__ */ new Map();
+function mcpExecutorJournal() {
+  const directory = bridgeStatePath("mcp-executor");
+  let journal = journals.get(directory);
+  if (!journal) {
+    journal = new McpExecutorJournal2(directory);
+    journals.set(directory, journal);
+  }
+  return journal;
+}
+
+// src/main/ws/resume-notice.ts
+init_toast_window();
+var NEW = "Start new conversation";
+var RETRY = "Retry";
+var owner = (tabId) => tabConditionOwner(tabId, "resume");
+function offerResumeChoice(tabId, reason, choose) {
+  const message = reason === "rapid-exit" ? "Resuming this conversation keeps failing. The tab stays linked to it; reconnect is paused until you choose." : "Still trying to resume this conversation after a server restart. The tab stays linked to it.";
+  let shown;
+  try {
+    shown = showOwnedNotice(owner(tabId), "warning", message, reason === "establish" ? [NEW] : [NEW, RETRY]);
+  } catch {
+    shown = void 0;
+  }
+  void Promise.resolve(shown).then(
+    (choice) => {
+      if (choice === NEW) choose.startNew();
+      else if (choice === RETRY) choose.retry();
+    },
+    () => {
+    }
+  );
+}
+function closeResumeChoice(tabId) {
+  closeOwnedNotices(owner(tabId));
+}
+
+// node_modules/ws/wrapper.mjs
+var import_stream = __toESM(require_stream5(), 1);
+var import_extension = __toESM(require_extension(), 1);
+var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
+var import_receiver = __toESM(require_receiver(), 1);
+var import_sender = __toESM(require_sender(), 1);
+var import_subprotocol = __toESM(require_subprotocol(), 1);
+var import_websocket = __toESM(require_websocket(), 1);
+var import_websocket_server = __toESM(require_websocket_server(), 1);
+var wrapper_default = import_websocket.default;
+
+// src/main/ws/session-socket.ts
+var relays = new ElicitationRelays();
+var sessionSocket = nodeSocketFactory(wrapper_default);
+function relayQuestions2(socket, tabId) {
+  relayQuestions(relays, wrapper_default, socket, tabId);
+}
+function relayToTab(tabId, question, signal) {
+  return relays.relay(tabId, question, signal);
+}
+
+// src/main/ws/kaminide-tab.ts
+var parsedGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
+var GENERATION = Number.isSafeInteger(parsedGeneration) && parsedGeneration >= 0 ? parsedGeneration : 0;
+async function runHook(msg, cwd, tabId) {
+  let verifiedPluginRoot;
+  if (msg.codexToolHook) {
+    const { verifyCodexToolHook: verifyCodexToolHook2 } = await Promise.resolve().then(() => (init_verify_codex_tool_hook(), verify_codex_tool_hook_exports));
+    verifiedPluginRoot = await verifyCodexToolHook2(msg, msg.codexToolHook, cwd);
+    msg = { ...msg, cwd, payload: { ...msg.payload, cwd }, env: { CLAUDE_BRIDGE_HOOK: "1" } };
+  }
+  const { handleMonitorTriggerCommand: handleMonitorTriggerCommand2 } = await Promise.resolve().then(() => (init_plugin_monitors(), plugin_monitors_exports));
+  if (await handleMonitorTriggerCommand2(tabId, String(msg.command ?? ""), msg.payload ?? {}, msg.pluginId))
+    return { stdout: "", stderr: "", exitCode: 0, outcome: "success", durationMs: 0 };
+  const { executeHook: executeHook2 } = await Promise.resolve().then(() => (init_executor2(), executor_exports2));
+  return await executeHook2(msg, cwd, { verifiedPluginRoot });
+}
+var kaminTabPorts = {
+  socket: sessionSocket,
+  opened: relayQuestions2,
+  generation: GENERATION,
+  recordIdentity: recordConversationIdentity,
+  notices: {
+    offerChoice: offerResumeChoice,
+    closeChoice: closeResumeChoice,
+    deliveryFailed: (tabId) => void showOwnedNotice(
+      tabConditionOwner(tabId, "mcp-delivery"),
+      "warning",
+      "Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing."
+    )
+  },
+  skills: (view, tabId) => ipcMain.invokeHandler("skills:list", { sender: view.webContents }, tabId),
+  helpCard: sessionHelpCard,
+  permissionRules: () => new PermissionManager(),
+  tools: hostTools,
+  runHook,
+  journal: mcpExecutorJournal,
+  todos: (entries2) => new SessionTodos(entries2),
+  workingDirectory: (cwd) => resolveWorkingDirectory(cwd),
+  commands: (tabId, publish2, ask) => new ClientCommands(tabId, publish2, ask),
+  shells: {
+    prewarm: () => Promise.resolve().then(() => (init_shell_prewarm(), shell_prewarm_exports)).then((m) => m.prewarmShellTools()),
+    snapshot: backgroundShellSnapshot,
+    stop: (tabId, owner2, id) => void stopBackgroundShellForOwner(tabId, owner2, id),
+    disposeAll: disposeBackgroundShells
+  },
+  refreshComponents: (config) => refreshComponents(config.serverUrl, config.token, config.cwd),
+  results: { byteLength: (frame) => Buffer.byteLength(frame), diagnostic: mcpDiagnostic }
+};
+var ConnectionManager = class extends SessionTab {
+  constructor(config, window8, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+    super(config, window8, tabId, kaminTabPorts, conversationId, restoredPermission, restoredSelection, tabHooks);
   }
 };
 
@@ -60176,12 +60177,12 @@ function registerTabsIPC(ctx) {
 }
 
 // src/main/ipc/drafts.ts
-var import_node_crypto18 = require("node:crypto");
+var import_node_crypto17 = require("node:crypto");
 init_host_compat();
 
 // ../workspace/src/draft-recovery.ts
-var import_node_crypto14 = require("node:crypto");
-var digest = (id) => (0, import_node_crypto14.createHash)("sha256").update(id).digest("base64url");
+var import_node_crypto13 = require("node:crypto");
+var digest = (id) => (0, import_node_crypto13.createHash)("sha256").update(id).digest("base64url");
 var ReturnMarker = class _ReturnMarker {
   constructor(hashes) {
     this.hashes = hashes;
@@ -60241,12 +60242,12 @@ var PendingReturns = class extends Map {
 // ../workspace/src/draft-state.ts
 var import_node_fs42 = __toESM(require("node:fs"), 1);
 var import_node_path51 = __toESM(require("node:path"), 1);
-var import_node_crypto17 = require("node:crypto");
+var import_node_crypto16 = require("node:crypto");
 
 // ../workspace/src/atomic-state.ts
 var import_node_fs41 = __toESM(require("node:fs"), 1);
 var import_node_path50 = __toESM(require("node:path"), 1);
-var import_node_crypto15 = require("node:crypto");
+var import_node_crypto14 = require("node:crypto");
 function syncDirectory2(directory) {
   if (process.platform === "win32" || !import_node_fs41.default.existsSync(directory)) return;
   const fd = import_node_fs41.default.openSync(directory, "r");
@@ -60257,7 +60258,7 @@ function syncDirectory2(directory) {
   }
 }
 function replaceState(file, data) {
-  const temp = file + "." + (0, import_node_crypto15.randomUUID)() + ".tmp";
+  const temp = file + "." + (0, import_node_crypto14.randomUUID)() + ".tmp";
   const fd = import_node_fs41.default.openSync(temp, "wx", 384);
   try {
     try {
@@ -60275,9 +60276,9 @@ function replaceState(file, data) {
 }
 
 // ../workspace/src/workspace-credentials.ts
-var import_node_crypto16 = require("node:crypto");
+var import_node_crypto15 = require("node:crypto");
 function workspaceScope(root, serverUrl, token) {
-  return (0, import_node_crypto16.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
+  return (0, import_node_crypto15.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
 }
 
 // ../workspace/src/draft-state.ts
@@ -60322,7 +60323,7 @@ var WorkspaceDrafts = class {
         const file = import_node_path51.default.join(this.manifests, hash + ".json");
         if (import_node_fs42.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
         const json = import_node_fs42.default.readFileSync(file, "utf8");
-        if ((0, import_node_crypto17.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
+        if ((0, import_node_crypto16.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
         attachments = value({ text: "", attachments: JSON.parse(json) }).attachments;
         loaded.set(hash, attachments);
         this.persisted.add(hash);
@@ -60369,7 +60370,7 @@ var WorkspaceDrafts = class {
     if (this.total("bytes") > MAX_STORE || this.total("physical") > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
   }
   fileName(id) {
-    return (0, import_node_crypto17.createHash)("sha256").update(id).digest("hex") + ".json";
+    return (0, import_node_crypto16.createHash)("sha256").update(id).digest("hex") + ".json";
   }
   total(kind, except) {
     let sum = 0;
@@ -60411,7 +60412,7 @@ var WorkspaceDrafts = class {
     let encoded = this.encoded.get(attachments);
     if (!encoded) {
       const json = JSON.stringify(attachments);
-      const hash = (0, import_node_crypto17.createHash)("sha256").update(json).digest("hex");
+      const hash = (0, import_node_crypto16.createHash)("sha256").update(json).digest("hex");
       encoded = { hash, json: this.persisted.has(hash) ? void 0 : json, bytes: Buffer.byteLength(json) };
       for (const item of attachments) Object.freeze(item);
       Object.freeze(attachments);
@@ -60487,7 +60488,7 @@ var WorkspaceDrafts = class {
     import_node_fs42.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
     const file = import_node_path51.default.join(this.manifests, manifest.hash + ".json");
     if (import_node_fs42.default.existsSync(file)) {
-      if ((0, import_node_crypto17.createHash)("sha256").update(import_node_fs42.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
+      if ((0, import_node_crypto16.createHash)("sha256").update(import_node_fs42.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
     } else replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
     this.persisted.add(manifest.hash);
     manifest.json = void 0;
@@ -60667,7 +60668,7 @@ function sentSource(message, draft2) {
   }
   return { text: message, attachments: [] };
 }
-var draftDigest = (draft2) => (0, import_node_crypto18.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
+var draftDigest = (draft2) => (0, import_node_crypto17.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
 var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
@@ -60864,7 +60865,7 @@ var TranscriptClaims = class extends Map {
 };
 
 // ../workspace/src/presentation.ts
-var import_node_crypto19 = require("node:crypto");
+var import_node_crypto18 = require("node:crypto");
 
 // ../workspace/src/submission-window.ts
 var DEFAULT_WINDOW_LIMITS = {
@@ -61368,7 +61369,7 @@ var WorkspacePresentation = class {
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
       if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
-      const digest2 = (0, import_node_crypto19.createHash)("sha256").update(args[1]).digest("hex");
+      const digest2 = (0, import_node_crypto18.createHash)("sha256").update(args[1]).digest("hex");
       const prior = this.submissions.identity(args[0], args[2]);
       if (prior !== void 0) {
         if (prior !== digest2) throw new Error("Submission identity already used for different text");
@@ -61486,7 +61487,7 @@ var WorkspacePresentation = class {
 };
 
 // ../workspace/src/submission-state.ts
-var import_node_crypto20 = require("node:crypto");
+var import_node_crypto19 = require("node:crypto");
 var import_node_fs43 = __toESM(require("node:fs"), 1);
 var import_node_path52 = __toESM(require("node:path"), 1);
 var MAX_TEXT = 32 * 1024 * 1024;
@@ -61542,7 +61543,7 @@ var WorkspaceSubmissionState = class {
     if (typeof value2 !== "string" || value2.length > MAX_TEXT) return false;
     const known = this.verified.get(receipt);
     if (known?.text === value2) return known.bytes === bytes && known.digest === digest2;
-    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto20.createHash)("sha256").update(value2).digest("hex")) return false;
+    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto19.createHash)("sha256").update(value2).digest("hex")) return false;
     this.verified.set(receipt, { text: value2, bytes, digest: digest2 });
     return true;
   }
@@ -61955,9 +61956,9 @@ function resyncParts(tabId) {
     ...tabId ? { transcript: { tabId, source: "replay" } } : {}
   };
 }
-function catchUp(host2, views, parts, sink) {
-  const tabs = host2.getTabManager();
-  const send = sink ?? host2.catchUpSink(views, parts.bracket?.syncId);
+function catchUp(host, views, parts, sink) {
+  const tabs = host.getTabManager();
+  const send = sink ?? host.catchUpSink(views, parts.bracket?.syncId);
   const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : void 0;
   if (parts.bracket) send("workspace:snapshot-start", list.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery);
   if (list) send("tab:list-changed", list.tabs, list.revision);
@@ -61965,14 +61966,14 @@ function catchUp(host2, views, parts, sink) {
     const { tabId, seq, generation: generation3 } = tabs.activeSwitch();
     send("tab:switched", tabId, seq, generation3);
   }
-  const transcript = parts.transcript && (!host2.needsTranscript || views.some((view) => host2.needsTranscript?.(view))) ? parts.transcript : void 0;
+  const transcript = parts.transcript && (!host.needsTranscript || views.some((view) => host.needsTranscript?.(view))) ? parts.transcript : void 0;
   if (transcript?.source === "replay") {
     tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted });
   } else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args);
   if (parts.delivery || parts.receipts) {
     const shown = typeof parts.delivery === "object" ? parts.delivery.shown : void 0;
     const scope = typeof parts.delivery === "object" ? parts.delivery : !parts.delivery && parts.receipts ? { receipts: parts.receipts } : void 0;
-    const frames = host2.catchUpFrames?.(scope) ?? host2.openQuestions?.() ?? [];
+    const frames = host.catchUpFrames?.(scope) ?? host.openQuestions?.() ?? [];
     for (const frame of frames) {
       const chat = receiptChat(frame);
       if (parts.delivery ? chat === void 0 || shown === void 0 || chat === shown : chat === parts.receipts)
@@ -62738,7 +62739,7 @@ var import_path19 = __toESM(require("path"), 1);
 var import_fs12 = __toESM(require("fs"), 1);
 var import_path15 = __toESM(require("path"), 1);
 var import_os9 = __toESM(require("os"), 1);
-var import_node_crypto21 = require("node:crypto");
+var import_node_crypto20 = require("node:crypto");
 
 // src/main/plugins/catalog.ts
 var import_path13 = __toESM(require("path"), 1);
@@ -62887,7 +62888,7 @@ var PluginRegistry = class {
     const staging = await import_fs12.default.promises.mkdtemp(import_path15.default.join(parent, ".staging-"));
     const slot = this.pending.push(staging) - 1;
     await copyTree(from, staging);
-    const dir = import_path15.default.join(parent, "cache-" + (0, import_node_crypto21.randomUUID)());
+    const dir = import_path15.default.join(parent, "cache-" + (0, import_node_crypto20.randomUUID)());
     import_fs12.default.renameSync(staging, dir);
     this.pending[slot] = dir;
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -66759,7 +66760,7 @@ async function httpFetch(url, headers, body, signal, dispatcher) {
     });
   } catch (err) {
     const cause = err?.cause;
-    const host2 = (() => {
+    const host = (() => {
       try {
         return new URL(url).host;
       } catch {
@@ -66778,21 +66779,21 @@ async function httpFetch(url, headers, body, signal, dispatcher) {
     const detailed = parts.join(" \xB7 ");
     const wrapped = new Error(`POST ${url} \u2192 ${detailed}`);
     wrapped.cause = cause ?? err;
-    wrapped.hint = suggestFetchHint(cause, host2);
+    wrapped.hint = suggestFetchHint(cause, host);
     throw wrapped;
   }
 }
-function suggestFetchHint(cause, host2) {
+function suggestFetchHint(cause, host) {
   if (!cause) return null;
   const code = cause?.code || cause?.cause?.code;
-  if (code === "ENOTFOUND") return `DNS lookup failed \u2014 is "${host2}" reachable from this machine? (VPN or private DNS?)`;
-  if (code === "ECONNREFUSED") return `Nothing listening on ${host2} \u2014 check the port and that the service is running.`;
-  if (code === "ECONNRESET") return `Connection reset by ${host2} \u2014 remote closed mid-handshake (TLS mismatch, firewall, service crashed).`;
-  if (code === "CERT_HAS_EXPIRED") return `TLS certificate has expired for ${host2} \u2014 renew the certificate.`;
+  if (code === "ENOTFOUND") return `DNS lookup failed \u2014 is "${host}" reachable from this machine? (VPN or private DNS?)`;
+  if (code === "ECONNREFUSED") return `Nothing listening on ${host} \u2014 check the port and that the service is running.`;
+  if (code === "ECONNRESET") return `Connection reset by ${host} \u2014 remote closed mid-handshake (TLS mismatch, firewall, service crashed).`;
+  if (code === "CERT_HAS_EXPIRED") return `TLS certificate has expired for ${host} \u2014 renew the certificate.`;
   if (code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" || code === "SELF_SIGNED_CERT_IN_CHAIN") {
     return `TLS certificate chain validation failed (${code}) \u2014 fix the server certificate chain or configure the issuing CA with NODE_EXTRA_CA_CERTS before starting the Bridge process.`;
   }
-  if (code === "ETIMEDOUT") return `Connection to ${host2} timed out \u2014 firewall or VPN may be blocking.`;
+  if (code === "ETIMEDOUT") return `Connection to ${host} timed out \u2014 firewall or VPN may be blocking.`;
   if (String(code).startsWith("DEPTH_ZERO")) return `TLS chain validation failed \u2014 likely missing private CA root.`;
   return null;
 }
@@ -67477,7 +67478,7 @@ function elicit(ctx, serverId, state, msg, signal) {
 }
 
 // src/main/mcp/server-message-handlers.ts
-function handleServerMessage3(ctx, serverId, msg, sendResponse, signal) {
+function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
   const state = ctx.servers.get(serverId);
   if (!state) return;
   if (msg.id !== void 0 && typeof msg.method === "string") {
@@ -68590,7 +68591,7 @@ var McpServerManager = class _McpServerManager {
   /** Top-level inbound dispatcher (request / notification / response).
    *  Implementation lives in `server-message-handlers.ts`. */
   handleServerMessage(serverId, msg, sendResponse, signal) {
-    handleServerMessage3(this.msgCtx(), serverId, msg, sendResponse, signal);
+    handleServerMessage2(this.msgCtx(), serverId, msg, sendResponse, signal);
   }
   // ─── Persistence ────────────────────────────────────
   /** Serializes concurrent `.claude.json` writes — losing a write here would
@@ -68685,7 +68686,7 @@ var import_path36 = __toESM(require("path"), 1);
 // src/folder-receiver.ts
 var import_promises26 = __toESM(require("node:fs/promises"), 1);
 var import_node_path56 = __toESM(require("node:path"), 1);
-var import_node_crypto22 = require("node:crypto");
+var import_node_crypto21 = require("node:crypto");
 
 // src/base64.ts
 function isBase64(value2, maxLength = Infinity) {
@@ -68721,7 +68722,7 @@ function folderReceiver(storage) {
   return async (request) => {
     if (request.op === "begin") {
       const name = segment2(request.name);
-      const id2 = (0, import_node_crypto22.randomUUID)();
+      const id2 = (0, import_node_crypto21.randomUUID)();
       await import_promises26.default.mkdir(base, { recursive: true, mode: 448 });
       const staging = await import_promises26.default.mkdtemp(import_node_path56.default.join(base, ".pending-"));
       const root = import_node_path56.default.join(staging, name);
@@ -68792,7 +68793,7 @@ function folderReceiver(storage) {
 }
 
 // src/core-ipc.ts
-var import_node_crypto25 = require("node:crypto");
+var import_node_crypto24 = require("node:crypto");
 
 // ../packages/contracts/attachment-formats.ts
 var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -68827,7 +68828,7 @@ function clipboardImageName(mime) {
 }
 
 // src/upload-image.ts
-var import_node_crypto23 = require("node:crypto");
+var import_node_crypto22 = require("node:crypto");
 var import_promises27 = __toESM(require("node:fs/promises"), 1);
 var import_node_os16 = __toESM(require("node:os"), 1);
 var import_node_path57 = __toESM(require("node:path"), 1);
@@ -68860,7 +68861,7 @@ async function readCommittedUpload(file, storage, workspace3) {
     const info = await import_promises27.default.lstat(file);
     if (!info.isFile() || info.size > MAX_REOPEN_IMAGE_BYTES) return null;
     const bytes = await import_promises27.default.readFile(file);
-    if ((0, import_node_crypto23.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
+    if ((0, import_node_crypto22.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
     return bytes;
   } catch {
     return null;
@@ -68872,7 +68873,7 @@ var import_promises28 = __toESM(require("node:fs/promises"), 1);
 var import_node_fs49 = require("node:fs");
 var import_node_os17 = __toESM(require("node:os"), 1);
 var import_node_path58 = __toESM(require("node:path"), 1);
-var import_node_crypto24 = require("node:crypto");
+var import_node_crypto23 = require("node:crypto");
 function attachmentName(name) {
   let safe = String(name || "attachment").replace(/[/\\\x00-\x1f<>:"|?*]/g, "_").replace(/[. ]+$/, "").slice(-120);
   if (/^[\uDC00-\uDFFF]/.test(safe)) safe = safe.slice(1);
@@ -68887,13 +68888,13 @@ async function saveAttachment(base64, name, root = import_node_os17.default.tmpd
   return saveAttachmentBytes(Buffer.from(base64, "base64"), name, root, operationId);
 }
 function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
-  return publish(root, attachmentName(import_node_path58.default.basename(source)), (0, import_node_crypto24.randomUUID)(), async (output) => {
+  return publish(root, attachmentName(import_node_path58.default.basename(source)), (0, import_node_crypto23.randomUUID)(), async (output) => {
     const input = await import_promises28.default.open(source, "r");
     try {
       const before = await input.stat();
       if (!before.isFile()) throw new Error("Expected a regular file");
       const buffer = Buffer.allocUnsafe(Math.min(before.size, 512 * 1024));
-      const hash = (0, import_node_crypto24.createHash)("sha256");
+      const hash = (0, import_node_crypto23.createHash)("sha256");
       let remaining = before.size;
       while (remaining > 0) {
         const { bytesRead } = await input.read(buffer, 0, Math.min(remaining, buffer.length), null);
@@ -68914,7 +68915,7 @@ function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
 async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.tmpdir(), operationId) {
   const filename = attachmentName(name);
   if (operationId !== void 0 && !/^[\w-]{1,128}$/.test(operationId)) throw new Error("Invalid attachment operation");
-  const digest2 = (0, import_node_crypto24.createHash)("sha256").update(bytes).digest("hex");
+  const digest2 = (0, import_node_crypto23.createHash)("sha256").update(bytes).digest("hex");
   return publish(root, filename, operationId, async (handle) => {
     await handle.writeFile(bytes);
     return digest2;
@@ -68935,7 +68936,7 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
 }
 async function publish(root, filename, operationId, write, existing) {
   await import_promises28.default.mkdir(root, { recursive: true });
-  const committed = operationId === void 0 ? void 0 : import_node_path58.default.join(root, "bridge-upload-" + (0, import_node_crypto24.createHash)("sha256").update(operationId).digest("hex"));
+  const committed = operationId === void 0 ? void 0 : import_node_path58.default.join(root, "bridge-upload-" + (0, import_node_crypto23.createHash)("sha256").update(operationId).digest("hex"));
   if (committed && existing) {
     try {
       return await existing(committed);
@@ -69173,7 +69174,7 @@ function registerCoreIpc(context3, configStore, tabs) {
       const isImage = imageExtensions.includes(ext);
       const uploaded = await readCommittedUpload(p, storage, vscode4.workspace.workspaceFolders?.[0]?.uri.fsPath);
       const bytes = uploaded ?? (isImage ? await import_fs33.default.promises.readFile(p) : null);
-      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path36.default.basename(p), imageRoot(storage, p), (0, import_node_crypto25.randomUUID)()) : await savePickedFile(p);
+      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path36.default.basename(p), imageRoot(storage, p), (0, import_node_crypto24.randomUUID)()) : await savePickedFile(p);
       const base64 = isImage && bytes ? bytes.toString("base64") : "";
       const mimeType = isImage ? imageMime(p) ?? "application/octet-stream" : "";
       out.push({ path: saved, name: import_path36.default.basename(p), ext, base64, mimeType, isImage });
@@ -69185,10 +69186,10 @@ function registerCoreIpc(context3, configStore, tabs) {
   ipcMain.handle("attachment:image", (_e, file) => uploadImage(file, storage, vscode4.workspace.workspaceFolders?.[0]?.uri.fsPath));
   ipcMain.handle("save-clipboard-image", async (_e, base64Data, mimeType) => {
     const name = clipboardImageName(mimeType);
-    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto25.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto24.randomUUID)());
   });
   ipcMain.handle("save-dropped-file", async (_e, base64Data, name, operationId) => {
-    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto25.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto24.randomUUID)());
   });
   const revealInOs = (_e, p) => {
     void vscode4.commands.executeCommand("revealFileInOS", vscode4.Uri.file(p)).then(void 0, () => {
@@ -69373,9 +69374,9 @@ function registerSyncIPC(ctx) {
 }
 
 // src/invoke-diagnostics.ts
-var import_node_crypto26 = require("node:crypto");
-var key = (0, import_node_crypto26.randomBytes)(32);
-var boot = (0, import_node_crypto26.randomBytes)(8).toString("hex");
+var import_node_crypto25 = require("node:crypto");
+var key = (0, import_node_crypto25.randomBytes)(32);
+var boot = (0, import_node_crypto25.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -69395,7 +69396,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto26.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto25.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -69634,7 +69635,7 @@ var BridgeHost = class {
   cmdSendMessage(text4, expectedTabId) {
     const a = this.activeConn(expectedTabId);
     if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.tabManager.submitText(a.id, text4, (0, import_node_crypto27.randomUUID)());
+    return this.tabManager.submitText(a.id, text4, (0, import_node_crypto26.randomUUID)());
   }
   cmdRegenerateTitle(tabId) {
     if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false;
@@ -70485,9 +70486,9 @@ function snapshot() {
     text: text4
   };
 }
-function installEditorContext(host2) {
+function installEditorContext(host) {
   let timer;
-  const push = () => host2.broadcast("editor-selection", snapshot());
+  const push = () => host.broadcast("editor-selection", snapshot());
   const schedule = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(push, EDITOR_SELECTION_DEBOUNCE_MS);
@@ -70691,8 +70692,8 @@ function bridgeMetaFor(conversationId, cwd, engine) {
 }
 
 // src/delete-native-session.ts
-async function deleteNativeSession(host2, kaminSessionId, tabId, forgetTab) {
-  const tm = host2.getTabManager();
+async function deleteNativeSession(host, kaminSessionId, tabId, forgetTab) {
+  const tm = host.getTabManager();
   const currentSession = () => kaminide3.sessions.all.find((x) => x.id === kaminSessionId);
   const s = currentSession();
   const tab = tabId ? tm.getTab(tabId) : void 0;
@@ -70703,12 +70704,12 @@ async function deleteNativeSession(host2, kaminSessionId, tabId, forgetTab) {
   if (conversationId) {
     let result;
     try {
-      result = await deleteConversationWithTabs(host2.getConfigStore().get(), conversationId, tm, tabId);
+      result = await deleteConversationWithTabs(host.getConfigStore().get(), conversationId, tm, tabId);
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "The conversation was not deleted." };
     }
     if (!result.ok) return { ok: false, error: result.error ?? "The conversation was not deleted." };
-    host2.getConfigStore().removeSavedSession(conversationId);
+    host.getConfigStore().removeSavedSession(conversationId);
     const currentId = readBridgeMeta(currentSession()?.metadata)?.conversationId;
     if (currentId && currentId !== conversationId || tabId && tm.getTab(tabId)) return { ok: true };
   } else if (tabId && tab) tm.closeTab(tabId);
@@ -70909,8 +70910,8 @@ var WARM_POOL_MAX = 4;
 var PREFILL_START_MS = 8e3;
 var PREFILL_STAGGER_MS = 3e3;
 var SessionsBridge = class {
-  constructor(host2, openChat, storageDir) {
-    this.host = host2;
+  constructor(host, openChat, storageDir) {
+    this.host = host;
     this.openChat = openChat;
     this.storageDir = storageDir;
   }
@@ -71439,7 +71440,7 @@ function activate(context3) {
   const openTools = () => {
     void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
   };
-  const host2 = new BridgeHost(context3, {
+  const host = new BridgeHost(context3, {
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
     onOpenChat: openChat,
@@ -71448,7 +71449,7 @@ function activate(context3) {
   });
   const permissionConsole = new PermissionConsoleFocus(
     (id) => {
-      const tabs = host2.getTabManager();
+      const tabs = host.getTabManager();
       const connection = tabs.getConnection(id);
       return tabs.getActiveTabId() === id && connection?.hasConsole() ? connection.getSessionId() : void 0;
     },
@@ -71459,22 +71460,22 @@ function activate(context3) {
       void vscode8.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
     },
     // A failed transport drops the request; the next reveal offers it again.
-    (view, frame) => host2.sendTo(view, frame).catch(() => false)
+    (view, frame) => host.sendTo(view, frame).catch(() => false)
   );
-  const sessionsBridge = new SessionsBridge(host2, openChat, context3.globalStorageUri.fsPath);
+  const sessionsBridge = new SessionsBridge(host, openChat, context3.globalStorageUri.fsPath);
   sessionsBridge.install();
   const menuChannel = "session:menu";
   ipcMain.handle(menuChannel, (_event, tabId, action) => sessionsBridge.runSessionMenu(tabId, action));
   context3.subscriptions.push({ dispose: () => {
     sessionsBridge.dispose();
-    host2.dispose();
+    host.dispose();
   } });
-  context3.subscriptions.push(installEditorContext(host2));
-  context3.subscriptions.push(installMcpStatusBar(host2.getMcpManager()));
+  context3.subscriptions.push(installEditorContext(host));
+  context3.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
   context3.subscriptions.push(viewLifetimes);
   const reloads = /* @__PURE__ */ new WeakMap();
-  host2.setResyncStalledHandler((webview) => {
+  host.setResyncStalledHandler((webview) => {
     const panel = reloads.get(webview);
     if (!panel) return;
     void vscode8.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload").then((choice) => {
@@ -71494,7 +71495,7 @@ function activate(context3) {
         };
         load();
         reloads.set(view.webview, { name: view.title ?? role, reload: load });
-        const attached = host2.attach(view.webview, role, {
+        const attached = host.attach(view.webview, role, {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
           console: viewId === "claudeBridgeConsoleView"
@@ -71502,11 +71503,11 @@ function activate(context3) {
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
         if (trackVisibility) {
-          host2.setWebviewVisible(view.webview, view.visible);
-          owned.push(view.onDidChangeVisibility(() => host2.setWebviewVisible(view.webview, view.visible)));
+          host.setWebviewVisible(view.webview, view.visible);
+          owned.push(view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible)));
         } else {
           owned.push(view.onDidChangeVisibility(() => {
-            if (view.visible) void host2.flushDeferredReplies(view.webview);
+            if (view.visible) void host.flushDeferredReplies(view.webview);
           }));
         }
         viewLifetimes.bind(view, ...owned);
@@ -71516,7 +71517,7 @@ function activate(context3) {
       vscode8.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
     );
   };
-  host2.setResyncHandler((views) => sessionsBridge.resyncActive(views));
+  host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
   registerView(CHAT_VIEW_ID, "chat.html", "chat", true);
   for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
@@ -71531,13 +71532,13 @@ function activate(context3) {
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
     // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
-    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text4, expectedTabId) => typeof text4 === "string" && host2.cmdSendMessage(text4, expectedTabId)),
-    vscode8.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host2.cmdChangeModel(model, engine, expectedTabId)),
-    vscode8.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host2.cmdChangeEffort(effort, expectedTabId)),
-    vscode8.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host2.cmdInterrupt(expectedTabId)),
-    vscode8.commands.registerCommand("claude-bridge.getSessionInfo", () => host2.cmdGetSessionInfo()),
+    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text4, expectedTabId) => typeof text4 === "string" && host.cmdSendMessage(text4, expectedTabId)),
+    vscode8.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
+    vscode8.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
+    vscode8.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
+    vscode8.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
     // Панель Tools/e2e: раскрыть применения тула фуллскрином в чате.
-    vscode8.commands.registerCommand("claude-bridge.openToolUsage", host2.openToolUsage),
+    vscode8.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // Жизненный цикл сессий (правило тестируемости): создание/активация идут
     // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
     vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide6.sessions.createSession({
@@ -71545,12 +71546,12 @@ function activate(context3) {
       ...typeof name === "string" ? { name } : {}
     })),
     vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide6.sessions.setActiveSession(kaminId) : false),
-    vscode8.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host2.cmdCloseSession(expectedTabId)),
+    vscode8.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
     vscode8.commands.registerCommand(
       "claude-bridge.deleteSession",
       (kaminId) => typeof kaminId === "string" && kaminId ? sessionsBridge.deleteSession(kaminId) : Promise.resolve({ ok: false, error: "Invalid session id." })
     ),
-    vscode8.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host2.cmdSetPermissionMode(mode, expectedTabId))
+    vscode8.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
   );
 }
 function deactivate() {
