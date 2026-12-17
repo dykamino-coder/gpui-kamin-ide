@@ -22,7 +22,7 @@ describe('dashboard model prices', () => {
 
   it.each(['claude-fable-5-2', 'claude-opus-5-5'])('keeps standard rollup prices for fast-capable %s', (model) => {
     const base = tierForModel(model)
-    expect(Object.keys(base).sort()).toEqual(['cacheRead', 'cacheWrite', 'input', 'output'])
+    expect(base.fast).toBeGreaterThan(1)
     expect(
       tableCost('anthropic', {
         ...row,
