@@ -38,7 +38,11 @@ describe('no label repeats what the screen says', () => {
     const text = shown(<JsonlEntry entry={row} />).textContent!
     expect(text.match(/Goal/g)).toHaveLength(1)
     expect(text).toContain('Goal reached')
-    expect(text).not.toMatch(/[А-Яа-яЁё]/)
+    // The row's timestamp follows the host locale; only the goal card promises
+    // English captions. Keep the assertion independent of Windows date language.
+    const goal = root.querySelector('.fa-circle-check')?.parentElement?.parentElement
+    expect(goal).toBeTruthy()
+    expect(goal!.textContent).not.toMatch(/[А-Яа-яЁё]/)
   })
 
   it.each([

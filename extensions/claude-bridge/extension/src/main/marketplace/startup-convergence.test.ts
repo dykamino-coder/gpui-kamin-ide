@@ -27,6 +27,16 @@ let plugins = ''
 let source = ''
 let installed = ''
 const readInstalled = () => JSON.parse(fs.readFileSync(installed, 'utf8'))
+const pending = new Set<Promise<unknown>>()
+function refresh(...args: Parameters<typeof refreshAllMarketplaces>) {
+  const task = refreshAllMarketplaces(...args)
+  pending.add(task)
+  void task.then(
+    () => pending.delete(task),
+    () => pending.delete(task),
+  )
+  return task
+}
 function setup(
   options: {
     autoUpdate?: boolean
@@ -79,13 +89,17 @@ function setup(
   )
 }
 beforeEach(() => {
+  // This suite checks publication order and bytes read by the next launch.
+  // Keep real copies and atomic renames; disk durability is covered separately.
+  vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {})
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'inc-0044-'))
   fixture.home = root
   fixture.failingPull = false
   plugins = path.join(root, '.claude', 'plugins')
   installed = path.join(plugins, 'installed_plugins.json')
 })
-afterEach(() => {
+afterEach(async () => {
+  while (pending.size) await Promise.allSettled([...pending])
   vi.restoreAllMocks()
   const resolved = path.resolve(root)
   if (path.dirname(resolved) !== path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('inc-0044-'))
@@ -95,7 +109,7 @@ afterEach(() => {
 describe('startup source/cache convergence (INC-2026-0044)', () => {
   beforeEach(() => setup())
   it('repairs an older installed cache after an already advanced source has an unchanged pull', async () => {
-    const sweep = await refreshAllMarketplaces()
+    const sweep = await refresh()
     expect(sweep.ok).toBe(true)
     const entry = readInstalled().plugins['synthetic@fixture'][0]
     expect(entry.version).toBe('2.0.0')
@@ -113,7 +127,7 @@ describe('startup source/cache convergence (INC-2026-0044)', () => {
         dependencies: ['missing'],
       }),
     )
-    const result = await refreshAllMarketplaces(undefined, reload)
+    const result = await refresh(undefined, reload)
     expect(result.ok).toBe(false)
     expect(result.results[0]?.error).toContain('missing')
     expect(fs.readFileSync(installed, 'utf8')).toBe(before)
@@ -126,30 +140,35 @@ describe('startup source/cache convergence (INC-2026-0044)', () => {
     const copy = vi.spyOn(fs.promises, 'copyFile').mockImplementationOnce(() => {
       throw new Error('Synthetic cache copy failure')
     })
-    const failed = await refreshAllMarketplaces()
+    const failed = await refresh()
     expect(failed.ok).toBe(false)
     expect(failed.results[0]?.error).toContain('cache')
     expect(fs.readFileSync(installed, 'utf8')).toBe(before)
     expect(fs.readFileSync(path.join(oldCache, 'payload.txt'), 'utf8')).toBe('old installed bytes')
     copy.mockRestore()
-    expect((await refreshAllMarketplaces()).ok).toBe(true)
+    expect((await refresh()).ok).toBe(true)
     const entry = readInstalled().plugins['synthetic@fixture'][0]
     expect(entry.version).toBe('2.0.0')
     expect(fs.readFileSync(path.join(entry.installPath, 'payload.txt'), 'utf8')).toBe('new source bytes')
   })
-  it('reloads the runtime only after publishing a repaired cache, even on an unchanged pull', async () => {
-    const reload = vi.fn(async () => {
-      expect(readInstalled().plugins['synthetic@fixture'][0].version).toBe('2.0.0')
+  describe('after a repaired cache has been published', () => {
+    let reload: ReturnType<typeof vi.fn<() => Promise<void>>>
+    beforeEach(async () => {
+      reload = vi.fn(async () => {
+        expect(readInstalled().plugins['synthetic@fixture'][0].version).toBe('2.0.0')
+      })
+      expect((await refresh(undefined, reload)).ok).toBe(true)
     })
-    await refreshAllMarketplaces(undefined, reload)
-    expect(reload).toHaveBeenCalledOnce()
-    await refreshAllMarketplaces(undefined, reload)
-    expect(reload).toHaveBeenCalledOnce()
+    it('reloads only after publication and does not reload again on an unchanged launch', async () => {
+      expect(reload).toHaveBeenCalledOnce()
+      expect((await refresh(undefined, reload)).ok).toBe(true)
+      expect(reload).toHaveBeenCalledOnce()
+    })
   })
   it('does not recopy an installed cache already stamped with the same source revision', async () => {
-    await refreshAllMarketplaces()
+    await refresh()
     const copy = vi.spyOn(fs.promises, 'copyFile')
-    const again = await refreshAllMarketplaces()
+    const again = await refresh()
     expect(again.ok).toBe(true)
     expect(again.results[0]?.changed).toBe(false)
     expect(copy).not.toHaveBeenCalled()
@@ -157,13 +176,13 @@ describe('startup source/cache convergence (INC-2026-0044)', () => {
   it('does not overwrite installed data on a failed pull', async () => {
     fixture.failingPull = true
     const before = fs.readFileSync(installed, 'utf8')
-    expect((await refreshAllMarketplaces()).ok).toBe(false)
+    expect((await refresh()).ok).toBe(false)
     expect(fs.readFileSync(installed, 'utf8')).toBe(before)
   })
   it('preserves a missing sub-clone', async () => {
     fs.renameSync(source, path.join(root, 'absent-source'))
     const before = fs.readFileSync(installed, 'utf8')
-    await refreshAllMarketplaces()
+    await refresh()
     expect(fs.readFileSync(installed, 'utf8')).toBe(before)
   })
   it('continues independent marketplaces after cache failure', async () => {
@@ -176,7 +195,7 @@ describe('startup source/cache convergence (INC-2026-0044)', () => {
     vi.spyOn(fs.promises, 'copyFile').mockImplementationOnce(() => {
       throw new Error('Synthetic cache failure')
     })
-    const sweep = await refreshAllMarketplaces()
+    const sweep = await refresh()
     expect(sweep.results.map((x) => [x.name, x.ok])).toEqual([
       ['fixture', false],
       ['second', true],
@@ -190,7 +209,7 @@ describe.each([{ autoUpdate: false }, { git: false }, { directory: true }, { ins
     beforeEach(() => setup(options))
     it('preserves exclusions without phantom installs', async () => {
       const before = fs.readFileSync(installed, 'utf8')
-      await refreshAllMarketplaces()
+      await refresh()
       expect(fs.readFileSync(installed, 'utf8')).toBe(before)
     })
   },
