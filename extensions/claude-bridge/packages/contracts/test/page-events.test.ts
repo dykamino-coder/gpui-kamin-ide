@@ -17,6 +17,24 @@ describe('host -> page events', () => {
     ])
   })
 
+  // What the released 1.0.181 host sends where the page's listener types used
+  // to say otherwise. Each line compiles only while the listener declares it.
+  it('declares the events as the 1.0.181 host sends them', () => {
+    const sent: unknown[][] = []
+    const target = { send: (...args: unknown[]) => { sent.push(args) } }
+    emitPageEvent(target, 'jsonl-status', 't1', { status: 'offline', historyOffline: true })
+    emitPageEvent(target, 'jsonl-status', 't1', { status: 'watching', replayComplete: true, unknownTab: true })
+    emitPageEvent(target, 'jsonl-status', 't1', { status: 'searching', compacted: true })
+    emitPageEvent(target, 'session:activity', 't1', { hookDriven: true, rawTitle: undefined, waiting: true, hibernation: 'waking' })
+    emitPageEvent(target, 'tree-update', null)
+    emitPageEvent(target, 'permission-request', 't1', { requestId: 'r1', toolName: 'preview_mount', input: {}, category: 'preview' })
+    emitPageEvent(target, 'ask-user-question', 't1', {
+      requestId: 'q1', question: 'Pick', options: ['a'], questions: [{ header: 'H', question: 'Pick', options: ['a'], multiSelect: false }],
+    })
+    emitPageEvent(target, 'jsonl:older-page', 't1', { fromTs: '', toTs: '', records: [], beforePos: 10, nextPos: undefined })
+    expect(sent).toHaveLength(8)
+  })
+
   it('does not compile a channel no page listens on or arguments its listener does not take', () => {
     const target = { send: () => {} }
     // @ts-expect-error no page listens on this channel
