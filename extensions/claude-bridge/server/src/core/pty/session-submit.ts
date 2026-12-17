@@ -28,6 +28,7 @@ import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { localCommandResponse } from './local-command-responses'
 import { deliveredInvocation } from './user-components'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
+import { titleSnippet } from './session-title'
 import { sendToClient, publishSessionTitle, deliverText } from './session-io'
 import { prepareMessageFile } from './message-file'
 
@@ -199,6 +200,9 @@ export function submitTextToSession(
     return {
       text: input,
       accepted: () => {
+        // Only accepted user input supplies a blank chat's fallback title.
+        const title = !command && !session.sessionTitle ? titleSnippet(text) : null
+        if (title) publishSessionTitle(session, title, 'fallback')
         if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
         note?.accepted()
         switchNote?.accepted()

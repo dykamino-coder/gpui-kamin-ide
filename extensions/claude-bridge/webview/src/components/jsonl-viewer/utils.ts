@@ -274,10 +274,7 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
  *
  * The model routinely narrates before it acts ("Now I'll rebuild:" + a Bash in
  * the same message). Such an entry is not tool-ONLY, so it could never start a
- * burst: its tool rendered inline in the prose bubble while the NEXT, tool-only
- * call got a group to itself — the "1 tool call · Bash ×1" next to an ungrouped
- * Bash. Whether a call joined the group came down to whether the model happened
- * to type a sentence first, which is exactly the inconsistency users see.
+ * burst. The ordered row partition handles interleaved prose/tools instead.
  *
  * Keep the original uuid for chain membership. The group has its own render key.
  * Safe to share `message.id` too: this runs on the render copy, never the store.
@@ -291,6 +288,8 @@ function splitProseFromTools(
   const blocks = content as ContentBlock[]
   const hasTool = blocks.some((b) => b.type === 'tool_use')
   if (!hasTool || !blocks.some(b => b.type !== 'tool_use' && assistantBlockDraws(b))) return null
+  if (blocks.slice(blocks.findIndex(b => b.type === 'tool_use') + 1)
+    .some(b => b.type !== 'tool_use' && assistantBlockDraws(b))) return null
   const clone = (keep: (b: ContentBlock) => boolean): JsonlEntryData =>
     ({ ...e, message: { ...e.message, content: blocks.filter(keep) } }) as JsonlEntryData
   return {

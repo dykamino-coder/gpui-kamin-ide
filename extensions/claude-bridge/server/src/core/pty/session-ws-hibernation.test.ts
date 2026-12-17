@@ -151,6 +151,7 @@ import { setSessionPromptReady } from './session-input-coordinator'
 import { INPUT_BUDGET } from './session-input-budget'
 
 class Socket extends EventEmitter {
+  readonly OPEN = WebSocket.OPEN
   readyState: number = WebSocket.OPEN
   send = vi.fn()
   ping = vi.fn()
@@ -572,13 +573,41 @@ describe('idle hibernation on the session socket', () => {
     expect(h.create).toHaveBeenCalledTimes(2)
   })
 
-  it('does not start a second CLI when the chat already runs on another socket', async () => {
-    await asleepChat()
-    h.find.mockReturnValue({ id: 'elsewhere' })
-    await socket.message({ type: 'session:submitText', data: 'x', submissionId: 'x' })
+  it.each(['claude', 'codex', 'antigravity'])(
+    'wakes onto the existing %s owner with its history cursor',
+    async (engine) => {
+      const cursor = { head: 'head', pos: 4096 }
+      await asleepChat({ engine, jsonlWatcher: { historyEnd: () => cursor } })
+      const live = makeSession('elsewhere', new Socket(), { engine })
+      h.sessions.set(live.id, live)
+      h.find.mockImplementation((_token, id) => (id === 'conv-1' ? live : undefined))
+      await socket.message({ type: 'session:submitText', data: 'x', submissionId: 'x' })
+      expect(h.create).toHaveBeenCalledTimes(1)
+      expect(live.ws).toBe(socket)
+      expect(getSessionWs(live.id)).toBe(socket)
+      expect(live.jsonlWatcher.replayAll).toHaveBeenCalledWith({ mode: 'paged', cursor, continued: true })
+      expect(sent(socket)).toContainEqual(expect.objectContaining({ type: 'session:restarted', sessionId: live.id }))
+      expect(h.submit).toHaveBeenCalledWith(live.id, 'x', 'x', undefined)
+    },
+  )
+
+  it.each(['claude', 'codex', 'antigravity'])('keeps the %s owner when a waiting wake closes', async (engine) => {
+    await asleepChat({ engine })
+    const ownerSocket = new Socket()
+    const live = makeSession('elsewhere', ownerSocket, { engine, state: 'running' })
+    new SessionCliControl(live as any)
+    h.sessions.set(live.id, live)
+    h.find.mockReturnValue(live)
+    await socket.message({ type: 'session:warm' })
+    await vi.advanceTimersByTimeAsync(0)
+    socket.close()
+    setSessionPromptReady(live as any, true)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(h.destroy).not.toHaveBeenCalled()
+    expect(h.sessions.get(live.id)).toBe(live)
+    expect(live.ws).toBe(ownerSocket)
     expect(h.create).toHaveBeenCalledTimes(1)
     expect(h.submit).not.toHaveBeenCalled()
-    expect(sendToClient).toHaveBeenCalledWith(socket, { type: 'session:exit', code: -1, sessionId: 's-old' })
   })
 
   it('reports a failed wake as an exited session so the client resumes it', async () => {

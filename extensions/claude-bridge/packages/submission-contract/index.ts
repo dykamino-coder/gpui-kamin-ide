@@ -2,6 +2,7 @@ export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeCont
 export { failedToolNotice, noticeText } from './notice-text.js'
 export {
   withoutPasteWrapper,
+  promptDisplayText,
   normalizePrompt,
   mainPromptText,
   isMainTranscriptRow,

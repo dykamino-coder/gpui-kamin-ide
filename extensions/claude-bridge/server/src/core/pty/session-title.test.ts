@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
-import { computeProjectSlug } from '../conversation/native-paths'
+import { computeProjectSlug, slugDirOf } from '../conversation/native-paths'
 import { publishSessionTitle, resendSessionTitle } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { carrySessionTitle, parseOscSessionTitle } from './session-title'
@@ -57,6 +57,37 @@ afterEach(() => {
 })
 
 describe('session title authority and precedence', () => {
+  it('names a fresh Claude chat when its native file appears after the paged watcher starts', async () => {
+    const settingsDir = tempDir('fresh-claude-title-')
+    const slugDir = slugDirOf(settingsDir)
+    dirs.push(slugDir)
+    fs.mkdirSync(slugDir, { recursive: true })
+    const { session, ws } = makeSession({ settingsDir })
+    attachSessionJsonlWatcher(session, { cwd: '/work', history: { mode: 'paged' } }, Date.now() - 1000, {
+      recordCompactLink: vi.fn(),
+      engine: 'claude',
+    })
+    try {
+      const file = path.join(slugDir, 'fresh-title.jsonl')
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          type: 'user',
+          uuid: 'fresh-u1',
+          sessionId: 'fresh-title',
+          isSidechain: false,
+          message: { role: 'user', content: 'First Claude request' },
+        }) + '\n',
+      )
+      await ws.waitForFrame((m) => m.type === 'session:title' && m.title === 'First Claude request')
+      fs.appendFileSync(file, JSON.stringify({ type: 'ai-title', aiTitle: 'Claude engine title' }) + '\n')
+      await ws.waitForFrame((m) => m.type === 'session:title' && m.title === 'Claude engine title')
+      expect(session.sessionTitle).toBe('Claude engine title')
+    } finally {
+      session.jsonlWatcher?.stop()
+    }
+  })
+
   it('parses Unicode/Cyrillic OSC titles and filters default Claude Code status titles', () => {
     expect(parseOscSessionTitle('✳ список-инструментов-и-сообщения')).toBe('список-инструментов-и-сообщения')
     expect(parseOscSessionTitle('⠂ Fix login bug')).toBe('Fix login bug')
@@ -119,8 +150,8 @@ describe('session title authority and precedence', () => {
     attachSessionJsonlWatcher(session, { cwd: '/work' }, 0, { recordCompactLink: vi.fn(), fixedTranscript: file })
     try {
       await ws.waitForFrame((m) => m.type === 'jsonl:status' && m.replayComplete)
-      // The user's first prompt names the chat; the engine's title does not replace it.
-      expect(session.sessionTitle).toBe('hi')
+      // A saved generated name takes precedence over the prompt fallback.
+      expect(session.sessionTitle).toBe('Initial AI Title')
       fs.appendFileSync(
         file,
         JSON.stringify({ type: 'custom-title', customTitle: 'список-инструментов-и-сообщения', sessionId: 'conv-1' }) +
@@ -202,17 +233,17 @@ describe('session title authority and precedence', () => {
     const normalizer = new CodexEventNormalizer(() => 1_700_000_000_000)
     const started = normalizer.normalize('thread/started', { thread: { id: 't1', name: 'Codex Initial' } })
     expect(started).toEqual([
-      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Initial', source: 'custom' },
+      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Initial', source: 'ai' },
     ])
     const updated = normalizer.normalize('thread/name/updated', { threadId: 't1', threadName: 'Codex Renamed' })
     expect(updated).toEqual([
-      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Renamed', source: 'custom' },
+      { threadId: 't1', at: 1_700_000_000_000, kind: 'session.title', title: 'Codex Renamed', source: 'ai' },
     ])
 
     const projector = new CodexTranscriptProjector('/work')
     const rows = projector.project(updated[0]!)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ type: 'custom-title', customTitle: 'Codex Renamed', engine: 'codex' })
+    expect(rows[0]).toMatchObject({ type: 'ai-title', aiTitle: 'Codex Renamed', engine: 'codex' })
 
     // Antigravity transcript writes both ai-title and custom-title; custom wins on carry-over.
     const dir = tempDir('agy-transcript-')
