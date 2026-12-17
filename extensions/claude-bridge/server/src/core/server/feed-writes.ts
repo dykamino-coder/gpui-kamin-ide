@@ -1,6 +1,7 @@
 import type { WebSocket } from 'ws'
 import type { FeedSocket } from './dashboard-feed'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
+import { sendEncodedFrame, type DashboardServerFrame, type EncodedFrame } from '@kamin/bridge-contracts/dashboard-wire'
 
 /** Watch actual transport progress and release the caller's state on close. */
 export function watchFeedWritable(ws: FeedSocket, listener: () => void): () => void {
@@ -18,6 +19,6 @@ export function watchFeedWritable(ws: FeedSocket, listener: () => void): () => v
   return stop
 }
 
-export function sendFeed(ws: FeedSocket, json: string): void {
-  ws.send(json, socketWriteCompleted(ws as WebSocket))
+export function sendFeed(ws: FeedSocket, json: EncodedFrame<DashboardServerFrame>): void {
+  sendEncodedFrame(ws, json, socketWriteCompleted(ws as WebSocket))
 }

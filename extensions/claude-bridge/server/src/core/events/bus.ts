@@ -4,24 +4,8 @@
 
 import { warnLog } from '../logging'
 
-export type BridgeEventType =
-  | 'health:updated'
-  | 'account:updated'
-  | 'codex:account-updated'
-  | 'claude:account-updated'
-  | 'terminal:sessions'
-  | 'usage:updated'
-  | 'session:created'
-  | 'session:destroyed'
-  | 'session:updated'
-  | 'session:tree-updated'
-  | 'session:reaped'
-  | 'mcp:call'
-  | 'request:start'
-  | 'request:complete'
-  | 'request:error'
-  | 'elicitation:pending'
-  | 'elicitation:resolved'
+/** The events the dashboard feed forwards (declared with the feed's frames). */
+export type BridgeEventType = import('@kamin/bridge-contracts/dashboard-wire').DashboardEventType
 
 export interface BridgeEvent {
   type: BridgeEventType

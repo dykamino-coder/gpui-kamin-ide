@@ -13,6 +13,7 @@ import { terminalStop } from './terminal-stop'
 import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
 import { registeredTimers } from '../utils/registered-timers'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
+import { readTerminalClientFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
@@ -69,7 +70,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       await releaseAccount()
       if (cancelled()) return
       const msg = err instanceof Error ? err.message : String(err)
-      ws.send(JSON.stringify({ type: 'error', data: `Failed to spawn PTY: ${msg}` }))
+      sendTerminalFrame(ws, { type: 'error', data: `Failed to spawn PTY: ${msg}` })
       ws.close()
       return
     }
@@ -102,7 +103,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       const data = outputBuffer
       outputBuffer = ''
       if (data && !disconnected && ws.readyState === WS.OPEN) {
-        ws.send(JSON.stringify({ type: 'output', data }), socketWriteCompleted(ws))
+        sendTerminalFrame(ws, { type: 'output', data }, socketWriteCompleted(ws))
         flow.noteSent(data.length)
       }
     }
@@ -118,7 +119,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
         // Outside the TUI's screen: its next redraw would overwrite text in the stream.
         hint: (message) => {
           if (!exited && !disconnected && ws.readyState === WS.OPEN)
-            ws.send(JSON.stringify({ type: 'notice', data: message }))
+            sendTerminalFrame(ws, { type: 'notice', data: message })
         },
       })
     pty.onData((data: string) => {
@@ -144,7 +145,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       // Flush the pending tail before the final exit frame.
       flushOutput()
       if (!disconnected && ws.readyState === WS.OPEN) {
-        ws.send(JSON.stringify({ type: 'exit', code: exitCode }))
+        sendTerminalFrame(ws, { type: 'exit', code: exitCode })
         ws.close()
       }
     })
@@ -173,20 +174,20 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     ws.on('message', (raw: Buffer | string) => {
       if (disconnected || exited) return
       try {
-        const msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
-        if (msg.type === 'input' && typeof msg.data === 'string') {
+        const msg = readTerminalClientFrame(typeof raw === 'string' ? raw : raw.toString())
+        if (msg?.type === 'input') {
           // The client marks keyboard and paste input; xterm's automatic replies
           // to the CLI's queries (device attributes, colours, focus, mouse) are not.
           if (msg.user === true) autoType?.userInput()
           pty.write(msg.data)
-        } else if (msg.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
+        } else if (msg?.type === 'resize') {
           // The browser's size is the size: a redraw in flight must not put the old one back.
           cancelRedraw()
           size = { cols: Math.max(1, msg.cols), rows: Math.max(1, msg.rows) }
           pty.resize(size.cols, size.rows)
-        } else if (msg.type === 'refresh') {
+        } else if (msg?.type === 'refresh') {
           redraw()
-        } else if (msg.type === 'drawn') {
+        } else if (msg?.type === 'drawn') {
           flow.noteTaken(msg.total)
         }
       } catch {

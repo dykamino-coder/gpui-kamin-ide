@@ -33,6 +33,7 @@
     "./commands": "./commands.ts",
     "./component-limits": "./component-limits.ts",
     "./context-occupancy": "./context-occupancy.ts",
+    "./dashboard-wire": "./dashboard-wire.ts",
     "./dashboard-engines": "./dashboard-engines.ts",
     "./engine-account-snapshot": "./engine-account-snapshot.ts",
     "./engine-accounting": "./engine-accounting.ts",
