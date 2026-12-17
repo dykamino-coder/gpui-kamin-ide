@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest'
-import { handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
+import { handleMcpCall } from '@kamin/bridge-client/host/mcp-pipeline'
+import type { McpCallCtx } from '@kamin/bridge-client/host/mcp-pipeline-types'
 
-const execute = vi.hoisted(() => vi.fn())
-vi.mock('../mcp/executor', () => ({ executeTool: execute }))
+const execute = vi.fn()
 
 it('notifies Commands when execution is admitted, produces output and is acknowledged', async () => {
   const pending = new Map()
@@ -19,6 +19,15 @@ it('notifies Commands when execution is admitted, produces output and is acknowl
     window: { webContents: { send: vi.fn() } }, tabId: 'tab',
     pendingMcpCalls: pending, pendingPermissions: new Map(),
     permissionMode: () => 'bypassPermissions', permissionManager: {},
+    tools: {
+      diagnostic: vi.fn(), catalogRelay: () => false,
+      denyRule: () => undefined, unavailable: () => undefined,
+      executor: async () => execute,
+      outputTail: () => {
+        let output = ''
+        return { push: (chunk: string) => { output += chunk }, last: () => output }
+      },
+    },
     commandsChanged: () => snapshots.push([...pending].map(([id, call]) => ({ id, output: call.output?.last() ?? '' }))),
     deliverResult: async (outcome: unknown) => {
       delivered()
