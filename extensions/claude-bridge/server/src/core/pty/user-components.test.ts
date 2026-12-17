@@ -298,7 +298,25 @@ const BROKEN: Record<string, () => void> = {
   'binary entrypoint': () => put('user/skills/bad/SKILL.md', 'BAD\0'),
   'too many files': () => {
     put('user/skills/bad/SKILL.md', 'BAD')
-    for (let i = 0; i <= COMPONENT_MAX_ENTRIES; i++) put(`user/skills/bad/many/f${i}.txt`, 'x')
+    const directory = path.join(fixture.root, 'user/skills/bad')
+    const readdir = fs.readdirSync.bind(fs)
+    const realpath = fs.realpathSync.bind(fs)
+    vi.spyOn(fs, 'readdirSync').mockImplementation(((file: fs.PathLike, options: unknown) =>
+      String(file) === directory
+        ? [
+            ...readdir(file, options as any),
+            ...Array.from({ length: COMPONENT_MAX_ENTRIES }, (_, i) => ({
+              name: `f${i}.txt`,
+              isFile: () => true,
+              isDirectory: () => false,
+              isSymbolicLink: () => false,
+            })),
+          ]
+        : readdir(file, options as any)) as typeof fs.readdirSync)
+    vi.spyOn(fs, 'realpathSync').mockImplementation(((file: fs.PathLike, options: unknown) =>
+      path.dirname(String(file)) === directory && path.basename(String(file)) !== 'SKILL.md'
+        ? String(file)
+        : realpath(file, options as any)) as typeof fs.realpathSync)
   },
   'too much text': () => {
     put('user/skills/bad/SKILL.md', 'BAD')
@@ -330,7 +348,7 @@ it.each(Object.keys(BROKEN))(
     expect(vi.mocked(active.agentInput!.submit).mock.calls.at(-1)![0]).toBe('/etc/hosts what is this?')
   },
   60_000,
-) // The file-limit fixture writes more than two thousand files.
+)
 
 it('a catalog that cannot be captured never refuses a message', () => {
   put('user/commands/good.md', 'GOOD')

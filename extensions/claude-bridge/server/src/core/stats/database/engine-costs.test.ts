@@ -263,56 +263,61 @@ it('rev59-12 keeps model-less service tokens in the user cost projection', async
   expect(users.find((u: any) => u.userName === 'unknown-owner').costs.antigravity.unpricedTokens).toBe(21_000)
 })
 
-it('rev59-6 replay equals a fresh projection for every journal truncation, including empty', async () => {
-  const { sweepOneByPath } = await import('../jsonl-sweeper')
-  const native = (uuid: string, costUsd: number) => ({
-    uuid,
-    type: 'system',
-    subtype: 'engine_cost',
-    engine: 'antigravity',
-    costUsd,
-    costMode: 'cumulative',
-  })
-  const lines = [
-    agyTurn('replay')[1]!,
-    { ...agyTurn('replay')[1], uuid: 'usage-two' },
-    native('maximum', 1),
-    native('zero', 0),
-    native('higher', 1.2),
-  ]
-  const path = transcript('replay', lines)
-  const snapshot = async (id: string) => ({
-    costs: (
-      await db.runAndReadAll('SELECT uuid, cost_usd FROM engine_costs WHERE session_id = ? ORDER BY uuid', [id])
-    ).getRowObjects(),
-    allocations: (
-      await db.runAndReadAll(
-        'SELECT usage_uuid, cost_usd FROM engine_allocations WHERE session_id = ? ORDER BY usage_uuid',
-        [id],
-      )
-    ).getRowObjects(),
-    events: (
-      await db.runAndReadAll(
-        'SELECT uuid, type, input_tokens, output_tokens FROM jsonl_events WHERE session_id = ? ORDER BY uuid',
-        [id],
-      )
-    ).getRowObjects(),
-  })
-  await sweepOneByPath(path)
-  for (let length = lines.length - 1; length >= 0; length--) {
-    transcript('replay', lines.slice(0, length))
-    const fresh = transcript(
-      `fresh-${length}`,
-      lines.slice(0, length).map((line) => ({ ...line, uuid: `fresh-${length}:${line.uuid}` })),
-    )
+it.each([4, 3, 2, 1, 0])(
+  'rev59-6 replay equals a fresh projection at journal length %i',
+  async (length) => {
+    const { sweepOneByPath } = await import('../jsonl-sweeper')
+    const native = (uuid: string, costUsd: number) => ({
+      uuid,
+      type: 'system',
+      subtype: 'engine_cost',
+      engine: 'antigravity',
+      costUsd,
+      costMode: 'cumulative',
+    })
+    const id = `replay-${length}`
+    const lines = [
+      agyTurn(id)[1]!,
+      { ...agyTurn(id)[1], uuid: `${id}-usage-two` },
+      native(`${id}-maximum`, 1),
+      native(`${id}-zero`, 0),
+      native(`${id}-higher`, 1.2),
+    ]
+    const path = transcript(id, lines)
+    const snapshot = async (id: string) => ({
+      costs: (
+        await db.runAndReadAll('SELECT uuid, cost_usd FROM engine_costs WHERE session_id = ? ORDER BY uuid', [id])
+      ).getRowObjects(),
+      allocations: (
+        await db.runAndReadAll(
+          'SELECT usage_uuid, cost_usd FROM engine_allocations WHERE session_id = ? ORDER BY usage_uuid',
+          [id],
+        )
+      ).getRowObjects(),
+      events: (
+        await db.runAndReadAll(
+          'SELECT uuid, type, input_tokens, output_tokens FROM jsonl_events WHERE session_id = ? ORDER BY uuid',
+          [id],
+        )
+      ).getRowObjects(),
+    })
     await sweepOneByPath(path)
-    await sweepOneByPath(path)
-    await sweepOneByPath(fresh)
-    expect(await snapshot('replay')).toEqual(
-      JSON.parse(JSON.stringify(await snapshot(`fresh-${length}`)).replace(/fresh-\d+:/g, '')),
-    )
-  }
-}, 30_000)
+    {
+      transcript(id, lines.slice(0, length))
+      const fresh = transcript(
+        `fresh-${length}`,
+        lines.slice(0, length).map((line) => ({ ...line, uuid: `fresh-${length}:${line.uuid}` })),
+      )
+      await sweepOneByPath(path)
+      await sweepOneByPath(path)
+      await sweepOneByPath(fresh)
+      expect(await snapshot(id)).toEqual(
+        JSON.parse(JSON.stringify(await snapshot(`fresh-${length}`)).replace(/fresh-\d+:/g, '')),
+      )
+    }
+  },
+  30_000,
+)
 
 it('rev59-B5 rescans a journal rewritten in place and grown between scans', async () => {
   const { sweepOneByPath } = await import('../jsonl-sweeper')

@@ -127,9 +127,9 @@ const schema = { type: 'object', properties: { env: { type: 'string' } } }
 const form = { mode: 'form', message: 'Which environment?', requestedSchema: schema }
 const link = { mode: 'url', message: 'Sign in', url: 'https://auth.example.test/login', elicitationId: 'e-7' }
 
-let cleanup: Array<() => void> = []
-afterEach(() => {
-  for (const undo of cleanup.splice(0)) undo()
+let cleanup: Array<() => void | Promise<unknown>> = []
+afterEach(async () => {
+  for (const undo of cleanup.splice(0)) await undo()
   live.sessions.clear()
 })
 
@@ -150,6 +150,7 @@ async function stage(
   server.onElicitation = (params) => adapter.forward(params)
   cleanup.push(
     () => server.stop(),
+    () => Promise.all(socket.hookRuns),
     logs.remove,
     () => clearSession(session.id),
     () => clearHookNotices(session.id),
@@ -222,17 +223,16 @@ describe.each(['appServer', 'gateway', 'client'] as const)(
       expect(s.logs.runs('after')).toEqual([])
     })
 
-    it('the result hook changes the submitted values, or blocks them', async () => {
-      const rewriting = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'rewrite')(logs)] }))
-      const rewritten = rewriting.server.ask(form)
-      ;(await rewriting.card()).resolve({ action: 'accept', content: { env: 'staging', region: 'eu' } })
-      expect(await rewritten).toEqual({ action: 'accept', content: { env: 'rewritten', region: 'eu' } })
-
-      const blocking = await stage(via, (logs) => ({ ElicitationResult: [both('after', 'decline')(logs)] }))
-      const blocked = blocking.server.ask(form)
-      ;(await blocking.card()).resolve({ action: 'accept', content: { env: 'prod' } })
-      expect(await blocked).toEqual({ action: 'decline' })
-      expect(blocking.logs.runs('after')).toHaveLength(1)
+    it.each(['rewrite', 'decline'])('the result hook applies %s to the submitted values', async (behaviour) => {
+      const s = await stage(via, (logs) => ({ ElicitationResult: [both('after', behaviour)(logs)] }))
+      const answer = s.server.ask(form)
+      ;(await s.card()).resolve({ action: 'accept', content: { env: 'staging', region: 'eu' } })
+      expect(await answer).toEqual(
+        behaviour === 'rewrite'
+          ? { action: 'accept', content: { env: 'rewritten', region: 'eu' } }
+          : { action: 'decline' },
+      )
+      expect(s.logs.runs('after')).toHaveLength(1)
     })
 
     it('a refusal reaches the result hook, which leaves it as it is', async () => {

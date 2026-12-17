@@ -26,7 +26,7 @@ let dir = ''
 
 beforeAll(async () => {
   dir = testDirectorySync(join(tmpdir(), 'inc-0016-'))
-  const instance = await DuckDBInstance.create(join(dir, 'test.duckdb'))
+  const instance = await DuckDBInstance.create(join(dir, 'test.duckdb'), { threads: '1', memory_limit: '256MB' })
   holder.conn = await instance.connect()
   await holder.conn.run(`
     CREATE TABLE otel_events (

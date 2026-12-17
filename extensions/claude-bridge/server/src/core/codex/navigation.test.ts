@@ -182,7 +182,20 @@ describe('native turn navigation', () => {
 
   it('writes originals incrementally instead of rewriting all earlier prompt bodies', () => {
     const f = fixture(0)
-    const write = vi.spyOn(fs, 'writeFileSync')
+    // Count serialized bytes, independently of antivirus/disk scheduling. Other
+    // cases exercise persistence against real files, including reopening.
+    const files = new Map<string, string>()
+    vi.spyOn(fs, 'existsSync').mockImplementation((file) => files.has(String(file)))
+    vi.spyOn(fs, 'mkdirSync').mockImplementation(() => undefined)
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data) => {
+      files.set(String(file), String(data))
+    })
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      files.set(String(to), files.get(String(from))!)
+      files.delete(String(from))
+    })
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor) =>
+      files.get(String(file))!) as typeof fs.readFileSync)
     for (let index = 0; index < 40; index++) {
       f.store.remember(`source-${index}`, { text: 'x'.repeat(10000), attachments: [] })
       f.store.accepted(`source-${index}`, `turn-${index}`)

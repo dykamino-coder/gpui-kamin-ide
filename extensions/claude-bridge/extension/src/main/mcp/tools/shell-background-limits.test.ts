@@ -9,6 +9,14 @@ import { BG_FINISHED_RETAIN_MS, MAX_BG_RUNNING, bashExecute, powerShellExecute, 
 
 const mock = vi.hoisted(() => ({ spawn: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: mock.spawn }))
+// These processes are synthetic: no shell opens a script. Script-file tests
+// cover real creation/removal; this suite exercises the bounded maps/timers.
+vi.mock('../../utils/script-file', () => ({
+  scriptInvocation: (_kind: string, flags: string[], script: string) => ({
+    args: [...flags, script], loader: script, file: { dispose: vi.fn() },
+  }),
+  assertCmdLineFits: vi.fn(),
+}))
 vi.mock('./shell-foreground', () => ({ runForegroundCommand: vi.fn() }))
 vi.mock('./shell-snapshot', () => ({
   getOrCreateSnapshot: async () => null,
@@ -87,14 +95,14 @@ it('does not split an emoji at the preview boundary or consume either model curs
   const { p } = await start(tabId)
   const rest = 'x'.repeat(16383)
   p.stdout.write('older')
-  p.stderr.write('🙂' + rest)
+  p.stderr.write('рџ™‚' + rest)
   await new Promise(resolve => setImmediate(resolve))
   const shell = localBackgroundShellSnapshot(tabId)[0]!
   expect(shell.output === rest).toBe(true)
   const read = () => readBackgroundOutput({ bash_id: shell.id.slice(6) }, { tabId })
   const output = (await read()).content[0]!.text
   expect(output).toContain('older')
-  expect(output).toContain('🙂' + rest)
+  expect(output).toContain('рџ™‚' + rest)
   expect((await read()).content[0]!.text).toContain('no new output')
 })
 

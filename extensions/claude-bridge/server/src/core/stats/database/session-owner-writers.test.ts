@@ -7,6 +7,9 @@ import { join } from 'node:path'
 import { Hono } from 'hono'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { initSchema } from './schema'
+import { attachSessionJsonlWatcher } from '../../pty/session-jsonl-wiring'
+import { registerStatsRoutes } from '../../dashboard/controllers/stats'
+import { sweepOneByPath } from '../jsonl-sweeper'
 import { writeSessionToken } from './session-owners'
 import { drainRollup } from './rollup'
 import { statsWriteDepth } from './write-lock'
@@ -31,7 +34,7 @@ vi.mock('../../pty/jsonl-watcher', () => ({
 let instance: DuckDBInstance
 let dir: string
 beforeEach(async () => {
-  instance = await DuckDBInstance.create(':memory:')
+  instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   state.db = await instance.connect()
   await initSchema(state.db)
   dir = testDirectorySync(join(tmpdir(), 'session-owner-writers-'))
@@ -50,7 +53,6 @@ async function owners() {
 }
 
 it('maintains owners through actual transcript discovery, duplicate discovery and HTTP deletion', async () => {
-  const { attachSessionJsonlWatcher } = await import('../../pty/session-jsonl-wiring')
   const session = {
     id: 'pty',
     ws: { readyState: 3 },
@@ -70,7 +72,7 @@ it('maintains owners through actual transcript discovery, duplicate discovery an
   await discover('conversation')
 
   const app = new Hono()
-  ;(await import('../../dashboard/controllers/stats')).registerStatsRoutes(app)
+  registerStatsRoutes(app)
   for (let i = 0; i < 2; i++) {
     expect((await app.request('/api/dashboard/sessions/conversation', { method: 'DELETE' })).status).toBe(200)
     expect(await owners()).toEqual([])
@@ -82,7 +84,6 @@ it('heals an unattributed session through the real watcher callback', async () =
     state.db.run(`INSERT INTO session_tokens
     (session_id, token_id, user_name, created_at) VALUES ('legacy', '', '', '2026-01-01')`),
   )
-  const { attachSessionJsonlWatcher } = await import('../../pty/session-jsonl-wiring')
   attachSessionJsonlWatcher(
     { id: 'pty', ws: { readyState: 3 }, tokenId: 'synthetic-token', userName: 'bob', settingsDir: dir } as PtySession,
     {} as SessionConfig,
@@ -111,7 +112,6 @@ it('maintains the same roster when the JSONL sweeper discovers the session first
       message: { role: 'user', content: 'synthetic' },
     }) + '\n',
   )
-  const { sweepOneByPath } = await import('../jsonl-sweeper')
   expect((await sweepOneByPath(file)).inserted).toBe(1)
   expect(await owners()).toEqual([{ user_name: 'carol', sessions: 1n }])
   expect((await sweepOneByPath(file)).inserted).toBe(0)

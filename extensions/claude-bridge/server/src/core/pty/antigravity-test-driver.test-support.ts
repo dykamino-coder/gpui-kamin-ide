@@ -130,9 +130,15 @@ async function start(options: StartOptions = {}) {
     // Bridge's own /mcp at agy's first prompt (loadBridgeTools) ends before a test types into agy.
     const { getSessionInputSnapshot } = await import('./session-input-coordinator')
     await expect
-      .poll(() => session.mcpInitialized === true && getSessionInputSnapshot(session).activeKind === null, {
-        timeout: 15000,
-      })
+      .poll(
+        () =>
+          session.mcpInitialized === true &&
+          getSessionInputSnapshot(session).promptReady &&
+          getSessionInputSnapshot(session).activeKind === null,
+        {
+          timeout: 15000,
+        },
+      )
       .toBe(true)
   }
   return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }

@@ -27,7 +27,7 @@ const owner = (id: string, userName = 'alice', cwd = '/a') => ({ id, userName, c
 const session = (id: string, registeredTools: ToolDefinition[] = []) =>
   ({ ...owner(id), registeredTools }) as PtySession
 beforeAll(async () => {
-  instance = await DuckDBInstance.create(':memory:')
+  instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   db = await instance.connect()
   await initSchema(db)
 })

@@ -106,6 +106,9 @@ const settle = async () => {
 }
 
 beforeEach(() => {
+  // Real files still prove persistence across fresh hosts; atomic-state tests
+  // cover durability. Repeated fsync is unrelated to draft ownership.
+  vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {})
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-drafts-'))
   k.sessions = [
     { id: 'native-a', name: 'A', projectId: 'none', open: true, lastOpened: 2, metadata: {} },
@@ -119,6 +122,7 @@ afterEach(() => {
   bridge?.dispose()
   bridge = undefined
   fs.rmSync(dir, { recursive: true, force: true })
+  vi.restoreAllMocks()
 })
 
 it('a draft comes back with its chat after KaminIDE starts again, although the tab id is new', () => {

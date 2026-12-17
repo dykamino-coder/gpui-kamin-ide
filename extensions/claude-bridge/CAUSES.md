@@ -3,7 +3,8 @@
 The acceptance target is three consecutive complete runs of server, extension,
 webview and workspace tests while CPU contention remains active. Test deadlines
 are unchanged. Failed runs are retained as evidence, never automatically retried.
-These changes affect tests and test helpers only.
+Changes affect tests and test helpers except for the separately committed PTY
+exit-listener defect described below.
 
 ## Causes and barriers
 
@@ -23,6 +24,19 @@ These changes affect tests and test helpers only.
 | Workspace process lifecycle (`runtime.test.ts`) | A 250 ms sleep did not establish that the host remained functional after both views disconnected. | Require a real successful tool response with zero views before checking live shell/upstream ownership. All four shutdown/detach variants remain. |
 | Workspace runtime-process fixture | Cleanup subscribed to `exit` after a synchronous Windows tree kill, potentially missing it; `exit` does not guarantee stdio closure. | Subscribe to `exit` and `close` immediately after fork. Await `close` before directory cleanup, keeping the existing 5-second failure deadline. |
 | Workspace `session-restart.test.ts` | The second tab could be persisted before its connection event. Socket termination and login response disposal were not awaited before process shutdown. | Await the second tab's connected state, consume the login body, subscribe before terminating each socket and await runtime `close` through shutdown and crash/restart. |
+| Server DuckDB fixtures and setup | Each independent database inherited a machine-wide native thread pool. Multiple Vitest forks multiplied that pool during the complete loaded run, which also reported a native worker crash. | Give each fixture one DuckDB thread and small direct test databases an explicit memory budget. Keep pool configuration behavior covered by its dedicated tests. |
+| Server admission after watcher failure (product defect) | Watcher setup could throw after registration but before the PTY exit listener was installed. The exited process occupied admission capacity until the kill watchdog fired. The event-based regression failed before the fix. | Commit `a65db3dbe` installs the exit listener immediately after registration; announce creation only after setup succeeds. Assert capacity is returned by PTY exit without advancing the watchdog. |
+| Server Antigravity startup | MCP initialization alone did not prove the interactive prompt was ready. The helper could dismiss a startup panel before the fake CLI accepted the key. | Require the input coordinator's `promptReady` together with MCP initialization and no active submission; preserve the existing 15-second deadline and first-message tool assertions. |
+| Server fake CLI and elicitation fixtures | Child exit and stdio closure were observed too late, and startup had an unrelated default one-second polling assertion. | Subscribe to `close` at spawn, await closure before deleting logs, close HTTP connections and await outstanding hook work. Queued commands already wait for SessionStart; retain hook order assertions. |
+| Server projection / cost matrices | Many independent cases shared one test deadline. Splitting replay cases also exposed shared event UUIDs across cases. | Parameterize the unchanged case matrix and give each replay its own conversation and event identifiers; retain all usage, truncation and deduplication assertions. |
+| Server component entry limit | The entry-count assertion first created 2,001 real files, although it only needed directory metadata. | Supply synthetic directory entries and keep one real skill file; preserve the limit failure and separate file-reading coverage. |
+| Server navigation byte budget | Forty durable state writes measured disk latency inside the incremental byte-count assertion. | Track the same writes and reads in an in-memory filesystem for this case; retain the byte bound and reopening assertion. Real persistence has separate coverage. |
+| Server account / owner writer imports | Cold server transforms consumed a test's timed setup and query budget. | Import the tested graph at module initialization; keep query and ownership assertions unchanged. |
+| Extension background map | A mocked process launcher still created 100 real script files before checking map limits. | Mock script-file creation alongside the existing fake launcher; retain limit, removal and background process assertions. |
+| Extension incident diagnostics | The privacy/rotation test appended 14,000 records just to reach the rotation threshold. | Seed valid sanitized records near the threshold, then emit real observer events; retain file count, size, JSON and privacy assertions. Append-time rotation remains covered separately. |
+| Extension skills cache | The concurrency assertion created 128 real files before reading them. | Supply directory metadata and asynchronous read completions; assert 128 reads and a peak strictly above one and no more than 16. |
+| Extension Glob result cap | The 100-of-120 assertion created 120 files and launched enumeration before testing result formatting. | Supply 120 enumerated paths and metadata; run the real selection and formatting. Enumeration and metadata have separate integration coverage. |
+| Extension draft ownership | Four fresh hosts exercised real disk persistence with repeated durable syncs unrelated to ownership. | Keep real files and restart reads; stub `fsync` in this ownership suite. Atomic-state tests retain durability coverage. |
 
 ## Reproduction
 

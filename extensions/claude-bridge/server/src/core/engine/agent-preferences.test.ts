@@ -7,7 +7,7 @@ let db: DuckDBConnection
 vi.mock('../stats/database/lifecycle', () => ({ getDb: async () => db }))
 
 beforeAll(async () => {
-  instance = await DuckDBInstance.create(':memory:')
+  instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   db = await instance.connect()
   await initSchema(db)
 })

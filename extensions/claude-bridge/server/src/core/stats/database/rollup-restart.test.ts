@@ -9,7 +9,7 @@ let instance: DuckDBInstance
 let db: DuckDBConnection
 
 beforeEach(async () => {
-  instance = await DuckDBInstance.create(':memory:')
+  instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   db = await instance.connect()
   await initSchema(db)
   await db.run(`INSERT INTO session_tokens (session_id, token_id, user_name, created_at)
