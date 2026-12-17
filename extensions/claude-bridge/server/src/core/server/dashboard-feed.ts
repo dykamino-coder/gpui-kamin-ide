@@ -11,6 +11,7 @@
 import type { PtySession } from '../types/pty'
 import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
 import { sendFeed, watchFeedWritable } from './feed-writes'
+import { sessionConversationFields } from '../dashboard/session-conversations'
 import {
   encodeDashboardFrame,
   type DashboardCommandReply,
@@ -49,11 +50,18 @@ export interface DashboardSessionRow extends ReturnType<typeof ptySessionCounter
   sessionTitle: string | null
   cliConversationId: string | null
   model: string | null
+  conversationId: string | null
+  duplicateSessionIds: string[]
 }
 
-function sessionRow(s: PtySession, persisted: ReadonlyMap<string, number>): DashboardSessionRow {
+function sessionRow(
+  s: PtySession,
+  persisted: ReadonlyMap<string, number>,
+  all: readonly PtySession[],
+): DashboardSessionRow {
   return {
     id: s.id,
+    ...sessionConversationFields(s, all),
     userName: s.userName,
     tokenId: s.tokenId,
     engine: s.engine ?? 'claude',
@@ -82,7 +90,8 @@ export interface DashboardSnapshot {
  *  the revision, so no event can be broadcast between the two. */
 export async function buildDashboardInit(deps: InitDeps, send: (snapshot: DashboardSnapshot) => void): Promise<void> {
   const persisted = await (deps.persisted ?? persistedContextTokens)(deps.sessions())
-  send({ seq: revision, data: { ptySessions: deps.sessions().map((s) => sessionRow(s, persisted)) } })
+  const all = deps.sessions()
+  send({ seq: revision, data: { ptySessions: all.map((s) => sessionRow(s, persisted, all)) } })
 }
 
 export interface FeedSocket {
