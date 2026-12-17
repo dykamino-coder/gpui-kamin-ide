@@ -133,11 +133,13 @@ mod tests {
 
     #[test]
     fn thread_snapshot_closes_on_early_error() {
-        let closes = Cell::new(0);
-        let result: windows::core::Result<()> = (|| {
-            let _snapshot = counted_snapshot(&closes);
+        fn fail_after_open(closes: &Cell<usize>) -> windows::core::Result<()> {
+            let _snapshot = counted_snapshot(closes);
             Err(ERROR_NO_MORE_FILES.into())
-        })();
+        }
+
+        let closes = Cell::new(0);
+        let result = fail_after_open(&closes);
         assert!(result.is_err());
         assert_eq!(closes.get(), 1);
     }
