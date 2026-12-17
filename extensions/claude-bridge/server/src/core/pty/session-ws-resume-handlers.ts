@@ -1,5 +1,5 @@
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
-import { tokenHash } from '../../shared/sync-namespace'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { requestedEngine } from '../engine/engines'

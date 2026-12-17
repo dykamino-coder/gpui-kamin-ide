@@ -7,7 +7,7 @@
 //   http   → forward as-is to user's URL (rare; usually pre-resolved)
 
 import { spawn } from 'node:child_process'
-import { collectHookResult } from '../../shared/hook-process'
+import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
 import { getHook } from './registry'
@@ -23,7 +23,7 @@ const { clearTimeout, setTimeout } = registeredTimers('core.hooks.dispatcher')
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000.
 // Long-running hooks (formatters, test runners) need this room.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
-export { HOOK_OUTPUT_DRAIN_MS } from '../../shared/hook-process'
+export { HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
 interface PendingHookExec {
   ws: WS
   sessionId: string

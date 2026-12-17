@@ -6,13 +6,13 @@
 // Never called on per-token deltas; O(n log n) with an already-ordered fast path.
 
 interface Orderable {
-  uuid?: string
-  parentUuid?: string
-  __uuids?: string[]
-  __streaming?: boolean
-  _ord?: number
-  _pos?: number
-  timestamp?: string
+  uuid?: string | undefined
+  parentUuid?: string | null | undefined
+  __uuids?: string[] | undefined
+  __streaming?: boolean | undefined
+  _ord?: number | undefined
+  _pos?: number | undefined
+  timestamp?: string | undefined
 }
 
 const MAX = Number.MAX_SAFE_INTEGER

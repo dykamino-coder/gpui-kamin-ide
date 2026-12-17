@@ -1,7 +1,7 @@
 import { questionTitle } from './question-title'
 import { choiceDraft } from './question-draft'
 import { submitQuestion } from '../../signals/widgets'
-import { PLAN_APPROVED, PLAN_REJECTED } from '../../../shared/plan-approval'
+import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'

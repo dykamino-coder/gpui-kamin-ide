@@ -3,7 +3,7 @@
 // the MCP Servers settings page. Contributed via the VS Code API, so they render
 // in KaminIDE's own status bar next to "N active".
 import * as vscode from "vscode"
-import type { McpServerManager } from "./main/mcp/manager"
+import type { McpServerManager } from "@kamin/bridge-host/main/mcp/manager"
 
 // The manager's change signal (notifyChanged) isn't publicly hookable and its
 // onToolsChanged slot is taken, so poll its in-memory server list. MCP state

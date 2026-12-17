@@ -1,4 +1,4 @@
-import type { OwnedNoticeHost } from '../../extension/src/main/notifications/owned-notices.js'
+import type { OwnedNoticeHost } from '@kamin/bridge-host/main/notifications/owned-notices'
 
 export type BrowserEffect = (operation: string, payload: unknown, signal?: AbortSignal) => Promise<unknown>
 

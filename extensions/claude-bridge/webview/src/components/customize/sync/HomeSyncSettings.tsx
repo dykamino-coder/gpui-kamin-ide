@@ -1,5 +1,5 @@
 // What this client uploads of ~/.claude and each project's .claude
-// (extension/src/main/sync/home-sync-control.ts): the whole upload and each
+// (packages/host/main/sync/home-sync-control.ts): the whole upload and each
 // category. Turning it off also removes the server's earlier copy.
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'

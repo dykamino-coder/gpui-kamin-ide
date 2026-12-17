@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 // tab's own engine anyway. The pick now waits for the session and is sent once.
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: vi.fn() }))
 
-import { catchUp, type CatchUpHost } from '../../catch-up'
+import { catchUp, type CatchUpHost } from '@kamin/bridge-host/catch-up'
 import { manager, tabHooks } from './connection-test-manager'
 
 describe('tab model', () => {

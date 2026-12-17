@@ -68,6 +68,26 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('Send now retries a held prompt safely and Stop returns it without a CLI write', () => {
+    const f = fixture(false)
+    let waiting = true
+    Object.assign(f.mod, {
+      holdsWhileBusy: true,
+      promptWait: () => (waiting ? 'CLI prompt has not come back yet.' : undefined),
+    })
+    f.queue.submit('stopped', 'held text')
+    f.queue.action('stopped', 'push')
+    expect(f.mod.submit).not.toHaveBeenCalled()
+    expect(f.queue.returnQueued('Stopped before sending.')).toEqual(['stopped'])
+    expect(f.frames.at(-1)).toMatchObject({ id: 'stopped', state: 'cancelled', rejected: true })
+    f.queue.submit('next', 'send once ready')
+    waiting = false
+    f.queue.action('next', 'push')
+    expect(f.mod.submit).toHaveBeenCalledOnce()
+    f.queue.action('next', 'push')
+    expect(f.mod.submit).toHaveBeenCalledOnce()
+    f.queue.close()
+  })
   it('does no readiness work while waiting for an input event and releases its deadline on cancel', () => {
     const f = fixture(true)
     Object.assign(f.mod, { holdsWhileBusy: true })
