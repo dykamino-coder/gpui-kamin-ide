@@ -1,6 +1,7 @@
 export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeContext } from './bridge-context.js'
 export {
   withoutPasteWrapper,
+  promptDisplayText,
   normalizePrompt,
   mainPromptText,
   isMainTranscriptRow,
