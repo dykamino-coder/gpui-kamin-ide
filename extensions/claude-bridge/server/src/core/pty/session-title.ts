@@ -10,6 +10,7 @@
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { isMainChatUserEntry, userText } from '@kamin/bridge-contracts/transcript-roles'
+import { promptDisplayText } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'
 
@@ -150,10 +151,10 @@ function stripNoise(text: string): string {
     .trim()
 }
 
-/** A short title from free text: its first sentence or clause, about 60
- *  characters on a word boundary. Null for a command (`/name`) or no text. */
+/** A short title from free text as a person reads it (promptDisplayText): its first
+ *  sentence or clause, about 60 characters on a word boundary. Null for a command (`/name`) or no text. */
 export function titleSnippet(raw: string): string | null {
-  const cleaned = stripNoise(raw)
+  const cleaned = stripNoise(promptDisplayText(raw))
   if (!cleaned || cleaned.startsWith('/')) return null
   const firstLine = cleaned.split(/[\r\n.!?]+/)[0]?.trim() ?? cleaned
   const words = firstLine.split(/\s+/).filter(Boolean)
