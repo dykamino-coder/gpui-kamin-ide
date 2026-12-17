@@ -5,8 +5,12 @@ import { tableCost, type SpendRow } from './engine-spend'
 
 describe('dashboard model prices', () => {
   const row: SpendRow = {
-    model: 'claude-haiku-5-5', engine: 'claude', input_tokens: 80_000,
-    output_tokens: 1_000, cache_read_tokens: 10_000, cache_write_tokens: 20_000,
+    model: 'claude-haiku-5-5',
+    engine: 'claude',
+    input_tokens: 80_000,
+    output_tokens: 1_000,
+    cache_read_tokens: 10_000,
+    cache_write_tokens: 20_000,
     cache_write_1h_tokens: 5_000,
   }
 
@@ -19,10 +23,17 @@ describe('dashboard model prices', () => {
   it.each(['claude-fable-5-2', 'claude-opus-5-5'])('keeps standard rollup prices for fast-capable %s', (model) => {
     const base = tierForModel(model)
     expect(Object.keys(base).sort()).toEqual(['cacheRead', 'cacheWrite', 'input', 'output'])
-    expect(tableCost('anthropic', {
-      ...row, model, input_tokens: 1_000_000, output_tokens: 0,
-      cache_read_tokens: 0, cache_write_tokens: 0, cache_write_1h_tokens: 0,
-    })).toBe(base.input)
+    expect(
+      tableCost('anthropic', {
+        ...row,
+        model,
+        input_tokens: 1_000_000,
+        output_tokens: 0,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        cache_write_1h_tokens: 0,
+      }),
+    ).toBe(base.input)
   })
 
   it('prices Fable 5.2 and keeps Fable 5.1 pricing for old session models', () => {

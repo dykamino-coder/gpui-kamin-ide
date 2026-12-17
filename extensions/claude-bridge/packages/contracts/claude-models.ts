@@ -25,4 +25,3 @@ export const CLAUDE_MODELS = Object.freeze(([
     source: 'catalog',
   } as const,
 })))
-
