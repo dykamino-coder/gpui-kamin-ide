@@ -15,7 +15,7 @@ import {
   ENGINE_USAGE_SUBTYPE,
   engineContextFact,
   type EngineContextFact,
-} from '../../shared/engine-accounting'
+} from '@kamin/bridge-contracts/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { projectActivity, spawnedAgent } from './agent-activity'
 import { codexImageBlock } from './codex-media'

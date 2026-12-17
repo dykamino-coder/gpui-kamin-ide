@@ -3,8 +3,13 @@ import { providerErrorType } from '../core/stats/api-errors'
 import { engineClause, nullableEngineClause, parseEngineFilter } from '../core/stats/engine-filter'
 import { parseCodexRateLimits } from '../core/codex/codex-rate-limits'
 import { limitWindowLabel } from './engine-rate-limits'
-import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from './engine-accounting'
-import { isLongOpenAiRequest, openAiCost, openAiRateFor, openAiRequestCost } from './openai-pricing'
+import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from '@kamin/bridge-contracts/engine-accounting'
+import {
+  isLongOpenAiRequest,
+  openAiCost,
+  openAiRateFor,
+  openAiRequestCost,
+} from '@kamin/bridge-contracts/openai-pricing'
 
 const tokens = (input: number, cacheRead = 0, cacheWrite = 0, output = 0) => ({ input, cacheRead, cacheWrite, output })
 

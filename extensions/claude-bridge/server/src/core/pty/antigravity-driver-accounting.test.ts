@@ -60,7 +60,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(context[1]).toBeGreaterThan(usage[1]!)
     const parents = new Set(all.map((row) => row.parentUuid))
     expect(counted().some((row) => parents.has(row.uuid))).toBe(false)
-    const { engineContextOf } = await import('../../shared/engine-accounting')
+    const { engineContextOf } = await import('@kamin/bridge-contracts/engine-accounting')
     expect(counted().map((row) => engineContextOf(row))).toEqual([30100, 30200])
     const { accumulateJsonlStats, resetJsonlStats } = await import('./session-jsonl-stats')
     resetJsonlStats(cli.session)
