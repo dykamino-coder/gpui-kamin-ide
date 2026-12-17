@@ -49,7 +49,7 @@ import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } fro
 import { AntigravityTranscript } from './antigravity-transcript'
 import { agyContextReading } from './antigravity-context'
 import { engineContextUsage, type SessionUsageWindow } from './session-statusline-snapshot'
-import type { EngineContextFact } from '../../shared/engine-accounting'
+import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { PlannerReader, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
 import {

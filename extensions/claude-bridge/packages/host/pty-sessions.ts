@@ -1,8 +1,7 @@
 // Shared PTY ownership for the native host and the browser workspace host.
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import type { IPty } from "@homebridge/node-pty-prebuilt-multiarch"
-import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
+import { endProcessTree } from "./process-tree.js"
 import { discoverShells, type ShellProfile } from "./shells.js"
 
 const DEFAULT_COLS = 80
@@ -22,6 +21,23 @@ export interface PtyEvents {
   onExit: (ptyId: string, code: number, signal?: number) => void
 }
 
+/** The part of a node-pty process this owner uses. */
+export interface PtyProcess {
+  readonly pid: number
+  onData(listener: (data: string) => void): unknown
+  onExit(listener: (info: { exitCode: number; signal?: number }) => void): unknown
+  write(data: string): void
+  resize(cols: number, rows: number): void
+  kill(signal?: string): void
+}
+
+/** The part of the node-pty module this owner uses. Each host loads its own
+ *  installed copy (`() => import("@homebridge/node-pty-prebuilt-multiarch")`),
+ *  so this package names no native dependency. */
+export interface PtyModule {
+  spawn(file: string, args: string[], options: Record<string, unknown>): PtyProcess
+}
+
 export function pickProfile(profiles: ShellProfile[], id?: string | null): ShellProfile | null {
   if (id) {
     const found = profiles.find(p => p.id === id)
@@ -33,13 +49,14 @@ export function pickProfile(profiles: ShellProfile[], id?: string | null): Shell
 }
 
 export class PtySessions {
-  private readonly handles = new Map<string, IPty>()
+  private readonly handles = new Map<string, PtyProcess>()
   private readonly pendingKills = new Map<string, ReturnType<typeof setTimeout>>()
   private nextId = 1
   private generation = 0
 
   constructor(
     private readonly events: PtyEvents,
+    private readonly loadPty: () => Promise<PtyModule>,
     private readonly environment: () => NodeJS.ProcessEnv = () => process.env,
     private readonly useConptyDll: () => boolean = () => false,
   ) {}
@@ -47,7 +64,7 @@ export class PtySessions {
   async createSession(opts: PtyCreateOpts): Promise<string> {
     const generation = this.generation
     const [profiles, pty] = await Promise.all([
-      discoverShells(), import("@homebridge/node-pty-prebuilt-multiarch"),
+      discoverShells(), this.loadPty(),
     ])
     if (generation !== this.generation) throw new Error("Terminal spawn cancelled")
     const profile = pickProfile(profiles, opts.shellId)

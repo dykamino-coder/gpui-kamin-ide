@@ -9,7 +9,7 @@ const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 
-import { BRIDGE_PROMPT_ID_PREFIX, isBridgeRecord } from '../../shared/engine-accounting'
+import { BRIDGE_PROMPT_ID_PREFIX, isBridgeRecord } from '@kamin/bridge-contracts/engine-accounting'
 import { recentConsoleMessages } from '../codex/console-history'
 import { buildHandoff } from '../engine/handoff'
 import { digestOf, resetDigestsForTests } from '../engine/transcript-digest'
