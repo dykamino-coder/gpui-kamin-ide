@@ -6,6 +6,8 @@
 // action marked rejected) and the session and socket stay. Only a frame that
 // is not JSON or not a message closes the socket (the caller does), and the
 // reason is logged. Logs name the field and the message id, never values.
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
+export type { ServerMessage }
 import {
   encodeSubmissionFrame,
   peerSubmissionWire,
@@ -28,7 +30,7 @@ export function readClientFrame(
   ws: WS,
   raw: Buffer | string,
   sessionId: string | null,
-  answer: (ws: WS, frame: Record<string, unknown>) => void,
+  answer: (ws: WS, frame: ServerMessage) => void,
 ): ClientToServerMsg | null | 'unparseable' {
   const text = typeof raw === 'string' ? raw : raw.toString()
   let read: ReturnType<typeof readSubmissionFrame>
@@ -62,7 +64,7 @@ function refuse(
   ws: WS,
   refusal: SubmissionRefusal,
   sessionId: string | null,
-  answer: (ws: WS, frame: Record<string, unknown>) => void,
+  answer: (ws: WS, frame: ServerMessage) => void,
 ): void {
   const { type, id, field, reason } = refusal
   warnLog('Session WS: refused a client submission frame', { sessionId, type, id, field, reason })
@@ -88,7 +90,8 @@ function refuse(
  *  can never be sent (callers that redeliver split or replace it). A receipt
  *  with a field that fails is sent without it and the field is logged, so the
  *  client's row still settles; one without an id cannot be sent. */
-export function encodeClientFrame(ws: WS, msg: Record<string, unknown>): string | 'oversized' {
+export function encodeClientFrame(ws: WS, frame: ServerMessage): string | 'oversized' {
+  const msg = frame as Readonly<Record<string, unknown>>
   try {
     const { json, dropped } = encodeSubmissionFrame(msg, peerWire.get(ws) ?? 1)
     if (dropped.length)

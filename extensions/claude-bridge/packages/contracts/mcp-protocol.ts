@@ -8,7 +8,7 @@ export type ServerMessage =
   | {
       type: 'session:claude-permissions'
       sessionId: string
-      available: string[]
+      available: readonly string[]
       selected?: string
       requested?: string
       reason?: string
@@ -18,6 +18,8 @@ export type ServerMessage =
       conversationId: string
       ok: boolean
       error?: string
+      /** Stable failure code, without paths (deletion-error.ts). */
+      code?: string
     }
   | { type: 'commands:request' }
   | {
@@ -47,7 +49,7 @@ export type ServerMessage =
       type: 'mcp:result-ack'
       taskOwner?: string
       executorId?: string
-      sessionId: string
+      sessionId?: string
       requestId: string
       accepted: boolean
     }
@@ -61,6 +63,12 @@ export type ServerMessage =
   | {
       type: 'session:created'
       sessionEndProtocol?: 1
+      /** Newest submission format the server reads. */
+      submissionWire?: number
+      /** Elicitation relay version the server speaks (CLIENT_ELICITATION_FEATURE). */
+      clientElicitation?: number
+      /** Largest input the server takes in one frame. */
+      inputBytes?: number
       codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean
@@ -79,6 +87,9 @@ export type ServerMessage =
   | {
       type: 'session:started'
       sessionEndProtocol?: 1
+      submissionWire?: number
+      clientElicitation?: number
+      inputBytes?: number
       codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean
@@ -95,18 +106,19 @@ export type ServerMessage =
       type: 'codex:auth'
       sessionId?: string
     } & CodexAccountInfo)
-  | { type: 'session:output'; data: string; total?: number }
+  | { type: 'session:output'; sessionId?: string; data: string; total?: number }
   | { type: 'session:closing'; sessionId: string }
   | { type: 'session:closed'; sessionId: string; outcome: 'success' | 'error' | 'unacknowledged' }
   | { type: 'session:exit'; code: number; sessionId: string }
   | {
       type: 'session:error'
+      sessionId?: string
       error: string
       fatal?: boolean
       configurationRejected?: boolean
       /** The server stops the session and relays its SessionEnd on this
        *  socket first; session:closed ends it (sessionEndProtocol 1). */
-      awaitClosed?: true
+      awaitClosed?: boolean
       /** `false`: the same start would be refused again (signed-out or
        *  disabled engine); no automatic retry until the user retries. */
       retry?: false
@@ -130,6 +142,8 @@ export type ServerMessage =
   | {
       type: 'jsonl:entries'
       entries: unknown[]
+      /** Part of a history replay, not live. */
+      replay?: boolean
       sessionId?: string
       conversationId?: string
       revision?: number
@@ -203,8 +217,8 @@ export type ServerMessage =
   | {
       type: 'session:model-changed'
       sessionId: string
-      effort?: string
-      model?: string
+      effort?: string | null
+      model?: string | null
       /** Горячая смена: PTY не перезапускался, консоль чистить нечего.
        *  Сервер старого образца поля не шлёт — это настоящий перезапуск. */
       inPlace?: boolean
@@ -218,7 +232,13 @@ export type ServerMessage =
       entries: unknown[]
       agentId?: string
     }
-  | { type: 'session:title'; title: string }
+  /** Answers to jsonl:sync-request: start over, or the missing tail between begin and end. */
+  | { type: 'jsonl:sync-reset'; reason?: 'no-transcript'; head?: string; size?: number }
+  | { type: 'jsonl:sync-begin'; from: number; head?: string; size?: number }
+  | { type: 'jsonl:sync-end'; head?: string; size: number }
+  /** The answer to session:ping, at once. */
+  | { type: 'session:pong' }
+  | { type: 'session:title'; sessionId?: string; title: string }
   | { type: 'session:usage'; sessionId: string; usage: unknown }
   | {
       type: 'session:conversation-id'
@@ -234,6 +254,7 @@ export type ServerMessage =
       error?: string
     }
   | import('@kamin/bridge-submissions').SubmissionReceipt
+  | import('@kamin/bridge-elicitation').ClientElicitationAnswer
   | { type: 'session:handoff'; sessionId: string; transferable: string[] }
   | { type: 'jsonl:download-begin'; fileName: string | null; total: number }
   | { type: 'jsonl:download-chunk'; chunk: string; sent: number; total: number }
@@ -256,7 +277,8 @@ export type ServerMessage =
   | {
       type: 'streaming:entry'
       sessionId: string
-      entry: Record<string, unknown>
+      /** A transcript entry with its live-only fields. */
+      entry: object
     }
   | {
       type: 'streaming:delta'

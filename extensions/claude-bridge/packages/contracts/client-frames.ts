@@ -165,6 +165,8 @@ export type ClientMessage =
   | McpResponseFrame
   | McpDeniedFrame
   | ElicitationResponseFrame
+  | import('@kamin/bridge-elicitation').ClientElicitationRequest
+  | import('@kamin/bridge-elicitation').ClientElicitationCancel
   /** Liveness probe; answered with session:pong at once (browsers hide protocol pings). */
   | { type: 'session:ping' }
   | { type: 'session:warm' }

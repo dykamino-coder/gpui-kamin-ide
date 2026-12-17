@@ -5,6 +5,7 @@
 // (effort-note.ts) and a respawn restored the old one (INC-2026-0099). The
 // engine's driver records it as a change the user already typed.
 
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type { PtySession } from '../types/pty'
 import { isSafeModelId, typedEffort } from './live-switch'
 
@@ -12,7 +13,7 @@ import { isSafeModelId, typedEffort } from './live-switch'
 export function applyTypedEffort(
   session: PtySession,
   text: string,
-  notify: (msg: Record<string, unknown>) => void,
+  notify: (msg: ServerMessage) => void,
 ): void {
   if (session.agentInput) return
   const effort = typedEffort(text)
@@ -65,7 +66,7 @@ export function typedModel(text: string): string | null {
 export function applyTypedModel(
   session: PtySession,
   text: string,
-  notify: (msg: Record<string, unknown>) => void,
+  notify: (msg: ServerMessage) => void,
 ): void {
   if (session.agentInput) return
   const model = typedModel(text)

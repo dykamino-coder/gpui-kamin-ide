@@ -16,6 +16,7 @@
       "@/*": ["./src/*"],
       "@kamin/bridge-contracts/*": ["../../../packages/contracts/*.ts"],
       "@kamin/bridge-submissions": ["../../../packages/submission-contract/index.ts"],
+      "@kamin/bridge-elicitation": ["../../../packages/elicitation-contract/index.ts"],
       "@kamin/bridge-submissions/navigation": ["../../../packages/submission-contract/navigation.ts"],
       "@kamin/bridge-client/*": ["../../../packages/client/*.ts"]
     }

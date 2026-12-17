@@ -33,3 +33,4 @@ export type {
 export type WsMsgSessionSubmitText = import('@kamin/bridge-submissions').SubmissionRequest
 export type WsMsgSessionUpdateBasePrompt = { type: 'session:update-base-prompt'; basePrompt: string }
 export type WsMsgSessionDeleteData = { type: 'session:delete-data'; conversationId: string }
+export type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
