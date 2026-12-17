@@ -2,6 +2,7 @@ import type { PtySession } from '../types/pty'
 
 export interface SessionInputContext {
   ownsComposer: boolean
+  steering?: boolean
 }
 
 const sessionInputGuards = new WeakMap<PtySession, (context: SessionInputContext) => boolean>()

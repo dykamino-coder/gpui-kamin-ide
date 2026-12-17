@@ -101,7 +101,12 @@ export class SessionCliControl {
     }
     const promptWait =
       options.promptWait && ((since: number) => options.promptWait!(since, this.osc === 'done' || this.osc === 'error'))
-    setSessionInputGuard(session, ({ ownsComposer }) => this.osc !== 'blocked' && (ownsComposer || !promptWait?.(0)))
+    setSessionInputGuard(
+      session,
+      ({ ownsComposer, steering }) =>
+        this.osc !== 'blocked' &&
+        (ownsComposer || (steering ? !!options.steering && !options.steering.wait() : !promptWait?.(0))),
+    )
 
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),

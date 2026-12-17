@@ -51,6 +51,7 @@ function dropQueue(state: SessionInputState): void {
 }
 
 interface ActiveSubmission extends QueuedSubmission {
+  steering?: boolean
   onPrepared?: () => void
   /** Only this transaction may finish the composer it has already pasted into. */
   ownsComposer: boolean
@@ -478,6 +479,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       : undefined
   const active: ActiveSubmission = {
     ...queued,
+    steering: !!queued.submitKey,
     guard: observe ? () => observe()?.panel === boundary?.panel && queued.guard?.() !== false : queued.guard,
     ownsComposer: false,
     clearTimer: null,
@@ -494,7 +496,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   // Clear, paste and Enter are coordinator-owned. No raw or programmatic input
   // can interleave while this transaction is active.
-  if (!sessionInputAllowed(session) || active.guard?.() === false) {
+  if (!sessionInputAllowed(session, active) || active.guard?.() === false) {
     finishSubmission(session, state, active, false)
     return
   }
