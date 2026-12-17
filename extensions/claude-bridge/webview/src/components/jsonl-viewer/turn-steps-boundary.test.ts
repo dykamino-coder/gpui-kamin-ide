@@ -82,9 +82,9 @@ describe('turn cut by a compaction', () => {
     const rows = [boundary, summary, tools('a', 110, 'sum'), edit, tools('b', 120, 'edit'), say('x', 170, 'b-result', 'done')]
     const turnStartAt = vi.fn((row: JsonlEntryData) => row.uuid === 'cb' ? Date.parse(at(0)) : undefined)
     const split = folds(foldTurnSteps(rows, { working: false, turnStartAt }).rows)
-    expect(split).toHaveLength(2)
-    expect(split[0]!._turnSteps).toMatchObject({ startMs: Date.parse(at(110)), endMs: Date.parse(at(111)) })
-    expect(split[1]!._turnSteps).toMatchObject({ startMs: Date.parse(at(111)), endMs: Date.parse(at(170)) })
+    expect(split).toHaveLength(1)
+    expect(split[0]!._turnSteps).toMatchObject({ startMs: Date.parse(at(110)), endMs: Date.parse(at(170)) })
+    expect(split[0]!._stepEntries.map(row => row.uuid)).toEqual(['cb', 'sum', 'tool-group-a', 'edit', 'tool-group-b'])
     expect(turnStartAt).not.toHaveBeenCalled()
   })
 })

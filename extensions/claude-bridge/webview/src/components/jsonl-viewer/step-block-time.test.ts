@@ -23,12 +23,13 @@ const answer = (s: number): JsonlEntryData => ({
 const rows = (): JsonlEntryData[] => [
   user('prompt', 0, 'Do it'), tool('a', 1, 7),
   user('notice', 8, '<task-notification><task-id>background</task-id><status>completed</status></task-notification>'),
+  { ...answer(8), uuid: 'progress', message: { role: 'assistant', content: 'First stage complete' } },
   tool('b', 9, 20), user('during', 21, 'Queued input while working', true),
   tool('question', 22, 32, 'AskUserQuestion'), tool('c', 33, 45), answer(50),
 ]
 
 describe('worked time belongs to each block', () => {
-  it('partitions blocks split by a task notice and a message, subtracting waits once', () => {
+  it('partitions blocks split by agent text and a message, subtracting waits once', () => {
     const folds = foldTurnSteps(rows(), { working: false }).rows.filter(isTurnSteps)
     const times = folds.map(f => workedMs(f._turnSteps, 100_000)!)
     expect(times).toEqual([6_000, 13_000, 20_000])

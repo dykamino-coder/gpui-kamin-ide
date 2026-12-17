@@ -2,16 +2,15 @@
 // hosts and for embedders of this library).
 //
 // A turn runs from a real user prompt to the next one. Its steps — tool calls
-// and their results, thinking-only and intermediate notes between them — sit
+// and their results, thinking and service deliveries — sit
 // between the prompt and the answer; a long turn of 40 tool calls was 40+ rows
 // of tape before the answer. The fold pass replaces each run of steps with one
 // synthetic `turn_steps` row holding the steps it stands for (the same pattern
 // as `tool_group`'s `_groupEntries`), so a folded turn takes one slot of the
 // render window and its steps are neither rendered nor measured.
 //
-// What needs the reader is never folded: the prompt, the answer, a question or
-// plan approval, a widget, an error that ended the turn, a compaction, a visible
-// attachment, a task notification, and the live streaming row. Such a row splits
+// Human prompts and main-agent prose are never folded. Questions, plan approvals,
+// widgets, generated media and the live streaming row also stay visible. They split
 // the run where it stands. Rows arrive from every engine in the same projected
 // shape, so nothing here knows an engine.
 //
@@ -26,7 +25,7 @@
 
 import type { JsonlEntryData } from '../../types/jsonl'
 import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, userWait } from './turn-step-rows'
-import { isToolResultEntry } from './utils'
+import { serviceCounts } from './service-counts'
 
 export { isPromptRow, stepLabel, workedText } from './turn-step-rows'
 
@@ -39,6 +38,13 @@ export interface TurnSteps {
   steps: number
   /** Tool calls whose result is an error. */
   failed: number
+  taskFailed?: number
+  taskCompleted?: number
+  taskStopped?: number
+  taskRunning?: number
+  teammateReports?: number
+  serviceEvents?: number
+  serviceFailed?: number
   /** This block's share of the engine's recorded time (ms). */
   startMs?: number
   endMs?: number
@@ -119,22 +125,13 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   let prompt: JsonlEntryData | undefined
   let promptIndex = -1
   let turnEnd = 0
-  let lastTool = -1
-  let lastThought = -1
   let timing: { cursor?: number; end?: number; waits: ReturnType<typeof userWait> } | undefined
-  // One pass per turn: where it ends, its last tool row and its last
-  // thinking-only row (the answer comes after them). A turn with neither has no
-  // steps to fold: its prose is the answer.
+  // Find the turn once; each uninterrupted run of service rows becomes a fold.
   // `own`: the turn's first row when it is a step itself (no prompt row).
   const bounds = (from: number, own = -1) => {
     timing = undefined
     turnEnd = from
-    lastTool = -1
-    lastThought = -1
     while (turnEnd < rows.length && (turnEnd === own || !starts[turnEnd])) {
-      const row = rows[turnEnd]!
-      if (row.type === 'tool_group' || (row.type === 'user' && isToolResultEntry(row))) lastTool = turnEnd
-      else if (isThinkingOnly(row)) lastThought = turnEnd
       turnEnd++
     }
   }
@@ -159,13 +156,9 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
       i++
       continue
     }
-    // The answer is the turn's last assistant row with text after its last
-    // tool call: it stays in view, as does anything after it. While the turn
-    // runs there is no answer yet: a note after the latest call is a step too,
-    // so the row does not split and rejoin as the model goes on. A turn without
-    // tool calls folds up to its last thought: its text after that is the answer.
+    // Prose splits runs, including progress reports before the final answer.
     const running = options.working && promptIndex === lastStart
-    const foldEnd = lastTool < 0 ? lastThought : running ? turnEnd - 1 : Math.max(lastTool, lastThought)
+    const foldEnd = turnEnd - 1
     if (i > foldEnd) {
       out.push(row)
       i++
@@ -198,6 +191,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
       // Tool calls and thoughts are the steps; notes between them are not.
       steps: calls.length + steps.filter(isThinkingOnly).length || steps.length,
       failed: calls.filter((b) => b.id && options.toolResults?.get(b.id)?.isError).length,
+      ...serviceCounts(steps),
       startMs: timing.cursor,
       endMs,
       ...timing.waits(timing.cursor, endMs),

@@ -4,8 +4,8 @@
 // the same projected shape.
 
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
-import { isCaveatOnlyEntry, isToolResultEntry, isVisibleAttachment, prettyToolName } from './utils'
-import { taskNotificationText } from './task-notification'
+import { isToolResultEntry, prettyToolName } from './utils'
+import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 
 /** Tools whose rows hold something the reader answers or must see. */
 const READER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'ShowWidget'])
@@ -31,36 +31,23 @@ export function toolUses(entry: JsonlEntryData): ContentBlock[] {
 
 /** A message the person typed, which starts a turn. */
 export function isPromptRow(entry: JsonlEntryData): boolean {
-  if (entry.type !== 'user' || entry.isMeta || entry.isCompactSummary) return false
-  if (isToolResultEntry(entry) || isCaveatOnlyEntry(entry)) return false
-  return taskNotificationText(entry) === null
+  return conversationRecordKind(entry) === 'human'
 }
 
 /** A row that stays in view: it is not a step even inside a turn. */
 export function staysOut(entry: JsonlEntryData): boolean {
   if (entry.__streaming !== undefined) return true
-  if (entry.type === 'attachment') return isVisibleAttachment(entry)
-  if (entry.type === 'assistant') {
-    const content = entry.message?.content
-    if (typeof content === 'string' ? content.trim() : blocks(entry).some(b => b.type === 'text' && b.text?.trim())) return true
-  }
+  const kind = conversationRecordKind(entry)
+  if (kind === 'human' || kind === 'assistant' || kind === 'action') return true
   // A model may verify the generated picture with another tool before answering.
   if (entry.type === 'assistant' && blocks(entry).some(b => b.type === 'image' || b.type === 'attachment')) return true
-  if (entry.type === 'system') {
-    const sub = (entry as { subtype?: string }).subtype
-    return sub === 'api_error' || sub === 'compact_boundary' || sub === 'away_summary'
-  }
-  if (taskNotificationText(entry) !== null) return true
   return toolUses(entry).some((b) => READER_TOOLS.has(prettyToolName(b.name ?? '')))
 }
 
 /** A row that is one of the turn's steps (work between prompt and answer). */
 export function isStep(entry: JsonlEntryData): boolean {
   if (staysOut(entry)) return false
-  if (entry.type === 'tool_group') return true
-  if (entry.type === 'user') return isToolResultEntry(entry)
-  if (entry.type === 'assistant') return true
-  return entry.type === 'system'
+  return true
 }
 
 /** A row of the model's thinking only: no text for the reader, no tool call. */

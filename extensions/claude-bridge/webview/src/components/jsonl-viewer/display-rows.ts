@@ -2,7 +2,6 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import type { Submission } from '../../signals/submissions'
 import { mergeSubmissionRows, pendingSubmissionRows } from '../../signals/submission-rows'
 import type { RenderModel } from './derived-cache'
-import { isHideableSystemLine } from './system-line-filter'
 import type { TurnBoundaryContext } from './turn-boundary-context'
 import { foldTurnSteps, type TurnStepsEntry } from './turn-steps'
 import { separateThinkingRows } from './thinking-rows'
@@ -59,10 +58,10 @@ export function displayRows(
   }
   const pending = receipts?.length ? pendingSubmissionRows(entries, receipts) : []
   const visible = mergeSubmissionRows(model.visibleMerged, pending)
-  const filter = hideSys && (model.systemLineCount > 0 || pending.length > 0)
-  const shown = filter ? visible.filter(row => !isHideableSystemLine(row)) : visible
-  const hiddenSystemCount = visible.length - shown.length
-  const { rows, folds } = foldTurnSteps(separateThinkingRows(shown), {
+  // Service records live inside step folds. Never discard them before the
+  // fold, otherwise expanding it cannot show the complete ordered history.
+  const hiddenSystemCount = 0
+  const { rows, folds } = foldTurnSteps(separateThinkingRows(visible), {
     working, toolResults: model.toolResults, previous: previous?.folds, known, turnStartAt,
   })
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''
