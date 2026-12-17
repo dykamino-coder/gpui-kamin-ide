@@ -45,26 +45,71 @@ export function bridgeHttpBase(serverUrl: string): string {
     .replace(/\/\/localhost(?=[:/]|$)/i, '//127.0.0.1')
 }
 
-/** A deadline of `ms` joined with the caller's `signal`; it bounds the body
- *  read too. `timedOut` tells a late answer from the caller's own cancel;
- *  `clear` ends it early. The timer never keeps a process alive. */
-export function deadline(ms: number, signal?: Signal): { signal: Signal; timedOut(): boolean; clear(): void } {
+/** A deadline of `ms` joined with every given signal (the request's own and
+ *  the caller's); it bounds the body read too. `timedOut` tells a late answer
+ *  from a cancel; `clear` ends it: the timer and every listener go. It ends by
+ *  itself when it fires. The timer never keeps a process alive. */
+export function deadline(ms: number, ...signals: Array<Signal | undefined>): { signal: Signal; timedOut(): boolean; clear(): void } {
   const controller = new AbortController()
+  const sources = signals.filter((signal): signal is Signal => signal !== undefined)
   let expired = false
-  const abort = () => controller.abort()
+  const clear = () => {
+    clearTimeout(timer)
+    for (const signal of sources) signal.removeEventListener('abort', abort)
+  }
+  const abort = () => {
+    clear()
+    controller.abort()
+  }
   const timer = setTimeout(() => {
     expired = true
     abort()
   }, ms)
   ;(timer as { unref?: () => void }).unref?.()
-  if (signal?.aborted) abort()
-  else signal?.addEventListener('abort', abort, { once: true })
+  if (sources.some((signal) => signal.aborted)) abort()
+  else for (const signal of sources) signal.addEventListener('abort', abort, { once: true })
+  return { signal: controller.signal, timedOut: () => expired, clear }
+}
+
+/** `response` whose deadline ends with its body: at its end, an error, a
+ *  cancel, or once text() is read. Until then the deadline bounds the read. */
+function boundedBy(response: HttpResponse, limit: { clear(): void }): HttpResponse {
+  const body = response.body
+  if (!body) {
+    limit.clear()
+    return response
+  }
   return {
-    signal: controller.signal,
-    timedOut: () => expired,
-    clear: () => {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', abort)
+    ok: response.ok,
+    status: response.status,
+    headers: response.headers,
+    body: {
+      getReader: () => {
+        const reader = body.getReader()
+        return {
+          read: async () => {
+            try {
+              const next = await reader.read()
+              if (next.done) limit.clear()
+              return next
+            } catch (error) {
+              limit.clear()
+              throw error
+            }
+          },
+          cancel: async () => {
+            limit.clear()
+            await reader.cancel()
+          },
+        }
+      },
+    },
+    text: async () => {
+      try {
+        return await response.text()
+      } finally {
+        limit.clear()
+      }
     },
   }
 }
@@ -130,20 +175,24 @@ export class BridgeHttp {
     return url.href
   }
 
-  /** The response of `route`; `timeoutMs` and the caller's signal bound it
-   *  until its body is read. */
+  /** The response of `route`; `timeoutMs`, the request's own signal and the
+   *  caller's `signal` bound it until its body is read, and every listener
+   *  and timer goes when the body ends, fails or is cancelled. The request's
+   *  `redirect` is kept; a pinned origin always refuses redirects. */
   async fetchResponse(route: string, init?: HttpRequest, timeoutMs = 8000, signal?: Signal): Promise<HttpResponse> {
     const authenticated = withSyncAuthorization(route, init, this.token)
     const headers = authenticated?.headers ?? (authenticated?.body ? { 'Content-Type': 'application/json' } : undefined)
-    const limit = deadline(timeoutMs, signal)
+    const redirect = this.options.pinned ? 'error' : authenticated?.redirect
+    const limit = deadline(timeoutMs, authenticated?.signal, signal)
     try {
-      return await this.fetch(this.target(route), {
+      const response = await this.fetch(this.target(route), {
         method: authenticated?.method ?? 'GET',
         ...(authenticated?.body !== undefined ? { body: authenticated.body } : {}),
         ...(headers ? { headers } : {}),
         signal: limit.signal,
-        ...(this.options.pinned ? { redirect: 'error' as const } : {}),
+        ...(redirect ? { redirect } : {}),
       })
+      return boundedBy(response, limit)
     } catch (error) {
       limit.clear()
       throw error

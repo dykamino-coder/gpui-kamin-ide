@@ -53,6 +53,60 @@ it('refuses a body past its limit and bounds the body read by the deadline', asy
   expect(aborted).toBe(true)
 })
 
+it('keeps the request\'s own signal and redirect, joined with the caller\'s signal and the deadline', async () => {
+  const seen: HttpRequest[] = []
+  const fetch: HttpFetch = async (_url, init) => {
+    seen.push(init)
+    return response('{}')
+  }
+  const cancelled = new AbortController()
+  cancelled.abort()
+  const open = new BridgeHttp('http://127.0.0.1:1', undefined, { fetch })
+  await open.fetchResponse('/x', { signal: cancelled.signal, redirect: 'error' })
+  expect(seen[0]!.signal?.aborted).toBe(true)
+  expect(seen[0]!.redirect).toBe('error')
+  const caller = new AbortController()
+  await open.fetchResponse('/x', {}, 8000, caller.signal)
+  caller.abort()
+  expect(seen[1]!.signal?.aborted).toBe(true)
+  expect(seen[1]!.redirect).toBeUndefined()
+  // Pinned: no redirect whatever the request says.
+  await new BridgeHttp('http://127.0.0.1:1', undefined, { fetch, pinned: true }).fetchResponse('/x', {})
+  expect(seen[2]!.redirect).toBe('error')
+})
+
+it('releases the deadline once the body is read, failed or cancelled', async () => {
+  vi.useFakeTimers()
+  const listening = (controller: AbortController) => {
+    let count = 0
+    const add = controller.signal.addEventListener.bind(controller.signal)
+    const remove = controller.signal.removeEventListener.bind(controller.signal)
+    controller.signal.addEventListener = ((...args: Parameters<typeof add>) => (count++, add(...args))) as typeof add
+    controller.signal.removeEventListener = ((...args: Parameters<typeof remove>) => (count--, remove(...args))) as typeof remove
+    return () => count
+  }
+  const http = new BridgeHttp('http://127.0.0.1:1', undefined, { fetch: async () => response('{"a":1}') })
+  for (const read of [
+    (r: HttpResponse) => r.text(),
+    async (r: HttpResponse) => {
+      const reader = r.body!.getReader()
+      while (!(await reader.read()).done);
+    },
+    (r: HttpResponse) => r.body!.getReader().cancel(),
+  ]) {
+    const caller = new AbortController()
+    const count = listening(caller)
+    const own = new AbortController()
+    const ownCount = listening(own)
+    await read(await http.fetchResponse('/x', { signal: own.signal }, 8000, caller.signal))
+    expect([count(), ownCount(), vi.getTimerCount()]).toEqual([0, 0, 0])
+  }
+  const caller = new AbortController()
+  const count = listening(caller)
+  expect(await http.request('/x', undefined, caller.signal)).toMatchObject({ ok: true, data: { a: 1 } })
+  expect([count(), vi.getTimerCount()]).toEqual([0, 0])
+})
+
 it('deletes through a chat only on a server without the route, not on one that lost the conversation', async () => {
   const connection = { deleteConversationData: vi.fn(async () => ({ ok: true })) }
   const server = { serverUrl: 'wss://bridge.example/ws/session', token: 'synthetic' }
