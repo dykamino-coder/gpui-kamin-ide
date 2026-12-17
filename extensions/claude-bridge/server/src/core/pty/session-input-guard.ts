@@ -19,7 +19,7 @@ export function setSessionInputGuard(session: PtySession, guard: (context: Sessi
 export function bindSessionInputReadiness(
   session: PtySession,
   options: CliControlOptions,
-  status: () => ProgramStatus,
+  status: () => ProgramStatus | undefined,
 ): void {
   setSessionInputGuard(session, ({ ownsComposer, submitKey }) => {
     const state = status()
