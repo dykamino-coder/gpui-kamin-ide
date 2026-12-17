@@ -178,12 +178,13 @@ export class HttpError extends Error {
   }
 }
 
-/** An API token of the server (`POST /api/dashboard/tokens`). */
+/** An API token of the server (`POST /api/dashboard/tokens`). `token` and
+ *  `name` are always there; `id` and `createdAt` when the server sends them. */
 export interface BridgeToken {
-  id: string
   name: string
   token: string
-  createdAt: string
+  id?: string
+  createdAt?: string
 }
 
 /** The server's version answer: `/api/bridge-version`, or the legacy `/health`
@@ -199,9 +200,13 @@ const isText = (value: unknown): value is string => typeof value === 'string'
 
 function bridgeToken(data: unknown): BridgeToken | null {
   const token = data as Partial<BridgeToken> | null
-  return token && isText(token.id) && isText(token.name) && isText(token.token) && isText(token.createdAt)
-    ? { id: token.id, name: token.name, token: token.token, createdAt: token.createdAt }
-    : null
+  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null
+  return {
+    name: token.name,
+    token: token.token,
+    ...(isText(token.id) ? { id: token.id } : {}),
+    ...(isText(token.createdAt) ? { createdAt: token.createdAt } : {}),
+  }
 }
 
 function serverVersionOf(data: unknown): ServerVersion | null {
