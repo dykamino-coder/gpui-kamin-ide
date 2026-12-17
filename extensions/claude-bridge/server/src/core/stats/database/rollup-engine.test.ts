@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
+import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 
 let dir: string
 let db: DuckDBConnection

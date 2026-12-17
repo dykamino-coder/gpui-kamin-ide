@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { PtySessions, pickProfile } from '../../../../src/kamin-host/services/pty-sessions.js'
-import { discoverShells, type ShellProfile } from '../../../../src/kamin-host/services/shells.js'
+import { PtySessions, pickProfile } from '@kamin/bridge-host/pty-sessions'
+import { discoverShells, type ShellProfile } from '@kamin/bridge-host/shells'
 import { TerminalScreen, TerminalSnapshotCache, SCROLLBACK } from './terminal-screen.js'
 import type { ClientFrame, ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
 
@@ -62,7 +62,7 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
           this.broadcast('pty:exit', { ptyId, exitCode, signal, sequence: ++record.sequence, outputError: record.outputError })
         })
       },
-    })
+    }, () => import('@homebridge/node-pty-prebuilt-multiarch'))
   }
 
   private broadcast(channel: string, ...args: unknown[]): void {

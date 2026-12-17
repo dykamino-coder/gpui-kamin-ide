@@ -34,7 +34,7 @@ export interface AgentEngineInfo {
   immediateClarification?: boolean
   /** Native interactive commands; absent on legacy servers. */
   slashCommands?: readonly { name: string; description: string }[]
-  /** Price table of the engine's usage lines (server shared/engine-pricing.ts); absent from older servers. */
+  /** Price table of the engine's usage lines (@kamin/bridge-contracts/engine-pricing); absent from older servers. */
   pricing?: 'anthropic' | 'openai' | 'google' | 'unpriced'
 }
 export type DashboardEngineId = KnownAgentEngine

@@ -9,7 +9,11 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { holdConversationSync, scheduleConversationSync } from './conversation-sync'
 import { buildHandoff } from '../engine/handoff'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
+import {
+  ENGINE_CONTEXT_SUBTYPE,
+  ENGINE_COST_SUBTYPE,
+  ENGINE_USAGE_SUBTYPE,
+} from '@kamin/bridge-contracts/engine-accounting'
 
 interface Row {
   uuid?: string
