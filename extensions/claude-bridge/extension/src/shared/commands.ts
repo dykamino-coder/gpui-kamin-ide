@@ -1,1 +1,1 @@
-export { shellCommand, type CommandReport, type CommandSnapshot, type RunningCommand, type ShellSnapshot } from '../../../server/src/shared/commands'
+export { shellCommand, type CommandReport, type CommandSnapshot, type RunningCommand, type ShellSnapshot } from '@kamin/bridge-contracts/commands'

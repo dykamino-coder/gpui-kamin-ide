@@ -1,4 +1,8 @@
-import type { DashboardEngine, DashboardEngineId, EngineConsoleCommand } from '../../../../shared/dashboard-engines'
+import type {
+  DashboardEngine,
+  DashboardEngineId,
+  EngineConsoleCommand,
+} from '@kamin/bridge-contracts/dashboard-engines'
 export type TerminalEngine = DashboardEngineId
 export type QuickCommand = EngineConsoleCommand | { label: string; icon: string; exit: true }
 

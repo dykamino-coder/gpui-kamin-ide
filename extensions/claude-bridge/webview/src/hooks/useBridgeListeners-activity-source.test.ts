@@ -6,7 +6,7 @@ vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.
 vi.mock('../lib/tabs-persist', async original => ({ ...await original<object>(), scheduleSaveTabsState: vi.fn() }))
 import { useBridgeListeners } from './useBridgeListeners'
 import { tabActivity } from '../signals/ui'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 // Where a tab's working state comes from belongs to the running process: the
 // CLI's lifecycle hooks when it sends them, its terminal title otherwise. A new

@@ -1,4 +1,4 @@
-import type { SessionUsage } from '../../shared/types'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
 
 // Compact text for the limits row under the chat input. Labels mirror the
 // dashboard plan-usage view (BR-20): "5 hours" → "5h", "Week (all)" → "7d".

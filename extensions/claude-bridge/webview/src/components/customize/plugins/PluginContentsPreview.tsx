@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { PluginContents } from '../../../../shared/types'
+import type { PluginContents } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginContentsPreview.module.css'

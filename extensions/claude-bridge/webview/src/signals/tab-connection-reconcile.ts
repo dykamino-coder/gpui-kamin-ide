@@ -1,4 +1,4 @@
-import type { ConnectionState, TabInfo } from '../../shared/types'
+import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
 
 /** Latest connection event per tab, including events that arrive before the
  * initial listTabs response has materialised that tab in the renderer. */

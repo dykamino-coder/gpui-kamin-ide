@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { CLIENT_TOOLS } from '../../shared/client-tools'
+import { CLIENT_TOOLS } from '@kamin/bridge-contracts/client-tools'
 import { INTERACTIVE_TOOLS } from './interactive-tools'
 import { mcpCallTimeoutMs } from './session-mcp-call'
 

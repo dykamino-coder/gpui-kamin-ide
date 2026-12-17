@@ -4,7 +4,7 @@
 // hours are UTC; days are the viewer's.
 
 import type { CostSeries, EngineSpend } from '../../services/api-client'
-import type { DashboardEngine } from '../../../../shared/dashboard-engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 
 export interface SpendCardData {
   id: string

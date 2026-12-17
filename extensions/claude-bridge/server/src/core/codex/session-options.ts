@@ -1,4 +1,4 @@
-import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import type { CodexHost } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
 import type { TomlTable } from './config-toml'

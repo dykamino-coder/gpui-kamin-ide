@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { forgetJsonlTab, jsonlEntriesByTab } from '../signals/jsonl'
 import { resetToolUsage, toolUsageForTab, toolUsageSeenCount } from '../signals/tool-usage'
 import { useBridgeListeners } from './useBridgeListeners'

@@ -5,7 +5,7 @@ vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.
 import { useBridgeListeners } from './useBridgeListeners'
 import { activeTabId } from '../signals/tabs'
 import { subagentTileState, clearAgentTabState, tabAgentHistory, agentEntriesWithLive, agentTranscriptDownloadId } from '../signals/agents'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 let listeners: Map<string, (...args: any[]) => void>
 beforeEach(() => {

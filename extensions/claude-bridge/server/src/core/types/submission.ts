@@ -1,12 +1,7 @@
-import { parseNavigationDraft, type NavigationDraft } from '../../shared/navigation'
+import { parseNavigationDraft } from '@kamin/bridge-submissions/navigation'
 
-/** What a client sends with one addressed submission: the composer draft that
- *  produced it (text plus attachments). It is the one record of that draft on
- *  the server: it feeds the durable upload provenance and the draft a refusal
- *  returns, whichever view receives it. */
-export interface SubmissionContext {
-  original?: NavigationDraft
-}
+import type { SubmissionContext } from '@kamin/bridge-submissions'
+export type { SubmissionContext } from '@kamin/bridge-submissions'
 
 /** The socket is untrusted; never retain caller-owned mutable objects. */
 export function parseSubmissionContext(value: unknown): SubmissionContext | undefined {

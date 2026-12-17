@@ -1,4 +1,4 @@
-import { hasImageDataPrefix } from '../../../shared/workspace-draft'
+import { hasImageDataPrefix } from '@kamin/bridge-contracts/workspace-draft'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { createPortal } from 'preact/compat'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'

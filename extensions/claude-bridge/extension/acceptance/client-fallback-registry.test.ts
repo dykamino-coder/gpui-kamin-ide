@@ -3,6 +3,7 @@ import { agentEngineInfos } from '../../server/src/core/pty/session-ws-agent'
 import { CLAUDE_MODELS } from '../../server/src/core/pty/claude-models'
 import { ADMIN_ENGINES, LEGACY_AGENT_ENGINE } from '../../server/src/core/engine/engines'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '../src/shared/types'
+import { KNOWN_ENGINES as SHARED_ENGINES, LEGACY_ENGINE as SHARED_LEGACY_ENGINE } from '@kamin/bridge-contracts/engine-types'
 
 // The chat clients keep a copy of the server's registry and of the Claude
 // model list for servers that do not send them yet (agent:preferences without
@@ -23,9 +24,8 @@ describe('client fallback copies of the engine registry', () => {
     const server = agentEngineInfos().map(({ chatCommands: _legacy, ...info }) => info)
     expect(KNOWN_ENGINES).toEqual(server)
     expect(LEGACY_ENGINE).toBe(LEGACY_AGENT_ENGINE)
-    const types = await webview('shared/types.ts')
-    expect(types.KNOWN_ENGINES).toEqual(server)
-    expect(types.LEGACY_ENGINE).toBe(LEGACY_AGENT_ENGINE)
+    expect(SHARED_ENGINES).toEqual(server)
+    expect(SHARED_LEGACY_ENGINE).toBe(LEGACY_AGENT_ENGINE)
   })
 
   it('the webview FALLBACK_MODELS equal the Claude driver list', async () => {

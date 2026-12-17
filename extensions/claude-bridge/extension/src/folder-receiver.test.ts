@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { folderReceiver } from './folder-receiver'
-import { FOLDER_CHUNK_BYTES } from './shared/folder-transfer'
+import { FOLDER_CHUNK_BYTES } from '@kamin/bridge-contracts/folder-transfer'
 
 let root: string
 let receive: ReturnType<typeof folderReceiver>

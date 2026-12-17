@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { expect, it, vi } from 'vitest'
-import { CLIENT_TOOLS, clientTool, toolsForRoute } from '../../../../server/src/shared/client-tools'
+import { CLIENT_TOOLS, clientTool, toolsForRoute } from '@kamin/bridge-contracts/client-tools'
 import { MCP_TOOL_NAMES, NATIVE_REPLACED_TOOL_NAMES } from '../../../../server/src/core/pty/mcp-tools-defs'
 import { GATEWAY_PLAN_TOOLS } from '../../../../server/src/core/pty/plan-tool-definitions'
 import { getRegisteredTools } from './tool-registry'

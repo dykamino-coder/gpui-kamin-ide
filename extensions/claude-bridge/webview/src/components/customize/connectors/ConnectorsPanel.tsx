@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import type { ExternalMcpServerInfo } from '../../../../shared/types'
+import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'

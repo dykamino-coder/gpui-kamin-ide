@@ -16,8 +16,8 @@
 // covers all of Bridge without this file having to enumerate it.
 import { resumeNotFoundError } from '../../shared/resume-not-found'
 import { switchChatEngine } from './switch-chat-engine'
-import { isModelSelection } from '../../shared/agent-preferences'
-import { LEGACY_ENGINE, type AgentEngine, type KaminBridgeApi } from '../../shared/types'
+import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
+import { LEGACY_ENGINE, type AgentEngine, type KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs, selectChatTab } from '../signals/tabs'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { activeSegmentIdx, displaySegments } from '../signals/compact-segments'

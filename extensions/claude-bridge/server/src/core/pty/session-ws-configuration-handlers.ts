@@ -1,4 +1,4 @@
-import { workspacePermission } from '../../shared/permission-policy'
+import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { debugLog, warnLog } from '../logging'
 import { deletionFailure } from './deletion-error'
 import { applyBasePromptUpdate } from './instruction-note'

@@ -1,0 +1,89 @@
+import type { ConnectionConfig } from './connection-types.js'
+import type { LayoutState } from './tab-types.js'
+
+/** The host application: settings, preferences, working folder, files and clipboard, logs, voice input, version and links out. */
+export interface AppApi {
+  getLayout(): Promise<LayoutState>
+  setLayout(patch: LayoutState): void
+  getNotifications(): Promise<{ backgroundToasts: boolean }>
+  setNotifications(patch: { backgroundToasts?: boolean }): void
+  getTerminalPrefs(): Promise<{ useConptyDll: boolean }>
+  setTerminalPrefs(patch: { useConptyDll?: boolean }): Promise<void>
+  setTheme(theme: 'dark' | 'light'): void
+  testNotification(variant?: 'single' | 'burst' | 'sticky', tabId?: string): Promise<{ ok: boolean }>
+  onToastRoute(callback: (payload: { tabId: string; requestId?: string }) => void): () => void
+  /** Панель Tools попросила раскрыть применения тула в чате. */
+  onToolUsageOpen(callback: (toolName: string) => void): () => void
+  /** Применения тула из полного кэша хоста (панель Tools, inline-просмотр). */
+  getToolUsageEntries(tabId: string, toolName: string): Promise<unknown[]>
+  /** Из панели Tools: открыть fullscreen применений тула (relay через extension). */
+  openToolUsage(toolName: string): void
+  pathExists(p: string): Promise<boolean>
+  /** OS clipboard write via the host (works from sandboxed iframes where
+   *  navigator.clipboard requires document focus). Channel: write-clipboard. */
+  writeClipboard(text: string): Promise<void>
+  /** OS clipboard read through the existing read-clipboard host channel. */
+  readClipboard(): Promise<string>
+  // ─── App log collector (Customize → Logs) ─────────────
+  listLogs(): Promise<import('./bridge-log.js').LogEntry[]>
+  clearLogs(): Promise<void>
+  onLogEntry(callback: (entry: import('./bridge-log.js').LogEntry) => void): () => void
+  onLogsCleared(callback: (through: number) => void): () => void
+  /** The user's standing instructions for the CURRENT token. Appended to (never
+   *  replacing) the technical system prompt; applied to the next session. */
+  getBasePrompt(): Promise<string>
+  setBasePrompt(text: string): Promise<boolean>
+  saveTextAs(text: string, defaultName?: string): Promise<{ ok: boolean; error?: string; filePath?: string }>
+  // ─── Settings ─────────────────────────────────────────
+  getConfig(): Promise<ConnectionConfig>
+  setConfig(config: ConnectionConfig): void
+  forceSync(): Promise<{
+    ok: boolean
+    error?: string
+    projectPath?: string | null
+  }>
+  getMachineId(): Promise<string>
+  // ─── Working directory ────────────────────────────────
+  getCwd(): Promise<string | null>
+  onCwdChanged(callback: (cwd: string) => void): () => void
+  onConfigReady(callback: (hasConfig: boolean) => void): () => void
+  // ─── Folder picker ──────────────────────────────
+  selectFolder(): Promise<string | null>
+  // ─── Clipboard image ─────────────────────────────────
+  saveClipboardImage(base64Data: string, mimeType: string): Promise<string>
+  openImageDialog(): Promise<Array<{ path: string; base64: string; mimeType: string }>>
+  openFileDialog(): Promise<Array<{
+    path: string
+    name: string
+    ext: string
+    base64: string
+    mimeType: string
+    isImage: boolean
+  }>>
+  transferFolder(request: import('./folder-transfer.js').FolderRequest): Promise<string>
+  readUploadImage(path: string): Promise<string | null>
+  saveDroppedFile(base64Data: string, name: string, operationId?: string): Promise<string>
+  readFileAsBase64(filePath: string): Promise<{
+    ok: boolean
+    base64?: string
+    mimeType?: string
+    error?: string
+  }>
+  openExternal(url: string): Promise<boolean>
+  // ─── Voice input (Whisper) ──────────────────────────
+  whisperTranscribe(audioBase64: string, mimeType: string): Promise<{ text?: string; error?: string }>
+  checkMicAccess(): Promise<string>
+  nativeMicStart(): Promise<{ error?: string }>
+  nativeMicStop(): Promise<{ audioBase64?: string; error?: string }>
+  // ─── App info ───────────────────────────────────────
+  getVersion(): string
+  /** The open folder changed while this page was kept: re-read what came from it. */
+  onWorkspaceFolderChanged?(callback: (epoch: number) => void): () => void
+  // ─── VS Code integration ──────────────────────────────────
+  isVscodeAvailable(): Promise<boolean>
+  openInVscode(cwd: string): void
+  /** Generic IPC pass-through used by a few panels that talk to dynamic
+   *  channels (whisper, plugin auth modals). New code should add a typed
+   *  method instead — this exists for parity with preload's open invoke. */
+  invoke(channel: string, ...args: unknown[]): Promise<unknown>
+}

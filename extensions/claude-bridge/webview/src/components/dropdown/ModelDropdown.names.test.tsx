@@ -36,7 +36,7 @@ import { ModelDropdown } from './ModelDropdown'
 import { SystemEntry } from '../jsonl-viewer/SystemEntry'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { engineCatalogs, engines, keepModelNames, lastModelNames, receiveEngineModels } from '../../signals/agent'
-import { KNOWN_ENGINES, type CodexModelInfo, type TabInfo } from '../../../shared/types'
+import { KNOWN_ENGINES, type CodexModelInfo, type TabInfo } from '@kamin/bridge-contracts/types'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 const hydrogen: CodexModelInfo = {

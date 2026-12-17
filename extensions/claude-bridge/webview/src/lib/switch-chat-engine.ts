@@ -1,4 +1,4 @@
-import type { AgentEngine, KaminBridgeApi } from '../../shared/types'
+import type { AgentEngine, KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { archivedViewTs, jsonlEntriesByTab } from '../signals/jsonl'
 import { switchTurnSnapshot } from '../signals/switch-turn-snapshot'
 

@@ -9,7 +9,7 @@
 // it sees a gap (a slow socket skips broadcasts).
 
 import type { PtySession } from '../types/pty'
-import type { CommandSnapshot } from '../../shared/commands'
+import type { CommandSnapshot } from '@kamin/bridge-contracts/commands'
 import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
 
 let revision = 0

@@ -8,7 +8,11 @@ import { componentInvocation } from './user-components'
 import { bridgePromptNames } from './bridge-prompts'
 import { withoutContextBlocks } from '../engine/handoff'
 import { engineDescriptor } from '../engine/engines'
-import { BRIDGE_PROMPT_COMMANDS, withBridgePrompts, type ChatCommandEntry } from '../../shared/bridge-prompt-commands'
+import {
+  BRIDGE_PROMPT_COMMANDS,
+  withBridgePrompts,
+  type ChatCommandEntry,
+} from '@kamin/bridge-contracts/bridge-prompt-commands'
 import type { PtySession } from '../types/pty'
 
 type Engine = 'claude' | 'codex' | 'antigravity'

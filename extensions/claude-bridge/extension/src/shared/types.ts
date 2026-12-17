@@ -1,6 +1,6 @@
 // Public data shared by the IDE, browser workspace and embedding client.
 // Only the host's additional launch and persistence fields belong here.
-import type * as Shared from '../../../webview/shared/types'
+import type * as Shared from '@kamin/bridge-contracts/types'
 
 export {
   AGENT_ENGINES,
@@ -8,7 +8,7 @@ export {
   LEGACY_ENGINE,
   isAgentEngine,
   undescribedEngine,
-} from '../../../webview/shared/types'
+} from '@kamin/bridge-contracts/types'
 
 export type {
   AgentEngine,
@@ -43,7 +43,7 @@ export type {
   SessionUsageWindow,
   TreeNode,
   WorkspacePermissionMode,
-} from '../../../webview/shared/types'
+} from '@kamin/bridge-contracts/types'
 
 export interface ConnectionConfig extends Shared.ConnectionConfig {
   /** Restored per-tab effort, applied before the first model request. */
@@ -52,7 +52,7 @@ export interface ConnectionConfig extends Shared.ConnectionConfig {
 
 export interface TabInfo extends Shared.TabInfo {
   /** The host persists the previous mode and reset notice as well. */
-  permissionSelection?: import('../../../server/src/shared/permission-policy').PermissionSelection
+  permissionSelection?: import('@kamin/bridge-contracts/permission-policy').PermissionSelection
 }
 
 export interface StartState extends Shared.StartState {

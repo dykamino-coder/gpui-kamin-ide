@@ -1,4 +1,4 @@
-import { capabilitiesOf } from '../../shared/engine-capabilities'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect } from 'vitest'

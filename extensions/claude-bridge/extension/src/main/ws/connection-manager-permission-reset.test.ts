@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionConfig } from '../../shared/types'
-import type { PermissionSelection } from '../../../../server/src/shared/permission-policy'
+import type { PermissionSelection } from '@kamin/bridge-contracts/permission-policy'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
