@@ -658,7 +658,7 @@ var init_registered_timers = __esm({
   }
 });
 
-// ../server/src/shared/process-tree.ts
+// ../packages/host/process-tree.ts
 function alive(root) {
   if (root.exitCode != null || root.signalCode != null) return false;
   if (root.exitCode === null || root.signalCode === null) return true;
@@ -781,7 +781,7 @@ async function endGroup(root, pid, deadlineMs, signal = "SIGKILL") {
 }
 var import_node_child_process3, import_promises, clearTimeout2, setTimeout2, TREE_KILL_DEADLINE_MS, GROUP_POLL_MS;
 var init_process_tree = __esm({
-  "../server/src/shared/process-tree.ts"() {
+  "../packages/host/process-tree.ts"() {
     "use strict";
     import_node_child_process3 = require("node:child_process");
     import_promises = require("node:fs/promises");
@@ -11430,7 +11430,7 @@ var init_fs_shared = __esm({
   }
 });
 
-// ../server/src/shared/bounded-file.ts
+// ../packages/host/bounded-file.ts
 function sameRevision(a, b) {
   return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.dev === b.dev && a.ino === b.ino;
 }
@@ -11500,7 +11500,7 @@ async function writeRange(handle, previousSize, { bytes, offset, size }) {
 }
 var import_node_fs20, import_promises4, READ_FLAGS, READ_NOFOLLOW;
 var init_bounded_file = __esm({
-  "../server/src/shared/bounded-file.ts"() {
+  "../packages/host/bounded-file.ts"() {
     "use strict";
     import_node_fs20 = require("node:fs");
     import_promises4 = __toESM(require("node:fs/promises"), 1);
@@ -13281,7 +13281,7 @@ var init_user_deny_rules = __esm({
   }
 });
 
-// ../server/src/shared/file-access.ts
+// ../packages/host/file-access.ts
 function acquire(access, mode) {
   if (mode === "write") access.writer = true;
   else access.readers++;
@@ -13342,7 +13342,7 @@ function pathKey(file) {
 }
 var import_node_path25, active2;
 var init_file_access = __esm({
-  "../server/src/shared/file-access.ts"() {
+  "../packages/host/file-access.ts"() {
     "use strict";
     import_node_path25 = __toESM(require("node:path"), 1);
     active2 = /* @__PURE__ */ new Map();
@@ -40397,10 +40397,10 @@ var init_preview = __esm({
   }
 });
 
-// ../server/src/shared/local-metadata.ts
+// ../packages/host/local-metadata.ts
 var import_node_fs35, import_promises20, import_promises21, localTypes, LocalMetadata;
 var init_local_metadata = __esm({
-  "../server/src/shared/local-metadata.ts"() {
+  "../packages/host/local-metadata.ts"() {
     "use strict";
     import_node_fs35 = require("node:fs");
     import_promises20 = __toESM(require("node:fs/promises"), 1);
@@ -45726,7 +45726,7 @@ var init_direct_node = __esm({
   }
 });
 
-// ../server/src/shared/hook-process.ts
+// ../packages/host/hook-process.ts
 function boundedText() {
   const state = {
     text: "",
@@ -45832,7 +45832,7 @@ spawn error: ${err.message}`,
 }
 var clearTimeout3, setTimeout3, HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS;
 var init_hook_process = __esm({
-  "../server/src/shared/hook-process.ts"() {
+  "../packages/host/hook-process.ts"() {
     "use strict";
     init_process_tree();
     init_registered_timers();
@@ -58290,7 +58290,7 @@ var import_os4 = __toESM(require("os"), 1);
 // src/main/sync/sync-publication.ts
 init_publication_budget();
 
-// ../server/src/shared/sync-namespace.ts
+// ../packages/host/sync-namespace.ts
 var import_node_crypto9 = require("node:crypto");
 function tokenHash(token) {
   return (0, import_node_crypto9.createHash)("sha256").update(token).digest("hex").slice(0, 16);
