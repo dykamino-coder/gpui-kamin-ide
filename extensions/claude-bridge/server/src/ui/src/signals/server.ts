@@ -44,7 +44,7 @@ export const isConnected = signal(false)
 export const terminalSessions = signal(0)
 export const ptySessions = signal<PtySessionInfo[]>([])
 export const serverStatus = signal<{
-  chatDisk?: import('../../../shared/chat-disk').ChatDisk | null
+  chatDisk?: import('@kamin/bridge-contracts/chat-disk').ChatDisk | null
   os?: string
   nodeVersion?: string
   startedAt?: string

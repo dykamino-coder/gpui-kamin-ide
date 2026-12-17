@@ -1,7 +1,7 @@
 import type { RequestLogEntry, ServerConfig, ExtendedStats, UserTimeSeriesEntry } from '../types'
 import { getSessionToken, isAuthenticated } from '../signals/auth'
 import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
-import type { McpUsageReport } from '../../../shared/mcp-report'
+import type { McpUsageReport } from '@kamin/bridge-contracts/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../shared/engine-account'
 import type { NetworkSnapshot } from '../../../shared/network-check'

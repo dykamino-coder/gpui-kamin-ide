@@ -51,7 +51,7 @@ export type ClientMessage =
       requestId: string
       result: unknown
       /** Durations on this host, read by the server's per-call trace. */
-      timing?: import('../../../server/src/shared/mcp-timing').ClientTiming
+      timing?: import('@kamin/bridge-contracts/mcp-timing').ClientTiming
     }
   | {
       type: 'mcp:denied'
