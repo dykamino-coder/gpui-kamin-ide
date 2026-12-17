@@ -1,5 +1,5 @@
-// This host's side of one MCP tool call (@kamin/bridge-client/host runs it):
-// the window, the tool executor, the deny rules and the hook runner.
+// Test support: one MCP tool call through the library with KaminIDE's tools by
+// default, for the pipeline tests that drive it without a whole tab.
 import type { BrowserWindow } from '@kaminide/host-compat'
 import {
   callTiming,
@@ -15,15 +15,12 @@ import {
   type PermissionOutcome,
 } from '@kamin/bridge-client/host'
 import type { PermissionDecision } from '../../shared/types'
-import { OutputTail, PREVIEW_LIMIT } from '../mcp/tools/shell-output-tail'
-import { mcpDiagnostic } from '@kamin/bridge-client/node'
 import type { McpOutcome } from '@kamin/bridge-client/host'
 import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type { ToolCallContext } from '../mcp/tool-context'
 import type { PermissionManager } from '../mcp/permission-manager'
-import { isCatalogRelay, unavailableClientTool } from '../mcp/host-declaration'
-import type { PermissionMode } from './kaminide-tab'
-import { findMatchingUserDenyRule } from '../mcp/user-deny-rules'
+import type { PermissionMode } from '@kamin/bridge-client/host/session-tab'
+import { hostTools } from './host-tools'
 
 export { callTiming, outcomeActivity, withUserWait, type PendingMcpExecution, type PermissionOutcome }
 
@@ -45,19 +42,6 @@ export interface McpCallCtx extends Pick<ToolCallContext, 'todos' | 'availableTo
   registerCancellation?: (owner: string, id: string, cancel: () => void) => void
   /** This host's tools unless a caller gives its own. */
   tools?: McpToolsPort
-}
-
-/** The KaminIDE tools: the MCP executor (loaded on first call), deny rules and the shared tool catalog. */
-export const hostTools: McpToolsPort = {
-  catalogRelay: isCatalogRelay,
-  denyRule: findMatchingUserDenyRule,
-  unavailable: unavailableClientTool,
-  executor: async () => {
-    const { executeTool } = await import('../mcp/executor')
-    return (toolName, input, options) => executeTool(toolName, input, options as Parameters<typeof executeTool>[2])
-  },
-  outputTail: () => new OutputTail(PREVIEW_LIMIT),
-  diagnostic: mcpDiagnostic,
 }
 
 /** The library's view of this context; it reads the caller's object live. */

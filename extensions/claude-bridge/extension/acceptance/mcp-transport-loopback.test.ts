@@ -10,7 +10,7 @@ import { traceAnswered, traceEnd, traceStart } from '../../server/src/core/pty/m
 import { PermissionManager } from '../src/main/mcp/permission-manager'
 import { SessionTodos } from '../src/shared/session-todos'
 import { McpResultOutbox } from '@kamin/bridge-client/host'
-import { handleMcpCall, type McpCallCtx } from '../src/main/ws/mcp-call-pipeline'
+import { handleMcpCall, type McpCallCtx } from '../src/main/ws/mcp-call-ctx.test-support'
 import { pendingMcpCalls, rejectAllPending, sendMcpCall, settleMcpResult } from '../../server/src/core/pty/session-mcp-call'
 import { sendToClient, WS_SEND_MAX_BUFFER } from '../../server/src/core/pty/session-io'
 import type { PtySession } from '../../server/src/core/types/pty'

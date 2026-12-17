@@ -3,7 +3,7 @@
 // hooks, notices, skills, task journal and incident log.
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ipcMain } from '@kaminide/host-compat'
-import { SessionTab, type PermissionMode as TabPermissionMode } from '@kamin/bridge-client/host/session-tab'
+import { SessionTab } from '@kamin/bridge-client/host/session-tab'
 import type { HookResult, SessionTabPorts } from '@kamin/bridge-client/host/session-tab-ports'
 import { TabHooks as LibraryTabHooks } from '@kamin/bridge-client/host/tab-hooks'
 import { mcpDiagnostic } from '@kamin/bridge-client/node'
@@ -18,14 +18,13 @@ import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-windo
 import { refreshComponents } from '../sync/sync-client'
 import { resolveWorkingDirectory } from '../utils/working-directory'
 import { ClientCommands } from './client-commands'
-import { hostTools } from './mcp-call-pipeline'
+import { hostTools } from './host-tools'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { closeResumeChoice, offerResumeChoice } from './resume-notice'
 import { relayQuestions, sessionSocket } from './session-socket'
 
 export type { ExtendedConnectionState } from '@kamin/bridge-client/host/session-tab'
 export type { DeletionResult, ExtendedStatus } from '@kamin/bridge-client/host'
-export type PermissionMode = TabPermissionMode
 type Skills = Parameters<typeof sessionHelpCard>[1]
 
 /** What this host's tabs tell it, and what it supplies to them. */
