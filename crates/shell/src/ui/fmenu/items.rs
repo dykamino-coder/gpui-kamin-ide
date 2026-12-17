@@ -8,7 +8,6 @@ use kamin_theme::Palette;
 
 pub(crate) const MENU_W: f32 = 180.0;
 pub(crate) const SUB_W: f32 = 180.0;
-pub(crate) const MARGIN: f32 = 8.0;
 // FontAwesome-глифы пунктов (fa-solid, как в оригинале file-context-menu.ts)
 pub(crate) const FA_OPEN_IN: &str = "\u{f08e}"; // arrow-up-right-from-square
 pub(crate) const FA_NEW_FILE: &str = "\u{e494}"; // file-circle-plus
@@ -75,6 +74,7 @@ pub(crate) fn item_owned(
     };
     let row = div()
         .id(id)
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -105,6 +105,7 @@ pub(crate) fn item_owned(
 }
 pub(crate) fn divider(p: &Palette) -> AnyElement {
     div()
+        .flex_shrink_0()
         .h(px(1.0))
         .mx(px(m::SPACE_2))
         .my(px(m::SPACE_1))

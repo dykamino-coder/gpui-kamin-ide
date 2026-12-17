@@ -1,6 +1,7 @@
 //! RMB-меню таба тула: Hide (unpin) + перенос в другой слот.
 
 use crate::host_link::ShellEvent;
+use crate::ui::popover::placement::{Side, fit};
 use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 
@@ -44,21 +45,21 @@ pub(super) fn tool_tab_menu(
     // `side: "bottom"` → меню центрируется по курсору `left = x − w/2`
     // (`ActivityContextMenu.tsx:100-105` + `clamp-popup.ts:100`);
     // у нас левый край стоял НА курсоре — расхождение до 90px
-    let x = crate::ui::popover::placement::axis(x - MENU_W / 2.0, MENU_W, vw, 8.0);
+    let frame = fit(
+        [x, y, 0.0, 0.0],
+        [MENU_W, est_h],
+        [vw, vh],
+        Side::Below,
+        0.0,
+    );
+    let [x, y] = frame.origin;
     // Флип вверх, если снизу не помещается, а сверху помещается
-    let y = if y + est_h > vh - 8.0 && y - est_h >= 8.0 {
-        y - est_h
-    } else {
-        crate::ui::popover::placement::axis(y, est_h, vh, 8.0)
-    };
     let tint = |mut c: gpui::Rgba, a: f32| {
         c.a = a;
         c
     };
     let box_style = |d: gpui::Stateful<gpui::Div>| {
         d.occlude()
-            .absolute()
-            .min_w(px(MENU_W))
             .flex()
             .flex_col()
             .gap(px(1.0))
@@ -68,9 +69,6 @@ pub(super) fn tool_tab_menu(
             .border_1()
             .border_color(tint(rgba(p.text_primary), 0.06))
             // `max-height: calc(100vh - 16px); max-width: calc(100vw - 16px)`
-            .max_h(px((vh - 16.0).max(64.0)))
-            .max_w(px((vw - 16.0).max(180.0)))
-            .overflow_y_scroll()
             // `--shadow-dropdown` — как у всех прочих дропдаунов
             // (единственное меню, где тени не было)
             .shadow(dropdown())
@@ -82,11 +80,12 @@ pub(super) fn tool_tab_menu(
     let hide_slot = slot;
     let hide_id = id.clone();
     let root_menu = box_style(gpui::div().id("tool-tab-menu"))
-        .left(px(x))
-        .top(px(y))
+        .map(|d| frame.apply(d, [0.0; 2]))
+        .debug_selector(|| "tool-menu-root".into())
         .child(
             gpui::div()
                 .id("ttm-hide")
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -123,6 +122,8 @@ pub(super) fn tool_tab_menu(
             let tx_sub = tx.clone();
             let mut row = gpui::div()
                 .id("ttm-moveto")
+                .flex_shrink_0()
+                .child(crate::probe::registry::probe_area("tool-menu-move-row"))
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))

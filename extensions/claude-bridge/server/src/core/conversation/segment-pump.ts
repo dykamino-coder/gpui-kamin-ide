@@ -1,6 +1,4 @@
-// Copies a segment's native transcript into the conversation's unified log
-// (unified-log.ts) as the engine writes it.
-//
+// Copies a segment's native transcript into unified-log.ts as the engine writes it.
 // The native transcript lives in the segment's own slug directory: the Claude
 // CLI's JSONL, or the normalized transcript Bridge writes for a codex thread.
 // The copy position (file + byte offset) is reported after every copied batch
@@ -15,7 +13,6 @@
 // The directory is listed only when its entries changed (its mtime) or on a
 // reconciliation. A line still being written is scanned once; later copies
 // read only the bytes appended since.
-//
 // A failing copy (EIO, a log write error) stays inside this pump: it is
 // reported once, retried with growing delay, and reported again on recovery.
 //
@@ -114,8 +111,9 @@ export class SegmentPump {
   /** Source bytes the running flush may still copy. */
   private budget = Infinity
   private listingOwed = false
+  /** Error markers needed only while retrying an uncommitted batch. */
   private readonly reported = new Set<string>()
-  /** Skipped lines already kept next to the log (file:from). */
+  /** Skipped lines already kept next to the log for that batch (file:from). */
   private readonly kept = new Set<string>()
   private readonly now: () => number
 
@@ -391,10 +389,12 @@ export class SegmentPump {
         pos: upTo,
         ...(upTo > lastLineStart && lastLineAnchored ? { tail: this.anchorAt(fd, lastLineStart, upTo) } : {}),
       }
+      this.kept.clear()
+      this.reported.clear()
       this.options.onProgress?.(this.at)
     }
     const skip = (raw: Buffer, start: number, end: number, reason: string) =>
-      skipped.push({ file, from: start, to: end, reason, raw })
+      skipped.push({ file, from: start, to: end, reason, raw: Buffer.from(raw.subarray(0, KEEP_RAW_BYTES)) })
     const take = (bytes: Buffer, start: number, end: number) => {
       batchBytes += end - start
       lastLineAnchored = true
@@ -414,7 +414,7 @@ export class SegmentPump {
     const hold = (piece: Buffer) => {
       if (oversized) return
       if (carryBytes + piece.length > maxLine) {
-        oversized = Buffer.concat([...carry, piece]).subarray(0, KEEP_RAW_BYTES)
+        oversized = Buffer.concat([...carry, piece], Math.min(KEEP_RAW_BYTES, carryBytes + piece.length))
         carry = []
         carryBytes = 0
         return

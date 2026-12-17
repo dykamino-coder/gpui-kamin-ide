@@ -10,6 +10,7 @@ import type { PendingMcpCall } from '../types/mcp'
 import { eventBus } from '../events/bus'
 import { debugLog, warnLog } from '../logging'
 import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
+import { dropClientElicitations } from './client-elicitation'
 import { mcpCallTimeoutMs } from './mcp-call-timeout'
 import { writeWithTaskHooks } from '../hooks/task-completed'
 import { permissionOffer } from '../hooks/permission-request'
@@ -349,12 +350,11 @@ export function rejectAllPending(reason: string): void {
   pendingMcpCalls.clear()
 }
 
-/** Reject + clear the pending MCP calls belonging to ONE session. Called when a
- *  session is destroyed (tab close / reap) so its in-flight calls don't leak —
- *  especially INTERACTIVE tools (AskUserQuestion/ExitPlanMode), whose promise has
- *  no timeout and would otherwise keep its SSE stream + heartbeat interval alive
- *  forever. */
+/** Reject + clear ONE session's pending MCP calls and its client's relayed MCP questions when the session is
+ *  destroyed, so nothing leaks: an INTERACTIVE tool (AskUserQuestion/ExitPlanMode) has no timeout and would
+ *  otherwise keep its SSE stream + heartbeat interval alive forever. */
 export function rejectPendingForSession(sessionId: string, reason: string): void {
+  dropClientElicitations(sessionId)
   for (const [id, settled] of settledResults) {
     if (settled.sessionId === sessionId) settledResults.delete(id)
   }

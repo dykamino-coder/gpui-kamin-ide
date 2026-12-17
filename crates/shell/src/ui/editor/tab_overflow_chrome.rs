@@ -1,12 +1,14 @@
 //! Общие кнопка и меню переполнения редакторских вкладок.
 use crate::colors::{rgba, tint};
+use crate::ui::popover::placement::{Side, fit};
 use gpui::{SharedString, div, prelude::*, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
 pub(crate) fn button(id: SharedString, p: &Palette) -> gpui::Stateful<gpui::Div> {
     div()
-        .id(id)
+        .id(id.clone())
+        .child(crate::probe::registry::probe_area(id.to_string()))
         .relative()
         .flex_shrink_0()
         .flex()
@@ -29,17 +31,24 @@ pub(crate) fn button(id: SharedString, p: &Palette) -> gpui::Stateful<gpui::Div>
         ))
 }
 
-pub(crate) fn menu(id: SharedString, viewport_h: f32, p: &Palette) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn menu(
+    id: SharedString,
+    trigger: &str,
+    viewport: [f32; 2],
+    p: &Palette,
+) -> gpui::Stateful<gpui::Div> {
+    let anchor = crate::probe::registry::bounds_of(trigger).unwrap_or([0.0, 0.0, 24.0, 24.0]);
+    let frame = fit(
+        anchor,
+        [240.0, 0.6 * viewport[1]],
+        viewport,
+        Side::Below,
+        2.0,
+    );
     div()
         .id(id)
         .occlude()
-        .absolute()
-        .top(px(26.0))
-        .right(px(-m::SPACE_1))
-        .min_w(px(200.0))
-        .max_w(px(360.0))
-        .max_h(px((0.6 * viewport_h).max(120.0)))
-        .overflow_y_scroll()
+        .map(|d| frame.apply(d, [0., 0.]))
         .rounded(px(m::RADIUS_MD))
         .bg(rgba(p.bg_surface))
         .border_1()
@@ -65,6 +74,7 @@ pub(crate) fn menu(id: SharedString, viewport_h: f32, p: &Palette) -> gpui::Stat
 pub(crate) fn item(id: SharedString, active: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(6.0))
