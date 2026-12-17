@@ -5,8 +5,8 @@
 export interface McpCall {
   toolName: string
   input: Record<string, unknown>
-  taskOwner?: string
-  executorId?: string
+  taskOwner?: string | undefined
+  executorId?: string | undefined
   /** A read made while a resume prepares, before any server session exists. */
   preparation?: boolean
   /** A legacy renderer already answered it. */

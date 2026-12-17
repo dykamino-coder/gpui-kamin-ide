@@ -21,7 +21,7 @@ vi.mock('../mcp/tools/shell', () => ({
   stopLocalBackgroundShell: fixture.stop,
   stopBackgroundShellForOwner: fixture.remoteStop,
 }))
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 const managers: ConnectionManager[] = []
 
 function connected() {

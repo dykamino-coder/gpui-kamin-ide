@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { EXECUTOR_LIMITS, McpExecutorJournal } from './mcp-executor-journal'
 import { McpTaskExecutor } from '@kamin/bridge-client/host'
-import type { McpOutcome } from './mcp-result-outbox'
+import type { McpOutcome } from '@kamin/bridge-client/host'
 
 let directory: string
 let journal: McpExecutorJournal

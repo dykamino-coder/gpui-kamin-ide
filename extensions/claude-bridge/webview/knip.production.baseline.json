@@ -11,8 +11,6 @@
   "[\"shared/session-commands.ts\",\"exports\",\"sessionHelp\"]",
   "[\"shared/session-commands.ts\",\"exports\",\"sessionHelpCard\"]",
   "[\"shared/todos.ts\",\"exports\",\"serializeTodos\"]",
-  "[\"shared/tools-projection.ts\",\"exports\",\"hasAgentCalls\"]",
-  "[\"shared/tools-projection.ts\",\"exports\",\"projectForTools\"]",
   "[\"shared/types.ts\",\"types\",\"ElicitationResponse\"]",
   "[\"shared/types.ts\",\"types\",\"McpToolResult\"]",
   "[\"shared/workspace-draft.ts\",\"types\",\"RefusalRestore\"]",

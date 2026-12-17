@@ -1,13 +1,16 @@
-import { outcomeActivity, type McpEnding, type PendingMcpExecution } from '@kamin/bridge-client/host'
-import type { ClientMessage } from '../../shared/mcp-protocol'
-import { backgroundShellSnapshot } from '../mcp/tools/shell'
-import type { McpOutcome } from './mcp-result-outbox'
+// Снимки и события команд: только по изменению состояния, порты оболочек задаёт хост.
+import { outcomeActivity } from './mcp-pipeline.js'
+import type { McpEnding } from './mcp-types.js'
+import type { PendingMcpExecution } from './mcp-pipeline-types.js'
+import type { ClientMessage } from '@kamin/bridge-contracts/mcp-protocol'
+import type { ShellSnapshot } from '@kamin/bridge-contracts/commands'
+import type { McpOutcome } from '../session/mcp-results.js'
 
 /** Read command state only when its event reporter requests a snapshot. */
 export function commandSnapshot(
   pending: ReadonlyMap<string, PendingMcpExecution>,
-  tabId: string,
   owner: string | undefined,
+  shells: ShellSnapshot[],
 ): Extract<ClientMessage, { type: 'commands:report' }>['report'] {
   const calls: { id: string; output: string }[] = []
   for (const [id, call] of pending) {
@@ -15,7 +18,7 @@ export function commandSnapshot(
     calls.push({ id, output: call.output?.last() ?? '' })
     if (calls.length === 128) break
   }
-  return { calls, shells: backgroundShellSnapshot(tabId, owner) }
+  return { calls, shells }
 }
 
 export function mcpActivity(requestId: string, call: PendingMcpExecution, ending: McpEnding<McpOutcome>) {

@@ -96,7 +96,7 @@ export interface McpCallCtx<D extends string = string> {
   window: McpView
   tabId: string
   todos?: unknown
-  availableTools?: readonly string[]
+  availableTools?: readonly string[] | undefined
   send: (msg: { type: string; [field: string]: unknown }) => void
   reportDeliveryFailure: () => void
   deliverResult: (outcome: McpOutcome) => Promise<McpOutcome>

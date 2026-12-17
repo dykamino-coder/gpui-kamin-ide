@@ -8,11 +8,12 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
-import { ConnectionManager } from './connection-manager'
-import { handleServerMessage, type HandlerCtx } from './handle-server-message'
+import { ConnectionManager } from './kaminide-tab'
+import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
+import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { TabHooks } from './tab-hooks'
+import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()
 
 const managers: ConnectionManager[] = []

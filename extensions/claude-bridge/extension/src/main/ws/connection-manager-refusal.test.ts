@@ -8,7 +8,7 @@ import {
   SESSION_TAKEN_NOTICE,
   stickyRefusal,
 } from '@kamin/bridge-client/host'
-import { ConnectionManager } from './connection-manager'
+import { ConnectionManager } from './kaminide-tab'
 
 // BR-05B: a tab refused at the per-token session limit kept retrying with only
 // "Reconnecting... (attempt N)": the 4002 reason was overwritten by the next state.

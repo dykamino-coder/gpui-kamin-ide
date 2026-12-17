@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { CommandReporter } from './command-reporter'
+import { CommandReporter } from '@kamin/bridge-client/host/command-reporter'
 
 it('coalesces output changes and sends one final empty transition with no idle timer', async () => {
   const timer = vi.spyOn(globalThis, 'setTimeout')

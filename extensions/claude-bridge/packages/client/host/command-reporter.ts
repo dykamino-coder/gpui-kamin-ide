@@ -1,4 +1,5 @@
-import type { ClientMessage } from '../../shared/mcp-protocol'
+// Владелец отчётов команд: объединяет события состояния без опроса простоя.
+import type { ClientMessage } from '@kamin/bridge-contracts/mcp-protocol'
 
 type Report = Extract<ClientMessage, { type: 'commands:report' }>['report']
 

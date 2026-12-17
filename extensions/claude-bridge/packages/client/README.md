@@ -13,12 +13,14 @@ history rules every host and view shares: the display order of transcript rows
 kept while a view reads an archive (`pending-history`), the transition a view
 is in between segments (`range-transitions`), the open question cards a host
 keeps for every page (`question-ledger`) and the bounded index of transcript
-rows that settled a submission (`transcript-claims`). `host/` holds
-the Node history store, transcript files and handler context assembly shared by
-the IDE and workspace hosts. Windows and renderer events enter through
-`WindowPort` and `TabPort`; the package never imports an application.
+rows that settled a submission (`transcript-claims`). `host/` holds the chat
+tab a host runs (`host/session-tab.ts`: protocol, history store, permissions,
+engine, tool calls and their outcomes) with the Node history store, transcript
+files and handler context it uses. What only the host can do (its tools, shells,
+hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
+events through `WindowPort` and `TabPort`. The package never imports an application.
 
-Every Bridge client uses it: the KaminIDE extension (`extension/src/main/ws/connection-manager.ts`),
+Every Bridge client uses it: the KaminIDE extension (`extension/src/main/ws/kaminide-tab.ts`),
 the browser workspace host (`workspace/src/runtime.ts`, through the same
 connection manager), and the browser client of a workspace host
 (`browser-client/src/socket.ts`, published as `@kaminide/bridge-browser-client`
