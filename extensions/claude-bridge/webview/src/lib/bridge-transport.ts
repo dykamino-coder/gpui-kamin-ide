@@ -3,8 +3,8 @@
 // The port reads `vscodeApi` live: the browser entry installs its socket before
 // importing the renderer, and tests replace the module.
 import { vscodeApi } from './webview-api.js'
-import type { HostPort } from '../../../browser-client/src/socket'
-import { createBridgeTransport } from '../../../browser-client/src/transport'
+import type { HostPort } from '@kamin/bridge-browser-client/socket'
+import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 import { showToast } from '../signals/toasts'
 
 const port: HostPort = {

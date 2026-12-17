@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 
 // session-core resolves compact-links.json at import time. An empty home
 // here would write every test's links into the checkout.

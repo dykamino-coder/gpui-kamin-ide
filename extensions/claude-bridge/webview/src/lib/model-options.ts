@@ -5,8 +5,8 @@
 //
 // A resumed session can still use a model absent from its engine's list;
 // it is shown as it is and never changed implicitly.
-export { historyModel } from '../../../server/src/shared/model-label'
-import { bundledModelName, entryOf } from '../../../server/src/shared/model-label'
+export { historyModel } from '@kamin/bridge-client/session/model-label'
+import { bundledModelName, entryOf } from '@kamin/bridge-client/session/model-label'
 import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo, type CodexModelInfo } from '@kamin/bridge-contracts/types'
 
 /** The model of a chat on the legacy engine that names none. */

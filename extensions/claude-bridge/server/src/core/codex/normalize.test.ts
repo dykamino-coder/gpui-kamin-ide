@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { GATE_TRACE, loadTrace, notifications, threadByPrompt } from './fixtures/load'
 import { CodexEventNormalizer } from './normalize'
 

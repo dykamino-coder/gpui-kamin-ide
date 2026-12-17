@@ -13,7 +13,6 @@ on:
       - package-lock.json
       - extensions/claude-bridge/extension/**
       - extensions/claude-bridge/webview/**
-      - extensions/claude-bridge/browser-client/**
       - extensions/claude-bridge/packages/**
       - extensions/claude-bridge/server/src/core/pty/mcp-tools-defs.ts
       - .github/workflows/bridge-workspace.yml

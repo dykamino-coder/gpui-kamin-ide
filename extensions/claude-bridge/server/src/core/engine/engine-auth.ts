@@ -11,7 +11,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'

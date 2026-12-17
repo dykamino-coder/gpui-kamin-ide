@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { AgentEvent, AgentToolOutput } from '../../shared/agent-events'
+import type { AgentEvent, AgentToolOutput } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import { imageMime } from '../conversation/media'
 import { remoteMedia } from '../conversation/remote-media'

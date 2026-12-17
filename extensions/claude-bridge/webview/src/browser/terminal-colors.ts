@@ -1,5 +1,5 @@
 import type { Terminal } from '@xterm/xterm'
-import { TerminalColors } from '../../shared/terminal-colors'
+import { TerminalColors } from '@kamin/bridge-contracts/terminal-colors'
 
 /** Replicate host color changes without answering queries as keyboard input. */
 export function attachTerminalColors(terminal: Pick<Terminal, 'parser' | 'options'>): () => void {

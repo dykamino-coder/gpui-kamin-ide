@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@kamin\/bridge-(contracts|host)\/(.+)$/, replacement: fileURLToPath(new URL('./extensions/claude-bridge/packages/$1/$2.ts', import.meta.url)) },
+      { find: /^@kamin\/bridge-browser-client\/(.+)$/, replacement: fileURLToPath(new URL('./extensions/claude-bridge/packages/browser-client/src/$1.ts', import.meta.url)) },
     ],
   },
   test: {

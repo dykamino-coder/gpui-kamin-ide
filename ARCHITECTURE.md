@@ -367,11 +367,13 @@ SVG и процедурные картинки. Для `style` оркестра�
   храповик и не разрешает разрастать соседние production-модули. Массовая
   косметическая декомпозиция не входит в unrelated fix.
 * **Приложения Bridge не импортируют файлы друг друга.** Приложения — пакеты
-  `extensions/claude-bridge/{server,extension,webview,workspace,browser-client}`.
+  `extensions/claude-bridge/{server,extension,webview,workspace}`.
   Новый прямой импорт файла другого пакета запрещён: общий код переносится в
   общий модуль. Общие модули — локальные пакеты
   `extensions/claude-bridge/packages/<имя>` с собственным `package.json` и
-  явными `exports`, без диска, сети, DOM и процессов. Приложения импортируют
+  явными `exports`, без диска и процессов. DOM и браузерная сеть есть только в
+  `packages/ui` и `packages/browser-client` (из его исходников собирается
+  опубликованный `@kaminide/bridge-browser-client`). Приложения импортируют
   его по имени, не глубоким путём; имя отображают `paths` в tsconfig и alias
   сборщиков и Vitest каждого приложения, поэтому оно разрешается из файла
   любого приложения без чужих `node_modules`. Такой импорт парой не считается. Общий модуль не

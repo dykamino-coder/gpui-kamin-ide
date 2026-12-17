@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { engineDisplayName, isAgentEngineId } from '../engine/engines'
