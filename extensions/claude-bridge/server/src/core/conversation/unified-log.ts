@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { SharedWhileHeld } from './shared-while-held'
-import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { noteAppended } from '../engine/transcript-digest'

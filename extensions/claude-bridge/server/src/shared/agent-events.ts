@@ -69,7 +69,7 @@ export type AgentEvent = Base &
         id: string
         turnId: string
         text: string
-        image?: import('./jsonl-types').ImageBlock
+        image?: import('@kamin/bridge-contracts/jsonl-types').ImageBlock
         /** The plan a Plan-mode turn proposes for approval (codex `plan` item). */
         plan?: true
       }

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { mainPromptText } from '@kamin/bridge-submissions'
 
 it.each([{ agentId: 'a' }, { subagentId: 'b' }, { isMeta: true }, { isSidechain: true }])(

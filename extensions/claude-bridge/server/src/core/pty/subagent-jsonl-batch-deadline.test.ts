@@ -5,7 +5,7 @@ import { join, resolve, sep } from 'node:path'
 import { setTimeout as settle } from 'node:timers/promises'
 import * as lines from './jsonl-lines'
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 let watcher: SubagentJsonlWatcher | undefined
 let dir: string | undefined
