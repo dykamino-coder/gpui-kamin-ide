@@ -5,6 +5,7 @@
 // walks one chain back from the newest entry; a segment on its own chain would vanish.
 
 import fs from 'node:fs'
+import { copyBoundedSync } from '../utils/bounded-copy'
 import path from 'node:path'
 import { SharedWhileHeld } from './shared-while-held'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -636,14 +637,13 @@ export function seedUnifiedLog(file: string, source: string, switchesSource: str
       return extra
     }
     try {
-      // A file copy, not a read into memory: the chat so far can be hundreds of MB.
-      fs.copyFileSync(source, staged)
+      // A bounded file copy (its CLI may still write it), not a read into memory: hundreds of MB.
+      copyBoundedSync(source, staged)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
       /* an empty chat has no transcript yet */
       fs.writeFileSync(staged, '', { mode: 0o600 })
     }
-    fs.chmodSync(staged, 0o600)
     // A torn last line (process killed mid-write) is dropped, not copied.
     const fd = fs.openSync(staged, 'r+')
     try {
