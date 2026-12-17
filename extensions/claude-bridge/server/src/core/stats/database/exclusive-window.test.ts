@@ -66,7 +66,10 @@ async function holdQuery(index: number) {
   const entered = signal()
   const released = signal()
   const run = DuckDBConnection.prototype.runAndReadAll
-  const spy = vi.spyOn(DuckDBConnection.prototype, 'runAndReadAll').mockImplementation(async function (...args) {
+  const spy = vi.spyOn(DuckDBConnection.prototype, 'runAndReadAll').mockImplementation(async function (
+    this: InstanceType<typeof DuckDBConnection>,
+    ...args
+  ) {
     if (args[0] === 'SELECT 1 /* held */') {
       entered.resolve()
       await released.promise
