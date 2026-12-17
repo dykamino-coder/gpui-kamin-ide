@@ -5,7 +5,7 @@
 import type { WebSocket as WS } from 'ws'
 import type { ToolDefinition } from '@kamin/bridge-contracts/session-create-message'
 import type { PendingElicitation } from './elicitation'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
 import type { SessionAgentInput } from './session-agent-input'

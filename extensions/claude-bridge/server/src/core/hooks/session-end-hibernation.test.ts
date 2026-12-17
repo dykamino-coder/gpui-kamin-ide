@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { destroySession, finalizeSessionTeardown, hibernateSession, sessions } from '../pty/session-core'
 import { rejectAllPending } from '../pty/session-mcp-call'
 import type { PtySession } from '../types/pty'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { followActivity } from './follow-activity'
 import { CodexHost } from './codex-host'
 import { CodexAgentSession } from './codex-session'

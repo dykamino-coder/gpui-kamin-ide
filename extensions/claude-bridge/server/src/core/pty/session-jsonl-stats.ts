@@ -7,9 +7,9 @@
 
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { engineContextOf, isServiceUsage, isEngineUsageLine, isUsagelessItemLine } from '../../shared/engine-accounting'
-import { EngineCostProjection, type CostLine } from '../../shared/engine-cost-projection'
-import { legacyServiceUsage } from '../../shared/legacy-usage'
+import { engineContextOf, isServiceUsage, isEngineUsageLine, isUsagelessItemLine } from '@kamin/bridge-contracts/engine-accounting'
+import { EngineCostProjection, type CostLine } from '@kamin/bridge-contracts/engine-cost-projection'
+import { legacyServiceUsage } from '@kamin/bridge-contracts/legacy-usage'
 
 interface Usage {
   input_tokens?: number

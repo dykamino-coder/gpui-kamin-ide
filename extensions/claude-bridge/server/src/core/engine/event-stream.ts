@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { warnLog } from '../logging'
 
 interface ReplayPolicy<T> {

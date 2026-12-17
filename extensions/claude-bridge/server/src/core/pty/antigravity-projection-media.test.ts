@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from '../../shared/engine-accounting'
+import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 
 describe('Antigravity transcript projection', () => {
   it.each(['own step', 'other step', 'outside', 'missing', 'unsupported', 'oversized', 'linked step', 'linked file'])(

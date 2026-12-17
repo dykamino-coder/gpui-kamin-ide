@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { apiEquivalentCost, isAnthropicModel, pricesAsOf, pricingNote } from './engine-pricing'
-import { GEMINI_PRICES_AS_OF, geminiRateFor } from './gemini-pricing'
+import { apiEquivalentCost, isAnthropicModel, pricesAsOf, pricingNote } from '../engine-pricing'
+import { GEMINI_PRICES_AS_OF, geminiRateFor } from '../gemini-pricing'
 
 const opus = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }
 const anthropic = () => opus

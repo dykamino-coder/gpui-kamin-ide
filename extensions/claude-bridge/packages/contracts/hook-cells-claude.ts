@@ -1,8 +1,8 @@
 // Claude Code runs all of its hook events itself; Bridge passes the
 // declarations to the CLI unchanged and runs none of them a second time.
 // Fields and decisions as the hooks reference describes them.
-import type { CliHookEvent } from './hook-events'
-import type { HookCell } from './hook-cells'
+import type { CliHookEvent } from './hook-events.js'
+import type { HookCell } from './hook-cells.js'
 
 const TOOL = 'tool_name, tool_input, tool_use_id'
 const CLIENT_MCP =

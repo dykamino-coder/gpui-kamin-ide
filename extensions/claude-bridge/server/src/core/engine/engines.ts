@@ -18,7 +18,7 @@
 //     a hostile client). It is refused, never run as Claude.
 // ============================================================================
 
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
@@ -27,7 +27,7 @@ import { ANTIGRAVITY_CHAT_COMMANDS } from '@kamin/bridge-contracts/antigravity-c
 import { SLASH_COMMANDS } from '@kamin/bridge-contracts/claude-chat-commands'
 import { CODEX_CHAT_COMMANDS } from '@kamin/bridge-contracts/codex-chat-commands'
 import { claudeNetwork, codexNetwork, antigravityNetwork, type EngineNetworkDriver } from './network-endpoints'
-import type { PricingTable } from '../../shared/engine-pricing'
+import type { PricingTable } from '@kamin/bridge-contracts/engine-pricing'
 import { ENGINE_CAPABILITIES, type EngineCapabilities } from '@kamin/bridge-contracts/engine-capabilities'
 import {
   CLAUDE_RUNTIME_TEXT,

@@ -14,7 +14,7 @@
 // Shared by the server and the webview.
 // ============================================================================
 
-import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import { capabilitiesOf } from './engine-capabilities.js'
 
 // Only a line WITHOUT `engine` is Claude's. Any other value — a registered
 // engine, a newer server's engine, a typo — keeps its own name (non-string or
