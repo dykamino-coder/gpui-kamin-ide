@@ -1,37 +1,37 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { emit: () => {} } }))
-vi.mock('@kamin/bridge-host/main/tab-manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/config/store', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/sessions', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/config', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/tabs', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/skills-agents', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/hooks', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/logs', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/mcp', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/plugins', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/marketplaces', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/monitors', () => ({}))
-vi.mock('@kamin/bridge-host/main/plugin-monitors', () => ({}))
-vi.mock('@kamin/bridge-host/main/plugin-lsp', () => ({}))
-vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({}))
-vi.mock('@kamin/bridge-host/main/error-log', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/tools/ui-tools', () => ({}))
-vi.mock('@kamin/bridge-host/main/notifications/toast-window', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/manager', () => ({}))
-vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({}))
-vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({}))
-vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({}))
-vi.mock('@kamin/bridge-host/core-ipc', () => ({}))
-vi.mock('@kamin/bridge-host/main/ipc/sync', () => ({}))
-vi.mock('@kamin/bridge-host/incident-diagnostics', () => ({}))
+vi.mock('./main/tab-manager', () => ({}))
+vi.mock('./main/config/store', () => ({}))
+vi.mock('./main/ipc/sessions', () => ({}))
+vi.mock('./main/ipc/config', () => ({}))
+vi.mock('./main/ipc/tabs', () => ({}))
+vi.mock('./main/ipc/skills-agents', () => ({}))
+vi.mock('./main/ipc/hooks', () => ({}))
+vi.mock('./main/ipc/logs', () => ({}))
+vi.mock('./main/ipc/mcp', () => ({}))
+vi.mock('./main/ipc/plugins', () => ({}))
+vi.mock('./main/ipc/marketplaces', () => ({}))
+vi.mock('./main/ipc/monitors', () => ({}))
+vi.mock('./main/plugin-monitors', () => ({}))
+vi.mock('./main/plugin-lsp', () => ({}))
+vi.mock('./main/sync/sync-client', () => ({}))
+vi.mock('./main/error-log', () => ({}))
+vi.mock('./main/mcp/tools/ui-tools', () => ({}))
+vi.mock('./main/notifications/toast-window', () => ({}))
+vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('./main/mcp/manager', () => ({}))
+vi.mock('./main/mcp/executor', () => ({}))
+vi.mock('./main/hooks/emit-bridge-event', () => ({}))
+vi.mock('./main/ws/kaminide-tab', () => ({}))
+vi.mock('./core-ipc', () => ({}))
+vi.mock('./main/ipc/sync', () => ({}))
+vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
-import { catchUp, resyncParts } from '@kamin/bridge-host/catch-up'
-import { FIRST_PAUSE_MS, MAX_FAILURES } from '@kamin/bridge-host/view-resyncs'
-import { ResyncTracker } from '@kamin/bridge-host/resync-tracker'
+import { catchUp, resyncParts } from './catch-up'
+import { FIRST_PAUSE_MS, MAX_FAILURES } from './view-resyncs'
+import { ResyncTracker } from './resync-tracker'
 
 // Live 10.12: after a turn of 11 parallel 92 KB reads the chat page missed some
 // frames. Each refused frame of the catch-up started the next catch-up as soon
