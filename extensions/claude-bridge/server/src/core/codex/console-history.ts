@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { CodexTranscriptEntry } from './transcript'
 import { CodexConsoleRenderer } from './console-render'
 import {

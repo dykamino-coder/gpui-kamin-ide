@@ -27,7 +27,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { UnifiedLog } from './unified-log'
 import { infoLog, warnLog } from '../logging'
 import { anchorHolds, anchorOf, relocate, type LineAnchor } from './pump-anchor'

@@ -6,7 +6,7 @@ export type {
   ExternalMcpServerConfig as McpServerConfig, ExternalMcpServerInfo as McpServer, McpActivity, McpToolInfo, McpResourceInfo,
   McpResourceTemplateInfo, McpPromptInfo, McpRegistryEntry, MarketplaceInfo as Marketplace,
 } from '@kamin/bridge-contracts/types'
-export type { JsonlEntry, JsonlStatus } from '../../webview/shared/jsonl-types'
+export type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '@kamin/bridge-contracts/types'
 
@@ -23,7 +23,7 @@ export interface CreatedDirectory {
 
 /** Incremental text or thinking append of the live turn (`streaming-delta`). Sent only when the
  * Bridge server streams for this credential; otherwise the transcript arrives as whole entries. */
-export interface StreamingDelta { msgId: string; blockIdx: number; appendText: string; kind: 'text' | 'thinking' }
+export type { StreamingTextDelta as StreamingDelta } from '@kamin/bridge-contracts/streaming-delta'
 
 /** Busy/idle of a session (`session:activity`): `isWorking` is true while a turn runs. */
 export interface SessionActivity { rawTitle: string; isWorking: boolean; promptReady?: boolean; waiting?: boolean; hookDriven?: boolean }

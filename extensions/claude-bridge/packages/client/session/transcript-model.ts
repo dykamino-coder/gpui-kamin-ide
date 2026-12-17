@@ -1,7 +1,8 @@
-// ============================================================================
-// JSONL Session Types — shared between server and client host
-// Claude Code writes session data to ~/.claude/projects/<slug>/<session-id>.jsonl
-// ============================================================================
+// The transcript model: one record per line of a conversation's journal and
+// the content blocks of its messages. The server writes it, the SDK and every
+// view read it; there is no other copy (@kamin/bridge-contracts/jsonl-types
+// re-exports this file). Engines write native transcripts (Claude Code:
+// ~/.claude/projects/<slug>/<session-id>.jsonl) that the server keeps in this form.
 
 // ---------------------------------------------------------------------------
 // Content blocks inside assistant messages
@@ -45,7 +46,16 @@ export interface AttachmentBlock {
   source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string }
 }
 
-export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock | AttachmentBlock
+/** A tool the model found through tool search, inside a tool result's content. */
+export interface ToolReferenceBlock {
+  type: 'tool_reference'
+  tool_name: string
+}
+
+/** The block kinds the model names. A provider can add a kind before this model
+ *  does: a reader keeps such a block and shows it by its shape (see the
+ *  webview's ContentBlocks), never drops it. */
+export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock | AttachmentBlock | ToolReferenceBlock
 
 // ---------------------------------------------------------------------------
 // JSONL entry (one line in the .jsonl file)

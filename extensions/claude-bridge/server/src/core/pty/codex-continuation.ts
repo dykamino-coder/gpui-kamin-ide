@@ -22,7 +22,7 @@
 
 import { nativeMedia } from '../conversation/media'
 import { createHash } from 'node:crypto'
-import type { ContentBlock } from '../../shared/jsonl-types'
+import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { CodexHost } from '../codex/codex-host'
 import { injectMissing } from './codex-injection'
 import { codexRuntime } from '../codex/codex-runtime'

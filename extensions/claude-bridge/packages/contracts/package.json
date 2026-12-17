@@ -26,6 +26,7 @@
     "./file-tool-contract": "./file-tool-contract.ts",
     "./folder-transfer": "./folder-transfer.ts",
     "./history-range": "./history-range.ts",
+    "./jsonl-types": "./jsonl-types.ts",
     "./model-id": "./model-id.ts",
     "./monitor-log": "./monitor-log.ts",
     "./permission-policy": "./permission-policy.ts",
