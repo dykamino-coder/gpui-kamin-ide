@@ -95,7 +95,11 @@ impl RootView {
             if self.ed.panels.tabs_overflow_open {
                 let mut menu = tab_overflow_chrome::menu(
                     "editor-panels-menu".into(),
-                    f32::from(window.viewport_size().height),
+                    "editor-panels-overflow",
+                    [
+                        f32::from(window.viewport_size().width),
+                        f32::from(window.viewport_size().height),
+                    ],
                     p,
                 );
                 for (i, (target, title)) in entries.into_iter().enumerate() {
@@ -130,7 +134,7 @@ impl RootView {
                         ),
                     );
                 }
-                button = button.child(crate::ui::overlay_cover::overlay(menu, 60));
+                button = button.child(crate::ui::overlay_cover::window_overlay(menu, 60));
             }
             bar = bar.child(button);
         }

@@ -12,7 +12,6 @@ use smol::channel::Sender;
 use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::tool_picker::MARGIN;
 use crate::ui::tool_picker_items::{CHECK, PICKER_W};
 
 /// Probe region of the "⋯" button: the menu anchors to its rect.
@@ -72,42 +71,6 @@ fn menu_height() -> f32 {
     31.9 + row * ROWS.len() as f32 + (ROWS.len() - 1) as f32
 }
 
-/// Top-left of the menu: under the anchor, centred on it, flipped above when
-/// there is no room below; before the first measure, at the click point.
-pub(crate) fn menu_origin(
-    anchor: Option<[f32; 4]>,
-    click: (f32, f32),
-    menu_w: f32,
-    menu_h: f32,
-    vw: f32,
-    vh: f32,
-) -> (f32, f32) {
-    match anchor {
-        Some([ax, ay, aw, ah]) => {
-            let below = ay + ah + 6.0;
-            let above = ay - 6.0 - menu_h;
-            let top = if below + menu_h > vh - MARGIN && above >= MARGIN {
-                above
-            } else {
-                below
-            };
-            (
-                crate::ui::popover::placement::axis(
-                    ax + aw / 2.0 - menu_w / 2.0,
-                    menu_w,
-                    vw,
-                    MARGIN,
-                ),
-                top,
-            )
-        }
-        None => (
-            crate::ui::popover::placement::axis(click.0, menu_w, vw, MARGIN),
-            crate::ui::popover::placement::axis(click.1 + 6.0, menu_h, vh, MARGIN),
-        ),
-    }
-}
-
 pub(crate) fn file_panel_menu(
     mode: &str,
     x: f32,
@@ -117,21 +80,19 @@ pub(crate) fn file_panel_menu(
     vh: f32,
     p: &Palette,
 ) -> AnyElement {
-    let (left, top) = menu_origin(
-        crate::probe::registry::bounds_of(ANCHOR),
-        (x, y),
-        PICKER_W,
-        menu_height(),
-        vw,
-        vh,
+    let anchor =
+        crate::probe::registry::bounds_of(ANCHOR).unwrap_or([x + PICKER_W / 2.0, y, 0.0, 0.0]);
+    let frame = crate::ui::popover::placement::fit(
+        anchor,
+        [PICKER_W, menu_height()],
+        [vw, vh],
+        crate::ui::popover::placement::Side::Below,
+        6.0,
     );
     let mut col = div()
         .id("file-panel-menu")
         .occlude()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .min_w(px(PICKER_W))
+        .map(|d| frame.apply(d, [0.0; 2]))
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -143,6 +104,7 @@ pub(crate) fn file_panel_menu(
         .shadow(crate::ui::shadows::dropdown())
         .child(
             div()
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_between()
@@ -161,6 +123,7 @@ pub(crate) fn file_panel_menu(
         let tx = tx.clone();
         let row = div()
             .id(id)
+            .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(m::SPACE_2))
@@ -189,48 +152,4 @@ pub(crate) fn file_panel_menu(
         ));
     }
     col.into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_menu_opens_under_its_button_and_stays_on_screen() {
-        // Centred under the button.
-        let (x, y) = menu_origin(
-            Some([500.0, 40.0, 24.0, 24.0]),
-            (0.0, 0.0),
-            220.0,
-            100.0,
-            1600.0,
-            900.0,
-        );
-        assert_eq!((x, y), (512.0 - 110.0, 70.0));
-        // At the right edge it is clamped inside the window.
-        let (x, _) = menu_origin(
-            Some([1580.0, 40.0, 24.0, 24.0]),
-            (0.0, 0.0),
-            220.0,
-            100.0,
-            1600.0,
-            900.0,
-        );
-        assert_eq!(x, 1600.0 - 220.0 - MARGIN);
-        // No room below: it opens above.
-        let (_, y) = menu_origin(
-            Some([500.0, 850.0, 24.0, 24.0]),
-            (0.0, 0.0),
-            220.0,
-            100.0,
-            1600.0,
-            900.0,
-        );
-        assert_eq!(y, 850.0 - 6.0 - 100.0);
-        // Before the first measure it opens at the click.
-        assert_eq!(
-            menu_origin(None, (300.0, 50.0), 220.0, 100.0, 1600.0, 900.0),
-            (300.0, 56.0)
-        );
-    }
 }

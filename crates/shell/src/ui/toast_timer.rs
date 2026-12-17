@@ -1,68 +1,93 @@
-//! Каунтдаун тоста: активное время без ховер-пауз.
+//! Общая политика уведомлений: пауза взаимодействия, запас после неё и постоянные ошибки.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, atomic::AtomicBool};
+use std::time::Instant;
 
-/// Живой таймер тоста. Живёт в `RootView::toast_timers` (не в самом Toast —
-/// у Toast 18 мест конструирования). Wall-clock: полоса каунтдауна читает
-/// active_ms() на КАЖДЫЙ кадр (насос — repeat-анимация на полосе), ховер
-/// держит паузу, `closing` запускает slide-out; фоновый поток обработчика
-/// `ShellEvent::Toast` лишь проверяет истечение раз в 100мс.
+const RESUME_GRACE_MS: u32 = 2000;
+
+struct Countdown {
+    last_ms: u32,
+    remaining_ms: u32,
+    hovered: bool,
+    focused: bool,
+}
+
 pub struct ToastTimer {
-    started: std::time::Instant,
-    /// Сумма мс ЗАВЕРШЁННЫХ ховер-пауз.
-    paused_ms: AtomicU32,
-    /// Начало текущего ховера, мс от started; u32::MAX = ховера нет.
-    hover_since_ms: AtomicU32,
+    started: Instant,
+    life_ms: u32,
+    persistent: bool,
+    state: Mutex<Countdown>,
     pub closing: AtomicBool,
 }
 
 impl Default for ToastTimer {
     fn default() -> Self {
-        Self {
-            started: std::time::Instant::now(),
-            paused_ms: AtomicU32::new(0),
-            hover_since_ms: AtomicU32::new(u32::MAX),
-            closing: AtomicBool::new(false),
-        }
+        Self::new(false, "info", 8000)
     }
 }
 
 impl ToastTimer {
-    /// Прожитые мс БЕЗ ховер-пауз (гладкая, не ступенчатая величина).
-    pub fn active_ms(&self) -> u32 {
-        self.active_at(self.started.elapsed().as_millis() as u32)
+    pub fn new(sticky: bool, severity: &str, life_ms: u32) -> Self {
+        Self {
+            started: Instant::now(),
+            life_ms: life_ms.max(1),
+            persistent: sticky || severity == "error",
+            state: Mutex::new(Countdown {
+                last_ms: 0,
+                remaining_ms: life_ms.max(1),
+                hovered: false,
+                focused: false,
+            }),
+            closing: AtomicBool::new(false),
+        }
     }
 
-    fn active_at(&self, now: u32) -> u32 {
-        let hover = self.hover_since_ms.load(Ordering::Relaxed);
-        let current_pause = if hover == u32::MAX {
-            0
-        } else {
-            now.saturating_sub(hover)
-        };
-        now.saturating_sub(self.paused_ms.load(Ordering::Relaxed))
-            .saturating_sub(current_pause)
+    pub fn persistent(&self) -> bool {
+        self.persistent
     }
 
-    pub fn set_hovered(&self, hovered: bool) {
-        self.set_hovered_at(hovered, self.started.elapsed().as_millis() as u32);
+    fn now_ms(&self) -> u32 {
+        self.started.elapsed().as_millis().min(u32::MAX as u128) as u32
     }
 
-    fn set_hovered_at(&self, hovered: bool, now: u32) {
-        if hovered {
-            let _ = self.hover_since_ms.compare_exchange(
-                u32::MAX,
-                now,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            );
-        } else {
-            let since = self.hover_since_ms.swap(u32::MAX, Ordering::Relaxed);
-            if since != u32::MAX {
-                self.paused_ms
-                    .fetch_add(now.saturating_sub(since), Ordering::Relaxed);
+    fn update(&self, now: u32, interaction: Option<(bool, bool)>) -> (u32, bool) {
+        let mut state = self.state.lock().unwrap();
+        let paused = state.hovered || state.focused;
+        if !paused && !self.persistent {
+            state.remaining_ms = state
+                .remaining_ms
+                .saturating_sub(now.saturating_sub(state.last_ms));
+        }
+        state.last_ms = now;
+        if let Some((focus, value)) = interaction {
+            if focus {
+                state.focused = value;
+            } else {
+                state.hovered = value;
+            }
+            if paused && !state.hovered && !state.focused {
+                state.remaining_ms = state.remaining_ms.max(RESUME_GRACE_MS);
             }
         }
+        (state.remaining_ms, state.hovered || state.focused)
+    }
+
+    pub fn active_ms(&self) -> u32 {
+        self.life_ms
+            .saturating_sub(self.update(self.now_ms(), None).0)
+    }
+
+    pub fn expired(&self) -> bool {
+        let (remaining, paused) = self.update(self.now_ms(), None);
+        !self.persistent && !paused && remaining == 0
+    }
+
+    pub fn set_hovered(&self, value: bool) {
+        self.update(self.now_ms(), Some((false, value)));
+    }
+
+    pub fn set_focused(&self, value: bool) {
+        self.update(self.now_ms(), Some((true, value)));
     }
 }
 
@@ -71,26 +96,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ховер_останавливает_каунтдаун_и_продолжает_его_после_ухода() {
+    fn hover_pauses_and_leave_restores_two_seconds() {
         let timer = ToastTimer::default();
-        assert_eq!(timer.active_at(2000), 2000);
-        timer.set_hovered_at(true, 2000);
-        timer.set_hovered_at(true, 3000);
-        assert_eq!(timer.active_at(12000), 2000);
-        timer.set_hovered_at(false, 12000);
-        assert_eq!(timer.active_at(15999), 5999);
-        assert_eq!(timer.active_at(16000), 6000);
-        timer.set_hovered_at(false, 16000);
-        assert_eq!(timer.active_at(18000), 8000);
+        assert_eq!(timer.update(7900, Some((false, true))), (100, true));
+        assert_eq!(timer.update(30000, None), (100, true));
+        assert_eq!(timer.update(30000, Some((false, false))), (2000, false));
+        assert_eq!(timer.update(31999, None), (1, false));
+        assert_eq!(timer.update(32000, None), (0, false));
     }
 
     #[test]
-    fn несколько_пауз_вычитаются_из_активного_времени() {
+    fn keyboard_focus_and_hover_share_one_pause() {
         let timer = ToastTimer::default();
-        timer.set_hovered_at(true, 1000);
-        timer.set_hovered_at(false, 3000);
-        timer.set_hovered_at(true, 4000);
-        timer.set_hovered_at(false, 7000);
-        assert_eq!(timer.active_at(11000), 6000);
+        timer.update(7000, Some((true, true)));
+        timer.update(8000, Some((false, true)));
+        timer.update(9000, Some((false, false)));
+        assert_eq!(timer.update(50000, None), (1000, true));
+        assert_eq!(timer.update(50000, Some((true, false))), (2000, false));
+        assert_eq!(timer.update(52000, None), (0, false));
+    }
+
+    #[test]
+    fn errors_and_explicit_sticky_notifications_never_expire() {
+        for timer in [
+            ToastTimer::new(false, "error", 10),
+            ToastTimer::new(true, "info", 10),
+        ] {
+            assert!(timer.persistent());
+            assert_eq!(timer.update(u32::MAX, None), (10, false));
+            assert!(!timer.expired());
+        }
+    }
+
+    #[test]
+    fn queued_expiration_is_cancelled_by_interaction() {
+        let timer = ToastTimer::new(false, "info", 1);
+        assert_eq!(timer.update(1, None), (0, false));
+        assert_eq!(timer.update(2, Some((false, true))), (0, true));
+        assert_eq!(timer.update(3, Some((false, false))), (2000, false));
     }
 }

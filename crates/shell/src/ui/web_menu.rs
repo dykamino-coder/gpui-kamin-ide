@@ -38,12 +38,13 @@ pub fn web_menu(
     let est_h = ROW_H * rows as f32 + 9.0 * seps as f32 + m::SPACE_1 * 2.0 + 2.0;
     // Якорь — как у Chromium: левый верх меню в курсоре, с клэмпом в окно и
     // флипом вверх, когда снизу не помещается.
-    let x = crate::ui::popover::placement::axis(menu.x, MENU_W, vw, 8.0);
-    let y = if menu.y + est_h > vh - 8.0 && menu.y - est_h >= 8.0 {
-        menu.y - est_h
-    } else {
-        menu.y.min((vh - est_h - 8.0).max(8.0))
-    };
+    let frame = crate::ui::popover::placement::fit(
+        [menu.x + MENU_W / 2.0, menu.y, 0.0, 0.0],
+        [MENU_W, est_h],
+        [vw, vh],
+        crate::ui::popover::placement::Side::Below,
+        0.0,
+    );
     let tint = |mut c: gpui::Rgba, a: f32| {
         c.a = a;
         c
@@ -53,10 +54,7 @@ pub fn web_menu(
     let mut boxed = gpui::div()
         .id("web-ctx-menu")
         .occlude()
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .min_w(px(MENU_W))
+        .map(|d| frame.apply(d, [0.0; 2]))
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -65,7 +63,6 @@ pub fn web_menu(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .max_h(px((vh - 16.0).max(64.0)))
         .shadow(dropdown())
         .child(crate::probe::registry::probe_area("web-ctx-menu"));
 
@@ -82,6 +79,8 @@ pub fn web_menu(
             Some((cmd, label, enabled)) => {
                 let row = gpui::div()
                     .id(gpui::SharedString::from(format!("web-ctx-{i}")))
+                    .debug_selector(move || format!("web-ctx-{i}"))
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .px(px(m::SPACE_3))

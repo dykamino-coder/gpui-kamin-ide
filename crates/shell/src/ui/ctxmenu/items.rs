@@ -45,6 +45,7 @@ pub(crate) fn menu_item(
     };
     let row = div()
         .id(SharedString::from(id.to_string()))
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
