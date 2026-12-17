@@ -29,8 +29,9 @@ export interface SessionHistoryView {
   readonly replayComplete: boolean
   /** The page of records just older than `beforePos` (within [fromTs, toTs)).
    *  Rejects with a SessionError: `unsent` (no open session), `invalid` (a malformed answer), `timeout`,
-   *  `aborted`, `changed` (the conversation changed) or `closed`. The same
-   *  request while one is open shares its answer and its deadline. */
+   *  `aborted`, `changed` (the conversation changed) or `closed`. An identical
+   *  request while one is open shares its network request and its answer;
+   *  each call keeps its own signal and deadline. */
   olderPage(beforePos: number, options?: WaitOptions & { range?: { fromTs?: string; toTs?: string } }): Promise<HistoryPage>
   /** The newest page of the archived segment [fromTs, toTs), as olderPage. */
   segmentPage(fromTs: string, toTs: string, options?: WaitOptions): Promise<HistoryPage>
@@ -48,7 +49,8 @@ export class SessionHistory implements SessionHistoryView {
   private readonly statuses: Channel<HistoryStatus>
   private readonly resets = new Channel<void>()
   private readonly invalid = new Channel<{ kind: 'older' | 'segment'; page: InvalidPage }>()
-  private readonly open = new Map<string, Promise<HistoryPage>>()
+  /** Open waits per request key: while any waits, the request is not sent again. */
+  private readonly open = new Map<string, number>()
 
   /** `fault`: where a listener's error goes (the session's listener-error channel). */
   constructor(
@@ -121,25 +123,26 @@ export class SessionHistory implements SessionHistoryView {
     return true
   }
 
-  /** One request and its answer; an identical open request shares it (the
-   *  protocol cannot tell their answers apart). */
+  /** One wait for a page. Identical requests share the network request (the
+   *  protocol cannot tell their answers apart): it is sent by the first wait
+   *  and not again while any identical wait is open; each wait keeps its own
+   *  signal and deadline and hears the same answer. */
   private request(key: string, matches: (answer: PageKey) => boolean, ask: () => boolean, options: WaitOptions): Promise<HistoryPage> {
-    const open = this.open.get(key)
-    if (open) return open
-    const page = wait<HistoryPage>('history page', this.life, options, HISTORY_REQUEST_MS, (resolve, fail) => {
+    return wait<HistoryPage>('history page', this.life, options, HISTORY_REQUEST_MS, (resolve, fail) => {
       const offPage = this.pages.on((answer) => matches(answer) && resolve(answer.page))
       const offInvalid = this.invalid.on((answer) => matches(answer) && fail(new SessionError('invalid', answer.page.reason)))
       const offReset = this.resets.on(() => fail(new SessionError('changed', 'The conversation changed before the page came')))
-      if (!ask()) fail(new SessionError('unsent', 'The history request could not be sent: no open session'))
+      const waiting = this.open.get(key) ?? 0
+      this.open.set(key, waiting + 1)
+      if (!waiting && !ask()) fail(new SessionError('unsent', 'The history request could not be sent: no open session'))
       return () => {
         offPage()
         offInvalid()
         offReset()
+        const left = (this.open.get(key) ?? 1) - 1
+        if (left > 0) this.open.set(key, left)
+        else this.open.delete(key)
       }
     })
-    this.open.set(key, page)
-    const forget = () => this.open.get(key) === page && this.open.delete(key)
-    page.then(forget, forget)
-    return page
   }
 }
