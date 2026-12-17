@@ -1,4 +1,4 @@
-import { previewBlock } from '../../shared/chat-preview'
+import { previewBlock } from '@kamin/bridge-contracts/chat-preview'
 import type { JsonlEntryData } from '../types/jsonl'
 
 // Local mirror pages and older hosts can still supply full results.

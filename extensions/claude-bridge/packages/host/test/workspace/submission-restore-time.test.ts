@@ -4,8 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { WorkspaceSubmissionState } from '../src/submission-state.js'
-import { WorkspacePresentation } from '../src/presentation.js'
+import { WorkspaceSubmissionState } from '../../submission-state.js'
+import { WorkspacePresentation } from '../../presentation.js'
 
 // A message the host filed keeps the time it was sent. After a restart its
 // receipt (now "uncertain") is drawn at that time among the chat's rows, not

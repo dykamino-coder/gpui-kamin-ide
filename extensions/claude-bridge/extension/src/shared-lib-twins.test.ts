@@ -14,19 +14,19 @@ const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/share
 /** What may appear only in its owner file. */
 const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean; under?: string }> = [
   { what: 'the delivery ledger', pattern: /\bnew WorkspacePresentation\(|\bclass WorkspacePresentation\b/,
-    owners: ['extension/src/main/native-submissions.ts', 'workspace/src/presentation.ts'] },
+    owners: ['extension/src/main/native-submissions.ts', 'packages/host/presentation.ts'] },
   { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
     owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/drafts.ts'] },
   { what: 'the question ledger', pattern: /\bnew QuestionLedger\(|\bclass QuestionLedger\b/,
-    owners: ['workspace/src/presentation.ts', 'packages/client/session/question-ledger.ts'] },
+    owners: ['packages/host/presentation.ts', 'packages/client/session/question-ledger.ts'] },
   { what: 'the draft store', pattern: /\bnew WorkspaceDrafts\(|\bclass WorkspaceDrafts\b/,
-    owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/draft-state.ts'] },
+    owners: ['extension/src/main/ipc/drafts.ts', 'packages/host/draft-state.ts'] },
   { what: 'refusal to draft', pattern: /\bnew WorkspaceRefusalRestores\(|\bclass WorkspaceRefusalRestores\b/,
-    owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/refusal-restores.ts'] },
+    owners: ['extension/src/main/ipc/drafts.ts', 'packages/host/refusal-restores.ts'] },
   { what: 'the submission window', pattern: /\bnew SubmissionWindow\(|\bclass SubmissionWindow\b/,
-    owners: ['workspace/src/presentation.ts', 'workspace/src/submission-window.ts'] },
+    owners: ['packages/host/presentation.ts', 'packages/host/submission-window.ts'] },
   { what: 'the per-view delivery queue', pattern: /\bnew ViewOutbox\(|\bclass ViewOutbox\b/,
-    owners: ['extension/src/bridge-host.ts', 'workspace/src/view-outbox.ts'] },
+    owners: ['extension/src/bridge-host.ts', 'packages/host/view-outbox.ts'] },
   { what: 'resync after a refused delivery', pattern: /\bnew ResyncTracker\b|\bclass ResyncTracker\b/,
     owners: ['extension/src/bridge-host.ts', 'extension/src/resync-tracker.ts'] },
   { what: 'invoke replies held for a hidden view', pattern: /\bnew DeferredReplies\b|\bclass DeferredReplies\b/,
@@ -46,14 +46,14 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
     pattern: /\b(function|const) (endSubmission|isFinal|obsoleteSubmission|reconcileReturn|withReturned|returnInto)\b|\bclass ReturnOnce\b/,
     owners: ['packages/submission-contract/submission-lifecycle.ts'] },
   { what: 'a once-ledger of returns beside the library one', pattern: /\bnew ReturnOnce\(/,
-    owners: ['workspace/src/refusal-restores.ts', 'webview/src/lib/draft-owner.ts'] },
+    owners: ['packages/host/refusal-restores.ts', 'webview/src/lib/draft-owner.ts'] },
   // Both clients classify inline images through the same draft contract.
   { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
     owners: ['packages/contracts/workspace-draft.ts'] },
   // A view that missed frames is caught up by one composer, whatever the host.
   { what: 'a catch-up composed beside the library one',
     pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,
-    owners: ['extension/src/catch-up.ts', 'extension/src/bridge-host.ts', 'workspace/src/view-outbox.ts'] },
+    owners: ['extension/src/catch-up.ts', 'extension/src/bridge-host.ts', 'packages/host/view-outbox.ts'] },
   // A reopened chat runs on its remembered model and effort, read one way.
   { what: 'a remembered model or effort read beside the session record',
     pattern: /\bbridge(Model|Effort)\b|\?\s*\{\s*(model|effort):\s*tab\.(model|effort)\s*\}/,
@@ -61,7 +61,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   // Disconnect resets every session's receipts in the library, on both hosts.
   { what: 'a delivery reset beside the library disconnect', pattern: /\.forgetSessions\(|forgetDeliverySessions(\?\.)?\(/,
     owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/sessions.ts', 'extension/src/main/native-submissions.ts',
-      'workspace/src/presentation.ts'] },
+      'packages/host/presentation.ts'] },
   // Every frame to a KaminIDE view goes through that view's ordered queue.
   // (The browser host's page transport posts on its own socket.)
   { what: 'a frame posted to a view beside its ordered queue', pattern: /\.postMessage\(/,
@@ -85,7 +85,7 @@ it('every library state module has one owner on both hosts', () => {
   const twins: string[] = []
   for (const file of files) {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
-    const host = file.startsWith('extension/src/') || file.startsWith('workspace/src/')
+    const host = file.startsWith('extension/src/') || file.startsWith('workspace/src/') || file.startsWith('packages/host/')
     for (const rule of OWNERS) {
       if (rule.hostsOnly && !host) continue
       if (rule.under && !file.startsWith(rule.under)) continue

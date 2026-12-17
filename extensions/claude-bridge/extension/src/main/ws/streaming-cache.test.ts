@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
 import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 import { LiveStreamCache } from '@kamin/bridge-client/host'
-import { SEND_WINDOW, ViewOutbox } from '../../../../workspace/src/view-outbox'
+import { SEND_WINDOW, ViewOutbox } from '@kamin/bridge-host/view-outbox'
 import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client/host'
 
 it('accumulates streaming text and thinking in the host while every renderer is muted', () => {

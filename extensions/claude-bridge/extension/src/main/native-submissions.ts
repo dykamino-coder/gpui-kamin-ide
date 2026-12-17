@@ -13,14 +13,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { DeliveryScope, HostFrame, ClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { boundClaims } from '@kamin/bridge-client/session/transcript-claims'
-import { WorkspacePresentation } from '../../../workspace/src/presentation'
+import { WorkspacePresentation } from '@kamin/bridge-host/presentation'
 import {
   WorkspaceSubmissionState,
   type SubmissionState,
   type SubmissionStorage,
-} from '../../../workspace/src/submission-state'
+} from '@kamin/bridge-host/submission-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
-import type { DraftRef } from '../../../workspace/src/submission-window'
+import type { DraftRef } from '@kamin/bridge-host/submission-window'
 
 /** Same scope as the drafts: the profile's server and token. */
 const NATIVE_ROOT = 'kaminide-native'
@@ -34,7 +34,7 @@ export interface NativeSubmissionsContext {
   publish: (channel: string, ...args: unknown[]) => void
   /** The tab's transcript rows the receipts are settled against. */
   entries: (tabId: string) => readonly QueueEntry[]
-  returned?: import('../../../workspace/src/draft-recovery').Returned
+  returned?: import('@kamin/bridge-host/draft-recovery').Returned
   chat: (tabId: string) => string
   /** The scope the state is filed under besides server and token. */
   root?: string

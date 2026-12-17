@@ -1,4 +1,4 @@
-import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from '../../browser-client/src/invoke-policy'
+import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from '@kamin/bridge-contracts/invoke-policy'
 
 // A slot belongs to one request in one document, from admission through reply
 // delivery. Hidden replies retain their slot; accepted work is never evicted.

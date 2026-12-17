@@ -1,5 +1,5 @@
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
-import { createWorkspaceRedactor, WORKSPACE_CREDENTIAL } from './workspace-credentials.js'
+import { createWorkspaceRedactor, WORKSPACE_CREDENTIAL } from '@kamin/bridge-host/workspace-credentials'
 import { BridgeHttp, type HttpRequest as ServerFetchInit } from '@kamin/bridge-client/http'
 import type { WorkspaceBackend } from './protocol.js'
 

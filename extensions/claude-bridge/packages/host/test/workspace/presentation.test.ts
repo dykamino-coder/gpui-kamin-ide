@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WorkspacePresentation } from '../src/presentation.js'
+import { WorkspacePresentation } from '../../presentation.js'
 
 for (const local of [true, false]) for (const snapshot of [true, false])
 test(`host retains refusal as a snapshot without restoring browser drafts (local=${local}, snapshot=${snapshot})`, () => {

@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { PERSIST_DELAY_MS, STORAGE_REFUSED_WARNING, WorkspacePresentation } from '../src/presentation.js'
-import { WorkspaceSubmissionState, type SubmissionStorage } from '../src/submission-state.js'
+import { PERSIST_DELAY_MS, STORAGE_REFUSED_WARNING, WorkspacePresentation } from '../../presentation.js'
+import { WorkspaceSubmissionState, type SubmissionStorage } from '../../submission-state.js'
 
 function fixture(t: any) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-submissions-'))

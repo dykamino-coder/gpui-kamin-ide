@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { receiptCases, receiptTime } from '@kamin/bridge-submissions/fixtures'
-import { WorkspacePresentation } from '../src/presentation.js'
+import { WorkspacePresentation } from '../../presentation.js'
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 for (const scenario of receiptCases) test(`shared contract: ${scenario.name}`, () => {

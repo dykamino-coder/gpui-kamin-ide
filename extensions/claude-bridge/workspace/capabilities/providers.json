@@ -61,7 +61,7 @@
     "contract": "Shared BridgeHost /rename ingress validates live tabs; native SessionsBridge keeps title metadata through its callback."
   },
   "drafts": {
-    "file": "workspace/src/draft-state.ts",
+    "file": "packages/host/draft-state.ts",
     "test": "workspace/test/session-restart.test.ts",
     "contract": "Scoped per-session text/attachment drafts with atomic persist-before-ack CAS, stale update rejection, empty tombstones, and explicit browser conflict resolution. Production two-page/restart coverage in composer-drafts.smoke.mjs uses synthetic upstream."
   }

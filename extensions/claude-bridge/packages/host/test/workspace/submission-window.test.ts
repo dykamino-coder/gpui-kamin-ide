@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { PendingReturns, ReturnMarker } from '../src/draft-recovery.js'
-import { SubmissionWindow } from '../src/submission-window.js'
-import { WorkspaceSubmissionState } from '../src/submission-state.js'
-import { WINDOW_FULL_WARNING, WorkspacePresentation } from '../src/presentation.js'
+import { PendingReturns, ReturnMarker } from '../../draft-recovery.js'
+import { SubmissionWindow } from '../../submission-window.js'
+import { WorkspaceSubmissionState } from '../../submission-state.js'
+import { WINDOW_FULL_WARNING, WorkspacePresentation } from '../../presentation.js'
 
 // The host's accept budget holds only messages still on their way. Finished
 // ones leave it (their identity stays a duplicate barrier), a full window

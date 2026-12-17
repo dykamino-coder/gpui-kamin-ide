@@ -9,7 +9,7 @@ import { syncUserData, syncProjectData } from './sync/sync-client'
 import { uniqueQuestionOwner } from '@kamin/bridge-client/session/question-ledger'
 import { rememberResume, matchesResume } from './resume-identity'
 import { hostGeneration } from './host-generation'
-import { sessionSettings } from '../../../webview/shared/session-settings'
+import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
 import type { AgentEngine, ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
 
 export interface Tab {

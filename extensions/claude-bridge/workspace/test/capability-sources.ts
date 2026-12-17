@@ -47,6 +47,7 @@ export function inventoryFiles(base: string, source: (file: string) => ts.Source
   function resolve(from: string, specifier: string) {
     const stem = specifier === '@kaminide/host-compat' ? path.join(base, 'extension/src/shim/host-compat')
       : specifier.startsWith('@kamin/bridge-client/') ? path.join(base, 'packages/client', specifier.slice('@kamin/bridge-client/'.length))
+      : specifier.startsWith('@kamin/bridge-host/') ? path.join(base, 'packages/host', specifier.slice('@kamin/bridge-host/'.length))
       : specifier.startsWith('.') ? path.resolve(path.dirname(from), specifier).replace(/\.(js|mjs)$/, '') : undefined
     return stem && [stem, `${stem}.ts`, `${stem}.tsx`, path.join(stem, 'index.ts')].find(file => fs.statSync(file, { throwIfNoEntry: false })?.isFile())
   }
@@ -76,7 +77,7 @@ export function inventoryFiles(base: string, source: (file: string) => ts.Source
       else if (/\.tsx?$/.test(file) && !/\.(test|spec)\./.test(file)) all.add(file)
     }
   }
-  for (const dir of ['extension/src', 'workspace/src', 'webview/src', 'browser-client/src']) {
+  for (const dir of ['extension/src', 'workspace/src', 'packages/host', 'webview/src', 'browser-client/src']) {
     includeSources(path.join(base, dir))
   }
   return { shared, all }

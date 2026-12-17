@@ -97,7 +97,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
   }
   for (const file of all) {
     const relative = path.relative(base, file).replaceAll('\\', '/')
-    const adapter = relative.startsWith('workspace/src/')
+    const adapter = relative.startsWith('workspace/src/') || relative.startsWith('packages/host/')
     const tool = relative.includes('/mcp/tools/')
     walk(source(file), node => {
       if (ts.isSwitchStatement(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'channel') {

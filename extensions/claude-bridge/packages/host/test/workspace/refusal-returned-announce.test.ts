@@ -7,8 +7,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { WorkspaceDrafts } from '../src/draft-state.js'
-import { WorkspaceRefusalRestores } from '../src/refusal-restores.js'
+import { WorkspaceDrafts } from '../../draft-state.js'
+import { WorkspaceRefusalRestores } from '../../refusal-restores.js'
 
 test('a refusal put back unasked is announced with the message; one the user took back is not', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-returned-'))

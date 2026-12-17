@@ -5,11 +5,20 @@
   "description": "The Bridge application host shared by KaminIDE and the browser workspace (Node only, never packed with the SDK). Each entry is listed; the other files are internal.",
   "type": "module",
   "exports": {
+    "./atomic-state": "./atomic-state.ts",
     "./bounded-file": "./bounded-file.ts",
+    "./draft-recovery": "./draft-recovery.ts",
+    "./draft-state": "./draft-state.ts",
     "./file-access": "./file-access.ts",
     "./hook-process": "./hook-process.ts",
     "./local-metadata": "./local-metadata.ts",
+    "./presentation": "./presentation.ts",
     "./process-tree": "./process-tree.ts",
-    "./sync-namespace": "./sync-namespace.ts"
+    "./refusal-restores": "./refusal-restores.ts",
+    "./submission-state": "./submission-state.ts",
+    "./submission-window": "./submission-window.ts",
+    "./sync-namespace": "./sync-namespace.ts",
+    "./view-outbox": "./view-outbox.ts",
+    "./workspace-credentials": "./workspace-credentials.ts"
   }
 }

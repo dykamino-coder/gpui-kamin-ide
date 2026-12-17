@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import { entryFrames, FRAME_BUDGET, MAX_WAITING, SEND_WINDOW, ViewOutbox } from '../src/view-outbox.js'
+import { entryFrames, FRAME_BUDGET, MAX_WAITING, SEND_WINDOW, ViewOutbox } from '../../view-outbox.js'
 
 const event = (channel: string, ...args: unknown[]): HostFrame => ({ kind: 'event', channel, args })
 const tick = () => new Promise(resolve => setImmediate(resolve))

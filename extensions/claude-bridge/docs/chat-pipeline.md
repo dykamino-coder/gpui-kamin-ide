@@ -97,7 +97,7 @@ spinner" class is one of these copies diverging from (1) (§10).
 - Attachments render only for `queued_command` with a prompt and
   `edited_text_file`. `queue-operation` rows rebuild the pending queue.
 - Pending user bubbles come from submission receipts (`signals/submissions.ts`,
-  host copy in `workspace/src/presentation.ts`) and normally disappear by the
+  host copy in `packages/host/presentation.ts`) and normally disappear by the
   stored UUID of the read receipt. The server takes that UUID from the transcript
   it tails (`CliSubmissions.transcript`): the first main-thread prompt row that
   stores a handed-off text, in hand-off order. The CLI mod registers no

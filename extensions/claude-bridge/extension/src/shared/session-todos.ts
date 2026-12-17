@@ -1,5 +1,5 @@
-import { parseTodos, serializeTodos } from '../../../webview/shared/todos'
-import { stripMcpPrefix } from '../../../webview/shared/mcp-tool-name'
+import { parseTodos, serializeTodos } from '@kamin/bridge-contracts/todo-view'
+import { stripMcpPrefix } from '@kamin/bridge-client/session/mcp-tool-name'
 import { cacheReorderIfNeeded, inCacheFileOrder } from '@kamin/bridge-client/host'
 
 interface Entry {

@@ -27,12 +27,12 @@ import { registerTabsIPC } from "./main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
-import type { SubmissionStorage } from "../../workspace/src/submission-state"
+import type { SubmissionStorage } from "@kamin/bridge-host/submission-state"
 import type { DeliveryScope, HostFrame } from "@kamin/bridge-contracts/workspace-protocol"
-import { ViewOutbox } from "../../workspace/src/view-outbox"
+import { ViewOutbox } from "@kamin/bridge-host/view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
-import { projectForChat } from "../../webview/shared/chat-preview"
+import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
 import { projectForTools } from "@kamin/bridge-client/session/tools-projection"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
@@ -61,7 +61,7 @@ import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary 
 import { InvokeDiagnostics } from './invoke-diagnostics'
 import { initBridgeState } from './main/bridge-state'
 import { eventForView, type QueueEntry } from '@kamin/bridge-submissions'
-import { postsFor } from '../../browser-client/src/message-parts'
+import { postsFor } from '@kamin/bridge-contracts/message-parts'
 
 /** KaminIDE gives up on a post its page did not acknowledge after 10 s; a
  *  refusal that took about that long is that deadline. */

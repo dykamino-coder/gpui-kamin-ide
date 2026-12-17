@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WorkspacePresentation } from '../src/presentation.js'
+import { WorkspacePresentation } from '../../presentation.js'
 
-import { DEFAULT_WINDOW_LIMITS, SubmissionWindow } from '../src/submission-window.js'
+import { DEFAULT_WINDOW_LIMITS, SubmissionWindow } from '../../submission-window.js'
 
 function fixture() {
   const stats = { reads: 0, saves: 0, ids: [] as string[] }

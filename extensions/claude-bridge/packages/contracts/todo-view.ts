@@ -1,6 +1,6 @@
-import type { TodoItem } from '../../server/src/shared/todos'
+import type { TodoItem } from './todos'
 
-export { parseTodos, type TodoItem, type TodoStatus } from '../../server/src/shared/todos'
+export { parseTodos, type TodoItem, type TodoStatus } from './todos'
 
 export function todoCounts(items: readonly TodoItem[]) {
   let completed = 0

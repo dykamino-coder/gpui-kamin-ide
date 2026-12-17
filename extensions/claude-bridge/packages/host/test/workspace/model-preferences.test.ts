@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WorkspacePresentation } from '../src/presentation.js'
+import { WorkspacePresentation } from '../../presentation.js'
 
 test('restores the registry even if the main agent could not be read', () => {
   const state = new WorkspacePresentation(() => {})

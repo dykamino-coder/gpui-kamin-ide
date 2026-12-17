@@ -14,7 +14,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: {
   },
 } }))
 import { askUserQuestion, cancelTabQuestions, disposeUiTools, enterPlanMode, exitPlanMode, setupUiTools } from './ui-tools'
-import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
+import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import type { McpResult } from '../tool-result'
 
 const sent: Array<[string, ...unknown[]]> = []

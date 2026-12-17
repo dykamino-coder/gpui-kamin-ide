@@ -3,7 +3,7 @@
 // sends it when a hidden webview is shown again or a panel reloads. The parts
 // differ by trigger, their order and their frames do not. Everything goes
 // through the host's per-view queue, so live frames wait behind it.
-import { entryFrames } from '../../workspace/src/view-outbox'
+import { entryFrames } from '@kamin/bridge-host/view-outbox'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import type { TabManager } from './main/tab-manager'
 

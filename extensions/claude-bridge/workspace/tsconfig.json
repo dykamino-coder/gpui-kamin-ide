@@ -18,6 +18,6 @@
       "@kamin/bridge-client/*": ["../packages/client/*.ts"]
     }
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts", "../packages/host/test/workspace/**/*.ts"],
   "exclude": ["src/runtime.ts", "src/cli.ts", "src/headless.ts"]
 }

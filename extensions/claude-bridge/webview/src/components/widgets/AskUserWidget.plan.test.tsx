@@ -6,7 +6,7 @@ const f = vi.hoisted(() => ({ respond: vi.fn() }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ respondAskUser: f.respond }) }))
 import { AskUserWidget } from './AskUserWidget'
 import { activeWidgets } from '../../signals/widgets'
-import { PLAN_APPROVED, PLAN_REJECTED } from '../../../shared/plan-approval'
+import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 
 // The plan card answers with the values the extension acts on: an approval
 // must restore the pre-plan policy, not just type a word to the engine.

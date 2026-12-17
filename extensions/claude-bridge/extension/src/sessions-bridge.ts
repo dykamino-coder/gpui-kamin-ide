@@ -1,7 +1,7 @@
 // Bind native sessions to Bridge conversations and mirror the active chat's title and settings.
 import { SessionIndicators } from './session-indicators'
 import { sessionMenu } from './session-menu'
-import type { SessionMenuResult } from '../../webview/shared/session-menu'
+import type { SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import * as kaminide from 'kaminide'
 import type { KaminSession } from 'kaminide'
 import type { BridgeHost } from './bridge-host'

@@ -4,11 +4,11 @@
 // revision, one file per chat) and the same client in the webview.
 import { createHash } from 'node:crypto'
 import { ipcMain } from '@kaminide/host-compat'
-import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
-import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
-import type { DraftReturn, Returned } from '../../../../workspace/src/draft-recovery'
+import { WorkspaceDrafts } from '@kamin/bridge-host/draft-state'
+import { WorkspaceRefusalRestores } from '@kamin/bridge-host/refusal-restores'
+import type { DraftReturn, Returned } from '@kamin/bridge-host/draft-recovery'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import type { DraftRef } from '../../../../workspace/src/submission-window'
+import type { DraftRef } from '@kamin/bridge-host/submission-window'
 import type { CheckedDraft, WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 export interface DraftsIpcContext {

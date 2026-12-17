@@ -15,7 +15,7 @@ import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
 import { SessionsBridge } from "./sessions-bridge"
-import type { SESSION_MENU } from '../../webview/shared/session-menu'
+import type { SESSION_MENU } from '@kamin/bridge-contracts/session-menu'
 import { ipcMain } from "@kaminide/host-compat"
 import { configureOwnedNotices, configureTransientNotice } from "./main/notifications/toast-window"
 import { sweepOutputDirectory } from "./main/mcp/tools/shell-output"

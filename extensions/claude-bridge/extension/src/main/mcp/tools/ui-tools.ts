@@ -6,7 +6,7 @@ import { ipcMain } from '@kaminide/host-compat'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
 import { randomUUID } from 'crypto'
-import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
+import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 
 // ─── Pending question bookkeeping ───────────────────────
 // A question is the tool call itself: the call stays open until its card is
