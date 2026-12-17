@@ -1,7 +1,7 @@
 /** Display text for failed tools; transport/session identifiers never form a heading. */
 interface FailedTool {
   toolName: string
-  input: Record<string, unknown>
+  input?: Record<string, unknown>
   status: string
   result?: unknown
 }
@@ -17,7 +17,7 @@ function firstLine(text: string): string {
 
 export function failedToolNotice(call: FailedTool): { title: string; message: string } {
   const command = ['command', 'script', 'code', 'file_path', 'query', 'url']
-    .map(key => call.input[key]).find(value => typeof value === 'string' && noticeText(value))
+    .map(key => call.input?.[key]).find(value => typeof value === 'string' && noticeText(value))
   const cleanCommand = typeof command === 'string' ? noticeText(command) : ''
   const title = [noticeText(call.toolName), firstLine(cleanCommand).slice(0, 160)].filter(Boolean).join(' — ')
   const result = call.result
@@ -32,6 +32,8 @@ export function failedToolNotice(call: FailedTool): { title: string; message: st
   const summary = [exit, error].filter(Boolean).join(': ')
     || (call.status === 'denied' ? 'Tool execution denied' : 'Tool execution failed')
   // The shell clamps the preview; Details opens this complete diagnostic in Logs.
-  const details = [cleanCommand && `Command:\n${cleanCommand}`, full].filter(Boolean).join('\n\n')
-  return { title: title || 'Tool', message: details ? `${summary}\n\n${details}` : summary }
+  const stderr = noticeText(object?.stderr ?? '')
+  const details = [cleanCommand && `Command:\n${cleanCommand}`, full,
+    stderr && !full.includes(stderr) ? stderr : ''].filter(Boolean).join('\n\n')
+  return { title: title || 'Tool', message: details && details !== summary ? `${summary}\n\n${details}` : summary }
 }

@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { failedToolNotice, noticeText } from '@kamin/bridge-submissions'
 
 describe('failed tool display text', () => {
+  it('accepts old activity events without input and does not duplicate a one-line reason', () => {
+    expect(failedToolNotice({ toolName: 'Write', status: 'failed', result: 'Disk is read-only' }))
+      .toEqual({ title: 'Write', message: 'Disk is read-only' })
+  })
+
+  it('retains complete stderr when the host has no textual content', () => {
+    const notice = failedToolNotice({ toolName: 'Run', status: 'failed',
+      result: { exitCode: 1, stderr: 'First error\nSecond error' } })
+    expect(notice.message).toBe('Exit code 1: First error\n\nFirst error\nSecond error')
+  })
+
   it('shows the command and first stderr line without paste wrappers or session identifiers', () => {
     const notice = failedToolNotice({
       toolName: 'PowerShell', status: 'failed',
