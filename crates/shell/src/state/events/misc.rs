@@ -66,7 +66,7 @@ impl RootView {
             }
             ShellEvent::TitlebarDevtools => {
                 // Инструменты разработчика для страницы чата.
-                crate::web::open_devtools(crate::ui::chat_webview::CHAT_VIEW_ID);
+                crate::web::open_devtools(crate::host::webview_documents::CHAT_VIEW_ID);
                 if !self.cz.customize_open {
                     let _ = self.tx.try_send(ShellEvent::Cz(CzEvent::ToggleCustomize));
                     let _ = self

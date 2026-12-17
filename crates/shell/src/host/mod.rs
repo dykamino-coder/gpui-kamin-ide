@@ -32,6 +32,7 @@ mod status_refresh;
 pub(crate) mod view_resolution;
 pub(crate) mod webview_acks;
 pub(crate) mod webview_delivery;
+pub(crate) mod webview_documents;
 pub(crate) mod webview_editor;
 pub(crate) mod webview_html;
 pub(crate) mod webview_inbound;

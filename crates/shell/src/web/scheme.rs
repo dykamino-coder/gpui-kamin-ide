@@ -51,7 +51,7 @@ fn document_html(view_id: &str, resource_type: ResourceType) -> Option<String> {
     if resource_type == ResourceType::from(cef::sys::cef_resource_type_t::RT_MAIN_FRAME) {
         crate::host::webview_state::begin_document(view_id);
     }
-    crate::ui::chat_webview::stored_html(view_id)
+    crate::host::webview_documents::stored_html(view_id)
 }
 
 fn html_reply(

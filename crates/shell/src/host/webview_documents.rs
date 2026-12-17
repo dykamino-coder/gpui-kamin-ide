@@ -1,9 +1,4 @@
-//! Страницы вкладов (чат/plan/todos/agents/console): стор HTML и мост.
-//! (чат/plan/todos/agents/console). Мост:
-//!   вебвью → расширение: window.ipc.postMessage → ipc-handler →
-//!     WS kamin:webview:inbound(viewId, msg)  (viewId кодируем в ipc-body)
-//!   расширение → вебвью: kamin:webview:post {batch} →
-//!     evaluate_script(window.__kaminDeliver([...]))
+//! HTML-документы вебвью: ревизии, хранение и доставка хосту.
 
 use crate::events::TermEvent;
 use std::collections::{HashMap, HashSet};
@@ -18,9 +13,7 @@ pub const CHAT_VIEW_ID: &str = "claudeBridgeChat";
 /// (file:// и вставка строкой не годятся: предел в 2МБ и разбор адреса
 /// на source-URI без authority; kamin → http://kamin.localhost — валидный.)
 /// Вместе с HTML храним НОМЕР ВЕРСИИ: по нему отрисовка узнаёт «страница
-/// сменилась», не копируя саму страницу. Раньше сравнивали содержимое, и
-/// каждый кадр клонировались все страницы моста — мегабайты копий на кадр
-/// (замер: кадр интерфейса 43 мс).
+/// сменилась», не копируя саму страницу.
 /// Страница вью: HTML, ревизия и адрес документа (`webview_page::bootstrap`),
 /// с которым эта ревизия отдаётся. Адрес входит в саму страницу: без него
 /// документ отклоняет каждую доставку хоста.

@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 use tungstenite::Message;
 
 use crate::events::TermEvent;
+use crate::host::webview_documents::{CHAT_VIEW_ID, html_rev, stage_html};
 use crate::host_link::ShellEvent;
-use crate::ui::chat_webview::{CHAT_VIEW_ID, html_rev, stage_html};
 
 const CHAT_HTML: &str = "<p>INC-2026-0115 chat</p>";
 const WAIT: Duration = Duration::from_secs(10);

@@ -1,7 +1,7 @@
 //! Ревизия HTML принадлежит id, даже когда панель скрыта или ещё не выбрана.
 
+use crate::host::webview_documents::{html_rev, stage_html, stored_html};
 use crate::state::model::RootView;
-use crate::ui::chat_webview::{html_rev, stage_html, stored_html};
 use gpui::{AppContext as _, Context, Entity, IntoElement, Render, TestAppContext};
 
 struct Fixture(Entity<RootView>);
