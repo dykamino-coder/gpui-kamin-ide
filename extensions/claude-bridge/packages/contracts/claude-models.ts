@@ -1,0 +1,28 @@
+/** Default model for a Claude chat without a selected model. */
+export const DEFAULT_MODEL_ID = 'claude-opus-5-5'
+
+/** Claude selector fallback until the connected driver reports its catalog. */
+export const CLAUDE_MODELS = Object.freeze(([
+  ['claude-opus-5-5', 'Opus 5.5', 'fa-gem', 'Default for new sessions, 1M-token context'],
+  ['claude-sonnet-5-5', 'Sonnet 5.5', 'fa-feather', 'Latest Sonnet, 1M-token context'],
+  ['claude-haiku-5-5', 'Haiku 5.5', 'fa-bolt', 'Fastest, 1M-token context'],
+  ['claude-fable-5-2', 'Fable 5.2', 'fa-book-open', 'Complex, long-running work, 1M-token context; access depends on account'],
+] as const).map(([id, displayName, icon, description]) => ({
+  id,
+  model: id,
+  displayName,
+  description,
+  icon,
+  isDefault: id === DEFAULT_MODEL_ID,
+  defaultReasoningEffort: 'high',
+  reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  capacity: {
+    windowTokens: 1_000_000,
+    reserveTokens: 20_000,
+    requestInputLimitTokens: null,
+    compact: 'command',
+    automaticCompaction: 'unproven',
+    source: 'catalog',
+  } as const,
+})))
+

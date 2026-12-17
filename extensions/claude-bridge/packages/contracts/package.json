@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./agent-preferences": "./agent-preferences.ts",
+    "./anthropic-pricing": "./anthropic-pricing.ts",
     "./antigravity-chat-commands": "./antigravity-chat-commands.ts",
     "./attachment-formats": "./attachment-formats.ts",
     "./bridge-log": "./bridge-log.ts",
@@ -13,6 +14,7 @@
     "./browser-file-limits": "./browser-file-limits.ts",
     "./circular-buffer": "./circular-buffer.ts",
     "./claude-chat-commands": "./claude-chat-commands.ts",
+    "./claude-models": "./claude-models.ts",
     "./client-tools": "./client-tools.ts",
     "./codex-chat-commands": "./codex-chat-commands.ts",
     "./collaboration": "./collaboration.ts",
