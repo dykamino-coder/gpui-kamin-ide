@@ -37,9 +37,9 @@ vi.mock('./sync/sync-client', () => ({
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
 import { confirmConversation } from './resume-identity'
-import { requestedTabId } from './tab-id'
-import { configureOwnedNotices } from './notifications/owned-notices'
-import type { ConnectionConfig } from '../shared/types'
+import { requestedTabId } from '@kamin/bridge-host/main/tab-id'
+import { configureOwnedNotices } from '@kamin/bridge-host/main/notifications/owned-notices'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 const config = { serverUrl: 'ws://synthetic', token: 'synthetic-token', cwd: '/synthetic-project' } as ConnectionConfig
 function manager() {

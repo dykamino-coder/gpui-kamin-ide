@@ -1,5 +1,5 @@
 import type { Tab } from './tab-manager'
-import type { ConnectionConfig } from '../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 // A resume can open an older transcript in a compact/engine-switch chain.
 // Keep the requested ID only while this tab owns the server-confirmed tip.

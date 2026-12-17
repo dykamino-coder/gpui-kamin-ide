@@ -19,7 +19,7 @@ vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
 vi.mock('./main/mcp/tools/ui-tools', () => ({}))
 vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
 vi.mock('./main/mcp/executor', () => ({}))
 vi.mock('./main/hooks/emit-bridge-event', () => ({}))
@@ -30,8 +30,8 @@ vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
 import { catchUp, resyncParts } from './catch-up'
-import { FIRST_PAUSE_MS, MAX_FAILURES } from './view-resyncs'
-import { ResyncTracker } from './resync-tracker'
+import { FIRST_PAUSE_MS, MAX_FAILURES } from '@kamin/bridge-host/view-resyncs'
+import { ResyncTracker } from '@kamin/bridge-host/resync-tracker'
 
 // Live 10.12: after a turn of 11 parallel 92 KB reads the chat page missed some
 // frames. Each refused frame of the catch-up started the next catch-up as soon

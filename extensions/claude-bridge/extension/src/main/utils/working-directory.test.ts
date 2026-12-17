@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { resolveToolPath, resolveWorkingDirectory } from './working-directory'
+import { resolveToolPath, resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
 import { editFile, globSearch, grepSearch, readFile, writeFile } from '../mcp/tools/file-system'
-import { resolveWorkingDirectory as tabWorkingDirectory } from './working-directory'
+import { resolveWorkingDirectory as tabWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
 
 let project: string
 

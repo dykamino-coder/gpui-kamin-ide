@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => any>())
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => handlers.set(name, handler) } }))
 
-import { initBridgeState } from './bridge-state'
+import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
 import { loadTabsState, saveTabsState, type PersistedTab } from './tabs-state-store'
 import { registerTabsIPC } from './ipc/tabs'
 

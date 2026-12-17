@@ -23,7 +23,7 @@ vi.mock('vscode', () => ({
     })),
   },
 }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 vi.mock('../../incident-diagnostics', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../incident-diagnostics')>()
@@ -42,7 +42,7 @@ import '@kamin/bridge-client/node'
 import { TranscriptMirror } from '@kamin/bridge-client/host/transcript-mirror'
 import { configureOwnedNotices } from '../notifications/toast-window'
 import { formatIncidentLine, normalizeConversationIdentity } from '../../incident-diagnostics'
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()

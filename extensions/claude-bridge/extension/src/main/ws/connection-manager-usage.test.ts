@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './kaminide-tab'
 

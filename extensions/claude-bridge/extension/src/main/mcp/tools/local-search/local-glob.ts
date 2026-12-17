@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Overrides } from './rg-ignore'
-import { defaultBudget, walk, type WalkBudget } from './walk'
+import { defaultBudget, walk, type WalkBudget } from '@kamin/bridge-host/main/mcp/tools/local-search/walk'
 
 export interface LocalGlobQuery {
   base: string

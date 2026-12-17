@@ -6,8 +6,8 @@
 // per-line into the UI log pane so non-devs can diagnose boot failures.
 
 import { spawn } from 'child_process'
-import { type McpResult, errorResult, externalToolResult } from '../tool-result'
-import { collectMcpList } from '../pagination'
+import { type McpResult, errorResult, externalToolResult } from '@kamin/bridge-host/main/mcp/tool-result'
+import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
 import { stdioLaunch } from './stdio-launch'

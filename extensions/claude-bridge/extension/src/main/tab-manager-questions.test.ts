@@ -27,7 +27,7 @@ vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
 vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
-import type { ConnectionConfig } from '../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 function fixture() {
   const send = vi.fn()

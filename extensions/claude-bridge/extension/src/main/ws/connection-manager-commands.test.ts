@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 const fixture = vi.hoisted(() => ({
   local: vi.fn(),
   report: vi.fn(() => []),
@@ -11,7 +11,7 @@ const fixture = vi.hoisted(() => ({
 }))
 vi.mock('../sync/sync-client', () => ({ refreshComponents: fixture.refresh }))
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/tools/shell', () => ({
   disposeBackgroundShells: vi.fn(),
   onLocalShellChange: () => () => {},

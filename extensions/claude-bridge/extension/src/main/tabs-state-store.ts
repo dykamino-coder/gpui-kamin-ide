@@ -1,6 +1,6 @@
 import crypto from 'crypto'
-import { bridgeStatePath } from './bridge-state'
-import { keepUnreadable, readJsonFile, UnreadableStateError, writeFileDurably } from './durable-file'
+import { bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
+import { keepUnreadable, readJsonFile, UnreadableStateError, writeFileDurably } from '@kamin/bridge-host/main/durable-file'
 
 export interface PersistedTab {
   id: string

@@ -6,7 +6,7 @@ import { disposeWarmShells, takeWarmShell } from './warm-shell'
 const spawn = vi.hoisted(() => vi.fn())
 const runner = vi.hoisted(() => vi.fn<() => string | null>(() => null))
 vi.mock('node:child_process', () => ({ spawn }))
-vi.mock('./windows-job-runner', () => ({ windowsJobRunner: runner }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/windows-job-runner', () => ({ windowsJobRunner: runner }))
 
 afterEach(() => {
   disposeWarmShells()

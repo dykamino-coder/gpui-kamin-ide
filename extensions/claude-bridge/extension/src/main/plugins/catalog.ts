@@ -1,6 +1,6 @@
 import path from 'path'
 import { readKnownMarketplaces, type KnownMarketplaces } from '../marketplace/known-store'
-import { readJsonObject } from '../json-settings'
+import { readJsonObject } from '@kamin/bridge-host/main/json-settings'
 
 type Entry = Record<string, any>
 interface Index {

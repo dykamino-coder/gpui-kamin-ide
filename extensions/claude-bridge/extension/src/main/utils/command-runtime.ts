@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { whereOnPath } from './where-on-path'
-export { whereOnPath } from './where-on-path'
+import { whereOnPath } from '@kamin/bridge-host/main/utils/where-on-path'
+export { whereOnPath } from '@kamin/bridge-host/main/utils/where-on-path'
 
 export interface RuntimeLookupOptions {
   platform?: NodeJS.Platform

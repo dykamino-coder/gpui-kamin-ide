@@ -1,23 +1,23 @@
 // Grep uses a bounded local walk, ripgrep, or the in-process fallback when rg is missing.
 import { GREP_RANGES, rangeError } from '@kamin/bridge-contracts/file-tool-contract'
 import fs from 'node:fs'
-import { pathError } from './file-input'
-import { brokenSearchLinks } from './grep-links'
+import { pathError } from '@kamin/bridge-host/main/mcp/tools/file-input'
+import { brokenSearchLinks } from '@kamin/bridge-host/main/mcp/tools/grep-links'
 import fsp from 'node:fs/promises'
-import { searchPathDisplay } from './search-paths'
+import { searchPathDisplay } from '@kamin/bridge-host/main/mcp/tools/search-paths'
 import { runRipgrep } from './grep-ripgrep'
 import { grepPage } from './grep-records'
-import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
+import { resolveToolPath, resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
 import type { ToolCallContext } from '../executor'
 import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_GREP_COLUMNS, VCS_DIRECTORIES } from './fs-shared'
 import { ripgrepPath } from './ripgrep-path'
-import { needsLinearRegex } from './local-search/rg-regex'
+import { needsLinearRegex } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-regex'
 import { localGrep, type LocalGrepOutput } from './local-search/local-grep'
-import { checkSearchRoot, SearchFifo } from './local-search/search-fifo'
-import { excludedSubtrees, requestsDependencies, splitGlobs } from './grep-globs'
+import { checkSearchRoot, SearchFifo } from '@kamin/bridge-host/main/mcp/tools/local-search/search-fifo'
+import { excludedSubtrees, requestsDependencies, splitGlobs } from '@kamin/bridge-host/main/mcp/tools/grep-globs'
 import { userReadDenyFilter } from '../user-deny-rules'
 
-export { splitGlobs } from './grep-globs'
+export { splitGlobs } from '@kamin/bridge-host/main/mcp/tools/grep-globs'
 
 export interface GrepOptions {
   pattern: string

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { isBase64 } from './base64'
+import { isBase64 } from '@kamin/bridge-host/base64'
 import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderRequest } from '@kamin/bridge-contracts/folder-transfer'
 
 function segment(name: string): string {

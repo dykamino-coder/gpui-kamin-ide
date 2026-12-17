@@ -6,7 +6,7 @@ import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { clearFileCache, invalidateFileCache } from '../../utils/file-read-cache'
 import { readFile } from './file-system'
 import { MAX_READ_BYTES } from './fs-shared'
-import { encodeText } from './text-codec'
+import { encodeText } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-page-'))
 afterEach(() => { vi.restoreAllMocks(); clearFileCache() })

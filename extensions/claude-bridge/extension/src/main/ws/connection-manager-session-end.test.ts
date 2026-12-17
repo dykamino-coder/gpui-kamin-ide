@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 vi.mock('../plugin-monitors', () => ({ handleMonitorTriggerCommand: vi.fn(async () => false) }))
 const executeHook = vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, outcome: 'success', durationMs: 3 }))

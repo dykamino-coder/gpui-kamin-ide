@@ -12,10 +12,10 @@ import { listWorkspaceSkills } from './tools/workspace-skills'
 import { toolSearch } from './tools/search-tools'
 import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './tools/lsp'
 
-import type { McpResult } from './tool-result'
-export type { McpResult } from './tool-result'
-import type { ToolCallContext } from './tool-context'
-export type { ToolCallContext as ToolContext } from './tool-context'
+import type { McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
+export type { McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
+import type { ToolCallContext } from '@kamin/bridge-host/main/mcp/tool-context'
+export type { ToolCallContext as ToolContext } from '@kamin/bridge-host/main/mcp/tool-context'
 export type ToolHandler = (input: Record<string, unknown>, context?: ToolCallContext) => Promise<McpResult>
 
 // Keep the map extensible for synthetic handlers while checking built-in

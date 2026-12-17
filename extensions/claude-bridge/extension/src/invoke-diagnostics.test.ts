@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { InvokeDiagnostics, type SafeInvokeBoundary } from './invoke-diagnostics'
+import { InvokeDiagnostics, type SafeInvokeBoundary } from '@kamin/bridge-host/invoke-diagnostics'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname, basename } from 'node:path'

@@ -10,8 +10,8 @@
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import type { ExternalMcpServerConfig } from '../../shared/types'
-import { bridgeStatePath } from '../bridge-state'
+import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
+import { bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
 
 /** Tiny JSON-file store replacing electron-store (KaminIDE VSIX). This is the
  *  LEGACY persistence layer — current code clears it on every save and uses

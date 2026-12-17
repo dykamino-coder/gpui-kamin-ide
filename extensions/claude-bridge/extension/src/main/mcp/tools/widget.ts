@@ -4,7 +4,7 @@
 // CLI's tools/call gets a result and the turn continues.
 
 import type { McpResult } from '../tool-registry'
-import { errorResult, textResult } from '../tool-result'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 
 export async function showWidget(input: Record<string, unknown>): Promise<McpResult> {
   const html = typeof input.html === 'string' ? input.html : ''

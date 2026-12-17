@@ -52,7 +52,7 @@ it('cannot create an implicit process-wide list when no session owns the call', 
 it.each(['write', 'switch'])('recovers confirmed replacements until a live %s', async action => {
   const { ConnectionManager } = await import('../../ws/kaminide-tab')
   const manager = new ConnectionManager(
-    { serverUrl: 'ws://synthetic', token: 'synthetic' } as import('../../../shared/types').ConnectionConfig,
+    { serverUrl: 'ws://synthetic', token: 'synthetic' } as import('@kamin/bridge-host/shared/types').ConnectionConfig,
     { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as import('@kaminide/host-compat').BrowserWindow, 'tab', 'saved',
   )
   const internal = manager as any
@@ -94,7 +94,7 @@ it.each(['write', 'switch'])('recovers confirmed replacements until a live %s', 
 it('retains todos across transport loss and drops them when the owning session ends or changes', async () => {
   const { ConnectionManager } = await import('../../ws/kaminide-tab')
   const manager = new ConnectionManager(
-    { serverUrl: 'ws://synthetic', token: 'synthetic' } as import('../../../shared/types').ConnectionConfig,
+    { serverUrl: 'ws://synthetic', token: 'synthetic' } as import('@kamin/bridge-host/shared/types').ConnectionConfig,
     { webContents: { send: vi.fn() } } as unknown as import('@kaminide/host-compat').BrowserWindow, 'one-tab',
   )
   const internal = manager as any

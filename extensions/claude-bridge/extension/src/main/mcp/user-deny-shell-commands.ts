@@ -15,7 +15,7 @@ import {
   splitRedirections,
   type ShellDialect,
   type ShellWord,
-} from './user-deny-shell'
+} from '@kamin/bridge-host/main/mcp/user-deny-shell'
 
 const MAX_DEPTH = 8
 const BASH_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'coproc', 'function'])

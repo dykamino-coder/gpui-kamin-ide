@@ -10,7 +10,7 @@
 // command's own stream, so commands that read stdin do not consume the script.
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { ensurePrivateDirectory, shellStorage } from './shell-storage'
+import { ensurePrivateDirectory, shellStorage } from '@kamin/bridge-host/main/utils/shell-storage'
 import path from 'node:path'
 import { powerShellSingleQuote, shellSingleQuote, toPosixShellPath } from './command-runtime'
 

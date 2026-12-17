@@ -72,7 +72,7 @@ vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectDa
 import { TabManager } from './main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
 import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
-import { NativeSubmissions } from './main/native-submissions'
+import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
 import { acceptSent, bindSentDrafts } from './main/sent-draft'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }

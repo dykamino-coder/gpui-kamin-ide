@@ -4,7 +4,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import type { SyncPluginFile } from '../../shared/sync-types'
+import type { SyncPluginFile } from '@kamin/bridge-host/shared/sync-types'
 
 const MAX_FILE_BYTES = 512 * 1024
 const MAX_TREE_BYTES = 4 * 1024 * 1024

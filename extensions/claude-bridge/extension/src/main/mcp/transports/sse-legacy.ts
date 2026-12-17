@@ -8,8 +8,8 @@
 // only accepts GET.
 
 import type { TransportContext } from './context'
-import { collectMcpList } from '../pagination'
-import { sseEvents } from './sse-events'
+import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
+import { sseEvents } from '@kamin/bridge-host/main/mcp/transports/sse-events'
 import { awaitMcpReply, endMcpStream, mcpRequestDeadline, withProgressToken } from './request-deadline'
 
 export async function connectSseLegacy(ctx: TransportContext, id: string): Promise<void> {

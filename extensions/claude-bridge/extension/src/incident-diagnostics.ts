@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import type { IdentityAction, IdentityReason } from '@kamin/bridge-client/host'
 import { RollingLogWriter } from "../../../../src/kamin-host/rolling-log.js"
-import type { SafeInvokeBoundary } from './invoke-diagnostics'
+import type { SafeInvokeBoundary } from '@kamin/bridge-host/invoke-diagnostics'
 import { conversationRef } from '@kamin/bridge-client/node'
 import { knownFailure, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
 const MAX_TRACKED_TABS = 256

@@ -8,7 +8,7 @@ import { readPluginManifest } from '../../plugin-helpers'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<any>>())
 const git = vi.hoisted(() => vi.fn())
-vi.mock('../../lib/git-async', () => ({ runGit: git }))
+vi.mock('@kamin/bridge-host/main/lib/git-async', () => ({ runGit: git }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: {

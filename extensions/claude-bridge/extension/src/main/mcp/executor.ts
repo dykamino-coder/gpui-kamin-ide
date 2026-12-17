@@ -2,11 +2,11 @@
 
 import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import { toolRegistry, type McpResult } from './tool-registry'
-import type { ToolCallContext } from './tool-context'
-export type { ToolCallContext } from './tool-context'
+import type { ToolCallContext } from '@kamin/bridge-host/main/mcp/tool-context'
+export type { ToolCallContext } from '@kamin/bridge-host/main/mcp/tool-context'
 import type { McpServerManager } from './manager'
-import { errorResult } from './tool-result'
-import { trackToolCall } from './elicitation-callers'
+import { errorResult } from '@kamin/bridge-host/main/mcp/tool-result'
+import { trackToolCall } from '@kamin/bridge-host/main/mcp/elicitation-callers'
 
 // External MCP server manager (set by main process after creation)
 let externalManager: Pick<McpServerManager, 'hasExternalTool' | 'callTool' | 'readCatalogResource' | 'getCatalogPrompt'> | null = null

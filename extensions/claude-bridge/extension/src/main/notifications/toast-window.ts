@@ -7,10 +7,10 @@
 // click back through the registered handler). The same `spawnToast` surface is
 // preserved so the copied callers (config IPC, PushNotification tool, session
 // callbacks) work unchanged.
-import { invokeHumanWait } from '../../human-interaction'
+import { invokeHumanWait } from '@kamin/bridge-host/human-interaction'
 import { humanWindow } from '../../human-window'
-import { activateSessionForTab } from "../../session-activation"
-import { closeOwnedNotices, getOwnedNoticeHost, tabConditionOwner } from "./owned-notices"
+import { activateSessionForTab } from "@kamin/bridge-host/session-activation"
+import { closeOwnedNotices, getOwnedNoticeHost, tabConditionOwner } from "@kamin/bridge-host/main/notifications/owned-notices"
 
 export type ToastKind = "question" | "finished"
 
@@ -80,8 +80,8 @@ export function showTimedNotice(severity: NoticeSeverity, text: string, duration
 
 // ─── Owned notices (see owned-notices.ts) ───────────────────────────────────
 
-export { closeOwnedNotices, configureOwnedNotices, tabConditionOwner, tabNoticeOwner } from "./owned-notices"
-export type { OwnedNoticeHost } from "./owned-notices"
+export { closeOwnedNotices, configureOwnedNotices, tabConditionOwner, tabNoticeOwner } from "@kamin/bridge-host/main/notifications/owned-notices"
+export type { OwnedNoticeHost } from "@kamin/bridge-host/main/notifications/owned-notices"
 
 /** A notice owned by `owner`. With buttons and no countdown it waits for the
  *  user — or for its owner to close it (settles `undefined`). Without an owned

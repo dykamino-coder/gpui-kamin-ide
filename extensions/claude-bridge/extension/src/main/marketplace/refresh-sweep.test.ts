@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const gitCalls: string[][] = []
 let gitBehaviour: (args: string[], cwd: string) => { stdout: string } = () => ({ stdout: 'Already up to date.' })
 
-vi.mock('../lib/git-async', () => ({
+vi.mock('@kamin/bridge-host/main/lib/git-async', () => ({
   runGit: (args: string[], opts: { cwd: string }) => {
     gitCalls.push(args)
     return Promise.resolve(gitBehaviour(args, opts.cwd)).then(r => ({ stderr: '', code: 0, ...r }))

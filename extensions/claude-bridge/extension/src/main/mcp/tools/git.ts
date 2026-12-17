@@ -4,7 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import crypto from 'node:crypto'
 import type { ToolCallContext } from '../executor'
-import { errorResult, textResult } from '../tool-result'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 export type McpResult = ReturnType<typeof textResult>
 
 const git = promisify(execFile)

@@ -12,19 +12,19 @@ import path from "path"
 import { folderReceiver } from './folder-receiver'
 import { randomUUID } from 'node:crypto'
 import { clipboardImageName } from '@kamin/bridge-contracts/attachment-formats'
-import { imageMime, imageExtensions, imageRoot, readCommittedUpload, uploadImage } from './upload-image'
+import { imageMime, imageExtensions, imageRoot, readCommittedUpload, uploadImage } from '@kamin/bridge-host/upload-image'
 import { saveAttachment, saveAttachmentBytes, savePickedFile } from './attachments'
 import { transcribeAudio } from './transcription'
 import type { IpcMainInvokeEvent } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
-import { workspaceLocation } from "./workspace-location"
+import { workspaceLocation } from "@kamin/bridge-host/workspace-location"
 import type { TabManager } from "./main/tab-manager"
 import type { ConfigStore } from "./main/config/store"
 import { enrichTreeWithTabs } from "./main/tree-enrichment"
 import type { HttpRequest as ServerFetchInit } from '@kamin/bridge-client/host'
 import { BridgeHttp } from '@kamin/bridge-client/host'
 import { spawnToast, closeToastsMatching, showTimedNotice } from "./main/notifications/toast-window"
-import { getDisplayedTab } from "./displayed-tab"
+import { getDisplayedTab } from "@kamin/bridge-host/displayed-tab"
 
 export function registerCoreIpc(context: vscode.ExtensionContext, configStore: Pick<ConfigStore, "get">, tabs: TabManager): void {
   ipcMain.handle("get-version", () => String(context.extension.packageJSON.version ?? ""))

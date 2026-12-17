@@ -1,4 +1,4 @@
-import { displaySource } from './url-auth'
+import { displaySource } from '@kamin/bridge-host/main/marketplace/url-auth'
 import { readKnownMarketplaces } from './known-store'
 
 export interface MarketplaceListItem {

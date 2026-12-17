@@ -1,5 +1,5 @@
 import * as vscode from 'vscode'
-import { invokeHumanWait } from './human-interaction'
+import { invokeHumanWait } from '@kamin/bridge-host/human-interaction'
 
 // Dialog call sites use this facade, so their IPC channel is irrelevant.
 // Browser dialogs report the actual human response before subsequent I/O.

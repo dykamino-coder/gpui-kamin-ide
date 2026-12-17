@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ExternalMcpServerConfig } from '../../shared/types'
+import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
 import type { TransportContext } from './transports/context'
 import { executeTool, setExternalMcpManager } from './executor'
 import { McpServerManager } from './manager'

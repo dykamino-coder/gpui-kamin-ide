@@ -1,7 +1,7 @@
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
-import { readCatalogText } from './catalog-read'
+import { readCatalogText } from '@kamin/bridge-host/main/ipc/catalog-read'
 import fs from 'fs'
 import os from 'os'
 import {

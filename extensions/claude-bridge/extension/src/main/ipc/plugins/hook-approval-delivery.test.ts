@@ -12,7 +12,7 @@ vi.mock('../../plugin-helpers', async importOriginal => ({
 }))
 
 import { BrowserWindow, registerShimWindow, unregisterShimWindow } from '@kaminide/host-compat'
-import { initBridgeState } from '../../bridge-state'
+import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
 import { getPendingHookApproval, requestHookApproval } from './handlers-install'
 
 let root: string

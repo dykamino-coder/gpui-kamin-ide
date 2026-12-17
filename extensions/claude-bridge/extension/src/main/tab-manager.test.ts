@@ -18,7 +18,7 @@ vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: v
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
 import { resetSyncTimers, syncUserData, syncProjectData, type SyncResult } from './sync/sync-client'
-import type { ConnectionConfig } from '../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 const config = { cwd: '/synthetic-project' } as ConnectionConfig
 afterEach(() => {

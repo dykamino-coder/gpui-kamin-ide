@@ -17,7 +17,7 @@ import {
   splitRedirections,
   type ShellDialect,
   type ShellWord,
-} from './user-deny-shell'
+} from '@kamin/bridge-host/main/mcp/user-deny-shell'
 import { canonicalPowerShellCommand, programName, simpleCommand } from './user-deny-shell-commands'
 
 export type FileAccessKind = 'read' | 'edit'

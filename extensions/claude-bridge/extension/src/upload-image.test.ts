@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import { saveAttachmentBytes } from './attachments'
-import { imageRoot, uploadImage } from './upload-image'
+import { imageRoot, uploadImage } from '@kamin/bridge-host/upload-image'
 
 const roots: string[] = []
 afterEach(async () => {

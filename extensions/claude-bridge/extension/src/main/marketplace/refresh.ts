@@ -1,11 +1,11 @@
 import fs from 'fs'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { assertValidName, assertAbsolutePath } from '../validators'
-import { redactUrlsInText } from './url-auth'
+import { assertValidName, assertAbsolutePath } from '@kamin/bridge-host/main/validators'
+import { redactUrlsInText } from '@kamin/bridge-host/main/marketplace/url-auth'
 import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces } from './known-store'
 import type { PluginPublication } from '../plugins/publish'
 import { pullAllSubClones, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
-import { runGit } from '../lib/git-async'
+import { runGit } from '@kamin/bridge-host/main/lib/git-async'
 
 export interface RefreshResult {
   ok: boolean

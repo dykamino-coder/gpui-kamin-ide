@@ -1,9 +1,9 @@
 // Owns bounded foreground shell output and process deadline settlement.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
-import { errorResult, textResult } from '../tool-result'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import type { McpResult } from './shell'
-import { windowsJobRunner } from './windows-job-runner'
+import { windowsJobRunner } from '@kamin/bridge-host/main/mcp/tools/windows-job-runner'
 import { StreamCapture } from './shell-output'
 import { endProcessTree } from '@kamin/bridge-host/process-tree'
 

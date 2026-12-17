@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { isBase64 } from './base64.js'
+import { isBase64 } from '@kamin/bridge-host/base64'
 import { createHash, randomBytes } from 'node:crypto'
 import { saveAttachment, saveAttachmentBytes, savePickedFile } from './attachments'
 

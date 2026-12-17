@@ -10,11 +10,11 @@ import path from 'node:path'
 // chat shows, and a reload painted an empty chat.
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn(() => new Promise(() => {})) } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
 import { ConnectionManager } from './kaminide-tab'
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 
 const A = '00000000-0000-4000-8000-0000000000aa'

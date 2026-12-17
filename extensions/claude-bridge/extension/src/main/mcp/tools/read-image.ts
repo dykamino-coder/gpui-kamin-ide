@@ -1,7 +1,7 @@
 import { promises as fsp, type Stats } from 'node:fs'
 import { READ_FLAGS, readVersion, sameRevision } from '@kamin/bridge-host/bounded-file'
-import type { ToolCallContext } from '../tool-context'
-import { errorResult, type McpResult } from '../tool-result'
+import type { ToolCallContext } from '@kamin/bridge-host/main/mcp/tool-context'
+import { errorResult, type McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { formatKb } from './read-format'
 
 export async function readImage(path: string, ext: string, stat: Stats, context?: ToolCallContext): Promise<McpResult> {

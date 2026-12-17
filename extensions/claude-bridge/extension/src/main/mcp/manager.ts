@@ -19,7 +19,7 @@ import type {
   McpResourceInfo,
   McpResourceTemplateInfo,
   McpPromptInfo,
-} from '../../shared/types'
+} from '@kamin/bridge-host/shared/types'
 import {
   getMcpStore as getStore,
   configToClaudeJsonEntry,
@@ -31,7 +31,7 @@ import {
 import type { McpResult } from './tool-registry'
 import {
   type OAuthServerMetadata,
-} from './oauth-flow'
+} from '@kamin/bridge-host/main/mcp/oauth-flow'
 import { loadTokens, deleteTokens, migrateLegacyStore, type StoredTokens } from './oauth-store'
 import * as oauthBridge from './oauth-bridge'
 import { teardownServer, dispatchRpcRequest } from './connection-lifecycle'
@@ -53,8 +53,8 @@ import { retryableHttpHandshake, connectHttp, callHttpTool } from './transports/
 import { connectSseLegacy, sseJsonRpcRequest } from './transports/sse-legacy'
 import { connectWs, callWsTool } from './transports/ws'
 import type { McpServerState, TransportContext } from './transports/context'
-import { errorResult, externalToolResult } from './tool-result'
-import { collectMcpList } from './pagination'
+import { errorResult, externalToolResult } from '@kamin/bridge-host/main/mcp/tool-result'
+import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 
 export type { McpTestLogEntry } from './test-log'
 

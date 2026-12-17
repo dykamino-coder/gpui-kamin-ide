@@ -4,7 +4,7 @@
 import type { BrowserWindow, IpcMainEvent } from '@kaminide/host-compat'
 import { ipcMain } from '@kaminide/host-compat'
 import type { McpResult, ToolContext } from '../tool-registry'
-import { errorResult, textResult } from '../tool-result'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { randomUUID } from 'crypto'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 

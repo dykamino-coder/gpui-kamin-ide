@@ -1,5 +1,5 @@
 import { getRegisteredTools, type McpResult, type ToolContext } from '../tool-registry'
-import { errorResult, textResult } from '../tool-result'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 
 /** Local keyword lookup. Native CLI discovery has its own protocol. */
 export async function toolSearch(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {

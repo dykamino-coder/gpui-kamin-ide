@@ -9,7 +9,7 @@ import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
 import { pullSubClone } from '../plugins/sub-clone'
 
 const git = vi.hoisted(() => vi.fn())
-vi.mock('../lib/git-async', () => ({ runGit: git }))
+vi.mock('@kamin/bridge-host/main/lib/git-async', () => ({ runGit: git }))
 let home: string
 const url = 'https://example.invalid/example.git'
 const source = { name: 'demo', source: { source: 'git', url } }

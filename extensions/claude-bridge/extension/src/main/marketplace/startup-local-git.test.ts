@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { runGit } from '../lib/git-async'
+import { runGit } from '@kamin/bridge-host/main/lib/git-async'
 import { refreshAllMarketplaces } from './refresh'
 const fixture=vi.hoisted(() => ({home:''}))
 vi.mock('os', async original => ({...(await original<typeof import('node:os')>()),default:{...(await original<typeof import('node:os')>()),homedir:()=>fixture.home}}))

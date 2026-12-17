@@ -24,7 +24,7 @@ vi.mock('./sync/sync-client', () => ({
 }))
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
-import type { ConnectionConfig } from '../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 const config = { serverUrl: 'ws://synthetic', token: 'synthetic-token', cwd: '/synthetic-project' } as ConnectionConfig
 function manager() {

@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
-import { GlobOutput, GLOB_BYTES } from "./glob-output";
+import { GlobOutput, GLOB_BYTES } from "@kamin/bridge-host/main/mcp/tools/glob-output";
 import { globQuery, listGlob } from "./glob-tool";
 import { globSearch } from "./file-system";
 import { warmSearch } from "./warm-search";

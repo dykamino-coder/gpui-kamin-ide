@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
-import { shellStorage } from './shell-storage'
+import { shellStorage } from '@kamin/bridge-host/main/utils/shell-storage'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {

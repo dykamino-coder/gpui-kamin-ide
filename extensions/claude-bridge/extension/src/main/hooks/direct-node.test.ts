@@ -5,7 +5,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { resolveHookShell } from '../utils/command-runtime'
 import { disposeWarmShells } from '../mcp/tools/warm-shell'
 import { executeHook, HOOK_OUTPUT_DRAIN_MS, type HookExecuteRequest } from './executor'
-import { resetEnvCaptures, settleEnvCaptures, simpleNodeArgs } from './direct-node'
+import { resetEnvCaptures, settleEnvCaptures, simpleNodeArgs } from '@kamin/bridge-host/main/hooks/direct-node'
 
 describe('provably simple node hook commands', () => {
   it('takes node with literal words, quoted or not', () => {

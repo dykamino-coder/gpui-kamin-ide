@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import esbuild from "esbuild"
 import { expect, test } from "vitest"
-import { bridgeContractEntries, bridgePackageAliases } from "./build-packages.mjs"
+import { bridgeContractEntries, bridgeHostDependencies, bridgePackageAliases } from "./build-packages.mjs"
 
 test("client aliases preserve the package's Node ESM default-import semantics", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "bridge-package-build-"))
@@ -59,6 +59,41 @@ test("a contracts name resolves only through an entry the package exports", asyn
     expect(listed.outputFiles[0].text).toContain("listed = 1")
     await expect(bundle("export { inner } from '@kamin/bridge-contracts/inner'"))
       .rejects.toThrow("@kamin/bridge-contracts/inner is not an entry of @kamin/bridge-contracts")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+test("the host package's npm imports bundle this application's installed copy", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bridge-package-build-"))
+  try {
+    const dir = path.join(root, "extension")
+    const host = path.join(root, "packages/host")
+    const install = async (base, label) => {
+      await mkdir(path.join(base, "node_modules/dep"), { recursive: true })
+      await writeFile(path.join(base, "node_modules/dep/package.json"), '{"name":"dep","main":"index.js"}')
+      await writeFile(path.join(base, "node_modules/dep/index.js"), `module.exports = "${label}"`)
+    }
+    await install(dir, "application copy")
+    // A copy nearer to the moved file, as a repository root install would be.
+    await install(root, "other copy")
+    await mkdir(host, { recursive: true })
+    await writeFile(path.join(host, "package.json"), JSON.stringify({
+      type: "module", peerDependencies: { dep: "^1", vitest: "^5" }, peerDependenciesMeta: { vitest: { optional: true } },
+    }))
+    await writeFile(path.join(host, "use.ts"), "import dep from 'dep'; export const used = dep;")
+    expect(Object.keys(bridgeHostDependencies(dir))).toEqual(["dep"])
+    const result = await esbuild.build({
+      absWorkingDir: dir,
+      stdin: { contents: "export { used } from '@kamin/bridge-host/use'", resolveDir: dir },
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      alias: { ...bridgePackageAliases(dir), ...bridgeHostDependencies(dir) },
+      write: false,
+      logLevel: "silent",
+    })
+    expect(result.outputFiles[0].text).toContain("application copy")
+    expect(result.outputFiles[0].text).not.toContain("other copy")
   } finally {
     await rm(root, { recursive: true, force: true })
   }

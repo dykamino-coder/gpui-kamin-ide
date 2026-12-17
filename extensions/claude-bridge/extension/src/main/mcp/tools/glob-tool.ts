@@ -13,7 +13,7 @@ import { VCS_DIRECTORIES } from './fs-shared'
 import { ripgrepPath } from './ripgrep-path'
 import { localGlobFiles } from './local-search/local-glob'
 import { warmSearch } from './warm-search'
-import { GlobOutput, GLOB_BYTES } from './glob-output'
+import { GlobOutput, GLOB_BYTES } from '@kamin/bridge-host/main/mcp/tools/glob-output'
 
 const GLOB_TIMEOUT_MS = 540_000
 

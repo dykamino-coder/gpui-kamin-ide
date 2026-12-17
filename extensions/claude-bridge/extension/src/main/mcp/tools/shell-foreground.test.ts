@@ -6,7 +6,7 @@ import { normalizeOutput, runForegroundCommand } from './shell-foreground'
 const spawn = vi.hoisted(() => vi.fn())
 const windowsJobRunner = vi.hoisted(() => vi.fn<() => string | null>(() => null))
 vi.mock('node:child_process', () => ({ spawn }))
-vi.mock('./windows-job-runner', () => ({ windowsJobRunner }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/windows-job-runner', () => ({ windowsJobRunner }))
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()

@@ -3,8 +3,8 @@
 // per-tool modules don't pull in the whole 770-LOC file just to construct
 // a result envelope.
 
-export type { McpResult } from '../tool-result'
-export { textResult, errorResult } from '../tool-result'
+export type { McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
+export { textResult, errorResult } from '@kamin/bridge-host/main/mcp/tool-result'
 
 // ---------------------------------------------------------------------------
 // Hard caps shared across the tools.

@@ -4,16 +4,16 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ConnectionConfig } from '../../shared/types'
-import { initBridgeState } from '../bridge-state'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
+import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
 import { ConnectionManager } from '../ws/kaminide-tab'
 import { McpServerManager } from './manager'
-import { mcpStartup } from './startup'
+import { mcpStartup } from '@kamin/bridge-host/main/mcp/startup'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('./permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, loadTokens: () => null }))
 

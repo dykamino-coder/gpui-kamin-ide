@@ -1310,7 +1310,7 @@
     "id": "api:onWorkspaceFolderChanged",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature: the open folder switches under a window-scoped page; the browser workspace has no open folder to switch",
-    "evidence": "extension/src/folder-change.ts",
+    "evidence": "packages/host/folder-change.ts",
     "routes": [
       "event:workspace:folder-changed"
     ],

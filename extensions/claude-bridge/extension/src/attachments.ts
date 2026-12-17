@@ -1,4 +1,4 @@
-import { isBase64 } from './base64.js'
+import { isBase64 } from '@kamin/bridge-host/base64'
 import fs from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import os from 'node:os'

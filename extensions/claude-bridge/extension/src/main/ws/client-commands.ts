@@ -1,6 +1,6 @@
 // The tab's Commands view (@kamin/bridge-client TabCommands) over this host's local shells.
 import { TabCommands } from '@kamin/bridge-client/host'
-import { shellCommand, type RunningCommand, type ShellSnapshot } from '../../shared/commands'
+import { shellCommand, type RunningCommand, type ShellSnapshot } from '@kamin/bridge-host/shared/commands'
 import {
   localBackgroundShellSnapshot,
   onLocalShellChange,

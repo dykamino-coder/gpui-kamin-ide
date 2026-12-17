@@ -19,7 +19,7 @@ vi.mock('./main/plugin-lsp', () => ({}))
 vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
 vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
 vi.mock('./main/mcp/executor', () => ({}))
 vi.mock('./main/hooks/emit-bridge-event', () => ({}))
@@ -29,7 +29,7 @@ vi.mock('./main/ipc/sync', () => ({}))
 vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
-import { FolderChanges } from './folder-change'
+import { FolderChanges } from '@kamin/bridge-host/folder-change'
 
 // At start every Bridge panel got every transcript: each page asks for a replay
 // when it loads, the answer went to all six conversation panels (36 copies),

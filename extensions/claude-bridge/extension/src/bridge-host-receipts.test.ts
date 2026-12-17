@@ -20,7 +20,7 @@ vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
 vi.mock('./main/mcp/tools/ui-tools', () => ({}))
 vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
 vi.mock('./main/mcp/executor', () => ({}))
 vi.mock('./main/hooks/emit-bridge-event', () => ({}))
@@ -34,7 +34,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach } from 'vitest'
 import { BridgeHost } from './bridge-host'
-import { NativeSubmissions } from './main/native-submissions'
+import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
 import { joinParts } from '../../browser-client/src/parts'
 
 // A receipt tells a page that a message moved on; it does not carry the

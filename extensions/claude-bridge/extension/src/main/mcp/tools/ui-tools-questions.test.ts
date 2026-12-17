@@ -15,7 +15,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: {
 } }))
 import { askUserQuestion, cancelTabQuestions, disposeUiTools, enterPlanMode, exitPlanMode, setupUiTools } from './ui-tools'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
-import type { McpResult } from '../tool-result'
+import type { McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
 
 const sent: Array<[string, ...unknown[]]> = []
 const win = () => ({ isDestroyed: () => false, webContents: { send: (...args: [string, ...unknown[]]) => sent.push(args) } })

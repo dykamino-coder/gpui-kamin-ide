@@ -3,7 +3,7 @@
 // (`DELETE /api/sync/<token hash>`), so new chats start without the earlier
 // copy. Turning it on, or changing the categories, uploads at once with the
 // new choice, which replaces the server's copy.
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import { forceSync, type ForceSyncContext } from './force-sync'
 import {
   bindHomeSyncStore, fileHomeSyncStore, HOME_SYNC_CATEGORIES, homeSyncSettings, saveHomeSyncSettings,

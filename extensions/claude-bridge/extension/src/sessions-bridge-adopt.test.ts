@@ -68,7 +68,7 @@ vi.mock('./main/ws/kaminide-tab', () => ({
 vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 import * as kaminide from 'kaminide'
 import { ipcMain } from '@kaminide/host-compat'
-import { activateSessionForTab } from './session-activation'
+import { activateSessionForTab } from '@kamin/bridge-host/session-activation'
 import { TabManager } from './main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
 

@@ -1,5 +1,5 @@
 import { withPathAccess } from '@kamin/bridge-host/file-access'
-import { errorResult, type McpResult } from '../tool-result'
+import { errorResult, type McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
 
 export function withFileAccess(
   file: string,

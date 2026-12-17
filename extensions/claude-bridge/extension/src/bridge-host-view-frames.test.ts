@@ -19,7 +19,7 @@ vi.mock('./main/plugin-lsp', () => ({}))
 vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
 vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
 vi.mock('./main/mcp/executor', () => ({}))
 vi.mock('./main/hooks/emit-bridge-event', () => ({}))
@@ -30,7 +30,7 @@ vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
 import { catchUp } from './catch-up'
-import { FolderChanges } from './folder-change'
+import { FolderChanges } from '@kamin/bridge-host/folder-change'
 
 // A two-word turn sent the KaminIDE chat page 25 console frames it never draws
 // and the same capability and hook state again and again (live 11.12).

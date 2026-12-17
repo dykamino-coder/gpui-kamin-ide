@@ -19,7 +19,7 @@
 
 import { writeShellSnapshot } from '../../utils/script-file'
 import { spawn } from 'child_process'
-import { windowsJobRunner } from './windows-job-runner'
+import { windowsJobRunner } from '@kamin/bridge-host/main/mcp/tools/windows-job-runner'
 import { endProcessTree } from '@kamin/bridge-host/process-tree'
 
 type Snapshot = { file: string; remove: () => void }

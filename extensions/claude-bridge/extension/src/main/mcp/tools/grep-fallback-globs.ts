@@ -1,8 +1,8 @@
 import path from 'node:path'
 import micromatch from 'micromatch'
 import { cwdRel } from './local-search/rg-ignore'
-import { parseRgGlobLine, rgGlobMatch } from './local-search/rg-glob'
-import { WalkAbort } from './local-search/walk'
+import { parseRgGlobLine, rgGlobMatch } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-glob'
+import { WalkAbort } from '@kamin/bridge-host/main/mcp/tools/local-search/walk'
 
 /** ripgrep matches a glob without `/` against the file name at any depth. */
 export function fastGlobPattern(glob: string): string {

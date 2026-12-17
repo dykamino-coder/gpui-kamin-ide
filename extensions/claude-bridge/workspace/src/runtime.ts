@@ -11,7 +11,7 @@ import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBacke
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
 import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
-import { isAgentEngine } from '../../extension/src/shared/types.js'
+import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '../../extension/src/catch-up'
 import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
 import { openSessionRecord, sessionChoice } from '@kamin/bridge-client/host/session-record'

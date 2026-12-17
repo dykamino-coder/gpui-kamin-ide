@@ -7,10 +7,10 @@
 // ask the user to re-authorize; on subsequent 401s we try a refresh once
 // before surfacing the error.
 
-import { type McpResult, errorResult, externalToolResult } from '../tool-result'
-import { sseEvents } from './sse-events'
-import { httpFetch } from './http-fetch'
-import { collectMcpList } from '../pagination'
+import { type McpResult, errorResult, externalToolResult } from '@kamin/bridge-host/main/mcp/tool-result'
+import { sseEvents } from '@kamin/bridge-host/main/mcp/transports/sse-events'
+import { httpFetch } from '@kamin/bridge-host/main/mcp/transports/http-fetch'
+import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 import type { TransportContext } from './context'
 import { fetchDeadline, fetchDispatcher } from './fetch-deadline'
 import { mcpRequestDeadline, withProgressToken } from './request-deadline'

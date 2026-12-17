@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { expect, it, vi } from 'vitest'
 import type { McpServerState, TransportContext } from './context'
 import { connectSseLegacy, sseJsonRpcRequest } from './sse-legacy'
-import { sseEvents } from './sse-events'
+import { sseEvents } from '@kamin/bridge-host/main/mcp/transports/sse-events'
 
 it('preserves split UTF-8, adjacent mixed delimiters and multiline events', async () => {
   const bytes = Buffer.from(': hello\r\nevent: endpoint\r\ndata: /контент\r\n\r\ndata: one\ndata:two\n\ndata: 😺\r\r')

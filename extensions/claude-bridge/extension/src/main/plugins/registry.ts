@@ -3,8 +3,8 @@ import path from 'path'
 import os from 'os'
 import { randomUUID } from 'node:crypto'
 import { PluginCatalog } from './catalog'
-import { cacheParent, ownedCache } from './cache-paths'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
+import { cacheParent, ownedCache } from '@kamin/bridge-host/main/plugins/cache-paths'
+import { readJsonObject, writeJsonAtomic } from '@kamin/bridge-host/main/json-settings'
 
 const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
 

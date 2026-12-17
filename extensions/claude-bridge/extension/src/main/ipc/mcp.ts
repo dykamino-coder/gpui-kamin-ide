@@ -1,6 +1,6 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { McpServerManager } from '../mcp/manager'
-import type { ExternalMcpServerConfig } from '../../shared/types'
+import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
 import { listMcpRegistry } from '../mcp/registry'
 
 export interface McpIpcContext {
@@ -62,8 +62,8 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
     if (!server?.oauth) return { ok: false, error: 'Server is not configured for OAuth' }
 
     try {
-      const { discoverAuthorizationServerMetadata, authorize, registerOAuthClient } = await import('../mcp/oauth-flow')
-      const { findClaudeCodeEntryByServerUrl } = await import('../mcp/claude-code-import')
+      const { discoverAuthorizationServerMetadata, authorize, registerOAuthClient } = await import('@kamin/bridge-host/main/mcp/oauth-flow')
+      const { findClaudeCodeEntryByServerUrl } = await import('@kamin/bridge-host/main/mcp/claude-code-import')
       const metadata = await discoverAuthorizationServerMetadata(server.oauth.authServerUrl)
       const callbackPort = server.oauth.callbackPort && server.oauth.callbackPort > 0
         ? server.oauth.callbackPort

@@ -3,9 +3,9 @@ import type { IpcMainEvent } from '@kaminide/host-compat'
 import type { MessageHandlerCtx } from './server-message-handlers'
 import type { McpServerState } from './transports/context'
 import { MCP_ELICITATION_TIMEOUT_MS, noteMcpActivity } from './transports/request-deadline'
-import { callerOf } from './elicitation-callers'
+import { callerOf } from '@kamin/bridge-host/main/mcp/elicitation-callers'
 import { exposedToolName } from './content-catalog'
-import { relayToTab, type RelayAnswer } from '../ws/session-socket'
+import { relayToTab, type RelayAnswer } from '@kamin/bridge-host/main/ws/session-socket'
 
 export const CANCELLED = Symbol('cancelled MCP request')
 

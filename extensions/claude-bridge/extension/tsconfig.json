@@ -12,6 +12,7 @@
     "resolveJsonModule": true,
     "types": ["node"],
     "paths": {
+      "*": ["./node_modules/@types/*", "./node_modules/*"],
       "@kaminide/host-compat": ["./src/shim/host-compat.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],
@@ -24,5 +25,6 @@
       "@kamin/bridge-client/*": ["../packages/client/*.ts"]
     }
   },
-  "include": ["src/**/*.ts", "bench/**/*.ts", "build.mjs"]
+  "include": ["src/**/*.ts", "bench/**/*.ts", "build.mjs", "../packages/host/**/*.ts"],
+  "exclude": ["../packages/host/test/**"]
 }

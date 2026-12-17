@@ -20,7 +20,7 @@ vi.mock('./plugin-helpers', async importOriginal => ({
 vi.mock('./plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
 vi.mock('./sync/sync-client', () => ({ resetSyncTimers: vi.fn(), syncUserData: vi.fn() }))
 
-import { initBridgeState, bridgeStatePath } from './bridge-state'
+import { initBridgeState, bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
 import { saveTabsState, loadTabsState, type PersistedTab } from './tabs-state-store'
 import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache } from './mcp/state-persistence'
 import { registerHooksIPC } from './ipc/hooks'

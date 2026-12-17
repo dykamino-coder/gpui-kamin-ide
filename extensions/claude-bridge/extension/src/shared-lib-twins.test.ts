@@ -14,7 +14,7 @@ const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/share
 /** What may appear only in its owner file. */
 const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean; under?: string }> = [
   { what: 'the delivery ledger', pattern: /\bnew WorkspacePresentation\(|\bclass WorkspacePresentation\b/,
-    owners: ['extension/src/main/native-submissions.ts', 'packages/host/presentation.ts'] },
+    owners: ['packages/host/main/native-submissions.ts', 'packages/host/presentation.ts'] },
   { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
     owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/drafts.ts'] },
   { what: 'the question ledger', pattern: /\bnew QuestionLedger\(|\bclass QuestionLedger\b/,
@@ -28,9 +28,9 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'the per-view delivery queue', pattern: /\bnew ViewOutbox\(|\bclass ViewOutbox\b/,
     owners: ['extension/src/bridge-host.ts', 'packages/host/view-outbox.ts'] },
   { what: 'resync after a refused delivery', pattern: /\bnew ResyncTracker\b|\bclass ResyncTracker\b/,
-    owners: ['extension/src/bridge-host.ts', 'extension/src/resync-tracker.ts'] },
+    owners: ['extension/src/bridge-host.ts', 'packages/host/resync-tracker.ts'] },
   { what: 'invoke replies held for a hidden view', pattern: /\bnew DeferredReplies\b|\bclass DeferredReplies\b/,
-    owners: ['extension/src/bridge-host.ts', 'extension/src/deferred-replies.ts'] },
+    owners: ['extension/src/bridge-host.ts', 'packages/host/deferred-replies.ts'] },
   { what: 'a catch-up chain of its own beside the view queue', pattern: /setImmediate\(resolve\)\)\.then/,
     owners: [] },
   // Page-driven channels (tab:create, session:resume) open what a page asks
@@ -60,7 +60,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
     owners: ['extension/src/sessions-bridge.ts'] },
   // Disconnect resets every session's receipts in the library, on both hosts.
   { what: 'a delivery reset beside the library disconnect', pattern: /\.forgetSessions\(|forgetDeliverySessions(\?\.)?\(/,
-    owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/sessions.ts', 'extension/src/main/native-submissions.ts',
+    owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/sessions.ts', 'packages/host/main/native-submissions.ts',
       'packages/host/presentation.ts'] },
   // Every frame to a KaminIDE view goes through that view's ordered queue.
   // (The browser host's page transport posts on its own socket.)

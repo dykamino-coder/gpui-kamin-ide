@@ -1,6 +1,6 @@
 import { READ_FLAGS } from '@kamin/bridge-host/bounded-file'
 import fs from 'node:fs'
-import { WalkAbort, WalkBudgetExceeded } from './walk'
+import { WalkAbort, WalkBudgetExceeded } from '@kamin/bridge-host/main/mcp/tools/local-search/walk'
 
 /** Read a regular file and its timestamp from the same handle, or abandon the bounded walk. */
 export function readWithinBudget(file: string, remaining: number, scratch?: Buffer): { bytes: Buffer; mtime: number } {

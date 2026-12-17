@@ -5,7 +5,7 @@ import { SkillMetadata } from './skill-metadata'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { executeTool } from '../executor'
-import { PermissionManager } from '../permission-manager'
+import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
 
 vi.mock('vscode', () => ({}))
 

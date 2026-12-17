@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, expect, it, vi } from 'vitest'
 import { editFile } from './file-system'
-import { encodeText } from './text-codec'
+import { encodeText } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 vi.mock('./fs-shared', async original => ({
   ...await original<typeof import('./fs-shared')>(), MAX_READ_BYTES: 64 * 1024,

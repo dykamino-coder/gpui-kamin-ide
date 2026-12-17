@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
-import { PermissionManager } from '../mcp/permission-manager'
+import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('../mcp/executor', () => ({ executeTool: execute }))

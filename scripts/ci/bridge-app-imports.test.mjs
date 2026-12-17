@@ -159,6 +159,33 @@ test("a shared module is free to import from, and imports no application", () =>
   }
 });
 
+test("a shared package reaches an application's install only for a declared peer", () => {
+  const files = {
+    "packages/host/package.json": JSON.stringify({ name: "@bridge/host", exports: {}, peerDependencies: { ws: "^8", "@scope/kit": "^1" } }),
+    "packages/host/tsconfig.json": JSON.stringify({
+      compilerOptions: { module: "ESNext", moduleResolution: "Bundler", paths: { "*": ["../../extension/node_modules/@types/*", "../../extension/node_modules/*"] } },
+      include: ["*.ts"],
+    }),
+    "extension/node_modules/@types/ws/package.json": "{\"name\":\"@types/ws\",\"types\":\"index.d.ts\"}",
+    "extension/node_modules/@types/ws/index.d.ts": "export declare class WebSocket {}\n",
+    "extension/node_modules/@scope/kit/package.json": "{\"name\":\"@scope/kit\",\"types\":\"index.d.ts\"}",
+    "extension/node_modules/@scope/kit/index.d.ts": "export declare const kit: number\n",
+    "extension/node_modules/yaml/package.json": "{\"name\":\"yaml\",\"types\":\"index.d.ts\"}",
+    "extension/node_modules/yaml/index.d.ts": "export declare const parse: (s: string) => unknown\n",
+    "packages/host/socket.ts": "import { WebSocket } from 'ws'\nimport { kit } from '@scope/kit'\nexport const s = [WebSocket, kit]\n",
+    "packages/host/config.ts": "import { parse } from 'yaml'\nexport const p = parse\n",
+  };
+  const { root, files: names } = tree(files);
+  try {
+    const { forbidden } = collectPairs({ root, files: names });
+    assert.deepEqual(forbidden.map((pair) => `${pair.kind}: ${pair.consumer} -> ${pair.imported}`), [
+      "runtime: packages/host/config.ts -> extension/node_modules/yaml",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("references are read from syntax, with non-literal dynamic imports counted", () => {
   const scan = moduleReferences("a.ts", "const name = 'x'\nexport const load = () => import(name)\n"
     + "/// <reference path=\"./types.d.ts\" />\n");

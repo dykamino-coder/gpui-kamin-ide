@@ -1,4 +1,4 @@
-import type { McpRegistryEntry } from '../../shared/types'
+import type { McpRegistryEntry } from '@kamin/bridge-host/shared/types'
 
 // The public MCP registry. Without `version=latest&visibility=commercial` the
 // endpoint answers with an empty list, and it pages with an opaque cursor.

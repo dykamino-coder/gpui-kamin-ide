@@ -1,4 +1,4 @@
-import { readJsonObject } from '../json-settings'
+import { readJsonObject } from '@kamin/bridge-host/main/json-settings'
 import fs from 'fs'
 import path from 'path'
 import semver from 'semver'

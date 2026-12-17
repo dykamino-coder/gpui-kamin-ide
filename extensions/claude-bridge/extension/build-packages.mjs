@@ -14,6 +14,16 @@ export function bridgePackageAliases(dir) {
   }
 }
 
+/** The host package is source only: its npm imports resolve from this
+ *  application's own dependencies, as the files did before they moved there. */
+export function bridgeHostDependencies(dir) {
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(dir, "../packages/host/package.json"), "utf8"))
+  // An optional peer (vitest) serves only the tests there; the runner resolves it itself.
+  const optional = (name) => manifest.peerDependenciesMeta?.[name]?.optional === true
+  return Object.fromEntries(Object.keys(manifest.peerDependencies ?? {}).filter((name) => !optional(name))
+    .map((name) => [name, path.resolve(dir, "node_modules", name)]))
+}
+
 /** A contracts name resolves only through an entry that package exports: an
  *  unlisted one fails the build, a listed one goes on to the native alias. */
 export function bridgeContractEntries(dir) {

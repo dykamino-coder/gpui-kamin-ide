@@ -15,10 +15,10 @@ import {
   toPosixShellPath,
   type ResolvedShell,
 } from '../utils/command-runtime'
-import { resolveWorkingDirectory } from '../utils/working-directory'
+import { resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
 import { scriptInvocation, type ScriptInvocation } from '../utils/script-file'
 import { tryWarmShell, warmKey } from '../mcp/tools/warm-shell'
-import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from './direct-node'
+import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from '@kamin/bridge-host/main/hooks/direct-node'
 import { collectHookResult, type HookProcessResult } from '@kamin/bridge-host/hook-process'
 export { HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
 

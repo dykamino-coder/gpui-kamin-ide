@@ -1,4 +1,4 @@
-import { PluginScan } from './plugins/scan'
+import { PluginScan } from '@kamin/bridge-host/main/plugins/scan'
 import type { PluginCatalog } from './plugins/catalog'
 // These mirror how the Claude CLI reads the same files, so our IPC handlers
 // expose the identical feature surface to the renderer. Keeping the logic in
@@ -7,7 +7,7 @@ import type { PluginCatalog } from './plugins/catalog'
 
 import fs from 'fs'
 import path from 'path'
-import { readJsonObject } from './json-settings'
+import { readJsonObject } from '@kamin/bridge-host/main/json-settings'
 import os from 'os'
 import YAML from 'yaml'
 

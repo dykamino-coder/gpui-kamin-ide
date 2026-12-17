@@ -1,11 +1,11 @@
 import path from 'node:path'
-import { LSP_DIAGNOSTICS_WAIT_MS } from './plugin-lsp-documents'
+import { LSP_DIAGNOSTICS_WAIT_MS } from '@kamin/bridge-host/main/plugin-lsp-documents'
 import { discoverPluginLspConfigs, matchLspLanguage, type PluginLspConfig } from './plugin-lsp-config'
 import { fileUri, LspProcess } from './plugin-lsp-process'
 
-export * from './plugin-lsp-frames'
+export * from '@kamin/bridge-host/main/plugin-lsp-frames'
 export { matchLspLanguage } from './plugin-lsp-config'
-export { LspDocuments, LSP_DIAGNOSTICS_WAIT_MS, LSP_MAX_OPEN_DOCUMENTS } from './plugin-lsp-documents'
+export { LspDocuments, LSP_DIAGNOSTICS_WAIT_MS, LSP_MAX_OPEN_DOCUMENTS } from '@kamin/bridge-host/main/plugin-lsp-documents'
 
 export interface PluginLspSummary {
   id: string

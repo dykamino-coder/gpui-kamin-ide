@@ -1,9 +1,9 @@
 import fs from 'fs'
 import path from 'path'
-import { assertValidName } from '../validators'
-import { redactUrlsInText } from './url-auth'
+import { assertValidName } from '@kamin/bridge-host/main/validators'
+import { redactUrlsInText } from '@kamin/bridge-host/main/marketplace/url-auth'
 import { readKnownMarketplaces, writeKnownMarketplaces, knownMarketplacesPath } from './known-store'
-import { runGit } from '../lib/git-async'
+import { runGit } from '@kamin/bridge-host/main/lib/git-async'
 
 export interface SetAuthResult {
   ok: boolean

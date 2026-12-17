@@ -1,5 +1,5 @@
 import fs from 'fs'
-import { assertValidName } from '../validators'
+import { assertValidName } from '@kamin/bridge-host/main/validators'
 import { knownMarketplacesPath, readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
 
 export interface AutoUpdateResult {

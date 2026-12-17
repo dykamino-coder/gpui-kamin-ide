@@ -4,13 +4,13 @@ import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/kaminide-tab'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 import { closeSessionEndTransports } from '@kamin/bridge-client/host'
-import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
+import { closeOwnedNotices, tabNoticeOwner } from '@kamin/bridge-host/main/notifications/owned-notices'
 import { syncUserData, syncProjectData } from './sync/sync-client'
 import { uniqueQuestionOwner } from '@kamin/bridge-client/session/question-ledger'
 import { rememberResume, matchesResume } from './resume-identity'
-import { hostGeneration } from './host-generation'
+import { hostGeneration } from '@kamin/bridge-host/main/host-generation'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
-import type { AgentEngine, ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
+import type { AgentEngine, ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '@kamin/bridge-host/shared/types'
 
 export interface Tab {
   id: string

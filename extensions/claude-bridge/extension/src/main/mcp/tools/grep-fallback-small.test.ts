@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { walkFallback } from './grep-fallback-walk'
-import { resetWalkRoutingForTests } from './local-search/walk'
+import { resetWalkRoutingForTests } from '@kamin/bridge-host/main/mcp/tools/local-search/walk'
 
 let dir: string
 beforeEach(async () => {

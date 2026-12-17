@@ -11,7 +11,7 @@ vi.mock('fast-glob', async original => {
 })
 
 it('keeps the DOM converter and fallback walker off the ordinary tool loading path', async () => {
-  const { convertHtml } = await import('./web-html')
+  const { convertHtml } = await import('@kamin/bridge-host/main/mcp/tools/web-html')
   await import('./file-system')
   expect([...loaded]).toEqual([])
   expect(await convertHtml('<div>'.repeat(200) + 'visible' + '</div>'.repeat(200))).toBe('visible')

@@ -8,7 +8,7 @@
 import fs from "fs"
 import path from "path"
 import { tokenHash } from "@kamin/bridge-host/sync-namespace"
-import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
+import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "@kamin/bridge-host/shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
 /** Older clients stored `messageCount: 0` in every entry; it never was a count. */

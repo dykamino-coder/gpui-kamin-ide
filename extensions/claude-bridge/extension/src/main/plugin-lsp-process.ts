@@ -1,12 +1,12 @@
-import { LspFrameDecoder, type JsonRpcMessage } from './plugin-lsp-frames'
-import { LspRequests } from './plugin-lsp-requests'
+import { LspFrameDecoder, type JsonRpcMessage } from '@kamin/bridge-host/main/plugin-lsp-frames'
+import { LspRequests } from '@kamin/bridge-host/main/plugin-lsp-requests'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { LspDocuments } from './plugin-lsp-documents'
-import { lspCommandExists } from './plugin-lsp-command'
+import { LspDocuments } from '@kamin/bridge-host/main/plugin-lsp-documents'
+import { lspCommandExists } from '@kamin/bridge-host/main/plugin-lsp-command'
 import { isInside, type PluginLspConfig } from './plugin-lsp-config'
 
 export function fileUri(filePath: string): string {

@@ -5,7 +5,7 @@
 
 import { spawnToast } from '../../notifications/toast-window'
 import type { McpResult, ToolContext } from '../tool-registry'
-import { errorResult, textResult } from '../tool-result'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { parseTodos, serializeTodos } from '@kamin/bridge-contracts/todo-view'
 
 export async function pushNotification(

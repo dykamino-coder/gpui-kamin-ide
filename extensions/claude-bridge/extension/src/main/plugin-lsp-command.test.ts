@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { lspCommandExists } from './plugin-lsp-command'
+import { lspCommandExists } from '@kamin/bridge-host/main/plugin-lsp-command'
 import { LspProcess } from './plugin-lsp-process'
 import type { PluginLspConfig } from './plugin-lsp-config'
 

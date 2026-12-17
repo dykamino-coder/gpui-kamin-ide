@@ -2,9 +2,9 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
-import { ownedCache } from '../plugins/cache-paths'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
-import { assertValidName } from '../validators'
+import { ownedCache } from '@kamin/bridge-host/main/plugins/cache-paths'
+import { readJsonObject, writeJsonAtomic } from '@kamin/bridge-host/main/json-settings'
+import { assertValidName } from '@kamin/bridge-host/main/validators'
 
 export function removeMarketplace(name: string): boolean {
   assertValidName(name, 'marketplace name')

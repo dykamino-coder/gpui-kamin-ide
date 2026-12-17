@@ -2,7 +2,7 @@ import { afterAll, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { port, state, rpcCalls } from '../../server/src/core/pty/session-codex-fixture.test-support'
 import { text } from '../../server/test-support/session-client'
-import { initBridgeState } from '../src/main/bridge-state'
+import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
 import { ConnectionManager } from '../src/main/ws/kaminide-tab'
 
 // This acceptance test imports server code, whose lifecycle journal uses cwd.
@@ -10,7 +10,7 @@ import { ConnectionManager } from '../src/main/ws/kaminide-tab'
 vi.hoisted(() => process.chdir(process.env.HOME!))
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../src/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../src/main/mcp/executor', () => ({ executeTool: vi.fn() }))
 
 // Real client, WebSocket and server. Only the account and Codex CLI are fixtures.

@@ -5,7 +5,7 @@ import { disposeWarmShells, powerShellStandby } from './warm-shell'
 
 const spawn = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ spawn }))
-vi.mock('./windows-job-runner', () => ({ windowsJobRunner: () => null }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/windows-job-runner', () => ({ windowsJobRunner: () => null }))
 
 afterEach(() => {
   disposeWarmShells()

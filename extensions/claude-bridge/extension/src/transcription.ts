@@ -1,6 +1,6 @@
-import { MAX_VOICE_BYTES } from './shared/voice.js'
+import { MAX_VOICE_BYTES } from '@kamin/bridge-contracts/voice'
 import { responseText } from '@kamin/bridge-client/host'
-import { isBase64 } from './base64.js'
+import { isBase64 } from '@kamin/bridge-host/base64'
 
 /** Shared host adapter for the existing browser MediaRecorder/Whisper flow. */
 export async function transcribeAudio(config: { whisperUrl?: string; whisperToken?: string; whisperModel?: string },

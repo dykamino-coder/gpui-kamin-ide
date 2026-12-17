@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { refreshAllMarketplaces } from './refresh'
 const fixture = vi.hoisted(() => ({ home: '', failingPull: false }))
 vi.mock('os', async original => ({ ...(await original<typeof import('node:os')>()), default: { ...(await original<typeof import('node:os')>()), homedir: () => fixture.home } }))
-vi.mock('../lib/git-async', () => ({runGit: async (args: string[]) => {
+vi.mock('@kamin/bridge-host/main/lib/git-async', () => ({runGit: async (args: string[]) => {
  if (fixture.failingPull) throw new Error('Synthetic offline failure')
  return {stdout: args[0] === 'rev-parse' ? 'a'.repeat(40) + '\n' : 'Already up to date.', stderr:'', code:0}
 }}))

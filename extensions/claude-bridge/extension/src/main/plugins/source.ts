@@ -1,9 +1,9 @@
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { publishCheckout } from '../marketplace/checkout'
-import { redactUrl, redactUrlsInText } from '../marketplace/url-auth'
-import { runGit } from '../lib/git-async'
+import { publishCheckout } from '@kamin/bridge-host/main/marketplace/checkout'
+import { redactUrl, redactUrlsInText } from '@kamin/bridge-host/main/marketplace/url-auth'
+import { runGit } from '@kamin/bridge-host/main/lib/git-async'
 
 /** Result of `resolvePluginSource` — either a directory we can read from or
  *  a structured error so the UI can surface a redacted git failure on the

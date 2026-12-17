@@ -6,16 +6,16 @@
 // the exact `ipcMain.handle/.on` calls the vendored handlers expect, and turns
 // every `window.webContents.send(channel,...args)` into an outbound
 // `{kind:'event',channel,args}` frame the renderer's subscribers dispatch.
-import { mcpStartup } from './main/mcp/startup'
+import { mcpStartup } from '@kamin/bridge-host/main/mcp/startup'
 import * as vscode from "vscode"
 import path from "node:path"
 import { Console } from "node:console"
 import { randomUUID } from 'node:crypto'
-import { ResyncTracker } from "./resync-tracker"
-import { ViewResyncs } from "./view-resyncs"
-import { FolderChanges } from "./folder-change"
-import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
-import { withHumanWait } from './human-interaction'
+import { ResyncTracker } from "@kamin/bridge-host/resync-tracker"
+import { ViewResyncs } from "@kamin/bridge-host/view-resyncs"
+import { FolderChanges } from "@kamin/bridge-host/folder-change"
+import { DeferredReplies, type InvokeTicket } from "@kamin/bridge-host/deferred-replies"
+import { withHumanWait } from '@kamin/bridge-host/human-interaction'
 import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/session/question-ledger'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
@@ -26,19 +26,19 @@ import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "./main/sent-draft"
-import { NativeSubmissions } from "./main/native-submissions"
+import { NativeSubmissions } from "@kamin/bridge-host/main/native-submissions"
 import type { SubmissionStorage } from "@kamin/bridge-host/submission-state"
 import type { DeliveryScope, HostFrame } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "@kamin/bridge-host/view-outbox"
-import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
+import { CONSOLE_OUTPUT, ViewFrames } from "@kamin/bridge-host/view-frames"
 import { catchUp } from "./catch-up"
 import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
 import { projectForTools } from "@kamin/bridge-client/session/tools-projection"
-import { bridgeStatePath } from "./main/bridge-state"
+import { bridgeStatePath } from "@kamin/bridge-host/main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
 import { registerLogsIPC } from "./main/ipc/logs"
-import { clearDisplayedTab } from "./displayed-tab"
+import { clearDisplayedTab } from "@kamin/bridge-host/displayed-tab"
 import { registerMcpIPC } from "./main/ipc/mcp"
 import { registerPluginsIPC } from "./main/ipc/plugins"
 import { registerMarketplaceIPC } from "./main/ipc/marketplaces"
@@ -48,7 +48,7 @@ import { pluginLspManager, setPluginLspProjectResolver } from "./main/plugin-lsp
 import { resetSyncTimers, syncUserData } from "./main/sync/sync-client"
 import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "./main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "./main/notifications/toast-window"
-import { setPermissionStorageDir } from "./main/mcp/permission-manager"
+import { setPermissionStorageDir } from "@kamin/bridge-host/main/mcp/permission-manager"
 import { McpServerManager } from "./main/mcp/manager"
 import { probeHostDeclaration, USER_MACHINE_TRAITS, HostToolCatalog, type HostTraits } from "./main/mcp/host-declaration"
 import { setExternalMcpManager } from "./main/mcp/executor"
@@ -58,8 +58,8 @@ import { ConnectionManager } from "./main/ws/kaminide-tab"
 import { registerCoreIpc, wireConnectionCallbacks } from "./core-ipc"
 import { registerSyncIPC } from "./main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "./incident-diagnostics"
-import { InvokeDiagnostics } from './invoke-diagnostics'
-import { initBridgeState } from './main/bridge-state'
+import { InvokeDiagnostics } from '@kamin/bridge-host/invoke-diagnostics'
+import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
 import { eventForView, type QueueEntry } from '@kamin/bridge-submissions'
 import { postsFor } from '@kamin/bridge-contracts/message-parts'
 
@@ -68,7 +68,7 @@ import { postsFor } from '@kamin/bridge-contracts/message-parts'
 const ACK_WAIT_MS = 9_000
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
-import type { StartState } from './shared/types'
+import type { StartState } from '@kamin/bridge-host/shared/types'
 import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
 
 // The global console is captured into logs:entry. Reporting a failed delivery

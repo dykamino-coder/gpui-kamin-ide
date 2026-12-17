@@ -1,8 +1,8 @@
 import { shellStatus } from '@kamin/bridge-contracts/commands'
 import { shellTimeoutMs } from '@kamin/bridge-contracts/shell-limits'
-import { BASH_ID_REQUIRED, backgroundShellId } from './shell-background-id'
+import { BASH_ID_REQUIRED, backgroundShellId } from '@kamin/bridge-host/main/mcp/tools/shell-background-id'
 import type { ChildProcess } from 'node:child_process'
-import { OutputTail, shellPreview, type BackgroundOutput } from './shell-output-tail'
+import { OutputTail, shellPreview, type BackgroundOutput } from '@kamin/bridge-host/main/mcp/tools/shell-output-tail'
 import { runForegroundCommand } from './shell-foreground'
 import path from 'node:path'
 import type { ToolCallContext } from '../executor'
@@ -11,8 +11,8 @@ import { listEnabledPluginBinDirs } from '../../plugin-helpers'
 import { findBashExecutable, findPowerShellExecutable, toPosixShellPath } from '../../utils/command-runtime'
 import { scriptInvocation, type ScriptInvocation } from '../../utils/script-file'
 import { powerShellStandby, tryWarmShell } from './warm-shell'
-import { bufferedOutputRunner, POWERSHELL_ENCODING } from './powershell-output'
-import { errorResult, textResult } from '../tool-result'
+import { bufferedOutputRunner, POWERSHELL_ENCODING } from '@kamin/bridge-host/main/mcp/tools/powershell-output'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import { afterBackgroundDrain, disposeBackgroundProcess, spawnBackground, stopBackgroundProcess } from './shell-stop'
 async function shellEnv(): Promise<NodeJS.ProcessEnv> {
   const binDirs = await listEnabledPluginBinDirs()
@@ -390,12 +390,12 @@ export async function killBackgroundShell(input: Record<string, unknown>, contex
 export function backgroundShellSnapshot(
   tabId: string,
   owner?: string,
-): import('../../../shared/commands').ShellSnapshot[] {
+): import('@kamin/bridge-host/shared/commands').ShellSnapshot[] {
   return snapshotBackgroundOutput([...backgroundOutput].filter(([, out]) => out.tabId === tabId && out.owner === owner))
 }
 
 /** The local UI owns all shells in its tab, including ones from an older server session. */
-export function localBackgroundShellSnapshot(tabId: string, includeOutput = true, shellId?: string): import('../../../shared/commands').ShellSnapshot[] {
+export function localBackgroundShellSnapshot(tabId: string, includeOutput = true, shellId?: string): import('@kamin/bridge-host/shared/commands').ShellSnapshot[] {
   if (shellId !== undefined) {
     const id = Number(shellId.slice(6))
     const out = backgroundOutput.get(id)
@@ -407,7 +407,7 @@ export function localBackgroundShellSnapshot(tabId: string, includeOutput = true
 
 function snapshotBackgroundOutput(
   entries: Array<[number, BackgroundOutput]>, includeOutput = true,
-): import('../../../shared/commands').ShellSnapshot[] {
+): import('@kamin/bridge-host/shared/commands').ShellSnapshot[] {
   return entries.slice(-100).map(([id, out]) => ({
     id: `shell:${id}`,
     tool: out.tool,

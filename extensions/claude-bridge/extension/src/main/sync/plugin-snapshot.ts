@@ -3,8 +3,8 @@ import fs from 'fs'
 import crypto from 'crypto'
 import os from 'os'
 import path from 'path'
-import { bridgeStatePath } from '../bridge-state'
-import type { SyncPluginData } from '../../shared/sync-types'
+import { bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
+import type { SyncPluginData } from '@kamin/bridge-host/shared/sync-types'
 import {
   listEnabledInstalledPlugins,
   pluginSkillRefs,

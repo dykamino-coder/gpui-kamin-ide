@@ -3,7 +3,7 @@ import fsp, { type FileHandle } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
 import type { NewestFiles } from './file-order'
 import { MAX_GREP_COLUMNS, MAX_READ_BYTES } from './fs-shared'
-import { isLiteral } from './local-search/rg-regex'
+import { isLiteral } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-regex'
 
 // Only LF ends a ripgrep line. Decode across reads so a UTF-8 sequence or CRLF
 // can straddle a block; retain just the unfinished line between blocks.

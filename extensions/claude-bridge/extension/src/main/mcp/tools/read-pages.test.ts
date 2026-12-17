@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { readFile } from './file-system'
 import { MAX_READ_BYTES } from './fs-shared'
-import { encodeText } from './text-codec'
+import { encodeText } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'read-pages-'))
 afterEach(() => { vi.restoreAllMocks() })

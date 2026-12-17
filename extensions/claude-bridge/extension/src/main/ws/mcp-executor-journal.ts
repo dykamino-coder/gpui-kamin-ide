@@ -1,6 +1,6 @@
 // The durable task journal (@kamin/bridge-client/node) in the profile's state folder.
 import { McpExecutorJournal } from '@kamin/bridge-client/node'
-import { bridgeStatePath } from '../bridge-state'
+import { bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
 
 export { EXECUTOR_LIMITS, type ExecutionClaim } from '@kamin/bridge-client/host'
 export { McpExecutorJournal }

@@ -8,8 +8,8 @@
 // start; only the start-up time moves off the critical path.
 import { spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
-import { windowsJobRunner } from './windows-job-runner'
-import { bufferedOutputRunner, POWERSHELL_OUTPUT_SETUP } from './powershell-output'
+import { windowsJobRunner } from '@kamin/bridge-host/main/mcp/tools/windows-job-runner'
+import { bufferedOutputRunner, POWERSHELL_OUTPUT_SETUP } from '@kamin/bridge-host/main/mcp/tools/powershell-output'
 
 /** A started shell has not proven anything until it is used, so it is kept
  *  only briefly: after this idle time it is ended and the next call starts cold. */

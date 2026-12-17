@@ -32,7 +32,7 @@ import path from 'path'
 import os from 'os'
 import crypto from 'crypto'
 import { app, safeStorage } from '@kaminide/host-compat'
-import type { OAuthTokens } from './oauth-flow'
+import type { OAuthTokens } from '@kamin/bridge-host/main/mcp/oauth-flow'
 
 export interface StoredTokens extends OAuthTokens {
   /** Issuer/authorization server URL this token belongs to. */

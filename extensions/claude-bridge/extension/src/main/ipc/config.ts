@@ -3,7 +3,7 @@ import os from 'os'
 import type { ConfigStore } from '../config/store'
 import type { TabManager } from '../tab-manager'
 import { spawnToast } from '../notifications/toast-window'
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 export interface ConfigIpcContext {
   configStore: ConfigStore

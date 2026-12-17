@@ -7,7 +7,7 @@ import { seekLine } from './read-seek'
 import fsp from 'node:fs/promises'
 import { lastStreamPage, rememberStreamPage, type LinePosition } from '../../utils/file-read-cache'
 import { MAX_READ_BYTES, WARN_READ_BYTES } from './fs-shared'
-import { detectEncoding, looksBinary } from './text-codec'
+import { detectEncoding, looksBinary } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 import { READ_LINE_LENGTH as MAX_LINE_LENGTH } from '@kamin/bridge-contracts/file-tool-contract'
 export { MAX_LINE_LENGTH }

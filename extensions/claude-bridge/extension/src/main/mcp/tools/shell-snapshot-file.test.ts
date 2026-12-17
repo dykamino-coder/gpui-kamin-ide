@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 
 const { spawn, runner } = vi.hoisted(() => ({ spawn: vi.fn(), runner: vi.fn<() => string | null>(() => null) }))
-vi.mock('./windows-job-runner', () => ({ windowsJobRunner: runner }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/windows-job-runner', () => ({ windowsJobRunner: runner }))
 vi.mock('child_process', () => ({ spawn }))
 vi.mock('@kamin/bridge-host/process-tree', () => ({
   endProcessTree: (proc: { kill(): void }) => proc.kill(),

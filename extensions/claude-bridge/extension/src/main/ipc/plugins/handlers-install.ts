@@ -7,7 +7,7 @@ import { enabledDependants, assertCanEnablePlugins, resolveDependencyClosure } f
 import type { PluginCatalog } from '../../plugins/catalog'
 import { changePlugins, type PluginRegistry } from '../../plugins/registry'
 import fs from 'fs'
-import { bridgeStatePath } from '../../bridge-state'
+import { bridgeStatePath } from '@kamin/bridge-host/main/bridge-state'
 import { collectPluginHooks, hashPluginHook } from '../../sync/plugin-snapshot'
 import {
   listEnabledInstalledPlugins,

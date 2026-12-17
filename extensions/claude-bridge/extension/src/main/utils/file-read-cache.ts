@@ -5,7 +5,7 @@ import { readVirtualFile, readSnapshot, sameRevision, type Revision } from '@kam
 export { sameRevision } from '@kamin/bridge-host/bounded-file'
 import fs from 'node:fs/promises'
 import type { Stats } from 'node:fs'
-import { decodeText, detectEncoding, looksBinary, type TextEncoding } from '../mcp/tools/text-codec'
+import { decodeText, detectEncoding, looksBinary, type TextEncoding } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 const CACHE_CAP = 1024
 // Суммарный бюджет — как у CLI 2.1.208.

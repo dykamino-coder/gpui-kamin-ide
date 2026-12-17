@@ -4,7 +4,7 @@ import { CLIENT_TOOLS, clientTool, toolsForRoute } from '@kamin/bridge-contracts
 import { MCP_TOOL_NAMES, NATIVE_REPLACED_TOOL_NAMES } from '../../../../server/src/core/pty/mcp-tools-defs'
 import { GATEWAY_PLAN_TOOLS } from '../../../../server/src/core/pty/plan-tool-definitions'
 import { getRegisteredTools } from './tool-registry'
-import { PermissionManager } from './permission-manager'
+import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
 import { rewritePluginMcpMatchers } from '../sync/plugin-snapshot'
 
 vi.mock('vscode', () => ({}))

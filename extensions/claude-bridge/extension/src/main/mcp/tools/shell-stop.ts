@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { endProcessTree, TREE_KILL_DEADLINE_MS } from '@kamin/bridge-host/process-tree'
-import { windowsJobRunner } from './windows-job-runner'
+import { windowsJobRunner } from '@kamin/bridge-host/main/mcp/tools/windows-job-runner'
 
 // Ending the runner closes its Windows Job Object, including MSYS descendants
 // whose original parent has already exited. Never infer ownership from a pid.

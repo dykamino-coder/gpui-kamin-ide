@@ -1,11 +1,11 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { assertValidName, assertValidGitUrl } from '../validators'
-import { publishCheckout } from './checkout'
-import { applyAuthToUrl, displaySource, redactUrlsInText } from './url-auth'
+import { assertValidName, assertValidGitUrl } from '@kamin/bridge-host/main/validators'
+import { publishCheckout } from '@kamin/bridge-host/main/marketplace/checkout'
+import { applyAuthToUrl, displaySource, redactUrlsInText } from '@kamin/bridge-host/main/marketplace/url-auth'
 import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
-import { runGit } from '../lib/git-async'
+import { runGit } from '@kamin/bridge-host/main/lib/git-async'
 
 export interface CloneInput {
   name: string

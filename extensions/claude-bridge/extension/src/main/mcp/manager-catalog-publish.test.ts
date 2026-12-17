@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ExternalMcpServerConfig } from '../../shared/types'
+import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
 import { McpServerManager } from './manager'
 
 // INC-2026-0042 (b): cache-only catalog changes must reach onToolsChanged, the

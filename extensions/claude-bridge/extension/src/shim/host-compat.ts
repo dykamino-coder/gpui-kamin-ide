@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events"
 import * as os from "node:os"
 import * as vscode from "vscode"
 import { humanWindow } from '../human-window'
-import { bridgeStatePath } from "../main/bridge-state"
+import { bridgeStatePath } from "@kamin/bridge-host/main/bridge-state"
 
 export interface WebContents {
   send(channel: string, ...args: unknown[]): void

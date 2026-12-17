@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // replace it with an empty or stale copy.
 
 let release: (() => void) | undefined
-vi.mock('../lib/git-async', () => ({
+vi.mock('@kamin/bridge-host/main/lib/git-async', () => ({
   runGit: () => new Promise(resolve => { release = () => resolve({ stdout: 'Updating 1..2', stderr: '', code: 0 }) }),
 }))
 vi.mock('../plugins/sub-clone', () => ({ pullAllSubClones: async () => [], syncPluginCacheFromSubClone: () => ({ ok: true }) }))

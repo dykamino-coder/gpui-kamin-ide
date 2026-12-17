@@ -14,12 +14,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import { NewestFiles } from '../file-order'
-import { excludedSubtrees } from '../grep-globs'
+import { excludedSubtrees } from '@kamin/bridge-host/main/mcp/tools/grep-globs'
 import { cwdRel, ignoreContext, ignoreVerdict, Overrides, dirRules, type DirRules } from './rg-ignore'
 import { readWithinBudget } from './bounded-read'
 import { MAX_GREP_BYTES } from '../fs-shared'
-import { isLiteral, lineMatcher, needsLinearRegex } from './rg-regex'
-import { defaultBudget, walk, WalkAbort, WalkBudgetExceeded, type WalkBudget } from './walk'
+import { isLiteral, lineMatcher, needsLinearRegex } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-regex'
+import { defaultBudget, walk, WalkAbort, WalkBudgetExceeded, type WalkBudget } from '@kamin/bridge-host/main/mcp/tools/local-search/walk'
 
 export interface LocalGrepOptions {
   pattern: string

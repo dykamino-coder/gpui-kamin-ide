@@ -5,7 +5,7 @@ import { disposeBackgroundProcess, spawnBackground, stopBackgroundProcess } from
 
 const spawn = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ spawn }))
-vi.mock('./windows-job-runner', () => ({ windowsJobRunner: () => 'fixture-runner' }))
+vi.mock('@kamin/bridge-host/main/mcp/tools/windows-job-runner', () => ({ windowsJobRunner: () => 'fixture-runner' }))
 vi.mock('@kamin/bridge-host/process-tree', () => ({
   endProcessTree: vi.fn(async () => ({tree:true, via:'tree'})),
   TREE_KILL_DEADLINE_MS: 1000,

@@ -12,8 +12,8 @@ vi.mock('@kaminide/host-compat', () => ({
   },
 }))
 vi.mock('../ws/kaminide-tab', () => ({ ConnectionManager: class {} }))
-vi.mock('../../session-activation', () => ({ activateSessionForTab: vi.fn() }))
-vi.mock('../../displayed-tab', () => ({ reportDisplayedTab: vi.fn(), forgetDisplayedTab: vi.fn() }))
+vi.mock('@kamin/bridge-host/session-activation', () => ({ activateSessionForTab: vi.fn() }))
+vi.mock('@kamin/bridge-host/displayed-tab', () => ({ reportDisplayedTab: vi.fn(), forgetDisplayedTab: vi.fn() }))
 
 import { registerSessionsIPC, tabConfigProblem } from './sessions'
 

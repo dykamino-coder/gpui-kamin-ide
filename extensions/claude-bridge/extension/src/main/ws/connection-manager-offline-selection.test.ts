@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { manager } from './connection-test-manager'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
 const ready = { type: 'session:created', engine: 'claude', sessionId: 'current', model: 'opus' }

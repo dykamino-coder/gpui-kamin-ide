@@ -9,10 +9,10 @@ import { attachSessionJsonlWatcher } from '../../server/src/core/pty/session-jso
 import type { JsonlWatcher } from '../../server/src/core/pty/jsonl-watcher'
 import type { PtySession, SessionConfig } from '../../server/src/core/types/pty'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ConnectionConfig } from '../src/shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../src/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../src/main/mcp/executor', () => ({ executeTool: vi.fn() }))
 vi.mock('../../server/src/core/pty/session-input-coordinator', () => ({}))
 vi.mock('../../server/src/core/logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))

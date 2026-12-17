@@ -11,8 +11,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
-import { validAnswer, type Answer, type WarmSearchOptions, type WarmSearchResult } from './warm-search-protocol'
-export type { WarmSearchOptions, WarmSearchResult } from './warm-search-protocol'
+import { validAnswer, type Answer, type WarmSearchOptions, type WarmSearchResult } from '@kamin/bridge-host/main/mcp/tools/warm-search-protocol'
+export type { WarmSearchOptions, WarmSearchResult } from '@kamin/bridge-host/main/mcp/tools/warm-search-protocol'
 
 /** The binary next to the bundled `rg.exe`; Windows only unless configured. */
 export function findWarmSearch(env: NodeJS.ProcessEnv = process.env, execPath = process.execPath, platform = process.platform): string | null {

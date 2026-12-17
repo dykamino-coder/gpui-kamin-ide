@@ -5,9 +5,9 @@
 
 import { elicit, CANCELLED } from './server-elicitation'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { McpResourceInfo, McpResourceTemplateInfo, McpPromptInfo } from '../../shared/types'
+import type { McpResourceInfo, McpResourceTemplateInfo, McpPromptInfo } from '@kamin/bridge-host/shared/types'
 import type { McpServerState } from './transports/context'
-import { collectMcpList } from './pagination'
+import { collectMcpList } from '@kamin/bridge-host/main/mcp/pagination'
 import { noteMcpProgress } from './transports/request-deadline'
 
 export interface MessageHandlerCtx {

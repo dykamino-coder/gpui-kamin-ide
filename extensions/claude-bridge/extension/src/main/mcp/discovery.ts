@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import type { ExternalMcpServerConfig } from '../../shared/types'
+import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
 import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.

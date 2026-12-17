@@ -13,7 +13,7 @@ import type {
   McpResourceInfo,
   McpResourceTemplateInfo,
   McpPromptInfo,
-} from '../../../shared/types'
+} from '@kamin/bridge-host/shared/types'
 import type { McpTestLogEntry } from '../test-log'
 
 /** One of our JSON-RPC requests awaiting the server's reply. */

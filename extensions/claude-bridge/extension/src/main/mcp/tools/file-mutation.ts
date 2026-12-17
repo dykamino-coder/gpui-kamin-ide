@@ -5,9 +5,9 @@ import type { Stats } from 'node:fs'
 import fs, { type FileHandle } from 'node:fs/promises'
 import { invalidateFileCache, sameRevision } from '../../utils/file-read-cache'
 import { MAX_READ_BYTES } from './fs-shared'
-import { EDIT_SIZE_ERROR, editText } from './edit-text'
-import { decodeText, detectEncoding, encodeText, looksBinary } from './text-codec'
-import { errorResult, textResult, type McpResult } from '../tool-result'
+import { EDIT_SIZE_ERROR, editText } from '@kamin/bridge-host/main/mcp/tools/edit-text'
+import { decodeText, detectEncoding, encodeText, looksBinary } from '@kamin/bridge-host/main/mcp/tools/text-codec'
+import { errorResult, textResult, type McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
 
 interface Change {
   offset: number

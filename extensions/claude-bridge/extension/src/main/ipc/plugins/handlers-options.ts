@@ -3,7 +3,7 @@
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
-import { readJsonObject, writeJsonAtomic } from '../../json-settings'
+import { readJsonObject, writeJsonAtomic } from '@kamin/bridge-host/main/json-settings'
 import fs from 'fs'
 import os from 'os'
 import { readEffectivePluginManifest } from '../../plugin-helpers'

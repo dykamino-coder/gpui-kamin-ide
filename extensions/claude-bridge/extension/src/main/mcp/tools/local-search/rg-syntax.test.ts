@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { compileRgGlob, parseRgGlobLine, rgGlobMatch } from './rg-glob'
-import { lineMatcher, translateRustRegex } from './rg-regex'
+import { compileRgGlob, parseRgGlobLine, rgGlobMatch } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-glob'
+import { lineMatcher, translateRustRegex } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-regex'
 import { Overrides, parseIgnoreFile } from './rg-ignore'
 
 const globMatches = (glob: string, path: string): boolean => rgGlobMatch(compileRgGlob(glob)!, path)

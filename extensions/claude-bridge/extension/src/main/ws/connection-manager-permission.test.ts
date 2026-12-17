@@ -3,12 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ConnectionConfig, PermissionDecision } from '../../shared/types'
+import type { ConnectionConfig, PermissionDecision } from '@kamin/bridge-host/shared/types'
 import { clearUserDenyRuleCache } from '../mcp/user-deny-rules'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: execute }))
 import { ConnectionManager } from './kaminide-tab'
 import * as vscode from 'vscode'

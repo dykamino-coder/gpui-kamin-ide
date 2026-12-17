@@ -11,7 +11,7 @@ describe('shared notification navigation', () => {
 
   async function fixture() {
     const toast = await import('./toast-window')
-    const activation = await import('../../session-activation')
+    const activation = await import('@kamin/bridge-host/session-activation')
     const route = vi.fn()
     toast.setToastRouteHandler(route)
     return { ...toast, ...activation, route }

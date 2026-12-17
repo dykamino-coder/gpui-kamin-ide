@@ -1,6 +1,6 @@
 // Workspace preview tools share normal MCP dispatch; no page owns their state.
 import { commands } from 'vscode'
-import { textResult } from '../tool-result'
+import { textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 import type { McpResult } from '../tool-registry'
 
 async function run(operation: string, input: unknown): Promise<McpResult> {

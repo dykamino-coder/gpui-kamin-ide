@@ -5,13 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 // picked is applied once, and the engine-level replies reach the webview.
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
 import { ConnectionManager } from './kaminide-tab'
 import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
 import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
-import type { ConnectionConfig } from '../../shared/types'
+import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 const tabHooks = new TabHooks()

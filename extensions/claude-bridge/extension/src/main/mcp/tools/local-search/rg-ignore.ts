@@ -10,10 +10,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
-import { parseRgGlobLine, rgGlobMatch, type RgGlob } from './rg-glob'
-import { SearchFifo } from './search-fifo'
+import { parseRgGlobLine, rgGlobMatch, type RgGlob } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-glob'
+import { SearchFifo } from '@kamin/bridge-host/main/mcp/tools/local-search/search-fifo'
 import { readWithinBudget } from './bounded-read'
-import { WalkAbort } from './walk'
+import { WalkAbort } from '@kamin/bridge-host/main/mcp/tools/local-search/walk'
 
 export type Verdict = 'ignore' | 'whitelist' | null
 

@@ -1,11 +1,11 @@
 import { setImmediate as yieldLoop } from 'node:timers/promises'
 import path from 'node:path'
 import { VCS_DIRECTORIES } from './fs-shared'
-import { excludedDirectory } from './grep-globs'
+import { excludedDirectory } from '@kamin/bridge-host/main/mcp/tools/grep-globs'
 import { NewestFiles } from './file-order'
-import { isLiteral } from './local-search/rg-regex'
+import { isLiteral } from '@kamin/bridge-host/main/mcp/tools/local-search/rg-regex'
 import { readWithinBudget } from './local-search/bounded-read'
-import { defaultBudget, walk, WalkAbort, WalkBudgetExceeded } from './local-search/walk'
+import { defaultBudget, walk, WalkAbort, WalkBudgetExceeded } from '@kamin/bridge-host/main/mcp/tools/local-search/walk'
 
 const SLICE_BYTES = 256 * 1024
 

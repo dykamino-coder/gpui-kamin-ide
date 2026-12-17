@@ -6,7 +6,7 @@ import { WebSocketServer } from 'ws'
 import { manager } from './connection-test-manager'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
-vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 vi.mock('../mcp/tools/shell-prewarm', () => ({ prewarmShellTools: vi.fn() }))
 

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
+import { readJsonObject, writeJsonAtomic } from '@kamin/bridge-host/main/json-settings'
 import { registerOptionsHandlers } from './plugins/handlers-options'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<unknown>>())

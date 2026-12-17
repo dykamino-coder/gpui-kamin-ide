@@ -20,7 +20,7 @@ vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
 vi.mock('./main/mcp/tools/ui-tools', () => ({}))
 vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
 vi.mock('./main/mcp/executor', () => ({}))
 vi.mock('./main/hooks/emit-bridge-event', () => ({}))
@@ -183,7 +183,7 @@ it('a live event sent during a catch-up reaches the view after the catch-up, as 
   expect(seen).toEqual([...Array(12).fill('jsonl-entries'), 'session:activity'])
 })
 it('files a message before it goes on: the same one sent again reaches no handler, and a reloaded view gets its receipt', async () => {
-  const { NativeSubmissions } = await import('./main/native-submissions')
+  const { NativeSubmissions } = await import('@kamin/bridge-host/main/native-submissions')
   const fs = await import('node:fs')
   const os = await import('node:os')
   const path = await import('node:path')
@@ -219,7 +219,7 @@ it('files a message before it goes on: the same one sent again reaches no handle
   }
 })
 async function filingHost(dir: string) {
-  const { NativeSubmissions } = await import('./main/native-submissions')
+  const { NativeSubmissions } = await import('@kamin/bridge-host/main/native-submissions')
   const f = fanOut()
   const published: Array<{ channel: string; args: unknown[] }> = []
   const host = f.host as unknown as {

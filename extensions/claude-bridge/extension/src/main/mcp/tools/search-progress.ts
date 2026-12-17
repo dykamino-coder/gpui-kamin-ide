@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import type fg from 'fast-glob'
-import { searchBytesRead } from './search-read-counter'
+import { searchBytesRead } from '@kamin/bridge-host/main/mcp/tools/search-read-counter'
 
 /** Only output or a verified increase in bytes read proves progress. */
 export function watchSearch(child: ChildProcess, onProgress?: () => void): void {

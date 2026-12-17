@@ -5,7 +5,7 @@
 // returning only a capped head lost the end of long logs (INC-2026-0121).
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { assertPrivateDirectory, ensurePrivateDirectory, shellStorage } from '../../utils/shell-storage'
+import { assertPrivateDirectory, ensurePrivateDirectory, shellStorage } from '@kamin/bridge-host/main/utils/shell-storage'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 

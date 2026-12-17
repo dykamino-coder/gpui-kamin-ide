@@ -1,6 +1,6 @@
 import type { Stats } from 'node:fs'
 import fsp, { type FileHandle } from 'node:fs/promises'
-import { resolveToolPath } from '../../utils/working-directory'
+import { resolveToolPath } from '@kamin/bridge-host/main/utils/working-directory'
 import type { ToolCallContext } from '../executor'
 import { isUtf8 } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -9,7 +9,7 @@ import { withFileAccess } from './file-access'
 import { readVersion } from '@kamin/bridge-host/bounded-file'
 import { commitFileChange } from './file-mutation'
 import { errorResult, textResult, type McpResult, MAX_READ_BYTES, isBlockedDevicePath } from './fs-shared'
-import { decodeText } from './text-codec'
+import { decodeText } from '@kamin/bridge-host/main/mcp/tools/text-codec'
 
 async function notebookStat(file: string) {
   const stat = await fsp.stat(file)

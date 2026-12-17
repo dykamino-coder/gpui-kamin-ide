@@ -1,7 +1,7 @@
-import { convertHtml } from './web-html'
-import type { ToolCallContext } from '../tool-context'
-import { blockReason, isLikelyIntranetHost } from './web-address'
-import { errorResult, textResult } from '../tool-result'
+import { convertHtml } from '@kamin/bridge-host/main/mcp/tools/web-html'
+import type { ToolCallContext } from '@kamin/bridge-host/main/mcp/tool-context'
+import { blockReason, isLikelyIntranetHost } from '@kamin/bridge-host/main/mcp/tools/web-address'
+import { errorResult, textResult } from '@kamin/bridge-host/main/mcp/tool-result'
 export type McpResult = ReturnType<typeof textResult>
 
 const MAX_REDIRECTS = 5

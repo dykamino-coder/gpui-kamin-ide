@@ -4,7 +4,7 @@
 
 import os from 'os'
 import path from 'path'
-import { readJsonFile, UnreadableStateError, writeFileDurably } from '../durable-file'
+import { readJsonFile, UnreadableStateError, writeFileDurably } from '@kamin/bridge-host/main/durable-file'
 
 export type MarketplaceSource =
   | { source: 'git'; url: string }

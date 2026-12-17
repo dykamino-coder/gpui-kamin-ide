@@ -21,7 +21,7 @@ vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
 vi.mock('./main/mcp/tools/ui-tools', () => ({}))
 vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
 vi.mock('./main/mcp/executor', () => ({}))
 vi.mock('./main/hooks/emit-bridge-event', () => ({}))
@@ -31,7 +31,7 @@ vi.mock('./main/ipc/sync', () => ({}))
 vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
-import { NativeSubmissions } from './main/native-submissions'
+import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
 
 // A chat page shows one chat. What it is sent at start and on a switch is that
 // chat's: receipts of the other chats come when they are shown, and streams

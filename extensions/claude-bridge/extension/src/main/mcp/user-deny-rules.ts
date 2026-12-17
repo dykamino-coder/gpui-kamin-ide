@@ -10,8 +10,8 @@
 // NotebookEdit and files named by shell commands) and `Edit(path)` every
 // change. Bash/PowerShell rules see every part of a compound command.
 
-import { readDenyRulesFromFile } from './user-deny-settings'
-export { clearUserDenyRuleCache } from './user-deny-settings'
+import { readDenyRulesFromFile } from '@kamin/bridge-host/main/mcp/user-deny-settings'
+export { clearUserDenyRuleCache } from '@kamin/bridge-host/main/mcp/user-deny-settings'
 import os from 'node:os'
 import path from 'node:path'
 import {
@@ -21,8 +21,8 @@ import {
   resolveTarget,
   targetSpellings,
   type PathRuleContext,
-} from './user-deny-paths'
-import type { ShellDialect } from './user-deny-shell'
+} from '@kamin/bridge-host/main/mcp/user-deny-paths'
+import type { ShellDialect } from '@kamin/bridge-host/main/mcp/user-deny-shell'
 import { shellCommandMatchesRule } from './user-deny-shell-commands'
 import { shellFileUse, type FileAccessKind } from './user-deny-shell-files'
 

@@ -21,7 +21,7 @@ vi.mock('./main/sync/sync-client', () => ({}))
 vi.mock('./main/error-log', () => ({}))
 vi.mock('./main/mcp/tools/ui-tools', () => ({}))
 vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('@kamin/bridge-host/main/mcp/permission-manager', () => ({}))
 vi.mock('./main/mcp/manager', () => ({}))
 vi.mock('./main/mcp/executor', () => ({}))
 vi.mock('./main/hooks/emit-bridge-event', () => ({}))
@@ -31,7 +31,7 @@ vi.mock('./main/ipc/sync', () => ({}))
 vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
-import { NativeSubmissions } from './main/native-submissions'
+import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
 
 type Frame = { kind?: string; channel: string; args: unknown[] }
 type HostInternals = Pick<BridgeHost, 'broadcast' | 'openQuestions'> & { onMessage(msg: unknown, source: unknown): Promise<void> }

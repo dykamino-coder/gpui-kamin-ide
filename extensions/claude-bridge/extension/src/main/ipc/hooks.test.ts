@@ -12,7 +12,7 @@ vi.mock('@kaminide/host-compat', () => ({
 }))
 vi.mock('./plugins/handlers-install', () => ({ getHookApprovalReviewMarker: marker }))
 vi.mock('../sync/sync-client', () => ({ syncUserData: vi.fn(), resetSyncTimers: vi.fn() }))
-vi.mock('../bridge-state', () => ({ bridgeStatePath: (file: string) => path.join(root, file) }))
+vi.mock('@kamin/bridge-host/main/bridge-state', () => ({ bridgeStatePath: (file: string) => path.join(root, file) }))
 
 let root: string, settings: string
 const draft = { event: 'Stop', handler: { type: 'command', command: 'echo done' } }

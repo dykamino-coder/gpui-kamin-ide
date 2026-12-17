@@ -1,5 +1,5 @@
-import { resolveWorkingDirectory } from '../../utils/working-directory'
-import type { ExternalMcpServerConfig } from '../../../shared/types'
+import { resolveWorkingDirectory } from '@kamin/bridge-host/main/utils/working-directory'
+import type { ExternalMcpServerConfig } from '@kamin/bridge-host/shared/types'
 
 /** Directory a stdio server starts in: its configured directory, otherwise the
  *  root of the project that declares it, otherwise the user's home. Without an
