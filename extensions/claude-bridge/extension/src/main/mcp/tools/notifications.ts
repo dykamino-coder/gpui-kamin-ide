@@ -6,7 +6,7 @@
 import { spawnToast } from '../../notifications/toast-window'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
-import { parseTodos, serializeTodos } from '../../../../../webview/shared/todos'
+import { parseTodos, serializeTodos } from '@kamin/bridge-contracts/todos'
 
 export async function pushNotification(
   input: Record<string, unknown>,

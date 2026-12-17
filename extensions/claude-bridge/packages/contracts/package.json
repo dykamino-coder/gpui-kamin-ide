@@ -33,6 +33,7 @@
     "./shell-limits": "./shell-limits.ts",
     "./skill-item": "./skill-item.ts",
     "./streaming-delta": "./streaming-delta.ts",
+    "./todos": "./todos.ts",
     "./transport-failure": "./transport-failure.ts",
     "./types": "./types.ts",
     "./workspace-draft": "./workspace-draft.ts",
