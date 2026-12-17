@@ -42,7 +42,12 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
   private reservedCells = 0
   private closed = false
 
-  constructor(private readonly next: WorkspaceBackend, private readonly root: string) {
+  /** shells: the shell discovery (a test injects its probes). */
+  constructor(
+    private readonly next: WorkspaceBackend,
+    private readonly root: string,
+    private readonly shells: () => Promise<ShellProfile[]> = () => discoverShells(),
+  ) {
     if (!isAbsolute(root)) throw new Error('Workspace root must be absolute')
     this.sessions = new PtySessions({
       onData: (ptyId, data) => {
@@ -102,7 +107,7 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
       let retained = false
       try {
         if (!(await stat(cwd)).isDirectory()) throw new Error('Terminal cwd is not a directory')
-        const profiles = await discoverShells()
+        const profiles = await this.shells()
         if (opts.shellId && !profiles.some(p => p.id === opts.shellId)) throw new Error('Unknown shell profile')
         const profile = pickProfile(profiles, opts.shellId as string | undefined)
         if (!profile) throw new Error('No shell installed')
@@ -158,7 +163,7 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
         if (frame.kind === 'invoke' && INVOKES.has(frame.channel)) {
           try {
             if (frame.args.length !== (frame.channel === 'pty:spawn' ? 1 : 0)) throw new Error('Invalid terminal argument count')
-            const result = frame.channel === 'shells:list' ? await discoverShells() : await this.spawn(frame.args[0])
+            const result = frame.channel === 'shells:list' ? await this.shells() : await this.spawn(frame.args[0])
             await attachment.deliver({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
           } catch (error) {
             await attachment.deliver({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,

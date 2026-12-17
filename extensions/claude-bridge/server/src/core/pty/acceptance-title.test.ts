@@ -72,3 +72,21 @@ it('names a switched chat without a title after its first prompt, also when the 
   const session = { engine: 'codex', conversation, cwd: dir, sessionTitle: null } as unknown as PtySession
   expect(await deriveSessionTitleAsync(session)).toBe('Start OP5-A and OP5-B on haiku')
 })
+
+// Live acceptance 1.0.182 (F-F): a prompt with a dropped folder reached the
+// Claude transcript inside the CLI's paste wrapper, followed by the attachment
+// paths the client appends; the title showed the wrapper's opening tag.
+it('titles a pasted prompt with dropped attachments by its words, not the wrapper or the paths', () => {
+  const pasted = [
+    '<pasted_content id="6ae3">',
+    'List the names of the files in the folder.',
+    'C:\\Users\\u\\AppData\\Local\\Temp\\bridge-upload-' + 'a'.repeat(64) + '\\payload\\второй файл.txt',
+    'C:\\Users\\u\\AppData\\Roaming\\KaminIDE\\chat-folders\\0f6a2c1e-7b9d-4c3a-9e1f-2a4b6c8d0e1f\\Папка с пробелами',
+    '</pasted_content id="6ae3">',
+  ].join('\n')
+  expect(extractTranscriptTitle(user(pasted) as unknown as JsonlEntry)?.title).toBe(
+    'List the names of the files in the folder',
+  )
+  const onlyFolder = '/home/u/.local/share/kaminide/chat-folders/0f6a2c1e-7b9d-4c3a-9e1f-2a4b6c8d0e1f/Папка с пробелами'
+  expect(extractTranscriptTitle(user(onlyFolder) as unknown as JsonlEntry)?.title).toBe('Папка с пробелами')
+})
