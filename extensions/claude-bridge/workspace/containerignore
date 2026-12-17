@@ -28,12 +28,6 @@
 !extensions/claude-bridge/server/src
 !extensions/claude-bridge/server/src/shared
 !extensions/claude-bridge/server/src/shared/**
-!extensions/claude-bridge/server/src/ui
-!extensions/claude-bridge/server/src/ui/src
-!extensions/claude-bridge/server/src/ui/src/lib
-!extensions/claude-bridge/server/src/ui/src/lib/escape-router.ts
-!extensions/claude-bridge/server/src/ui/src/lib/terminal-console
-!extensions/claude-bridge/server/src/ui/src/lib/terminal-console/**
 **/node_modules
 **/dist
 **/.git

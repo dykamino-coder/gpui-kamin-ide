@@ -21,6 +21,7 @@
     "./attachment-formats": "./attachment-formats.ts",
     "./bridge-log": "./bridge-log.ts",
     "./bridge-prompt-commands": "./bridge-prompt-commands.ts",
+    "./browser-file-limits": "./browser-file-limits.ts",
     "./chat-menu": "./chat-menu.ts",
     "./chat-preview": "./chat-preview.ts",
     "./circular-buffer": "./circular-buffer.ts",
@@ -40,6 +41,7 @@
     "./engine-pricing": "./engine-pricing.ts",
     "./engine-switch-timing": "./engine-switch-timing.ts",
     "./engine-types": "./engine-types.ts",
+    "./file-panel-state": "./file-panel-state.ts",
     "./file-tool-contract": "./file-tool-contract.ts",
     "./folder-transfer": "./folder-transfer.ts",
     "./gemini-pricing": "./gemini-pricing.ts",
@@ -64,6 +66,7 @@
     "./shell-limits": "./shell-limits.ts",
     "./skill-item": "./skill-item.ts",
     "./streaming-delta": "./streaming-delta.ts",
+    "./terminal-colors": "./terminal-colors.ts",
     "./todo-view": "./todo-view.ts",
     "./todos": "./todos.ts",
     "./transcript-roles": "./transcript-roles.ts",
@@ -71,6 +74,7 @@
     "./types": "./types.ts",
     "./voice": "./voice.ts",
     "./workspace-draft": "./workspace-draft.ts",
-    "./workspace-protocol": "./workspace-protocol.ts"
+    "./workspace-protocol": "./workspace-protocol.ts",
+    "./workspace-shell": "./workspace-shell.ts"
   }
 }

@@ -31,8 +31,6 @@ COPY extensions/claude-bridge/webview/ extensions/claude-bridge/webview/
 COPY extensions/claude-bridge/browser-client/src/ extensions/claude-bridge/browser-client/src/
 COPY extensions/claude-bridge/server/src/shared/ extensions/claude-bridge/server/src/shared/
 COPY extensions/claude-bridge/packages/ extensions/claude-bridge/packages/
-COPY extensions/claude-bridge/server/src/ui/src/lib/escape-router.ts extensions/claude-bridge/server/src/ui/src/lib/escape-router.ts
-COPY extensions/claude-bridge/server/src/ui/src/lib/terminal-console/ extensions/claude-bridge/server/src/ui/src/lib/terminal-console/
 RUN npm --prefix extensions/claude-bridge/workspace run build \
     && npm --prefix extensions/claude-bridge/webview run build:browser \
     && npm --prefix extensions/claude-bridge/workspace prune --omit=dev --no-audit --no-fund
