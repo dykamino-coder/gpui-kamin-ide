@@ -19,6 +19,7 @@
     "./agent-preferences": "./agent-preferences.ts",
     "./agent-receipt": "./agent-receipt.ts",
     "./anthropic-pricing": "./anthropic-pricing.ts",
+    "./api-hooks": "./api-hooks.ts",
     "./antigravity-chat-commands": "./antigravity-chat-commands.ts",
     "./attachment-formats": "./attachment-formats.ts",
     "./bridge-log": "./bridge-log.ts",
