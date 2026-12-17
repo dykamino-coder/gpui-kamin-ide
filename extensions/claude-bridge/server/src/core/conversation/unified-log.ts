@@ -15,11 +15,7 @@ import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-typ
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
-import {
-  ENGINE_CONTEXT_SUBTYPE,
-  ENGINE_COST_SUBTYPE,
-  ENGINE_USAGE_SUBTYPE,
-} from '@kamin/bridge-contracts/engine-accounting'
+import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import {
   buildSwitchEntry,
   ENGINE_SWITCH_SUBTYPE,
@@ -37,9 +33,9 @@ export function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: u
   return (
     Boolean(e.isSidechain) ||
     (e.type === 'system' &&
-      (e.subtype === ENGINE_USAGE_SUBTYPE ||
-        e.subtype === ENGINE_COST_SUBTYPE ||
-        e.subtype === ENGINE_CONTEXT_SUBTYPE ||
+      (e.subtype === accounting.ENGINE_USAGE_SUBTYPE ||
+        e.subtype === accounting.ENGINE_COST_SUBTYPE ||
+        e.subtype === accounting.ENGINE_CONTEXT_SUBTYPE ||
         e.subtype === 'codex_turn_request'))
   )
 }
