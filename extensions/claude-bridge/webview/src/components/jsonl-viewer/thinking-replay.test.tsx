@@ -42,7 +42,8 @@ it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete 
     act(() => render(<>{shown.rows.map((entry) => <JsonlEntry key={entry.uuid} entry={entry} />)}</>, root))
     if (index === 0) {
       expect(root.querySelectorAll('[role="status"]')).toHaveLength(1)
-      expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking, .jsonl-entry-assistant > .block-text')).toHaveLength(0)
+      expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking')).toHaveLength(0)
+      expect(root.querySelectorAll('.jsonl-entry-assistant > .block-text')).toHaveLength(3)
       continue
     }
     expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking .fa-brain')).toHaveLength(1)

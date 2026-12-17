@@ -11,6 +11,21 @@ export type LiveTurn = JsonlEntryData & {
 
 export function isLiveTurn(row: JsonlEntryData): row is LiveTurn { return row.type === 'live_turn' }
 
+const prose = new WeakMap<JsonlEntryData, JsonlEntryData>()
+/** Текст остаётся в ленте; индикаторы thinking/tool принадлежат только статусу. */
+export function liveProse(row: JsonlEntryData): JsonlEntryData | undefined {
+  if (row.type !== 'assistant') return undefined
+  const content = row.message?.content
+  const text = typeof content === 'string' ? content : blocks(row).filter(b => b.type === 'text')
+  if (typeof text === 'string' ? !text.trim() : !text.some(b => b.text?.trim())) return undefined
+  let projected = prose.get(row)
+  if (!projected) {
+    projected = { ...row, __streaming: false, message: { ...row.message!, content: text } }
+    prose.set(row, projected)
+  }
+  return projected
+}
+
 function step(row: JsonlEntryData): boolean {
   return !row.isApiErrorMessage && isStep(row.__streaming === undefined ? row : { ...row, __streaming: undefined })
 }
@@ -52,6 +67,6 @@ export function projectLiveTurn(rows: JsonlEntryData[], working: boolean, result
   const tail = rows.slice(start + 1)
   const entries = tail.filter(step)
   const key = `live-turn:${rows[start]?.uuid ?? 'continued'}`
-  const queue = tail.filter(row => !step(row))
+  const queue = tail.flatMap(row => !step(row) ? [row] : liveProse(row) ? [liveProse(row)!] : [])
   return [...rows.slice(0, start + 1), ...queue, liveTurn(entries, key, results)]
 }

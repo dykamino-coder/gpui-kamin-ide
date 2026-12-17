@@ -37,4 +37,13 @@ it.each(['claude', 'codex', 'antigravity'])('keeps one keyed activity through th
     status = current
     expect((current.parentElement as HTMLElement).style.height).toBe('56px')
   }
+  const note = assistant('note', [{ type: 'thinking', thinking: 'hidden activity' }, { type: 'text', text: 'Intermediate explanation' }], true)
+  const rows = [prompt, thoughts, note, call, result, args]
+  const toolResults = buildToolResultMap(rows)
+  const view = displayRows({ visibleMerged: rows, merged: rows, ver: 'note', toolResults, systemLineCount: 0 }, rows, undefined, true, true, { turnStartAt: () => undefined })
+  act(() => render(<>{view.rows.map(entry => <JsonlEntry key={entry.uuid} entry={entry} toolResults={toolResults} />)}</>, box))
+  expect(box.querySelector('.block-text')?.textContent).toContain('Intermediate explanation')
+  expect(box.querySelectorAll('[role="status"]')).toHaveLength(1)
+  expect(box.querySelectorAll('.fa-spin')).toHaveLength(1)
+  expect(box.querySelector('[role="status"]')).toBe(status)
 })

@@ -6,7 +6,7 @@ import { isHideableSystemLine } from './system-line-filter'
 import type { TurnBoundaryContext } from './turn-boundary-context'
 import { foldTurnSteps, type TurnStepsEntry } from './turn-steps'
 import { separateThinkingRows } from './thinking-rows'
-import { isLiveTurn, liveTurn, projectLiveTurn } from './live-turn'
+import { isLiveTurn, liveProse, liveTurn, projectLiveTurn } from './live-turn'
 
 export interface DisplayRows {
   model: RenderModel
@@ -17,7 +17,7 @@ export interface DisplayRows {
   index: TurnBoundaryContext['index']
   rows: JsonlEntryData[]
   folds: Map<string, TurnStepsEntry>
-  streams: [source: number, target: number][]
+  streams: [source: number, target: number, prose: boolean][]
   live?: { target: number; sources: [source: number, member: number][] }
   hiddenSystemCount: number
   hasPending: boolean
@@ -34,9 +34,10 @@ function streamPositions(source: JsonlEntryData[], rows: JsonlEntryData[]): Disp
   for (let i = source.length - 1; i >= 0; i--) {
     const row = source[i]!
     if (row.__streaming === undefined) continue
-    while (target >= 0 && rows[target] !== row) target--
+    while (target >= 0 && rows[target] !== row && rows[target] !== liveProse(row)) target--
     if (target < 0) break
-    positions.push([i, target--])
+    positions.push([i, target, rows[target] !== row])
+    target--
   }
   return positions
 }
@@ -56,7 +57,10 @@ export function displayRows(
   if (previous && previous.model === model && previous.receipts === receipts &&
       previous.hideSys === hideSys && previous.working === working &&
       previous.seen === seen && previous.index === index) {
-    for (const [source, target] of previous.streams) previous.rows[target] = model.visibleMerged[source]!
+    for (const [source, target, prose] of previous.streams) {
+      const row = model.visibleMerged[source]!
+      previous.rows[target] = prose ? liveProse(row)! : row
+    }
     if (previous.live) {
       const { target, sources } = previous.live
       const row = previous.rows[target]!
