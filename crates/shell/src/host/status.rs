@@ -1,10 +1,10 @@
 //! Фоновый сбор счётчиков статус-бара.
 
+use crate::events::CzEvent;
+pub use crate::events::ShellEvent;
 use crate::host::connect::register_dynamic_webview;
 use crate::host::customize_manifests::customize_pages_from_manifests;
 use crate::host::customize_snapshot::customize_pages_from;
-use crate::host::events::CzEvent;
-pub use crate::host::events::ShellEvent;
 use crate::host_link::client;
 use serde_json::Value;
 use smol::channel::Sender;

@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use crate::host::events::{TermEvent, TreeEvent};
+use crate::events::{TermEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 
 /// `alive` — полные ключи вью, чей скрипт уже отчитался (`RootView::webviews_alive`).
@@ -41,7 +41,7 @@ pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::needs_frame;
-    use crate::host::events::{TermEvent, TreeEvent};
+    use crate::events::{TermEvent, TreeEvent};
     use crate::host_link::ShellEvent;
     use std::collections::HashSet;
 

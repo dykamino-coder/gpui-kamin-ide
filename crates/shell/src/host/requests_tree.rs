@@ -1,8 +1,8 @@
 //! Запросы дерева: листинг ФС, декорации, contributed-деревья.
 
-use crate::host::events::CzEvent;
-pub use crate::host::events::ShellEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+pub use crate::events::ShellEvent;
+use crate::events::TreeEvent;
 use crate::host_link::client;
 use crate::ui::file_list::DirEntry;
 use serde_json::Value;

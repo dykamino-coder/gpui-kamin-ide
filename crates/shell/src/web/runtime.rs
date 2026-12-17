@@ -32,6 +32,8 @@ pub(super) struct Entry<T> {
     ready_at: Option<Instant>,
     retry_at: Instant,
     attempts: u8,
+    #[cfg(debug_assertions)]
+    keyed_mutex: Option<bool>,
 }
 
 impl<T> Entry<T> {
@@ -94,6 +96,8 @@ impl<T> Runtime<T> {
             ready_at: None,
             retry_at: now,
             attempts: 0,
+            #[cfg(debug_assertions)]
+            keyed_mutex: None,
         });
         e.incarnation = token;
         e.phase = Phase::Requested;
@@ -102,6 +106,10 @@ impl<T> Runtime<T> {
         e.js = false;
         e.frame = false;
         e.ready_at = None;
+        #[cfg(debug_assertions)]
+        {
+            e.keyed_mutex = None;
+        }
         Some(token)
     }
     pub fn created(&mut self, id: &str, token: u64, browser: T, now: Instant) -> Result<bool, T> {
@@ -166,6 +174,16 @@ impl<T> Runtime<T> {
     pub fn dispose(&mut self, id: &str) -> Option<T> {
         self.entries.remove(id)?.browser
     }
+    #[cfg(debug_assertions)]
+    pub fn observe_keyed_mutex(&mut self, id: &str, present: bool) -> bool {
+        let Some(e) = self.entries.get_mut(id) else {
+            return false;
+        };
+        if !matches!(e.phase, Phase::Requested | Phase::Loading | Phase::Ready) {
+            return false;
+        }
+        e.keyed_mutex.replace(present) != Some(present)
+    }
     // Observation must preserve the OLD renderer address until its final snapshot arrives.
     pub fn changed(&self, id: &str, revision: Option<u64>, _now: Instant) -> bool {
         self.entries.get(id).is_some_and(|e| e.revision != revision)
@@ -189,6 +207,10 @@ mod tests;
 #[cfg(test)]
 #[path = "respawn_tests.rs"]
 mod recovery_tests;
+
+#[cfg(all(test, debug_assertions))]
+#[path = "runtime_observation_tests.rs"]
+mod observation_tests;
 
 #[path = "runtime_navigation.rs"]
 mod navigation;

@@ -1,7 +1,7 @@
 //! RMB-меню таба тула: Hide (unpin) + перенос в другой слот.
 
-use super::dropdown_shadow;
 use crate::host_link::ShellEvent;
+use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 
 /// RMB-меню таба тула: Hide (unpin) + Move to <слот> (все прочие слоты).
@@ -73,7 +73,7 @@ pub(super) fn tool_tab_menu(
             .overflow_y_scroll()
             // `--shadow-dropdown` — как у всех прочих дропдаунов
             // (единственное меню, где тени не было)
-            .shadow(dropdown_shadow())
+            .shadow(dropdown())
     };
     let hover_bg = tint(rgba(p.text_primary), 0.10);
 

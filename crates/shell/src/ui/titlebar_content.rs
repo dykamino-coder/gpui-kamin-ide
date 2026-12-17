@@ -1,4 +1,4 @@
-//! Части титлбара: левый кластер, слот табов, поиск, контролы окна.
+//! Бренд, переключатель сайдбара и вкладки сессий в титлбаре.
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
@@ -20,11 +20,7 @@ pub(crate) fn left_cluster(
     toggle: Box<dyn Fn()>,
 ) -> AnyElement {
     let _ = window;
-    // `.leftCluster` (`Titlebar.module.css:46-52`): h 100%, flex,
-    // items-center, flex-shrink 0, overflow hidden; ширина инлайном =
-    // `sidebarWidth` при видимом сайдбаре и `auto` при скрытом. Обёртки
-    // не было вовсе — бренд и quick-actions висели прямыми детьми
-    // корня, а отступ стрипа задавала константа
+    // Ширина auto: вкладки не должны смещаться при изменении сайдбара.
     div()
         .relative()
         .h_full()
@@ -33,10 +29,6 @@ pub(crate) fn left_cluster(
         .flex_shrink_0()
         .overflow_hidden()
         .child(probe_area("left-cluster"))
-        // Оригинал пиннил кластер к ширине сайдбара (`Titlebar.tsx:35`),
-        // и стрип табов ездил при каждом ресайзе сайдбара. Владелец
-        // (2026-10-13): положение табов от сайдбара не зависит — ширина
-        // всегда `auto`, как у оригинала при скрытом сайдбаре
         .child(
             // .brand: 42×42, лого kaminoid 26px
             div()

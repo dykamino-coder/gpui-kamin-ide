@@ -1,6 +1,6 @@
 //! Дропдаун профилей у кнопки «+» терминала (PowerShell / cmd / Git Bash).
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -9,7 +9,7 @@ use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::term_tb_parts::aw_fallback;
+use crate::ui::terminal_tab_controls::aw_fallback;
 
 /// Минимальная ширина меню — от неё считается кламп по вьюпорту.
 const MENU_MIN_W: f32 = 200.0;

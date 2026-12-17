@@ -15,6 +15,15 @@ pub(crate) struct Frame {
     pub(crate) presented: bool,
 }
 
+#[cfg(feature = "probe")]
+pub(crate) fn resource_counts() -> [Option<usize>; 3] {
+    [
+        FRAMES.lock().ok().map(|m| m.len()),
+        RETIRED.lock().ok().map(|m| m.len()),
+        COOLING.lock().ok().map(|m| m.len()),
+    ]
+}
+
 static FRAMES: LazyLock<Mutex<HashMap<String, Frame>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 

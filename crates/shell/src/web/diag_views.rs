@@ -54,7 +54,7 @@ pub(crate) fn sample_ui(
     let ids = super::browsers::ids();
     let html = ids
         .iter()
-        .map(|id| (id.clone(), crate::ui::chat_webview::has_html(id)))
+        .map(|id| (id.clone(), crate::host::webview_documents::has_html(id)))
         .collect::<BTreeMap<_, _>>();
     let Ok(mut state) = STATE.lock() else { return };
     state.views.retain(|id, _| ids.contains(id));

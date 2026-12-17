@@ -5,7 +5,7 @@
 //! `state::handlers` (действия и мышь). Здесь остался только порядок
 
 use crate::colors::rgba;
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::state::consts::UI_FONT;
 use crate::state::model::RootView;

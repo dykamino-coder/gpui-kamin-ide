@@ -3,7 +3,7 @@
 //! (pt 12vh, w min640), инпут (border-bottom) + список (name + path справа).
 //! Enter/клик → открыть файл (OpenFile + files-режим). Esc/бэкдроп закрывают.
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};
 use gpui_component::Sizable as _;

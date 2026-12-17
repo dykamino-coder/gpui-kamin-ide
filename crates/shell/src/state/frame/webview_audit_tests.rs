@@ -1,7 +1,7 @@
 //! Ревизия HTML принадлежит id, даже когда панель скрыта или ещё не выбрана.
 
+use crate::host::webview_documents::{html_rev, stage_html, stored_html};
 use crate::state::model::RootView;
-use crate::ui::chat_webview::{html_rev, stage_html, stored_html};
 use gpui::{AppContext as _, Context, Entity, IntoElement, Render, TestAppContext};
 
 struct Fixture(Entity<RootView>);
@@ -43,9 +43,9 @@ fn host_audit_hidden_html_keeps_latest_revision(cx: &mut TestAppContext) {
                 root.webviews_alive.insert(id.into());
                 root.view_resolve_tries.insert(id.into(), 45);
                 root.apply(
-                    crate::host_link::ShellEvent::Term(
-                        crate::host::events::TermEvent::WebviewForgotten(id.into()),
-                    ),
+                    crate::host_link::ShellEvent::Term(crate::events::TermEvent::WebviewForgotten(
+                        id.into(),
+                    )),
                     cx,
                 );
                 root.frame_webviews(window, cx);

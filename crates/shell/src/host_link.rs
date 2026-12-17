@@ -8,8 +8,8 @@
 //! живут в `crate::host::*`, а здесь реэкспортируются под прежними именами —
 //! места вызова не изменились.
 
+pub use crate::events::{CzContainer, FsUndo, HoverPillSource, ShellEvent};
 pub use crate::host::connect::{KNOWN_WEBVIEWS, register_dynamic_webview, resolve_webview, start};
-pub use crate::host::events::{CzContainer, FsUndo, HoverPillSource, ShellEvent};
 pub use crate::host::paths::data_dirs;
 pub use crate::host::prefs::request_app_prefs;
 pub use crate::host::requests_search::{

@@ -1,7 +1,7 @@
 //! Навигация Customize: список панелей и иконки.
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::codicon_map::codicon_by_name;
 use crate::ui::icon::codicon;

@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::Value;
 use smol::channel::Sender;
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::updater::UpdateInfo;
 

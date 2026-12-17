@@ -6,7 +6,7 @@
 
 pub use crate::ui::ext_row::ExtDesc;
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::ui::ext_row::{ext_row, group_header};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};

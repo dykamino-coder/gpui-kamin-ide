@@ -99,10 +99,10 @@ pub fn titlebar(
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_muted))
         .child(probe_area("titlebar"))
-        .child(crate::ui::titlebar_parts::left_cluster(
+        .child(crate::ui::titlebar_content::left_cluster(
             p, &state, window, toggle,
         ))
-        .child(crate::ui::titlebar_parts::tabs_slot(
+        .child(crate::ui::titlebar_content::tabs_slot(
             p, &state, window, tabs,
         ))
         .children(crate::ui::titlebar_right::search_and_actions(
