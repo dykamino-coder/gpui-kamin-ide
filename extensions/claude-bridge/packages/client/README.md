@@ -7,13 +7,18 @@ no dependency on KaminIDE, the DOM or Node: they run in a browser page,
 Node 22+, Deno and Bun, and on any
 socket through a small transport port.
 
-`session/` also holds the tab's permission and engine policies. `host/` holds
-the chat tab a host runs (`host/session-tab.ts`: protocol, history store,
-permissions, engine, tool calls and their outcomes) with the Node history store,
-transcript files and handler context it uses. What only the host can do (its
-tools, shells, hooks, notices, storage) enters through `SessionTabPorts`;
-windows and renderer events through `WindowPort` and `TabPort`. The package
-never imports an application.
+`session/` also holds the tab's permission and engine policies, and the
+history rules every host and view shares: the display order of transcript rows
+(`order-entries`, by file position, one time scale and parent), the live rows
+kept while a view reads an archive (`pending-history`), the transition a view
+is in between segments (`range-transitions`), the open question cards a host
+keeps for every page (`question-ledger`) and the bounded index of transcript
+rows that settled a submission (`transcript-claims`). `host/` holds the chat
+tab a host runs (`host/session-tab.ts`: protocol, history store, permissions,
+engine, tool calls and their outcomes) with the Node history store, transcript
+files and handler context it uses. What only the host can do (its tools, shells,
+hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
+events through `WindowPort` and `TabPort`. The package never imports an application.
 
 Every Bridge client uses it: the KaminIDE extension (`extension/src/main/ws/kaminide-tab.ts`),
 the browser workspace host (`workspace/src/runtime.ts`, through the same

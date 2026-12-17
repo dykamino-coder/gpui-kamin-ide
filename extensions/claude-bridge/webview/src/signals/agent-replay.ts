@@ -1,6 +1,6 @@
 import { cancelAgentTimers, tabAgentTrees, type AgentTreeState } from './agents'
 import { projectAgentReplayRow } from '@kamin/bridge-client/session/tools-projection'
-import { orderEntries } from './order-entries'
+import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
 
 /** One replay generation being collected for a tab. Nothing here is visible:

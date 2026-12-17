@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderEntries } from './order-entries'
+import { orderEntries } from '../session/order-entries.js'
 
 interface Row { uuid?: string; parentUuid?: string; _ord?: number; timestamp?: string }
 const ids = (rows: Row[]): (string | undefined)[] => rows.map((r) => r.uuid)
