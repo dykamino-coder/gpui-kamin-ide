@@ -1,6 +1,6 @@
 import type { CommandReport, CommandSnapshot } from './commands'
 import type { SessionCreateMessage } from './session-create-message'
-import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
+import type { ChatPermissionPolicy } from './permission-policy'
 import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, TabInfo } from './types'
 // VSIX bridge host → Server
 export type ClientMessage =
@@ -51,7 +51,7 @@ export type ClientMessage =
       requestId: string
       result: unknown
       /** Durations on this host, read by the server's per-call trace. */
-      timing?: import('../../../server/src/shared/mcp-timing').ClientTiming
+      timing?: import('./mcp-timing.js').ClientTiming
     }
   | {
       type: 'mcp:denied'
@@ -365,7 +365,7 @@ export type ServerMessage =
       conversationId: string
       revision?: number; continues?: string // continues: the identity of this chat it takes over (its history entry)
     }
-  | import('../../../webview/shared/session-activity').SessionActivityFrame
+  | import('@kamin/bridge-client/session/session-activity-frame').SessionActivityFrame
   | {
       type: 'jsonl:download-response'
       content: string | null

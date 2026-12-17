@@ -9,7 +9,7 @@ import {
 } from '@kamin/bridge-client/host'
 import { isCollaborationState } from '@kamin/bridge-contracts/collaboration'
 import { switchTimingFields, type EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
-import type { ServerMessage } from '../../shared/mcp-protocol'
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { isAgentEngine } from '../../shared/types'
 
 export { trimJsonlCache, type HandlerCtx } from '@kamin/bridge-client/host'

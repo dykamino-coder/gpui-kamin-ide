@@ -87,8 +87,6 @@
     ["test","extension/src/main/ws/streaming-cache.test.ts","workspace/src/view-outbox.ts"],
     ["type-only","extension/src/session-menu.ts","webview/shared/session-menu.ts"],
     ["type-only","extension/src/sessions-bridge.ts","webview/shared/session-menu.ts"],
-    ["type-only","extension/src/shared/mcp-protocol.ts","server/src/shared/mcp-timing.ts"],
-    ["type-only","extension/src/shared/mcp-protocol.ts","webview/shared/session-activity.ts"],
     ["runtime","extension/src/shared/session-todos.ts","webview/shared/mcp-tool-name.ts"],
     ["runtime","extension/src/shared/session-todos.ts","webview/shared/todos.ts"],
     ["test","server/src/core/pty/grep-roundtrip.test.ts","workspace/test/fixtures/runtime-process.ts"],

@@ -36,7 +36,7 @@ import { hasAgentCalls } from '../../../../webview/shared/tools-projection'
 import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 import { isChatStoredEntry } from '@kamin/bridge-client/host'
-import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
+import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { SessionTodos } from '../../shared/session-todos'
 import type {
   AgentEngine,
