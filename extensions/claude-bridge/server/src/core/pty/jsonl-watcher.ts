@@ -599,41 +599,38 @@ export class JsonlWatcher {
   // -------------------------------------------------------------------------
 
   private startDiscovery(): void {
-    let discovering = false
     let announcedNothingToReplay = false
-    const tick = async (): Promise<void> => {
-      if (this.stopped || discovering) return
-      discovering = true
-      try {
-        const found = await this.scanForJsonl()
-        this.timing('discovery.tick', found ? 'FOUND' : 'no-file')
-        if (found && !this.stopped) {
-          if (this.discoveryTimer) {
-            this.discoveryTimer.clear()
-            this.discoveryTimer = null
-          }
-          if (this.discoveryTimeout) {
-            clearTimeout(this.discoveryTimeout)
-            this.discoveryTimeout = null
-          }
-          this.filePath = found
-          this.startTailing()
-        } else if (!this.stopped && !announcedNothingToReplay) {
-          // No transcript yet — the case for EVERY brand-new chat, since the CLI
-          // writes its JSONL only once the first turn happens. `replayComplete`
-          // is the client's sole "the chat is loaded" signal (it binds the tab,
-          // drops the load-cover and enables the composer), so staying quiet
-          // parked every new chat under the cover for the client's full 20s
-          // give-up watchdog. There is nothing to replay, which is an ANSWER.
-          // Discovery keeps polling; when the file appears the normal replay
-          // sends the entries and its own replayComplete.
-          announcedNothingToReplay = true
-          this.sendStatus({ status: 'searching', replayComplete: true })
+    const discovery = new OwedRun(async () => {
+      if (this.stopped || this.filePath) return false
+      const found = await this.scanForJsonl()
+      this.timing('discovery.tick', found ? 'FOUND' : 'no-file')
+      if (found && !this.stopped) {
+        if (this.discoveryTimer) {
+          this.discoveryTimer.clear()
+          this.discoveryTimer = null
         }
-      } finally {
-        discovering = false
+        if (this.discoveryTimeout) {
+          clearTimeout(this.discoveryTimeout)
+          this.discoveryTimeout = null
+        }
+        this.filePath = found
+        this.startTailing()
+      } else if (!this.stopped && !announcedNothingToReplay) {
+        // No transcript yet — the case for EVERY brand-new chat, since the CLI
+        // writes its JSONL only once the first turn happens. `replayComplete`
+        // is the client's sole "the chat is loaded" signal (it binds the tab,
+        // drops the load-cover and enables the composer), so staying quiet
+        // parked every new chat under the cover for the client's full 20s
+        // give-up watchdog. There is nothing to replay, which is an ANSWER.
+        // Discovery keeps listening; when the file appears the normal replay
+        // sends the entries and its own replayComplete.
+        announcedNothingToReplay = true
+        this.sendStatus({ status: 'searching', replayComplete: true })
       }
-    }
+      return false
+    })
+    // A write during an awaited scan still owes a scan begun after that write.
+    const tick = () => discovery.request()
 
     // Scan immediately: waiting a poll interval delayed every session's open by
     // that much, and delayed the "nothing to replay" answer above with it.
