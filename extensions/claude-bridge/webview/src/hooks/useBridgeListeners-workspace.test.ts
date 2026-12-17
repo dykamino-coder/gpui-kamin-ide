@@ -53,7 +53,7 @@ it('shows the employee the failed tool and its actual reason', () => {
   expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', title: expect.stringContaining('Write'), message: 'Disk is read-only' }))
 })
 
-it('attributes foreground, background and closed-tab failures to their source session', () => {
+it('shows readable tool commands for foreground, background and closed-tab failures', () => {
   let activity!: (tab: string, call: any) => void
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name === 'onMcpActivity') return (callback: typeof activity) => { activity = callback; return () => {} }
@@ -64,13 +64,13 @@ it('attributes foreground, background and closed-tab failures to their source se
   tabs.value = [{ id: 'source', label: '#4', sessionTitle: 'Review source' }, { id: 'other', label: '#5' }] as any
   for (const active of ['source', 'other']) {
     activeTabId.value = active
-    activity('source', { status: 'failed', toolName: 'Read', result: 'Permission denied' })
-    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: expect.stringContaining('Review source'), message: 'Permission denied' }))
-    expect(vi.mocked(showToast).mock.calls.at(-1)?.[0].title).toContain('source')
+    activity('source', { status: 'failed', toolName: 'Read', input: { file_path: 'README.md' }, result: 'Permission denied' })
+    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Read — README.md', message: expect.stringContaining('Permission denied') }))
+    expect(vi.mocked(showToast).mock.calls.at(-1)?.[0].title).not.toContain('source')
   }
   tabs.value = []
   activity('source', { status: 'denied', toolName: 'Write', result: 'Not approved' })
-  expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: expect.stringContaining('source'), message: 'Not approved' }))
+  expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Write', message: 'Not approved' }))
 })
 
 it('shows the employee the skipped-tab count and reasons from every recovery stage', () => {

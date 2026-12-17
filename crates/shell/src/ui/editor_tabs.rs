@@ -28,6 +28,7 @@ pub fn editor_tabs_bar(
     // `.tabDragging { opacity: 0.3 }` — индекс таба, который сейчас тащат
     dragging: Option<usize>,
     available_w: f32,
+    viewport_w: f32,
     // Высота вьюпорта: `.overflowMenu { max-height: 60vh }` — vh в gpui нет,
     // считаем от реального окна (было фикс 400 и без прокрутки)
     viewport_h: f32,
@@ -124,6 +125,7 @@ pub fn editor_tabs_bar(
         widths,
         active,
         available_w,
+        viewport_w,
         viewport_h,
         overflow_open,
         tx,

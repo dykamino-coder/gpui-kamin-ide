@@ -102,6 +102,11 @@ test('long assistant prose stays complete and readable across streaming and cano
       assert.equal(await thinking.count(), 0, 'collapsed steps hide thinking')
       assert.equal(await prose.count(), 3, 'collapsed steps keep every prose block visible')
       await steps.click()
+      await thinking.scrollIntoViewIfNeeded()
+      await page.waitForFunction(
+        text => document.querySelector('.turn-steps-body .block-thinking .block-text')?.innerText === text,
+        blocks[0].thinking,
+      )
       assert.equal(await thinking.locator('.fa-brain').count(), 1)
       assert.equal(await thinking.locator('.block-text').isVisible(), true, 'opening steps reveals thinking without another click')
       assert.equal(await thinking.locator('.block-text').innerText(), blocks[0].thinking)

@@ -117,6 +117,35 @@ describe('segment pump catch-up is bounded per pass (audit H09)', () => {
 })
 
 describe('segment pump keeps an unreadable record before moving past it (audit H10)', () => {
+  it('owns corrupt prefixes across read-buffer reuse and bounds oversized concatenation', () => {
+    const root = tmp()
+    const a = path.join(root, 'A.jsonl')
+    const bad = '{broken at the beginning}\n'
+    const huge = 'x'.repeat(256 * 1024) + '\n'
+    fs.writeFileSync(a, bad + huge + line('after'))
+    const log = new UnifiedLog(path.join(root, 'out', 'L.jsonl'))
+    const concat = vi.spyOn(Buffer, 'concat')
+    const pump = new SegmentPump({
+      dir: root,
+      log,
+      from: { file: a, pos: 0 },
+      since: 0,
+      maxLineBytes: 128 * 1024,
+    })
+    pump.flush()
+    const records = fs
+      .readFileSync(skippedLinesPath(log.file), 'utf8')
+      .trim()
+      .split('\n')
+      .map((row) => JSON.parse(row))
+    expect(records).toHaveLength(2)
+    expect(records[0].raw).toBe(bad.trimEnd())
+    expect(records[1].raw).toBe(huge.slice(0, 64 * 1024))
+    expect(records[1].truncated).toBe(true)
+    expect(uuids(log.file)).toEqual(['after'])
+    expect(Math.max(...concat.mock.results.map(({ value }) => (value as Buffer).length))).toBeLessThanOrEqual(64 * 1024)
+  })
+
   it('stores the range, the reason and the raw bytes before the position advances', () => {
     const root = tmp()
     const a = path.join(root, 'A.jsonl')
