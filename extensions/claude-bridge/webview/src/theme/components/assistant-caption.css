@@ -3,7 +3,7 @@ div:has(> .jsonl-entry.assistant-message) {
   margin-left: -20px;
   padding-left: 20px;
 }
-.jsonl-entry.assistant-message {
+.jsonl-entry.jsonl-entry-assistant.assistant-message {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -54,7 +54,7 @@ div:has(> .jsonl-entry.assistant-message) {
     margin-left: 0;
     padding-left: 0;
   }
-  .jsonl-entry.assistant-message {
+  .jsonl-entry.jsonl-entry-assistant.assistant-message {
     margin-left: 0;
     padding-left: 0;
   }
