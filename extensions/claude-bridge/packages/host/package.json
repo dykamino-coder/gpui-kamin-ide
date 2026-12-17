@@ -4,11 +4,16 @@
   "private": true,
   "description": "The Bridge application host shared by KaminIDE and the browser workspace (Node only, never packed with the SDK). Each entry is listed; the other files are internal.",
   "type": "module",
-  "//peerDependencies": "Source only: each consuming application resolves these from its own installed dependencies (extension/build-packages.mjs, the tsconfig paths, scripts/ci/bridge-app-imports). vitest runs the tests that live here.",
+  "//peerDependencies": "Source only: each consuming application resolves these from its own installed dependencies (its tsconfig paths and bundler aliases; scripts/ci/bridge-app-imports allows exactly these). vitest runs the tests that live here.",
   "peerDependencies": {
     "turndown": "^7.2.5",
-    "ws": "^8.23.0",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "ws": "^8.23.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
   },
   "exports": {
     "./atomic-state": "./atomic-state.ts",
@@ -101,10 +106,5 @@
     "./view-resyncs": "./view-resyncs.ts",
     "./workspace-credentials": "./workspace-credentials.ts",
     "./workspace-location": "./workspace-location.ts"
-  },
-  "peerDependenciesMeta": {
-    "vitest": {
-      "optional": true
-    }
   }
 }
