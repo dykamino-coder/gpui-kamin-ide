@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CommandRefusalScreen } from './command-refusal-screen'
 
+// xterm parses writes asynchronously. An empty write is queued after every
+// preceding frame, so its callback proves the screen has consumed that frame.
+function painted(screen: CommandRefusalScreen): Promise<void> {
+  const terminal = (screen as unknown as { terminal: { write(data: string, done: () => void): void } }).terminal
+  return new Promise((resolve) => terminal.write('', resolve))
+}
+
 describe('command refusal screen', () => {
   it.each(['>', '›', '❯'])(
     'recognizes a refusal in the prompt line (%s) without claiming the next command',
@@ -10,10 +17,11 @@ describe('command refusal screen', () => {
       try {
         screen.delivered('compact-id')
         screen.output(`${marker} Nothing to compact yet.\r\n? for shortcuts`)
-        await expect.poll(() => refused.mock.calls, { timeout: 300 }).toEqual([['compact-id']])
+        await painted(screen)
+        expect(refused.mock.calls).toEqual([['compact-id']])
         screen.delivered('next-id')
         screen.output(`\x1b[2J\x1b[H${marker} Nothing to compact yet.\r\n? for shortcuts`)
-        await new Promise((resolve) => setTimeout(resolve, 30))
+        await painted(screen)
         expect(refused.mock.calls).toEqual([['compact-id']])
       } finally {
         screen.dispose()
@@ -27,9 +35,10 @@ describe('command refusal screen', () => {
       screen.output('Nothing to compact yet.\r\nagy> ')
       screen.delivered('new')
       screen.output('\x1b[2J\x1b[Hagy> ')
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await painted(screen)
       screen.output('\x1b[2J\x1b[HNothing to compact yet.\r\nagy> ')
-      await expect.poll(() => refused.mock.calls).toEqual([['new']])
+      await painted(screen)
+      expect(refused.mock.calls).toEqual([['new']])
     } finally {
       screen.dispose()
     }
@@ -42,10 +51,11 @@ describe('command refusal screen', () => {
       screen.resize(10, 80)
       screen.delivered('new')
       screen.output('The CLI said "Nothing to compact yet" in an earlier turn.\r\n')
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await painted(screen)
       expect(refused).not.toHaveBeenCalled()
       screen.output('Nothing to compact yet.\r\n')
-      await expect.poll(() => refused.mock.calls).toEqual([['new']])
+      await painted(screen)
+      expect(refused.mock.calls).toEqual([['new']])
     } finally {
       screen.dispose()
     }
@@ -57,14 +67,15 @@ describe('command refusal screen', () => {
       screen.output('Nothing to compact yet.\r\nagy> ')
       screen.delivered('new-command')
       screen.output('\x1b[2J\x1b[H')
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await painted(screen)
       screen.output('Nothing to com')
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await painted(screen)
       screen.output('pact yet.\r\nagy> ')
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await painted(screen)
       expect(refused).not.toHaveBeenCalled()
       screen.output('\r\nNothing to compact yet.\r\nagy> ')
-      await expect.poll(() => refused.mock.calls).toEqual([['new-command']])
+      await painted(screen)
+      expect(refused.mock.calls).toEqual([['new-command']])
     } finally {
       screen.dispose()
     }
@@ -76,10 +87,11 @@ describe('command refusal screen', () => {
     try {
       screen.delivered('refused-command')
       screen.output(`Nothing to compact yet.\r\n${'footer '.repeat(900)}`)
-      await expect.poll(() => refused.mock.calls).toEqual([['refused-command']])
+      await painted(screen)
+      expect(refused.mock.calls).toEqual([['refused-command']])
       screen.delivered('next-command')
       screen.output('\r\nCompaction completed.\r\nagy> ')
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await painted(screen)
       expect(refused.mock.calls).toEqual([['refused-command']])
     } finally {
       screen.dispose()

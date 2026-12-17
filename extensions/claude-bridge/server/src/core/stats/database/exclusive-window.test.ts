@@ -53,20 +53,51 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+function signal() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => (resolve = done))
+  return { promise, resolve }
+}
+
+// Hold a real leased call at the native boundary. Query duration must never
+// decide whether maintenance sees it in flight.
+async function holdQuery(index: number) {
+  const { DuckDBConnection } = await import('@duckdb/node-api')
+  const entered = signal()
+  const released = signal()
+  const run = DuckDBConnection.prototype.runAndReadAll
+  const spy = vi.spyOn(DuckDBConnection.prototype, 'runAndReadAll').mockImplementation(async function (...args) {
+    if (args[0] === 'SELECT 1 /* held */') {
+      entered.resolve()
+      await released.promise
+    }
+    return run.apply(this, args)
+  })
+  const h = await lc.getDbByIndex(index)
+  const query = h.runAndReadAll('SELECT 1 /* held */')
+  await entered.promise
+  return { query, release: released.resolve, restore: () => spy.mockRestore() }
+}
 
 describe('exclusive DB maintenance window', () => {
   it('waits for a call already in flight before entering', async () => {
-    const h = await lc.getDbByIndex(2)
     const order: string[] = []
-    const slow = h.runAndReadAll(`SELECT count(*) FROM range(150000000)`).then(() => order.push('query'))
-    await sleep(5)
-    expect(lc.dbCallsInFlight()).toBeGreaterThan(0)
-    await lc.withExclusiveDb(async () => {
-      order.push('window')
-    })
-    await slow
-    expect(order).toEqual(['query', 'window'])
+    const held = await holdQuery(2)
+    const query = held.query.then(() => order.push('query'))
+    try {
+      expect(lc.dbCallsInFlight()).toBeGreaterThan(0)
+      const window = lc.withExclusiveDb(async () => {
+        order.push('window')
+      })
+      expect(order).toEqual([])
+      held.release()
+      await Promise.all([query, window])
+      expect(order).toEqual(['query', 'window'])
+    } finally {
+      held.release()
+      await query
+      held.restore()
+    }
   })
 
   it('parks calls started during the window until it ends', async () => {
@@ -75,9 +106,9 @@ describe('exclusive DB maintenance window', () => {
     let parked: Promise<unknown> | null = null
     await lc.withExclusiveDb(async (raw) => {
       parked = h.run(`INSERT INTO t_probe VALUES (1, 'a')`).then(() => order.push('call'))
-      await sleep(50)
-      order.push('window-end')
       await raw.run(`SELECT 1`)
+      expect(order).toEqual([])
+      order.push('window-end')
     })
     await parked
     expect(order).toEqual(['window-end', 'call'])
@@ -85,17 +116,28 @@ describe('exclusive DB maintenance window', () => {
 
   it('never checkpoints inside an open write transaction of this process', async () => {
     const h = await lc.getDbByIndex(1)
+    const entered = signal()
+    const released = signal()
     // A sweeper-shaped multi-statement transaction, mid-flight.
     const tx = lock.withStatsWrite(async () => {
       await h.run('BEGIN')
       await h.run(`INSERT INTO t_probe VALUES (10, 'x')`)
-      await sleep(100)
+      entered.resolve()
+      await released.promise
       await h.run(`INSERT INTO t_probe VALUES (11, 'y')`)
       await h.run('COMMIT')
     })
-    await sleep(10)
-    await expect(lc.withExclusiveDb((raw) => raw.run('CHECKPOINT'))).resolves.toBeDefined()
-    await tx
+    await entered.promise
+    try {
+      const checkpoint = lc.withExclusiveDb((raw) => raw.run('CHECKPOINT'))
+      expect(lock.statsWriteDepth()).toBe(2)
+      released.resolve()
+      await expect(checkpoint).resolves.toBeDefined()
+      await tx
+    } finally {
+      released.resolve()
+      await tx
+    }
     const n = (await h.runAndReadAll(`SELECT count(*) AS n FROM t_probe WHERE id IN (10, 11)`)).getRowObjects()[0] as {
       n: bigint
     }
@@ -179,11 +221,20 @@ describe('exclusive DB maintenance window', () => {
   )
 
   it('abandons maintenance instead of forcing it when a call never drains', async () => {
-    const h = await lc.getDbByIndex(4)
-    const slow = h.runAndReadAll(`SELECT count(*) FROM range(400000000)`)
-    await sleep(5)
-    await expect(lc.withExclusiveDb(async () => 'ran', { drainTimeoutMs: 20 })).rejects.toThrow(/still running/)
-    await slow
+    const held = await holdQuery(4)
+    vi.useFakeTimers()
+    try {
+      const failure = expect(lc.withExclusiveDb(async () => 'ran', { drainTimeoutMs: 20 })).rejects.toThrow(
+        /still running/,
+      )
+      await vi.advanceTimersByTimeAsync(20)
+      await failure
+    } finally {
+      vi.useRealTimers()
+      held.release()
+      await held.query
+      held.restore()
+    }
   })
 })
 
