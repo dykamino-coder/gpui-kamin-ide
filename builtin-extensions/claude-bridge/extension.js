@@ -70832,7 +70832,7 @@ var import_fs34 = __toESM(require("fs"), 1);
 var import_path37 = __toESM(require("path"), 1);
 var import_crypto12 = require("crypto");
 
-// src/session-record.ts
+// ../packages/client/host/session-record.ts
 function sessionChoice(tab) {
   const choice = {};
   for (const key2 of ["model", "effort"]) {
