@@ -103,11 +103,15 @@ describe('publication hold', () => {
   it('replays the held cut once', () => {
     const publication = holdSessionPublication('held-chat')
     const replay = vi.fn()
-    expect(deferSessionPublication({ type: 'session:output', sessionId: 'held-chat', data: '' }, 10, replay)).toBe('held')
+    expect(deferSessionPublication({ type: 'session:output', sessionId: 'held-chat', data: '' }, 10, replay)).toBe(
+      'held',
+    )
     publication.finish(false)
     publication.finish(false)
     publication.finish(true)
     expect(replay).toHaveBeenCalledTimes(1)
-    expect(deferSessionPublication({ type: 'session:output', sessionId: 'held-chat', data: '' }, 10, replay)).toBeUndefined()
+    expect(
+      deferSessionPublication({ type: 'session:output', sessionId: 'held-chat', data: '' }, 10, replay),
+    ).toBeUndefined()
   })
 })
