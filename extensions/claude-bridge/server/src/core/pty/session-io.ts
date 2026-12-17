@@ -44,7 +44,7 @@ import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
 import { deliveredInvocation } from './user-components'
-import { acceptSessionTitle, parseOscSessionTitle, type TitleSource } from './session-title'
+import { acceptSessionTitle, parseOscSessionTitle, titleSnippet, type TitleSource } from './session-title'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
@@ -370,10 +370,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   applyTypedEffort(session, text, (msg) => sendToClient(session.ws, msg))
   // A typed `/model <name>` stays the CLI's own (typed-effort.ts applyTypedModel).
   applyTypedModel(session, text, (msg) => sendToClient(session.ws, msg))
-  // Antigravity CLI rejects bare `/rename` with an error ("Please provide a new
-  // name for the conversation."). Derive a title from the conversation and
-  // forward `/rename <title>` so the magic-wand button and bare `/rename` work
-  // like Claude without surfacing a CLI error.
+  // Antigravity needs an explicit title for bare `/rename`.
   if (capabilitiesOf(session.engine)?.bareRenameRejected === true && !invocation) {
     const rename = parseRenameCommand(deliveryText)
     if (rename) {
@@ -412,6 +409,9 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     return {
       text: input,
       accepted: () => {
+        // Native titles may arrive later or never; only accepted user input names a blank chat.
+        const title = !command && !session.sessionTitle ? titleSnippet(text) : null
+        if (title) publishSessionTitle(session, title, 'fallback')
         if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
         note?.accepted()
         switchNote?.accepted()

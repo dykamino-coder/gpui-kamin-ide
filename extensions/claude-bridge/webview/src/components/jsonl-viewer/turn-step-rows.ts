@@ -35,6 +35,10 @@ export function isPromptRow(entry: JsonlEntryData): boolean {
 export function staysOut(entry: JsonlEntryData): boolean {
   if (entry.__streaming !== undefined) return true
   if (entry.type === 'attachment') return isVisibleAttachment(entry)
+  if (entry.type === 'assistant') {
+    const content = entry.message?.content
+    if (typeof content === 'string' ? content.trim() : blocks(entry).some(b => b.type === 'text' && b.text?.trim())) return true
+  }
   // A model may verify the generated picture with another tool before answering.
   if (entry.type === 'assistant' && blocks(entry).some(b => b.type === 'image' || b.type === 'attachment')) return true
   if (entry.type === 'system') {

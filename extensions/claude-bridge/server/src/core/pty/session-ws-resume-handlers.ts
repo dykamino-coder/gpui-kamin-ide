@@ -1,5 +1,6 @@
 import { sendFrameNow } from './session-wire'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
+import { loadCompactLinks } from './compact-links'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
 import { EngineDisabledError } from '../engine/engine-enablement'
@@ -15,10 +16,11 @@ import { conversationIdentityStamp } from './session-conversation-identity'
 import { sendConfigurationError } from './session-error'
 import { INPUT_BUDGET } from './session-input-budget'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
+import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
-import { attachLiveSession } from './session-ws-live'
+import { reuseResumedSession } from './session-ws-resume-reuse'
 import { SESSION_PROTOCOLS } from './session-ws-policy'
 import { createOpeningSession } from './session-ws-resume-opening'
 import { registeredTimers } from '../utils/registered-timers'
@@ -32,11 +34,10 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
   })
   const operation = ctx.beginStartup('replace_resume')
   let releaseResumeLock: () => void = () => {}
-  // How the request ended, written once below: an early return used to
-  // leave the journal with the request and nothing after it.
   let resumeEnd: ResumeEnd = 'superseded'
   try {
     const resolved = await resolveToken(msg.token)
+    if (resolved && msg.conversationId) await loadCompactLinks()
     if (!ctx.ownsStartup(operation)) return
     if (!resolved) {
       resumeEnd = 'invalid_token'
@@ -87,16 +88,8 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
     if (!ctx.ownsStartup(operation)) return
     const live = findSessionByConversation(resolved.tokenId, msg.conversationId)
     if (live) {
-      lifecycleLog('resume_reuse', { sessionId: live.id, resumeConversationId: msg.conversationId })
       resumeEnd = 'reused'
-      ctx.authenticatedSessionId = live.id
-      ctx.authenticatedUser = resolved.userName
-      ctx.authenticatedTokenId = resolved.tokenId
-      attachLiveSession({ ...ctx.liveAttach, live, msg, tokenId: resolved.tokenId })
-      debugLog('Session reattached via WS', {
-        sessionId: live.id,
-        conversationId: msg.conversationId,
-      })
+      reuseResumedSession(ctx, msg, resolved, live)
       releaseResumeLock()
       return
     }
@@ -206,6 +199,11 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       })
     } catch (err) {
       if (!ctx.ownsStartup(operation)) return
+      if (err instanceof ConversationAlreadyOwnedError) {
+        resumeEnd = 'reused'
+        reuseResumedSession(ctx, msg, resolved, err.session)
+        return
+      }
       if (err instanceof EngineConfigurationError) {
         resumeEnd = 'configuration_error'
         sendConfigurationError(ctx.ws, err.message)

@@ -15,6 +15,7 @@ import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
 import { SessionsBridge } from "./sessions-bridge"
+import { installNativeSessionTitles } from "./native-session-titles"
 import type { SESSION_MENU } from '@kamin/bridge-contracts/session-menu'
 import { ipcMain } from "@kaminide/host-compat"
 import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-host/main/notifications/toast-window"
@@ -85,6 +86,7 @@ export function activate(context: vscode.ExtensionContext): void {
   )
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath)
   sessionsBridge.install()
+  context.subscriptions.push(installNativeSessionTitles(host))
   const menuChannel: typeof SESSION_MENU = 'session:menu'
   ipcMain.handle(menuChannel, (_event, tabId: unknown, action: unknown) => sessionsBridge.runSessionMenu(tabId, action))
   context.subscriptions.push({ dispose: () => { sessionsBridge.dispose(); host.dispose() } })
