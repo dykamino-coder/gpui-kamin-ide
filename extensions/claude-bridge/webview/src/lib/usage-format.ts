@@ -59,7 +59,7 @@ export function usageItems(usage: SessionUsage | undefined, now: number = Date.n
     const label = [scope, SHORT[w.id] ?? w.label].filter(Boolean).join(' · ')
     const reset = w.resetsAt ? formatReset(w.resetsAt, now) : ''
     const remaining = formatPercent(Math.max(0, 100 - w.percent))
-    const resetNotice = w.resetsAt ? `, resets ${new Date(w.resetsAt).toLocaleString()}` : ''
+    const resetNotice = w.resetsAt ? `, resets ${new Date(w.resetsAt).toLocaleString('en-US')}` : ''
     items.push({
       key: w.id,
       label,
