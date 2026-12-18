@@ -229,8 +229,8 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     assert.equal(metrics.assistant.background, 'rgba(0, 0, 0, 0)')
     assert.equal(metrics.composer.background, 'rgba(0, 0, 0, 0)')
     assert.equal(metrics.panel, 'rgb(49, 50, 64)')
-    // --chat-pad-x (space-4) from the shared type and spacing scale.
-    assert.equal(metrics.gutter, 16)
+    // --chat-gutter: the author icon's column left of the text.
+    assert.equal(metrics.gutter, 24)
     assert.equal(metrics.tool.background, resting)
     metrics.toolHover = await toolBackground(true)
     assert.notEqual(metrics.toolHover, resting)

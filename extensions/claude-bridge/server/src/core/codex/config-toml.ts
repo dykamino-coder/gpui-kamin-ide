@@ -89,6 +89,8 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
     model_catalog_json: options.catalogPath,
     // Bridge's compaction policy (auto-compact.ts); codex caps it at 90 % of a smaller window.
     model_auto_compact_token_limit: AUTO_COMPACT_TARGET_TOKENS,
+    // The under-development features below are Bridge's choice: Codex's warning about them is not the person's.
+    suppress_unstable_features_warning: true,
     features: {
       ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
       ...Object.fromEntries(CODEX_ENABLED_FEATURES.map((name) => [name, true])),

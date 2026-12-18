@@ -133,8 +133,11 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   // A refused message goes back to a composer. The view that sent it may be
   // gone (reloaded, another window), so the refusal itself carries the draft.
   const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
+  // Delivered into the running turn: every later receipt of that delivery says so.
+  const cutIn = receipt.cutIn || (receipt.state !== 'queued' && !receipt.rejected && entry.receipt?.cutIn)
   entry.receipt = {
     ...receipt,
+    ...(cutIn ? { cutIn: true } : {}),
     actions: receipt.actions ?? (receipt.state === 'uncertain' && !receipt.committed ? ['dismiss'] : []),
     text: entry.text,
     ...(restore ? { restore } : {}),

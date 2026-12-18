@@ -35,6 +35,7 @@ export type SettingKey =
   | 'compression'
   | 'maxRequests'
   | 'sessionCache'
+  | 'sendCutIn'
 
 // Env var fallback map
 const ENV_MAP: Record<SettingKey, string | null> = {
@@ -55,6 +56,7 @@ const ENV_MAP: Record<SettingKey, string | null> = {
   compression: 'CLAUDE_PROXY_DISABLE_COMPRESSION', // inverted: env "1" = off
   maxRequests: 'CLAUDE_PROXY_MAX_REQUESTS',
   sessionCache: null,
+  sendCutIn: 'CLAUDE_PROXY_DISABLE_SEND_CUT_IN', // inverted: env "1" = queue until the turn ends
 }
 
 // Default values
@@ -76,6 +78,7 @@ const DEFAULTS: Record<SettingKey, string> = {
   compression: '1', // "1" = on
   maxRequests: '1000',
   sessionCache: '1', // "1" = on
+  sendCutIn: '1', // "1" = a message sent during a turn goes into it at once
 }
 
 // In-memory cache — hydrated lazily.
@@ -111,9 +114,7 @@ export async function primeSettingsCache(): Promise<void> {
   await hydratePromise
 }
 
-/**
- * Get a raw setting value. Priority: DB > env var > default.
- */
+/** Get a raw setting value. Priority: DB > env var > default. */
 export function getSetting(key: SettingKey): string | null {
   const c = ensureCache()
   // DB value first
@@ -136,9 +137,7 @@ export function getSettingSource(key: SettingKey): string {
   return envKey && process.env[envKey] ? `Environment: ${envKey}` : 'Default'
 }
 
-/**
- * Get a numeric setting.
- */
+/** Get a numeric setting. */
 export function getSettingInt(key: SettingKey, fallback: number): number {
   const val = getSetting(key)
   if (!val) return fallback
@@ -150,7 +149,7 @@ export function getSettingInt(key: SettingKey, fallback: number): number {
  * Get a boolean setting. For loopDetection/compression: DB stores "1"/"0",
  * env vars use inverted convention (DISABLE_X=1 means off).
  */
-export function getSettingBool(key: 'loopDetection' | 'compression' | 'sessionCache'): boolean {
+export function getSettingBool(key: 'loopDetection' | 'compression' | 'sessionCache' | 'sendCutIn'): boolean {
   const c = ensureCache()
   // DB value has priority — stores "1"=on, "0"=off
   if (c[key] !== undefined && c[key] !== null && c[key] !== '') {
@@ -254,6 +253,7 @@ export function getEditableSettings(): Record<string, string | number | boolean 
     compression: getSettingBool('compression'),
     maxRequests: getSettingInt('maxRequests', 1000),
     sessionCache: getSettingBool('sessionCache'),
+    sendCutIn: getSettingBool('sendCutIn'),
   }
 }
 

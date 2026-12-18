@@ -9611,6 +9611,7 @@ var init_http_routes = __esm({
       "dashboard.proxy.update": { method: "PUT", path: "/api/dashboard/proxy-settings" },
       "dashboard.proxy.reset": { method: "DELETE", path: "/api/dashboard/proxy-settings" },
       "dashboard.proxy.cert": post("/api/dashboard/proxy-settings/cert"),
+      "dashboard.proxy.certInfo": get("/api/dashboard/proxy-settings/cert"),
       // Engines and accounts
       "dashboard.engines": get("/api/dashboard/engines"),
       "dashboard.engine.set": { method: "PUT", path: "/api/dashboard/engines/:id" },
@@ -50489,7 +50490,8 @@ var receiptSchema = {
   rejected: optional(boolean),
   restore: optional(draft),
   snapshot: optional(boolean),
-  committed: optional(boolean)
+  committed: optional(boolean),
+  cutIn: optional(boolean)
 };
 function parseSubmissionRequest(value2) {
   return shape(value2, requestSchema);
@@ -51317,6 +51319,7 @@ function capabilitiesOf(engine) {
 }
 
 // ../packages/contracts/engine-switch-timing.ts
+var ENGINE_SWITCH_STEPS = ["handover", "stopping", "finishing"];
 function switchTimingFields(value2) {
   const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
@@ -53088,9 +53091,10 @@ var TabEngine = class {
   changeModel(model, picked, shownTurn) {
     const engine = picked ?? this.getEngine();
     const switching = engine !== this.getEngine();
+    if (switching && this.switchUndo) return;
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
     if (!sent) {
       this.unsentPick = { model, picked, shownTurn };
       return;
@@ -55964,7 +55968,7 @@ function sessionFrame(msg, ctx) {
       break;
     case "session:restarted": {
       ctx.resetReconnectAttempt();
-      ctx.clearJsonlCache();
+      if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
@@ -55978,10 +55982,14 @@ function sessionFrame(msg, ctx) {
       if (engine) ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true);
+      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     }
+    case "session:engine-switch-progress":
+      if (ENGINE_SWITCH_STEPS.includes(msg.step))
+        emitPageEvent(ctx.window.webContents, "engine-switch-progress", ctx.tabId, { step: msg.step });
+      break;
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {

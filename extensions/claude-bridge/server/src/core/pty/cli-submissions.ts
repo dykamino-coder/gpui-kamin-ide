@@ -1,6 +1,6 @@
+// Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import { publishQueueSubmission } from './submission-publication'
 import { submissionActions } from './submission-actions'
-// Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import type { PtySession } from '../types/pty'
 import {
   getSessionInputSnapshot,
@@ -29,6 +29,7 @@ import type { SubmissionTransport } from './submission-transport'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
 import { logSubmissionHold } from './submission-hold-log'
+import { actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
 const { setTimeout, clearTimeout } = registeredTimers('cli-submissions.deadline')
 export type { SubmissionTransport } from './submission-transport'
 import {
@@ -212,10 +213,8 @@ export class CliSubmissions {
     this.awaiting.push({ item, since: Date.now() })
   }
 
-  /** Newly appended transcript records. Each prompt row is the receipt of the
-   * earliest handed-off text it stores; rows typed in the console store none
-   * and are skipped. Console edits of the native queue disable receipts
-   * (rawInput) before they could reorder rows. */
+  /** Newly appended transcript records. Each prompt row is the receipt of the earliest handed-off text
+   * it stores; console-typed rows store none. Console edits of the native queue disable receipts first. */
   transcript(entries: readonly JsonlEntry[]): void {
     if (!this.awaiting.length) return
     const pending = this.awaiting.map(({ item, since }) => ({
@@ -281,12 +280,9 @@ export class CliSubmissions {
     return safe
   }
 
-  /** Engine switch: this CLI goes away with whatever it holds. Messages it
-   * never got move to the joining engine (in order); messages it got but did
-   * not confirm go back to the user. From here on this queue reports nothing:
-   * the joining session owns these ids, and a late ack of this CLI (its mod
-   * accepting an armed submit, its exit marking items uncertain) would
-   * contradict what the joining one reports. */
+  /** Engine switch: messages this CLI never got move to the joining engine (in order), ones it got
+   * but did not confirm go back to the user. Then this queue reports nothing: the joining session
+   * owns these ids, and a late ack or exit of this CLI would contradict what that one reports. */
   retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
     const moved = new Set(this.handoff())
     const out = { moved: [] as CarriedSubmission[], returned: [] as CarriedSubmission[] }
@@ -341,22 +337,22 @@ export class CliSubmissions {
     return true
   }
 
-  action(id: string, action: string): void {
+  /** Runs a client's action; a reason when it cannot (the socket answers it). */
+  action(id: string, action: string): string | undefined {
     try {
-      this.act(id, action)
+      return this.act(id, action) || undefined
     } finally {
       this.arm()
     }
   }
 
-  private act(id: string, action: string): void {
+  private act(id: string, action: string): string | void {
     // Legacy immediate-clarification clients share the Send now execution path.
     if (action === 'steer') action = 'push'
     const item = this.items.get(id)
-    if (!item) return
+    if (!item) return notWaiting()
     if (action === 'dismiss' && item.state === 'uncertain') {
-      // Close the receipt, not the CLI delivery. Keep this terminal outcome in
-      // the server replay window so every attached/reconnecting view agrees.
+      // Close the receipt, not the CLI delivery; the outcome stays in the replay window so every view agrees.
       item.state = 'cancelled'
       item.committed = true
       item.warning = undefined
@@ -370,7 +366,7 @@ export class CliSubmissions {
       this.emit(item)
     } else if (action === 'push' && item.state === 'queued') {
       if (this.busy()) {
-        if (!submissionActions(this.session, item, this.mod, true, this.dispatching).includes('push')) return
+        if (!this.offers(item, 'push')) return this.notTaken(item, 'push')
         item.steer = true
       }
       item.prioritized = true
@@ -391,13 +387,11 @@ export class CliSubmissions {
         this.drain()
       }
       // Native CLI owns an already-handed-off message across abort. Resubmitting duplicates it.
-    }
+    } else if (action !== 'dismiss') return notWaiting(item.state)
   }
 
-  /** Escape: the user takes back every message no engine has taken yet. Each
-   *  comes back once, as a refusal whose sending view returns its own draft;
-   *  none of them is sent when the turn ends. A message already handed to the
-   *  CLI (sending, native, fallback) is the CLI's and keeps its own receipt. */
+  /** Escape: every message no engine has taken comes back once, as a refusal its sending view
+   *  returns to its draft. One handed to the CLI (sending, native, fallback) keeps its receipt. */
   returnQueued(warning = RETURNED_BY_ESCAPE): string[] {
     const returned: string[] = []
     for (const item of this.items.values()) {
@@ -408,6 +402,16 @@ export class CliSubmissions {
     }
     this.arm()
     return returned
+  }
+
+  private offers(item: Submission, action: 'push'): boolean {
+    return submissionActions(this.session, item, this.mod, true, this.dispatching).includes(action)
+  }
+
+  /** An action that cannot run now: the row says why (its wait reason, if any), with the actions that work now. */
+  private notTaken(item: Submission, action: string): void {
+    item.warning ||= actionNotTaken(action, this.busy(), this.mod.steerWait?.())
+    this.emit(item)
   }
 
   /** The one refusal of a message no engine has taken: it goes back to its sender. */
@@ -441,13 +445,11 @@ export class CliSubmissions {
 
   rawInput(data: string): void {
     if (isTerminalResponseInput(data)) return
-    // Bridge holds its messages outside the CLI's own queue: keys typed in the
-    // console (Stop's Ctrl+C, arrows in agy's /rewind picker) cannot reorder
-    // them, and a draft they leave holds the next delivery (rawInputDirty).
+    // Bridge holds its messages outside the CLI's queue: console keys (Ctrl+C, agy /rewind arrows)
+    // cannot reorder them, and a draft they leave holds the next delivery (rawInputDirty).
     if (this.mod.holdsWhileBusy) return
     const nativeQueue = [...this.items.values()].some((item) => item.state === 'native')
-    // History/picker navigation at idle cannot edit a queued message. This also
-    // covers a picker opened by a chat command, whose receipt is command-owned.
+    // Idle history/picker navigation (also a chat command's picker) cannot edit a queued message.
     if ((nativeQueue && /\x1b(?:\[A|OA)/.test(data)) || this.dispatching) this.disableReceipts()
   }
 
@@ -499,10 +501,8 @@ export class CliSubmissions {
     if (final(item) || item.acceptedAt !== undefined || this.retired) return
     item.acceptedAt = Date.now()
     const command = SLASH_COMMAND.test(item.userText)
-    // Prompt-tracked deliveries keep turn context until the CLI's transcript
-    // confirms receipt (`read`), so a retry after disconnect/restart resends
-    // the exact same (text, context) package. Terminal fallback and slash
-    // commands have no prompt-row read receipt, so they consume on acceptance.
+    // Prompt-tracked deliveries keep turn context until the transcript confirms receipt, so a retry
+    // resends the same package. Terminal fallback and slash commands have no read receipt: consumed now.
     if (terminal || command) this.consumeAccepted(item)
     if (!command) terminalTextDelivered(this.session)
     if (command) {
@@ -605,6 +605,7 @@ export class CliSubmissions {
     const queued = [...this.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]
     if (!item) return
+    if (!item.steer && this.busy() && mayCutIn(item) && cutInByDefault() && this.offers(item, 'push')) item.steer = true
     // A CLI that never showed its first prompt holds nothing for good (launch-phase.ts).
     const refusal = launchRefusal(this.session) ?? terminalCommandAdmission(this.session, item.userText)
     if (refusal) return this.refuse(item, refusal)
@@ -644,8 +645,7 @@ export class CliSubmissions {
       }
     }
     if (this.mod.holdsWhileBusy && !steering) {
-      // Queued until the turn ends, or its interruption does, and the CLI's
-      // prompt takes a line again (no picker or panel): then at once.
+      // Queued until the turn (or its interruption) ends and the prompt takes a line again: then at once.
       const now = Date.now()
       const notReady = this.mod.promptWait?.(this.handOffAt)
       if (this.busy()) {
@@ -703,12 +703,12 @@ export class CliSubmissions {
       this.fallback(item)
       return
     }
-    // A slash command stores no prompt row to match: keep it in 'sending'
-    // until the terminal actually accepts it (accepted() transitions to
-    // 'fallback' and immediately commits non-tracked commands).
+    // A slash command stores no prompt row to match: it stays 'sending' until the terminal accepts it
+    // (accepted() moves it to 'fallback' and commits a non-tracked command at once).
     const command = SLASH_COMMAND.test(item.userText)
     this.dispatching = item.id
     item.state = 'sending'
+    item.cutIn = steering || undefined
     item.warning = undefined
     this.emit(item)
     if (steering || !this.busy()) {
