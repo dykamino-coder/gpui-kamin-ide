@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { sendTranscriptDownload } from './download-backpressure'
 import { getSession } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
@@ -15,15 +16,13 @@ export async function handleJsonlDownloadRequest(
     typeof msg.transferId === 'string' && msg.transferId.length <= 128 ? { transferId: msg.transferId } : {}
   const dlSession = getSession(ctx.authenticatedSessionId)
   if (!dlSession?.jsonlWatcher) {
-    ctx.ws.send(
-      JSON.stringify({
-        type: 'jsonl:download-response',
-        ...transfer,
-        content: null,
-        fileName: null,
-        error: 'No active JSONL watcher',
-      }),
-    )
+    sendFrameNow(ctx.ws, {
+      type: 'jsonl:download-response',
+      ...transfer,
+      content: null,
+      fileName: null,
+      error: 'No active JSONL watcher',
+    })
     return
   }
   const mainPath = dlSession.jsonlWatcher.getFilePath()
@@ -31,15 +30,13 @@ export async function handleJsonlDownloadRequest(
     ? await subagentTranscriptPath(mainPath, msg.agentId, dlSession.conversationAliases)
     : mainPath
   if (!filePath) {
-    ctx.ws.send(
-      JSON.stringify({
-        type: 'jsonl:download-response',
-        ...transfer,
-        content: null,
-        fileName: null,
-        error: 'JSONL file not yet discovered',
-      }),
-    )
+    sendFrameNow(ctx.ws, {
+      type: 'jsonl:download-response',
+      ...transfer,
+      content: null,
+      fileName: null,
+      error: 'JSONL file not yet discovered',
+    })
     return
   }
   // Streamed: the transcript (often 100+ MiB) is never held whole —

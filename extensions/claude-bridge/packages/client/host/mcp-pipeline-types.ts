@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 // The shapes one MCP tool call runs with: the call a tab keeps while it runs,
 // and the port to the host's tools, permission policy and views.
 import type { McpOutcome } from './mcp-types.js'
@@ -97,7 +98,7 @@ export interface McpCallCtx<D extends string = string> {
   tabId: string
   todos?: unknown
   availableTools?: readonly string[] | undefined
-  send: (msg: { type: string; [field: string]: unknown }) => void
+  send: (msg: ClientMessage) => void
   reportDeliveryFailure: () => void
   deliverResult: (outcome: McpOutcome) => Promise<McpOutcome>
   pendingMcpCalls: Map<string, PendingMcpExecution>

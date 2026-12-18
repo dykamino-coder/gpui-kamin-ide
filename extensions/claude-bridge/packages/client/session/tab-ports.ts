@@ -1,3 +1,4 @@
+import type { StartFrameFields } from './start.js'
 import type { AgentEngine } from './engine-description.js'
 import type { ChatPermissionPolicy } from './permission-policy.js'
 
@@ -25,4 +26,4 @@ export interface TabPort {
   tabId(): string
   publishState(): void
 }
-export interface StartFields { startFields(): Record<string, unknown> }
+export interface StartFields { startFields(): StartFrameFields }

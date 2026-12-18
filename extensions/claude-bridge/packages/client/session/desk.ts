@@ -1,7 +1,9 @@
+import type { ClientMessage } from './client-frames.js'
+import type { SubmitFrame } from '../transport/frames.js'
 // SubmissionDesk: one user message from send to its final receipt. It owns the
 // two queues of a session (sent-but-unconfirmed, held-while-reconnecting) and
 // the rules of what is sent, held, re-sent or returned to the composer.
-import { SubmissionContractError, type SubmissionAction, type SubmissionReceipt, type SubmissionRequest, type SubmissionUpdate } from '@kamin/bridge-submissions'
+import { SubmissionContractError, type SubmissionAction, type SubmissionReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { SubmissionHandoff } from './handoff.js'
 import { CHANGED_WARNING, ReconnectOutbox } from './outbox.js'
 import { newId } from './util.js'
@@ -15,10 +17,7 @@ export type { SubmissionAction }
 
 /** The wire send of the shared contract; the original draft is checked (and
  *  a malformed one dropped) by the contract's serializer on the way out. */
-export type SubmitFrame = Omit<SubmissionRequest, 'submissionId' | 'submissionContext'> & {
-  submissionId?: string | undefined
-  submissionContext?: { original: unknown }
-}
+export type { SubmitFrame } from '../transport/frames.js'
 
 /** A server receipt as it arrives on the session socket, already validated. */
 export type ReceiptFrame = SubmissionReceipt
@@ -32,7 +31,7 @@ export interface DeskHost {
   /** Put a submit frame on the open socket; throws when the transport refuses it. */
   transmit(frame: SubmitFrame): void
   /** Best effort frame (submission actions); false when it was not sent. */
-  send(frame: { type: string; [field: string]: unknown }): boolean
+  send(frame: ClientMessage): boolean
   /** The owner's whole submit path, used for every re-send. */
   resubmit(text: string, id: string, original?: unknown): void
   /** Closed for good: nothing is sent or returned. */
