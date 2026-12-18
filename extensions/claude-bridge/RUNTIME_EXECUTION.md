@@ -57,8 +57,8 @@ Live acceptance by lead acceptor opsdk:
 
 | Card | In kaminide-v1.0.184 | Status | Remaining gate | Owner | Next artifact |
 | --- | --- | --- | --- | --- | --- |
-| 0181 | [#1851](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1851) | verify | all live gates passed: no false card in 29 switches; card and both Retry steps through the debug hook ([#1877](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1877)) | lead | closing decision |
-| 0182 | [#1855](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1855) | verify | live gate passed on 6.3.261: the Claude figure ($3.61) unchanged through 2 engine round trips, every history page and a reopen | lead | closing decision |
+| 0181 | [#1851](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1851) | done | none (0 false cards in 29 switches; forced card and both Retry stages through the debug hook [#1877](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1877)); the owner's "domino across all tabs" was never reproduced, a new report reopens it | — | — |
+| 0182 | [#1855](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1855) | done | none (the Claude figure, $3.61, unchanged over a 941-entry chat through 2 engine round trips, every history page and a restart on 6.3.261) | — | — |
 | 0183 (new) | diagnostic [#1872](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1872) only | confirmed | fix [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) merged after the tag; ships in 1.0.185 | opsdk | live check on the 1.0.185 image |
 
 Notes:
