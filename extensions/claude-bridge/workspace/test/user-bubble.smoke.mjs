@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdir } from 'node:fs/promises'
 import { userBubbleFixture, bubblePrompt } from './user-bubble-fixture.mjs'
 
-test('user bubble owns its metadata and server actions without moving on delivery', { timeout: 60000 }, async t => {
+test('user bubble keeps its metadata, its queue controls sit under it, and delivery does not move it', { timeout: 60000 }, async t => {
   const text = 'Please verify the workspace configuration.'
   const { page, emit } = await userBubbleFixture(t, [bubblePrompt('intro', 'The synthetic workspace is ready.')])
   await emit('session:submission', { id: 'queued', uuid: 'queued', text,
@@ -16,11 +16,13 @@ test('user bubble owns its metadata and server actions without moving on deliver
   }
   await page.waitForFunction(() => document.querySelector('.submission-actions button'))
   assert.equal(await page.locator('[aria-label="User"]').count(), 0)
-  assert.match(await bubble.locator('.user-message-meta').innerText(), /Queued/)
+  const status = page.locator('.user-message > .submission-status')
+  assert.match(await status.innerText(), /Queued/)
+  assert.equal(await bubble.locator('.submission-status').count(), 0)
   const date = bubble.locator('.user-message-meta > span').first()
   assert.ok((await date.getAttribute('title')).includes('2026'))
   assert.ok(await date.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 10))
-  const buttons = bubble.locator('.submission-actions button')
+  const buttons = status.locator('.submission-actions button')
   assert.deepEqual(await buttons.allTextContents(), ['Send now', 'Interrupt and send', 'Cancel'])
   for (const button of await buttons.all()) {
     assert.ok((await button.boundingBox()).height >= 28)
@@ -34,18 +36,18 @@ test('user bubble owns its metadata and server actions without moving on deliver
   const textBefore = await bubble.locator('.entry-text').boundingBox()
   await emit('jsonl-entries', [bubblePrompt('intro', 'The synthetic workspace is ready.'), bubblePrompt('queued', text, 2)])
   await emit('session:submission', { id: 'queued', uuid: 'queued', state: 'read', committed: true, actions: [] })
-  await page.waitForFunction(() => !document.querySelector('.submission-actions button'))
+  await page.waitForFunction(() => !document.querySelector('.submission-status'))
   const after = await bubble.boundingBox()
   const textAfter = await bubble.locator('.entry-text').boundingBox()
   assert.deepEqual(after, before, `delivery preserves the entire bubble rectangle: ${JSON.stringify({ rowsBefore,
     rowsAfter: await page.locator('.user-bubble').allInnerTexts() })}`)
   assert.deepEqual(textAfter, textBefore, 'delivery preserves text wrapping and position')
-  assert.doesNotMatch(await bubble.innerText(), /Queued/)
+  assert.doesNotMatch(await bubble.locator('..').innerText(), /Queued/)
   await emit('session:submission', { id: 'second', state: 'queued', text: 'Second queued question', actions: ['cancel'] })
   await emit('session:submission', { id: 'third', state: 'queued', text: 'Third queued question', actions: [] })
   await page.waitForFunction(() => document.body.innerText.includes('2 of 2'))
   await page.waitForFunction(() => document.body.innerText.includes('1 of 2'))
-  assert.match(await page.locator('.user-message-meta').allInnerTexts().then(v => v.join(' ')), /1 of 2[\s\S]*next/)
+  assert.match(await page.locator('.submission-status').allInnerTexts().then(v => v.join(' ')), /1 of 2[\s\S]*next/)
   await emit('session:submission', { id: 'second', state: 'cancelled', actions: [] })
   await page.waitForFunction(() => !document.body.innerText.includes('Second queued question'))
 })
