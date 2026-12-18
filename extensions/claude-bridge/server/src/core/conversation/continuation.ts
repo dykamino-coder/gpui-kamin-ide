@@ -11,7 +11,7 @@
 // date is the driver's. A driver that cannot (or fails) is a fallback with a
 // named reason, logged with the switch.
 
-import { restoreHistoryMessage } from '../pty/message-file'
+import { restoreHistoryItem } from '../pty/message-file'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { ConversationManifest, ConversationSegment } from './manifest'
@@ -438,7 +438,7 @@ function originalHistory(items: readonly LogItem[], source: HandoffSource): LogI
   return stripLegacyContexts(
     items
       .filter(({ entry }) => !entry.isCompactSummary)
-      .map((item) => ({ ...item, entry: restoreHistoryMessage(item.entry, source.messageFileRoots) })),
+      .map((item) => restoreHistoryItem(item, source.messageFileRoots)),
     source.legacyContexts,
   )
 }

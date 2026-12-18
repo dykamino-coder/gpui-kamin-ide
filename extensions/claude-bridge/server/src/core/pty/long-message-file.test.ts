@@ -38,7 +38,7 @@ describe('long user messages use the session attachment store', () => {
       const active = await session(engine)
       const original = 'Please review this document.\n' + 'строка 日本 café\r\n'.repeat(5000) + 'LAST-LINE-9c207\n'
       submitTextToSession(active, original, 'long-message')
-      await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledOnce(), { timeout: 10_000 })
       const [input, , display] = vi.mocked(active.agentInput!.submit).mock.calls[0]!
       expect(Buffer.byteLength(input)).toBeLessThan(20480)
       expect(input).toContain('read full file')

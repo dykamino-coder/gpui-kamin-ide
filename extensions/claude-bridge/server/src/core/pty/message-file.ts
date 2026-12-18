@@ -104,3 +104,9 @@ export function restoreHistoryMessage(entry: JsonlEntry, roots?: readonly string
   }
   return entry
 }
+
+/** Preserve unchanged log rows: continuation classification uses their identity. */
+export function restoreHistoryItem<T extends { entry: JsonlEntry }>(item: T, roots?: readonly string[]): T {
+  const entry = restoreHistoryMessage(item.entry, roots)
+  return entry === item.entry ? item : { ...item, entry }
+}
