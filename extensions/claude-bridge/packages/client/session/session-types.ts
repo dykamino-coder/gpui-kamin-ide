@@ -1,5 +1,6 @@
 // Public shapes of BridgeSession.
 import type { SocketFactory } from '../transport/socket.js'
+import type { SessionStartFields } from './start.js'
 import type { ToolCallHandler } from './tool-calls.js'
 
 export type SessionStatus = 'disconnected' | 'connecting' | 'connected' | 'authenticated' | 'error'
@@ -41,7 +42,7 @@ export interface BridgeSessionOptions {
   /** Transport; default: the standard WebSocket of the runtime. */
   socket?: SocketFactory
   /** Further fields of every session start (host tool catalog, instructions). */
-  start?: () => Record<string, unknown>
+  start?: () => SessionStartFields
   /** Answer a client tool call (`mcp:call`); without it every call is denied.
    *  A request id runs once while it runs, while its outcome waits for the
    *  server's acknowledgement, and for two minutes after the acknowledgement;

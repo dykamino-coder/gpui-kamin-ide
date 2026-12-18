@@ -45,7 +45,10 @@ const PUBLIC = [
   'SocketFactory',
   'SocketListener',
   'SubmissionUpdate',
+  'ToolCall',
   'ToolCallContext',
+  'SessionStartFields',
+  'StartFrameFields',
   'ToolCallHandler',
   'TranscriptRecord',
   'TurnChange',
@@ -112,7 +115,8 @@ function program() {
   const config = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root)
   const entries = ['index.ts', 'http.ts', 'transcript.ts'].map((file) => path.join(root, file))
-  const program = ts.createProgram([...entries, path.join(root, 'runtime.d.ts')], { ...options, noEmit: true })
+  // The fixture is what a program writes against the typed options: it must compile.
+  const program = ts.createProgram([...entries, path.join(root, 'runtime.d.ts'), path.join(root, 'test/typed-options.fixture.ts')], { ...options, noEmit: true })
   const checker = program.getTypeChecker()
   const modules = entries.map((entry) => checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(entry)!)!))
   const [names, http, transcript] = modules.map((symbols) => symbols.map((s) => s.name))
@@ -128,11 +132,11 @@ function program() {
   return { names: names!, http: http!, transcript: transcript!, local, views, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
 }
 
-it('exports exactly the public contract, version 4', { timeout: 60_000 }, () => {
+it('exports exactly the public contract, version 9', { timeout: 60_000 }, () => {
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
-  expect(CLIENT_API_VERSION).toBe(8)
+  expect(CLIENT_API_VERSION).toBe(9)
 })
 
 it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {

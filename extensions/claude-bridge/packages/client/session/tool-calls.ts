@@ -20,7 +20,36 @@ export interface ToolCallContext {
   sessionId: string
 }
 
-export type ToolCallHandler = (call: ServerFrame, context: ToolCallContext) => Promise<unknown>
+/** One client tool call (`mcp:call`) as the handler gets it: the fields this
+ *  SDK reads, typed, and any further field a newer server sends. */
+export interface ToolCall {
+  readonly type: 'mcp:call'
+  readonly requestId: string
+  readonly toolName: string
+  /** The tool's arguments; `{}` when the server sent none. */
+  readonly input: Readonly<Record<string, unknown>>
+  /** Set for a task call: its outcome follows this owner to a new session. */
+  readonly taskOwner?: string
+  readonly [field: string]: unknown
+}
+
+export type ToolCallHandler = (call: ToolCall, context: ToolCallContext) => Promise<unknown>
+
+/** The call in an admitted `mcp:call` frame (admission checked its requestId);
+ *  null when it names no tool. */
+export function readToolCall(frame: ServerFrame): ToolCall | null {
+  if (typeof frame.toolName !== 'string' || !frame.toolName) return null
+  const input = frame.input && typeof frame.input === 'object' && !Array.isArray(frame.input) ? (frame.input as Record<string, unknown>) : {}
+  const { taskOwner, ...rest } = frame
+  return {
+    ...rest,
+    type: 'mcp:call',
+    requestId: frame.requestId as string,
+    toolName: frame.toolName,
+    input,
+    ...(typeof taskOwner === 'string' && taskOwner ? { taskOwner } : {}),
+  }
+}
 
 /** How long an acknowledged (or undeliverable) call's id keeps a repeated
  *  offer from running again. A pending outcome keeps it for as long as it waits. */
@@ -101,10 +130,12 @@ export class SessionToolCalls {
     const controller = new AbortController()
     this.running.set(requestId, controller)
     const owner = frame.taskOwner ? { taskOwner: frame.taskOwner as string } : {}
+    const call = readToolCall(frame)
     void (async (): Promise<McpOutcome> => {
       try {
         if (!this.handler) throw new Error('This client executes no tools')
-        const result = await this.handler(frame, { signal: controller.signal, sessionId })
+        if (!call) throw new Error('The tool call names no tool')
+        const result = await this.handler(call, { signal: controller.signal, sessionId })
         return { type: 'mcp:response', requestId, ...owner, result }
       } catch (error) {
         return { type: 'mcp:denied', requestId, ...owner, reason: describe(error) }

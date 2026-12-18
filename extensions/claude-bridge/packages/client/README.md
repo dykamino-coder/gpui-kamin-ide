@@ -146,7 +146,7 @@ compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connecti
 
 ## Versioning
 
-`CLIENT_API_VERSION` is `8` (8: see below). Adding an export, an optional option or a new
+`CLIENT_API_VERSION` is `9` (9: see below). Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
 change as every consumer in this repository. The source manifest stays `0.0.0`;
@@ -173,6 +173,13 @@ the release tarball carries the Bridge server version of its release.
   above it throw `HttpError` with a `reason`; `fetchResponse` keeps the request's signal and
   redirect; an export counts a transcript only when its sink read it whole. Added:
   `conversation.identified()`.
+- 9: a configuration the server refuses holds the session in `error` with refusal
+  `configuration` (ready() rejects with `refused`; it waited until its timeout); a
+  conversation change ends the running turn and forgets the old conversation's replies;
+  `ask()` calls go one at a time and a thinking-only turn answers with its thinking; a
+  tool call's id stays taken while its outcome waits for the acknowledgement; the tool
+  handler gets a `ToolCall` (a call that names no tool is denied) and `start` returns
+  `SessionStartFields`. Added: `ToolCall`, `SessionStartFields`, `StartFrameFields`.
 
 ## Rules
 
