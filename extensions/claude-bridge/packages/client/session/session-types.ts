@@ -43,7 +43,10 @@ export interface BridgeSessionOptions {
   /** Further fields of every session start (host tool catalog, instructions). */
   start?: () => Record<string, unknown>
   /** Answer a client tool call (`mcp:call`); without it every call is denied.
-   *  Each request id runs once; its signal aborts when the server withdraws it. */
+   *  A request id runs once while it runs, while its outcome waits for the
+   *  server's acknowledgement, and for two minutes after the acknowledgement;
+   *  an offer after that, after the server session ended, or in a new process
+   *  runs again. Its signal aborts when the server withdraws it. */
   toolCall?: ToolCallHandler
   /** Diagnostics prefix, never content. */
   label?: string

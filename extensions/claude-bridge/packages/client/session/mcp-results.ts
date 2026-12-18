@@ -122,6 +122,11 @@ export class McpResultOutbox<O extends McpOutcome = McpOutcome> {
     return promise
   }
 
+  /** An outcome for `requestId` waits here for its acknowledgement. */
+  holds(requestId: string): boolean {
+    return this.slots.has(requestId)
+  }
+
   attach(sessionId: string, taskOwner?: string): void {
     this.taskOwner = taskOwner
     this.sessionId = sessionId
