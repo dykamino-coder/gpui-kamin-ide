@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readJsonlLines } from './jsonl-lines'
@@ -36,15 +37,13 @@ export async function handleJsonlSegmentRequest(
       )
         return
       if (ctx.ws.readyState === ctx.ws.OPEN)
-        ctx.ws.send(
-          JSON.stringify({
-            type: 'jsonl:segment-response',
-            fromTs,
-            toTs,
-            ...page,
-            ...(msg.beforePos === undefined ? {} : { beforePos: msg.beforePos }),
-          }),
-        )
+        sendFrameNow(ctx.ws, {
+          type: 'jsonl:segment-response',
+          fromTs,
+          toTs,
+          ...page,
+          ...(msg.beforePos === undefined ? {} : { beforePos: msg.beforePos }),
+        })
     } catch {
       if (ctx.ws.readyState === ctx.ws.OPEN) sendActionError(ctx.ws, 'History page unavailable')
     }
@@ -91,14 +90,12 @@ export async function handleJsonlSegmentRequest(
     }
   }
   if (ctx.ws.readyState !== ctx.ws.OPEN) return
-  ctx.ws.send(
-    JSON.stringify({
-      type: 'jsonl:segment-response',
-      fromTs,
-      toTs,
-      records,
-      ...(truncated ? { truncated } : {}),
-    }),
-  )
+  sendFrameNow(ctx.ws, {
+    type: 'jsonl:segment-response',
+    fromTs,
+    toTs,
+    records,
+    ...(truncated ? { truncated } : {}),
+  })
   return
 }
