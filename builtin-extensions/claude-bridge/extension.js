@@ -54960,6 +54960,7 @@ var ChatHistoryStore = class {
     return this.host.permissions.permissionNotice();
   }
   lastUsage;
+  lastCost;
   cachedJsonlEntries = [];
   cachedSubagentEntries = new SubagentCache();
   jsonlKeys = new EntryKeyIndex();
@@ -55030,10 +55031,14 @@ var ChatHistoryStore = class {
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
   }
   resendUsage(to) {
-    if (!this.lastUsage) return;
     try {
-      if (to) to("session:usage", this.tabId, this.lastUsage);
-      else emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (to) {
+        if (this.lastUsage) to("session:usage", this.tabId, this.lastUsage);
+        if (this.lastCost) to("session:cost", this.tabId, this.lastCost);
+        return;
+      }
+      if (this.lastUsage) emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (this.lastCost) emitPageEvent(this.window.webContents, "session:cost", this.tabId, this.lastCost);
     } catch {
     }
   }
@@ -55246,6 +55251,9 @@ function createHandlerCtx(host) {
     },
     noteUsage: (usage) => {
       history.lastUsage = usage;
+    },
+    noteCost: (cost) => {
+      history.lastCost = cost;
     },
     noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
     noteCollaboration: (value2) => permissions.noteCollaboration(value2),
@@ -55777,6 +55785,14 @@ function infoFrame(msg, ctx) {
       if (usage && typeof usage === "object") {
         ctx.noteUsage(usage);
         emitPageEvent(ctx.window.webContents, "session:usage", ctx.tabId, usage);
+      }
+      break;
+    }
+    case "session:cost": {
+      const cost = msg.cost;
+      if (cost && typeof cost === "object") {
+        ctx.noteCost(cost);
+        emitPageEvent(ctx.window.webContents, "session:cost", ctx.tabId, cost);
       }
       break;
     }
@@ -61995,7 +62011,7 @@ function trackPending(tabs, tabId, id) {
   if (ids) ids.add(id);
   else tabs.set(tabId, /* @__PURE__ */ new Set([id]));
 }
-var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
+var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
@@ -62833,7 +62849,8 @@ var NEUTRAL = /* @__PURE__ */ new Set([
   "jsonl-status",
   "jsonl:boundaries-result",
   "jsonl:older-page",
-  "session:usage"
+  "session:usage",
+  "session:cost"
 ]);
 var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "capable", "retryable"]);
 function record2(value2) {
@@ -71971,6 +71988,29 @@ var SessionIndicators = class {
   }
 };
 
+// src/display-gap.ts
+var DisplayGap = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  last = "";
+  /** The session was made active (again): the switch is taken, not shown yet. */
+  activated(sessionId) {
+    this.emit(sessionId, false, true);
+  }
+  /** What the chat shows now, for the active session. */
+  changed(sessionId, showing) {
+    this.emit(sessionId, showing, false);
+  }
+  emit(sessionId, showing, always) {
+    const key2 = `${sessionId}:${String(showing)}`;
+    if (!always && key2 === this.last) return;
+    this.last = key2;
+    this.report(sessionId, showing);
+  }
+};
+
 // src/session-menu.ts
 var kaminide2 = __toESM(require("kaminide"), 1);
 var import_node_child_process13 = require("node:child_process");
@@ -72336,6 +72376,7 @@ var SessionsBridge = class {
     this.subs.push(
       kaminide5.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true);
+        if (s) this.displayGap.activated(s.id);
         this.publishDisplayGap();
       })
     );
@@ -72552,21 +72593,19 @@ var SessionsBridge = class {
       permissionSelection: s.metadata?.bridgePermissionSelection
     };
   }
-  /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
-   *  the gap: every other session's chat is not on screen at all, so a stale
-   *  flag left on it would render as a permanent spinner nothing would clear. */
+  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
+   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
     const tm = this.host.getTabManager();
     const activeTab2 = tm.getActiveTabId();
     if (!activeTab2) return;
     const kid = this.tabToKamin.get(activeTab2);
     if (!kid) return;
-    const showing = getDisplayedTab() === activeTab2;
-    if (this.lastPublishedGap === `${kid}:${String(showing)}`) return;
-    this.lastPublishedGap = `${kid}:${String(showing)}`;
-    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+    this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
-  lastPublishedGap = "";
+  displayGap = new DisplayGap((kid, showing) => {
+    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+  });
   /** Native sessions whose chat tab was closed. Only the user opening the
    *  session again brings the tab back; the warm pool and a config change do not. */
   closedSessions = /* @__PURE__ */ new Set();
