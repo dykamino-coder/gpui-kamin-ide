@@ -7,7 +7,7 @@ import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
 import { SubmenuPanel, submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
-import { currentEffort, currentModel } from '../../signals/ui'
+import { currentEffort, currentModel, modelMenuRequest } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
 import {
   effortMenuOptions,
@@ -127,10 +127,10 @@ export function ModelDropdown(): JSX.Element {
     }
   }
 
-  function close(): void {
-    setOpen(false)
-    setExpanded(null)
-  }
+  function close(): void { setOpen(false); setExpanded(null) }
+  // Taken once, so a menu mounted later does not open on an old request.
+  const menuRequest = modelMenuRequest.value
+  useEffect(() => { if (menuRequest) { modelMenuRequest.value = null; if (!open) toggle() } }, [menuRequest])
 
   function handleSelect(value: string, engine: ModelEngine): void {
     if (blocked(engine)) return close()

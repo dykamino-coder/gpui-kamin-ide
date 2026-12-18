@@ -22,7 +22,6 @@ import { mcpServers } from '../signals/customize'
 import { pickedEffortByTab, tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { applyEditorSelection, seedEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
-import { failedToolNotice } from '@kamin/bridge-submissions'
 import { beginQuestionSnapshot, endQuestionSnapshot, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
 const QUESTION_KINDS: Record<string, WidgetType> = {
@@ -716,11 +715,6 @@ export function useBridgeListeners(
       }
     })
 
-    const unsubMcpActivity = bridge.onMcpActivity((_tabId: string, call) => {
-      if (call.status !== 'failed' && call.status !== 'denied') return
-      showToast({ type: 'error', ...failedToolNotice(call), duration: 0 })
-    })
-
     // MCP servers
     const unsubMcpServersChanged = bridge.onMcpServersChanged((servers) => {
       mcpServers.value = servers
@@ -888,7 +882,6 @@ export function useBridgeListeners(
       unsubSessionCost()
       unsubSessionActivity()
       unsubSubmission()
-      unsubMcpActivity()
       unsubMcpServersChanged()
       unsubMcpLoading()
       unsubMcpReady()

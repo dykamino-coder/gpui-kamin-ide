@@ -1817,7 +1817,7 @@
    "cwd": "/work/project",
    "content": "NOTICE-2",
    "level": "error",
-   "error": "ERROR-3"
+   "error": "rate_limit"
   },
   {
    "type": "system",
