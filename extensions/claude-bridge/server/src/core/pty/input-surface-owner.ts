@@ -165,12 +165,30 @@ export class InputSurfaceOwner {
       regions.footerRows.join() === confirmed.footerRows.join() &&
       regions.footerRows.every((row) => this.painted.has(row)) &&
       [...this.painted].every((row) => row < regions.top || row > regions.bottom)
+    // A row-diff renderer (agy) writes only rows whose text changes. When a
+    // tool row pushes its editor down by two rows, the old bottom rule is the
+    // new top rule: the paint passes over it with a bare line feed. A row of
+    // the frame still published as complete, untouched since and lying
+    // between rows this paint wrote, keeps its proof for the same owner. A
+    // row the paint has not reached yet (above or below all of them) does not.
+    const keptLast = confirmed && Math.max(confirmed.bottom, ...confirmed.footerRows)
+    const written = [...this.painted]
+    const kept = (row: number) =>
+      !!confirmed &&
+      this.facts.complete === true &&
+      !this.synchronizing &&
+      (this.owner === 'composer' || this.owner === 'busy') &&
+      regions.kind === this.owner &&
+      row >= confirmed.top &&
+      row <= keptLast! &&
+      written.some((other) => other < row) &&
+      written.some((other) => other > row)
     const complete =
       busyFooter ||
       Array.from(
         { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
         (_, i) => regions.top + i,
-      ).every((row) => this.painted.has(row))
+      ).every((row) => this.painted.has(row) || kept(row))
     if (!complete) {
       this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
       return
