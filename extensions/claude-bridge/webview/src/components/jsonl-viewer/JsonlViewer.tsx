@@ -103,6 +103,7 @@ export function JsonlViewer(): JSX.Element {
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
   const rowCacheRef = useRef(new Map<string, PreparedRow<ReturnType<typeof prepareJsonlRow>>>())
   const displayRef = useRef<DisplayRows | undefined>(undefined)
+  const readingWindowRef = useRef<{ scope: string; start: string; cap: number } | undefined>(undefined)
   // Tab whose JSONL is still replaying (no entries yet). Lets us show a
   // "Loading conversation…" cue instead of the "empty session" placeholder —
   // a large session's replay otherwise looks identical to a brand-new session.
@@ -584,7 +585,12 @@ export function JsonlViewer(): JSX.Element {
               }
               return draw ? <PreparedJsonlRow draw={draw} /> : null
             }
-            const win = selectDrawableWindow(displayedEntries, renderCap, renderRow)
+            const scope = `${currentTabId}|${shownSegment}|${generation}`
+            const retained = readingWindowRef.current
+            const win = selectDrawableWindow(displayedEntries, renderCap, renderRow,
+              !atBottom && retained?.scope === scope ? { ...retained, key: rowKey } : undefined)
+            const firstKey = win.drawn[0] && rowKey(displayedEntries[win.drawn[0].index]!)
+            readingWindowRef.current = firstKey ? { scope, start: firstKey, cap: renderCap } : undefined
             const hiddenCount = win.start
             hiddenCountRef.current = hiddenCount // for the scroll-up auto-loader
             drawnRowsRef.current = win.drawn.length

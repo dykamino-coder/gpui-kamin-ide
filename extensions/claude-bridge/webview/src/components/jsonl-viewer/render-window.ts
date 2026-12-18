@@ -32,9 +32,28 @@ export function selectDrawableWindow<R, T>(
   rows: readonly R[],
   cap: number,
   render: (row: R, index: number) => T | null | undefined,
+  retained?: { start: string; cap: number; key: (row: R) => string | null },
 ): DrawableWindow<T> {
   const drawn: Array<{ index: number; value: T }> = []
   let nullRows = 0
+  const retainedIndex = retained ? rows.findIndex(row => retained.key(row) === retained.start) : -1
+  if (retained && retainedIndex >= 0) {
+    // New tail rows must not evict the reader's prefix: restoring its anchor
+    // would require a negative scrollTop. Only an explicit history load grows
+    // this window; returning to latest selects the normal tail below.
+    let start = retainedIndex
+    let older = Math.max(0, cap - retained.cap)
+    while (start > 0 && older > 0) {
+      start--
+      if (render(rows[start] as R, start) != null) older--
+    }
+    for (let i = start; i < rows.length && drawn.length < cap; i++) {
+      const value = render(rows[i] as R, i)
+      if (value == null) nullRows++
+      else drawn.push({ index: i, value })
+    }
+    return { start, drawn, nullRows }
+  }
   let i = rows.length - 1
   for (; i >= 0 && drawn.length < cap; i--) {
     const value = render(rows[i] as R, i)
