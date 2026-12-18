@@ -20,6 +20,47 @@ use gpui::Context;
 pub(crate) const COVER_TIMEOUT_MS: u128 = 2500;
 pub(crate) const COVER_ACCEPTED_TIMEOUT_MS: u128 = 15_000;
 
+/// Стенд (только debug): `KAMIN_DEBUG_DROP_SWITCH_SIGNAL=<n>` глотает
+/// подтверждение чата (bridgeShowing true) в n следующих переключениях или
+/// повторах, чтобы карточку ошибки и Retry можно было проверить вживую.
+/// Переключение начинается с false; повторы false внутри него не считаются.
+#[derive(Debug, Default)]
+struct DropSignal {
+    left: u32,
+    last: Option<bool>,
+    dropping: bool,
+}
+
+impl DropSignal {
+    fn pass(&mut self, showing: bool) -> Option<bool> {
+        if !showing && self.last != Some(false) {
+            self.dropping = self.left > 0;
+            self.left = self.left.saturating_sub(1);
+        }
+        self.last = Some(showing);
+        (!(showing && self.dropping)).then_some(showing)
+    }
+}
+
+/// bridgeShowing после стендового хука; в release — без изменений.
+pub(crate) fn switch_signal(showing: bool) -> Option<bool> {
+    if !cfg!(debug_assertions) {
+        return Some(showing);
+    }
+    static HOOK: std::sync::Mutex<Option<DropSignal>> = std::sync::Mutex::new(None);
+    let mut hook = HOOK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    hook.get_or_insert_with(|| DropSignal {
+        left: std::env::var("KAMIN_DEBUG_DROP_SWITCH_SIGNAL")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0),
+        ..DropSignal::default()
+    })
+    .pass(showing)
+}
+
 impl RootView {
     /// Срок шторки для текущего этапа переключения.
     pub(crate) fn cover_timeout_ms(&self) -> u128 {
@@ -129,6 +170,34 @@ mod tests {
                 assert!(revealed(root), "A recovers on its own false then true");
             });
         });
+    }
+
+    // The stand hook drops the true of the next n switches: a repeated false
+    // inside one switch does not start another, and a switch after n passes.
+    #[test]
+    fn the_stand_hook_drops_the_true_of_n_switches() {
+        let mut hook = DropSignal {
+            left: 2,
+            ..DropSignal::default()
+        };
+        let seen: Vec<_> = [true, false, false, true, true, false, true, false, true]
+            .into_iter()
+            .map(|showing| hook.pass(showing))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                Some(true),
+                Some(false),
+                Some(false),
+                None,
+                None,
+                Some(false),
+                None,
+                Some(false),
+                Some(true)
+            ]
+        );
     }
 
     // Retry of a switch the host already took asks for the answer again, and a
