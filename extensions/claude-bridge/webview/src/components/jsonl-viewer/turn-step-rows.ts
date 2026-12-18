@@ -21,7 +21,7 @@ export function members(entry: JsonlEntryData): JsonlEntryData[] {
 }
 
 /** Original stamps survive assembly of several records of one API message. */
-function timedMembers(entry: JsonlEntryData): JsonlEntryData[] {
+export function timedMembers(entry: JsonlEntryData): JsonlEntryData[] {
   return members(entry).flatMap(row => row.__assistantParts ?? [row])
 }
 
@@ -64,7 +64,7 @@ export function timeOf(entry: JsonlEntryData): number | undefined {
 
 /** The agent's own work: its messages, tool results and an error that ended
  *  the turn. A typed command or bookkeeping after the answer is not work. */
-function agentRow(row: JsonlEntryData): boolean {
+export function agentRow(row: JsonlEntryData): boolean {
   if (row.type === 'assistant') return true
   if (row.type === 'user') return isToolResultEntry(row)
   return row.type === 'system' && (row as { subtype?: string }).subtype === 'api_error'
@@ -111,11 +111,11 @@ function covered(spans: Array<[number, number]>): number {
 /** The turn's waits on the person: closed ones summed (a question or a plan
  *  open until answered, a permission a tool waited for; overlaps once), and
  *  the start of one still open. */
-export function userWait(rows: readonly JsonlEntryData[]): (from?: number, to?: number) => { waitMs?: number; waitingSince?: number } {
+export function userWait(rows: readonly JsonlEntryData[], pauses: ReadonlyArray<readonly [number, number]> = []): (from?: number, to?: number) => { waitMs?: number; waitingSince?: number } {
   const calls = new Map<string, { at?: number; waiting: boolean }>()
   const results = new Map<string, { at?: number; permission?: number }>()
   for (const row of rows) {
-    for (const member of members(row)) {
+    for (const member of timedMembers(row)) {
       for (const block of blocks(member)) {
         if (block.type === 'tool_use' && block.id)
           calls.set(block.id, { at: timeOf(member), waiting: WAITING_TOOLS.has(prettyToolName(block.name ?? '')) })
@@ -124,7 +124,7 @@ export function userWait(rows: readonly JsonlEntryData[]): (from?: number, to?: 
       }
     }
   }
-  const spans: Array<[number, number]> = []
+  const spans: Array<[number, number]> = pauses.map(([from, to]) => [from, to])
   let waitingSince: number | undefined
   for (const [id, call] of calls) {
     if (call.at === undefined) continue

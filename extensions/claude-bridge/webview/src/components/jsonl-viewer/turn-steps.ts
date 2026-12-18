@@ -26,6 +26,7 @@
 import type { JsonlEntryData } from '../../types/jsonl'
 import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, userWait } from './turn-step-rows'
 import { serviceCounts } from './service-counts'
+import { workPauses, type WorkPauses } from './turn-work-pauses'
 
 export { isPromptRow, stepLabel, workedText } from './turn-step-rows'
 
@@ -85,6 +86,8 @@ export interface FoldOptions {
   known?: (uuid: string) => boolean
   /** When the turn a compaction boundary cut began (ms), if known. */
   turnStartAt?: (boundary: JsonlEntryData) => number | undefined
+  /** Stops collected before invisible CLI interrupt records are filtered. */
+  pauses?: WorkPauses
 }
 
 function parentOf(row: JsonlEntryData): string | undefined {
@@ -119,6 +122,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   const out: JsonlEntryData[] = []
   const starts = turnStarts(rows, options.known)
   const lastStart = starts.lastIndexOf(true)
+  const pauses = options.pauses ?? workPauses(rows)
   let i = 0
   // Rows before the first prompt continue a turn whose prompt is in an earlier
   // segment (after a compaction): they fold the same way, timed from their first row.
@@ -179,7 +183,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
       timing = {
         cursor: earliestTime(turnRows),
         end: latestTime(turnRows),
-        waits: userWait(turnRows),
+        waits: userWait(turnRows, pauses.spans),
       }
     }
     let next = j
@@ -195,7 +199,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
       startMs: timing.cursor,
       endMs,
       ...timing.waits(timing.cursor, endMs),
-      running: running && last,
+      running: running && last && pauses.stoppedAt === undefined,
       current: stepLabel(steps),
     }
     timing.cursor = endMs ?? timing.cursor

@@ -68,7 +68,7 @@ export function displayRows(
   // fold, otherwise expanding it cannot show the complete ordered history.
   const hiddenSystemCount = 0
   const { rows, folds } = foldTurnSteps(separateThinkingRows(visible), {
-    working, toolResults: model.toolResults, previous: previous?.folds, known, turnStartAt,
+    working, toolResults: model.toolResults, previous: previous?.folds, known, turnStartAt, pauses: model.workPauses,
   })
   stampAssistantIdentity(rows)
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''
