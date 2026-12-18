@@ -1,6 +1,27 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.0.182 / Bridge 6.3.259 delivery — 2026-12-18
+
+Source snapshot: release commit `9d7fafc33`. Published in
+[kaminide-v1.0.182](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.182);
+each card's `Published fix` record is checked against the tag. The per-card
+table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10182--сверка-после-релиза-2026-12-18).
+
+- Accepted live and `done`: [INC-0160](runtime-issues/INC-2026-0160.md),
+  [INC-0168](runtime-issues/INC-2026-0168.md) (held-message remainder in
+  [INC-0174](runtime-issues/INC-2026-0174.md)) and
+  [INC-0169](runtime-issues/INC-2026-0169.md).
+- Delivered, `verify`: INC-0157, 0158, 0159, 0161 (Antigravity remainder in
+  [INC-0175](runtime-issues/INC-2026-0175.md)), 0163, 0164, 0165 and 0167.
+- New after the release: INC-0174, INC-0175,
+  [INC-0176](runtime-issues/INC-2026-0176.md) and
+  [INC-0177](runtime-issues/INC-2026-0177.md).
+
 ## Bridge CPU implementation awaiting acceptance — 2026-12-16
+
+Published in 1.0.182 on 2026-12-18; the remaining gate is in the 1.0.182
+section above.
 
 [INC-2026-0158](runtime-issues/INC-2026-0158.md): shared incremental terminal
 screen, command-scoped refusal observation, event-driven journals and bounded
