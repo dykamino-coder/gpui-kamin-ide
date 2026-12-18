@@ -48,16 +48,20 @@ fn interaction_cancels_deadline_and_last_leave_rearms_it() {
     timer.arm(|_| panic!("the test's distant deadline must not expire"));
     let deadline = &timer.expiry.get().unwrap().deadline;
     assert!(deadline.scheduled());
+    assert!(timer.running());
     timer.set_hovered(true);
     assert!(!deadline.scheduled());
+    assert!(!timer.running(), "paused progress does not request a frame");
     timer.set_focused(true);
     timer.set_hovered(false);
     assert!(!deadline.scheduled(), "keyboard focus still pauses expiry");
     timer.set_focused(false);
     assert!(deadline.scheduled());
+    assert!(timer.running(), "leaving resumes progress frames");
     timer.closing.store(true, Ordering::Relaxed);
     timer.cancel_expiry();
     assert!(!deadline.scheduled());
+    assert!(!timer.running());
 }
 
 #[test]

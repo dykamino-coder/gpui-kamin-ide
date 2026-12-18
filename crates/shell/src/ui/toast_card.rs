@@ -68,9 +68,8 @@ impl Render for ToastView {
                         crate::toast::close(id, cx);
                     }
                 });
-            } else {
-                crate::web::diag_why::tick("frame-request/toast-card");
-                window.request_animation_frame();
+            } else if self.timer.running() {
+                super::anim_tick::step_for_view(cx.entity_id(), 100);
             }
         }
         let p = kamin_theme::current_palette();
@@ -228,7 +227,10 @@ impl Render for ToastView {
                         )
                     }),
             )
-            .on_hover(move |hovered, _, _| timer.set_hovered(*hovered))
+            .on_hover(move |hovered, window, _| {
+                timer.set_hovered(*hovered);
+                window.refresh();
+            })
             .focus_ring(&focus_id, CARD_RADIUS, accent)
             .tab_stop(false);
         super::toast_focus::watch(body, focus_id, self.timer.clone()).into_any_element()
