@@ -23,6 +23,7 @@ import { TranscriptDownload, type DownloadResult } from './transcript-download.j
 import { TranscriptMirror } from './transcript-mirror.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { SessionUsage, TreeNode } from '@kamin/bridge-contracts/types'
+import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
 export interface HistoryHost {
   port: TabPort
@@ -52,6 +53,7 @@ export class ChatHistoryStore {
   get permissionResetNotice() { return this.host.permissions.permissionResetNotice }
   permissionNotice() { return this.host.permissions.permissionNotice() }
   lastUsage: SessionUsage | undefined
+  lastCost: ConversationCostTotals | undefined
   cachedJsonlEntries: any[] = []
   cachedSubagentEntries = new SubagentCache()
   readonly jsonlKeys = new EntryKeyIndex()
@@ -130,10 +132,14 @@ export class ChatHistoryStore {
   }
 
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void {
-    if (!this.lastUsage) return
     try {
-      if (to) to('session:usage', this.tabId, this.lastUsage)
-      else emitPageEvent(this.window.webContents, 'session:usage', this.tabId, this.lastUsage)
+      if (to) {
+        if (this.lastUsage) to('session:usage', this.tabId, this.lastUsage)
+        if (this.lastCost) to('session:cost', this.tabId, this.lastCost)
+        return
+      }
+      if (this.lastUsage) emitPageEvent(this.window.webContents, 'session:usage', this.tabId, this.lastUsage)
+      if (this.lastCost) emitPageEvent(this.window.webContents, 'session:cost', this.tabId, this.lastCost)
     } catch {
       // No page to show it: the next replay brings it.
     }
