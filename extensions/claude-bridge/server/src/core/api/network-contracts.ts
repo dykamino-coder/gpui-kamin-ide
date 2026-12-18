@@ -31,10 +31,11 @@ export const networkContracts: Contract[] = [
     networkCustomSnapshot,
     {
       ...admin,
-      statuses: [202, 400],
+      // A 400 refusal is the shared error shape ({ error }), not a snapshot.
+      statuses: [202],
       body: z.object({ address: z.string() }),
       description:
-        'Host, host:port or an http/https URL (a bare host means https://host/). Probed with GET, no credentials and no body, through each engine route and the server route; any HTTP response means reachable. One custom run at a time; it does not replace the full check. Poll GET for progress.',
+        'Host, host:port or an http/https URL (a bare host means https://host/); anything else is refused with 400 and an error message. Probed with GET, no credentials and no body, through each engine route and the server route; any HTTP response means reachable. One custom run at a time; it does not replace the full check. Poll GET for progress.',
     },
   ),
 ]

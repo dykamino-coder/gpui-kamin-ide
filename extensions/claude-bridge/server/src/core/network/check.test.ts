@@ -5,6 +5,7 @@ import { NetworkCheck, networkInventory, type NetworkInventory } from './check'
 import { networkProxyLabel, type NetworkEndpoint, type NetworkResult } from '../../shared/network-check'
 import type { NetworkTransport } from './transport'
 import { registerNetworkCheckRoutes } from '../dashboard/controllers/network-check'
+import { contractMiddleware } from '../api/registry'
 
 vi.mock('../config/settings', () => ({
   getSetting: () => null,
@@ -355,6 +356,8 @@ it('serves the typed-address check to admins only and refuses an invalid address
     if (c.req.header('x-test-api')) c.set('authKind' as never, 'api' as never)
     await next()
   })
+  // The real contract layer validates every answer, the 400 refusal included.
+  app.use('*', contractMiddleware)
   registerNetworkCheckRoutes(app, service)
   const url = '/api/dashboard/network-check/custom'
   const json = (address: unknown) => ({
