@@ -87,7 +87,7 @@ export async function callWsTool(
       jsonrpc: '2.0', id: state.nextRequestId++, method: 'tools/call',
       params: { name: toolName, arguments: input },
     })
-    return externalToolResult(result)
+    return externalToolResult(result, state.toolSchemas.get(toolName))
   } catch (err) {
     return errorResult(err instanceof Error ? err.message : String(err))
   }

@@ -12,7 +12,7 @@ import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
 import { stdioLaunch } from './stdio-launch'
 import { stdioWorkingDirectory } from './stdio-cwd'
-import { acceptInitialize, initializeRequest } from './handshake'
+import { openStdio, statelessBody, statelessRounds } from './stateless'
 export { stdioWorkingDirectory } from './stdio-cwd'
 
 /** MCP peers use stderr for ordinary logging as well as transport failures. */
@@ -227,28 +227,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         circuitTripped ? 'stderr-flood' : undefined)
     })
 
-    // Send initialize
-    const initId = state.nextRequestId++
-    const initPromise = new Promise<any>((res, rej) => {
-      state.pendingRequests.set(initId, { resolve: res, reject: rej })
-    })
-
-    ctx.appendLog(id, 'info', '[stdio] → initialize')
-    stdioSend(state, initializeRequest(initId))
-
-    initPromise.then(async (initResult) => {
-      if (initResult.error) {
-        ctx.appendLog(id, 'error', `[stdio] initialize error: ${initResult.error.message}`)
-        finish(false, new Error(initResult.error.message))
-        return
-      }
-
-      // The agreed revision and the server's capabilities, or a shown refusal.
-      acceptInitialize(ctx, id, 'stdio', initResult.result)
-
-      // Send initialized notification
-      stdioSend(state, { jsonrpc: '2.0', method: 'notifications/initialized' })
-
+    // server/discover first, else the initialize handshake (stateless.ts).
+    openStdio(ctx, id, message => stdioSend(state, message)).then(async () => {
       // Get tools
       ctx.appendLog(id, 'info', '[stdio] → tools/list')
       const tools = await collectMcpList<any>(
@@ -285,7 +265,7 @@ export async function callStdioTool(
 
   const result = await stdioRequest(ctx, state, 'tools/call', { name: toolName, arguments: input })
 
-  return result.error ? errorResult(result.error.message) : externalToolResult(result.result)
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName))
 }
 
 export function stdioSend(state: McpServerState, msg: Record<string, unknown>): void {
@@ -308,9 +288,14 @@ export async function stdioJsonRpc(
   return msg.result
 }
 
+/** One request to its final reply frame (stateless input rounds: stateless.ts). */
+function stdioRequest(ctx: TransportContext, state: McpServerState, method: string, params: Record<string, unknown>): Promise<any> {
+  return statelessRounds(ctx, state, { id: 0, method, params }, body => stdioRequestOnce(ctx, state, method, body.params as Record<string, unknown>))
+}
+
 /** Sends one request and resolves with the raw reply frame. Interrupt or
  *  deadline settles it at once and tells the server via `notifications/cancelled`. */
-function stdioRequest(
+function stdioRequestOnce(
   ctx: TransportContext,
   state: McpServerState,
   method: string,
@@ -323,14 +308,14 @@ function stdioRequest(
     method,
     signal: ctx.shutdownSignal,
     onProgress: ctx.onProgress,
-    cancel: (requestId, reason) => stdioSend(state, {
+    cancel: (requestId, reason) => stdioSend(state, statelessBody(state, {
       jsonrpc: '2.0',
       method: 'notifications/cancelled',
       params: { requestId, reason },
-    }),
+    })),
   })
   try {
-    stdioSend(state, { jsonrpc: '2.0', id: reqId, method, params: withProgressToken(method, reqId, params) })
+    stdioSend(state, statelessBody(state, { jsonrpc: '2.0', id: reqId, method, params: withProgressToken(method, reqId, params) }))
   } catch (error) {
     state.pendingRequests.get(reqId)?.reject(error instanceof Error ? error : new Error(String(error)))
   }

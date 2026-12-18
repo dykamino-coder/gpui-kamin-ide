@@ -28,8 +28,12 @@ export const MCP_HTTP_VERSION_HEADER_SINCE: McpHandshakeRevision = '2025-06-18'
 /** The only revision that lets either side send JSON-RPC batches. */
 export const MCP_BATCH_REVISION: McpHandshakeRevision = '2025-03-26'
 
-/** KaminIDE's client implements the handshake era up to 2025-11-25 (it does
- *  not speak the stateless 2026-07-28 revision), and offers the newest. */
+/** KaminIDE's client speaks both eras. It first asks a server for the newest
+ *  stateless revision (`server/discover`); a server that does not speak one gets
+ *  `initialize` with the newest handshake revision. */
+export const MCP_CLIENT_STATELESS_REVISIONS: readonly McpStatelessRevision[] = MCP_STATELESS_REVISIONS
+export const MCP_CLIENT_STATELESS_OFFER: McpStatelessRevision = '2026-07-28'
+/** Handshake revisions the client accepts in an `initialize` answer, and the one it offers. */
 export const MCP_CLIENT_REVISIONS: readonly McpHandshakeRevision[] = MCP_HANDSHAKE_REVISIONS
 export const MCP_CLIENT_OFFER: McpHandshakeRevision = '2025-11-25'
 
@@ -39,6 +43,10 @@ export const MCP_SERVER_STATELESS_REVISION: McpStatelessRevision = '2026-07-28'
 
 export function isMcpHandshakeRevision(value: unknown): value is McpHandshakeRevision {
   return (MCP_HANDSHAKE_REVISIONS as readonly unknown[]).includes(value)
+}
+
+export function isMcpStatelessRevision(value: unknown): value is McpStatelessRevision {
+  return (MCP_STATELESS_REVISIONS as readonly unknown[]).includes(value)
 }
 
 /** Whether `revision` is `floor` or newer (revisions are ISO dates). */
@@ -59,9 +67,9 @@ export function answerMcpInitialize(requested: unknown): McpHandshakeRevision {
 export interface McpRevisionRefusal {
   kind: 'mcp-revision-refused'
   server: string
-  offered: McpHandshakeRevision
+  offered: McpRevision
   answered: string
-  supported: readonly McpHandshakeRevision[]
+  supported: readonly McpRevision[]
   message: string
 }
 
@@ -84,6 +92,34 @@ export function acceptMcpInitialize(
       answered: shown,
       supported: MCP_CLIENT_REVISIONS,
       message: `MCP server "${server}" answered protocol ${shown}; this client offered ${offered} and speaks ${MCP_CLIENT_REVISIONS.join(', ')}.`,
+    },
+  }
+}
+
+/** The client's reading of the revisions a stateless server supports (its
+ *  `server/discover` result or UnsupportedProtocolVersionError): the newest one
+ *  both speak; otherwise `handshake` says whether `initialize` may still agree
+ *  one (a dual-era server), and the refusal names both lists. */
+export function pickMcpStatelessRevision(
+  server: string,
+  supported: unknown,
+  offered: McpStatelessRevision = MCP_CLIENT_STATELESS_OFFER,
+): { ok: true; revision: McpStatelessRevision } | { ok: false; handshake: boolean; refusal: McpRevisionRefusal } {
+  const listed = Array.isArray(supported) ? supported.filter((value): value is string => typeof value === 'string') : []
+  const revision = [...MCP_CLIENT_STATELESS_REVISIONS].reverse().find((candidate) => listed.includes(candidate))
+  if (revision) return { ok: true, revision }
+  const speaks = [...MCP_CLIENT_REVISIONS, ...MCP_CLIENT_STATELESS_REVISIONS]
+  const shown = listed.join(', ').slice(0, 128) || 'none'
+  return {
+    ok: false,
+    handshake: listed.some((value) => MCP_CLIENT_REVISIONS.includes(value as McpHandshakeRevision)),
+    refusal: {
+      kind: 'mcp-revision-refused',
+      server,
+      offered,
+      answered: shown,
+      supported: speaks,
+      message: `MCP server "${server}" supports protocol ${shown}; this client offered ${offered} and speaks ${speaks.join(', ')}.`,
     },
   }
 }
