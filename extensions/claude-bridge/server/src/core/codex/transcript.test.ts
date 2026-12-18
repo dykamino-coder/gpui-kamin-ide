@@ -202,6 +202,23 @@ describe('CodexTranscriptProjector', () => {
     })
   })
 
+  it('a failed call without a reason keeps its output and adds no bare status line', () => {
+    const [, result] = project({
+      ...base,
+      kind: 'tool.completed',
+      id: 'p',
+      turnId: 'u',
+      tool: { source: 'mcp', server: 'user-tools', name: 'PowerShell' },
+      input: { command: 'Write-Output a; Get-ChildItem missing -ErrorAction Ignore' },
+      status: 'failed',
+      output: [{ type: 'text', text: 'Exit code 1\na' }],
+    })
+    expect((result!.message!.content as any[])[0]).toMatchObject({
+      is_error: true,
+      content: [{ type: 'text', text: 'Exit code 1\na' }],
+    })
+  })
+
   it('preserves user images, reasoning duration and turn error details for chat parity', () => {
     const entries = project(
       {
